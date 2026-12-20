@@ -108,6 +108,17 @@ stable ids (`PlacementId`, spawn ids, `RecordId`, `PlayerKey`, mod ids) and posi
 container contents; AI state is `sf/ai`, never blobs, ai-as-built.md "AI5") are already keyed by owning system. The overlay codec gains a **blob version table**
 (system → schema version) so each system migrates its own blobs (overlay format v2, `sf_world`).
 
+### Dead actors
+
+A dead NPC or creature stays dead across streaming and saves (as built 2026-12-20, `sf_character_bevy::death`): the
+`death` overlay blob of its placement (a version byte, then the game ms of its first death) plus the placement moved to
+where it died; recording it clears the placement's reset stamp (pinned until corpse disposal exists). A character spawned
+from a placement with the blob gets `DiedBefore`, and the host lays it out dead (Bevyrrowind: `mw_walkers_bevy::deaths`,
+the same death with no blow). No new section and no format bump: a save without the blob holds nobody dead. `OpenMW`
+keeps the dead flags, the death animation's index and the time of death, health 0 (components/esm3/creaturestats.cpp
+233-285, commit bbd200cd), and replays the death clip from its end on load; corpse clear and respawn delays read that
+time (apps/openmw/mwworld/cellstore.cpp 1157-1300): a later rule over `DeathFact::died_ms`.
+
 **`CharacterSave`**: player key, display name, `Location` + facing, the gameplay body (`ActionState` +
 `Locomotion`, action.md: "saved"), `CharacterRpg` (loadout), stats sheet (v3, stats.md "Saves"), appearance (character.md
 assembly choices as record ids), and **extension blobs** keyed by owner (adapter or mod per-character

@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-20 Deaths are saved: a killed NPC or creature records a `death` blob (game ms of its first death) on its placement in the world overlay and its placement moves to where it died (`mw_walkers_bevy::deaths::remember_deaths`); a character spawned from it gets `DiedBefore` (`sf_character_bevy::death`) and dies again where it lies, no blow (`lay_out_dead` -> `Kill`); a searched body leaves a `searched` blob so it wears its looted store again (`mw_rpg_bevy::body_loot::searched_again`). No new section, no format bump. Tests: `deaths::tests` (2), `a_searched_body_spawned_again_wears_its_store_not_its_record`, `a_killed_npc_stays_dead_with_its_looted_store_after_a_load`. Owner check IN-DEAD.
 - 2026-12-20 Search a dead body: a dead NPC or creature offers Search; the container window opens on its inventory (worn gear included), takes are crime-free, count toward carried weight and come off the body; the store saves with the RPG state (`mw_rpg_bevy/src/body_loot.rs`, `mw_actors/src/body.rs`). Awaiting the owner's look.
 ## Recent (last ~10 entries; older ones drop into the archive)
 - 2026-12-20 INV3 facts line: the focused item shows weight and value (and condition once worn down) on a small line, no key (a held *More* on V was removed: the owner found the arrow enough, and V throws a ball); the lab kit has "Fill to heavy" for INV-7.

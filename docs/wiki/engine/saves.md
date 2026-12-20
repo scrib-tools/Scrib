@@ -46,6 +46,13 @@ A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::
 save = `LoadRequest::latest(None)`); a door's arrival writes `AutosaveTrigger::Travel` (`autosave_on_arrival`). Rest has no
 producer yet. Spec `superfargoth/docs/specs/player-death.md`.
 
+## Dead actors (2026-12-20)
+A killed NPC or creature writes the `death` overlay blob of its placement (game ms, pinned) and moves its placement to
+where it died (`mw_walkers_bevy/src/deaths.rs` `remember_deaths`); a character spawned from it gets `DiedBefore`
+(`sf_character_bevy/src/death.rs` `mark_died_before`) and dies again where it lies, no blow (`lay_out_dead`). A searched
+body's `searched` blob re-dresses it from its saved store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`). Rides
+`sf/overlay`: no new section. Spec save.md "Dead actors".
+
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
 a constant; guest character files (S4) not built; the game does not set an autosave policy beyond the default timer

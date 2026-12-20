@@ -20,7 +20,7 @@ use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Armor, ArmorType, Creature, FixedString, MiscItem, Npc};
 
-use super::{DeadBodies, LootRequest, Searched, apply_loots, dress_bodies, request_loots, track_dead};
+use super::{DeadBodies, LootRequest, SEARCHED_BLOB, Searched, apply_loots, dress_bodies, request_loots, searched_again, track_dead};
 use crate::dialogue::{Rpg, RpgState};
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource};
 use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, screens, sync_open};
@@ -64,7 +64,8 @@ fn app(db: &Arc<RecordDb>) -> App {
         .init_resource::<ScreenStackRes>()
         .init_resource::<PcSlots>()
         .init_resource::<DeadBodies>()
-        .add_systems(Update, (track_dead, request_loots, apply_loots, open_containers, host_containers, sync_open, dress_bodies).chain());
+        .init_resource::<sf_world_bevy::WorldOverlay>()
+        .add_systems(Update, (track_dead, searched_again, request_loots, apply_loots, open_containers, host_containers, sync_open, dress_bodies).chain());
     app.finish();
     app
 }
@@ -168,4 +169,35 @@ fn a_dead_creatures_inventory_comes_from_its_record() {
     let rpg = app.world().resource::<Rpg>();
     assert_eq!(rpg.state.pc.loadout.count(&RecordId::new(BOTTLE)), 2);
     assert!(rpg.state.inventories[&ActorKey(BODY)].loadout.inventory().stacks().is_empty());
+}
+
+/// Deaths saved: a body searched before it last spawned (its cell loaded again, a save loaded: the overlay's
+/// [`SEARCHED_BLOB`], the store kept by `MwRpgSave`) wears its store again, so the cuirass taken stays off; one never
+/// searched keeps its record's look.
+#[test]
+fn a_searched_body_spawned_again_wears_its_store_not_its_record() {
+    let db = db();
+    let mut app = app(&db);
+    let searched = |app: &App| app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().state(PlacementId(BODY), SEARCHED_BLOB).is_some();
+    let fresh = body(&mut app, NPC_KIND, "test_corpse", true);
+    app.update();
+    assert!(app.world().get::<Searched>(fresh).is_none() && !searched(&app), "never searched: the record's look");
+    app.world_mut().despawn(fresh);
+
+    let corpse = body(&mut app, NPC_KIND, "test_corpse", true);
+    press(&mut app);
+    assert!(searched(&app), "the first search marks the placement");
+    let (screen, rows, _, _, (from, to)) = window(&mut app).expect("Search opened the container window");
+    let cuirass = rows.iter().find(|(_, i, _)| i.as_str() == CUIRASS).expect("the cuirass").0;
+    app.world_mut().write_message(ContainerEvent { screen, intent: ContainerIntent::Move { from, to, stack: cuirass, count: 1 } });
+    app.update();
+    app.update();
+    assert_eq!(worn(&app, corpse), Some(Vec::new()));
+
+    app.world_mut().despawn(corpse);
+    let again = body(&mut app, NPC_KIND, "test_corpse", true);
+    app.update();
+    app.update();
+    assert!(app.world().get::<Searched>(again).is_some(), "searched again");
+    assert_eq!(worn(&app, again), Some(Vec::new()), "the cuirass stays off");
 }

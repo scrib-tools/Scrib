@@ -97,6 +97,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: no hold or carry clips (arms stay in the plain pose; the prop warns `NoClip` once); the chair and stool are not carried by the player (IN6 rest); grips are guesses to tune here.
 - Status: FAIL (owner 2026-12-03): no prop ever reaches the hand, all float in front of the character (BG-209); owner: that floating carry is the way to go for the player, NPCs hold in hand. Bucket drops at once (BG-210), bucket finger pose fails (BG-211), chair sunk in the floor (BG-212), Sit pulls the chair then sticks (BG-213). Q2 (Alt+5 errand) and Q3 (reload) not tried. Re-check after agent 7 (wt/object-use-7): the player's carry floats by decision (Q1 is now: the prop floats in front, steady, and throws); BG-210/211/212 fixed; BG-213: the pull-out ends now (marks re-baked, BG-214), the player's walk round to the moved entrance is unproven.
 
+### IN-DEAD: Deaths are saved (`owner_launch.sh scene level-sparring`; quicksave F5, quickload F9)
+- Kind: test scene `level-sparring`, awaiting owner (2026-12-20, no hurry).
+- Do: kill a townsperson (draw with F, strike), press E on the body and take its shirt; F5; walk away a few steps; F9.
+- Look for: after the load the body lies where it fell (it crumples once on the spot: the ragdoll's exact rest is not saved), does not get up or talk; E still says Search and the window lacks the shirt; the other townspeople are alive.
+- Reach: `mw_saves_bevy` `a_killed_npc_stays_dead_with_its_looted_store_after_a_load`, `mw_walkers_bevy` `deaths::tests`, `mw_rpg_bevy` `a_searched_body_spawned_again_wears_its_store_not_its_record`. Not yet: a headless test over the sparring scene itself.
+- Questions: (1) After F9, is the body still dead where it fell? (2) Does Search still open it without the shirt? (3) Are the living townspeople still alive?
+
 ### IN-LOOT: Search a dead body (`owner_launch.sh scene level-sparring`; dead-body Search)
 - Kind: test scene `level-sparring`, awaiting owner (2026-12-20, no hurry: owner looks later).
 - Do: draw the weapon (F) near a townsperson and strike until it dies; aim at the body, press E; take its shirt, then Take all.

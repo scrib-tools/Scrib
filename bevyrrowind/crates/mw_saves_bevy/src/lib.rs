@@ -2055,4 +2055,67 @@ End
     fn restore_player_sheet_fresh(app: &mut App) {
         mw_rpg_bevy::stats::restore_player_sheet(app.world_mut(), HOST_KEY, None, None);
     }
+
+    /// Deaths are saved (save.md "Dead actors"): a killed NPC's death (the overlay's fact, written by the walkers when
+    /// its `Dead` lands) and its looted store come back after a save, a fresh state and a load; spawned again it is
+    /// marked to be laid out dead, a living NPC beside it is not. A save with no fact in it (one from before deaths
+    /// were kept: the overlay section is unchanged) loads with nobody dead.
+    #[test]
+    fn a_killed_npc_stays_dead_with_its_looted_store_after_a_load() {
+        use bevy_transform::components::Transform;
+        use mw_rpg_bevy::effects::test_records::NPC;
+        use mw_walkers_bevy::physics::Dead;
+        use sf_character_bevy::death::{DeathFact, DiedBefore, death_of, mark_died_before};
+        use sf_character_bevy::{Character, CharacterPlacement};
+        use sf_rpg::{Attrs, CharacterRpg};
+
+        let root = temp_root("deaths");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let mut app = app(root.clone(), Rpg::new(db.clone()).unwrap());
+        app.insert_resource(sf_world_bevy::OverlayReset { now_ms: 7_000, ..Default::default() })
+            .add_systems(Update, (mark_died_before, mw_walkers_bevy::deaths::remember_deaths));
+        let (dead_at, living_at) = (PlacementId(0xDEAD << 64 | 1), PlacementId(0xDEAD << 64 | 2));
+        let npc = |app: &mut App, p: PlacementId| app.world_mut().spawn((Character::record("NPC_", RecordId::new(NPC)), CharacterPlacement(p), Transform::IDENTITY)).id();
+        let death = |app: &App, p: PlacementId| death_of(&app.world().resource::<WorldOverlay>().0.read().unwrap(), p);
+        let fresh = |app: &mut App| {
+            let mut q = app.world_mut().query_filtered::<Entity, With<CharacterPlacement>>();
+            for e in q.iter(app.world()).collect::<Vec<_>>() {
+                app.world_mut().despawn(e);
+            }
+            app.insert_resource(WorldOverlay::default()).insert_resource(Rpg::new(db.clone()).unwrap());
+        };
+        let spawned_dead = |app: &mut App| {
+            let (dead, living) = (npc(app, dead_at), npc(app, living_at));
+            app.update();
+            app.update();
+            (app.world().get::<DiedBefore>(dead).copied(), app.world().get::<DiedBefore>(living).copied())
+        };
+
+        let killed = npc(&mut app, dead_at);
+        npc(&mut app, living_at);
+        app.update();
+        let mut looted = CharacterRpg::default();
+        let _ = looted.loadout.add(RecordId::new("gold_001"), 7, Attrs::new());
+        app.world_mut().resource_mut::<Rpg>().state.inventories.insert(ActorKey(dead_at.0), looted.clone());
+        app.world_mut().entity_mut(killed).insert(Dead);
+        app.update();
+        let died = Some(DeathFact { died_ms: 7_000 });
+        assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None));
+
+        save(&mut app);
+        fresh(&mut app);
+        assert_eq!(death(&app, dead_at), None, "a fresh state");
+        load(&mut app);
+        assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None), "the death came back");
+        assert_eq!(app.world().resource::<Rpg>().state.inventories.get(&ActorKey(dead_at.0)), Some(&looted), "its looted store too");
+        assert_eq!(spawned_dead(&mut app), (died.map(DiedBefore), None), "spawned again: dead stays dead, the living one lives");
+
+        // A save with no death in it.
+        fresh(&mut app);
+        save(&mut app);
+        load(&mut app);
+        assert_eq!(death(&app, dead_at), None);
+        assert_eq!(spawned_dead(&mut app), (None, None), "nobody dead");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

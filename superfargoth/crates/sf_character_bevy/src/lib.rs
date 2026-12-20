@@ -73,6 +73,8 @@ mod stage_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "world")]
+pub mod death;
+#[cfg(feature = "world")]
 mod world;
 
 pub use cloth::{ClothJoint, ClothSettings, ClothStats};
@@ -550,6 +552,8 @@ impl Plugin for SfCharacterPlugin {
             );
         app.add_observer(stage_double::strike_double);
         crowd::add(app);
+        #[cfg(feature = "world")]
+        app.add_systems(Update, death::mark_died_before.before(CharacterSystems));
         #[cfg(feature = "world")]
         app.add_systems(
             PostUpdate,

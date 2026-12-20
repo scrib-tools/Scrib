@@ -18,9 +18,12 @@
 //! - **The look follows the store** ([`dress_bodies`]): once searched ([`Searched`]), the body wears
 //!   `mw_rpg::worn_items` of its store and an NPC holds what its hands still hold (`EquippedHeld`), written only when
 //!   they change, so gear taken off disappears (an outfit swap keeps the rig: the ragdoll stays).
+//! - **Across streaming and saves**: the death is the world overlay's (`mw_walkers_bevy::deaths`), the store is
+//!   `MwRpgSave`'s, and the first search leaves the [`SEARCHED_BLOB`] marker on the body's placement in the overlay, so
+//!   a body that comes back searched ([`searched_again`]) wears its store again, not its record's gear.
 //!
 //! Not here: a knocked-out NPC's search (crime's helpless-victim rule, `mw_interaction` `KNOCKED_OUT`), a creature's
-//! held weapon leaving its hands (the held hook reads NPC records only), death across a save (deaths are not saved).
+//! held weapon leaving its hands (the held hook reads NPC records only).
 
 use std::collections::BTreeSet;
 
@@ -39,6 +42,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, CharacterRpg, Loadout, PlayerId};
 use sf_script_bevy::{PLAYER, ScriptSlot};
 use sf_world::PlacementId;
+use sf_world_bevy::WorldOverlay;
 
 use crate::dialogue::{Rpg, RpgState};
 use crate::inventory::{ContainerOpened, ItemRecords, gold_as_001};
@@ -58,6 +62,9 @@ pub struct Searched {
     held: Vec<RecordId>,
 }
 
+/// The overlay state blob (empty) of a body searched once: it wears its store from then on (module docs).
+pub const SEARCHED_BLOB: &str = "searched";
+
 /// The dead bodies' store keys (their placement ids), for hosts that read the world without its
 /// components: the crime host's `ActorTargetState::Dead` (`mw_crime_bevy::sync_view`).
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -67,7 +74,7 @@ pub struct DeadBodies(pub BTreeSet<ActorKey>);
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<DeadBodies>().add_message::<LootRequest>().add_message::<ContainerOpened>().add_systems(
         Update,
-        (track_dead, request_loots, apply_loots, dress_bodies).chain().after(ScriptSlot::Update).after(ActivationSystems::Default),
+        (track_dead, searched_again, request_loots, apply_loots, dress_bodies).chain().after(ScriptSlot::Update).after(ActivationSystems::Default),
     );
 }
 
@@ -102,6 +109,7 @@ pub fn apply_loots(
     bodies: Query<(Entity, &CharacterPlacement, &Character, Has<Searched>), With<Dead>>,
     records: Res<ItemRecords>,
     mut rpg: ResMut<Rpg>,
+    overlay: Option<Res<WorldOverlay>>,
     mut opened: MessageWriter<ContainerOpened>,
 ) {
     for request in requests.read() {
@@ -113,14 +121,48 @@ pub fn apply_loots(
         let key = ActorKey(request.target.0);
         let stacks = body_store(&mut rpg.state, &records.0, key, kind, id).loadout.inventory().stacks().len();
         if !searched {
-            // Until searched the body wears its record's defaults, the seed's equipped items.
-            let body = body_inventory(&records.0, kind, id).unwrap_or_default();
-            let mut worn = body.worn;
-            worn.sort();
-            commands.entity(entity).try_insert(Searched { worn, held: body.held });
+            commands.entity(entity).try_insert(as_authored(&records.0, kind, id));
+            if let Some(overlay) = &overlay {
+                overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).set_state(request.target, SEARCHED_BLOB, Vec::new());
+            }
         }
         info!("search {id}: {stacks} stacks");
         opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone(), owned: false });
+    }
+}
+
+/// Until searched a body wears its record's defaults, the seed's equipped items: what [`dress_bodies`] compares the
+/// store with.
+fn as_authored(db: &RecordDb, kind: &str, id: &RecordId) -> Searched {
+    let body = body_inventory(db, kind, id).unwrap_or_default();
+    let mut worn = body.worn;
+    worn.sort();
+    Searched { worn, held: body.held }
+}
+
+/// Dead bodies not searched since they spawned.
+type Unsearched = (With<Dead>, Without<Searched>);
+
+/// Dead bodies searched before they last spawned (their placement's [`SEARCHED_BLOB`]: a cell loaded again, a save
+/// loaded) are [`Searched`] again, so they wear their store.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn searched_again(
+    mut commands: Commands,
+    bodies: Query<(Entity, &CharacterPlacement, &Character), Unsearched>,
+    records: Res<ItemRecords>,
+    overlay: Option<Res<WorldOverlay>>,
+) {
+    let Some(overlay) = overlay else { return };
+    if bodies.is_empty() {
+        return;
+    }
+    let overlay = overlay.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (entity, placement, character) in &bodies {
+        if let Character::Record { kind, id, .. } = character
+            && overlay.state(placement.0, SEARCHED_BLOB).is_some()
+        {
+            commands.entity(entity).try_insert(as_authored(&records.0, kind, id));
+        }
     }
 }
 

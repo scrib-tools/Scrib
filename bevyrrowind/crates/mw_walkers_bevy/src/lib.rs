@@ -32,6 +32,7 @@ pub mod bodiless;
 mod body_lost;
 pub mod concerns;
 pub mod crossing;
+pub mod deaths;
 pub mod directive_drive;
 pub mod directives;
 pub mod doing;
