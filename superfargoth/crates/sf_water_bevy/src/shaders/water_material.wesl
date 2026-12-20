@@ -712,12 +712,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             }
         }
     }
-    // The sea under land is not shaded (it is behind the terrain anyway).
     let sh = shore_at(water, shore_field, shore_sampler, in.lagrangian);
-    // (The swash lifts the water up to its land margin onto the beach, W-GERSTNER.)
-    if sh.x < -max(2.0, water.swash3.x) {
-        discard;
-    }
     let scales = shore_scales(water, sh.xy, in.lagrangian);
     // The normal keeps wind wavelets up to the shoreline where the displacement settles (W-SHORE).
     let nscales = shore_normal_scales(water, sh.xy, in.lagrangian);
@@ -736,6 +731,12 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // owns the water. `S` scales the analytic sea's own look (waves, shore foam); F1 brings the window's full-resolution
     // look inputs here.
     let ms = map_sample(level_map_a, level_map_b, water, in.lagrangian, footprint);
+    // The sea under land is not shaded (it is behind the terrain anyway), but water the level map holds there (a lake,
+    // a river or the shore window above the sea's level) is (M1). (The swash lifts the water up to its land margin onto
+    // the beach, W-GERSTNER.)
+    if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
+        discard;
+    }
     let sea_look = mix(1.0, ms.sea_share, ms.weight);
     let look_scales = scales * sea_look;
     let look_nscales = nscales * sea_look;

@@ -200,3 +200,28 @@ fn overrides_change_the_layout() {
     assert_eq!(strips.len(), 6);
     assert!(strips.iter().all(|s| s.axis == Axis::X && s.start == 255 && s.count == 1));
 }
+
+/// S4: an input that stops covering texels, or moves off them, gets them recomposed once; one that covers the same
+/// world texels after the eye moved (its rectangle carried by the level's shift) gets nothing.
+#[test]
+fn texels_an_input_leaves_are_recomposed_once() {
+    let l = layout();
+    let eye = DVec2::new(3.0, -7.0);
+    let rect = (2, [100, 120, 140, 150]);
+    // Still covered at the same eye: nothing.
+    assert!(l.uncovered_strips(eye, eye, &[rect], &[rect]).is_empty());
+    // Stopped: one strip across the narrower side (40 wide, 30 tall: a Z strip over z 120..150).
+    assert_eq!(l.uncovered_strips(eye, eye, &[rect], &[]), vec![Strip { level: 2, axis: Axis::Z, start: 120, count: 30 }]);
+    // The eye moved by a few texels of level 2 and the input covers the same world texels: nothing.
+    let moved = eye + DVec2::new(5.0 * l.texel_size(2), 0.0);
+    let d = l.shift(2, eye, moved);
+    assert_ne!(d, [0, 0], "the level moved");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let carried = (2, [(100 - d[0]) as u32, (120 - d[1]) as u32, (140 - d[0]) as u32, (150 - d[1]) as u32]);
+    assert!(l.uncovered_strips(eye, moved, &[rect], &[carried]).is_empty());
+    // The input moved off at the same eye: the old rectangle is recomposed.
+    let elsewhere = (2, [300, 300, 340, 330]);
+    assert_eq!(l.uncovered_strips(eye, eye, &[rect], &[elsewhere]).len(), 1);
+    // Another level's rectangle does not count as cover.
+    assert_eq!(l.uncovered_strips(eye, eye, &[rect], &[(3, rect.1)]).len(), 1);
+}

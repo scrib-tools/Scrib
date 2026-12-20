@@ -55,12 +55,12 @@ fn the_coast_lab_is_terrain_land_a_sea_a_lake_and_a_river() {
     let level = level();
     assert_eq!(level.land_draw, sf_level::LandDraw::Terrain, "the coast land draws through the terrain");
     let land = level.land.as_ref().expect("a land");
-    assert_eq!(land.ground_layer.as_deref(), Some("tx_ai_grass_01"));
-    assert_eq!(land.rock_layer.as_deref(), Some("tx_ac_rock_01"));
+    assert_eq!(land.ground_layer.as_deref(), Some("ai_grass_02"));
+    assert_eq!(land.rock_layer.as_deref(), Some("rock_coastal"));
     let at = |x: f64, z: f64| land.layer_name(DVec2::new(x, z));
-    assert_eq!(at(60.0, -60.0), Some("tx_sand_01"), "the dry beach is sand");
-    assert_eq!(at(60.0, -190.0), Some("tx_ac_rock_01"), "the headland is rock");
-    assert_eq!(at(260.0, 160.0), Some("tx_ai_grass_01"), "the plain is grass");
+    assert_eq!(at(60.0, -60.0), Some("sand"), "the dry beach is sand");
+    assert_eq!(at(60.0, -190.0), Some("rock_coastal"), "the headland is rock");
+    assert_eq!(at(260.0, 160.0), Some("ai_grass_02"), "the plain is grass");
     // The beach profile: 1:40 from -4 m at x -160 to the waterline at x 0 and 2 m at x 80.
     for (x, want) in [(-160.0, -4.0), (-80.0, -2.0), (0.0, 0.0), (80.0, 2.0)] {
         let h = land.ground(DVec2::new(x, -20.0)).expect("on the land");
@@ -166,6 +166,27 @@ fn the_coast_labs_river_rests_from_the_lake_to_the_sea() {
     assert!(width > 2.0, "the river crosses the rim as a channel: {width:.1} m");
 }
 
+/// L1 reach: every terrain layer record a level names (plain, rock, shapes) is in the real bake's layer table, so the
+/// level draws its own layers and not the table's default. Needs an install and its bake (`mw_testkit`, loaded once);
+/// skips without.
+#[test]
+fn every_levels_layer_names_are_in_the_real_layer_table() {
+    let Some(bake) = mw_testkit::bake() else { return };
+    let baked = sf_terrain_bevy::sf_terrain::bake::BakedTerrain::new(bake.store.clone(), &bake.manifest, mw_bake::world::exterior());
+    let table = baked.layer_table().expect("the bake has a layer table").expect("it decodes");
+    let known: std::collections::HashSet<String> = table.layers.iter().map(|l| l.record.to_ascii_lowercase()).collect();
+    let mut checked = 0;
+    for name in crate::level::names() {
+        let (_, level) = crate::level::find(&name).expect("the level parses");
+        let Some(land) = level.land.as_ref() else { continue };
+        checked += land.layer_names().count();
+        let missing = crate::level::terrain::missing_layers(land, |n| known.contains(n));
+        assert!(missing.is_empty(), "level {name}: layers {missing:?} are not in the bake's layer table ({} records)", known.len());
+    }
+    println!("  {checked} layer names over every level resolve in a table of {} records", known.len());
+    assert!(checked >= 3, "the coast lab names its grass, sand and rock layers");
+}
+
 #[test]
 fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let level = level();
@@ -174,7 +195,8 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let store = sf_bake::Store::open(dir.path()).expect("a store");
     let manifest = sf_bake::Manifest::default();
     // Terrain: the level's provider serves its worldspace and its layer maps name the three layer records
-    // (grass and sand on the beach's tile, rock on the headland's).
+    // (grass and sand on the beach's tile, rock on the headland's); that the bake holds those records is
+    // `every_levels_layer_names_are_in_the_real_layer_table`.
     let tiles = crate::level::terrain::provider(&level, &ws, &store, &manifest).expect("a Terrain level has tiles");
     assert_eq!(tiles.worldspace(), &ws);
     let palette_at = |p: DVec3| {
@@ -182,11 +204,11 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
         tiles.layer_map(c).expect("a layer map for the coast tile").expect("layer map built").palette
     };
     let coast = palette_at(DVec3::ZERO);
-    for name in ["tx_ai_grass_01", "tx_sand_01"] {
+    for name in ["ai_grass_02", "sand"] {
         assert!(coast.contains(&layer_id(name)), "layer {name} is in the beach tile's palette: {coast:?}");
     }
     let headland = palette_at(DVec3::new(60.0, 0.0, -190.0));
-    assert!(headland.contains(&layer_id("tx_ac_rock_01")), "the rock layer is in the headland tile: {headland:?}");
+    assert!(headland.contains(&layer_id("rock_coastal")), "the rock layer is in the headland tile: {headland:?}");
     // Sea.
     assert!(crate::level::sea_of(&level, &ws).is_some(), "the level has a sea");
     // Network.
@@ -207,7 +229,7 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let window = level.shore.expect("a shore window").at;
     let under = level.land.as_ref().expect("a land").layer_name(DVec2::new(f64::from(window.x + 20.0), f64::from(window.y)));
     let layer = under.expect("the beach under the window has a layer");
-    assert_eq!(layer, "tx_sand_01", "the layer under the shore window");
+    assert_eq!(layer, "sand", "the layer under the shore window");
     let look = mw_environment_bevy::terrain_shading::surface_look(mw_world::terrain::surface_for(layer, "").id.as_str());
     assert_eq!(look, sf_terrain_bevy::sf_terrain::SurfaceLook::Sand, "the layer's surface type is sand");
     let mut shadings = sf_terrain_bevy::sf_terrain::LayerShadings::default();

@@ -230,6 +230,38 @@ impl LevelMapLayout {
         out
     }
 
+    /// The strips to recompose once because an input stopped covering them (S4): `old` are the texel rectangles
+    /// `(level, [x0, z0, x1, z1])` (local texels, exclusive end) an input wrote at `old_eye`, `new` the ones it writes
+    /// at `new_eye` (empty when it stopped). Each old rectangle, carried by the level's move, that no new rectangle of
+    /// its level contains gets one strip across its narrower side (the sea default rewrites it, then the inputs that
+    /// still cover it write again). A level that moved by its whole side is refreshed by [`Self::dirty_strips`].
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=texels
+    pub fn uncovered_strips(&self, old_eye: DVec2, new_eye: DVec2, old: &[(u32, [u32; 4])], new: &[(u32, [u32; 4])]) -> Vec<Strip> {
+        let n = i64::from(self.texels);
+        let mut out = Vec::new();
+        for &(level, r) in old {
+            if level >= self.levels {
+                continue;
+            }
+            let d = self.shift(level, old_eye, new_eye);
+            if d[0].abs() >= n || d[1].abs() >= n {
+                continue;
+            }
+            let cl = |v: i64| v.clamp(0, n) as u32;
+            let m = [cl(i64::from(r[0]) - d[0]), cl(i64::from(r[1]) - d[1]), cl(i64::from(r[2]) - d[0]), cl(i64::from(r[3]) - d[1])];
+            if m[2] <= m[0] || m[3] <= m[1] {
+                continue;
+            }
+            if new.iter().any(|&(l, c)| l == level && c[0] <= m[0] && c[1] <= m[1] && c[2] >= m[2] && c[3] >= m[3]) {
+                continue;
+            }
+            let (w, h) = (m[2] - m[0], m[3] - m[1]);
+            out.push(if w <= h { Strip { level, axis: Axis::X, start: m[0], count: w } } else { Strip { level, axis: Axis::Z, start: m[1], count: h } });
+        }
+        out
+    }
+
     /// The level whose texel size best matches a pixel footprint of `footprint_m` metres: the
     /// level whose texel (`finest × 2^level`) is nearest in ratio, clamped to the layout's levels.
     /// A footprint at or below the finest texel (or non-finite negative) picks level 0; a huge
@@ -364,13 +396,24 @@ impl MapGrid {
     }
 
     /// Samples the map at world XZ `p` for an eye at `eye` with vertex `footprint` metres, blended
-    /// across the two levels around the footprint (as `water_common.wesl` `map_sample`).
+    /// across the two levels around the footprint, never finer than the first level holding `p` and
+    /// weight 0 past the coarsest (as `water_common.wesl` `map_sample`).
     #[must_use]
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::many_single_char_names)]
     pub fn sample(&self, eye: DVec2, p: DVec2, footprint: f32) -> MapSample {
         let last = self.layout.levels.saturating_sub(1);
+        // M2: never finer than the first level whose window holds `p` with a texel to spare (no toroidal tap from the
+        // far side); past the coarsest, the sea default.
+        let n = f64::from(self.layout.texels);
+        let holds = |level: u32| {
+            let q = self.layout.world_to_texel(level, eye, p) - DVec2::splat(0.5);
+            q.x >= 1.0 && q.y >= 1.0 && q.x <= n - 2.0 && q.y <= n - 2.0
+        };
+        let Some(first) = (0..self.layout.levels).find(|&l| holds(l)) else {
+            return MapSample { level: self.sea_level, ground: self.sea_level, weight: 0.0, flow: [0.0, 0.0], foam: 0.0, sea_share: 1.0 };
+        };
         let ratio = (f64::from(footprint) / self.layout.finest).max(1e-6);
-        let lod = ratio.log2().clamp(0.0, f64::from(last));
+        let lod = ratio.log2().clamp(f64::from(first), f64::from(last));
         let lo = lod.floor() as u32;
         let hi = (lo + 1).min(last);
         let t = (lod - f64::from(lo)) as f32;

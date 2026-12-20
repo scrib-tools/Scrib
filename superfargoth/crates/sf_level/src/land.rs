@@ -234,6 +234,12 @@ impl Land {
         self.rough.map_or(h, |(up, wide)| h + up * (noise(p / wide) + 0.5 * noise(DVec2::new(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / (0.5 * wide))) / 1.5)
     }
 
+    /// Every terrain layer record name the land names (the plain's, the rocks', the shapes'), in order, with repeats:
+    /// what a terrain adapter checks against its layer table.
+    pub fn layer_names(&self) -> impl Iterator<Item = &str> {
+        self.ground_layer.iter().chain(&self.rock_layer).map(String::as_str).chain(self.shapes.iter().filter_map(LandShape::layer))
+    }
+
     /// Terrain layer record name the ground at `p` draws with: the plain's [`Self::ground_layer`], a shape's own
     /// `layer` where that shape last set the ground, or [`Self::rock_layer`] on a rock; `None` beyond the plain or
     /// with no names.

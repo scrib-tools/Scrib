@@ -152,3 +152,43 @@ fn the_map_lod_blend_stays_continuous_as_the_footprint_grows() {
         footprint *= 1.05;
     }
 }
+
+/// M2: a point outside a level's window never reads that level's toroidal copy of another place: a window written into
+/// level 0 alone is not seen one level-0 side away, and past the coarsest level's window the map is the sea default
+/// even where the coarsest level's texels hold water.
+#[test]
+fn the_map_never_reads_a_wrapped_copy_of_another_place() {
+    let layout = LevelMapLayout::default();
+    let eye = DVec2::ZERO;
+    let mut map = MapGrid::new(layout, SEA_LEVEL);
+    let n = layout.texels;
+    let water = [0.5, -1.0, 1.0, 0.0];
+    // Level 0: water on every texel within 1 m of the eye.
+    for z in 0..n {
+        for x in 0..n {
+            let local = DVec2::new(f64::from(x) + 0.5, f64::from(z) + 0.5);
+            let at = (local + corner(&layout, 0, eye)) * layout.texel_size(0);
+            if at.length() < 1.0 {
+                map.write(0, layout.toroidal([i64::from(x), i64::from(z)]), water, [0.0, 0.0, 0.0, 0.0]);
+            }
+        }
+    }
+    assert_eq!(map.sample(eye, DVec2::ZERO, 0.05).weight, 1.0, "the window reads at the eye");
+    let copy = DVec2::new(layout.side(0), 0.0);
+    assert_eq!(map.sample(eye, copy, 0.05).weight, 0.0, "one level-0 side away there is no copy of it");
+    // The coarsest level full of water: the map ends at its window.
+    let last = layout.levels - 1;
+    for z in 0..n {
+        for x in 0..n {
+            map.write(last, [x, z], water, [0.0, 0.0, 0.0, 0.0]);
+        }
+    }
+    assert_eq!(map.sample(eye, DVec2::new(0.4 * layout.side(last), 0.0), 0.05).weight, 1.0, "inside the coarsest window");
+    assert_eq!(map.sample(eye, DVec2::new(0.6 * layout.side(last), 0.0), 0.05).weight, 0.0, "past the coarsest window: the sea");
+}
+
+/// World XZ / texel size of level `level`'s local texel (0, 0) low corner for `eye`.
+fn corner(layout: &LevelMapLayout, level: u32, eye: DVec2) -> DVec2 {
+    let o = layout.origin(level, eye);
+    DVec2::new(o[0] as f64, o[1] as f64)
+}

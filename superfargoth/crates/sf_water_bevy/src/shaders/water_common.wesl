@@ -761,13 +761,32 @@ fn map_texel(t: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
+// Whether render-space `xz` lies inside map level `origin`'s window with one texel to spare on every side (the
+// bilinear tap's four texels are this window's own, never a toroidal neighbour from the far side, M2).
+fn map_holds(origin: vec4<f32>, n: f32, xz: vec2<f32>) -> bool {
+    let q = (xz - origin.xy) / origin.z - 0.5;
+    return all(q >= vec2<f32>(1.0)) && all(q <= vec2<f32>(n - 2.0));
+}
+
 // The map at render-space `xz` with vertex `footprint` metres, blended across the two levels around the footprint
-// (Crest's LOD blend: smoothstep in log2(footprint / finest)). `map_shape.x == 0`: the sea default (weight 0).
+// (Crest's LOD blend: smoothstep in log2(footprint / finest)), never finer than the first level whose window holds
+// the point (the levels nest, so every coarser one holds it too). `map_shape.x == 0`, or a point past the coarsest
+// level's window: the sea default (weight 0).
 fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>, footprint: f32) -> MapSample {
     let levels = u32(p.map_shape.x);
-    if levels == 0u { return MapSample(0.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 1.0); }
+    let none = MapSample(0.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 1.0);
+    if levels == 0u { return none; }
     let last = levels - 1u;
-    let lod = clamp(log2(max(footprint, 1e-6) / max(p.map_shape.z, 1e-6)), 0.0, f32(last));
+    let n = p.map_shape.y;
+    var first = levels;
+    for (var l = 0u; l < levels; l++) {
+        if map_holds(p.map_origins[l], n, xz) {
+            first = l;
+            break;
+        }
+    }
+    if first == levels { return none; }
+    let lod = clamp(log2(max(footprint, 1e-6) / max(p.map_shape.z, 1e-6)), f32(first), f32(last));
     let lo = u32(floor(lod));
     let hi = min(lo + 1u, last);
     let t = lod - f32(lo);

@@ -177,7 +177,13 @@ fn prepare_shore_input(shared: &Mutex<ShoreLevelMapShared>, ctx: &LevelMapPrepar
     });
     let layout = ctx.frame.layout;
     let dispatch = [layout.texels.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), layout.levels.min(u32::try_from(MAX_LEVELS).unwrap_or(u32::MAX))];
-    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch })
+    // S4: the window's rectangles, so the map recomposes the texels it leaves (moved, faded out, switched off).
+    let covers = (0u32..)
+        .zip(current.rects)
+        .filter(|(_, r)| r.z > r.x && r.w > r.y)
+        .map(|(level, r)| (level, [r.x, r.y, r.z, r.w]))
+        .collect();
+    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch, covers })
 }
 
 /// Registers the shore window as an input of the water level map (`ShorePlugin`; the render world must exist).

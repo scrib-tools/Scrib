@@ -112,6 +112,10 @@ pub(crate) struct LevelMapShift {
 pub struct LevelMapWork {
     pub bind_group: BindGroup,
     pub dispatch: [u32; 3],
+    /// The texels this work writes, `(level, [x0, z0, x1, z1])` in the level's local texels (exclusive end), when it
+    /// writes a bounded part of the map: the map recomposes once the texels a later frame's work no longer covers
+    /// (S4). Empty for an input that refreshes the map itself when its content leaves (the rest bodies' revision).
+    pub covers: Vec<(u32, [u32; 4])>,
 }
 
 /// What an input's `prepare` sees this frame.
@@ -234,6 +238,8 @@ pub(crate) struct LevelMapGpu {
     shifts: Vec<(u32, BindGroup)>,
     steps: Vec<(BindGroup, [u32; 3])>,
     input_steps: Vec<(usize, BindGroup, [u32; 3])>,
+    /// Per input: the eye and the texel rectangles its last work covered (S4).
+    covered: Vec<(DVec2, Vec<(u32, [u32; 4])>)>,
     ran: AtomicBool,
 }
 
@@ -460,11 +466,41 @@ pub(crate) fn prepare(
             gpu.shifts.push((*level, group));
         }
     }
+    // The inputs first: the texels they stop covering this frame are recomposed by the default below (S4).
+    gpu.covered.resize_with(inputs.inputs.len(), || (frame.eye, Vec::new()));
+    let mut uncovered: Vec<Strip> = Vec::new();
+    for i in run_order(&inputs.inputs) {
+        let input = &mut inputs.inputs[i];
+        let ctx = LevelMapPrepare {
+            device: &device,
+            cache: &cache,
+            frame,
+            uniform: &uniform,
+            map_binding: map_binding.clone(),
+            map_a: &map_a.texture_view,
+            map_b: &map_b.texture_view,
+            water_binding: water_binding.clone(),
+            shore: &shore.texture_view,
+            shore_sampler: &shore.sampler,
+            bed: &bed.texture_view,
+        };
+        let work = (input.prepare)(&ctx);
+        let covers = work.as_ref().map_or_else(Vec::new, |w| w.covers.clone());
+        let (old_eye_i, old_covers) = std::mem::replace(&mut gpu.covered[i], (frame.eye, covers));
+        if !fresh {
+            uncovered.extend(layout.uncovered_strips(old_eye_i, frame.eye, &old_covers, &gpu.covered[i].1));
+        }
+        if let Some(work) = work {
+            gpu.input_steps.push((i, work.bind_group, work.dispatch));
+        }
+    }
     let default_layout = cache.get_bind_group_layout(&default_layout());
     let strips: Vec<Strip> = if fresh {
         (0..layout.levels).map(|level| Strip { level, axis: Axis::X, start: 0, count: layout.texels }).collect()
     } else {
-        layout.dirty_strips(old_eye, frame.eye)
+        let mut strips = layout.dirty_strips(old_eye, frame.eye);
+        strips.extend(uncovered);
+        strips
     };
     for strip in strips {
         let axis = match strip.axis {
@@ -489,25 +525,6 @@ pub(crate) fn prepare(
             )),
         );
         gpu.steps.push((group, [strip.count.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), 1]));
-    }
-    for i in run_order(&inputs.inputs) {
-        let input = &mut inputs.inputs[i];
-        let ctx = LevelMapPrepare {
-            device: &device,
-            cache: &cache,
-            frame,
-            uniform: &uniform,
-            map_binding: map_binding.clone(),
-            map_a: &map_a.texture_view,
-            map_b: &map_b.texture_view,
-            water_binding: water_binding.clone(),
-            shore: &shore.texture_view,
-            shore_sampler: &shore.sampler,
-            bed: &bed.texture_view,
-        };
-        if let Some(work) = (input.prepare)(&ctx) {
-            gpu.input_steps.push((i, work.bind_group, work.dispatch));
-        }
     }
     if gpu.shifts.is_empty() && gpu.steps.is_empty() && gpu.input_steps.is_empty() {
         return;

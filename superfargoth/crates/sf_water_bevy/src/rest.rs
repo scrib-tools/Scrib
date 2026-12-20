@@ -414,7 +414,8 @@ fn prepare_rest_input(shared: &Mutex<RestMapShared>, ctx: &LevelMapPrepare<'_>) 
     });
     let layout = ctx.frame.layout;
     let dispatch = [layout.texels.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), layout.levels.min(u32::try_from(MAX_LEVELS).unwrap_or(u32::MAX))];
-    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch })
+    // The rest bodies refresh the map whole when they change (their revision), so they report no cover.
+    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch, covers: Vec::new() })
 }
 
 /// Copies the main world's rest bodies into the shared state each frame (render world extract).
