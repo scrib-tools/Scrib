@@ -440,25 +440,27 @@ fn camera_place(
     }
 }
 
-/// Terrain patches draw in the exterior's view only: the exterior's CURRENT content layer
-/// (`WorldspaceLayers::content`), or no layer while the exterior is not registered. A new patch takes
-/// it when added; when the [`WorldspaceRegistry`] changes (or goes away) every patch is re-set, since
+/// Terrain patches draw in the view of the worldspace whose land they are: the one the active
+/// [`TerrainWorld`] serves (the exterior, or a level with `land_draw: Terrain`; the exterior when no
+/// provider is installed), on its CURRENT content layer (`WorldspaceLayers::content`), or no layer while
+/// that worldspace is not registered. A new patch takes it when added; when the [`WorldspaceRegistry`]
+/// changes (or goes away) or the provider serves another worldspace, every patch is re-set, since
 /// patches are free entities that outlive a world teardown (which installs a fresh registry) and a
 /// released pair is recycled to another worldspace (`WorldspaceRegistry::release_in`). Same rule as
 /// the groundcover's `mw_exterior_bevy::groundcover::batch_layers`.
 fn terrain_layers(
     mut commands: Commands,
     registry: Option<Res<WorldspaceRegistry>>,
-    mut had_registry: Local<bool>,
+    terrain: Option<Res<TerrainWorld>>,
+    mut last: Local<Option<(bool, WorldspaceId)>>,
     new: Query<Entity, (Added<TerrainPatch>, Without<RenderLayers>)>,
     all: Query<(Entity, Option<&RenderLayers>), With<TerrainPatch>>,
 ) {
-    let want = registry
-        .as_ref()
-        .and_then(|r| r.get(&mw_world::ids::exterior()))
-        .map_or_else(RenderLayers::none, |e| e.layers().content());
-    let resync = registry.as_ref().map_or(*had_registry, Res::is_changed);
-    *had_registry = registry.is_some();
+    let shown = terrain.as_ref().map_or_else(mw_world::ids::exterior, |t| t.tiles.worldspace().clone());
+    let want = registry.as_ref().and_then(|r| r.get(&shown)).map_or_else(RenderLayers::none, |e| e.layers().content());
+    let now = (registry.is_some(), shown);
+    let resync = registry.as_ref().is_some_and(Res::is_changed) || last.as_ref() != Some(&now);
+    *last = Some(now);
     if resync {
         for (e, layers) in &all {
             if layers != Some(&want) {
@@ -714,5 +716,61 @@ mod tests {
         for e in [a, b, c] {
             assert_eq!(layers(&app, e), Some(first_layer.clone()), "the patches came back to the exterior");
         }
+    }
+
+    /// A provider that only names its worldspace (no tiles): what `terrain_layers` reads.
+    struct Named(WorldspaceId);
+
+    impl sf_terrain_bevy::sf_terrain::TerrainTiles for Named {
+        fn worldspace(&self) -> &WorldspaceId {
+            &self.0
+        }
+        fn has_tile(&self, _: sf_terrain_bevy::sf_terrain::TileCoord) -> bool {
+            false
+        }
+        fn tile(&self, _: sf_terrain_bevy::sf_terrain::TileCoord) -> Option<Result<sf_terrain_bevy::sf_terrain::TileProduct, String>> {
+            None
+        }
+        fn macro_albedo(&self, _: sf_terrain_bevy::sf_terrain::TileCoord) -> Option<Result<sf_terrain_bevy::sf_terrain::MacroProduct, String>> {
+            None
+        }
+        fn layers_capped(
+            &self,
+            _: Option<u32>,
+            _: &sf_terrain_bevy::sf_terrain::LayerCap,
+        ) -> Option<Result<sf_terrain_bevy::sf_terrain::LayerArrays, String>> {
+            None
+        }
+    }
+
+    /// A level that draws its land on the terrain (`land_draw: Terrain`): the patches take the level's layer,
+    /// the one its camera sees, never the exterior's (owner 2026-12-20: no terrain in `level-coast`).
+    #[test]
+    fn terrain_patches_follow_the_shown_worldspace() {
+        use sf_terrain_bevy::sf_terrain::cdlod::NodeKey;
+        let level = WorldspaceId::new("level/test");
+        let mut world = World::new();
+        world.init_resource::<WorldspaceRegistry>();
+        WorldspaceRegistry::ensure_in(&mut world, &mw_world::ids::exterior());
+        WorldspaceRegistry::ensure_in(&mut world, &level);
+        let registry = world.remove_resource::<WorldspaceRegistry>().unwrap();
+        let (exterior_layer, level_layer) = (
+            registry.get(&mw_world::ids::exterior()).unwrap().layers().content(),
+            registry.get(&level).unwrap().layers().content(),
+        );
+        assert_ne!(exterior_layer, level_layer);
+        let mut app = App::new();
+        app.add_systems(PostUpdate, terrain_layers);
+        app.insert_resource(registry);
+        app.insert_resource(TerrainWorld::new(std::sync::Arc::new(Named(level.clone()))));
+        let a = app.world_mut().spawn(TerrainPatch(NodeKey { lod: 0, x: 0, z: 0, quadrant: None })).id();
+        app.update();
+        let layers = |app: &App, e: Entity| app.world().get::<RenderLayers>(e).cloned();
+        assert_eq!(layers(&app, a), Some(level_layer), "a level's terrain patch took another worldspace's layer");
+
+        // The provider serves the exterior again (back from the level): the live patches follow.
+        app.insert_resource(TerrainWorld::new(std::sync::Arc::new(Named(mw_world::ids::exterior()))));
+        app.update();
+        assert_eq!(layers(&app, a), Some(exterior_layer), "the patch kept the level's layer");
     }
 }
