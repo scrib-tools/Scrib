@@ -51,11 +51,11 @@ producer yet. Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)
 A killed NPC or creature writes the `death` overlay blob of its placement (game ms, pinned;
-`mw_walkers_bevy/src/deaths.rs` `remember_deaths`), no pose. Where it lies is its rig's rest place, written like any actor
+`mw_walkers_bevy/src/deaths.rs` `remember_deaths`). Once the physics layer marks the corpse's pose `PoseAtRest` (Rapier ragdoll asleep, Delirium's frozen corpse), `remember_death_poses` keeps it as the `death_pose` blob (`sf_character_bevy::death::DeathPose`: joint locals + rig scale, ~21 B a joint, own version byte); it is cleared when the body moves again. Where it lies is its rig's rest place, written like any actor
 pose: at its cell's unload, in the save snapshot (`snapshot_overlay` -> `poses.rs` `persist_actor_poses`, which also saves
 living NPCs where they stand) and at a cell crossing (`crossing.rs`: dead bodies and Mover-less fighters re-home too). A
 character spawned from it gets `DiedBefore` (`sf_character_bevy/src/death.rs` `mark_died_before`) and dies again where it
-lies, no blow, once its ground is loaded (`lay_out_dead`, the walkers' `GroundReady` gate). A searched
+lies, no blow, once its ground is loaded (`lay_out_dead`, the walkers' `GroundReady` gate). With a kept pose (`RestPoseBefore`) it shows that pose from its first frame and dies lying still (BG-343): takeover kind `Rest` (Delirium: its frozen corpse, no fall), else the limp ragdoll spawned asleep (`sf_physics_bevy::RagdollAtRest`); without one (older save, a save mid-fall) it crumples as before. A searched
 body's `searched` blob re-dresses it from its saved store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`). Rides
 `sf/overlay`: no new section. Spec save.md "Dead actors".
 

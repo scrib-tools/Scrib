@@ -24,7 +24,8 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, WorldspaceRoot, from_grid};
 
-use super::{Ragdoll, RagdollMode, RagdollSource, RagdollStats, Ragdolls};
+use super::{Ragdoll, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls};
+use sf_anim_bevy::PoseAtRest;
 use crate::{Physics, PhysicsFocus, PhysicsPlugin};
 
 struct Walk(sf_anim::Clip);
@@ -314,4 +315,58 @@ fn get_up_lands_on_the_ground_without_a_pelvis_jump() {
     let n = Quat::from_rotation_z(20f32.to_radians()) * Vec3::Y;
     let surface = -(n.x * frame.x + n.z * frame.z) / n.y;
     assert!((frame.y - surface).abs() < 0.02, "frame {:.3} m above the ground", frame.y - surface);
+}
+
+/// save.md "Dead actors" (BG-343): a death ragdoll that comes to rest marks its pose `PoseAtRest`; a body laid out
+/// again in that pose (`RagdollAtRest`, the pose shown as its `PhysicsPose`) spawns its bodies asleep, shows the pose
+/// at full weight from the first frame and does not fall again.
+#[test]
+fn a_corpse_laid_out_in_its_rest_pose_lies_still() {
+    let mut s = scene(|_| RagdollMode::Death { crumple: false });
+    let mut rested = None;
+    for frame in 0..3600 {
+        s.app.update();
+        if s.app.world().get::<PoseAtRest>(s.body).is_some() {
+            rested = Some(frame);
+            break;
+        }
+    }
+    let rested = rested.expect("the limp corpse comes to rest within 60 s");
+    let world = s.app.world();
+    let kept = world.get::<PhysicsPose>(s.body).expect("the ragdoll's pose").clone();
+    assert!((kept.weight - 1.0).abs() < 1e-6, "at rest at full weight");
+    let frame = *world.get::<Transform>(s.body).expect("frame");
+    let base = WorldPos::new(IVec3::new(3, 0, -2), Vec3::new(10.0, 5.0, 20.0));
+    let lay = pelvis_world(&s, base).expect("pelvis");
+
+    // The same character spawned again (a reload): its frame where the corpse lay, the kept pose shown, at rest.
+    let mut t = scene(|_| RagdollMode::Death { crumple: false });
+    t.app.world_mut().entity_mut(t.body).insert((
+        frame,
+        PhysicsPose { pose: kept.pose.clone(), weight: 1.0, weights: Vec::new() },
+        PoseAtRest,
+        Ragdoll { skeleton: "biped".into(), delay: 0.0, mode: RagdollMode::Death { crumple: false } },
+        RagdollAtRest,
+    ));
+    let mut worst = (0.0f32, 0.0f32);
+    let mut pelvis_drift = 0.0f32;
+    for _ in 0..300 {
+        t.app.update();
+        let world = t.app.world();
+        let shown = world.get::<PhysicsPose>(t.body).expect("pose kept");
+        assert!((shown.weight - 1.0).abs() < 1e-6, "full weight from the first frame: {}", shown.weight);
+        for (a, b) in kept.pose.iter().zip(&shown.pose) {
+            worst.0 = worst.0.max(a.translation.distance(b.translation));
+            worst.1 = worst.1.max(a.rotation.angle_between(b.rotation));
+        }
+        if let Some(p) = pelvis_world(&t, base) {
+            pelvis_drift = pelvis_drift.max(p.distance(lay));
+        }
+    }
+    let stats = *t.app.world().resource::<RagdollStats>();
+    println!("rested after {rested} frames; laid out: joint drift {:.5} m / {:.5} rad, pelvis {:.5} m; {stats:?}", worst.0, worst.1, pelvis_drift);
+    assert_eq!((stats.spawned, stats.live, stats.awake), (1, 1, 0), "spawned once, asleep: {stats:?}");
+    assert!(t.app.world().get::<PoseAtRest>(t.body).is_some(), "still at rest");
+    assert!(worst.0 < 1e-4 && worst.1 < 1e-3, "the kept pose stays: {worst:?}");
+    assert!(pelvis_drift < 0.01, "no fall: the pelvis lies where it lay ({pelvis_drift} m)");
 }

@@ -8,7 +8,10 @@ use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, IVec3, Quat, Vec3};
 use bevy_transform::components::Transform;
 use sf_character::{CharacterState, OutfitKey};
-use sf_character_bevy::death::{DEATH_STATE_OWNER, DeathFact, DiedBefore, death_of, mark_died_before, record_death};
+use sf_anim::Trs;
+use sf_anim_bevy::{PhysicsPose, PoseAtRest};
+use sf_character_bevy::death::{DEATH_STATE_OWNER, DeathFact, DeathPose, DiedBefore, death_of, death_pose_of, mark_died_before, record_death, record_death_pose};
+use sf_physics_bevy::{Ragdoll, RagdollAtRest, RagdollMode};
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::{WorldPos, WorldTransform};
@@ -16,8 +19,8 @@ use sf_records::RecordId;
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, SpawnCx, WorldOverlay, WorldspaceRoot};
 
-use super::{lay_out_dead, remember_deaths};
-use crate::physics::{Dead, Kill, kills};
+use super::{lay_out_dead, remember_death_poses, remember_deaths};
+use crate::physics::{DEATH_HANDOFF, Dead, Kill, PhysicsTakeover, RagdollTakeover, TakeoverKind, kills};
 use crate::poses::{ActorPoseHook, ResidentActors, placement_yaw};
 use crate::walkers::ActorSpace;
 
@@ -54,7 +57,7 @@ fn app() -> App {
     app.init_resource::<WorldOverlay>()
         .init_resource::<ResidentActors>()
         .add_message::<Kill>()
-        .add_systems(Update, ((mark_died_before, lay_out_dead, kills).chain(), remember_deaths));
+        .add_systems(Update, ((mark_died_before, lay_out_dead, kills).chain(), remember_deaths, remember_death_poses));
     now(&mut app, 7_000);
     app
 }
@@ -197,4 +200,154 @@ fn a_body_spawned_dead_waits_for_its_ground() {
     app.world_mut().resource_mut::<TerrainHeightsMap>().0.clear();
     app.update();
     assert!(app.world().get::<Dead>(body).is_some(), "laid out once its ground is in");
+}
+
+// --- Rest pose (BG-343) ----------------------------------------------------------------------------------------------
+
+struct Walk(sf_anim::Clip);
+
+impl sf_anim_graph::CompileSource for Walk {
+    fn clip(&mut self, reference: &str) -> Result<(sf_bake::ProductKey, sf_anim::Clip), String> {
+        Ok((sf_bake::ProductKey::new("anim.cook", reference), self.0.clone()))
+    }
+    fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+        Err("none".into())
+    }
+}
+
+/// The fixture biped walking: an animator to lay out.
+fn asset() -> Arc<sf_anim_bevy::AnimAsset> {
+    use sf_anim::fixtures::{biped, gait};
+    let skeleton = biped();
+    let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let clip = sf_anim::cook_clip(&skeleton, &src, &sf_anim::ClipRules::default(), &sf_anim::CookSettings::default()).unwrap();
+    let ron = r#"(nodes: {"walk": Clip(clip: "walk")}, layers: [(node: "walk")])"#;
+    let graph = sf_anim_graph::compile_str("walk", ron, &skeleton, &mut Walk(clip.clone())).unwrap();
+    let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
+    Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
+}
+
+/// A lying pose for `joints` joints (made up: each joint turned and moved its own way).
+fn lying(joints: usize) -> DeathPose {
+    let joints = (0..joints)
+        .map(|j| {
+            let f = f32::from(u16::try_from(j).unwrap_or(u16::MAX));
+            Trs { translation: Vec3::new(0.01 * f, 0.1, -0.02 * f), rotation: Quat::from_rotation_x(0.1 * f).mul_quat(Quat::from_rotation_z(-0.05 * f)), scale: Vec3::ONE }
+        })
+        .collect();
+    DeathPose { rig_scale: Vec3::splat(0.97), joints }
+}
+
+/// A dressed body of placement [`ID`] with an animator on its rig (returns root, rig).
+fn animated_body(app: &mut App) -> (Entity, Entity) {
+    let (root, rig) = dressed_body(app.world_mut(), ID, at(10.0, 10.0), Vec3::ZERO, Vec3::ZERO);
+    app.world_mut().entity_mut(rig).insert(sf_anim_bevy::Animator::new(asset()));
+    (root, rig)
+}
+
+fn joints() -> usize {
+    asset().skeleton.len()
+}
+
+fn keep(app: &App, pose: &DeathPose) {
+    let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner);
+    record_death(&mut overlay, PlacementId(ID), DeathFact { died_ms: 3_000 });
+    record_death_pose(&mut overlay, PlacementId(ID), pose);
+}
+
+/// The kept pose as the save brings it back (encoded and decoded: rotations within the quantisation).
+fn as_loaded(pose: &DeathPose) -> DeathPose {
+    DeathPose::decode(&pose.encode()).expect("own layout")
+}
+
+#[test]
+fn a_corpse_that_kept_its_rest_pose_shows_it_at_once_and_lies_down_still_once_its_ground_is_in() {
+    use sf_terrain_bevy::TerrainHeightsMap;
+
+    let mut app = app();
+    app.init_resource::<crate::walkers::MwGround>().insert_resource(crate::walkers::GroundOnPhysics(false));
+    let mut heights = TerrainHeightsMap::default();
+    heights.0.entry(ws()).or_default();
+    app.insert_resource(heights);
+    let pose = lying(joints());
+    keep(&app, &pose);
+    let (root, rig) = animated_body(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    let loaded = as_loaded(&pose);
+    let world = app.world();
+    let shown = world.get::<PhysicsPose>(rig).expect("the kept pose shows before the ground is in");
+    assert_eq!((shown.pose.as_slice(), shown.weight), (loaded.joints.as_slice(), 1.0));
+    assert!(world.get::<PoseAtRest>(rig).is_some());
+    assert_eq!(world.get::<Transform>(rig).map(|t| t.scale), Some(Vec3::splat(0.97)), "the rig's scale as it lay");
+    assert!(world.get::<Dead>(root).is_none() && world.get::<Ragdoll>(rig).is_none(), "no physics over ground still streaming in");
+
+    app.world_mut().resource_mut::<TerrainHeightsMap>().0.clear();
+    app.update();
+    let world = app.world();
+    assert!(world.get::<Dead>(root).is_some(), "laid out dead");
+    let ragdoll = world.get::<Ragdoll>(rig).expect("no takeover layer: the limp ragdoll");
+    assert!(ragdoll.delay == 0.0 && ragdoll.mode == RagdollMode::Death { crumple: false }, "no death clip, no crumple: {ragdoll:?}");
+    assert!(world.get::<RagdollAtRest>(rig).is_some(), "spawned asleep in the kept pose");
+    assert_eq!(world.get::<PhysicsPose>(rig).map(|p| p.pose.clone()), Some(loaded.joints), "the pose untouched");
+}
+
+#[test]
+fn a_takeover_layer_takes_a_kept_pose_corpse_lying_still_and_an_old_save_still_crumples() {
+    let mut app = app();
+    let asked: Arc<std::sync::Mutex<Vec<TakeoverKind>>> = Arc::default();
+    let log = asked.clone();
+    app.insert_resource(RagdollTakeover(Arc::new(move |t: &PhysicsTakeover, _: &mut Commands| {
+        log.lock().unwrap_or_else(PoisonError::into_inner).push(t.kind);
+        t.kind == TakeoverKind::Rest
+    })));
+    keep(&app, &lying(joints()));
+    let (root, rig) = animated_body(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(*asked.lock().unwrap_or_else(PoisonError::into_inner), [TakeoverKind::Rest], "asked once, lying still");
+    assert!(app.world().get::<Dead>(root).is_some());
+    assert!(app.world().get::<Ragdoll>(rig).is_none(), "the layer holds it: no ragdoll");
+
+    // An older save (the fact, no pose) or a pose for another skeleton: the death as before, no kept pose shown.
+    for kept in [None, Some(lying(joints() + 1))] {
+        let mut app = super::tests::app();
+        {
+            let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner);
+            record_death(&mut overlay, PlacementId(ID), DeathFact { died_ms: 3_000 });
+            if let Some(pose) = &kept {
+                record_death_pose(&mut overlay, PlacementId(ID), pose);
+            }
+        }
+        let (root, rig) = animated_body(&mut app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(app.world().get::<Dead>(root).is_some());
+        assert!(app.world().get::<PhysicsPose>(rig).is_none(), "nothing kept shown");
+        let ragdoll = app.world().get::<Ragdoll>(rig).expect("the death clip, then the limp ragdoll");
+        assert!(ragdoll.delay == DEATH_HANDOFF && ragdoll.mode == RagdollMode::Death { crumple: true }, "{ragdoll:?}");
+    }
+}
+
+#[test]
+fn a_corpse_keeps_its_pose_while_it_lies_still_and_forgets_it_when_it_moves() {
+    let mut app = app();
+    record_death(&mut app.world().resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner), PlacementId(ID), DeathFact { died_ms: 3_000 });
+    let (root, rig) = animated_body(&mut app);
+    let pose = lying(joints());
+    app.world_mut().entity_mut(root).insert(Dead);
+    app.world_mut().entity_mut(rig).insert((PhysicsPose { pose: pose.joints.clone(), weight: 1.0, weights: Vec::new() }, Transform::from_scale(Vec3::splat(0.97))));
+    app.update();
+    let kept = |app: &App| death_pose_of(&app.world().resource::<WorldOverlay>().0.read().unwrap_or_else(PoisonError::into_inner), PlacementId(ID));
+    assert_eq!(kept(&app), None, "still falling: nothing kept");
+    app.world_mut().entity_mut(rig).insert(PoseAtRest);
+    app.update();
+    assert_eq!(kept(&app), Some(as_loaded(&pose)), "at rest: kept");
+    app.world_mut().entity_mut(rig).remove::<PoseAtRest>();
+    app.update();
+    assert_eq!(kept(&app), None, "moved again (a drag): forgotten");
+    assert!(death_of(&app.world().resource::<WorldOverlay>().0.read().unwrap_or_else(PoisonError::into_inner), PlacementId(ID)).is_some(), "still dead");
 }

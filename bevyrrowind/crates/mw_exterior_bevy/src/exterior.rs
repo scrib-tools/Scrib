@@ -330,6 +330,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
                 }
                 mw_walkers_bevy::physics::TakeoverKind::Knockdown => mw_delirium_bevy::knockdown_reaction(t.skeleton, t.placed, t.point, t.impulse),
                 mw_walkers_bevy::physics::TakeoverKind::Death => mw_delirium_bevy::death_reaction(t.skeleton, t.placed, t.point, t.impulse),
+                mw_walkers_bevy::physics::TakeoverKind::Rest => return mw_delirium_bevy::rest_reaction(commands, t.root, t.skeleton, t.placed),
             };
             let Some(reaction) = reaction else { return false };
             mw_delirium_bevy::request(commands, t.root, reaction);

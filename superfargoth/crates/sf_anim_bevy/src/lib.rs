@@ -823,6 +823,13 @@ pub struct PhysicsPose {
     pub weights: Vec<f32>,
 }
 
+/// On a character's `Animator` entity whose [`PhysicsPose`] is a body lying still (save.md "Dead actors"): the
+/// physics layer that owns it put it here once the body came to rest (a ragdoll asleep at full weight, an active
+/// ragdoll's frozen corpse) and takes it away when the body moves again. A host may keep that pose (a corpse's
+/// saved rest pose) only while this marker is on.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoseAtRest;
+
 impl PhysicsPose {
     /// The physics weight of joint `j`.
     pub fn joint_weight(&self, j: usize) -> f32 {

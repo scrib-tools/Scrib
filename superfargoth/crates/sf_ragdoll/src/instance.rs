@@ -157,6 +157,18 @@ fn conditioned_inertia(def: &RagdollDef, s: f32, reach: &[f32], settings: &Ragdo
 impl RagdollInstance {
     /// Inserts the ragdoll's bodies and joints at `pose`.
     pub fn spawn(world: &mut PhysicsWorld, def: &RagdollDef, pose: &SpawnPose<'_>, settings: &RagdollSettings) -> Self {
+        Self::spawn_bodies(world, def, pose, settings, false)
+    }
+
+    /// Inserts the ragdoll lying still at `pose` (a body laid out where it came to rest, save.md "Dead actors"): its
+    /// bodies go in asleep, as placed items do (`BodyKind::Dynamic { asleep: true }`: undisturbed until something
+    /// touches them), with no velocity (`pose.previous` and `root_velocity` are ignored).
+    pub fn spawn_asleep(world: &mut PhysicsWorld, def: &RagdollDef, pose: &SpawnPose<'_>, settings: &RagdollSettings) -> Self {
+        let still = SpawnPose { previous: None, root_velocity: Vec3::ZERO, ..*pose };
+        Self::spawn_bodies(world, def, &still, settings, true)
+    }
+
+    fn spawn_bodies(world: &mut PhysicsWorld, def: &RagdollDef, pose: &SpawnPose<'_>, settings: &RagdollSettings, asleep: bool) -> Self {
         let s = pose.scale;
         let mass = def.total_mass * s * s * s;
         let mut reach = vec![0.0f32; def.bodies.len()];
@@ -170,7 +182,7 @@ impl RagdollInstance {
             let j = usize::from(b.joint);
             let world_pose = body_world(b.local, &pose.model[j], &pose.root, s);
             let mut desc = BodyDesc::new(
-                BodyKind::Dynamic { asleep: false },
+                BodyKind::Dynamic { asleep },
                 world_pose,
                 ShapeRef::Capsule { r: b.shape.radius * s, half: b.shape.half * s },
                 settings.layer,
@@ -195,7 +207,9 @@ impl RagdollInstance {
                 let (axis, angle) = dq.to_axis_angle();
                 w = axis * (angle / dt);
             }
-            world.set_velocity(id, v, w);
+            if !asleep {
+                world.set_velocity(id, v, w);
+            }
             world.set_mode_mass(id, Some(mass));
             bodies.push(id);
         }

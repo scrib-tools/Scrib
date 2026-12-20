@@ -16,7 +16,8 @@
 //!   terminal), `Takeover::kill_by_hit` with a killing blow (its push and a weakened balancer for the dying window,
 //!   then the fall) or `Takeover::kill` without (`catchFall` at once), then near-limp `bodyRelax`, never handed back: the root stays `Held`
 //!   with [`DeliriumCorpse`]; once at rest the takeover is dropped and the body keeps its last `PhysicsPose` (frozen,
-//!   no more steps). A death it can't take after the claim (no rig) falls back to the limp ragdoll.
+//!   no more steps, marked `PoseAtRest` for the host to keep with the corpse). A corpse laid out again in its kept
+//!   pose (kind `Rest`, [`rest_reaction`]) is that frozen state from the start: no takeover, no fall. A death it can't take after the claim (no rig) falls back to the limp ragdoll.
 //! - **Step**: `FixedUpdate`, one Delirium step per fixed tick.
 //! - **Copy-back**: every frame the parts (interpolated between the last two steps) go into the takeover pose
 //!   (`pose_to_bones`; bones without a part keep the takeover pose) and to the animator as a [`PhysicsPose`] at
@@ -285,6 +286,18 @@ pub fn knockdown_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse
 pub fn death_reaction(skeleton: &str, placed: bool, point: WorldPos, impulse: Vec3) -> Option<DeliriumReaction> {
     let hit = (impulse.length_squared() > 1e-6).then_some(DeliriumHit { point, impulse, part: None, joint: None });
     (placed && HUMAN_SKELETONS.contains(&skeleton)).then_some(DeliriumReaction { hit, knock_down: false, kill: true, live_only: false, melee: false })
+}
+
+/// A human corpse laid out again in its kept rest pose (the walkers' takeover hook, kind `Rest`; save.md "Dead
+/// actors"): Delirium's own end state for a corpse, taken at once. The host already shows the pose (`PhysicsPose`,
+/// `PoseAtRest`); the root becomes a [`DeliriumCorpse`] with no takeover, so nothing steps and nothing falls. False
+/// for bodies Delirium does not take (beasts, creatures, unplaced): the host's limp ragdoll lays them out asleep.
+pub fn rest_reaction(commands: &mut Commands, root: Entity, skeleton: &str, placed: bool) -> bool {
+    let take = placed && HUMAN_SKELETONS.contains(&skeleton);
+    if take {
+        commands.entity(root).try_insert(DeliriumCorpse);
+    }
+    take
 }
 
 /// A character went back to its animation (on the root).
@@ -880,7 +893,7 @@ fn read_back(
                 if exploded {
                     warn!("delirium: dead {root} blew up: frozen at its last good pose");
                 }
-                corpses.push((root, l.takeover.dead.unwrap_or(0.0)));
+                corpses.push((root, l.body, l.takeover.dead.unwrap_or(0.0)));
             }
             continue;
         }
@@ -937,10 +950,12 @@ fn read_back(
     }
     // Corpses at rest leave the takeovers (no more steps or copy-back): the body keeps its last `PhysicsPose` and frame,
     // the root stays `Held` (and `DeliriumCorpse`).
-    for (root, secs) in corpses {
+    for (root, body, secs) in corpses {
         live.remove(&root);
         // Corpses are S6 (the Rapier ragdoll handover): no proxies on a frozen pose.
         commands.entity(root).try_remove::<BodyProxies>();
+        // The frozen pose is the body lying still: the host keeps it with the corpse (save.md "Dead actors").
+        commands.entity(body).try_insert(sf_anim_bevy::PoseAtRest);
         stats.corpses += 1;
         info!("delirium: {root} lies dead, pose frozen ({secs:.1} s after the kill)");
     }

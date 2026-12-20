@@ -33,7 +33,11 @@
 //!
 //! Hosts sample the get-up clip's first frame with [`clip_root_body`].
 //!
-//! Not yet: sleeping-pose persistence across deactivation, placed corpses.
+//! **Lying still** (save.md "Dead actors"): a ragdoll asleep at full weight marks its entity `PoseAtRest` (taken
+//! away when it wakes), so a host can keep that pose (a corpse's saved rest pose). A host that lays a body out
+//! again in a kept pose shows it as the entity's `PhysicsPose` at weight 1 and adds [`RagdollAtRest`] beside a
+//! `Death` request: the bodies spawn asleep from the first pose the animator shows (that pose), at full weight from
+//! the first frame, limp; nothing falls until something touches them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,7 +48,7 @@ use bevy_math::{Affine3A, Quat, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_anim::Trs;
-use sf_anim_bevy::{Animator, PhysicsPose};
+use sf_anim_bevy::{Animator, PhysicsPose, PoseAtRest};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ragdoll::{
     Drive, DriveParams, DriveTarget, HitImpulse, RagdollDef, RagdollInstance, RagdollSettings, ReactionClass, ReactionController, ReactionRequest, ReactionSet, ReactionState, Region, Sensed, SpawnPose,
@@ -128,6 +132,11 @@ pub struct Ragdoll {
     pub delay: f32,
     pub mode: RagdollMode,
 }
+
+/// Beside a [`Ragdoll`] `Death` request (module docs "Lying still"): the bodies spawn asleep from the pose the animator
+/// shows (the host's `PhysicsPose`), shown at full weight at once, never powered.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RagdollAtRest;
 
 /// A knocked-down character got up (the component and bodies are gone).
 #[derive(Message, Clone, Copy, Debug)]
@@ -266,7 +275,7 @@ fn handoff(
     mut physics: ResMut<Physics>,
     mut ragdolls: ResMut<Ragdolls>,
     mut stats: ResMut<RagdollStats>,
-    requests: Query<(Entity, &Ragdoll, &Animator)>,
+    requests: Query<(Entity, &Ragdoll, &Animator, Has<RagdollAtRest>)>,
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     roots: Query<&WorldspaceRoot>,
     mut commands: Commands,
@@ -284,7 +293,7 @@ fn handoff(
         keep
     });
     let Some(source) = source else { return };
-    for (entity, request, animator) in &requests {
+    for (entity, request, animator, still) in &requests {
         if let Some(l) = live.get_mut(&entity) {
             // A death on a live knockdown (the host replaced the request):
             // the same bodies crumple through the controller's terminal
@@ -302,7 +311,8 @@ fn handoff(
             p.dt = dt;
         }
         p.left -= dt;
-        if p.left > 0.0 {
+        // Lying still: from the first pose shown (the host's), never the skeleton's rest pose.
+        if p.left > 0.0 || (still && p.poses[1].is_none()) {
             continue;
         }
         let p = pending.remove(&entity).expect("present");
@@ -328,7 +338,7 @@ fn handoff(
         };
         let previous = p.poses[0].as_deref().map(|prev| (prev, p.dt));
         let pose = SpawnPose { root, scale, model: &model, previous, root_velocity: Vec3::ZERO };
-        let mut instance = RagdollInstance::spawn(world, &def, &pose, &config.settings);
+        let mut instance = if still { RagdollInstance::spawn_asleep(world, &def, &pose, &config.settings) } else { RagdollInstance::spawn(world, &def, &pose, &config.settings) };
         let budget = live.values().filter(|l| l.driving).count() < config.max_powered;
         // The controller owns the strength timeline (R2): a death crumples
         // along the set's death curves, a knockdown braces along its fall
@@ -337,7 +347,7 @@ fn handoff(
         let mut controller = ReactionController::new(config.reactions.clone());
         let seed = entity.to_bits();
         let (driving, class, body, point, impulse) = match &request.mode {
-            RagdollMode::Death { crumple } => (*crumple && budget, ReactionClass::Death, 0, WorldPos::default(), Vec3::ZERO),
+            RagdollMode::Death { crumple } => (*crumple && budget && !still, ReactionClass::Death, 0, WorldPos::default(), Vec3::ZERO),
             RagdollMode::Knockdown { point, impulse, .. } => {
                 let body = instance.nearest_body(world, *point);
                 if let Some(body) = body {
@@ -374,7 +384,8 @@ fn handoff(
                 target: model,
                 root,
                 scale,
-                weight: 0.0,
+                // Lying still: the host's pose shows already, so no blend in from the animation.
+                weight: if still { 1.0 } else { 0.0 },
                 weights,
                 controller,
                 regions,
@@ -416,7 +427,7 @@ fn read_back(
     physics: Res<Physics>,
     mut ragdolls: ResMut<Ragdolls>,
     mut stats: ResMut<RagdollStats>,
-    mut characters: Query<(&Animator, Option<&mut PhysicsPose>)>,
+    mut characters: Query<(&Animator, Option<&mut PhysicsPose>, Has<PoseAtRest>)>,
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     roots: Query<&WorldspaceRoot>,
     mut commands: Commands,
@@ -426,14 +437,20 @@ fn read_back(
     let (mut awake, mut stretch) = (0, 0.0f32);
     for (entity, l) in &mut ragdolls.live {
         let Some(w) = physics.worlds.get(&l.worldspace) else { continue };
-        let Ok((animator, pose)) = characters.get_mut(*entity) else { continue };
+        let Ok((animator, pose, marked)) = characters.get_mut(*entity) else { continue };
         let asleep = l.instance.asleep(w);
         awake += usize::from(!asleep);
         stretch = stretch.max(l.instance.max_stretch(w));
         let fading = l.weight < 1.0;
         l.weight = if config.fade > 0.0 { (l.weight + dt / config.fade).min(1.0) } else { 1.0 };
         if asleep && !fading && pose.is_some() {
+            if !marked {
+                commands.entity(*entity).try_insert(PoseAtRest);
+            }
             continue;
+        }
+        if marked {
+            commands.entity(*entity).try_remove::<PoseAtRest>();
         }
         // The pose is read back relative to the entity's current frame,
         // which first follows the ragdoll in every mode (heading and

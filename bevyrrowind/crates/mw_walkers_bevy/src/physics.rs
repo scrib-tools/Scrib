@@ -134,7 +134,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
                 auto.before(throw_ball).before(knockdown),
                 throw_ball,
                 (crate::deaths::lay_out_dead.after(sf_character_bevy::CharacterSystems), kills, knockdown, got_up, ragdoll_log).chain(),
-                crate::deaths::remember_deaths,
+                (crate::deaths::remember_deaths, crate::deaths::remember_death_poses),
                 peaks.after(sf_physics_bevy::PhysicsSystems::WriteBack),
                 shapes_log.after(sf_physics_bevy::ShapeSystems::Activate),
                 (attach_holder, carry_keys).chain().before(sf_physics_bevy::PhysicsSystems::Carry),
@@ -348,6 +348,11 @@ pub enum TakeoverKind {
     /// A death (terminal: never handed back). The character may already be the layer's (a
     /// takeover under way): the layer then turns it terminal.
     Death,
+    /// A corpse laid out again in the rest pose it kept (`crate::deaths::lay_out_dead`; save.md "Dead actors"): the
+    /// body already shows that pose at full physics weight. The layer takes it lying still, as its own corpses end
+    /// (no fall, nothing stepped); declined: the limp ragdoll spawns asleep in that pose
+    /// (`sf_physics_bevy::RagdollAtRest`).
+    Rest,
 }
 
 /// A hit, a knockdown or a death another physics layer may take over (combat-adapter.md "Ragdoll
