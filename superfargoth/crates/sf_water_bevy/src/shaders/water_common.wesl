@@ -866,7 +866,10 @@ fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shor
     let chop = fft_offset(p, disp, wave_s, x0, camera, vec2<f32>(1.0, 1.0), k);
     // A thin film rides a hair above its ground (Swash `water.wgsl:130`, W2): the beach's dry and drying cells never
     // lie in the ground, and the fragment's cover (`film_cover`) shows the ground through them.
-    let mapped = vec4(x0.x + chop.x, film_level(m.level, m.ground) + chop.y, x0.y + chop.z, chop.y);
+    // W3: sideways chop only where it cannot drag the waterline around (Swash `water.wgsl:148`, verbatim; the vertical
+    // chop stays). Measured before: 2.5-18 mm sideways at 5-30 cm depth, where Swash has none.
+    let side = smoothstep(0.35, 1.0, depth); // tunables: const (Swash verbatim, render/materials/water.wgsl:148)
+    let mapped = vec4(x0.x + chop.x * side, film_level(m.level, m.ground) + chop.y, x0.y + chop.z * side, chop.y);
     return mix(ocean, mapped, m.weight);
 }
 
