@@ -16,13 +16,18 @@
 //!   "Later: bolts and area").
 //! - **Outcome** ([`report_casts`]): the player's refused and failed casts are logged; the
 //!   message boxes (`sMagicSkillFail`, `sMagicInsufficientSP`, `sPowerAlreadyUsed`) are A5b's HUD.
+//! - **Skill use** ([`spell_skill_uses`], `FixedUpdate` after `EffectSystems::Out`): a successful
+//!   cast by the player of a source of class `Cast` (a SPEL of type Spell) without the always
+//!   succeeds flag (`spellIncreasesSkill`, `OpenMW` `ca5e2576` `spellutil.cpp:332-335`) uses the
+//!   school skill the cast chance picks (`mw_effects::spell_school`: the weakest school of its
+//!   effects, `spellutil.cpp:225-262`), `Spellcast_Success` 0 (`spellcasting.cpp:374-375`).
+//!   Powers, abilities and scrolls train nothing, as there.
 //! - **Dev** ([`console_cast`]): the console's `cast <spell>` (`mw_devtools_bevy`) sends a
 //!   request from the player at the click-selected actor, learning the spell first if the book
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
 //! Not yet: the cast animation and its release frame (the action layer, A5b: the request is the
-//! release), the skill use on a success (`Spellcast_Success`, stats S9, `mw_effects::spell_school`
-//! names the school), breaking Invisibility on a cast (A7), NPC casts (AI).
+//! release), breaking Invisibility on a cast (A7), NPC casts (AI).
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -35,8 +40,16 @@ use sf_effects_bevy::{
 };
 use sf_records::RecordId;
 use sf_rpg::PlayerId;
-use sf_stats_bevy::StatTick;
-use sf_stats_bevy::sf_stats::StatOwner;
+use sf_effects_bevy::sf_effects::{CastQuery, SourceClass};
+use sf_effects_bevy::EffectTableRes;
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
+
+use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+
+/// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
+// tunables: const (record format fact)
+pub const SPELLCAST_SUCCESS: u8 = 0;
 
 /// Salt bit of a cast's seed, so a cast and a drink on the same tick roll apart.
 const CAST_SEED_SALT: u64 = 1 << 31;
@@ -54,7 +67,65 @@ pub struct CastRequest {
 pub fn add(app: &mut App) {
     app.add_message::<CastRequest>()
         .add_systems(Update, (apply_cast_requests, report_casts))
-        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests));
+        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests))
+        .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
+}
+
+/// The effect tables a cast's school is read from.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct CastSchool<'w> {
+    sources: Option<Res<'w, SourceTableRes>>,
+    defs: Option<Res<'w, EffectTableRes>>,
+    fx: Option<Res<'w, MwEffectsRes>>,
+    gmst: Option<Res<'w, MwEffectGmstRes>>,
+    table: Option<Res<'w, StatTableRes>>,
+    index: Option<Res<'w, StatIndex>>,
+}
+
+/// The player's successful spell casts train their school (module docs, "Skill use").
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn spell_skill_uses(
+    mut events: MessageReader<EffectMessage>,
+    school: CastSchool,
+    sheets: Query<&Stats>,
+    mut out: MessageWriter<StatCommand>,
+) {
+    let player = StatOwner::Player(HOST_KEY);
+    let (Some(sources), Some(defs), Some(fx), Some(gmst), Some(table), Some(index)) =
+        (&school.sources, &school.defs, &school.fx, &school.gmst, &school.table, &school.index)
+    else {
+        events.clear();
+        return;
+    };
+    for EffectMessage(event) in events.read() {
+        let EffectEvent::CastSucceeded { caster, source, tick } = event else { continue };
+        if *caster != player {
+            continue;
+        }
+        let Some(def) = sources.0.get(source) else { continue };
+        if def.class != SourceClass::Cast || def.flags.always_succeeds {
+            continue;
+        }
+        let Some(stats) = index.get(player).and_then(|e| sheets.get(e).ok()) else { continue };
+        let q = CastQuery {
+            defs: &defs.0,
+            source,
+            class: def.class,
+            entries: &def.effects,
+            cost: def.cost,
+            always_succeeds: false,
+            cooldown: def.cooldown,
+            ready_at: None,
+            tick: *tick,
+            caster: stats.sheet.view(&table.0),
+            skill: None,
+        };
+        let Some(skill) = mw_effects::spell_school(&fx.0, gmst.0, &q).and_then(|k| table.0.find(k.as_str())) else {
+            continue;
+        };
+        let op = StatOp::UseSkill { skill, use_kind: SPELLCAST_SUCCESS, scale: 1.0 };
+        out.write(StatCommand::new(player, CauseKind::Rules, vec![op]));
+    }
 }
 
 /// Host side of [`CastRequest`] (see the module docs). Only the host player casts here.

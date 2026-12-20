@@ -61,6 +61,11 @@ pub const EFFECTS_BLOB_VERSION: u32 = 1;
 #[derive(Resource, Clone)]
 pub struct MwEffectsRes(pub Arc<MwEffects>);
 
+/// The effect GMSTs the records gave (`MwEffectGmst::from_db`), for rules read outside the cast
+/// model (`crate::cast::spell_skill_uses`: the school of a cast).
+#[derive(Resource, Clone, Copy)]
+pub struct MwEffectGmstRes(pub MwEffectGmst);
+
 /// Re-registered modifiers: `(owner, op, cause)`.
 pub type Modifiers = Vec<(StatOwner, StatOp, Cause)>;
 
@@ -97,6 +102,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
         .insert_resource(SourceTableRes(Arc::new(sources)))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
+        .insert_resource(MwEffectGmstRes(gmst))
         .insert_resource(EffectRulesRes(Arc::new(EffectRules::from_model(
             &MwModernEffectRules::default(),
         ))))

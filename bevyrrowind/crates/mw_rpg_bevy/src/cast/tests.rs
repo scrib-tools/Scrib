@@ -175,3 +175,39 @@ fn the_console_cast_learns_then_casts() {
     assert_eq!(stat(&app, hero, "magicka").1, magicka - 5.0);
     assert!(super::console_cast(app.world_mut(), "no_such_spell", None).is_err());
 }
+
+/// `Spellcast_Success` (`OpenMW` `spellcasting.cpp:374-375`): a successful cast of a spell trains
+/// its school once, use kind 0; a power trains nothing (`spellIncreasesSkill`).
+#[test]
+fn a_successful_spell_cast_trains_its_school_once() {
+    use sf_stats_bevy::StatMessage;
+    use sf_stats_bevy::sf_stats::StatEvent;
+
+    #[derive(Resource, Default)]
+    struct Used(Vec<(String, u8)>);
+    fn collect(mut events: MessageReader<StatMessage>, table: Res<StatTableRes>, mut used: ResMut<Used>) {
+        for StatMessage(e) in events.read() {
+            if let StatEvent::SkillUsed { skill, use_kind, .. } = e {
+                used.0.push((table.0.def(*skill).key.as_str().to_owned(), *use_kind));
+            }
+        }
+    }
+
+    let mut app = app();
+    app.init_resource::<Used>()
+        .add_systems(bevy_app::FixedUpdate, collect.after(sf_stats_bevy::StatSystems::Events));
+    learn(&mut app, HEAL_SPELL);
+    learn(&mut app, crate::effects::test_records::RACE_POWER);
+    cast(&mut app, PlayerId::HOST, HEAL_SPELL, None);
+    for _ in 0..10 {
+        app.update();
+    }
+    // The test MGEFs keep the record default school (0, Alteration).
+    assert_eq!(app.world().resource::<Used>().0, vec![("alteration".to_owned(), super::SPELLCAST_SUCCESS)]);
+
+    cast(&mut app, PlayerId::HOST, crate::effects::test_records::RACE_POWER, None);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Used>().0.len(), 1, "a power trains nothing");
+}
