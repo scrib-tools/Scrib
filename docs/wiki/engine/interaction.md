@@ -118,6 +118,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   **Dead bodies (2026-12-20):** a dead NPC or creature offers Search: the container window on its store, seeded from its
   record as its look (`mw_actors::body`, `mw_rpg_bevy/src/body_loot.rs`), takes free of crime, worn gear leaves the body.
   Deaths are not saved yet (a searched body is alive after a load, its looted store kept; `docs/bugs.md`).
+- **Down, no verbs** (BG-344). A player whose body is down (`sf_action_bevy::ActionRules::down`: its current move
+  is an `Owner::Physics` one, a knockdown or death) is offered nothing: `focus.rs` treats its candidates as empty, and
+  the game's focus ray (`mw_player_bevy` `update_focus`) shows no prompt.
 - **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
   Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::Grab(body)`. While the body's

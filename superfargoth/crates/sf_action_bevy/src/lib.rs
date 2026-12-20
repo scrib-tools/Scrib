@@ -108,6 +108,16 @@ pub struct ActionRules {
     pub slots: Box<dyn SlotSource + Send + Sync>,
 }
 
+impl ActionRules {
+    /// Whether `c`'s body is down (C2c): its current move is an [`sf_action::Owner::Physics`] one, a knockdown or a
+    /// death that a physics layer (or the move's own down clip) holds until the hand-back. The body takes no input
+    /// meanwhile (the step latches nothing), and hosts offer it nothing to do (no interaction verbs).
+    #[must_use]
+    pub fn down(&self, c: &ActionCharacter) -> bool {
+        self.rules.get(c.state.mov).is_some_and(|r| r.rule.owner == sf_action::Owner::Physics)
+    }
+}
+
 /// The chooser half of a character.
 #[derive(Component, Clone, Debug)]
 pub struct ActionCharacter {

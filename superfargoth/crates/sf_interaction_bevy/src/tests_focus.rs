@@ -373,3 +373,28 @@ fn the_command_is_the_best_verb_or_the_hold_list_choice_and_passes_validation() 
     expect.sort_unstable();
     assert_eq!(verbs, expect);
 }
+
+/// BG-344: a player whose body is down (its current move an `Owner::Physics` one: knocked down, a physics layer holding
+/// it) is offered nothing, whatever its candidates; back on its feet, the same candidates focus again.
+#[test]
+fn a_player_whose_body_is_down_is_offered_nothing() {
+    use sf_action::{ActionState, CharacterId, CharacterParams, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotTable};
+    use sf_action_bevy::{ActionCharacter, ActionRules};
+    let mut app = app();
+    let down = r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics, exits: [(on: HandBack, to: Rule("up"))]),
+        (id: "up", kind: Forced, category: Forced, slots: ["up"])]"#;
+    let mut b = RuleSetBuilder::new();
+    b.add_ron(&Origin::Framework, &sf_action::BASE_RULES).add_ron(&Origin::Mod("test".into()), down);
+    let slots = SlotTable::new().with("down", SlotInfo::looping()).with("up", SlotInfo::once(0.5));
+    app.insert_resource(ActionRules { rules: b.build().expect("rules"), slots: Box::new(slots) });
+    let user = InteractionUser { user: P1, actor: PLAYER, priority: 30, tags: SmallVec::new() };
+    let downed = ActionState::new(RuleKey::of("down"));
+    let body = app.world_mut().spawn((user, ActionCharacter::new(CharacterId(1), downed, CharacterParams::default()))).id();
+    tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], false)]);
+    assert_eq!(state(&app, P1).target(), None, "down: no target");
+    assert!(verbs(&app, P1).is_empty(), "down: no verbs");
+    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state = ActionState::new(RuleKey::of("loco"));
+    tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], false)]);
+    assert_eq!(state(&app, P1).target(), Some(BED), "on its feet: focused");
+    assert!(!verbs(&app, P1).is_empty(), "on its feet: verbs");
+}

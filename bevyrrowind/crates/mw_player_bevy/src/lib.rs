@@ -1207,11 +1207,14 @@ fn update_focus(
     corpses: Query<Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
+    (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
 ) {
     focus.target = None;
     focus.hit = None;
     let Some(db) = activation.db.as_deref() else { return };
-    if fade.is_active() || mode.paused {
+    // A body that is down (knocked down or dead under physics) can do nothing: nothing in focus, no prompt (BG-344).
+    let down = mode.body.and_then(|b| bodies.get(b).ok()).is_some_and(|c| rules.as_deref().is_some_and(|r| r.down(c)));
+    if fade.is_active() || mode.paused || down {
         return;
     }
     let Ok((cam, global, camera)) = cams.single() else { return };

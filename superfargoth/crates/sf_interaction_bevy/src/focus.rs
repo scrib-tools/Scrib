@@ -43,7 +43,8 @@ use sf_world::PlacementId;
 use smallvec::SmallVec;
 
 use crate::activate::offered_verbs;
-use crate::{ActivateCommand, ChangeOwners, InteractionClaims, InteractionDefs, InteractionIndex, InteractionStateTags};
+use crate::{ActivateCommand, ChangeOwners, InteractionClaims, InteractionDefs, InteractionIndex, InteractionStateTags, InteractionUser};
+use sf_action_bevy::{ActionCharacter, ActionRules};
 
 /// One player's focus query result for this fixed tick (the host's ray or cone).
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -240,7 +241,11 @@ pub(crate) fn focus(
     clips: Option<Res<crate::SeatClipSets>>,
     commits: Res<InteractionCommits>,
     owners: Option<Res<ChangeOwners>>,
+    (users, rules): (Query<(&InteractionUser, &ActionCharacter)>, Option<Res<ActionRules>>),
 ) {
+    // A player whose body is down (a knockdown or a death under physics: `ActionRules::down`) can do nothing: it is
+    // offered nothing, as with no candidates (no target, verbs or gesture).
+    let down = |player: UserKey| rules.as_deref().is_some_and(|r| users.iter().any(|(u, c)| u.user == player && r.down(c)));
     // The last message per player counts; the map keeps them sorted by player.
     let mut latest: BTreeMap<UserKey, &FocusCandidates> = BTreeMap::new();
     for m in candidates_in.read() {
@@ -251,11 +256,12 @@ pub(crate) fn focus(
     for (player, m) in latest {
         let f = focus.0.entry(player).or_default();
         let before = f.target;
-        if m.candidates.is_empty() {
+        let candidates: &[(PlacementId, f32)] = if down(player) { &[] } else { &m.candidates };
+        if candidates.is_empty() {
             f.stabilizer.clear();
         }
         let hold = m.held || f.machine.open();
-        let target = f.stabilizer.update(&m.candidates, hold, &params);
+        let target = f.stabilizer.update(candidates, hold, &params);
         let frozen = hold && target.is_some() && target == before;
         let input = inputs.get(&player);
         if !frozen {
