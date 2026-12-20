@@ -537,6 +537,8 @@ pub fn add(app: &mut App) {
 /// decides; the gate holds it while dead or blocked, and a load drops it). The arrival carries its
 /// travel's flag, so a door travel a blackout dropped leaves nothing behind for the load's arrival.
 fn travel_autosave(app: &mut App) {
+    // The rest plugin owns the message; registering it here too is idempotent, so the reader never depends on plugin order.
+    app.add_message::<mw_rpg_bevy::rest::RestEnded>();
     app.add_systems(Update, (autosave_on_arrival, autosave_on_rest));
 }
 
