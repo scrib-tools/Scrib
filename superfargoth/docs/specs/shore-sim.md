@@ -458,3 +458,17 @@ mark, a CHANGELOG line. An `engineer` takes M2-M4, D2, C2, C3 (GPU maths, cross-
 - **Presentation feeding gameplay:** S3c lets the local sim move swimmers and floaters; for co-op the host's readback must
   decide, or the query falls back to the rest level (net.md rule); decided when co-op starts.
 - **Terrain coupling cost:** `fill_bed` and layer 3 add work to the terrain passes; measured with `perf ab` on `level-coast`.
+
+## Sea state at the rim (as built 2026-12-21, owner's option A)
+
+The rim's twelve components come from the open sea's spectrum when `shore.swell.from_sea` is on (default; off = Swash's
+fixed swell, `shore.swell.height` and siblings, the A/B arm). `LongWaves::from_spectrum` (`sf_shore/src/swell.rs`): m0 of
+S(w) over cascades 0-1 (k from 2 pi / size(0) to the top of band 1), twelve equal-energy bands, amplitude sqrt(2 m0 / 12),
+directions = closed-form Donelan-Banner quantiles around the wind's `toward` paired by the golden ratio, band 5 first
+(`CARRIER`, a fixed slot), shoaled and Snell-refracted from `placement.far` to the rim (`shoal`, angle capped at 45 deg,
+components heading along or off the beach give 0), all scaled by min(1, `shore.swell.breaking` h_rim / Hs). Beyond the rim
+`sea_at` multiplies by `envelope` = min(G Hf, gamma h) / min(Hf, gamma h_rim), uploaded as `reach` = Hf / gamma
+(`SwellParams.world.w`, `LocalSwellUniform.step.y`); reach 0 = Swash's G. The render runtime rebuilds on any change of
+`OceanSpectrum` (the wind blended through a weather transition) and keeps each component's phase (`LongWaves::follow`).
+No `shore.swell.angle` offset in this mode. Tests: `sf_shore` `swell_tests`, `sf_water` `the_breaking_envelope_*`,
+`sf_water_bevy` `the_gpu_sea_at_agrees_with_the_cpu_twin` (reach 5), `sf_shore_bevy` `sea_drive_tests`.

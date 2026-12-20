@@ -10,7 +10,7 @@ use crate::params::{SwellParams, WaterParams};
 use crate::sand::{SandParams, sand_cells_for, transit_side};
 use crate::sea::SeaShape;
 use crate::step::{DriftClock, DriftTick, StepInput, TimeStep};
-use crate::swell::{LongWaves, Swell};
+use crate::swell::{LongWaves, SeaDrive, Swell};
 use crate::tunables::ShoreSettings;
 use crate::{GRAVITY, SeaState};
 
@@ -23,6 +23,16 @@ pub fn swell_for(settings: &ShoreSettings, frame: &ShoreFrame, toward: Vec2) -> 
     let local = frame.dir_to_local(toward);
     let direction = f64::from(local.y.atan2(local.x)) + settings.swell.direction;
     Swell { direction, ..settings.swell }
+}
+
+/// The rim's swell from the open sea's own spectrum (`shore-sim.md` "Sea state at the rim"): `sea`'s wind direction
+/// in the square's local frame (no `shore.swell.angle` offset: the rim and the FFT are one sea), shoaled from `far` to
+/// the rim `shelf` and capped at `shore.swell.breaking`.
+#[must_use]
+pub fn swell_from_sea(settings: &ShoreSettings, frame: &ShoreFrame, sea: &sf_water::SpectrumParams, cascades: &sf_water::Cascades, shelf: f64, far: f64) -> LongWaves {
+    let local = frame.dir_to_local(sea.wind.toward);
+    let drive = SeaDrive { sea, cascades, direction: f64::from(local.y.atan2(local.x)), shelf, far: far.max(shelf), breaking: f64::from(settings.breaking) };
+    LongWaves::from_spectrum(settings.swell, &drive)
 }
 
 /// What one frame's plan reads.
@@ -105,6 +115,11 @@ impl ShorePlanner {
     /// Rebuilds the swell components for a new swell setting (keeping the gain, clock and time).
     pub fn set_swell(&mut self, swell: Swell) {
         self.waves.set(swell);
+    }
+
+    /// Takes new components (a new sea state), each keeping its phase at the planner's time (`LongWaves::follow`).
+    pub fn follow_waves(&mut self, waves: LongWaves) {
+        self.waves.follow(waves, self.time);
     }
 
     /// Plans one frame (`World.step` + `Water.step`, `Water.ts:341-452`).

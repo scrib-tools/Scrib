@@ -40,10 +40,11 @@ use sf_shore::window::{ShoreHost, ShoreWindow, WindowState};
 use sf_shore::{
     FramePlan, PlanInput, RimTargets, ShoreFrame, ShorePlanner, ShoreSettings, ShoreSetup, ShoreSurface, Shift, StripFill, Swell, SwellParams,
     encode_readback_frame, readback_bytes, readback_mip, readback_row_bytes, readback_side, readback_total_bytes, swell_for,
+    swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
-use sf_water_bevy::{LocalSwell, WaterLocalSwell};
+use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use std::collections::HashMap;
 
@@ -268,11 +269,62 @@ pub(crate) struct ShoreFrameOut {
     pub(crate) foam_look: Option<FoamLookHandles>,
 }
 
+/// What drives the square's rim this frame (`shore-sim.md` "Sea state at the rim"): Swash's fixed swell, or the open
+/// sea's own spectrum (`shore.swell.from_sea`), its wind blended through a running weather transition as the FFT
+/// blends its two sea states.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum RimDrive {
+    Fixed(Swell),
+    Sea { sea: sf_shore::SpectrumParams, cascades: sf_shore::Cascades, breaking: f32 },
+}
+
+impl RimDrive {
+    /// The drive for `settings` with the open sea `ocean` at water time `t` (Swash's swell without one).
+    pub(crate) fn of(settings: &ShoreSettings, setup: &ShoreSetup, ocean: Option<&OceanSpectrum>, t: f64) -> Self {
+        match ocean {
+            Some(o) if settings.from_sea => {
+                let mut sea = o.params;
+                if let Some(from) = o.from_params() {
+                    let w = o.weight(t);
+                    sea.wind.speed = from.wind.speed + (sea.wind.speed - from.wind.speed) * w;
+                    sea.wind.toward = from.wind.toward.lerp(sea.wind.toward, w).try_normalize().unwrap_or(sea.wind.toward);
+                }
+                Self::Sea { sea, cascades: o.cascades.clone(), breaking: settings.breaking }
+            }
+            _ => Self::Fixed(swell_for(settings, &setup.frame, setup.toward)),
+        }
+    }
+
+    /// A planner for a new square, its components from this drive.
+    pub(crate) fn planner(&self, settings: &ShoreSettings, setup: &ShoreSetup) -> ShorePlanner {
+        let mut planner = ShorePlanner::new(swell_for(settings, &setup.frame, setup.toward), f64::from(setup.placement.shelf));
+        if let Self::Sea { sea, cascades, .. } = self {
+            planner.waves = swell_from_sea(settings, &setup.frame, sea, cascades, f64::from(setup.placement.shelf), f64::from(setup.placement.far));
+        }
+        planner
+    }
+
+    /// Hands a changed drive to a running planner: Swash's swell rebuilds, the sea's own keeps each component's phase.
+    pub(crate) fn apply(&self, planner: &mut ShorePlanner, settings: &ShoreSettings, setup: &ShoreSetup) {
+        match self {
+            Self::Fixed(swell) => planner.set_swell(*swell),
+            Self::Sea { sea, cascades, .. } => planner.follow_waves(swell_from_sea(
+                settings,
+                &setup.frame,
+                sea,
+                cascades,
+                f64::from(setup.placement.shelf),
+                f64::from(setup.placement.far),
+            )),
+        }
+    }
+}
+
 #[derive(Resource)]
 pub(crate) struct ShoreRuntime {
     pub(crate) square: Arc<ShoreSetup>,
     planner: ShorePlanner,
-    swell: Swell,
+    drive: RimDrive,
     ledger: Handle<ShaderBuffer>,
     readback_entity: Entity,
     spray_counts: Handle<ShaderBuffer>,
@@ -304,12 +356,12 @@ impl ShoreRuntime {
     pub(crate) fn for_test(square: Arc<ShoreSetup>, entities: [Entity; 3]) -> Self {
         let mut store = sf_tunables::Tunables::default();
         let settings = ShoreSettings::read(&mut store).expect("registers");
-        let swell = swell_for(&settings, &square.frame, square.toward);
+        let drive = RimDrive::Fixed(swell_for(&settings, &square.frame, square.toward));
         let grid_bed = square.bed.clone();
         let grid_frame = square.frame;
         Self {
-            planner: ShorePlanner::new(swell, f64::from(square.placement.shelf)),
-            swell,
+            planner: drive.planner(&settings, &square),
+            drive,
             square,
             ledger: Handle::default(),
             readback_entity: entities[0],
@@ -814,8 +866,9 @@ pub(crate) fn drive_shore(
     mut out: ResMut<ShoreFrameOut>,
     ground_window: Option<ResMut<GroundWindow>>,
     (mut water_images, mut image_assets, progress): LookParams<'_>,
-    water_frame: Option<Res<sf_water_bevy::WaterFrame>>,
+    (water_frame, ocean): (Option<Res<sf_water_bevy::WaterFrame>>, Option<Res<OceanSpectrum>>),
 ) {
+    let water_time = water_frame.as_deref().map_or(0.0, |f| f.time);
     // S5: the camera's render-space position plus the floating origin is the world position every frame uses.
     let origin_w = origin_offset(water_frame.as_deref());
     // S1, G1: the window's looks show once the render world has stepped its solver (and published its sand).
@@ -861,8 +914,8 @@ pub(crate) fn drive_shore(
                     despawn_runtime(&mut commands, &old);
                 }
                 let setup = square.0.clone();
-                let swell = swell_for(&settings, &setup.frame, setup.toward);
-                let planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
+                let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
+                let planner = drive.planner(&settings, &setup);
                 let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
                 let readback_entity = commands.spawn(Readback::buffer(ledger.clone())).id();
                 let spray_counts = assets.add(ShaderBuffer::with_size(16, RenderAssetUsages::default()));
@@ -876,7 +929,7 @@ pub(crate) fn drive_shore(
                 owned = Some(ShoreRuntime {
                     square: setup,
                     planner,
-                    swell,
+                    drive,
                     ledger,
                     readback_entity,
                     spray_counts,
@@ -903,10 +956,10 @@ pub(crate) fn drive_shore(
                 rt.level = make_level_readback(&mut commands, &mut assets, &rt.square, settings.readback_texels);
                 level.surface = None;
             }
-            let swell = swell_for(&settings, &rt.square.frame, rt.square.toward);
-            if swell != rt.swell {
-                rt.swell = swell;
-                rt.planner.set_swell(swell);
+            let drive = RimDrive::of(&settings, &rt.square, ocean.as_deref(), water_time);
+            if drive != rt.drive {
+                drive.apply(&mut rt.planner, &settings, &rt.square);
+                rt.drive = drive;
             }
             rt.planner.measured = f64::from(measured.measured);
             rt.planner.fastest = f64::from(measured.fastest);
@@ -969,6 +1022,7 @@ pub(crate) fn drive_shore(
                     domain: pack.world[0],
                     shelf: pack.world[1],
                     far: pack.world[2],
+                    reach: pack.world[3],
                     wave: pack.wave,
                     amp: pack.amp,
                     heading: pack.heading,
@@ -1071,8 +1125,8 @@ pub(crate) fn drive_shore(
                 return;
             };
             let setup = Arc::new(setup);
-            let swell = swell_for(&settings, &setup.frame, setup.toward);
-            let planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
+            let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
+            let planner = drive.planner(&settings, &setup);
             let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
             let readback_entity = commands.spawn(Readback::buffer(ledger.clone())).id();
             let spray_counts = assets.add(ShaderBuffer::with_size(16, RenderAssetUsages::default()));
@@ -1086,7 +1140,7 @@ pub(crate) fn drive_shore(
             owned = Some(ShoreRuntime {
                 square: setup,
                 planner,
-                swell,
+                drive,
                 ledger,
                 readback_entity,
                 spray_counts,
@@ -1112,10 +1166,10 @@ pub(crate) fn drive_shore(
             rt.level = make_level_readback(&mut commands, &mut assets, &rt.square, settings.readback_texels);
             level.surface = None;
         }
-        let swell = swell_for(&settings, &rt.square.frame, rt.square.toward);
-        if swell != rt.swell {
-            rt.swell = swell;
-            rt.planner.set_swell(swell);
+        let drive = RimDrive::of(&settings, &rt.square, ocean.as_deref(), water_time);
+        if drive != rt.drive {
+            drive.apply(&mut rt.planner, &settings, &rt.square);
+            rt.drive = drive;
         }
         rt.planner.measured = f64::from(measured.measured);
         rt.planner.fastest = f64::from(measured.fastest);
@@ -1203,6 +1257,7 @@ pub(crate) fn drive_shore(
                 domain: pack.world[0],
                 shelf: pack.world[1],
                 far: pack.world[2],
+                reach: pack.world[3],
                 wave: pack.wave,
                 amp: pack.amp,
                 heading: pack.heading,

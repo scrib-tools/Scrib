@@ -89,7 +89,8 @@ pub struct SwellParams {
     /// The grid's centre in the window's anchored local frame, metres (`shore-sim.md` "The window"): the swell
     /// phases and `sea_at` stay anchored while the grid moves under them (D2; zero for a square at its anchor).
     pub origin: [f32; 2],
-    /// Domain size, shelf depth, far depth, 0 (our addition; Swash's `WORLD_WGSL`).
+    /// Domain size, shelf depth, far depth (our addition; Swash's `WORLD_WGSL`), the components' breaking reach
+    /// (`SeaState::reach`).
     pub world: [f32; 4],
 }
 
@@ -97,7 +98,7 @@ impl SwellParams {
     /// The uniform for `state` on a square of `shape`.
     #[must_use]
     pub fn new(state: &SeaState, shape: SeaShape) -> Self {
-        Self { wave: state.wave, amp: state.amp, heading: state.heading, origin: [0.0, 0.0], world: [shape.domain, shape.shelf, shape.far, 0.0] }
+        Self { wave: state.wave, amp: state.amp, heading: state.heading, origin: [0.0, 0.0], world: [shape.domain, shape.shelf, shape.far, state.reach] }
     }
 
     /// The same with the grid's centre at `origin` metres in the window's anchored local frame.

@@ -1572,7 +1572,35 @@ fn sample_swell() -> LocalSwell {
     // One component: k slightly off the axes so both slopes move, amplitude 0.4 m, travelling some way off the axes.
     wave[0] = [0.05, 0.02, 0.7, 0.3];
     amp[0] = [0.4, 0.2, 0.8, 0.6];
-    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, wave, amp, heading: [0.8, 0.6] }
+    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, reach: 0.0, wave, amp, heading: [0.8, 0.6] }
+}
+
+/// Sea state at the rim: beyond the rim the height follows the depth-limited envelope, 1 at the rim, the plain shoaling
+/// gain while nothing breaks, the surf zone's growth to the open sea's height when the rim is capped; `sea_at` is
+/// continuous across the rim with it.
+#[test]
+fn the_breaking_envelope_is_one_at_the_rim_and_grows_through_the_surf_zone() {
+    use crate::local_swell::envelope;
+    let shelf = 2.2;
+    for reach in [0.0f32, 1.0, 2.2, 3.0, 6.0] {
+        assert_eq!(envelope(shelf, reach, shelf, 1.0), 1.0, "reach {reach}");
+    }
+    // Unbroken at the rim (reach below the rim depth): the shoaling gain itself.
+    assert!((envelope(shelf, 1.5, 6.0, 0.93) - 0.93).abs() < 1e-6);
+    assert_eq!(envelope(shelf, 0.0, 6.0, 0.93), 0.93);
+    // Capped at the rim (reach 6 m): min(0.93 * 6, h) / 2.2 grows with the depth until the open sea's own height.
+    assert!((envelope(shelf, 6.0, 4.0, 0.95) - 4.0 / 2.2).abs() < 1e-6);
+    assert!((envelope(shelf, 6.0, 9.0, 0.93) - 0.93 * 6.0 / 2.2).abs() < 1e-6);
+    // `sea_at` across the rim: the same height just inside and just outside.
+    let swell = LocalSwell { reach: 6.0, ..sample_swell() };
+    let at = DVec2::new(f64::from(swell.at.x), f64::from(swell.at.y));
+    for (dx, dz) in [(0.0, -36.0), (36.0, 5.0)] {
+        let inside = swell.sea_at(at + DVec2::new(dx * 0.9999, dz * 0.9999), 0.0);
+        let outside = swell.sea_at(at + DVec2::new(dx * 1.0001, dz * 1.0001), 0.0);
+        assert!((inside.height - outside.height).abs() < 2e-3, "seam at ({dx}, {dz}): {inside:?} vs {outside:?}");
+    }
+    let out = swell.sea_at(at + DVec2::new(0.0, -36.0 - 120.0), 0.0);
+    assert!(out.height.is_finite() && out.velocity.iter().all(|v| v.is_finite()));
 }
 
 #[test]

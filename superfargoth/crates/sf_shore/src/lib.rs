@@ -51,7 +51,7 @@ pub mod window;
 pub use frame::{ShoreFrame, ShorePlacement};
 pub use level::{ShoreSetup, solver_cells};
 pub use params::{IMPULSES_SIZE, MAX_SUBSTEPS, SOURCES_SIZE, SWELL_PARAMS_SIZE, SwellParams, WATER_PARAMS_SIZE, WaterParams};
-pub use plan::{FramePlan, PlanInput, ShorePlanner, swell_for};
+pub use plan::{FramePlan, PlanInput, ShorePlanner, swell_for, swell_from_sea};
 pub use rim::{DRY, HELD, Outside, RimTargets, SEA, SHARE_TEXELS};
 pub use sand::{SAND_PARAMS_SIZE, SAND_WORLD_LOCAL, SandParams, SandSettings};
 pub use sea::{SeaSample, SeaShape};
@@ -62,7 +62,9 @@ pub use surface::{
     readback_row_bytes, readback_side, readback_total_bytes,
 };
 pub use step::{DriftClock, TimeStep};
-pub use swell::{LongWaves, SeaState, Swell};
+pub use swell::{LongWaves, RimSea, SeaDrive, SeaState, Swell};
+/// The open sea's spectrum types the rim's swell is built from ([`LongWaves::from_spectrum`]).
+pub use sf_water::{Cascades, SpectrumParams};
 pub use tunables::{ShoreSettings, TUNABLES};
 pub use window::{CoastProbe, LevelCoast, ShoreHost, ShoreWindow, Shift, TerrainCoast, WindowFrame, WindowState, entering_axis, entering_rects, shift_quantum};
 
@@ -75,6 +77,8 @@ mod rim_tests;
 mod splash_tests;
 #[cfg(test)]
 mod surface_tests;
+#[cfg(test)]
+mod swell_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -536,6 +536,7 @@ mod tests {
                 domain: frame.size,
                 shelf: 2.4,
                 far: 9.9,
+                reach: 0.0,
                 wave,
                 amp,
                 heading: [0.8, 0.6],

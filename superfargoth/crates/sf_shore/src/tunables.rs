@@ -48,7 +48,7 @@ pub const READBACK_TEXELS: Def<u32> = def!(count "shore.readback_texels" = 128)
     .help("Texels per side of the surface mip read back for the CPU water query: more = finer, more readback traffic")
     .source(Source::Guess)
     .group(Group::Water);
-shore_float!(SWELL_HEIGHT, "shore.swell.height", 0.42, 0.0, 1.0, Unit::Meters, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Significant swell height on the shore's rim, m");
+shore_float!(SWELL_HEIGHT, "shore.swell.height", 0.42, 0.0, 1.0, Unit::Meters, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Significant swell height on the shore's rim with the sea's own swell off (shore.swell.from_sea), m");
 shore_float!(SWELL_PERIOD, "shore.swell.period", 7.7, 4.0, 16.0, Unit::Seconds, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Peak period of the groundswell, s");
 shore_float!(SWELL_ANGLE, "shore.swell.angle", -9.0, -40.0, 40.0, Unit::Degrees, "Swash 3ff9796 src/app/settings.ts:41", "Swell direction off the sea's own, degrees");
 shore_float!(SWELL_SPREADING, "shore.swell.spreading", 25.0, 5.0, 75.0, Unit::None, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Directional spreading s_max of the younger swell");
@@ -56,6 +56,14 @@ shore_float!(SWELL_PEAKEDNESS, "shore.swell.peakedness", 7.0, 1.0, 10.0, Unit::N
 shore_float!(SWELL_REGULAR, "shore.swell.regular", 0.9, 0.0, 1.0, Unit::Ratio, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Share of the swell's energy in the groundswell");
 shore_float!(SWELL_CROSSING, "shore.swell.crossing", std::f32::consts::FRAC_PI_4, 0.0, 1.2, Unit::None, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Angle between the two swell systems, radians");
 shore_float!(SWELL_YOUNG_PEAK, "shore.swell.young_peak", 1.15, 1.0, 1.5, Unit::Ratio, "Swash 3ff9796 src/ocean/longwaves.ts:196", "Peak frequency of the younger swell over the groundswell's");
+/// `shore.swell.from_sea`: the rim's swell comes from the open sea's spectrum (wind, fetch), shoaled to the rim and
+/// capped by breaking (`shore-sim.md` "Sea state at the rim"); off = Swash's fixed swell (`shore.swell.height` and its
+/// siblings), the panel's A/B arm.
+pub const SWELL_FROM_SEA: Def<bool> = def!(bool "shore.swell.from_sea" = true)
+    .help("The shore's swell follows the open sea's wind (off: Swash's fixed swell from shore.swell.height)")
+    .source(Source::Reference("DECISIONS.md 2026-12-20 big waves at the shore square, option A"))
+    .group(Group::Water);
+shore_float!(SWELL_BREAKING, "shore.swell.breaking", 0.68, 0.3, 1.0, Unit::Ratio, "Swash 339d120 docs/notes/sea-field.md:28 (crests break at 0.78 h) and ocean-scales.md:109 (highest wave 1.1-1.2 Hs)", "Highest significant swell height over depth at the rim before the sea breaks");
 shore_float!(SWELL_RAMP, "shore.swell.ramp", 6.0, 0.0, 30.0, Unit::Seconds, "Swash 3ff9796 src/sim/World.ts:21", "Seconds over which the swell grows after a start");
 shore_float!(RIM, "shore.rim", 6.0, 1.0, 12.0, Unit::Meters, "Swash 3ff9796 src/sim/Water.ts:113", "Width of the rim that follows the open sea, m");
 shore_float!(MANNING, "shore.manning", 0.021, 0.01, 0.05, Unit::None, "Swash 3ff9796 src/sim/Water.ts:109", "Bed friction, Manning n, s/m^(1/3)");
@@ -120,7 +128,7 @@ pub const WINDOW_WARMUP_PER_FRAME: Def<f32> = def!(float "shore.window.warmup_pe
 /// The crate's list (game CATALOG, plugin registration).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED, &AUDIO, &CELLS, &READBACK_TEXELS, &SWELL_HEIGHT, &SWELL_PERIOD, &SWELL_ANGLE, &SWELL_SPREADING, &SWELL_PEAKEDNESS, &SWELL_REGULAR, &SWELL_CROSSING,
-    &SWELL_YOUNG_PEAK, &SWELL_RAMP, &RIM, &MANNING, &CALM, &FOAM_GAIN, &FOAM_LIFE, &FRAME_DT_MAX, &WARMUP, &DRIFT_PERIOD,
+    &SWELL_YOUNG_PEAK, &SWELL_FROM_SEA, &SWELL_BREAKING, &SWELL_RAMP, &RIM, &MANNING, &CALM, &FOAM_GAIN, &FOAM_LIFE, &FRAME_DT_MAX, &WARMUP, &DRIFT_PERIOD,
     &WIND, &WIND_ANGLE, &SAND, &SAND_TRANSPORT, &SAND_LEVELLING, &SAND_SCOUR, &SAND_RECOVERY, &SAND_FILM_TIME, &MAX_STEPS,
     &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_FOLLOW,
     &JOIN_RIVER_RIM, &JOIN_MIN_DEPTH, &JOIN_REACH_WIDTHS,
@@ -168,6 +176,10 @@ pub struct ShoreSettings {
     pub readback_texels: u32,
     /// Swell settings; `direction` is the offset added to the sea's own direction, radians.
     pub swell: Swell,
+    /// The rim's swell from the open sea's spectrum (`shore.swell.from_sea`); off = `swell`.
+    pub from_sea: bool,
+    /// Highest Hs over depth at the rim before breaking (`shore.swell.breaking`).
+    pub breaking: f32,
     pub ramp: f32,
     pub rim: f32,
     pub manning: f32,
@@ -214,6 +226,8 @@ impl ShoreSettings {
                 crossing: f64::from(f(store, &SWELL_CROSSING)?),
                 young_peak: f64::from(f(store, &SWELL_YOUNG_PEAK)?),
             },
+            from_sea: b(store, &SWELL_FROM_SEA)?,
+            breaking: f(store, &SWELL_BREAKING)?,
             ramp: f(store, &SWELL_RAMP)?,
             rim: f(store, &RIM)?,
             manning: f(store, &MANNING)?,

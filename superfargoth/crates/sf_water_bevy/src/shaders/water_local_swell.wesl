@@ -19,7 +19,8 @@ struct LocalSwell {
     frame: vec4<f32>,
     // Local +X and +Z in render xz (`ShoreFrame::ex`, `ez`).
     axes: vec4<f32>,
-    // ours: the previous frame's time step s (phases at t - dt, `local_swell_earlier`), 0, 0, 0.
+    // ours: the previous frame's time step s (phases at t - dt, `local_swell_earlier`); y: the components' breaking
+    // reach m (`swell_envelope`, 0 = Swash's shoaling gain); 0, 0.
     step: vec4<f32>,
 }
 
@@ -29,6 +30,7 @@ fn sea_heading(ls: LocalSwell) -> vec2<f32> { return ls.heading.xy; }
 fn domain_size(ls: LocalSwell) -> f32 { return ls.frame.z; }
 fn shelf_depth(ls: LocalSwell) -> f32 { return ls.heading.z; }
 fn far_depth(ls: LocalSwell) -> f32 { return ls.heading.w; }
+fn swell_reach(ls: LocalSwell) -> f32 { return ls.step.y; }
 
 fn scene_shelter(xz: vec2<f32>, heading: vec2<f32>) -> f32 {
     return 1.0;
@@ -97,6 +99,14 @@ struct SeaSample {
 // wavenumber ratio of the carrying wave for all components). The carrying wave is component 0, the
 // groundswell at the peak period (ocean/longwaves.ts), with most of the energy. Inside the square all of
 // this is the shelf swell of the solver's rim.
+// ours (sea state into the square, `shore-sim.md` "Sea state at the rim"): the height gain beyond the rim, the CPU's
+// `sf_water::local_swell::envelope`: min(shoal Hf, gamma h) / min(Hf, gamma h_rim) written with reach = Hf / gamma (the
+// depth at which the unbroken rim swell breaks). 1 at the rim, `shoal` while nothing breaks; reach 0 = `shoal`.
+fn swell_envelope(shelf: f32, reach: f32, depth: f32, shoal: f32) -> f32 {
+    if (reach <= 0.0) { return shoal; }
+    return min(shoal * reach, depth) / max(min(reach, shelf), 1e-6);
+}
+
 fn sea_at(ls: LocalSwell, xz: vec2<f32>, footprint: f32) -> SeaSample {
     let w0 = sea_wave(ls, 0);
     var gain = scene_shelter(xz, sea_heading(ls));
@@ -113,7 +123,7 @@ fn sea_at(ls: LocalSwell, xz: vec2<f32>, footprint: f32) -> SeaSample {
         let kd = sea_wavenumber(w0.z, depth);
         let n0 = 0.5 + k0 * shelf_depth(ls) / sinh(2.0 * k0 * shelf_depth(ls));
         let nd = 0.5 + kd * depth / sinh(2.0 * kd * depth);
-        gain *= sqrt(kd * n0 / (k0 * nd));
+        gain *= swell_envelope(shelf_depth(ls), swell_reach(ls), depth, sqrt(kd * n0 / (k0 * nd)));
         ratio = kd / k0;
         // In front of the beach z is stretched into a phase coordinate that runs rho times as fast.
         let out = max(-0.5 * domain_size(ls) - xz.y, 0.0);

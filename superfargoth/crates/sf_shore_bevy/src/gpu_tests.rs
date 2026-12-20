@@ -197,7 +197,7 @@ pub(crate) struct Sim {
     sense_sense: wgpu::ComputePipeline,
     sense_sum: wgpu::Buffer,
     ledger: wgpu::Buffer,
-    planner: ShorePlanner,
+    pub(crate) planner: ShorePlanner,
     settings: ShoreSettings,
     shape: SeaShape,
     dt: f64,

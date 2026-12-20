@@ -1520,7 +1520,7 @@ fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> Local
         heading: Vec4::new(swell.heading[0], swell.heading[1], swell.shelf, swell.far),
         frame: Vec4::new(at.x, at.y, swell.domain, 1.0),
         axes: Vec4::new(swell.ex.x, swell.ex.y, swell.ez.x, swell.ez.y),
-        step: Vec4::new(dt, 0.0, 0.0, 0.0),
+        step: Vec4::new(dt, swell.reach, 0.0, 0.0),
     }
 }
 

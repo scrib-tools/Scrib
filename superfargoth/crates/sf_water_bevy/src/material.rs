@@ -38,7 +38,8 @@ pub struct LocalSwellUniform {
     pub frame: Vec4,
     /// (local +X in render xz, local +Z in render xz).
     pub axes: Vec4,
-    /// (the previous frame's time step s for the motion vectors, 0, 0, 0).
+    /// (the previous frame's time step s for the motion vectors, the components' breaking reach m
+    /// ([`sf_water::local_swell::envelope`]), 0, 0).
     pub step: Vec4,
 }
 

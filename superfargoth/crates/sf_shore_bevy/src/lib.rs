@@ -47,6 +47,8 @@ mod level_map_tests;
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
+mod sea_drive_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 mod sand_tests;
