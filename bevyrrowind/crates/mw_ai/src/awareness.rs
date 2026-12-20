@@ -184,6 +184,9 @@ pub fn classic_concealment(g: &AwarenessGmst, t: &Sneaker, o: &Observer, at: &Ge
 }
 
 /// `awarenessCheck` with the roll given (0..=99): whether `o` notices `t` (module docs).
+///
+/// Not called by the game: its Sneak use (`mw_player_bevy::sneak_use`) and sneak eye take noticing from the `sf_ai`
+/// awareness meter the sight runs, not a second roll. Kept for a classic arm.
 #[must_use]
 pub fn awareness_check(g: &AwarenessGmst, t: &Sneaker, o: &Observer, at: &Geometry, roll: u8) -> bool {
     !o.out && f32::from(roll) >= classic_concealment(g, t, o, at)

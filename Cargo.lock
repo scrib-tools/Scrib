@@ -5441,6 +5441,7 @@ dependencies = [
  "mw_environment_bevy",
  "mw_game_core",
  "mw_interaction",
+ "mw_player_bevy",
  "mw_records",
  "mw_rpg",
  "mw_rpg_bevy",

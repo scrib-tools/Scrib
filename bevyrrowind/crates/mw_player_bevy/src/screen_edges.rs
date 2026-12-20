@@ -67,6 +67,17 @@ fn attach(mut commands: Commands, new: Query<Entity, (With<PlayerCamera>, Withou
     }
 }
 
+/// Whether `actor` sides with the host player: something it has to do, now or after a fight, is to follow or escort
+/// them (`OpenMW`'s side with the target, [`mw_ai::policy::options`]).
+pub(crate) fn sides_with_host(directives: Option<&AiDirectives>, actor: ActorKey) -> bool {
+    let player = ActorKey::player(HOST_KEY);
+    let with_player = |kind: &DirectiveKind| match kind {
+        DirectiveKind::Follow(who) | DirectiveKind::Escort { who, .. } => *who == player && mw_ai::policy::options(kind).side_with_target,
+        _ => false,
+    };
+    directives.and_then(|d| d.get(actor)).is_some_and(|stack| stack.iter().any(|d| with_player(&d.spec.kind)))
+}
+
 /// Everyone who could notice the player.
 #[derive(SystemParam)]
 struct Onlookers<'w, 's> {
@@ -82,12 +93,7 @@ impl Onlookers<'_, '_> {
     /// Whether `actor` sides with the player: something it has to do, now or after a fight, is to follow or escort them
     /// (`OpenMW`'s side with the target, [`mw_ai::policy::options`]).
     fn companion(&self, actor: ActorKey) -> bool {
-        let player = ActorKey::player(HOST_KEY);
-        let with_player = |kind: &DirectiveKind| match kind {
-            DirectiveKind::Follow(who) | DirectiveKind::Escort { who, .. } => *who == player && mw_ai::policy::options(kind).side_with_target,
-            _ => false,
-        };
-        self.directives.as_ref().and_then(|d| d.get(actor)).is_some_and(|stack| stack.iter().any(|d| with_player(&d.spec.kind)))
+        sides_with_host(self.directives.as_deref(), actor)
     }
 
     /// How aware of the player the most aware of them is, 0 to 1. Who has a concern about the player

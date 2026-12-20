@@ -18,7 +18,7 @@
 //!   fall use (`Acrobatics_Fall`, `character.cpp:2272`) waits for fall damage.
 //!
 //! Every raise (any source) shows a toast ([`raised_toast`], Fluent `skill-raised`). The level-up screen is not
-//! built: the tally ticks, the screen is `docs/bugs.md`. Not here yet: security, sneak, magic, alchemy,
+//! built: the tally ticks, the screen is `docs/bugs.md`. Sneak: [`crate::sneak_use`]. Not here yet: security, magic, alchemy,
 //! mercantile (dialogue) and speechcraft (dialogue) already call it from their own systems.
 
 use bevy_app::{App, FixedUpdate};
@@ -50,6 +50,7 @@ pub mod kind {
     pub const RUN_SECOND: u8 = 0;
     pub const SWIM_SECOND: u8 = 1;
     pub const JUMP: u8 = 0;
+    pub const AVOID_NOTICE: u8 = 0;
 }
 
 /// The skill a weapon record's type trains (`weapontype.cpp`, `Weapon::getEquipmentSkill`), as the sheet's stat key.
@@ -80,7 +81,7 @@ pub fn armour_skill(material: TagId) -> &'static str {
 }
 
 /// One `UseSkill` op for the stat `key`, `None` when the sheet has no such skill.
-fn use_op(table: &StatTable, key: &str, use_kind: u8) -> Option<StatOp> {
+pub(crate) fn use_op(table: &StatTable, key: &str, use_kind: u8) -> Option<StatOp> {
     Some(StatOp::UseSkill { skill: table.find(key)?, use_kind, scale: 1.0 })
 }
 
