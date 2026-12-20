@@ -979,7 +979,9 @@ pub(crate) fn drive_shore(
                 ez: setup.frame.ez,
                 size: setup.frame.size,
                 cells: setup.cells as f32,
-                fade: if stepped(&setup) { 1.0 } else { 0.0 },
+                // The map's weight (0 during the warm-up, as the map input's fade): the J5 join cuts the rivers'
+                // meshes where the map draws them.
+                fade: if stepped(&setup) { out.weight } else { 0.0 },
                 drift_mix,
             });
             set_ground_window(
@@ -1737,6 +1739,7 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
                 mapped_at_creation: false,
             })),
             sampler: Arc::new(sampler),
+            rim: view(&solver.rim_targets),
         }));
     }
     if gpu.sand.is_none() {

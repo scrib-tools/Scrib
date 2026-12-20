@@ -115,6 +115,11 @@ pub(crate) fn uniform_buf(device: &wgpu::Device, data: &[u8]) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: data, usage: wgpu::BufferUsages::UNIFORM })
 }
 
+/// A 1 x 1 rim target texture of zeros (kind 0, no held rim) for map inputs composed without a solver.
+pub(crate) fn no_rim(device: &wgpu::Device) -> wgpu::TextureView {
+    crate::gpu::make_texture(device, "no_rim", 1, 1, wgpu::TextureFormat::Rgba32Float, wgpu::TextureUsages::TEXTURE_BINDING).1
+}
+
 pub(crate) fn map_texture(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("join_level_map"),
@@ -309,6 +314,63 @@ fn the_query_and_the_underwater_views_cross_the_joins_and_match_the_map_readback
     // 4. The map readback: the shore window's input on the water level map, composed on a map whose finest texel is
     //    the readback texel (72 m / 128 = 0.5625 m), compared with the CPU query inside the window and with the sea
     //    outside it.
+    let (a, b, o, t) = compose_map(&sim, &setup);
+    let (mut probes, mut outside, mut held) = (0, 0, 0);
+    for j in 0..MAP_TEXELS {
+        for i in 0..MAP_TEXELS {
+            let xz = DVec2::new(f64::from(o.x) + (f64::from(i) + 0.5) * t, f64::from(o.y) + (f64::from(j) + 0.5) * t);
+            let got_a = texel_at(&a, 0, i, j, true);
+            let got_b = texel_at(&b, 0, i, j, false);
+            let local = setup.frame.to_local(Vec2::new(xz.x as f32, xz.y as f32));
+            let e = 0.5 * f64::from(WINDOW_SIDE) - f64::from(local.x.abs().max(local.y.abs()));
+            if e > 3.5 {
+                // The shore input's mask is 1 there: the map holds the sim's level, ground, flow; the query answers
+                // from the same readback inside the window.
+                let Some(s) = water.sample(at(xz.x, 0.0, xz.y)) else { continue };
+                if s.depth <= 0.35 {
+                    continue;
+                }
+                let wet_around = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].iter().all(|&(dx, dz)| {
+                    water.sample(at(xz.x + dx * t, 0.0, xz.y + dz * t)).is_some_and(|q| q.depth > 0.3)
+                });
+                if !wet_around {
+                    continue;
+                }
+                probes += 1;
+                assert!((f64::from(got_a[0]) - s.height).abs() < 5e-3, "map level at {xz:?}: {} vs query {}", got_a[0], s.height);
+                let ground = s.height - f64::from(s.depth);
+                assert!((f64::from(got_a[1]) - ground).abs() < 5e-3, "map ground at {xz:?}: {} vs query {ground}", got_a[1]);
+                assert!((got_a[2] - 1.0).abs() < 1e-4 && (got_a[3] + 1.0).abs() < 1e-4, "map weight/body at {xz:?}: {got_a:?}");
+                let (vx, vz) = (f64::from(s.velocity.x), f64::from(s.velocity.z));
+                assert!((f64::from(got_b[0]) - vx).abs() < 5e-3 && (f64::from(got_b[1]) - vz).abs() < 5e-3, "map flow (world XZ) at {xz:?}: ({}, {}) vs query ({vx}, {vz})", got_b[0], got_b[1]);
+            } else if xz.x > 20.0 && e > -0.5 * t && xz.y.abs() < 3.0 {
+                // BG-328: over the held (river) rim the map holds the river at weight 1, never the sea, from a texel
+                // past the edge through the mask's 3 m; its level is the query's (the network blended into the
+                // readback by the mask) within 5 mm.
+                let s = water.sample(at(xz.x, 0.0, xz.y)).expect("the river at the rim");
+                held += 1;
+                assert!((got_a[2] - 1.0).abs() < 1e-4, "held rim weight at {xz:?} (e {e:.2}): {got_a:?}");
+                assert!((f64::from(got_a[0]) - s.height).abs() < 5e-3, "held rim level at {xz:?} (e {e:.2}): {} vs query {}", got_a[0], s.height);
+            } else if xz.x < -50.0 {
+                // Outside the window over the sea: the map's sea default against the query's sea body.
+                outside += 1;
+                assert!(got_a[0].abs() < 1e-4 && got_a[2].abs() < 1e-4 && got_a[3] < 0.0, "default A at {xz:?}: {got_a:?}");
+                assert!(got_b[0].abs() < 1e-3 && got_b[1].abs() < 1e-3 && (got_b[3] - 1.0).abs() < 1e-3, "default B at {xz:?}: {got_b:?}");
+                let s = water.sample(at(xz.x, 0.0, xz.y)).expect("the sea outside the window");
+                assert!(s.height.abs() < 1e-6 && s.velocity.length() < 1e-6, "query sea at {xz:?}: {s:?}");
+            }
+        }
+    }
+    println!("J6 joins: {probes} window probes, {outside} sea probes, {held} held rim probes, kinds {kinds:?}");
+    assert!(probes > 100, "enough wet window texels compared: {probes}");
+    assert!(outside > 100, "enough default sea texels compared: {outside}");
+    assert!(held > 20, "enough held rim texels compared: {held}");
+}
+
+/// The shore window's input composed on a two-level water level map whose finest texel is the readback texel
+/// (72 m / 128 = 0.5625 m), over the sea default (level 0, ground -2, weight 0; flow 0, sea share 1): maps A and B
+/// read back, level 0's origin and texel size.
+fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, bevy_math::Vec4, f64) {
     let layout = sf_water::LevelMapLayout { levels: MAP_LEVELS, texels: MAP_TEXELS, finest: f64::from(WINDOW_SIDE / 128.0) };
     let map_frame = LevelMapFrame { layout, eye: DVec2::new(f64::from(WINDOW_AT), 0.0), origin_cell: IVec3::ZERO, sea_level: 0.0 };
     let map_uniform = uniform_for(layout, map_frame.eye, map_frame.origin_cell, map_frame.sea_level);
@@ -368,6 +430,7 @@ fn the_query_and_the_underwater_views_cross_the_joins_and_match_the_map_readback
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&map_b_view) },
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(foam) },
             wgpu::BindGroupEntry { binding: 9, resource: uniform_buf(&sim.device, &[0u8; 16]).as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&sim.solver.rim_view) },
         ],
     });
     {
@@ -381,47 +444,5 @@ fn the_query_and_the_underwater_views_cross_the_joins_and_match_the_map_readback
     }
     let a = read_map(&sim.device, &sim.queue, &map_a, 16);
     let b = read_map(&sim.device, &sim.queue, &map_b, 8);
-    let t = layout.texel_size(0);
-    let o = map_uniform.origins[0];
-    let (mut probes, mut outside) = (0, 0);
-    for j in 0..MAP_TEXELS {
-        for i in 0..MAP_TEXELS {
-            let xz = DVec2::new(f64::from(o.x) + (f64::from(i) + 0.5) * t, f64::from(o.y) + (f64::from(j) + 0.5) * t);
-            let got_a = texel_at(&a, 0, i, j, true);
-            let got_b = texel_at(&b, 0, i, j, false);
-            let local = setup.frame.to_local(Vec2::new(xz.x as f32, xz.y as f32));
-            let e = 0.5 * f64::from(WINDOW_SIDE) - f64::from(local.x.abs().max(local.y.abs()));
-            if e > 3.5 {
-                // The shore input's mask is 1 there: the map holds the sim's level, ground, flow; the query answers
-                // from the same readback inside the window.
-                let Some(s) = water.sample(at(xz.x, 0.0, xz.y)) else { continue };
-                if s.depth <= 0.35 {
-                    continue;
-                }
-                let wet_around = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].iter().all(|&(dx, dz)| {
-                    water.sample(at(xz.x + dx * t, 0.0, xz.y + dz * t)).is_some_and(|q| q.depth > 0.3)
-                });
-                if !wet_around {
-                    continue;
-                }
-                probes += 1;
-                assert!((f64::from(got_a[0]) - s.height).abs() < 5e-3, "map level at {xz:?}: {} vs query {}", got_a[0], s.height);
-                let ground = s.height - f64::from(s.depth);
-                assert!((f64::from(got_a[1]) - ground).abs() < 5e-3, "map ground at {xz:?}: {} vs query {ground}", got_a[1]);
-                assert!((got_a[2] - 1.0).abs() < 1e-4 && (got_a[3] + 1.0).abs() < 1e-4, "map weight/body at {xz:?}: {got_a:?}");
-                let (vx, vz) = (f64::from(s.velocity.x), f64::from(s.velocity.z));
-                assert!((f64::from(got_b[0]) - vx).abs() < 5e-3 && (f64::from(got_b[1]) - vz).abs() < 5e-3, "map flow (world XZ) at {xz:?}: ({}, {}) vs query ({vx}, {vz})", got_b[0], got_b[1]);
-            } else if xz.x < -50.0 {
-                // Outside the window over the sea: the map's sea default against the query's sea body.
-                outside += 1;
-                assert!(got_a[0].abs() < 1e-4 && got_a[2].abs() < 1e-4 && got_a[3] < 0.0, "default A at {xz:?}: {got_a:?}");
-                assert!(got_b[0].abs() < 1e-3 && got_b[1].abs() < 1e-3 && (got_b[3] - 1.0).abs() < 1e-3, "default B at {xz:?}: {got_b:?}");
-                let s = water.sample(at(xz.x, 0.0, xz.y)).expect("the sea outside the window");
-                assert!(s.height.abs() < 1e-6 && s.velocity.length() < 1e-6, "query sea at {xz:?}: {s:?}");
-            }
-        }
-    }
-    println!("J6 joins: {probes} window probes, {outside} sea probes, kinds {kinds:?}");
-    assert!(probes > 100, "enough wet window texels compared: {probes}");
-    assert!(outside > 100, "enough default sea texels compared: {outside}");
+    (a, b, map_uniform.origins[0], layout.texel_size(0))
 }

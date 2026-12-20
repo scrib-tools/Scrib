@@ -105,8 +105,9 @@ Kept from 2026-12-18 (text in the archive): 1 fidelity (solvers verbatim, WGSL t
 float32-filterable checked not forced, 8 pipeline constants as shader defs. Replaced: 3 (placement), 5 (the sea), 6 (the
 scene toggle) by:
 
-9. **One water surface.** The sim writes into the water level map; our clipmap draws sea, shore, lakes and rivers. No
-   holes, no second mesh, no patches. Exceptions with their own mesh are named in `water-seams.md` (falls, stacked volumes).
+9. **One water surface.** The sim writes into the water level map; our clipmap draws sea and shore. No holes, no
+   patches. Exceptions with their own mesh are named in `water-seams.md`: falls, stacked volumes, and rivers and lakes
+   (owner 2026-12-20: their own simulation and mesh; the clipmap meets them at the shore window's held rim, J5).
 10. **Sand is terrain.** The bed is what the terrain draws minus layer 3; sand height minus bed is layer 3 in the window;
     wetness and film feed the terrain material, which gets Swash's sand look on sand layers. Render-only (collider, feet,
     navmesh stay on base + edits) until G5/G6.

@@ -308,6 +308,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         local_dt: 0.0,
         foam_look: None,
         level_map: None,
+        held_by_meshes: false,
     };
     crate::params(&shared, &crate::WaterLook::default(), None, false)
 }

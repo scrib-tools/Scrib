@@ -82,6 +82,14 @@ The network solve (`sf_water::network`, RF-6) and guide bodies (FL-5a) write the
 as rest inputs. Their meshes stop drawing (switch `water.network.draw` = `mesh` | `map`, the live A/B arm), RF-6's looks
 (ripples by current, `river_ness` fade, mirror plane from `mirror_plane`) read the map instead. Falls keep their sheets.
 
+**Amended 2026-12-20 (owner): rivers and lakes keep their own simulation and mesh** (`water.network.draw` = `mesh`, the
+default; `map` stays the A/B arm). On `mesh` no network is in the map; the clipmap meets them only inside the shore
+window: over held rim cells (J2 kind 2) the window's input writes weight 1 at `mix(held level, sim, mask)` (sea share =
+mask) and 1.5 texels past the window's edge (BG-328 fixed on both arms); a sloping mesh discards where the window's
+analytic weight is > 0 (`WaterParams.join.x`), the ocean, while the map holds no rest body, discards outside the window
+over land and over held texels (`join.y`). Each pixel has one owner; both stand at the river's level at the cut.
+Known: outside the window the sea still draws under a river mouth below sea level (as before 12-19).
+
 ### 5. Query
 
 The CPU query keeps analytic shapes (deterministic): dry spaces first (`water-volumes.md`), then the window's readback
@@ -104,7 +112,7 @@ Network foam at a kind-2 rim relaxes into the sim's foam; the sim's foam leaving
 | `water.level_map.finest_m` | m | 0.05 | 0.02..0.5 | Swash cell at High (72 m / 1536) |
 | `water.clipmap.base_spacing` | m | 0.03125 (Low/Medium 0.0625) | 0.015..0.5 | water-seams.md M4 (High window cells 72/1536 = 0.047 m) |
 | `water.clipmap.rings` | rings | 10 (Low/Medium 9) | 4..14 | water-seams.md M4 (~1 km extent, +3 x 128² vertices) |
-| `water.network.draw` | - | map | mesh, map | ours (A/B switch) |
+| `water.network.draw` | - | mesh | mesh, map | owner 2026-12-20 (rivers and lakes keep their own mesh; map = A/B arm) |
 | `shore.join.river_rim` | m | 12 | 4..30 | Guess; SWASH manual 5.3 sponge width |
 | `shore.join.min_depth` | m | 0.02 | 0.005..0.2 | Guess |
 | `shore.join.reach_widths` | widths | 3 | 1..10 | Guess; distance `S` falls up-river, in river widths at the rim (`shore.join.*` in sf_shore) |

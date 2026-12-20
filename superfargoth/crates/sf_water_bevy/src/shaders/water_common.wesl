@@ -141,6 +141,10 @@ struct WaterParams {
     // Swash's foam look inside the shore window (F1, `foam_swash.rs`): (drift phase B blend weight, window fade 0..1;
     // 0, 0). All zero with `shore_frame.z == 0`: no shore window, the Swash foam style draws no foam.
     foam_look7: vec4<f32>,
+    // The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, owner
+    // 2026-12-20): x 1 on a sloping mesh body (it leaves the shore window's weighted area to the clipmap), y 1 on the
+    // ocean while no rest body is in the map (it draws no held water outside the window); z, w 0.
+    join: vec4<f32>,
 }
 
 // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,

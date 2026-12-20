@@ -420,21 +420,31 @@ fn environment_along(P: vec3<f32>, dir: vec3<f32>, perceptual_roughness: f32, fr
 // the square's local axes, B-spline sampled as Swash `surface_at` does), turned to render xz, and the window's weight
 // there (Swash `domain_mask` times the fade): (slope x, slope z, weight). Zero outside the window or before it steps.
 fn window_slope(xz: vec2<f32>) -> vec3<f32> {
-    let frame = water.shore_frame;
-    let fade = water.foam_look7.y;
-    if frame.z <= 0.0 || fade <= 0.0 {
+    let k = window_weight(xz);
+    if k <= 0.0 {
         return vec3<f32>(0.0);
     }
+    let frame = water.shore_frame;
     let ex = water.shore_axes.xy;
     let ez = water.shore_axes.zw;
     let d = xz - frame.xy;
     let local = vec2<f32>(dot(d, ex), dot(d, ez));
-    let k = smoothstep(0.1, 3.0, 0.5 * frame.z - max(abs(local.x), abs(local.y))) * fade;
-    if k <= 0.0 {
-        return vec3<f32>(0.0);
-    }
     let s = sample_smooth(foam_look_slope, foam_look_sampler, local / frame.z + 0.5).xy;
     return vec3<f32>(ex * s.x + ez * s.y, k);
+}
+
+// The shore window's weight at render-space `xz`: Swash's `domain_mask` times the fade, as the window's level map
+// input writes it (`sf_shore_bevy` `shore_level_map.wesl`), computed from the window's frame. 0 outside the window
+// or without one.
+fn window_weight(xz: vec2<f32>) -> f32 {
+    let frame = water.shore_frame;
+    let fade = water.foam_look7.y;
+    if frame.z <= 0.0 || fade <= 0.0 {
+        return 0.0;
+    }
+    let d = xz - frame.xy;
+    let local = vec2<f32>(dot(d, water.shore_axes.xy), dot(d, water.shore_axes.zw));
+    return smoothstep(0.1, 3.0, 0.5 * frame.z - max(abs(local.x), abs(local.y))) * fade;
 }
 
 fn swash_foam_look(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, depth: f32, normal: vec3<f32>, view_dir: vec3<f32>, frag: vec2<f32>, world: vec4<f32>) -> vec4<f32> {
@@ -622,6 +632,11 @@ fn heading_ripples(k: f32, place: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: f3
 // The phase noise's seed (`sw_noise`; the surf lace uses 7, 11 and 13).
 const FLOW_NOISE_SEED = 17u;
 
+// How far below 1 the map's sea share reads as held water (J5): the open sea writes exactly 1, the map's B channel is
+// half floats.
+// tunables: const (format: f16 resolution near 1 is 2^-11)
+const JOIN_SEA_SHARE = 1e-3;
+
 // `water.show` (`WATER_TERMS`, a diagnosis view; the shipped pipeline links none of it): one part of the water's light alone
 // at its true brightness, or which part is the largest. The parts add up to the drawn colour.
 @if(WATER_TERMS)
@@ -688,6 +703,13 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         discard;
     }
     if water.waves.z > 0.5 && (any(in.lagrangian < water.bounds.xy) || any(in.lagrangian > water.bounds.zw)) {
+        discard;
+    }
+    // J5 (owner 2026-12-20): a river's or lake's own mesh stops where the shore window weighs in; the clipmap draws
+    // the water there from the window's map input, which holds the river's level at the window's held rim and a
+    // texel and a half past it, so the two surfaces meet at one height along the window's mask.
+    let joined = window_weight(in.lagrangian);
+    if water.join.x > 0.5 && joined > 0.0 {
         discard;
     }
     // A river's join (`WATER_RIVERNESS`, `sf_water::joins`): over its mixing zone the ribbon thins out and
@@ -758,6 +780,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // a river or the shore window above the sea's level) is (M1). (The swash lifts the water up to its land margin onto
     // the beach, W-GERSTNER.)
     if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
+        discard;
+    }
+    // J5: rivers and lakes on their own meshes. Past the shore window's mask the clipmap draws no held water (the
+    // window's held-rim texels past its edge, sea share < 1) and no water over land: the mesh owns those pixels.
+    if water.join.y > 0.5 && joined <= 0.0 && (sh.x < -max(2.0, water.swash3.x) || ms.sea_share < 1.0 - JOIN_SEA_SHARE) {
         discard;
     }
     // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;

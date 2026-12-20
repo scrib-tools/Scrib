@@ -199,6 +199,10 @@ pub struct WaterParams {
     /// The Swash foam look's window inputs (F1, `foam_swash.rs` `WaterFoamLook`): (drift phase B weight, fade 0..1;
     /// 0, 0). All zero: no shore window, the Swash foam style draws nothing.
     pub foam_look7: Vec4,
+    /// The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, owner
+    /// 2026-12-20): x 1 on a sloping mesh body (discarded where the shore window weighs in, which the clipmap draws),
+    /// y 1 on the ocean while the map holds no rest body (no held water drawn past the window's edge); z, w 0.
+    pub join: Vec4,
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,

@@ -1489,6 +1489,9 @@ struct Shared<'a> {
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
+    /// No rest body is in the map: rivers and lakes are drawn by their own meshes, and the clipmap draws held water
+    /// only inside the shore window (`water-seams.md` J5, `WaterParams::join`).
+    held_by_meshes: bool,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1573,6 +1576,10 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
     // The clipmap draws the water level map's rivers and lakes (J5): a sloping water there takes the mirror
     // tolerance (`mirror_share`), the level surface keeps all of the SSPR (`mirror.x` 0).
     let map_on = map.is_some();
+    // J5 (owner 2026-12-20): a river's or lake's sloping mesh leaves the shore window's weighted area to the clipmap,
+    // which draws the river's level at the window's held rim; the window's frame and fade ride along (no foam cells).
+    let join_mesh = slopes && surface.is_some();
+    let window = s.foam_look.filter(|_| ocean || join_mesh);
     WaterParams {
         phase01: Vec4::new(phase[0].x, phase[0].y, phase[1].x, phase[1].y),
         phase23: Vec4::new(phase[2].x, phase[2].y, phase[3].x, phase[3].y),
@@ -1649,17 +1656,11 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         mirror: Vec4::new(if slopes || (ocean && map_on) { s.slip.max(1e-4) } else { 0.0 }, 0.0, 0.0, 0.0),
         looks,
         chop_k,
-        shore_frame: match (ocean, s.foam_look) {
-            (true, Some(l)) => {
-                let at = render_xz(DVec2::new(f64::from(l.at.x), f64::from(l.at.y)), frame.origin_cell);
-                Vec4::new(at.x, at.y, l.size, l.cells)
-            }
-            _ => Vec4::ZERO,
-        },
-        shore_axes: match (ocean, s.foam_look) {
-            (true, Some(l)) => Vec4::new(l.ex.x, l.ex.y, l.ez.x, l.ez.y),
-            _ => Vec4::ZERO,
-        },
+        shore_frame: window.map_or(Vec4::ZERO, |l| {
+            let at = render_xz(DVec2::new(f64::from(l.at.x), f64::from(l.at.y)), frame.origin_cell);
+            Vec4::new(at.x, at.y, l.size, if ocean { l.cells } else { 0.0 })
+        }),
+        shore_axes: window.map_or(Vec4::ZERO, |l| Vec4::new(l.ex.x, l.ex.y, l.ez.x, l.ez.y)),
         // The ocean's local swell (S3b): off on bounded bodies and falling sheets.
         local_swell: if surface.is_none() {
             s.local_swell.map_or_else(LocalSwellUniform::default, |l| local_swell_uniform(l, s.local_dt, frame.origin_cell))
@@ -1669,10 +1670,8 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         // The water level map (M4): the ocean draws it; bounded bodies keep map_shape.x 0 until J4 puts them in.
         map_origins: map.map_or([Vec4::ZERO; MAX_LEVELS], |u| u.origins),
         map_shape: map.map_or(Vec4::ZERO, |u| u.shape),
-        foam_look7: match (ocean, s.foam_look) {
-            (true, Some(l)) => Vec4::new(l.drift_mix, l.fade, 0.0, 0.0),
-            _ => Vec4::ZERO,
-        },
+        foam_look7: window.map_or(Vec4::ZERO, |l| Vec4::new(if ocean { l.drift_mix } else { 0.0 }, l.fade, 0.0, 0.0)),
+        join: Vec4::new(f32::from(u8::from(join_mesh && window.is_some())), f32::from(u8::from(ocean && map_on && s.held_by_meshes)), 0.0, 0.0),
     }
 }
 
@@ -1799,6 +1798,8 @@ fn drive(
             WaterBody::Fall(..) | WaterBody::Pending => None,
         })
         .collect();
+    // No rest body in the map: rivers and lakes draw by their own meshes (J5, `WaterParams::join`).
+    let held_by_meshes = rest.as_ref().is_none_or(|r| r.bodies().is_empty());
     // The water level map's sloping water (J5): its rest bodies' levels feed the mirror plane like shown
     // sloping meshes do, so a river or lake drawn through the map mirrors in `mirror_plane`.
     if level_map.frame.is_some()
@@ -1860,6 +1861,7 @@ fn drive(
         local_dt: local_swell.as_ref().map_or(0.0, |l| l.dt),
         foam_look: foam_look.as_deref(),
         level_map: level_map.frame.as_ref(),
+        held_by_meshes,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let (mut any, mut seen, mut sea_shown) = (false, false, false);

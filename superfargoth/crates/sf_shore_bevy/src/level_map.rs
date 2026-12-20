@@ -27,6 +27,10 @@ use sf_water_bevy::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapP
 /// Compute workgroup side of `compose_shore` (`shore_level_map.wesl`).
 const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
 
+/// Texels added on every side of a level's window rectangle: the held rim's texels past the window's edge
+/// (`HELD_SKIRT` 1.5 in `shore_level_map.wesl`, J5), rounded up.
+const SKIRT_TEXELS: f64 = 2.0; // tunables: const (format: the shader's HELD_SKIRT rounded up)
+
 /// The window in the solver's world frame (from `ShoreSetup::frame` and `sea_level`), as the map input needs it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ShoreMapWindow {
@@ -70,6 +74,8 @@ pub(crate) struct ShoreMapViews {
     pub(crate) foam_side: Arc<wgpu::Buffer>,
     /// Linear clamp sampler, as the solver reads its own textures (`Water.ts` sampler).
     pub(crate) sampler: Arc<wgpu::Sampler>,
+    /// The rim targets (J2, `Rgba32Float`: held level, local current, kind), read by the nearest cell (J5 held rims).
+    pub(crate) rim: Arc<wgpu::TextureView>,
 }
 
 /// What `extract` hands the input's prepare closure this frame; `None` fields skip the input.
@@ -83,7 +89,7 @@ pub(crate) struct ShoreLevelMapShared {
 #[derive(Resource)]
 pub(crate) struct ShoreLevelMapState(pub(crate) Arc<Mutex<ShoreLevelMapShared>>);
 
-/// The input's bind group layout (`group(0)`, bindings 0-9).
+/// The input's bind group layout (`group(0)`, bindings 0-10).
 pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
     let filtered = TextureSampleType::Float { filterable: true };
     BindGroupLayoutDescriptor::new(
@@ -101,6 +107,7 @@ pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
                 texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
                 texture_2d(filtered),
                 uniform_buffer_sized(false, NonZeroU64::new(16)),
+                texture_2d(TextureSampleType::Float { filterable: false }),
             ),
         ),
     )
@@ -108,7 +115,8 @@ pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
 
 /// The window uniform for one map frame: render-space centre and sea-level offset (under the floating origin),
 /// and per level the texel rectangle whose centres fall inside the window's bounding box (the rotated square's
-/// AABB; the shader then applies Swash's `domain_mask` per texel).
+/// AABB, widened by [`SKIRT_TEXELS`] for the held rims' texels past the edge; the shader then applies Swash's
+/// `domain_mask` per texel).
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub(crate) fn shore_level_uniform(window: &ShoreMapWindow, frame: &LevelMapFrame) -> ShoreLevelUniform {
     let cell = f64::from(sf_coords::GRID_CELL);
@@ -127,11 +135,11 @@ pub(crate) fn shore_level_uniform(window: &ShoreMapWindow, frame: &LevelMapFrame
         let t = layout.texel_size(level);
         let low = layout.low_corner(level, frame.eye);
         let (low_x, low_z) = (low.x - ox, low.y - oz);
-        // Texel i's centre is low + (i + 0.5) * t; keep the centres within the AABB.
-        let i0 = ((at.x - hx - low_x) / t - 0.5).ceil();
-        let i1 = ((at.x + hx - low_x) / t - 0.5).floor() + 1.0;
-        let j0 = ((at.y - hz - low_z) / t - 0.5).ceil();
-        let j1 = ((at.y + hz - low_z) / t - 0.5).floor() + 1.0;
+        // Texel i's centre is low + (i + 0.5) * t; keep the centres within the AABB and its skirt.
+        let i0 = ((at.x - hx - low_x) / t - 0.5).ceil() - SKIRT_TEXELS;
+        let i1 = ((at.x + hx - low_x) / t - 0.5).floor() + 1.0 + SKIRT_TEXELS;
+        let j0 = ((at.y - hz - low_z) / t - 0.5).ceil() - SKIRT_TEXELS;
+        let j1 = ((at.y + hz - low_z) / t - 0.5).floor() + 1.0 + SKIRT_TEXELS;
         let cl = |v: f64| v.clamp(0.0, n) as u32;
         let (x0, x1, z0, z1) = (cl(i0), cl(i1), cl(j0), cl(j1));
         if x1 > x0 && z1 > z0 {
@@ -178,6 +186,7 @@ fn prepare_shore_input(shared: &Mutex<ShoreLevelMapShared>, ctx: &LevelMapPrepar
             wgpu::BindGroupEntry { binding: 7, resource: BindingResource::TextureView(map_b) },
             wgpu::BindGroupEntry { binding: 8, resource: BindingResource::TextureView(views.foam[1].as_ref()) },
             wgpu::BindGroupEntry { binding: 9, resource: views.foam_side.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 10, resource: BindingResource::TextureView(views.rim.as_ref()) },
         ],
     });
     let layout = ctx.frame.layout;

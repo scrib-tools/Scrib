@@ -37,6 +37,7 @@ fn three_waters_of_one_land_are_solved_sampled_left_and_entered_again() {
         .init_asset::<StandardMaterial>()
         .init_resource::<WorldspaceRegistry>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
+        .init_resource::<RestBodies>()
         .insert_resource(crate::water::Water { world: WaterWorld::new(), time: 0.0 });
     let drain = Outlet { area: Area::Band { from: DVec2::new(98.0, 80.0), to: DVec2::new(98.0, 120.0), half_width: 2.0 }, level: None };
     add(&mut app, waters("lake", vec![], vec![], vec![Pool { at: DVec2::new(50.0, 0.0), level: 4.0 }]));
@@ -64,6 +65,20 @@ fn three_waters_of_one_land_are_solved_sampled_left_and_entered_again() {
     println!("{first:?}");
     assert!(first[0].as_ref().is_some_and(|(id, h)| *id == RecordId::new("lake") && (h - 4.0).abs() < 1e-6));
     assert!(first[1..3].iter().all(|s| s.as_ref().is_some_and(|(id, _)| *id == RecordId::new("river"))) && first[3].is_none());
+    // J5 (owner 2026-12-20): on the `mesh` arm (the default) no network is a rest body of the water level map; the
+    // `map` arm puts the solved ones in, and back on `mesh` they leave it. The query answers the same either way.
+    let rest_ids = |app: &App| app.world().resource::<RestBodies>().bodies().iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    assert!(rest_ids(&app).is_empty(), "the mesh arm keeps the networks out of the map: {:?}", rest_ids(&app));
+    app.world_mut().write_message(SetTunable::new(DRAW.name(), "map", SetBy::Console));
+    app.update();
+    app.update();
+    assert_eq!(rest_ids(&app), ["lake", "river"], "the map arm rasters the solved networks");
+    assert!(app.world().resource::<RestBodies>().bodies().iter().all(|b| b.levels.is_some()), "with their levels for the mirror plane");
+    app.world_mut().write_message(SetTunable::new(DRAW.name(), "mesh", SetBy::Console));
+    app.update();
+    app.update();
+    assert!(rest_ids(&app).is_empty(), "back on the mesh arm: {:?}", rest_ids(&app));
+    assert_eq!(sampled(&app), first, "the query does not depend on the draw");
     let on_screen = |app: &mut App| {
         let world = app.world_mut();
         let water = world.query::<&NetworkView>().iter(world).filter(|v| v.0 == 0).count();
@@ -106,9 +121,9 @@ fn three_waters_of_one_land_are_solved_sampled_left_and_entered_again() {
     assert!(app.world().resource::<sf_water_bevy::fall_foot::WaterFallFeet>().0.is_empty());
 }
 
-/// J5: `water.network.draw` hides the network's own `WaterMeshSurface` tiles on the `map` arm (the water
-/// level map on the one clipmap draws them), keeps them on the `mesh` arm, and keeps the falls' sheets on both;
-/// the false-colour views stay where they were.
+/// J5: `water.network.draw` keeps the network's own `WaterMeshSurface` tiles on the `mesh` arm (the default,
+/// owner 2026-12-20), hides them on the `map` arm (the water level map on the one clipmap draws them), and keeps
+/// the falls' sheets on both; the false-colour views stay where they were.
 #[test]
 fn the_draw_switch_hides_the_network_meshes_on_the_map_arm_and_keeps_the_falls() {
     let mut app = App::new();
@@ -125,16 +140,15 @@ fn the_draw_switch_hides_the_network_meshes_on_the_map_arm_and_keeps_the_falls()
     let painted = app.world_mut().spawn((NetworkView(1), Visibility::Hidden)).id();
     let vis = |app: &App, e: Entity| *app.world().get::<Visibility>(e).expect("visibility");
     app.update();
+    assert_eq!(vis(&app, tile), Visibility::Inherited, "the mesh arm (the default) shows the network's tiles");
+    assert_eq!(vis(&app, sheet), Visibility::Inherited, "falls keep their sheets on the mesh arm");
+    assert_eq!(vis(&app, painted), Visibility::Hidden, "no false-colour view asked for");
+    // The map arm: the network's own tiles hide, the falls stay.
+    app.world_mut().write_message(SetTunable::new(DRAW.name(), "map", SetBy::Console));
+    app.update();
     assert_eq!(vis(&app, tile), Visibility::Hidden, "the map arm draws no network mesh");
     assert_eq!(vis(&app, sheet), Visibility::Inherited, "falls keep their sheets on the map arm");
-    assert_eq!(vis(&app, painted), Visibility::Hidden, "no false-colour view asked for");
-    // The mesh arm: the network's own tiles show.
-    app.world_mut().write_message(SetTunable::new(DRAW.name(), "mesh", SetBy::Console));
-    app.update();
-    assert_eq!(vis(&app, tile), Visibility::Inherited, "the mesh arm shows the network's tiles");
-    assert_eq!(vis(&app, sheet), Visibility::Inherited);
     // A false-colour view and the map arm: the painted mesh shows, the water tiles and sheets do not.
-    app.world_mut().write_message(SetTunable::new(DRAW.name(), "map", SetBy::Console));
     app.world_mut().write_message(SetTunable::new(SHOW.name(), "level", SetBy::Console));
     app.update();
     app.update();
