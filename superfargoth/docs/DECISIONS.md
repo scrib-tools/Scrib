@@ -2328,11 +2328,11 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   on a synthetic beach (`level-beach`). Kept: our FFT sea, rivers' foam sources and carried field, wakes, openness. This round stops after the
   foam look; shore map, shore waves, swash and wet sand wait for the owner. Audit: `docs/reviews/rayengine-water-audit-2026-12-18.md`.
 - 2026-12-19 Shore sim redesigned (owner): the Swash window is a data layer, never a mesh. Its water is an input of a camera-centred water level map that our one clipmap draws (no holes, no patches); its sand is terrain layer 3 with Swash's sand look; the window engages near coasts, follows the camera by snapped copy-shift, fades out away from them. Specs `shore-sim.md`, `water-seams.md`, `water-volumes.md`.
+- 2026-12-20 A reloaded corpse comes back exactly as it lay (owner): its ragdoll rest pose is saved with its death record, never
+  replayed nor replaced by a death clip's last frame (those do not match a ragdoll's pose). BG-343.
+- 2026-12-20 Level-up (owner): modern default = a quiet "ready" cue, the level-up screen opens from the character menu at any
   time; classic = only after sleeping. What offers the level-up (menu, sleep, rest, any event) is a data row, easy to toggle and
   tuned like any tunable; the rule set (Morrowind's 3 picks, x2-x5) is data. Research: docs/research/levelup-2026-12-20.md.
 - 2026-12-20 Lockpicking (owner): minigame kinds are data from the start (each lock or preset names one; per-lock kinds later
   come free); first kind = sweet spot, a chance roll is "auto"; high skill banks automatic picks AND a broken pick keeps
   progress; leaving costs no pick and the lock stays the same on return; one normal/simplified/auto option for every minigame.
-- 2026-12-20 Big waves at the shore square (owner, option A of superfargoth/docs/research/sea-state-into-square-2026-12-20.md): they rise
-  and break into a surf line further out, drawn without simulation; white water rolls into the simulated square (~25 % more
-  solver time). Swash's sea field over the real floor (option C) is a later Ultra upgrade on top of A; deeper square (B) rejected.
