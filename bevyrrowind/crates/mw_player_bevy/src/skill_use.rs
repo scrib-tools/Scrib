@@ -17,8 +17,8 @@
 //! - **Acrobatics**: a jump from the ground, `Acrobatics_Jump` 0 (`loadskil.hpp:65`; the call site is Lua). The
 //!   fall use (`Acrobatics_Fall`, `character.cpp:2272`) waits for fall damage.
 //!
-//! Every raise (any source) shows a toast ([`raised_toast`], Fluent `skill-raised`). The level-up screen is not
-//! built: the tally ticks, the screen is `docs/bugs.md`. Sneak: [`crate::sneak_use`]. Not here yet: security, magic, alchemy,
+//! Every raise (any source) shows a toast ([`raised_toast`], Fluent `skill-raised`). The tally this fills is offered by
+//! `mw_rpg_bevy::level_up` (menu entry, screen, cue). Sneak: [`crate::sneak_use`]. Not here yet: security, magic, alchemy,
 //! mercantile (dialogue) and speechcraft (dialogue) already call it from their own systems.
 
 use bevy_app::{App, FixedUpdate};

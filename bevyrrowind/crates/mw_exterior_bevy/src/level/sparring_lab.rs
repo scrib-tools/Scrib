@@ -186,7 +186,8 @@ pub fn add(app: &mut App) {
         g.enabled = flag(v, g.enabled);
         hit_shapes_label(g.enabled)
     })
-    .kit_value("hit_shapes", |w| Some(KitValue::Bool(w.resource::<CombatGizmos>().enabled)));
+    .kit_value("hit_shapes", |w| Some(KitValue::Bool(w.resource::<CombatGizmos>().enabled)))
+    .kit_action("level_fill", |w, _| mw_rpg_bevy::level_up::fill_tally(w));
 }
 
 /// The toast for the hit shapes switch.
@@ -228,6 +229,8 @@ mod tests {
         // The combat plugin's tunables, as the game has them beside the lab.
         mw_player_bevy::combat::register_tunables(&mut app);
         app.add_systems(Update, mw_player_bevy::combat::read_tunables);
+        // The level-up host's offer tunables (the Level up tab's toggles), as the game registers them.
+        mw_rpg_bevy::level_up::add(&mut app);
         let kit = crate::level::kit::find(LEVEL).expect("the sparring kit parses").expect("the sparring level has a kit");
         app.insert_resource(ActiveKit { scene: "level-sparring".into(), kit });
         app.add_plugins(ScenekitPlugin);
@@ -282,9 +285,37 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 17);
+        assert_eq!(kit.rows().count(), 22);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
+    }
+
+    /// BG-340, LV-1 reach: the Level up tab's toggles flip the offer tunables, and its Fill row (real game content)
+    /// makes the level ready, so the pause menu would list the entry.
+    #[test]
+    fn the_level_up_rows_fill_the_tally_and_move_the_offer() {
+        let Some(content) = mw_testkit::game() else { return };
+        let db = content.db.clone();
+        let mut app = lab();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / 60.0)));
+        mw_rpg_bevy::stats::add(&mut app, Some(db));
+        for _ in 0..5 {
+            app.update();
+        }
+        assert!(!app.world().resource::<mw_rpg_bevy::level_up::LevelUpState>().menu_entry, "nothing to offer before the fill");
+        assert_eq!(shows(&app, "offer_menu"), "ON", "the modern offer is the default");
+        assert_eq!(shows(&app, "offer_sleep"), "OFF");
+        row(&mut app, "level_fill");
+        for _ in 0..5 {
+            app.update();
+        }
+        assert!(app.world().resource::<mw_rpg_bevy::level_up::LevelUpState>().menu_entry, "the filled tally lists the entry");
+        row(&mut app, "offer_menu");
+        row(&mut app, "offer_sleep");
+        app.update();
+        let state = app.world().resource::<mw_rpg_bevy::level_up::LevelUpState>();
+        assert!(!state.menu_entry, "menu off moves the offer away from the pause menu");
+        assert_eq!(shows(&app, "offer_sleep"), "ON");
     }
 
     /// Hit detection debug: the hit shapes row flips the combat gizmos and confirms each; the dev key's flip

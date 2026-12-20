@@ -26,6 +26,13 @@ Kit(
       Toggle( id: "boss", label: "Partner is a boss", action: "boss" ),
       Toggle( id: "poise_meter", label: "Poise meter", action: "poise_meter" ),
     ]),
+    ( name: "Level up", rows: [
+      Button( id: "level_fill", label: "Fill the level tally", action: "level_fill" ),
+      Toggle( id: "offer_menu", label: "Offer in the pause menu", tunable: "level.offer.menu" ),
+      Toggle( id: "offer_sleep", label: "Offer after sleep", tunable: "level.offer.sleep" ),
+      Toggle( id: "offer_wait", label: "Offer after wait", tunable: "level.offer.wait" ),
+      Toggle( id: "level_cue", label: "Quiet mark and message", tunable: "level.cue" ),
+    ]),
     ( name: "Push", rows: [
       Slider( id: "hit_push", label: "Hit push (0 = clip only)", tunable: "mw.tint.hit.scale", min: 0, max: 2, step: 0.25 ),
       Slider( id: "push_base", label: "Push per blow, N s", tunable: "mw.combat.push.base_ns", min: 0, max: 100, step: 5 ),
@@ -75,6 +82,12 @@ Kit(
       "Knocked off the ledge, does the townsperson fall to the floor below and lie on it (not hovering, not sinking)?",
       "Struck into the wall, does the body stop against it, with no arm or head through it?",
       "Do both get up where they landed, standing on the floor?",
+    ]),
+    ( id: "LV-1", look_for: "Level up tab: Fill the level tally; then Esc; Offer rows for the classic way", questions: [
+      "After Fill, does a quiet 'Ready to advance' line show top right with one message, and is it not in the way?",
+      "Does Esc list 'Level up' right after Resume, and does it open a screen where three picks (a fourth replaces the last) and Confirm raise the level?",
+      "After Confirm, do the line and the menu entry go away and the picked stats rise?",
+      "Offer in the pause menu off + Offer after sleep on: is the entry gone, and does sleeping (rest) offer it instead?",
     ]),
     ( id: "CB-18", look_for: "Bars tab; MMB locks (third person)", questions: [
       "Hitting the partner, does the bar over its head show how much each hit took (a pale chunk that lingers, then drains)?",

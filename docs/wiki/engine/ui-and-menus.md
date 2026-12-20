@@ -26,7 +26,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   skip to Loading.
 - **Main menu**: `main_menu.rs`: Continue (newest save), New game, Load, Options, Quit; art buttons when VFS has
   `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
-- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Save, Load, Options,
+- **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
   Main menu, Quit; `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
@@ -149,6 +149,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   behind the old outfit. Starting clothes: `Rpg::give_starting_outfit`, at a new game and once for a save whose `mw` player blob is older than v2 (`mw_saves_bevy`).
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.
+
+**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 

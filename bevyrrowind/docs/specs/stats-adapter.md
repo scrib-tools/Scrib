@@ -92,6 +92,7 @@ Roles: `Health` = health, `Mana` = magicka, `Stamina` = fatigue, `Level`, `Carry
   clamp(tally, 0, 10) (1 when the tally is 0 or the GMST is missing), cap 100; then progress -= `iLevelUpTotal` (≥ 0),
   health base and current += End x `fLevelUpHealthEndMult` (current ≥ 1), level + 1, attribute tallies cleared
   (specialization tallies stay: verified S3). Picks = min(3, attributes below 100) (`levelupdialog.cpp` `open`).
+  Offer and screen: `mw_rpg_bevy::level_up`, where it is taken is data (`level.offer.*`; stats.md "Level-up offer").
 
 GMST values (verified against the install by the S2 real-install test, `MwGmst::vanilla()`): fFatigueBase 1.25, fFatigueMult 0.5,
 fPCbaseMagickaMult 1, fNPCbaseMagickaMult 2, fLevelUpHealthEndMult 0.1, iLevelUpTotal 10, fMajorSkillBonus 0.75,

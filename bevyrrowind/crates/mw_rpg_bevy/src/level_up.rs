@@ -120,6 +120,21 @@ pub fn add(app: &mut App) {
     );
 }
 
+/// Dev and test scenes: fills the player's level tally (progress to `iLevelUpTotal`, Strength's tally 5, Endurance's
+/// 10) through a debug stat command, so a scene's panel row can show the level-up without grinding. Returns the
+/// toast text; a world without the Morrowind stats does nothing.
+pub fn fill_tally(world: &mut World) -> String {
+    let Some(stats) = world.get_resource::<MwStats>().cloned() else { return "no stats here".to_owned() };
+    let i = &stats.table.idx;
+    let ops = vec![
+        StatOp::CounterSet { stat: i.level_progress, value: stats.gmst.level_up_total },
+        StatOp::CounterSet { stat: i.levelup_attr[mw_stats::attr::STRENGTH], value: 5.0 },
+        StatOp::CounterSet { stat: i.levelup_attr[mw_stats::attr::ENDURANCE], value: 10.0 },
+    ];
+    world.write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops));
+    "level tally filled".to_owned()
+}
+
 fn screens() -> UiRegistry {
     let mut db = sf_records::RecordDb::new();
     sf_ui::register_kinds(&mut db).expect("UI record kinds register");

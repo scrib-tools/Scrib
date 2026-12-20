@@ -232,6 +232,10 @@ What the effect runtime gets from stats, and nothing more:
 | Mechanics (alchemy, barter, training...) | values | `UseSkill`, `RaiseSkill` (training), `CounterAdd` |
 | Character creation, level-up, stats screen (later) | table, sheet, `LevelOffer`, modifier list per stat (tooltips) | requests the host turns into ops |
 
+## Level-up offer
+
+As built (BG-340, owner 2026-12-20). The rule set (`LevelingModel`: `ready`, `offer`, `level_up`) says when a level is ready and what it offers; the framework offer rule (`sf_rpg::level_up`) says where the player takes it, one bool tunable per way in: `level.offer.menu` (pause-menu entry, default on), `level.offer.sleep`, `level.offer.wait` (after a rest, default off), `level.cue` (quiet HUD mark + one message, on). Any system opens it with `OfferTrigger::Asked`; one more kind of trigger is a Rust verb plus its row. Host: `mw_rpg_bevy::level_up` (ready polled from the sheet, so a loaded full tally is ready at once). Screen: generic `sf_ui_screens::level_up_screen` (rows app-worded, pick count, Confirm; a pick past the count replaces the last); the cue is `HudMarks`. Confirm sends the picks as `StatOp::LevelUp`; the rule set refuses bad picks. Classic Morrowind = sleep on, menu off. Owner check LV-1 (scene `level-sparring`, panel tab Level up).
+
 ## Per-tick pipeline (fixed tick, 60 Hz)
 
 `StatSystems` in `FixedUpdate`: **Apply** (drain the `StatCommand` queue: requests validated by the host, effect ticks,

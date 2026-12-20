@@ -20,8 +20,7 @@
 //!   `Actors::restoreDynamicStats`); a [`RestEnded`] follows (`mw_saves_bevy` autosaves on it).
 //!
 //! Ported from `OpenMW` `4e718b5` `apps/openmw/mwgui/waitdialog.cpp` (`startWaiting`, `onWaitingProgressChanged`,
-//! `setCanRest`). Not here: the random encounter while sleeping (the plan's `interrupt_at` seam), level-up on rest
-//! (no levelling yet), "until healed", other actors' restoration while the player waits.
+//! `setCanRest`). Not here: the random encounter while sleeping (the plan's `interrupt_at` seam), "until healed", other actors' restoration while the player waits.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
