@@ -96,7 +96,8 @@ pub use reader::{
 };
 pub use router::{
     SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiCovered, UiHandlesBack,
-    UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, screen_z,
+    UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
+    screen_z,
 };
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,

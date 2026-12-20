@@ -16,7 +16,7 @@ use bevy_flair::style::{FlairStylePlugin, StyleSheet};
 use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
-use sf_ui_bevy::{Device, InputMode, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui_bevy::{Device, InputMode, UiRegistryRes, UiScreenRoot, UiSettings, UiStyleRoot};
 
 use crate::compose::{ComposedSheet, Composition, LayerKind, asset_url};
 
@@ -372,11 +372,23 @@ fn attribute_errors(
     }
 }
 
-/// Every screen root gets the composed root sheet; its subtree inherits it.
-fn style_roots(state: Res<UiCssState>, mut roots: Query<&mut Styled, Added<UiScreenRoot>>) {
+/// Every screen root gets the composed root sheet; its subtree inherits it. An overlay root
+/// ([`UiStyleRoot`]) may exist before the sheet does (spawned at startup): it gets the sheet
+/// whenever it lacks the current one.
+#[allow(clippy::type_complexity)]
+fn style_roots(
+    state: Res<UiCssState>,
+    mut roots: Query<&mut Styled, Added<UiScreenRoot>>,
+    mut overlays: Query<&mut Styled, (With<UiStyleRoot>, Without<UiScreenRoot>)>,
+) {
     let Some(root) = &state.root else { return };
     for mut styled in &mut roots {
         *styled = Styled::new(root.clone());
+    }
+    for mut styled in &mut overlays {
+        if !matches!(&*styled, Styled::StyleSheet(h) if h == root) {
+            *styled = Styled::new(root.clone());
+        }
     }
 }
 

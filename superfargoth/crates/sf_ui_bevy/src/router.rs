@@ -35,6 +35,12 @@ pub struct UiScreenInput {
 #[derive(Component, Clone, Debug)]
 pub struct UiScreenRoot(pub ScreenId);
 
+/// Marks the root UI node of an overlay that is no screen (in-world bars and markers a game system
+/// draws): it takes the theme sheet as a screen root does (`sf_ui_css`), so its parts are themed by
+/// their `#name`, but it joins no screen stack, input or focus.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct UiStyleRoot;
+
 /// On a screen root: the screen handles `Back` itself (the router then does
 /// not close it).
 #[derive(Component, Clone, Copy, Debug, Default)]

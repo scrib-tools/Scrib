@@ -4,7 +4,8 @@
 //! theme, one layer per mod in load order, then the player's sheet, each `@import`ed into its own
 //! cascade layer so later layers win as later mods do. Every screen root (`UiScreenRoot`) gets
 //! that sheet, the root classes (`preset-*`, `theme-*`, `high-contrast`, `reduce-motion`) and the
-//! `input=kbm|gamepad` attribute. A sheet's CSS errors are reported against the mod that ships it
+//! `input=kbm|gamepad` attribute. An overlay root (`UiStyleRoot`: bars a game system draws) gets
+//! the sheet only. A sheet's CSS errors are reported against the mod that ships it
 //! ([`UiCssReport`]). Edited sheets hot-reload through the content source's watcher.
 //!
 //! This crate is the only one that links `bevy_flair` and Servo's MPL-2.0 `cssparser`/`selectors`

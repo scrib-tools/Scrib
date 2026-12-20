@@ -5,16 +5,21 @@
 //!   above the focus's [`Lockable::aim_height`] (default when it has none) plus
 //!   `combat.hud.target.above_m`, through the first active [`PlayerCamera`] ([`project_marker`]);
 //!   hidden behind the camera, off screen, or with no target. Its colours carry the view-model's
-//!   alpha (the fade).
+//!   alpha (the fade: Bevy 0.20 UI has no node opacity, so each part's colour is its base times
+//!   the alpha, [`BarColor`]).
 //! - **Boss bar**: the boss's name over a wide bar at the bottom centre of the same camera.
 //! - **When**: `PostUpdate` after the view-model, transform propagation and the camera update,
 //!   before the UI layout, as the marker.
-//! - **Look**: [`EnemyBarStyle`] (logical px and colours: layout, not tunables); hosts set it.
+//! - **Look**: [`EnemyBarStyle`] (logical px and default colours: layout, not tunables); hosts set
+//!   it. Themes recolour the parts by name (`#sf-enemy-target-health`, [`part_name`]): the roots are
+//!   [`UiStyleRoot`]s, so the theme sheet (`sf_ui_css`) styles them as it styles the HUD's bars; a
+//!   colour the sheet writes becomes the part's base (BG-126).
 
 use bevy_app::{App, PostUpdate, Startup};
 use bevy_camera::visibility::Visibility;
 use bevy_camera::{Camera, CameraUpdateSystems};
 use bevy_color::{Alpha, Color};
+use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::TransformSystems;
@@ -22,6 +27,7 @@ use bevy_transform::components::GlobalTransform;
 use bevy_ui::widget::Text;
 use bevy_ui::{BackgroundColor, Display, FlexDirection, Node, PositionType, UiRect, UiSystems, UiTargetCamera, Val};
 use sf_camera_bevy::PlayerCamera;
+use sf_ui_bevy::UiStyleRoot;
 
 use crate::bars::{EnemyBars, EnemyBarsTuning, update_enemy_bars};
 use crate::lock::Lockable;
@@ -49,6 +55,26 @@ pub struct EnemyBarNode {
     pub poise_fill: Entity,
     /// The boss's name text (boss bar only).
     pub name: Option<Entity>,
+}
+
+/// A bar part's colour: `base` (the style's default, or what the theme sheet wrote) and `drawn`
+/// (the base faded, last written). A `BackgroundColor` that is not `drawn` was written by someone
+/// else (the sheet) and becomes the base.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct BarColor {
+    pub base: Color,
+    pub drawn: Color,
+}
+
+/// The part names themes select (`#sf-enemy-<bar>-<part>`): `bar` is `target` or `boss`, `part` one
+/// of `bar` (the root), `track`, `trail`, `health`, `poise` (the strip), `poise-fill`, `name`.
+#[must_use]
+pub fn part_name(kind: BarKind, part: &str) -> String {
+    let bar = match kind {
+        BarKind::Target => "target",
+        BarKind::Boss => "boss",
+    };
+    format!("sf-enemy-{bar}-{part}")
 }
 
 /// The bars' look: sizes in logical px and colours. Hosts set it (e.g. to their HUD's colours).
@@ -99,20 +125,32 @@ pub(crate) fn add(app: &mut App) {
     );
 }
 
-fn spawn_bars(mut commands: Commands) {
+fn spawn_bars(mut commands: Commands, style: Res<EnemyBarStyle>) {
+    let colour = |c: Color| (BackgroundColor(c), BarColor { base: c, drawn: c });
     for kind in [BarKind::Target, BarKind::Boss] {
-        let fill = |commands: &mut Commands| {
+        let fill = |commands: &mut Commands, part: &str, c: Color| {
             commands
-                .spawn((Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), height: Val::Percent(100.0), width: Val::Percent(0.0), ..Node::default() }, BackgroundColor::default()))
+                .spawn((
+                    Name::new(part_name(kind, part)),
+                    Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), height: Val::Percent(100.0), width: Val::Percent(0.0), ..Node::default() },
+                    colour(c),
+                ))
                 .id()
         };
-        let (trail, health, poise_fill) = (fill(&mut commands), fill(&mut commands), fill(&mut commands));
-        let track = commands.spawn((Node { width: Val::Percent(100.0), ..Node::default() }, BackgroundColor::default())).add_children(&[trail, health]).id();
-        let poise = commands.spawn((Node { width: Val::Percent(100.0), display: Display::None, ..Node::default() }, BackgroundColor::default())).add_child(poise_fill).id();
-        let name = (kind == BarKind::Boss).then(|| commands.spawn((Text::new(""), Node { margin: UiRect::bottom(Val::Px(2.0)), ..Node::default() })).id());
+        let (trail, health, poise_fill) =
+            (fill(&mut commands, "trail", style.trail), fill(&mut commands, "health", style.health), fill(&mut commands, "poise-fill", style.poise));
+        let track = commands.spawn((Name::new(part_name(kind, "track")), Node { width: Val::Percent(100.0), ..Node::default() }, colour(style.track))).add_children(&[trail, health]).id();
+        let poise = commands
+            .spawn((Name::new(part_name(kind, "poise")), Node { width: Val::Percent(100.0), display: Display::None, ..Node::default() }, colour(style.track)))
+            .add_child(poise_fill)
+            .id();
+        let name = (kind == BarKind::Boss)
+            .then(|| commands.spawn((Name::new(part_name(kind, "name")), Text::new(""), Node { margin: UiRect::bottom(Val::Px(2.0)), ..Node::default() })).id());
         let root = commands
             .spawn((
                 EnemyBarNode { kind, track, trail, health, poise, poise_fill, name },
+                Name::new(part_name(kind, "bar")),
+                UiStyleRoot,
                 Node { position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, ..Node::default() },
                 Visibility::Hidden,
             ))
@@ -124,9 +162,15 @@ fn spawn_bars(mut commands: Commands) {
     }
 }
 
-/// [`EnemyBarStyle`] sizes onto the nodes.
-fn style_bars(style: Res<EnemyBarStyle>, roots: Query<(Entity, &EnemyBarNode)>, mut nodes: Query<&mut Node>) {
+/// [`EnemyBarStyle`] sizes and colours onto the nodes (a theme rule applied later wins).
+fn style_bars(style: Res<EnemyBarStyle>, roots: Query<(Entity, &EnemyBarNode)>, mut nodes: Query<&mut Node>, mut colours: Query<(&mut BackgroundColor, &mut BarColor)>) {
     for (root, bar) in &roots {
+        for (part, c) in [(bar.track, style.track), (bar.trail, style.trail), (bar.health, style.health), (bar.poise, style.track), (bar.poise_fill, style.poise)] {
+            if let Ok((mut bg, mut colour)) = colours.get_mut(part) {
+                *colour = BarColor { base: c, drawn: c };
+                bg.set_if_neq(BackgroundColor(c));
+            }
+        }
         let (width, height) = match bar.kind {
             BarKind::Target => (style.target_width, style.target_height),
             BarKind::Boss => (style.boss_width, style.boss_height),
@@ -159,18 +203,26 @@ fn draw_bars(
     cameras: Query<(Entity, &Camera, &GlobalTransform), With<PlayerCamera>>,
     targets: Query<(&GlobalTransform, Option<&Lockable>)>,
     mut roots: Query<RootQuery>,
-    mut parts: Query<(&mut Node, &mut BackgroundColor), Without<EnemyBarNode>>,
+    mut parts: Query<(&mut Node, &mut BackgroundColor, &mut BarColor), Without<EnemyBarNode>>,
     mut texts: Query<&mut Text>,
 ) {
     let camera = cameras.iter().find(|c| c.1.is_active);
     for (root, bar, mut node, mut visibility, on) in &mut roots {
-        let mut fill = |e: Entity, fraction: f32, color: Color| {
-            if let Ok((mut n, mut bg)) = parts.get_mut(e) {
-                let w = Val::Percent(fraction.clamp(0.0, 1.0) * 100.0);
-                if n.width != w {
-                    n.width = w;
+        // `fraction` of the width (`None`: the width stays), the colour faded to `alpha`.
+        let mut fill = |e: Entity, fraction: Option<f32>, alpha: f32| {
+            if let Ok((mut n, mut bg, mut colour)) = parts.get_mut(e) {
+                if let Some(fraction) = fraction {
+                    let w = Val::Percent(fraction.clamp(0.0, 1.0) * 100.0);
+                    if n.width != w {
+                        n.width = w;
+                    }
                 }
-                bg.set_if_neq(BackgroundColor(color));
+                if bg.0 != colour.drawn {
+                    colour.base = bg.0;
+                }
+                let base = colour.base;
+                colour.drawn = base.with_alpha(base.alpha() * alpha);
+                bg.set_if_neq(BackgroundColor(colour.drawn));
             }
         };
         let shown = match bar.kind {
@@ -186,36 +238,36 @@ fn draw_bars(
                     node.left = left;
                     node.top = top;
                 }
-                let a = |c: Color| c.with_alpha(c.alpha() * t.alpha);
-                fill(bar.track, 1.0, a(style.track));
-                fill(bar.trail, t.trail, a(style.trail));
-                fill(bar.health, t.health, a(style.health));
-                fill(bar.poise_fill, t.poise.unwrap_or(0.0), a(style.poise));
-                Some((Some(cam), t.poise.is_some(), a(style.track)))
+                fill(bar.track, Some(1.0), t.alpha);
+                fill(bar.trail, Some(t.trail), t.alpha);
+                fill(bar.health, Some(t.health), t.alpha);
+                fill(bar.poise_fill, Some(t.poise.unwrap_or(0.0)), t.alpha);
+                fill(bar.poise, None, t.alpha);
+                Some((Some(cam), t.poise.is_some()))
             }),
             BarKind::Boss => bars.boss.as_ref().map(|b| {
-                fill(bar.track, 1.0, style.track);
-                fill(bar.trail, b.trail, style.trail);
-                fill(bar.health, b.health, style.health);
-                fill(bar.poise_fill, b.poise.unwrap_or(0.0), style.poise);
+                fill(bar.track, Some(1.0), 1.0);
+                fill(bar.trail, Some(b.trail), 1.0);
+                fill(bar.health, Some(b.health), 1.0);
+                fill(bar.poise_fill, Some(b.poise.unwrap_or(0.0)), 1.0);
+                fill(bar.poise, None, 1.0);
                 if let Some(mut text) = bar.name.and_then(|n| texts.get_mut(n).ok())
                     && text.0 != b.name
                 {
                     text.0.clone_from(&b.name);
                 }
-                (camera.map(|c| c.0), b.poise.is_some(), style.track)
+                (camera.map(|c| c.0), b.poise.is_some())
             }),
         };
-        let Some((cam, poise, track)) = shown else {
+        let Some((cam, poise)) = shown else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        if let Ok((mut n, mut bg)) = parts.get_mut(bar.poise) {
+        if let Ok((mut n, ..)) = parts.get_mut(bar.poise) {
             let display = if poise { Display::Flex } else { Display::None };
             if n.display != display {
                 n.display = display;
             }
-            bg.set_if_neq(BackgroundColor(track));
         }
         visibility.set_if_neq(Visibility::Inherited);
         if let Some(cam) = cam

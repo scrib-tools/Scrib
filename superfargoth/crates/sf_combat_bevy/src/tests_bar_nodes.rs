@@ -5,7 +5,7 @@
 use bevy_app::App;
 use bevy_camera::visibility::Visibility;
 use bevy_camera::{Camera, CameraProjection, ComputedCameraValues, PerspectiveProjection, RenderTargetInfo};
-use bevy_color::Alpha;
+use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
 use bevy_math::{UVec2, Vec2};
 use bevy_transform::components::GlobalTransform;
@@ -139,4 +139,23 @@ fn the_boss_bar_shows_its_name_at_the_bottom_and_takes_the_enemy_off_the_target_
     frame(&mut app, 2);
     assert_eq!(root(&mut app, BarKind::Boss).1, Visibility::Hidden);
     assert_eq!(root(&mut app, BarKind::Target).1, Visibility::Inherited);
+}
+
+#[test]
+fn a_colour_the_theme_sheet_writes_becomes_the_base_and_still_fades() {
+    let Scene { mut app, me, dummy, .. } = scene();
+    app.world_mut().entity_mut(me).insert(LockOn(dummy));
+    frame(&mut app, 1);
+    let (bar, ..) = root(&mut app, BarKind::Target);
+    assert_eq!(app.world().get::<Name>(bar.health).unwrap().as_str(), "sf-enemy-target-health");
+    // What `sf_ui_css` does for `#sf-enemy-target-health { background-color: ... }`.
+    let themed = Color::srgb(0.1, 0.2, 0.9);
+    app.world_mut().get_mut::<BackgroundColor>(bar.health).unwrap().0 = themed;
+    frame(&mut app, 2);
+    assert_eq!(part(&app, bar.health).1.0, themed, "the sheet's colour stays");
+    app.world_mut().entity_mut(me).remove::<LockOn>();
+    hit(&mut app, me, dummy);
+    frame(&mut app, 100);
+    frame(&mut app, 100 + 195);
+    assert_eq!(part(&app, bar.health).1.0, themed.with_alpha(0.5), "and fades (alpha 0.5 at 3.25 s)");
 }
