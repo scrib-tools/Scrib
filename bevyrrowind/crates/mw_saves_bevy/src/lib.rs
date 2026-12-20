@@ -386,12 +386,13 @@ fn load_global_scripts(world: &mut World, saved: Option<ScriptsSave>) {
     });
 }
 
-/// A copy of the live overlay with the resident items physics moved written in, as their
-/// deactivation would (save.md "One path for unload and save"): a crate knocked over and
-/// still resident saves where it lies.
+/// A copy of the live overlay with the resident items physics moved and the resident actors that
+/// moved written in, as their deactivation would (save.md "One path for unload and save"): a crate
+/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest.
 fn snapshot_overlay(world: &World) -> Option<sf_world::PlacementOverlay> {
     let mut copy = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner).clone();
     sf_physics_bevy::stream::persist_moved_items(world, &mut copy);
+    mw_walkers_bevy::poses::persist_actor_poses(world, &mut copy);
     mw_rpg_bevy::stats::persist_actor_stats(world, &mut copy);
     Some(copy)
 }
@@ -2057,23 +2058,60 @@ End
     }
 
     /// Deaths are saved (save.md "Dead actors"): a killed NPC's death (the overlay's fact, written by the walkers when
-    /// its `Dead` lands) and its looted store come back after a save, a fresh state and a load; spawned again it is
-    /// marked to be laid out dead, a living NPC beside it is not. A save with no fact in it (one from before deaths
-    /// were kept: the overlay section is unchanged) loads with nobody dead.
+    /// its `Dead` lands), where its body came to rest, its searched marker and its looted store come back after a save,
+    /// a fresh state and a load; spawned again (dressed) it is laid out dead there, a living NPC beside it is not. A
+    /// save with no fact in it (one from before deaths were kept: the overlay section is unchanged) loads with nobody
+    /// dead.
     #[test]
+    #[allow(clippy::too_many_lines)] // one round trip, read top to bottom
     fn a_killed_npc_stays_dead_with_its_looted_store_after_a_load() {
+        use bevy_math::{DVec3, IVec3, Quat, Vec3};
         use bevy_transform::components::Transform;
+        use mw_rpg_bevy::body_loot::SEARCHED_BLOB;
         use mw_rpg_bevy::effects::test_records::NPC;
-        use mw_walkers_bevy::physics::Dead;
+        use mw_walkers_bevy::physics::{Dead, Kill, kills};
+        use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
+        use mw_walkers_bevy::walkers::ActorSpace;
         use sf_character_bevy::death::{DeathFact, DiedBefore, death_of, mark_died_before};
-        use sf_character_bevy::{Character, CharacterPlacement};
+        use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
+        use sf_coords::{WorldPos, WorldTransform};
         use sf_rpg::{Attrs, CharacterRpg};
+        use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, RecordRef, WorldspaceId};
+        use sf_world_bevy::{ActivateCx, PlacementSpawner, SpawnCx, WorldspaceRoot};
+
+        /// The pose hook's inner spawner: spawns nothing.
+        struct Nothing;
+        impl PlacementSpawner for Nothing {
+            fn spawn(&self, _: &mut World, _: &SpawnCx<'_>, _: &IndexedPlacement) -> u32 {
+                0
+            }
+        }
+        let ws = WorldspaceId::new("test_exterior");
+        let fell_at = WorldPos::from_f64(DVec3::new(10.0, 0.0, 10.0));
+        // Where the ragdoll brought it to rest: 3 m on and 2 m down from where it fell.
+        let slid = Vec3::new(3.0, -2.0, 0.0);
+        let rest = fell_at.offset(slid);
+        // A dressed body of `p` under a cell at `fell_at`, its rig `rig` from its root.
+        let dressed = |app: &mut App, p: PlacementId, rig: Vec3| {
+            let world = app.world_mut();
+            let root = world.spawn((WorldspaceRoot { id: ws.clone(), layer: 0 }, Transform::IDENTITY)).id();
+            let (coord, local) = sf_world_bevy::to_grid(fell_at);
+            let cell = world.spawn((coord, local, ChildOf(root))).id();
+            let key = OutfitCacheKey { skeleton: "meshes/base_anim.nif".into(), outfit: sf_character::OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+            let rig = world.spawn((Transform::from_translation(rig), ChildOf(cell))).id();
+            let body = CharacterBody { body: rig, skeleton: key.skeleton.clone(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+            let e = world.spawn((Character::record("NPC_", RecordId::new(NPC)), CharacterPlacement(p), body, ActorSpace(ws.clone()), Transform::IDENTITY, ChildOf(cell))).id();
+            world.entity_mut(rig).insert(ChildOf(e));
+            e
+        };
 
         let root = temp_root("deaths");
         let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
         let mut app = app(root.clone(), Rpg::new(db.clone()).unwrap());
         app.insert_resource(sf_world_bevy::OverlayReset { now_ms: 7_000, ..Default::default() })
-            .add_systems(Update, (mark_died_before, mw_walkers_bevy::deaths::remember_deaths));
+            .init_resource::<ResidentActors>()
+            .add_message::<Kill>()
+            .add_systems(Update, ((mark_died_before, mw_walkers_bevy::deaths::lay_out_dead, kills).chain(), mw_walkers_bevy::deaths::remember_deaths));
         let (dead_at, living_at) = (PlacementId(0xDEAD << 64 | 1), PlacementId(0xDEAD << 64 | 2));
         let npc = |app: &mut App, p: PlacementId| app.world_mut().spawn((Character::record("NPC_", RecordId::new(NPC)), CharacterPlacement(p), Transform::IDENTITY)).id();
         let death = |app: &App, p: PlacementId| death_of(&app.world().resource::<WorldOverlay>().0.read().unwrap(), p);
@@ -2091,7 +2129,19 @@ End
             (app.world().get::<DiedBefore>(dead).copied(), app.world().get::<DiedBefore>(living).copied())
         };
 
-        let killed = npc(&mut app, dead_at);
+        // Its cell is Active (its placement listed), so the save writes where it lies.
+        let listed = Placement {
+            id: dead_at,
+            base: RecordRef::new("NPC_", NPC),
+            model: None,
+            transform: WorldTransform { pos: fell_at, rotation: Quat::IDENTITY, scale: Vec3::ONE },
+            class: PlacementClass::Actor,
+            flags: PlacementFlags::empty(),
+        };
+        let cell_entity = app.world_mut().spawn_empty().id();
+        let cx = ActivateCx { worldspace: &ws, cell: IVec3::ZERO, cell_entity, discard: false };
+        ActorPoseHook(Arc::new(Nothing)).activate(app.world_mut(), &cx, &IndexedPlacement { placement: listed, radius: 0.5 });
+        let killed = dressed(&mut app, dead_at, Vec3::ZERO);
         npc(&mut app, living_at);
         app.update();
         let mut looted = CharacterRpg::default();
@@ -2101,6 +2151,10 @@ End
         app.update();
         let died = Some(DeathFact { died_ms: 7_000 });
         assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None));
+        // Searched, and its ragdoll slid it down a slope before the save.
+        app.world().resource::<WorldOverlay>().0.write().unwrap().set_state(dead_at, SEARCHED_BLOB, Vec::new());
+        let rig = app.world().get::<CharacterBody>(killed).unwrap().body;
+        app.world_mut().get_mut::<Transform>(rig).unwrap().translation = slid;
 
         save(&mut app);
         fresh(&mut app);
@@ -2108,7 +2162,15 @@ End
         load(&mut app);
         assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None), "the death came back");
         assert_eq!(app.world().resource::<Rpg>().state.inventories.get(&ActorKey(dead_at.0)), Some(&looted), "its looted store too");
+        let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+        assert!(overlay.state(dead_at, SEARCHED_BLOB).is_some(), "still searched");
+        let (_, lies) = overlay.placed(dead_at).expect("its resting place saved");
+        assert!(lies.transform.pos.delta_f32(rest).length() < 1e-4, "where it came to rest: {:?}", lies.transform.pos);
         assert_eq!(spawned_dead(&mut app), (died.map(DiedBefore), None), "spawned again: dead stays dead, the living one lives");
+        let again = dressed(&mut app, dead_at, Vec3::ZERO);
+        app.update();
+        app.update();
+        assert!(app.world().get::<Dead>(again).is_some(), "laid out dead");
 
         // A save with no death in it.
         fresh(&mut app);

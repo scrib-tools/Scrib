@@ -17,8 +17,11 @@ use sf_records::{RecordDb, RecordId};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActivateCx, PlacementSpawner, Rehomed, SpawnCx, StreamCell, WorldOverlay, WorldPosOf, WorldspaceRoot};
 
+use sf_action_bevy::ActionBody;
+
 use super::{BodyCell, CrossingStats, Crossers, crossings, proof_line, rehome_found};
-use crate::poses::{ActorPoseHook, ResidentActors};
+use crate::physics::Dead;
+use crate::poses::{ActorPoseHook, ResidentActors, placement_yaw};
 use crate::walkers::{ActorSpace, WalkerContent};
 
 const ID: PlacementId = PlacementId(42);
@@ -284,6 +287,59 @@ fn a_held_body_is_left_to_its_owner() {
     s.app.world_mut().entity_mut(s.body).remove::<Held>();
     s.app.update();
     assert_eq!(parent(&s), s.group_b, "re-homed once let go");
+}
+
+/// A `CharacterBody` whose rig is `rig` (outfit empty: only the rig matters here).
+fn dressed(rig: Entity) -> CharacterBody {
+    let key = OutfitCacheKey { skeleton: "meshes/base_anim.nif".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+    CharacterBody { body: rig, skeleton: key.skeleton.clone(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() }
+}
+
+#[test]
+fn a_fighter_without_a_mover_is_rehomed_by_its_action_body() {
+    let mut s = scene(true, true, true);
+    // Promoted (`mw_player_bevy` npc_fighters): the `Mover` became an `ActionBody` on the same frame.
+    let origin_a = PARTITION.cell_origin(s.a);
+    let loco = Mover::new(over(), 0.4, MoverParams::default(), origin_a).loco;
+    let mut e = s.app.world_mut().entity_mut(s.body);
+    e.remove::<Mover>().insert(ActionBody::new(loco, MoverParams::default(), origin_a));
+    e.get_mut::<Transform>().unwrap().translation = origin_a.delta_f32(over());
+    let before = drawn(&mut s);
+    s.app.update();
+    assert_eq!(s.app.world().resource::<Host>().asked, vec![(ID, s.a, s.b)]);
+    assert_eq!(parent(&s), s.group_b, "a direct child of B's near group");
+    assert_eq!(s.app.world().get::<ActionBody>(s.body).unwrap().frame_origin, PARTITION.cell_origin(s.b));
+    let after = drawn(&mut s);
+    assert!(before.delta_f32(after).length() < 1e-4, "no drawn jump: {before:?} -> {after:?}");
+    let p = stored(&s).expect("the crossing wrote the overlay");
+    assert!(p.transform.pos.delta_f32(over()).length() < 1e-4);
+    assert!((placement_yaw(p.transform.rotation, Quat::IDENTITY) - 0.4).abs() < 1e-4);
+}
+
+#[test]
+fn a_corpse_is_rehomed_where_its_rig_lies() {
+    let mut s = scene(true, true, true);
+    // A fighter's corpse (no `Mover`, no `ActionBody`) whose ragdoll carried its rig over the border.
+    let rig = s.app.world_mut().spawn((Transform::from_translation(home().delta_f32(over())).with_rotation(Quat::from_rotation_y(0.7)), ChildOf(s.body))).id();
+    s.app.world_mut().entity_mut(s.body).remove::<Mover>().insert((Dead, dressed(rig)));
+    assert!(s.app.world().get::<Held>(s.body).is_some(), "dead is held");
+    let before = drawn(&mut s);
+    s.app.update();
+    assert_eq!(s.app.world().resource::<Host>().asked, vec![(ID, s.a, s.b)]);
+    assert_eq!(parent(&s), s.group_b);
+    let after = drawn(&mut s);
+    assert!(before.delta_f32(after).length() < 1e-4, "the root did not jump: {before:?} -> {after:?}");
+    let p = stored(&s).expect("the crossing wrote where it lies");
+    assert!(p.transform.pos.delta_f32(over()).length() < 1e-4, "{:?}", p.transform.pos);
+    assert!((placement_yaw(p.transform.rotation, Quat::IDENTITY) - 0.7).abs() < 1e-4);
+
+    // A dead walker keeps its parked `Mover`: its rig, not the mover, says where it lies.
+    let mut s = scene(true, true, true);
+    let rig = s.app.world_mut().spawn((Transform::from_translation(home().delta_f32(over())), ChildOf(s.body))).id();
+    s.app.world_mut().entity_mut(s.body).insert((Dead, dressed(rig)));
+    s.app.update();
+    assert_eq!(parent(&s), s.group_b, "the mover stayed home, the rig crossed");
+    assert_eq!(s.app.world().get::<Mover>(s.body).unwrap().frame_origin, PARTITION.cell_origin(s.b));
 }
 
 #[test]

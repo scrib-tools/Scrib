@@ -6155,6 +6155,7 @@ dependencies = [
  "sf_calendar",
  "sf_camera",
  "sf_camera_bevy",
+ "sf_character",
  "sf_character_bevy",
  "sf_coords",
  "sf_crime",

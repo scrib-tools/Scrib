@@ -6,8 +6,9 @@
 //! of Active; the body and its `Mover` are still alive, and from then on `Dormant`, so the pose
 //! written is the pose it has when its Near group despawns), a body that moved from its
 //! placement is written to the placement overlay: `PlacementOverlay::move_to` its worldspace
-//! (its `ActorSpace`), feet (`mover.loco.position`) and facing (the mover's yaw, as the placement
-//! rotation `CharacterSpawner` turns back to it, [`placement_rotation`]). The overlay then loads
+//! (its `ActorSpace`), feet and facing ([`standing_pose`]: a living body's `Mover` or `ActionBody`,
+//! a dead one's rig where it lies; the yaw as the placement rotation `CharacterSpawner` turns back
+//! to it, [`placement_rotation`]). The overlay then loads
 //! the placement with the cell it now stands in, at its next fetch, and `CharacterSpawner` +
 //! `attach` respawn the body there, facing that way. Not on `ActivateCx::discard` (a reload after
 //! a save load: the loaded overlay wins), as `sf_physics_bevy`'s `persist_item`.
@@ -19,8 +20,11 @@
 //! - **Tier 0** (`AI10c2`): a stored actor's body is written like any other; its logical state
 //!   stays in `sf_ai_bevy::AiLogical`, and the respawned body is re-marked by `enter_tier0`
 //!   (`crate::logical`).
-//! - **Saves** (`MA22`, not wired yet): [`persist_actor_poses`] writes every resident moved actor
-//!   into a copy of the overlay as its deactivation would, without removing anything.
+//! - **Saves** (save.md "One path for unload and save"; the game's save snapshot calls it):
+//!   [`persist_actor_poses`] writes every resident moved actor into a copy of the overlay as its
+//!   deactivation would, without removing anything.
+//! - **Dead bodies** (save.md "Dead actors"): kept where they came to rest, not where they fell: the
+//!   ragdoll (or a physics layer) carries the rig, so their pose is the rig's world frame.
 //! - **Proof line**: `actors: N poses kept at unload`, at most once a second.
 //! - **Kept placements** (`AI10c3c2a`): deactivation (not a discard) also keeps the placement as
 //!   it now stands in the overlay (the pose just written, an earlier entry, else the listed one)
@@ -38,13 +42,18 @@ use std::sync::{Arc, PoisonError};
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use bevy_math::Quat;
+use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
-use sf_character_bevy::{CharacterPlacement, Characters};
+use bevy_transform::components::Transform;
+use sf_action_bevy::ActionBody;
+use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::Mover;
+use sf_coords::WorldTransform;
 use sf_world::{IndexedPlacement, Location, Placement, PlacementId, PlacementOverlay, WorldspaceId};
-use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, SpawnCx, WorldOverlay};
+use sf_world_bevy::big_space::prelude::CellCoord;
+use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, SpawnCx, WorldOverlay, WorldspaceRoot, from_grid};
 
+use crate::physics::Dead;
 use crate::walkers::ActorSpace;
 
 /// Position tolerance on the ground plane, metres (maths tolerance, as `moved_item`).
@@ -163,8 +172,8 @@ fn standing(world: &World, ws: &WorldspaceId, p: &Placement) -> (WorldspaceId, P
 /// without removing anything.
 pub fn persist_actor_poses(world: &World, overlay: &mut PlacementOverlay) {
     let Some(resident) = world.get_resource::<ResidentActors>() else { return };
-    let Some(mut bodies) = world.try_query::<(&CharacterPlacement, &Mover, &ActorSpace)>() else { return };
-    let bodies: HashMap<PlacementId, (Location, f32)> = bodies.iter(world).map(|(p, m, s)| (p.0, pose(m, s))).collect();
+    let Some(mut bodies) = world.try_query::<(Entity, &CharacterPlacement)>() else { return };
+    let bodies: HashMap<PlacementId, (Location, f32)> = bodies.iter(world).filter_map(|(e, p)| Some((p.0, pose_in(world, e)?))).collect();
     let turn = turn(world);
     for (id, (ws, p)) in &resident.placements {
         if let Some((to, rotation)) = bodies.get(id).and_then(|body| moved(ws, p, body, turn)) {
@@ -212,8 +221,8 @@ pub(crate) fn held_placement(resident: &ResidentActors, overlay: &WorldOverlay, 
 /// A crossing's overlay write (`AI10c3b2`, on a successful re-home only): the body's pose, as
 /// [`ActorPoseHook::deactivate`] writes it but unconditionally, so the next fetch of the cell it
 /// now stands in lists it there and its home cell's no longer does.
-pub(crate) fn write_crossing(overlay: &WorldOverlay, placement: &Placement, mover: &Mover, space: &ActorSpace, turn: Quat) {
-    let (to, yaw) = pose(mover, space);
+pub(crate) fn write_crossing(overlay: &WorldOverlay, placement: &Placement, (to, yaw): &(Location, f32), turn: Quat) {
+    let (to, yaw) = (to.clone(), *yaw);
     overlay.0.write().unwrap_or_else(PoisonError::into_inner).move_to(placement, &to, placement_rotation(yaw, turn));
 }
 
@@ -227,15 +236,60 @@ pub(crate) fn content_turn(characters: Option<&Characters>) -> Quat {
     characters.map_or(Quat::IDENTITY, |c| c.content().placement_rotation())
 }
 
-/// Where a body stands and the yaw it faces.
-fn pose(mover: &Mover, space: &ActorSpace) -> (Location, f32) {
-    (Location::new(space.0.clone(), mover.loco.position), mover.loco.motion.yaw)
+/// Where a body stands and the yaw it faces (module docs): a living walker's or fighter's feet (its
+/// [`Mover`]'s, else its [`ActionBody`]'s locomotion); a dead body's, or one with neither (a fighter's
+/// corpse), is where its rig lies (`rig`: the world frame of the rig a ragdoll or a physics layer
+/// carries), so a body that fell off a ledge is kept where it came to rest, not where it fell.
+pub(crate) fn standing_pose(
+    space: &ActorSpace,
+    mover: Option<&Mover>,
+    action: Option<&ActionBody>,
+    dead: bool,
+    rig: impl FnOnce() -> Option<WorldTransform>,
+) -> Option<(Location, f32)> {
+    let loco = if dead { None } else { mover.map(|m| &m.loco).or(action.map(|a| &a.loco)) };
+    match loco {
+        Some(l) => Some((Location::new(space.0.clone(), l.position), l.motion.yaw)),
+        None => rig().map(|f| (Location::new(space.0.clone(), f.pos), Mover::yaw_of(f.rotation))),
+    }
+}
+
+/// The rig of `root` (its `CharacterBody` child, else itself): the entity a ragdoll moves.
+pub(crate) fn rig_of(root: Entity, body: Option<&CharacterBody>) -> Entity {
+    body.map_or(root, |b| b.body)
+}
+
+/// [`standing_pose`] of the body `root` in `world`.
+fn pose_in(world: &World, root: Entity) -> Option<(Location, f32)> {
+    let e = world.get_entity(root).ok()?;
+    let rig = rig_of(root, e.get::<CharacterBody>());
+    standing_pose(e.get::<ActorSpace>()?, e.get::<Mover>(), e.get::<ActionBody>(), e.contains::<Dead>(), || frame_in(world, rig))
+}
+
+/// `entity`'s frame in its worldspace, composed up to its nearest high-precision (`CellCoord`)
+/// ancestor (`sf_physics_bevy::world_frame`, read from a `&World`).
+fn frame_in(world: &World, entity: Entity) -> Option<WorldTransform> {
+    let mut local = Transform::IDENTITY;
+    let mut current = entity;
+    // Bounded walk: low-precision chains are shallow.
+    for _ in 0..64 {
+        let e = world.get_entity(current).ok()?;
+        let composed = e.get::<Transform>()?.mul_transform(local);
+        let parent = e.get::<ChildOf>()?.parent();
+        if let Some(cell) = e.get::<CellCoord>() {
+            world.get::<WorldspaceRoot>(parent)?;
+            return Some(WorldTransform { pos: from_grid(cell, &composed), rotation: composed.rotation, scale: Vec3::ONE });
+        }
+        local = composed;
+        current = parent;
+    }
+    None
 }
 
 /// The pose of placement `id`'s body, if it has one.
 fn body_of(world: &World, id: PlacementId) -> Option<(Location, f32)> {
-    let mut bodies = world.try_query::<(&CharacterPlacement, &Mover, &ActorSpace)>()?;
-    bodies.iter(world).find(|(p, ..)| p.0 == id).map(|(_, m, s)| pose(m, s))
+    let mut bodies = world.try_query::<(Entity, &CharacterPlacement)>()?;
+    bodies.iter(world).find(|(_, p)| p.0 == id).and_then(|(e, _)| pose_in(world, e))
 }
 
 /// Where and how to store a body standing at `body` for placement `p` of worldspace `ws`: `None`

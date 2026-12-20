@@ -100,9 +100,11 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 ### IN-DEAD: Deaths are saved (`owner_launch.sh scene level-sparring`; quicksave F5, quickload F9)
 - Kind: test scene `level-sparring`, awaiting owner (2026-12-20, no hurry).
 - Do: kill a townsperson (draw with F, strike), press E on the body and take its shirt; F5; walk away a few steps; F9.
-- Look for: after the load the body lies where it fell (it crumples once on the spot: the ragdoll's exact rest is not saved), does not get up or talk; E still says Search and the window lacks the shirt; the other townspeople are alive.
-- Reach: `mw_saves_bevy` `a_killed_npc_stays_dead_with_its_looted_store_after_a_load`, `mw_walkers_bevy` `deaths::tests`, `mw_rpg_bevy` `a_searched_body_spawned_again_wears_its_store_not_its_record`. Not yet: a headless test over the sparring scene itself.
-- Questions: (1) After F9, is the body still dead where it fell? (2) Does Search still open it without the shirt? (3) Are the living townspeople still alive?
+  Then (run 2, review fixes 2026-12-20): F9 again with the corpse in view; kill one that rolled or slid on a slope; lead a
+  fighter across a cell border (128 m streaming grid) and kill it there, walk away until its old cell unloads, come back.
+- Look for: after the load the body lies where it came to rest (it crumples once there: the ragdoll's exact pose is not saved, only its place), does not get up or talk, does not fall through the ground; E still says Search and the window lacks the shirt; the other townspeople are alive; the border corpse is there once (no twin, not gone).
+- Reach: `mw_saves_bevy` `a_killed_npc_stays_dead_with_its_looted_store_after_a_load` (rest place, searched marker, laid out dead), `mw_walkers_bevy` `deaths::tests`, `crossing::tests::a_corpse_is_rehomed_where_its_rig_lies`, `crossing::tests::a_fighter_without_a_mover_is_rehomed_by_its_action_body`, `crossing::wiring_tests::a_corpse_that_died_across_the_border_lies_in_one_cell_only`, `mw_rpg_bevy` `a_searched_body_spawned_again_wears_its_store_not_its_record`. Not yet: a headless test over the sparring scene itself (whether its townspeople can be led over a border there is unchecked).
+- Questions: (1) After F9, is the body still dead where it came to rest, on the ground? (2) Does Search still open it without the shirt? (3) Are the living townspeople still alive? (4) Is the border corpse there exactly once after its old cell unloads and loads?
 
 ### IN-LOOT: Search a dead body (`owner_launch.sh scene level-sparring`; dead-body Search)
 - Kind: test scene `level-sparring`, awaiting owner (2026-12-20, no hurry: owner looks later).

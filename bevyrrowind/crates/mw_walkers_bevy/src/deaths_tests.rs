@@ -1,5 +1,5 @@
-//! Deaths that last ([`super`]): a death is recorded once, where the body fell; a body spawned from a dead placement
-//! dies again, a living one beside it does not.
+//! Deaths that last ([`super`]): a death is recorded once, pinned; a dead body is kept where its rig came to rest; a
+//! body spawned from a dead placement dies again once its ground is in, a living one beside it does not.
 
 use std::sync::{Arc, PoisonError};
 
@@ -60,7 +60,7 @@ fn app() -> App {
 }
 
 #[test]
-fn a_death_is_recorded_once_where_the_body_fell() {
+fn a_death_is_recorded_once_and_pinned_with_no_pose_write() {
     let mut app = app();
     let home = Placement {
         id: PlacementId(ID),
@@ -83,11 +83,7 @@ fn a_death_is_recorded_once_where_the_body_fell() {
     app.update();
     assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 7_000 }));
     let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let (space, p) = overlay.placed(PlacementId(ID)).expect("the placement moved to the body");
-    assert_eq!(space, &ws());
-    assert!(p.transform.pos.delta_f32(at(131.0, 13.0)).length() < 1e-4, "{:?}", p.transform.pos);
-    assert!((placement_yaw(p.transform.rotation, Quat::IDENTITY) - 1.0).abs() < 1e-4);
-    assert_eq!(p.transform.scale, Vec3::splat(1.1), "its scale kept");
+    assert!(overlay.placed(PlacementId(ID)).is_none(), "no pose written past the streaming bookkeeping");
     assert!(overlay.delta(PlacementId(ID)).is_none(), "pinned: no reset brings it back");
 
     // Dying again later (a body laid out again, a script) keeps the first death.
@@ -135,4 +131,70 @@ fn a_body_that_died_before_spawns_dead_and_a_living_one_does_not() {
     assert!(world.get::<DiedBefore>(living).is_none() && world.get::<Dead>(living).is_none(), "the living one lives");
     assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 3_000 }), "the old death's time kept");
     assert_eq!(fact(&app, LIVING), None);
+}
+
+/// A dressed body of placement `id` under a cell entity at `cell_pos` (root -> cell -> body -> rig); the rig at `rig`
+/// (relative to the body). Returns (body, rig).
+fn dressed_body(world: &mut World, id: u128, cell_pos: WorldPos, body_at: Vec3, rig: Vec3) -> (Entity, Entity) {
+    let root = world.spawn((WorldspaceRoot { id: ws(), layer: 0 }, Transform::IDENTITY)).id();
+    let (coord, local) = sf_world_bevy::to_grid(cell_pos);
+    let cell = world.spawn((coord, local, ChildOf(root))).id();
+    let body = world.spawn(Transform::IDENTITY).id();
+    let key = OutfitCacheKey { skeleton: "meshes/base_anim.nif".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+    let dressed = CharacterBody { body, skeleton: key.skeleton.clone(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+    let character = Character::Record { kind: mw_actors::NPC_KIND.into(), id: RecordId::new("test_npc"), state: CharacterState::default() };
+    let root_e = world.spawn((character, dressed, CharacterPlacement(PlacementId(id)), Transform::from_translation(body_at), ChildOf(cell))).id();
+    world.entity_mut(body).insert((Transform::from_translation(rig).with_rotation(Quat::from_rotation_y(0.5)), ChildOf(root_e)));
+    (root_e, body)
+}
+
+#[test]
+fn a_corpse_is_kept_where_its_rig_came_to_rest_at_its_cells_unload() {
+    let mut app = app();
+    let home = Placement {
+        id: PlacementId(ID),
+        base: RecordRef::new("NPC_", "test_npc"),
+        model: None,
+        transform: WorldTransform { pos: at(10.0, 10.0), rotation: Quat::IDENTITY, scale: Vec3::ONE },
+        class: PlacementClass::Actor,
+        flags: PlacementFlags::empty(),
+    };
+    let cell_entity = app.world_mut().spawn_empty().id();
+    let w = ws();
+    let cx = ActivateCx { worldspace: &w, cell: IVec3::ZERO, cell_entity, discard: false };
+    let indexed = IndexedPlacement { placement: home, radius: 0.5 };
+    ActorPoseHook(Arc::new(Nothing)).activate(app.world_mut(), &cx, &indexed);
+    // A fighter's corpse (no mover): it fell where it stood (10, 10), the ragdoll slid it 4 m down a slope.
+    let (body, _) = dressed_body(app.world_mut(), ID, at(10.0, 10.0), Vec3::ZERO, Vec3::new(4.0, -2.0, 0.0));
+    app.world_mut().entity_mut(body).insert((Dead, ActorSpace(ws())));
+    app.update();
+    ActorPoseHook(Arc::new(Nothing)).deactivate(app.world_mut(), &cx, &indexed);
+    let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let (_, p) = overlay.placed(PlacementId(ID)).expect("kept at the unload");
+    let rest = WorldPos::from_f64(DVec3::new(14.0, -2.0, 10.0));
+    assert!(p.transform.pos.delta_f32(rest).length() < 1e-4, "where it came to rest: {:?}", p.transform.pos);
+    assert!((placement_yaw(p.transform.rotation, Quat::IDENTITY) - 0.5).abs() < 1e-4, "facing as the rig lies");
+    assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 7_000 }));
+}
+
+#[test]
+fn a_body_spawned_dead_waits_for_its_ground() {
+    use sf_terrain_bevy::TerrainHeightsMap;
+
+    let mut app = app();
+    // The walkers' ground with terrain heights known for the worldspace but none resident yet.
+    app.init_resource::<crate::walkers::MwGround>().insert_resource(crate::walkers::GroundOnPhysics(false));
+    let mut heights = TerrainHeightsMap::default();
+    heights.0.entry(ws()).or_default();
+    app.insert_resource(heights);
+    record_death(&mut app.world().resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner), PlacementId(ID), DeathFact { died_ms: 3_000 });
+    let (body, _) = dressed_body(app.world_mut(), ID, at(10.0, 10.0), Vec3::ZERO, Vec3::ZERO);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().get::<DiedBefore>(body).is_some());
+    assert!(app.world().get::<Dead>(body).is_none(), "not laid out over ground still streaming in");
+    app.world_mut().resource_mut::<TerrainHeightsMap>().0.clear();
+    app.update();
+    assert!(app.world().get::<Dead>(body).is_some(), "laid out once its ground is in");
 }

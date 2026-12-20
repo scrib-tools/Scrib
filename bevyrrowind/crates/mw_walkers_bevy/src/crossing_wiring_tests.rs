@@ -14,7 +14,8 @@ use bevy_mesh::MeshPlugin;
 use bevy_pbr::StandardMaterial;
 use bevy_time::TimePlugin;
 use bevy_transform::components::Transform;
-use sf_character_bevy::CharacterPlacement;
+use sf_character::OutfitKey;
+use sf_character_bevy::{CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_world::{
@@ -28,6 +29,7 @@ use sf_world_bevy::{
 };
 
 use super::{BodyCell, CrossingStats, rehome_crossers};
+use crate::physics::Dead;
 use crate::poses::{ActorPoseHook, ResidentActors};
 use crate::walkers::ActorSpace;
 
@@ -271,4 +273,57 @@ fn a_crossed_body_outlives_its_home_cell_and_never_gets_a_twin() {
     assert!(at.delta_f32(point).length() < 1e-3, "at the crossed position: {at:?}");
     assert_eq!(s.app.world().get::<BodyCell>(again), Some(&b_cell));
     assert_eq!(s.app.world().resource::<CrossingStats>().rehomed, 1, "one re-home in all");
+}
+
+/// A `CharacterBody` whose rig is `rig` (outfit empty: only the rig matters here).
+fn dressed(rig: Entity) -> CharacterBody {
+    let key = OutfitCacheKey { skeleton: "meshes/base_anim.nif".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+    CharacterBody { body: rig, skeleton: key.skeleton.clone(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() }
+}
+
+/// save.md "Dead actors": a fighter that chased the player over the border and died there (no `Mover`: its
+/// `ActionBody` went with the corpse; its rig where the ragdoll left it) belongs to the cell it lies in: no twin when
+/// both cells load, not gone when its old cell unloads, and spawned again once, where it lay.
+#[test]
+fn a_corpse_that_died_across_the_border_lies_in_one_cell_only() {
+    let mut s = scene();
+    let body = the_body(&mut s);
+    let point = at_x(OVER_X);
+    let rig = s.app.world_mut().spawn((Transform::from_translation(at_x(HOME_X).delta_f32(point)), ChildOf(body))).id();
+    s.app.world_mut().entity_mut(body).remove::<Mover>().insert((Dead, dressed(rig)));
+    let b_cell = BodyCell { worldspace: ws(), cell: s.b };
+    let mut frames = 0;
+    while s.app.world().get::<BodyCell>(body) != Some(&b_cell) {
+        assert!(frames < 200, "the corpse was never re-homed");
+        s.app.update();
+        frames += 1;
+    }
+    assert_eq!(ancestor_cell(&mut s, body), Some(s.b));
+    assert_eq!(overlay_in(&s, s.b), [ID], "the overlay holds it in B");
+    assert!(overlay_in(&s, s.a).is_empty(), "A no longer lists it");
+
+    // A unloads: the corpse stays.
+    let (visual, gameplay) = (s.visual, s.gameplay);
+    move_anchor(&mut s, gameplay, IN_B_X);
+    move_anchor(&mut s, visual, IN_B_X);
+    assert_eq!(levels(&s), (Level::Far, Level::Active));
+    assert_eq!(the_body(&mut s), body, "not gone with A");
+
+    // A loads again: no twin.
+    move_anchor(&mut s, visual, BORDER_X);
+    move_anchor(&mut s, gameplay, BORDER_X);
+    assert_eq!(levels(&s), (Level::Active, Level::Active));
+    assert_eq!(the_body(&mut s), body, "no twin from A's reload");
+
+    // Both unload and load: B spawns it once, where it lay.
+    move_anchor(&mut s, gameplay, AWAY_X);
+    move_anchor(&mut s, visual, AWAY_X);
+    assert!(bodies(&mut s).is_empty());
+    move_anchor(&mut s, visual, BORDER_X);
+    move_anchor(&mut s, gameplay, BORDER_X);
+    let again = the_body(&mut s);
+    let spawned = *s.app.world().get::<SpawnedAt>(again).unwrap();
+    assert_eq!(spawned.cell, s.b, "spawned by B's list");
+    let at = PARTITION.cell_origin(s.b).offset(spawned.local);
+    assert!(at.delta_f32(point).length() < 1e-3, "where it lay: {at:?}");
 }

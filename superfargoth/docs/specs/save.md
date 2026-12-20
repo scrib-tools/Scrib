@@ -111,10 +111,14 @@ container contents; AI state is `sf/ai`, never blobs, ai-as-built.md "AI5") are 
 ### Dead actors
 
 A dead NPC or creature stays dead across streaming and saves (as built 2026-12-20, `sf_character_bevy::death`): the
-`death` overlay blob of its placement (a version byte, then the game ms of its first death) plus the placement moved to
-where it died; recording it clears the placement's reset stamp (pinned until corpse disposal exists). A character spawned
-from a placement with the blob gets `DiedBefore`, and the host lays it out dead (Bevyrrowind: `mw_walkers_bevy::deaths`,
-the same death with no blow). No new section and no format bump: a save without the blob holds nobody dead. `OpenMW`
+`death` overlay blob of its placement (a version byte, then the game ms of its first death); recording it clears the
+placement's reset stamp (pinned until corpse disposal exists). Where the body lies is the actor pose every actor keeps
+(cell unload, save snapshot, cell crossing through `Streaming::rehome`); a dead body's pose is its rig's, where the
+ragdoll brought it to rest, and a dead body (a fighter with no mover included) is re-homed into the cell it lies in, so
+no cell lists it twice. The death itself writes no pose: a write past the streaming bookkeeping spawns a twin or loses
+the corpse with its old cell (review of 2026-12-20). A character spawned from a placement with the blob gets
+`DiedBefore`, and the host lays it out dead once the ground around it is loaded (the collision-ready gate) (Bevyrrowind:
+`mw_walkers_bevy::deaths`, the same death with no blow). No new section and no format bump: a save without the blob holds nobody dead. `OpenMW`
 keeps the dead flags, the death animation's index and the time of death, health 0 (components/esm3/creaturestats.cpp
 233-285, commit bbd200cd), and replays the death clip from its end on load; corpse clear and respawn delays read that
 time (apps/openmw/mwworld/cellstore.cpp 1157-1300): a later rule over `DeathFact::died_ms`.

@@ -889,9 +889,9 @@ fn processing_range(
     }
 }
 
-/// The collision-ready gate's inputs (see [`processing_range`]).
+/// The collision-ready gate's inputs (see [`processing_range`]; also `crate::deaths::lay_out_dead`).
 #[derive(bevy_ecs::system::SystemParam)]
-struct GroundReady<'w> {
+pub struct GroundReady<'w> {
     ground: Ground<'w>,
     collision: sf_physics_bevy::CollisionReady<'w>,
     heights: Option<Res<'w, TerrainHeightsMap>>,
@@ -901,7 +901,7 @@ impl GroundReady<'_> {
     /// Whether the ground around `pos` in `ws` is still streaming in: a
     /// cell not activated or a static queued for physics (`CollisionReady`),
     /// or terrain heights not resident.
-    fn loading(&self, ws: &WorldspaceId, pos: WorldPos) -> bool {
+    pub(crate) fn loading(&self, ws: &WorldspaceId, pos: WorldPos) -> bool {
         (self.ground.on_physics() && self.collision.loading(ws, pos, PROCESS_MARGIN))
             || self.heights.as_deref().is_some_and(|h| terrain_missing(h, ws, pos))
     }

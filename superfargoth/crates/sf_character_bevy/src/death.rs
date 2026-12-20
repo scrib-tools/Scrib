@@ -5,16 +5,15 @@
 //!   without it holds no dead actor, so older saves load as they did. The host writes it when its own death lands
 //!   ([`record_death`]); the first death's time is kept.
 //! - **Pinned**: recording a death clears the placement's reset stamp, so no cell reset brings the actor back alive.
-//!   Corpse disposal and respawn (`OpenMW` `CellStore::clearCorpse` / `Creature::respawn`: dead for
-//!   `fCorpseClearDelay` or `fCorpseRespawnDelay`, from the saved time of death) are a later rule that reads
-//!   [`DeathFact::died_ms`].
+//!   Corpse disposal and respawn (a game's corpse-clear and respawn delays, counted from the saved time of death)
+//!   are a later rule that reads [`DeathFact::died_ms`].
 //! - **Spawned dead** ([`mark_died_before`]): a character spawned from a placement whose overlay holds the fact gets
 //!   [`DiedBefore`]; the host lays it out dead (its death pose, no AI), as `OpenMW` plays a loaded dead actor's death
 //!   animation from its end (apps/openmw/mwmechanics/character.cpp 946-967 and 2438-2447, commit bbd200cd).
 //!
 //! What `OpenMW` saves of a dead actor (components/esm3/creaturestats.hpp 55-88, cpp 233-285, commit bbd200cd): the
 //! dead flags, the death animation's index and the time of death; health stays 0. Here: the fact and its time; the
-//! pose is the host's (the body lies where it died: its placement, moved there by the host).
+//! pose is the host's (the body lies where it came to rest: its placement, kept there by the host's pose writes).
 
 use bevy_ecs::prelude::*;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass};

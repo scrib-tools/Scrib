@@ -3,15 +3,16 @@
 //!
 //! `attach` gives every streamed actor body its [`BodyCell`] (the streaming cell its entity hangs
 //! under). [`rehome_crossers`] (`Update`, after the streaming drive and the processing range)
-//! compares, per body, the cell its feet stand in (`Partition::cell_of(mover.loco.position)`) with
-//! that cell. When they differ it asks `Streaming::rehome` (`AI10c3b1`) to move the placement's
+//! compares, per body, the cell it stands in (`Partition::cell_of` of its
+//! [`crate::poses::standing_pose`]: a walker's `Mover`, a promoted fighter's `ActionBody`, a dead
+//! body's rig where it lies) with that cell. When they differ it asks `Streaming::rehome` (`AI10c3b1`) to move the placement's
 //! bookkeeping; on success, in the same system run:
 //!
 //! - the overlay gets the body's pose (`crate::poses::write_crossing`), so the cell it now stands
 //!   in lists it at its next fetch and its home cell's reload does not spawn a twin;
 //! - one entity command sets, together, `ChildOf` (the new cell's near group), the local
-//!   translation (the drawn world position kept: no jump), `Mover::frame_origin` (the new cell's
-//!   origin: `interpolate` draws the root from it) and the [`BodyCell`].
+//!   translation (the drawn world position kept: no jump), the `Mover`'s or `ActionBody`'s
+//!   `frame_origin` (the new cell's origin: the root is drawn from it) and the [`BodyCell`].
 //!
 //! A refusal changes nothing: the comparison asks again next frame. It is a state comparison, so
 //! no hysteresis and no tunable: a re-home is a `ChildOf` swap and one overlay write. A tier-0
@@ -20,9 +21,12 @@
 //! [`ResidentActors`]: no Active list holds it until that cell's activation lists it again from
 //! the overlay.
 //!
-//! - **`Held` bodies are skipped** (dead, knocked down, a physics takeover): their
+//! - **Living `Held` bodies are skipped** (knocked down, a physics takeover): their
 //!   `Transform` is their owner's and their mover's position stays where the hold began (only a
 //!   get-up moves it, when the hold ends), so the first frame after the hand-back re-homes them.
+//!   A dead body is never handed back: it is re-homed by where its rig lies (a fighter killed
+//!   across a border while it chased the player, a ragdoll that slid over one), so no cell lists it
+//!   twice and its home cell's unload does not take it away (save.md "Dead actors").
 //! - **Ordering:** the entity side is one command, so any reader sees either the old parent, local
 //!   translation and frame origin or the new ones, never a mix; the system runs after
 //!   `StreamingSystems::Transition` (after the drive), so no stage starts between the bookkeeping
@@ -40,12 +44,16 @@ use bevy_log::prelude::*;
 use bevy_math::IVec3;
 use bevy_time::prelude::*;
 use bevy_transform::components::Transform;
-use sf_character_bevy::{CharacterPlacement, Characters};
+use sf_action_bevy::ActionBody;
+use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::{Held, Mover};
-use sf_world::{Partition, PlacementId, WorldspaceId};
-use sf_world_bevy::{Rehomed, StreamCell, Streaming, WorldOverlay};
+use sf_coords::WorldPos;
+use sf_physics_bevy::{FrameQuery, world_frame};
+use sf_world::{Location, Partition, PlacementId, WorldspaceId};
+use sf_world_bevy::{Rehomed, StreamCell, Streaming, WorldOverlay, WorldspaceRoot};
 
-use crate::poses::{ResidentActors, content_turn, held_placement, write_crossing};
+use crate::physics::Dead;
+use crate::poses::{ResidentActors, content_turn, held_placement, rig_of, standing_pose, write_crossing};
 use crate::walkers::ActorSpace;
 
 /// The streaming cell a body's entity belongs to (`AI10c3b2`): set by `attach` from its ancestor
@@ -86,26 +94,54 @@ pub(crate) fn body_cell_of(entity: Entity, links: &Query<(Option<&StreamCell>, O
 #[derive(SystemParam)]
 pub(crate) struct Crossers<'w, 's> {
     commands: Commands<'w, 's>,
-    bodies: Query<
-        'w,
-        's,
-        (Entity, &'static Mover, &'static ActorSpace, &'static CharacterPlacement, &'static BodyCell),
-        Without<Held>,
-    >,
+    bodies: Query<'w, 's, CrossingBody>,
+    rigs: FrameQuery<'w, 's>,
+    roots: Query<'w, 's, &'static WorldspaceRoot>,
     resident: ResMut<'w, ResidentActors>,
     overlay: Option<Res<'w, WorldOverlay>>,
     characters: Option<Res<'w, Characters>>,
     stats: ResMut<'w, CrossingStats>,
 }
 
-/// A body whose feet stand outside the cell it belongs to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a body's crossing reads: what it stands on (a walker's `Mover`, a fighter's `ActionBody`, a
+/// dead body's rig), whether a layer holds it alive, its worldspace, placement and cell.
+type CrossingBody = (
+    Entity,
+    Option<&'static Mover>,
+    Option<&'static ActionBody>,
+    Option<&'static CharacterBody>,
+    Has<Held>,
+    Has<Dead>,
+    &'static ActorSpace,
+    &'static CharacterPlacement,
+    &'static BodyCell,
+);
+
+impl Crossers<'_, '_> {
+    /// Where body `entity` stands ([`standing_pose`]); `None` for a living body a layer holds
+    /// (module docs) or one whose rig has no world frame.
+    fn pose(&self, entity: Entity) -> Option<(Location, f32)> {
+        let (root, mover, action, body, held, dead, space, ..) = self.bodies.get(entity).ok()?;
+        if held && !dead {
+            return None;
+        }
+        standing_pose(space, mover, action, dead, || world_frame(rig_of(root, body), &self.rigs, &self.roots).map(|(_, f, _)| f))
+    }
+}
+
+/// A body standing outside the cell it belongs to.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Crossing {
     pub entity: Entity,
     pub worldspace: WorldspaceId,
     pub id: PlacementId,
     pub from: IVec3,
     pub to: IVec3,
+    /// The origin of `from`: what a body without a frame origin of its own (a corpse with no
+    /// `Mover`) is drawn relative to.
+    pub from_origin: WorldPos,
+    /// Where it stands and faces: the overlay write.
+    pub pose: (Location, f32),
 }
 
 /// Every body standing outside its [`BodyCell`] in the same worldspace (`partition_of`: each
@@ -113,10 +149,11 @@ pub(crate) struct Crossing {
 pub(crate) fn crossings(cx: &Crossers<'_, '_>, partition_of: impl Fn(&WorldspaceId) -> Option<Partition>) -> Vec<Crossing> {
     let mut found = Vec::new();
     let mut last: Option<(WorldspaceId, Option<Partition>)> = None;
-    for (entity, mover, space, placement, home) in &cx.bodies {
+    for (entity, .., space, placement, home) in &cx.bodies {
         if space.0 != home.worldspace {
             continue;
         }
+        let Some(pose) = cx.pose(entity) else { continue };
         let partition = match &last {
             Some((ws, p)) if *ws == space.0 => *p,
             _ => {
@@ -126,9 +163,10 @@ pub(crate) fn crossings(cx: &Crossers<'_, '_>, partition_of: impl Fn(&Worldspace
             }
         };
         let Some(partition) = partition else { continue };
-        let to = partition.cell_of(mover.loco.position);
+        let to = partition.cell_of(pose.0.pos);
         if to != home.cell {
-            found.push(Crossing { entity, worldspace: space.0.clone(), id: placement.0, from: home.cell, to });
+            let from_origin = partition.cell_origin(home.cell);
+            found.push(Crossing { entity, worldspace: space.0.clone(), id: placement.0, from: home.cell, to, from_origin, pose });
         }
     }
     found
@@ -145,28 +183,34 @@ pub(crate) fn rehome_found(
     let Some(overlay) = cx.overlay.as_deref() else { return };
     let turn = content_turn(cx.characters.as_deref());
     for c in found {
-        let Ok((_, mover, space, ..)) = cx.bodies.get(c.entity) else { continue };
+        if !cx.bodies.contains(c.entity) {
+            continue;
+        }
         let Some(placement) = held_placement(&cx.resident, overlay, c.id) else {
             cx.stats.unplaced += 1;
             continue;
         };
         let Some(r) = rehome(&c.worldspace, c.id, c.from, c.to) else { continue };
-        write_crossing(overlay, &placement, mover, space, turn);
+        write_crossing(overlay, &placement, &c.pose, turn);
         if !r.listed {
             cx.resident.forget(c.id);
         }
         cx.stats.rehomed += 1;
         let cell = BodyCell { worldspace: c.worldspace, cell: c.to };
+        let from_origin = c.from_origin;
         cx.commands.entity(c.entity).queue_silenced(move |mut e: EntityWorldMut| {
             if e.world().get_entity(r.parent).is_err() {
                 return;
             }
-            let Some(old) = e.get::<Mover>().map(|m| m.frame_origin) else { return };
+            let old = e.get::<Mover>().map(|m| m.frame_origin).or_else(|| e.get::<ActionBody>().map(|a| a.frame_origin)).unwrap_or(from_origin);
             if let Some(mut t) = e.get_mut::<Transform>() {
                 t.translation = r.local(old.offset(t.translation));
             }
             if let Some(mut m) = e.get_mut::<Mover>() {
                 m.frame_origin = r.origin;
+            }
+            if let Some(mut a) = e.get_mut::<ActionBody>() {
+                a.frame_origin = r.origin;
             }
             e.insert((ChildOf(r.parent), cell));
         });
