@@ -81,7 +81,7 @@ pub const DEATH_POSE_STATE_OWNER: &str = "death_pose";
 
 /// The pose blob's layout version (a byte before the fields).
 // tunables: const (format version)
-const DEATH_POSE_BLOB_VERSION: u8 = 1;
+const DEATH_POSE_BLOB_VERSION: u8 = 2;
 
 /// Quaternion components are stored as `i16` of this scale (format; error under 2e-5 per component).
 // tunables: const (quantisation scale of the format)
@@ -92,14 +92,21 @@ const QUAT_SCALE: f32 = 32767.0;
 const SCALED: u8 = 1;
 
 /// A dead body's pose as it lay at rest (module docs): per skeleton joint, the local transform the animator showed
-/// (the physics layer's `PhysicsPose`), and the rig's own scale (a ragdoll makes it uniform while it holds the body).
+/// (the physics layer's `PhysicsPose`), the rig's own scale (a ragdoll makes it uniform while it holds the body), and
+/// the identity of the skeleton it was taken on (`sf_anim::Skeleton::id`: its joints' names and parents, in order): a host shows it only on that same skeleton (a
+/// mod that reorders or renames joints, even keeping their count, gets the crumple, never a garbled body).
 ///
-/// Layout (version 1, little endian): version byte, rig scale (3 x f32), joint count (u16), then per joint a flag
-/// byte (bit 0: scale follows), translation (3 x f32), rotation (4 x i16 of [`QUAT_SCALE`], sign chosen so w >= 0),
-/// scale (3 x f32, only when flagged). About 21 bytes a joint. Rotations come back within 1e-4 rad (unit length within
-/// 6e-5, not renormalized); translations and scales exactly; a decoded pose encodes to the same bytes.
+/// Layout (version 2, little endian): version byte, skeleton key (u64), rig scale (3 x f32), joint count (u16), then
+/// per joint a flag byte (bit 0: scale follows), translation (3 x f32), rotation (4 x i16 of [`QUAT_SCALE`], sign
+/// chosen so w >= 0), scale (3 x f32, only when flagged). About 21 bytes a joint. Rotations come back within 1e-4 rad
+/// (unit length within 6e-5, not renormalized); translations and scales exactly; a decoded pose encodes to the same
+/// bytes. A blob whose rig scale is not finite and positive or whose rotations are not unit reads as no pose.
+/// Version 1 (no skeleton key; on main for a few hours, 2026-12-20) reads as no pose: its fit can't be told, and the
+/// crumple is the fallback every unreadable pose takes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeathPose {
+    /// The skeleton the pose was taken on (`sf_anim::Skeleton::id`).
+    pub skeleton: u64,
     /// The rig's (the `Animator` entity's) local scale.
     pub rig_scale: Vec3,
     /// Local transform per skeleton joint.
@@ -110,8 +117,9 @@ impl DeathPose {
     /// The blob (layout on [`DeathPose`]).
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(15 + self.joints.len() * 33);
+        let mut out = Vec::with_capacity(23 + self.joints.len() * 33);
         out.push(DEATH_POSE_BLOB_VERSION);
+        out.extend(self.skeleton.to_le_bytes());
         push_vec3(&mut out, self.rig_scale);
         let count = u16::try_from(self.joints.len()).unwrap_or(u16::MAX);
         out.extend(count.to_le_bytes());
@@ -142,7 +150,11 @@ impl DeathPose {
         if version != DEATH_POSE_BLOB_VERSION {
             return None;
         }
+        let skeleton = u64::from_le_bytes(take(&mut rest)?);
         let rig_scale = take_vec3(&mut rest)?;
+        if !(rig_scale.is_finite() && rig_scale.min_element() > 0.0) {
+            return None;
+        }
         let count = u16::from_le_bytes(take(&mut rest)?);
         let mut joints = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
@@ -154,12 +166,19 @@ impl DeathPose {
             }
             // Not normalized (unit within 6e-5): a saved pose loaded and saved again keeps its bytes.
             let rotation = Quat::from_array(q);
+            if (rotation.length_squared() - 1.0).abs() > UNIT_SLACK {
+                return None;
+            }
             let scale = if flags & SCALED != 0 { take_vec3(&mut rest)? } else { Vec3::ONE };
             joints.push(Trs { translation, rotation, scale });
         }
-        (rest.is_empty() && all_finite(&joints)).then_some(Self { rig_scale, joints })
+        (rest.is_empty() && all_finite(&joints)).then_some(Self { skeleton, rig_scale, joints })
     }
 }
+
+/// How far a stored rotation's squared length may be from 1 (a saved one is within 1.2e-4; past this it is damage).
+// tunables: const (format sanity bound, ~80x the quantisation error)
+const UNIT_SLACK: f32 = 1e-2;
 
 fn all_finite(joints: &[Trs]) -> bool {
     joints.iter().all(|j| j.rotation.is_finite() && j.translation.is_finite() && j.scale.is_finite())
@@ -243,7 +262,7 @@ mod pose_tests {
                 }
             })
             .collect();
-        DeathPose { rig_scale: Vec3::splat(1.05), joints }
+        DeathPose { skeleton: 0x1234_5678_9abc_def0, rig_scale: Vec3::splat(1.05), joints }
     }
 
     #[test]
@@ -251,7 +270,7 @@ mod pose_tests {
         let pose = pose();
         let bytes = pose.encode();
         let back = DeathPose::decode(&bytes).expect("own layout");
-        assert_eq!(back.rig_scale, pose.rig_scale);
+        assert_eq!((back.skeleton, back.rig_scale), (pose.skeleton, pose.rig_scale));
         assert_eq!(back.joints.len(), pose.joints.len());
         for (a, b) in pose.joints.iter().zip(&back.joints) {
             assert_eq!((a.translation, a.scale), (b.translation, b.scale), "exact");
@@ -260,18 +279,35 @@ mod pose_tests {
             assert!(error < 1e-4, "{error} rad");
         }
         assert_eq!(back.encode(), bytes, "stable: a reload and a save again change nothing");
-        assert!(bytes.len() <= 15 + 70 * 21 + 8 * 12, "compact: {} bytes", bytes.len());
+        assert!(bytes.len() <= 23 + 70 * 21 + 8 * 12, "compact: {} bytes", bytes.len());
     }
 
     #[test]
     fn unknown_or_damaged_pose_blobs_read_as_no_pose() {
         let bytes = pose().encode();
         assert_eq!(DeathPose::decode(&[]), None);
-        assert_eq!(DeathPose::decode(&[2, 0, 0]), None, "a newer layout");
+        assert_eq!(DeathPose::decode(&[3, 0, 0]), None, "a newer layout");
+        let mut v1 = bytes.clone();
+        v1[0] = 1;
+        assert_eq!(DeathPose::decode(&v1), None, "layout 1: no skeleton key, its fit can't be told");
         assert_eq!(DeathPose::decode(&bytes[..bytes.len() - 1]), None, "short");
-        let mut long = bytes;
+        let mut long = bytes.clone();
         long.push(0);
         assert_eq!(DeathPose::decode(&long), None, "trailing bytes");
+        // The rig scale (bytes 9..21) damaged: NaN, zero, negative.
+        for bad in [f32::NAN, 0.0, -1.0, f32::INFINITY] {
+            let mut b = bytes.clone();
+            b[13..17].copy_from_slice(&bad.to_le_bytes());
+            assert_eq!(DeathPose::decode(&b), None, "rig scale {bad}");
+        }
+        // The first joint's rotation (after its flag and translation: 23 + 1 + 12) zeroed, then stretched.
+        let q = 23 + 1 + 12;
+        let mut zero = bytes.clone();
+        zero[q..q + 8].fill(0);
+        assert_eq!(DeathPose::decode(&zero), None, "an all-zero rotation");
+        let mut long_q = bytes;
+        long_q[q..q + 8].copy_from_slice(&[0xff, 0x7f, 0xff, 0x7f, 0xff, 0x7f, 0xff, 0x7f]);
+        assert_eq!(DeathPose::decode(&long_q), None, "a rotation of length 2");
     }
 
     #[test]

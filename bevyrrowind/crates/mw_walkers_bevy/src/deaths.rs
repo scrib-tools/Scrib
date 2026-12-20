@@ -23,8 +23,8 @@
 //!   spawned with it ([`RestPoseBefore`]) shows that pose from its first frame (weight 1, `PoseAtRest`), then, once
 //!   its ground is in, dies lying still: the takeover hook's [`TakeoverKind::Rest`] (Delirium: its frozen corpse),
 //!   else the limp ragdoll spawned asleep in that pose ([`RagdollAtRest`]). No fall replays. Without a kept pose (an
-//!   older save, a save taken while it still fell, a skeleton whose joint count changed) it crumples once where it
-//!   lies, as before.
+//!   older save, a save taken while it still fell, another skeleton than the pose was taken on: a mod that changed
+//!   its joints, their order or count) it crumples once where it lies, as before.
 //! - Its store (what was taken from it) is the actor store `mw_rpg_bevy` saves by the same placement key.
 //!
 //! Needs the physics plugin ([`crate::physics`]: [`Kill`], [`Dead`]); without it nothing dies.
@@ -59,7 +59,8 @@ pub fn remember_deaths(corpses: Query<&CharacterPlacement, Added<Dead>>, overlay
 }
 
 /// Keeps a dead placement character's rest pose while its physics layer says it lies still, and forgets it when the
-/// body moves again (module docs "Rest pose"). A pose whose joint count is not its skeleton's is not kept.
+/// body moves again (module docs "Rest pose"). A pose whose joint count is not its skeleton's is not kept; a kept one
+/// carries its skeleton's identity.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn remember_death_poses(
     corpses: Query<(&CharacterPlacement, &CharacterBody), With<Dead>>,
@@ -75,8 +76,9 @@ pub fn remember_death_poses(
     let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
     for (placement, body) in &corpses {
         if let Ok((pose, animator, rig)) = still.get(body.body) {
-            if pose.pose.len() == animator.asset.skeleton.len() {
-                record_death_pose(&mut overlay, placement.0, &DeathPose { rig_scale: rig.scale, joints: pose.pose.clone() });
+            let skeleton = &animator.asset.skeleton;
+            if pose.pose.len() == skeleton.len() {
+                record_death_pose(&mut overlay, placement.0, &DeathPose { skeleton: skeleton.id().0, rig_scale: rig.scale, joints: pose.pose.clone() });
             }
         } else if moved.contains(&body.body) {
             clear_death_pose(&mut overlay, placement.0);
@@ -108,7 +110,7 @@ pub fn lay_out_dead(
         let mut lying = false;
         if let Some(RestPoseBefore(pose)) = kept
             && let Ok((mut animator, shown)) = rigs.get_mut(body.body)
-            && pose.joints.len() == animator.asset.skeleton.len()
+            && fits(pose, &animator.asset.skeleton)
         {
             lying = true;
             if !shown {
@@ -138,6 +140,11 @@ pub fn lay_out_dead(
         commands.entity(root).try_insert(Dead);
         info!("death: {root} ({}) laid out lying still in its kept pose{}", body.skeleton, if taken { " (physics layer)" } else { " (ragdoll asleep)" });
     }
+}
+
+/// A kept pose shows only on the skeleton it was taken on (same joints, order and hierarchy), else the body crumples.
+fn fits(pose: &DeathPose, skeleton: &sf_anim::Skeleton) -> bool {
+    pose.skeleton == skeleton.id().0 && pose.joints.len() == skeleton.len()
 }
 
 #[cfg(test)]

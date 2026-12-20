@@ -51,7 +51,7 @@ producer yet. Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)
 A killed NPC or creature writes the `death` overlay blob of its placement (game ms, pinned;
-`mw_walkers_bevy/src/deaths.rs` `remember_deaths`). Once the physics layer marks the corpse's pose `PoseAtRest` (Rapier ragdoll asleep, Delirium's frozen corpse), `remember_death_poses` keeps it as the `death_pose` blob (`sf_character_bevy::death::DeathPose`: joint locals + rig scale, ~21 B a joint, own version byte); it is cleared when the body moves again. Where it lies is its rig's rest place, written like any actor
+`mw_walkers_bevy/src/deaths.rs` `remember_deaths`). Once the physics layer marks the corpse's pose `PoseAtRest` (Rapier ragdoll asleep, Delirium's corpse frozen once it lay still; never a blown-up or timed-out one, which may hang in the air), `remember_death_poses` keeps it as the `death_pose` blob (`sf_character_bevy::death::DeathPose`: skeleton id (`Skeleton::id`), joint locals + rig scale, ~21 B a joint, own version byte 2; layout 1, a non-positive scale or a non-unit rotation read as no pose); it is cleared when the body moves again. A pose taken on another skeleton (a mod that reordered joints) is not shown: the body crumples. Where it lies is its rig's rest place, written like any actor
 pose: at its cell's unload, in the save snapshot (`snapshot_overlay` -> `poses.rs` `persist_actor_poses`, which also saves
 living NPCs where they stand) and at a cell crossing (`crossing.rs`: dead bodies and Mover-less fighters re-home too). A
 character spawned from it gets `DiedBefore` (`sf_character_bevy/src/death.rs` `mark_died_before`) and dies again where it

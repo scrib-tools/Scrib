@@ -226,6 +226,7 @@ fn knockdown_gets_up_through_the_controller() {
     // 0.1 s clip delay + 0.8 s brace fade at the least.
     assert!(frame as f32 / 60.0 >= 0.85, "got up at frame {frame}");
     assert!(s.app.world().get::<Ragdoll>(s.body).is_none());
+    assert!(s.app.world().get::<PoseAtRest>(s.body).is_none(), "standing again: not a body lying still");
 }
 
 /// AN-14: killed while knocked down, the character stays dead: the host's
@@ -318,8 +319,10 @@ fn get_up_lands_on_the_ground_without_a_pelvis_jump() {
 }
 
 /// save.md "Dead actors" (BG-343): a death ragdoll that comes to rest marks its pose `PoseAtRest`; a body laid out
-/// again in that pose (`RagdollAtRest`, the pose shown as its `PhysicsPose`) spawns its bodies asleep, shows the pose
-/// at full weight from the first frame and does not fall again.
+/// again in that pose (`RagdollAtRest`, the pose shown as its `PhysicsPose`) spawns its bodies asleep on its bones,
+/// shows the pose at full weight from the first frame and does not fall again; woken by a push, nothing pops. The
+/// reload is the game's: the character root at the rig's saved world frame (position and yaw), the body's local
+/// transform back to its scale alone.
 #[test]
 fn a_corpse_laid_out_in_its_rest_pose_lies_still() {
     let mut s = scene(|_| RagdollMode::Death { crumple: false });
@@ -335,14 +338,19 @@ fn a_corpse_laid_out_in_its_rest_pose_lies_still() {
     let world = s.app.world();
     let kept = world.get::<PhysicsPose>(s.body).expect("the ragdoll's pose").clone();
     assert!((kept.weight - 1.0).abs() < 1e-6, "at rest at full weight");
-    let frame = *world.get::<Transform>(s.body).expect("frame");
+    let rig = *world.get::<Transform>(s.body).expect("frame");
+    let composed = world.get::<Transform>(s.root).expect("root").mul_transform(rig);
+    let saved = from_grid(world.get::<CellCoord>(s.root).expect("cell"), &composed);
     let base = WorldPos::new(IVec3::new(3, 0, -2), Vec3::new(10.0, 5.0, 20.0));
     let lay = pelvis_world(&s, base).expect("pelvis");
 
-    // The same character spawned again (a reload): its frame where the corpse lay, the kept pose shown, at rest.
+    // The same character spawned again (a reload): its root where the rig lay, the kept pose shown, at rest.
     let mut t = scene(|_| RagdollMode::Death { crumple: false });
+    let (cell, mut root_t) = sf_world_bevy::to_grid(saved);
+    root_t.rotation = composed.rotation;
+    t.app.world_mut().entity_mut(t.root).insert((cell, root_t));
     t.app.world_mut().entity_mut(t.body).insert((
-        frame,
+        Transform::from_scale(rig.scale),
         PhysicsPose { pose: kept.pose.clone(), weight: 1.0, weights: Vec::new() },
         PoseAtRest,
         Ragdoll { skeleton: "biped".into(), delay: 0.0, mode: RagdollMode::Death { crumple: false } },
@@ -350,8 +358,12 @@ fn a_corpse_laid_out_in_its_rest_pose_lies_still() {
     ));
     let mut worst = (0.0f32, 0.0f32);
     let mut pelvis_drift = 0.0f32;
+    let mut spawned = None;
     for _ in 0..300 {
         t.app.update();
+        if spawned.is_none() {
+            spawned = errors(&mut t);
+        }
         let world = t.app.world();
         let shown = world.get::<PhysicsPose>(t.body).expect("pose kept");
         assert!((shown.weight - 1.0).abs() < 1e-6, "full weight from the first frame: {}", shown.weight);
@@ -369,4 +381,48 @@ fn a_corpse_laid_out_in_its_rest_pose_lies_still() {
     assert!(t.app.world().get::<PoseAtRest>(t.body).is_some(), "still at rest");
     assert!(worst.0 < 1e-4 && worst.1 < 1e-3, "the kept pose stays: {worst:?}");
     assert!(pelvis_drift < 0.01, "no fall: the pelvis lies where it lay ({pelvis_drift} m)");
+    // The bodies spawned on the bones (asleep, nothing rewrites the pose: this is the only proof they are in it).
+    let (dp, da) = spawned.expect("the ragdoll spawned");
+    assert!(dp <= 0.01 && da <= 2.0, "bodies spawned off their bones: {dp:.4} m, {da:.2}° (gate 1 cm, 2°)");
+
+    // A push wakes it: the bodies start from where they lay, so the bones follow with no pop.
+    let pelvis = t.app.world().resource::<Ragdolls>().iter().find(|(e, ..)| *e == t.body).map(|(_, _, i)| i.bodies[0]).expect("live");
+    let ws = t.ws.clone();
+    let woke = t.app.world_mut().resource_mut::<Physics>().world_mut(&ws).expect("world").apply_impulse(pelvis, Vec3::new(4.0, 0.0, 0.0), None);
+    assert!(woke, "the push lands");
+    let (mut step, mut awake, mut last) = (0.0f32, false, pelvis_world(&t, base).expect("pelvis"));
+    let mut follow = (0.0f32, 0.0f32);
+    for _ in 0..30 {
+        t.app.update();
+        awake |= t.app.world().resource::<RagdollStats>().awake > 0;
+        if let Some((dp, da)) = errors(&mut t) {
+            follow = (follow.0.max(dp), follow.1.max(da));
+        }
+        let p = pelvis_world(&t, base).expect("pelvis");
+        step = step.max(p.distance(last));
+        last = p;
+    }
+    println!("woken: bones follow within {:.4} m / {:.2}°, largest pelvis step {step:.4} m a frame", follow.0, follow.1);
+    assert!(awake, "the push woke it");
+    assert!(t.app.world().get::<PoseAtRest>(t.body).is_none(), "moving: no longer at rest");
+    assert!(follow.0 <= 0.01 && follow.1 <= 2.0, "bones off the bodies once woken: {follow:?} (gate 1 cm, 2°)");
+    assert!(step < 0.05, "the pelvis popped {step:.3} m in one frame");
+}
+
+/// The marker never outlives the ragdoll that set it: a corpse ragdoll at rest whose request is removed loses
+/// `PoseAtRest` (else a later death's marker would not be new, and its pose never kept).
+#[test]
+fn a_ragdoll_that_ends_takes_its_rest_marker_with_it() {
+    let mut s = scene(|_| RagdollMode::Death { crumple: false });
+    for _ in 0..3600 {
+        s.app.update();
+        if s.app.world().get::<PoseAtRest>(s.body).is_some() {
+            break;
+        }
+    }
+    assert!(s.app.world().get::<PoseAtRest>(s.body).is_some(), "comes to rest");
+    s.app.world_mut().entity_mut(s.body).remove::<Ragdoll>();
+    s.app.update();
+    assert_eq!(s.app.world().resource::<RagdollStats>().live, 0);
+    assert!(s.app.world().get::<PoseAtRest>(s.body).is_none(), "the marker went with the ragdoll");
 }

@@ -16,7 +16,8 @@
 //!   terminal), `Takeover::kill_by_hit` with a killing blow (its push and a weakened balancer for the dying window,
 //!   then the fall) or `Takeover::kill` without (`catchFall` at once), then near-limp `bodyRelax`, never handed back: the root stays `Held`
 //!   with [`DeliriumCorpse`]; once at rest the takeover is dropped and the body keeps its last `PhysicsPose` (frozen,
-//!   no more steps, marked `PoseAtRest` for the host to keep with the corpse). A corpse laid out again in its kept
+//!   no more steps, marked `PoseAtRest` for the host to keep with the corpse only if it came to rest: not if it blew up or hit the
+//!   time limit still moving). A corpse laid out again in its kept
 //!   pose (kind `Rest`, [`rest_reaction`]) is that frozen state from the start: no takeover, no fall. A death it can't take after the claim (no rig) falls back to the limp ragdoll.
 //! - **Step**: `FixedUpdate`, one Delirium step per fixed tick.
 //! - **Copy-back**: every frame the parts (interpolated between the last two steps) go into the takeover pose
@@ -893,7 +894,7 @@ fn read_back(
                 if exploded {
                     warn!("delirium: dead {root} blew up: frozen at its last good pose");
                 }
-                corpses.push((root, l.body, l.takeover.dead.unwrap_or(0.0)));
+                corpses.push((root, l.body, l.takeover.dead.unwrap_or(0.0), !exploded && l.takeover.at_rest()));
             }
             continue;
         }
@@ -950,12 +951,16 @@ fn read_back(
     }
     // Corpses at rest leave the takeovers (no more steps or copy-back): the body keeps its last `PhysicsPose` and frame,
     // the root stays `Held` (and `DeliriumCorpse`).
-    for (root, body, secs) in corpses {
+    for (root, body, secs, at_rest) in corpses {
         live.remove(&root);
         // Corpses are S6 (the Rapier ragdoll handover): no proxies on a frozen pose.
         commands.entity(root).try_remove::<BodyProxies>();
-        // The frozen pose is the body lying still: the host keeps it with the corpse (save.md "Dead actors").
-        commands.entity(body).try_insert(sf_anim_bevy::PoseAtRest);
+        // A corpse that came to rest: its frozen pose is the body lying still, the host keeps it with the corpse
+        // (save.md "Dead actors"). One frozen otherwise (blown up at its last good pose, or the time limit while it
+        // still moved) may hang in the air: not at rest, not kept (a reload crumples it where it lies).
+        if at_rest {
+            commands.entity(body).try_insert(sf_anim_bevy::PoseAtRest);
+        }
         stats.corpses += 1;
         info!("delirium: {root} lies dead, pose frozen ({secs:.1} s after the kill)");
     }

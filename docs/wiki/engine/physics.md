@@ -90,7 +90,7 @@ engine; no avian. See [Locomotion](locomotion-and-action.md) for the mover that 
 ## Switches and counters
 
 `--off physics` (`mw_game_core/src/perf.rs:158`); `physics/...` counters under `SfDiagPlugin`; collider wireframes with the
-`debug` feature. Delirium is on by default (`apps/bevyrrowind/Cargo.toml:19`); `--no-default-features` leaves it out. A body lying still carries `sf_anim_bevy::PoseAtRest` on its animator (Rapier ragdoll asleep at full weight, Delirium corpse frozen); a corpse laid out again in its saved pose spawns its limp ragdoll asleep (`sf_physics_bevy::RagdollAtRest`, `RagdollInstance::spawn_asleep`) or, for Delirium, is its frozen corpse at once (takeover kind `Rest`, `mw_delirium_bevy::rest_reaction`): no fall (BG-343, [Saves](saves.md) "Dead actors").
+`debug` feature. Delirium is on by default (`apps/bevyrrowind/Cargo.toml:19`); `--no-default-features` leaves it out. A body lying still carries `sf_anim_bevy::PoseAtRest` on its animator (Rapier ragdoll asleep at full weight, removed when it wakes, gets up or ends; Delirium corpse frozen after it lay still, `Takeover::at_rest`, not one blown up or frozen at the time limit); a corpse laid out again in its saved pose spawns its limp ragdoll asleep (`sf_physics_bevy::RagdollAtRest`, `RagdollInstance::spawn_asleep`) or, for Delirium, is its frozen corpse at once (takeover kind `Rest`, `mw_delirium_bevy::rest_reaction`): no fall (BG-343, [Saves](saves.md) "Dead actors").
 
 ## Known limits
 

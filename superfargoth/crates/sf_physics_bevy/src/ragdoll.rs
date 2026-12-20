@@ -34,7 +34,7 @@
 //! Hosts sample the get-up clip's first frame with [`clip_root_body`].
 //!
 //! **Lying still** (save.md "Dead actors"): a ragdoll asleep at full weight marks its entity `PoseAtRest` (taken
-//! away when it wakes), so a host can keep that pose (a corpse's saved rest pose). A host that lays a body out
+//! away when it wakes, gets up or ends: the marker never outlives the ragdoll that set it), so a host can keep that pose (a corpse's saved rest pose). A host that lays a body out
 //! again in a kept pose shows it as the entity's `PhysicsPose` at weight 1 and adds [`RagdollAtRest`] beside a
 //! `Death` request: the bodies spawn asleep from the first pose the animator shows (that pose), at full weight from
 //! the first frame, limp; nothing falls until something touches them.
@@ -283,12 +283,15 @@ fn handoff(
 ) {
     let dt = time.delta_secs();
     let Ragdolls { pending, live } = &mut *ragdolls;
-    // Removed requests and despawned characters drop their bodies.
+    // Removed requests and despawned characters drop their bodies, and the pose is no longer one lying still.
     pending.retain(|e, _| requests.contains(*e));
     live.retain(|e, l| {
         let keep = requests.contains(*e);
-        if !keep && let Some(w) = physics.worlds.get_mut(&l.worldspace) {
-            l.instance.remove(w);
+        if !keep {
+            if let Some(w) = physics.worlds.get_mut(&l.worldspace) {
+                l.instance.remove(w);
+            }
+            commands.entity(*e).try_remove::<PoseAtRest>();
         }
         keep
     });
@@ -514,14 +517,14 @@ fn get_up(
         let l = ragdolls.live.remove(&entity).expect("listed");
         let RagdollMode::Knockdown { get_up: clip_body, get_up_flag, .. } = &l.mode else { continue };
         let Some(w) = physics.worlds.get_mut(&l.worldspace) else {
-            commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose)>();
+            commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose, PoseAtRest)>();
             got_up.write(RagdollGotUp { entity });
             continue;
         };
         let (Some(pelvis), Some((_, frame, scale)), Ok(mut animator)) = (w.pose(l.instance.bodies[0]), world_frame(entity, &frames.p0(), &roots), characters.get_mut(entity)) else {
             // Handed back where it lies, unaligned: the host still restores it.
             l.instance.remove(w);
-            commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose)>();
+            commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose, PoseAtRest)>();
             got_up.write(RagdollGotUp { entity });
             continue;
         };
@@ -560,7 +563,7 @@ fn get_up(
         }
         animator.set_bool(get_up_flag, false);
         l.instance.remove(w);
-        commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose)>();
+        commands.entity(entity).try_remove::<(Ragdoll, PhysicsPose, PoseAtRest)>();
         got_up.write(RagdollGotUp { entity });
         stats.got_up += 1;
     }

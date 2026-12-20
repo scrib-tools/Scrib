@@ -251,6 +251,12 @@ pub fn pick_get_up(angles: &[f32], margin: f32) -> Option<(usize, f32)> {
     }
 }
 
+/// Dead `dead` s, at rest for `resting` s: whether the corpse came to rest ([`Rules::corpse_secs`]' rest time, at
+/// least [`Rules::min_secs`] after the kill). It also settles at the time limit without this ([`Takeover::at_rest`]).
+pub fn corpse_at_rest(rules: &Rules, dead: f32, resting: f32) -> bool {
+    dead >= rules.min_secs && resting >= rules.corpse_secs.0
+}
+
 /// Down `down` s, at rest for `resting` s: whether the get-up may start ([`Rules::down_secs`], [`Rules::rest`]).
 pub fn get_up_ready(rules: &Rules, down: f32, resting: f32) -> bool {
     let (min, max) = rules.down_secs;
@@ -577,6 +583,12 @@ impl Takeover {
         self.settled
     }
 
+    /// A settled dead body that came to rest ([`Rules::corpse_secs`]' rest time at [`Rules::rest`]'s speed), not one
+    /// frozen by the time limit while it still moved (falling, sliding): only its pose is a body lying still.
+    pub fn at_rest(&self) -> bool {
+        self.settled && corpse_at_rest(&self.rules, self.dead.unwrap_or(0.0), self.resting)
+    }
+
     /// Lying on the floor: stops the behaviours (the balancer, `catchFall`) and relaxes the body holding its pose
     /// ([`Rules::relax`]; dead, [`Rules::dead_relax`]), as Euphoria's `bodyRelax` once down. The roll-over before the
     /// get-up pushes it.
@@ -751,8 +763,8 @@ impl Takeover {
             if self.down.is_some() && !self.relaxed {
                 self.relax();
             }
-            let (rest, max) = self.rules.corpse_secs;
-            self.settled = (dead >= self.rules.min_secs && self.resting >= rest) || dead >= max;
+            let max = self.rules.corpse_secs.1;
+            self.settled = corpse_at_rest(&self.rules, dead, self.resting) || dead >= max;
             return None;
         }
         // Blend-out once recovered; a new catch step or a fall cancels it (a push too, `push`).
@@ -849,7 +861,18 @@ pub fn ray_capsule(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, radius: f32) -> Op
 
 #[cfg(test)]
 mod tests {
-    use super::{RollProgress, Rules, get_up_ready, pick_get_up};
+    use super::{RollProgress, Rules, corpse_at_rest, get_up_ready, pick_get_up};
+
+    #[test]
+    fn a_corpse_is_at_rest_only_once_it_lay_still_long_enough() {
+        let r = Rules { min_secs: 0.5, corpse_secs: (1.0, 20.0), ..Rules::default() };
+        assert!(corpse_at_rest(&r, 2.0, 1.0));
+        // Still too short, or too soon after the kill.
+        assert!(!corpse_at_rest(&r, 2.0, 0.9));
+        assert!(!corpse_at_rest(&r, 0.4, 1.0));
+        // The time limit freezes a body that never lay still: settled, not at rest (its pose is not kept).
+        assert!(!corpse_at_rest(&r, 20.0, 0.0));
+    }
 
     #[test]
     fn get_up_waits_for_rest_or_the_max() {

@@ -227,7 +227,7 @@ fn asset() -> Arc<sf_anim_bevy::AnimAsset> {
     Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
 }
 
-/// A lying pose for `joints` joints (made up: each joint turned and moved its own way).
+/// A lying pose for `joints` joints (made up: each joint turned and moved its own way), taken on the fixture biped.
 fn lying(joints: usize) -> DeathPose {
     let joints = (0..joints)
         .map(|j| {
@@ -235,7 +235,7 @@ fn lying(joints: usize) -> DeathPose {
             Trs { translation: Vec3::new(0.01 * f, 0.1, -0.02 * f), rotation: Quat::from_rotation_x(0.1 * f).mul_quat(Quat::from_rotation_z(-0.05 * f)), scale: Vec3::ONE }
         })
         .collect();
-    DeathPose { rig_scale: Vec3::splat(0.97), joints }
+    DeathPose { skeleton: asset().skeleton.id().0, rig_scale: Vec3::splat(0.97), joints }
 }
 
 /// A dressed body of placement [`ID`] with an animator on its rig (returns root, rig).
@@ -272,9 +272,7 @@ fn a_corpse_that_kept_its_rest_pose_shows_it_at_once_and_lies_down_still_once_it
     let pose = lying(joints());
     keep(&app, &pose);
     let (root, rig) = animated_body(&mut app);
-    for _ in 0..3 {
-        app.update();
-    }
+    app.update();
     let loaded = as_loaded(&pose);
     let world = app.world();
     let shown = world.get::<PhysicsPose>(rig).expect("the kept pose shows before the ground is in");
@@ -311,8 +309,10 @@ fn a_takeover_layer_takes_a_kept_pose_corpse_lying_still_and_an_old_save_still_c
     assert!(app.world().get::<Dead>(root).is_some());
     assert!(app.world().get::<Ragdoll>(rig).is_none(), "the layer holds it: no ragdoll");
 
-    // An older save (the fact, no pose) or a pose for another skeleton: the death as before, no kept pose shown.
-    for kept in [None, Some(lying(joints() + 1))] {
+    // An older save (the fact, no pose), a pose for another joint count, or for another skeleton of the same count
+    // (a mod that reordered or renamed joints): the death as before, no kept pose shown.
+    let other = DeathPose { skeleton: !asset().skeleton.id().0, ..lying(joints()) };
+    for kept in [None, Some(lying(joints() + 1)), Some(other)] {
         let mut app = super::tests::app();
         {
             let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap_or_else(PoisonError::into_inner);
