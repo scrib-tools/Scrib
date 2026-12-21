@@ -7,7 +7,7 @@
 //!   quality and uses left (its condition), and the stats the rules read, into `CrimeView::tools`; the player's user tag
 //!   `holding.lockpick` / `holding.probe`, which the `pick` and `probe` verbs require (`base/records/interaction.ron`).
 //! - **Wear** ([`apply_tool_wear`]): the host's `ToolWorn` sets the held piece's condition; broken or used up, that piece
-//!   is gone. The next one is taken in hand by the player (`LW11b` readies it).
+//!   is gone and another of the same item in the bag is taken in hand, so the session goes on.
 //! - **Records** ([`challenge_kinds`], [`trap_costs`]): the merged challenge kinds and slots; each trap spell's cost, a
 //!   probe's difficulty (`security.cpp` 95-102).
 
@@ -21,6 +21,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_interaction::data::{HOLDING_LOCKPICK, HOLDING_PROBE};
 use mw_rpg::{ATTR_HEALTH, MwSlot, item_health};
 use mw_rpg_bevy::dialogue::Rpg;
+use mw_rpg_bevy::item_use::PcEquip;
 use sf_crime::challenge::{ChallengeCatalog, ChallengeKindDef, ChallengeSlotDef};
 use sf_crime::{StatId, StatView, Tool};
 use sf_crime_bevy::{ChallengeKinds, CrimeHostRules, CrimeHostSettings, CrimeView, LockTools, ToolWorn};
@@ -144,7 +145,7 @@ pub fn sync_lock_tools(
 }
 
 /// The held piece's condition after a tick of picking (module docs). Other players' tools wait for co-op inventories.
-pub fn apply_tool_wear(mut worn: MessageReader<ToolWorn>, rpg: Option<ResMut<Rpg>>) {
+pub fn apply_tool_wear(mut worn: MessageReader<ToolWorn>, equip: Option<Res<PcEquip>>, rpg: Option<ResMut<Rpg>>) {
     let Some(mut rpg) = rpg else {
         worn.clear();
         return;
@@ -161,6 +162,11 @@ pub fn apply_tool_wear(mut worn: MessageReader<ToolWorn>, rpg: Option<ResMut<Rpg
         };
         if !done {
             warn!("crime: the wear of {} was not applied", w.item);
+        } else if pc.loadout.slot(MwSlot::CarriedRight.id()).is_none()
+            && let Some(next) = pc.loadout.inventory().stacks().iter().find(|s| s.item == w.item).map(|s| s.id)
+            && let Some(Err(e)) = equip.as_ref().map(|r| r.0.equip(&mut pc.loadout, next))
+        {
+            warn!("crime: the next {} was not readied: {e:?}", w.item);
         }
     }
 }

@@ -211,6 +211,18 @@ pub enum ChallengeMode {
     Simplified,
 }
 
+impl ChallengeKindDef {
+    /// The kind's numbers under `mode`: `params`, patched by `simplified` in that mode.
+    #[must_use]
+    pub fn params_for(&self, mode: ChallengeMode) -> BTreeMap<String, f32> {
+        let mut out = self.params.clone();
+        if mode == ChallengeMode::Simplified {
+            out.extend(self.simplified.iter().map(|(k, v)| (k.clone(), *v)));
+        }
+        out
+    }
+}
+
 /// The same start for every kind (crime-locks.md "The contract").
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChallengeStart {

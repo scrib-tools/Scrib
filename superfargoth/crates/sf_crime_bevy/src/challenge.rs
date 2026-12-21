@@ -4,7 +4,7 @@
 //! kind ran.
 //!
 //! - **Registry** ([`ChallengeSolvers`]): solver id to `Arc<dyn ChallengeSolver>`, filled by plugins
-//!   (the host registers `roll`). [`ChallengeViews`]: the views this client has (`sf_rpg_ui` adds
+//!   (the host registers `roll` and `sweet_spot`). [`ChallengeViews`]: the views this client has (`sf_rpg_ui` adds
 //!   its own); [`ChallengeKinds`]: the merged kind and slot records (the game builds it from its
 //!   records; empty = every slot runs `roll`).
 //! - **Open** ([`open_sessions`], fixed tick, after `apply_locks`): the player's held tool and stats
@@ -23,10 +23,11 @@
 //!   difficulty); `break_chance` the tier's `lock.snap_chance`. Mastery (`auto_steps`,
 //!   `keep_on_break`) is `LW11c`, the Simplified mode `LW11d`.
 //! - **Step** ([`step_sessions`]): leaves first ([`ChallengeLeave`]: cancel, reach lost, a hit
-//!   taken: `Abort`, no wear, no noise), then every session steps once with its input of that tick
-//!   ([`ChallengeInputSent`]). `Wear` and `Jam` cost `LockRules::tool_wear` uses, `Snap` the piece:
+//!   taken: `Abort`, no wear, no noise), then every session steps once with the inputs sent up to that tick
+//!   ([`ChallengeInputSent`]; movement adds up, buttons stay held). `Wear` and `Jam` cost `LockRules::tool_wear` uses, `Snap` the piece:
 //!   each as [`ToolWorn`] for the game to apply; a jam is `LockAttempted` `Jammed`, a snap
-//!   `ToolBroken`. Out of uses before an end: `OutOfTools`. Ends: `Success` unlocks (probe:
+//!   `ToolBroken`. Out of uses before an end: the next step takes the piece of the same item the game has put in
+//!   [`CrimeView::tools`] by then, or ends `OutOfTools`. Ends: `Success` unlocks (probe:
 //!   disarms) with `LockChanged`, `LockAttempted` and the rules' skill use ([`LockSkillUsed`]);
 //!   `Failed` and `OutOfTools` are `LockAttempted` `Failed`. Each step with events or an end is one
 //!   [`ChallengeEvents`].
@@ -41,6 +42,7 @@ use sf_crime::challenge::{
     ChallengeCatalog, ChallengeEnd, ChallengeEvent, ChallengeInput, ChallengeKindDef, ChallengeMode, ChallengeSolver,
     ChallengeStart, Params, ROLL, RollSolver, SLOT_PICK, SLOT_PROBE, SolverState, resolve_params, rules_version, session_seed,
 };
+use sf_crime::sweet_spot::{SWEET_SPOT, SweetSpotSolver};
 use sf_crime::{AttemptKind, LockOutcome, LockRules, LockTier, ObjectLaw, PickIn, ProbeIn, RollMode, Tool, VerbClass, effective_chance};
 use sf_ids::PlayerId;
 use sf_interaction_bevy::{InteractionTick, UseApproved};
@@ -50,7 +52,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 
 use crate::host::{
-    CrimeHostRules, CrimeHostSettings, CrimeView, LockAction, LockAttempted, LockChanged, LockRequest, LockSkillUsed,
+    CrimeHostRules, CrimeHostSettings, CrimeView, LockAction, LockAttempted, LockChanged, LockRequest, LockSkillUsed, LockTools,
     ObjectLaws, OffenceAttempted, file_lock_offences, lock_rules,
 };
 
@@ -85,9 +87,24 @@ pub const SNAP_MASTER: Def<f32> = gp(def!(float "lock.snap_chance.master" = 0.4)
     .range(0.0, 1.0)
     .help("Chance a jam snaps the pick on a Master lock"));
 
+const fn view<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
+    d.source(sf_tunables::Source::Guess).scope(sf_tunables::Scope::Dev).lifetime(sf_tunables::Lifetime::Live)
+}
+
+pub const BY_HAND: Def<bool> = view(def!(bool "lock.by_hand" = false)
+    .help("Locks are picked by hand (the slot's minigame, when this client can draw it); off: the chance roll"));
+pub const VIEW_MOUSE: Def<f32> = view(def!(float "lock.view.mouse_deg_per_px" = 0.2)
+    .range(0.01, 5.0)
+    .help("How far one pixel of mouse movement turns the pick, degrees"));
+pub const VIEW_STICK: Def<f32> = view(def!(float "lock.view.stick_deg_per_s" = 90.0)
+    .range(5.0, 720.0)
+    .help("How fast a full stick (or a navigation key) turns the pick, degrees per second"));
+
 /// The challenge tunables, bound by `CrimeHostPlugin`.
-pub const CHALLENGE_TUNABLES: &[&dyn AnyDef] =
-    &[&TERM_FULL, &AUTO_MIN_CHANCE, &SNAP_NOVICE, &SNAP_APPRENTICE, &SNAP_ADEPT, &SNAP_EXPERT, &SNAP_MASTER];
+pub const CHALLENGE_TUNABLES: &[&dyn AnyDef] = &[
+    &TERM_FULL, &AUTO_MIN_CHANCE, &SNAP_NOVICE, &SNAP_APPRENTICE, &SNAP_ADEPT, &SNAP_EXPERT, &SNAP_MASTER, &BY_HAND,
+    &VIEW_MOUSE, &VIEW_STICK,
+];
 
 /// The values of [`CHALLENGE_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -96,6 +113,11 @@ pub struct ChallengeSettings {
     pub auto_min_chance: f32,
     /// Per tier, Novice to Master.
     pub snap_chance: [f32; 5],
+    /// The switch of the drawn kinds: off, a client offers no view and every lock runs the roll.
+    pub by_hand: bool,
+    /// How far a pixel of mouse and a second of full stick turn the pick (the view's input).
+    pub mouse_deg_per_px: f32,
+    pub stick_deg_per_s: f32,
 }
 
 impl Default for ChallengeSettings {
@@ -110,6 +132,9 @@ impl Default for ChallengeSettings {
                 SNAP_EXPERT.default_value(),
                 SNAP_MASTER.default_value(),
             ],
+            by_hand: BY_HAND.default_value(),
+            mouse_deg_per_px: VIEW_MOUSE.default_value(),
+            stick_deg_per_s: VIEW_STICK.default_value(),
         }
     }
 }
@@ -155,6 +180,44 @@ pub struct Session {
     /// Ticks stepped since the start.
     tick: u32,
     inputs: VecDeque<ChallengeInput>,
+    /// The buttons held at the last step.
+    buttons: u8,
+}
+
+impl Session {
+    /// The solver's state and the kind's resolved numbers, for a view.
+    #[must_use]
+    pub fn state(&self) -> (&SolverState, &Params) {
+        (&self.state, &self.params)
+    }
+
+    /// Ticks stepped since the start: the tick of the next input.
+    #[must_use]
+    pub const fn tick(&self) -> u32 {
+        self.tick
+    }
+
+    /// Everything sent up to this tick: movement adds up, so a late input is never lost; buttons stay as they were
+    /// last sent.
+    fn input(&mut self) -> ChallengeInput {
+        let mut axes = [0_i16; 2];
+        while let Some(i) = self.inputs.pop_front_if(|i| i.tick <= self.tick) {
+            axes = [axes[0].saturating_add(i.axes[0]), axes[1].saturating_add(i.axes[1])];
+            self.buttons = i.buttons;
+        }
+        ChallengeInput { tick: self.tick, axes, buttons: self.buttons }
+    }
+
+    /// Takes the next piece of the same item from the player's hand.
+    fn next_piece(&mut self, held: Option<&LockTools>) -> bool {
+        let next = held.and_then(|t| match self.attempt {
+            AttemptKind::Pick => t.pick.as_ref(),
+            AttemptKind::Probe => t.probe.as_ref(),
+        });
+        let Some(next) = next.filter(|t| t.item == self.tool.item && t.uses > 0) else { return false };
+        self.tool = next.clone();
+        true
+    }
 }
 
 /// The open sessions (one per object) and each object's attempts since load.
@@ -234,6 +297,8 @@ pub(crate) fn build(app: &mut App) {
     let mut solvers = ChallengeSolvers::default();
     // tunables: const (registry entry: the framework's roll solver under its kind id)
     solvers.insert(ROLL, Arc::new(RollSolver));
+    // tunables: const (registry entry: the framework's sweet spot solver under its id)
+    solvers.insert(SWEET_SPOT, Arc::new(SweetSpotSolver));
     app.insert_resource(solvers)
         .init_resource::<ChallengeViews>()
         .init_resource::<ChallengeKinds>()
@@ -251,6 +316,9 @@ pub(crate) fn build(app: &mut App) {
     let _ = app.add_tunable(&SNAP_ADEPT).bind_resource(|s: &mut ChallengeSettings, v| s.snap_chance[2] = v);
     let _ = app.add_tunable(&SNAP_EXPERT).bind_resource(|s: &mut ChallengeSettings, v| s.snap_chance[3] = v);
     let _ = app.add_tunable(&SNAP_MASTER).bind_resource(|s: &mut ChallengeSettings, v| s.snap_chance[4] = v);
+    let _ = app.add_tunable(&BY_HAND).bind_resource(|s: &mut ChallengeSettings, v| s.by_hand = v);
+    let _ = app.add_tunable(&VIEW_MOUSE).bind_resource(|s: &mut ChallengeSettings, v| s.mouse_deg_per_px = v);
+    let _ = app.add_tunable(&VIEW_STICK).bind_resource(|s: &mut ChallengeSettings, v| s.stick_deg_per_s = v);
 }
 
 // --- Systems --------------------------------------------------------------------------------------
@@ -422,7 +490,7 @@ pub(crate) fn open_sessions(
         out.started.write(ChallengeStarted { session: id, player: player.id, object, attempt: o.attempt, start: start.clone(), tick });
         sessions.open.insert(
             object,
-            Session { id, player: player.id, attempt: o.attempt, start, tool: o.tool, params, solver, state, tick: 0, inputs: VecDeque::new() },
+            Session { id, player: player.id, attempt: o.attempt, start, tool: o.tool, params, solver, state, tick: 0, inputs: VecDeque::new(), buttons: 0 },
         );
     }
 }
@@ -473,13 +541,17 @@ pub(crate) fn step_sessions(
     let objects: Vec<PlacementId> = sessions.open.keys().copied().collect();
     for object in objects {
         let Some(s) = sessions.open.get_mut(&object) else { continue };
-        // The input of this tick; older ones are stale, later ones wait.
-        while s.inputs.front().is_some_and(|i| i.tick < s.tick) {
-            s.inputs.pop_front();
+        // The last tick emptied the tool: the next piece of the same item in hand, or it is over.
+        if s.tool.uses == 0 && !s.next_piece(ctx.view.tools.get(&s.player)) {
+            let (id, player) = (s.id, s.player);
+            sessions.open.remove(&object);
+            out.events.write(ChallengeEvents { session: id, player, object, events: Vec::new(), end: Some(ChallengeEnd::OutOfTools), tick });
+            out.attempted.write(LockAttempted { player, object, outcome: LockOutcome::Failed, tick });
+            continue;
         }
-        let input = s.inputs.front().filter(|i| i.tick == s.tick).copied();
+        let input = s.input();
         let mut events = Vec::new();
-        let mut end = s.solver.step(&mut s.state, &s.start, &s.params, input.as_ref(), &mut events);
+        let end = s.solver.step(&mut s.state, &s.start, &s.params, Some(&input), &mut events);
         s.tick = s.tick.saturating_add(1);
         let player = s.player;
         for event in &events {
@@ -494,9 +566,6 @@ pub(crate) fn step_sessions(
             if let Some(outcome) = outcome {
                 out.attempted.write(LockAttempted { player, object, outcome, tick });
             }
-        }
-        if end.is_none() && s.tool.uses == 0 {
-            end = Some(ChallengeEnd::OutOfTools);
         }
         if events.is_empty() && end.is_none() {
             continue;

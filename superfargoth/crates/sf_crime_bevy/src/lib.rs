@@ -66,7 +66,7 @@ pub use concern::{
 };
 pub use challenge::{
     CHALLENGE_TUNABLES, ChallengeEvents, ChallengeInputSent, ChallengeKinds, ChallengeLeave, ChallengeSessions, ChallengeSettings,
-    ChallengeSolvers, ChallengeStarted, ChallengeViews, ToolWorn,
+    ChallengeSolvers, ChallengeStarted, ChallengeViews, Session, ToolWorn,
 };
 pub use decay::{CrimeDecayClock, decay_bounties};
 pub use host::{

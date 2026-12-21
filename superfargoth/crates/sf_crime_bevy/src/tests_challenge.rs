@@ -271,11 +271,26 @@ fn jams_down_to_no_uses_end_out_of_tools() {
     request(&mut app, PlayerId::HOST, LockAction::Pick { object: STRONGBOX });
     tick(&mut app);
     let session = got(&mut app).started[0].session;
+    // The game puts the next piece of the same item in the hand: the session goes on.
     input(&mut app, PlayerId::HOST, session, 1, 2);
     tick(&mut app);
     let g = got(&mut app);
-    assert_eq!(g.events[0].end, Some(ChallengeEnd::OutOfTools));
-    assert_eq!(g.attempted.iter().map(|a| a.outcome).collect::<Vec<_>>(), vec![LockOutcome::Jammed, LockOutcome::Failed]);
+    assert_eq!((g.events[0].end, g.worn[0].uses_left), (None, 0));
+    app.world_mut().resource_mut::<CrimeView>().tools.get_mut(&PlayerId::HOST).expect("tools").pick = Some(tool("pick", 2));
+    input(&mut app, PlayerId::HOST, session, 2, 0);
+    tick(&mut app);
+    assert!(got(&mut app).events.is_empty());
+    assert_eq!(app.world().resource::<ChallengeSessions>().on(STRONGBOX).map(|s| s.tool.uses), Some(2));
+    // Two more jams and no piece left: over.
+    for n in [3, 4] {
+        input(&mut app, PlayerId::HOST, session, n, 2);
+        tick(&mut app);
+    }
+    app.world_mut().resource_mut::<CrimeView>().tools.get_mut(&PlayerId::HOST).expect("tools").pick = None;
+    tick(&mut app);
+    let g = got(&mut app);
+    assert_eq!(g.events.last().and_then(|e| e.end), Some(ChallengeEnd::OutOfTools));
+    assert_eq!(g.attempted.last().map(|a| a.outcome), Some(LockOutcome::Failed));
     assert!(app.world().resource::<ChallengeSessions>().on(STRONGBOX).is_none());
 }
 
@@ -304,5 +319,15 @@ fn the_challenge_defaults_are_the_tunable_defaults() {
     assert_eq!((s.term_full, s.auto_min_chance), (100.0, 5.0));
     let want = [0.05, 0.1, 0.15, 0.25, 0.4];
     assert!(s.snap_chance.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6));
-    assert_eq!(CHALLENGE_TUNABLES.len(), 7);
+    assert_eq!((s.by_hand, s.mouse_deg_per_px, s.stick_deg_per_s), (false, 0.2, 90.0));
+    assert_eq!(CHALLENGE_TUNABLES.len(), 10);
+}
+
+#[test]
+fn an_override_changes_how_far_the_view_turns_the_pick() {
+    let mut app = holding();
+    set_tunable(&mut app, &challenge::VIEW_MOUSE, 0.5);
+    set_tunable(&mut app, &challenge::VIEW_STICK, 45.0);
+    let s = app.world().resource::<ChallengeSettings>();
+    assert_eq!((s.mouse_deg_per_px, s.stick_deg_per_s), (0.5, 45.0));
 }

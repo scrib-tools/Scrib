@@ -63,6 +63,11 @@ value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "pa
 
 [[define]]
 kind = "ui.screen"
+id = "lockpick"
+value = { layer = "Menu", implementation = { Template = "lockpick" } }
+
+[[define]]
+kind = "ui.screen"
 id = "death"
 value = { layer = "Menu", implementation = { Template = "death" } }
 

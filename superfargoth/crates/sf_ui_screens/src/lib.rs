@@ -39,6 +39,8 @@
 //!   choices go out as [`RestScreenEvent`]s.
 //! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
 //!   the picks go out as a [`LevelUpScreenEvent`].
+//! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
+//!   player's moves go out as [`SweetSpotEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
 //!   entries (id, label, enabled), title image and background slots, an optional quit entry
 //!   that asks first. Choices go out as [`MainMenuEvent`]s; the screen never closes itself.
@@ -75,6 +77,7 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod slide;
+pub mod sweet_spot_screen;
 pub mod trade;
 pub mod wear;
 mod wear_drag;
@@ -131,6 +134,7 @@ pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
+pub use sweet_spot_screen::{SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotParts, SweetSpotScreen};
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
 pub use wear_drag::BodyAsk;
 pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};
@@ -176,6 +180,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<DeathScreenEvent>()
             .add_message::<RestScreenEvent>()
             .add_message::<LevelUpScreenEvent>()
+            .add_message::<SweetSpotEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
@@ -261,7 +266,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sweet_spot_screen::spawn_sweet_spot),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -278,7 +283,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sweet_spot_screen::sweet_spot_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -301,7 +306,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sweet_spot_screen::sync_sweet_spot),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

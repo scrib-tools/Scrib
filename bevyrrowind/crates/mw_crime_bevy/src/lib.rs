@@ -83,6 +83,7 @@ pub mod arrest;
 pub mod bounty;
 pub mod concern;
 pub mod jail;
+pub mod lock_view;
 pub mod locks;
 #[cfg(test)]
 mod tests;
@@ -252,6 +253,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(FixedUpdate, concern::log_concerns.after(CrimeHostSystems::Concern))
         .add_systems(Update, jail::begin_jail)
         .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail));
+    lock_view::add(app);
 }
 
 /// One log line per filed offence (module docs).

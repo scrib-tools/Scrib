@@ -266,6 +266,12 @@ New tunables `lock.term_full`, `lock.auto_min_chance`, `lock.snap_chance.<tier>`
 `holding.lockpick`), and a `sf.interact.bind` with `adds: true` lays its def over whatever the object has. Morrowind's side:
 `mw_crime_bevy/src/locks.rs` (held tool, stats, rules, wear, trap costs). Until `sweet_spot` has a solver every pick runs `roll`.
 
+**As built (LW11b, 2026-12-22):** `sf_crime/src/sweet_spot.rs` and `sf_ui_screens/src/sweet_spot_screen.rs`, off until tried in the
+game (`lock.by_hand`). Axis 0 is a movement (full scale = `aim_deg_s`), the pick moves only while the cylinder rests; movements sent
+late add up and buttons stay held, so a late input is never lost. More params: `return_s`, `aim_deg_s`, `window_scale`,
+`break_scale`, `hold_to_turn`. An emptied tool ends `OutOfTools` on the next step, unless the game has readied another of the same
+item. Not yet: the lock's and tool's own kinds, sounds, the auto attempt (the view sends `SweetSpotEvent::Auto`, nothing reads it).
+
 ### The game's part
 
 `LockRules` (term, chance, tiers, mastery ranks, skill use through its skill-use seam), tool quality, and patches of

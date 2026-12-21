@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 LW11b: picking a lock by hand (find the angle with the mouse or stick, hold to turn), behind `lock.by_hand`, off: headless tests only, never run in the game yet. A snapped or used-up pick is replaced by the next one in the bag.
 - 2026-12-22 LW11a part 3: with a lockpick or probe in the right hand, E picks a locked door or chest, or disarms a trapped one (Morrowind's chance, one use, Security trained). Verbs and their conditions are records (`base/records/interaction.ron`); two generic words: a binding that `adds` its layer, and `requires` also reads the user's tags. Tests `mw_crime_bevy` `tests_locks::`, `mw_interaction_bevy` `tests_object_use::a_held_lockpick_*`.
 - 2026-12-22 Balmora at High, 1080p: 26.7 -> 13.3 ms a frame. Rivers and lakes no longer rewrite the whole water level map every frame (BG-355), and the water motion vectors draw shared vertices once (`docs/ledger/perf.md`).
 - 2026-12-21 HOUSE-1 shore port tunables: the surf voice (`shore.audio.*`, 13 values via `SurfTuning`), water on stones and fronts (`shore.stone.*`, `shore.front.reach`, `WaterParams` 80 -> 96 B), spray (`shore.spray.min_px`, `phase_rays`), sand ripple bake (`terrain.sand_look.*_steps`) declared at their old values; tunables census passes. Tests `sf_shore` `the_look_tunables_`, `sf_audio` surf `the_surf_tuning_`, `sf_shore_bevy` audio, `sf_terrain_bevy` `the_ripple_bake_`.

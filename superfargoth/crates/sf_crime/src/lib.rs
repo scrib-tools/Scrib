@@ -33,7 +33,8 @@
 //! `LW7` ships the `sf/crime` save shape ([`save`]): [`CrimeSave`] with [`PlayerLaw`] per player
 //! and the sparse [`ObjectLawSave`] overlay. The host is `sf_crime_bevy`.
 //!
-//! `LW11a` ships the pick seam's [`challenge`] kinds: records, the catalog, the contract and the roll.
+//! `LW11a` ships the pick seam's [`challenge`] kinds: records, the catalog, the contract and the roll; `LW11b` the
+//! [`sweet_spot`] mechanic.
 
 pub mod challenge;
 mod law;
@@ -44,6 +45,7 @@ mod report;
 pub mod save;
 mod stealth;
 mod stolen;
+pub mod sweet_spot;
 #[cfg(test)]
 mod tests_challenge;
 #[cfg(test)]
@@ -58,6 +60,8 @@ mod tests_ownership;
 mod tests_report;
 #[cfg(test)]
 mod tests_stolen;
+#[cfg(test)]
+mod tests_sweet_spot;
 
 pub use law::{
     ArrestIn, ArrestKind, ArrestOptionDef, ArrestRefusal, ArrestSession, CrimeEffect, JailClock, JailIn, JailRules,
