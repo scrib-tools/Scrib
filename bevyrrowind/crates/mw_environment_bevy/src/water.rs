@@ -871,7 +871,7 @@ pub fn add(
 
 /// `water.sea_wind_mps` pins the sea's wind toward `toward` when above 0, else `pinned` (the command line's, or none: the
 /// weather's). A level's own wind (`own`) is its starting point at the preset layer; the command line or the console wins.
-fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
+pub(crate) fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
     use sf_tunables_bevy::TunablesAppExt;
     let id = app
         .add_tunable(&sf_water::sea_wind::SEA_WIND_MPS)
