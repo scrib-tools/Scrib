@@ -6,8 +6,8 @@
 //! respawn them when it changes (a rebind applies at once).
 //!
 //! - **Keyboard and mouse** (the owner's modern defaults): WASD move, mouse look, wheel zoom,
-//!   Space jump, Left Shift dodge / sprint (tap rolls, hold sprints), Left Ctrl sneak, Left Alt walk
-//!   (held, as Elden Ring on PC; a light analog stick walks by itself), E use, Tab
+//!   Space jump, Left Shift dodge / sprint (tap rolls, hold sprints), Left Ctrl sneak, Caps Lock walk
+//!   (held; the walk/run key of Morrowind and Skyrim; Alt stays free for the scene panels' Alt+N; a light analog stick walks by itself), E use, Tab
 //!   first/third person, left mouse attack, right mouse guard (held: Elden Ring, Dark Souls III,
 //!   Skyrim, Mordhau on PC; combat C2b), R heavy attack (it had the right mouse until the guard),
 //!   F ready weapon (Morrowind's), Q the prompt's second verb (Use Secondary), the middle mouse button
@@ -191,7 +191,7 @@ impl Control {
             Control::Jump => button(&["key:Space", "pad:South"]),
             Control::Sprint => button(&["key:ShiftLeft", "pad:East"]).press(PressMode::Hold),
             Control::Sneak => button(&["key:ControlLeft", "pad:LeftThumb"]).press(PressMode::Hold),
-            Control::Walk => keys("key:AltLeft").press(PressMode::Hold),
+            Control::Walk => keys("key:CapsLock").press(PressMode::Hold),
             Control::Use => button(&["key:KeyE", "pad:West"]).press(PressMode::Hold),
             // Q (interaction-actions.md R1); DPadRight, the one single button free on foot (R3).
             Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),

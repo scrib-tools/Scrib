@@ -26,7 +26,7 @@
 //!   vandalism as [`OffenceAttempted`] for the player; then [`ItemTaken`] (lot + theft offence),
 //!   [`StolenConfiscated`] (the victim takes its goods back, then a theft offence), [`HeldChanged`]
 //!   (reconcile: a clamp, so after the moves) and the daily cooling, each change as [`StolenChanged`]. Then
-//!   [`mirror_lock_tags`] keeps `locked` and `trapped` in `InteractionStateTags` (insert/remove
+//!   [`mirror_key_tags`] tags the players who carry the key of the lock they look at, [`mirror_lock_tags`] keeps `locked` and `trapped` in `InteractionStateTags` (insert/remove
 //!   only: other systems write other tags of the same placement).
 //! - **Offences** are filed, not judged: [`OffenceAttempted`] carries the framework
 //!   [`OffenceAttempt`] for the witness and report host (`LW9a`). An actor (NPC) culprit files none
@@ -42,14 +42,14 @@ use sf_crime::{
     ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
     MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
     PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, SkillUse, StandardLockRules, StatView, Tool, StandardOwnership, StandardUse, StolenLedger,
-    StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
+    StolenRefusal, TAG_HAS_KEY, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
     JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
     stolen_veto,
 };
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{TagId, UserKey};
 use sf_interaction_bevy::{
-    ActivationSystems, BashSystems, Bashed, InteractionStateTags, InteractionTick, PendingUses,
+    ActivationSystems, BashSystems, Bashed, InteractionStateTags, InteractionTick, InteractionUser, PendingUses, PlayerFocus, FocusState,
 };
 use sf_records::RecordId;
 use sf_rpg::Holder;
@@ -645,7 +645,7 @@ impl Plugin for CrimeHostPlugin {
             )
             .add_systems(FixedUpdate, crate::concern::update_concerns.in_set(CrimeHostSystems::Concern))
             .add_systems(FixedUpdate, crate::jail::advance_jail.in_set(CrimeHostSystems::Jail))
-            .add_systems(FixedUpdate, mirror_lock_tags.in_set(CrimeHostSystems::Tags));
+            .add_systems(FixedUpdate, (mirror_lock_tags, mirror_key_tags).chain().in_set(CrimeHostSystems::Tags));
         let _ = app
             .add_tunable(&crate::concern::WANTED_FROM)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.wanted_from = v);
@@ -1047,6 +1047,29 @@ fn cool_all(
 }
 
 // --- Tags -----------------------------------------------------------------------------------------
+
+/// Tags each player who carries the key of the lock it looks at ([`TAG_HAS_KEY`]), from the last tick's focus.
+pub fn mirror_key_tags(laws: Res<ObjectLaws>, view: Res<CrimeView>, focus: Res<PlayerFocus>, mut users: Query<&mut InteractionUser>) {
+    let tag = TagId::of(TAG_HAS_KEY);
+    for mut user in &mut users {
+        let key = focus
+            .get(user.user)
+            .and_then(FocusState::target)
+            .and_then(|t| laws.get(t))
+            .and_then(|l| l.lock.as_ref())
+            .filter(|l| l.locked && !l.broken)
+            .and_then(|l| l.key.as_ref());
+        let on = key.is_some_and(|k| view.keys.get(&user.actor).is_some_and(|held| held.contains(k)));
+        if user.tags.contains(&tag) == on {
+            continue;
+        }
+        if on {
+            user.tags.push(tag);
+        } else {
+            user.tags.retain(|t| *t != tag);
+        }
+    }
+}
 
 /// Mirrors `locked` (locked and not broken) and `trapped` into `InteractionStateTags` for the
 /// objects whose law changed (insert/remove only, never `set`).

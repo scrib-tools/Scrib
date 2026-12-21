@@ -12,12 +12,12 @@
   // A loose item's second verb (Q; E while its Take is held to commit): into the hands, not the pack.
   define(kind: "sf.interact.verb", id: "carry", value: (label: "Carry", priority: 1)),
   // Locks and traps (crime-locks.md): on every door and container, while it is locked or trapped and the player holds the
-  // tool. Above Open: with a pick in hand, E picks. `open` keeps each one's own verb. One more tool needs a verb, a line here.
+  // tool. Above Open: with a pick in hand, E picks, unless its key is in the bag (`has.key`): then E opens. `open` keeps each one's own verb. One more tool needs a verb, a line here.
   define(kind: "sf.interact.verb", id: "pick", value: (label: "Pick lock", priority: 3)),
   define(kind: "sf.interact.verb", id: "probe", value: (label: "Disarm trap", priority: 3)),
   define(kind: "sf.interact.def", id: "mw/lockable", value: (verbs: {
     "open": Some(()),
-    "pick": Some((requires: Some((all: ["locked", "holding.lockpick"])))),
+    "pick": Some((requires: Some((all: ["locked", "holding.lockpick"], none: ["has.key"])))),
     "probe": Some((requires: Some((all: ["trapped", "holding.probe"])))),
   })),
   define(kind: "sf.interact.bind", id: "mw/lockable_doors", value: (match: (class: "door"), def: "mw/lockable", adds: true)),

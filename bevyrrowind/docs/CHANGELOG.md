@@ -2,8 +2,9 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Locks: the key in the bag wins over the pick in the hand (BG-363), and a test on real chests and doors goes from the prompt through E to the open lock (BG-361). Walk key moved to Caps Lock (BG-360).
 - 2026-12-22 Casting, framework half (A5b slice a): action class `Cast`, casting moves in a moveset file (`cast: (release: s)`, `variant: [names]` picks the move), `CastCue` start / release / cancelled. Headless tests; no key or spell is wired, the player cannot cast yet.
-- 2026-12-22 Walk key (2.1e): Left Alt held walks instead of jogging, rebindable, hold or toggle; a light analog stick already walked (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`). Headless tests; not run in the game yet.
+- 2026-12-22 Walk key (2.1e): Caps Lock held walks instead of jogging, rebindable, hold or toggle; a light analog stick already walked (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`). Headless tests; not run in the game yet.
 - 2026-12-22 LW11b: picking a lock by hand (find the angle with the mouse or stick, hold to turn), behind `lock.by_hand`, off: headless tests only, never run in the game yet. A snapped or used-up pick is replaced by the next one in the bag.
 - 2026-12-22 LW11a part 3: with a lockpick or probe in the right hand, E picks a locked door or chest, or disarms a trapped one (Morrowind's chance, one use, Security trained). Verbs and their conditions are records (`base/records/interaction.ron`); two generic words: a binding that `adds` its layer, and `requires` also reads the user's tags. Tests `mw_crime_bevy` `tests_locks::`, `mw_interaction_bevy` `tests_object_use::a_held_lockpick_*`.
 - 2026-12-22 Balmora at High, 1080p: 26.7 -> 13.3 ms a frame. Rivers and lakes no longer rewrite the whole water level map every frame (BG-355), and the water motion vectors draw shared vertices once (`docs/ledger/perf.md`).

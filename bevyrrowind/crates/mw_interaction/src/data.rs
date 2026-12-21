@@ -23,12 +23,14 @@ use crate::light::TAKE_PRIORITY;
 use crate::material::Material;
 
 /// The filter tags the pack's code sets: state tags, then user tags.
-pub const TAGS: [&str; 10] = [
-    "lit", "locked", "trapped", "burning", "wet", "charred", "door.open", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE,
+pub const TAGS: [&str; 11] = [
+    "lit", "locked", "trapped", "burning", "wet", "charred", "door.open", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY,
 ];
 /// User tags: the player holds a lockpick (`LOCK`) or a probe (`PROB`) in the right hand (`mw_crime_bevy::locks` sets them).
 pub const HOLDING_LOCKPICK: &str = "holding.lockpick";
 pub const HOLDING_PROBE: &str = "holding.probe";
+/// The crime host's user tag (`sf_crime::TAG_HAS_KEY`): the key of the lock in focus is in the bag.
+pub const HAS_KEY: &str = "has.key";
 /// The verbs crime runs as lock sessions (their records: `base/records/interaction.ron`).
 pub const VERB_PICK: &str = "pick";
 pub const VERB_PROBE: &str = "probe";

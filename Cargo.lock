@@ -5297,14 +5297,18 @@ name = "mw_crime_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
  "bevy_time",
+ "mw_base",
  "mw_crime",
  "mw_game_core",
  "mw_install",
  "mw_interaction",
+ "mw_interaction_bevy",
+ "mw_player_bevy",
  "mw_records",
  "mw_rpg",
  "mw_rpg_bevy",

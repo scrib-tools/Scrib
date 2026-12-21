@@ -40,7 +40,7 @@
 //!
 //! Bindings come from the player's keymap (`controls.rs`: defaults, gamepad, hold / toggle,
 //! profile, F10 keybinds screen); a keymap change respawns the body's bindings ([`rebind`]).
-//! Keyboard defaults: WASD move, Shift dodge / sprint (tap rolls, hold sprints), Ctrl sneak, Alt walk, Space
+//! Keyboard defaults: WASD move, Shift dodge / sprint (tap rolls, hold sprints), Ctrl sneak, Caps Lock walk, Space
 //! jump (modern default; Morrowind used E), Tab first/third person (Morrowind's default), mouse
 //! look, wheel zoom, E use, left mouse attack, F ready weapon ([`combat`]).
 

@@ -70,7 +70,7 @@ pub use law::{
 };
 pub use lock::{
     ActorView, Attempt, AttemptKind, Chance, Gate, LockConfig, LockOutcome, LockRules, LockState, LockTier, ObjectLaw,
-    PickIn, ProbeIn, REASON_LOCKED, REASON_TRAP_SPRUNG, RollMode, SkillUse, StandardLockRules, TAG_LOCKED, TAG_TRAPPED,
+    PickIn, ProbeIn, REASON_LOCKED, REASON_TRAP_SPRUNG, RollMode, SkillUse, StandardLockRules, TAG_HAS_KEY, TAG_LOCKED, TAG_TRAPPED,
     Tool, TrapState, VerbClass, effective_chance, force, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, pick, probe,
     roll_percent, roll_seed, script_lock, script_unlock, settle_gate, splitmix64,
 };

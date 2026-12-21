@@ -16,7 +16,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
   (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`). State is plain
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
-  The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Left Alt in `mw_controls_bevy`) caps the sampled stick just under
+  The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Caps Lock in `mw_controls_bevy`) caps the sampled stick just under
   `run_threshold`, so keys walk as a light analog stick does; sprint and sneak keep their gait.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
   `Gait::Sneak` in `Mode::Sneak` (crouch is held by its button, not by speed: the graph's `sneaking` and `sneak_idle`

@@ -99,6 +99,8 @@ pub const REASON_TRAP_SPRUNG: &str = "trap_sprung";
 /// `requires`.
 pub const TAG_LOCKED: &str = "locked";
 pub const TAG_TRAPPED: &str = "trapped";
+/// The user tag of a player who carries the key of the lock in focus: `pick` asks for its absence, so the key opens.
+pub const TAG_HAS_KEY: &str = "has.key";
 
 /// The ordered gate (crime-locks.md "The gate"). Pure.
 #[must_use]

@@ -2369,6 +2369,7 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-21 Owner's looks: one sitting a day of 30-45 minutes, at most 8 checks waiting; no new visible work above that.
 - 2026-12-22 Agents may decide open designs alone (owner, for the night's unattended relay; magic and character creation named): research, then the
   industry standard's pick, generic, and able to carry Morrowind's content (not 1:1). Look changes stay behind a switch until the owner has seen them.
-- 2026-12-22 (decided by the agents overnight, owner to confirm) Walk = Left Alt, held (Elden Ring's PC default); toggle is the player's setting.
+- 2026-12-22 (decided by the agents overnight, owner to confirm) Walk = Caps Lock, held (the walk/run key of Morrowind and Skyrim); not Left Alt, the scene
+  panels' quick-key modifier (BG-360); toggle is the player's setting.
 - 2026-12-22 (decided by the agents overnight, owner to confirm) Casting is a sheet move like the drink: a wind-up on the upper body, the spell leaves
   at its release tick, a poise break before it costs nothing. Keys: X cast (pad L2), Z next spell (pad d-pad left). `effects-adapter.md` "A5b".

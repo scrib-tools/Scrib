@@ -57,6 +57,11 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The reach test (`tests_lock_reach.rs`): the prompt and the E key over real locks, as the game wires them.
+bevy_asset.workspace = true
+mw_base.workspace = true
+mw_interaction_bevy.workspace = true
+mw_player_bevy.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 sf_tunables_bevy.workspace = true
 # `DialogueRequest`: the owner check LW-8 test picks a guard's arrest choices.

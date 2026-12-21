@@ -96,6 +96,7 @@ fn a_held_lockpick_or_probe_is_offered_first_on_a_locked_or_trapped_chest_or_doo
         assert_eq!(offers(&["holding.lockpick"]), [open], "{class}: not locked");
         assert_eq!(offers(&["locked"]), [open, bash], "{class}: empty hands");
         assert_eq!(offers(&["locked", "holding.lockpick"]), [pick, open, bash], "{class}");
+        assert_eq!(offers(&["locked", "holding.lockpick", "has.key"]), [open, bash], "{class}: the key wins");
         assert_eq!(offers(&["trapped", "holding.probe"]), [probe, open], "{class}");
     }
 }

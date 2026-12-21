@@ -97,6 +97,8 @@ mod tests_concern;
 mod tests_jail;
 #[cfg(test)]
 mod tests_locks;
+#[cfg(test)]
+mod tests_lock_reach;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
