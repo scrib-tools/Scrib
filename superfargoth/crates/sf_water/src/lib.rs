@@ -71,6 +71,9 @@ pub mod waterline;
 #[cfg(test)]
 mod waterline_tests;
 pub mod wet_tiles;
+pub mod whitecaps;
+#[cfg(test)]
+mod whitecaps_tests;
 pub mod window;
 #[cfg(test)]
 mod wet_tiles_tests;
