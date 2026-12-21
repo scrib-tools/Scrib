@@ -135,7 +135,7 @@ impl Plugin for ConsoleAbPlugin {
                     .param(Param::new("pairs", ArgKind::Str).optional()),
                 |inv| {
                     let arg = |n: &str| inv.args.str(n).unwrap_or_default().trim().to_owned();
-                    let line = command(inv.ctx, Kind::Ab, &arg("tunable"), &arg("values"), &arg("pairs"))?;
+                    let line = command(inv.ctx, inv.vars, Kind::Ab, &arg("tunable"), &arg("values"), &arg("pairs"))?;
                     inv.log.info(&line);
                     Ok(())
                 },
@@ -147,7 +147,7 @@ impl Plugin for ConsoleAbPlugin {
                     .param(Param::new("values", ArgKind::Str).optional()),
                 |inv| {
                     let arg = |n: &str| inv.args.str(n).unwrap_or_default().trim().to_owned();
-                    let line = command(inv.ctx, Kind::Sweep, &arg("tunable"), &arg("values"), "")?;
+                    let line = command(inv.ctx, inv.vars, Kind::Sweep, &arg("tunable"), &arg("values"), "")?;
                     inv.log.info(&line);
                     Ok(())
                 },
@@ -172,11 +172,12 @@ impl Kind {
     }
 }
 
-/// The console line of `ab` / `sweep`: `stop`, or a start (the answer line, or why not).
-pub fn command(world: &mut World, kind: Kind, tunable: &str, values: &str, pairs: &str) -> Result<String, String> {
+/// The console line of `ab` / `sweep`: `stop`, or a start (the answer line, or why not). `vars` is
+/// the tunable store: the console holds it while a command runs, so it is not in `world`.
+pub fn command(world: &mut World, vars: &mut sf_tunables::Tunables, kind: Kind, tunable: &str, values: &str, pairs: &str) -> Result<String, String> {
     let who = kind.who();
     if tunable == "stop" {
-        return Ok(stop(world));
+        return Ok(stop(world, vars));
     }
     if tunable.is_empty() || values.is_empty() {
         return Err(match kind {
@@ -189,22 +190,23 @@ pub fn command(world: &mut World, kind: Kind, tunable: &str, values: &str, pairs
     } else {
         Some(pairs.parse::<u32>().map_err(|_| format!("{who} {tunable}: pairs {pairs:?} is not a whole number"))?)
     };
-    begin(world, kind, tunable, &split_values(values), pairs)
+    begin(world, vars, kind, tunable, &split_values(values), pairs)
 }
 
 /// Cancels a queued or running run: the value goes back.
-pub fn stop(world: &mut World) -> String {
+pub fn stop(world: &mut World, vars: &mut sf_tunables::Tunables) -> String {
     let Some(active) = world.resource_mut::<ConsoleAb>().active.take() else {
         return "no ab or sweep is running".to_owned();
     };
     let name = active.run.plan().tunable().to_owned();
-    let lines = finish_active(world, active, Outcome::Aborted(Abort::Cancelled));
+    restore_layer(vars, active.id, active.restore.clone());
+    let lines = finish_active(world, &active, &Outcome::Aborted(Abort::Cancelled));
     world.resource_mut::<ConsoleAb>().last = lines;
     format!("{name}: stopped, value restored")
 }
 
 /// Checks everything and queues the run; it starts when the console is closed.
-pub fn begin(world: &mut World, kind: Kind, name: &str, values: &[String], pairs: Option<u32>) -> Result<String, String> {
+pub fn begin(world: &mut World, tunables: &sf_tunables::Tunables, kind: Kind, name: &str, values: &[String], pairs: Option<u32>) -> Result<String, String> {
     let who = kind.who();
     let Some(ab) = world.get_resource::<ConsoleAb>() else { return Err(format!("{who}: not available in this run")) };
     if let Some((busy, _)) = ab.running() {
@@ -216,8 +218,7 @@ pub fn begin(world: &mut World, kind: Kind, name: &str, values: &[String], pairs
     if world.contains_resource::<DiagScenario>() {
         return Err(format!("{who} {name}: a benchmark run owns the counters; use `--ab` / `perf suite` there"));
     }
-    let id = check_live(world, who, name)?;
-    let tunables = world.resource::<Tunables>();
+    let id = check_live(world, Some(tunables), who, name)?;
     let var = tunables.var(id);
     let parsed = values
         .iter()
@@ -268,16 +269,14 @@ pub fn restore_layer(tunables: &mut sf_tunables::Tunables, id: TunableId, previo
     }
 }
 
-/// Ends `active`: the value back, the result as lines, the ledger line. The lines.
-fn finish_active(world: &mut World, active: Active, outcome: Outcome) -> Vec<String> {
-    let Active { id, restore, run, .. } = active;
-    restore_layer(&mut world.resource_mut::<Tunables>().0, id, restore);
-    let plan = run.plan().clone();
-    let mut lines = match &outcome {
+/// Reports the end of `active` (its value already back): the result as lines, the ledger line. The lines.
+fn finish_active(world: &mut World, active: &Active, outcome: &Outcome) -> Vec<String> {
+    let plan = active.run.plan();
+    let mut lines = match outcome {
         Outcome::Done(m) => m.lines(),
         Outcome::Aborted(why) => vec![format!("{}: {}", plan.describe(), why.text())],
     };
-    if let Outcome::Done(m) = &outcome {
+    if let Outcome::Done(m) = outcome {
         let meta = collect_meta(world);
         lines.push(write_ledger(&world.resource::<ConsoleAb>().ledger.clone(), &m.ledger_line(&meta)));
     }
@@ -407,7 +406,8 @@ fn drive(world: &mut World) {
     let sample = world.get_resource::<PerfFrameFeed>().and_then(|f| f.0);
     match step(world, &mut active, open, delta_s, wait_s, sample) {
         Some(outcome) => {
-            let lines = finish_active(world, active, outcome);
+            restore_layer(&mut world.resource_mut::<Tunables>().0, active.id, active.restore.clone());
+            let lines = finish_active(world, &active, &outcome);
             world.resource_mut::<ConsoleAb>().last = lines;
         }
         None => world.resource_mut::<ConsoleAb>().active = Some(active),

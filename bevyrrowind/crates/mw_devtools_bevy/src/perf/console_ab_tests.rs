@@ -7,7 +7,7 @@
 use bevy_transform::components::GlobalTransform;
 use bevy_window::{PrimaryWindow, Window};
 use mw_game_core::exterior::ExteriorCamera;
-use sf_console_bevy::ConsoleOpen;
+use sf_console_bevy::{ConsoleOpen, ConsolePlugin, ConsoleSubmit, DevConsole};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, SetBy, def};
 use sf_tunables_bevy::{AnyDef, Tunables, TunablesAppExt, TunablesPlugin, Value};
 
@@ -42,11 +42,10 @@ const LEDGER: &str = "# Perf ledger\n\nintro line\n\n2026-12-01 | older | m | v 
 
 fn app(ledger: &std::path::Path) -> App {
     let mut app = App::new();
-    app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin, TunablesPlugin))
+    app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin, TunablesPlugin, ConsolePlugin))
         .register_tunables(switch_probe::TUNABLES)
         .register_tunables(TEST_TUNABLES)
         .init_resource::<PerfFrameFeed>()
-        .insert_resource(ConsoleOpen(false))
         .add_plugins(ConsoleAbPlugin);
     app.world_mut().resource_mut::<ConsoleAb>().ledger = LedgerTarget::Path(ledger.to_owned());
     // A short run: 0.5 s phases, 0.1 s settle.
@@ -75,8 +74,17 @@ fn running(app: &App) -> bool {
     app.world().resource::<ConsoleAb>().wants_gauges()
 }
 
+/// The command as the console runs it: the store out of the world.
+fn console_command(app: &mut App, kind: Kind, name: &str, values: &str, pairs: &str) -> Result<String, String> {
+    app.world_mut().resource_scope(|world, mut t: Mut<Tunables>| command(world, &mut t.0, kind, name, values, pairs))
+}
+
+fn stop_run(app: &mut App) -> String {
+    app.world_mut().resource_scope(|world, mut t: Mut<Tunables>| stop(world, &mut t.0))
+}
+
 fn ab(app: &mut App, name: &str, values: &str, pairs: &str) -> Result<String, String> {
-    command(app.world_mut(), Kind::Ab, name, values, pairs)
+    console_command(app, Kind::Ab, name, values, pairs)
 }
 
 /// One frame of `ms` (main, render, GPU ms under it) with the value's cost added: `cost_per_unit`
@@ -119,8 +127,8 @@ fn refusals_name_the_reason() {
     assert!(ab(&mut app, "test.ab.live", "1", "").is_err());
     assert!(ab(&mut app, "test.ab.live", "1,2", "x").unwrap_err().contains("whole number"));
     assert!(ab(&mut app, "test.ab.live", "1,1", "").is_err(), "A equals B");
-    assert!(command(app.world_mut(), Kind::Sweep, "test.ab.live", "1", "").is_err());
-    assert!(command(app.world_mut(), Kind::Ab, "", "", "").unwrap_err().contains("usage"));
+    assert!(console_command(&mut app, Kind::Sweep, "test.ab.live", "1", "").is_err());
+    assert!(console_command(&mut app, Kind::Ab, "", "", "").unwrap_err().contains("usage"));
     assert!(!running(&app), "a refusal queues nothing");
     assert_eq!(live(&app), 1.0);
     assert!(layer(&app).is_none());
@@ -132,8 +140,8 @@ fn a_second_run_is_refused_and_stop_cancels() {
     let mut app = app(&t.0.join("perf.md"));
     ab(&mut app, "test.ab.live", "1,2", "1").unwrap();
     assert!(ab(&mut app, "test.ab.live", "1,2", "1").unwrap_err().contains("still goes on"));
-    assert_eq!(stop(app.world_mut()), "test.ab.live: stopped, value restored");
-    assert_eq!(stop(app.world_mut()), "no ab or sweep is running");
+    assert_eq!(stop_run(&mut app), "test.ab.live: stopped, value restored");
+    assert_eq!(stop_run(&mut app), "no ab or sweep is running");
 }
 
 #[test]
@@ -162,13 +170,37 @@ fn a_synthetic_stream_gives_the_known_delta_and_a_ledger_line() {
     assert_eq!(file.matches("console `ab test.ab.live").count(), 1);
 }
 
+/// A submitted line, as the console and BRP send it (first live run, 2026-12-21: "no tunable store
+/// this run", the store being out of the world while a command runs).
+#[test]
+fn lines_through_the_real_console_start_and_stop_a_run() {
+    let t = Temp::new("console");
+    let mut app = app(&t.0.join("perf.md"));
+    let submit = |app: &mut App, line: &str| {
+        app.world_mut().write_message(ConsoleSubmit::exec(line));
+        app.update();
+        app.world().resource::<DevConsole>().log().lines().map(|l| l.text.clone()).collect::<Vec<_>>().join("\n")
+    };
+    for start in ["ab test.ab.live 1,2 1", "sweep test.ab.live 1,2,4"] {
+        let log = submit(&mut app, start);
+        assert!(running(&app), "{start}: {log}");
+        for _ in 0..3 {
+            frame(&mut app, 1.0);
+        }
+        assert!(layer(&app).is_some(), "{start}: the first value is set");
+        let log = submit(&mut app, "ab stop");
+        assert!(log.contains("stopped, value restored"), "{log}");
+        assert!(!running(&app) && layer(&app).is_none(), "{start}: {log}");
+    }
+}
+
 #[test]
 fn a_sweep_reports_each_value_against_the_first() {
     let t = Temp::new("sweep");
     let ledger = t.0.join("perf.md");
     std::fs::write(&ledger, LEDGER).unwrap();
     let mut app = app(&ledger);
-    command(app.world_mut(), Kind::Sweep, "test.ab.live", "1,2,4", "").unwrap();
+    console_command(&mut app, Kind::Sweep, "test.ab.live", "1,2,4", "").unwrap();
     run_to_end(&mut app, 1.0);
     let text = last(&app);
     assert!(text.contains("2: frame d +1.00 ms"), "{text}");
@@ -254,7 +286,7 @@ fn every_abort_restores_the_value_and_reports_no_number() {
             },
             "unfocused",
         );
-        aborted("cancelled", own, 8, |app| drop(stop(app.world_mut())), "cancelled");
+        aborted("cancelled", own, 8, |app| drop(stop_run(app)), "cancelled");
         aborted("reopened", own, 8, |app| app.world_mut().resource_mut::<ConsoleOpen>().0 = true, "console was opened again");
     }
 }
@@ -288,7 +320,7 @@ fn the_gauges_are_wanted_while_a_run_is_queued() {
     assert!(!running(&app));
     ab(&mut app, "test.ab.live", "1,2", "1").unwrap();
     assert!(running(&app));
-    stop(app.world_mut());
+    stop_run(&mut app);
     assert!(!running(&app));
 }
 

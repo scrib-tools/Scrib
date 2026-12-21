@@ -141,10 +141,10 @@ pub fn layer_refusal(who: &str, name: &str, set_by: SetBy, ours: SetBy, ours_lab
 
 /// The checks every live flip shares (start-up `--ab` and the console's `ab` / `sweep`): the store
 /// is there, the tunable exists, it is live ([`live_refusal_as`]) and its switch is built. Gives
-/// the tunable's id.
-pub(crate) fn check_live(world: &World, who: &str, name: &str) -> Result<TunableId, String> {
+/// the tunable's id. The store is a parameter: while a console command runs, it is out of the world.
+pub(crate) fn check_live(world: &World, tunables: Option<&sf_tunables::Tunables>, who: &str, name: &str) -> Result<TunableId, String> {
     let switch = world.get_resource::<FeatureSwitches>().and_then(|switches| {
-        let tunables = world.get_resource::<Tunables>()?;
+        let tunables = tunables?;
         let id = tunables.id(name)?;
         let switch = switches.iter().find(|s| switches.tunable(s.name()) == Some(id))?;
         let not_built = match switches.state(tunables, switch.name()).map(|s| s.availability) {
@@ -154,7 +154,7 @@ pub(crate) fn check_live(world: &World, who: &str, name: &str) -> Result<Tunable
         Some((switch.startup_hint(), not_built))
     });
     let (hint, not_built) = switch.unwrap_or_default();
-    let tunables = world.get_resource::<Tunables>().ok_or_else(|| format!("{who}: no tunable store this run"))?;
+    let tunables = tunables.ok_or_else(|| format!("{who}: no tunable store this run"))?;
     let id = tunables.id(name).ok_or_else(|| format!("{who} {name}: no such tunable (`bevyrrowind tunables --md` lists them)"))?;
     match live_refusal_as(who, name, tunables.var(id).meta().lifetime, hint, not_built.as_deref()) {
         Some(why) => Err(why),
@@ -200,7 +200,7 @@ impl Plugin for FlipAbPlugin {
 /// Checks the tunable and both values, then sets A for the warm-up.
 fn start(world: &mut World, ab: &AbSchedule) -> Result<(), String> {
     let name = ab.tunable.as_str();
-    let id = check_live(world, "--ab", name)?;
+    let id = check_live(world, world.get_resource::<Tunables>().map(|t| &t.0), "--ab", name)?;
     let mut tunables = world.get_resource_mut::<Tunables>().ok_or("--ab: no tunable store this run")?;
     let kind = tunables.var(id).kind().clone();
     let [a, b] = [&ab.a, &ab.b].map(|v| kind.parse(v).map_err(|e| format!("--ab {name}={v}: {e}")));
