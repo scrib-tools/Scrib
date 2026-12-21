@@ -7,7 +7,7 @@ use sf_interaction::{BURNING, CHARRED, DOOR_OPEN, LIT, TagId, WET};
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 
 use crate::activation::verb;
-use crate::data::{TAGS, vocabulary};
+use crate::data::{HOLDING_LOCKPICK, HOLDING_PROBE, TAGS, vocabulary};
 use crate::{BASH_PRIORITY, CLASS_VERB_PRIORITY, LOCKED, POSE_VERB_PRIORITY, TAKE_PRIORITY, USER_NPC};
 
 /// The builtin mod's verb records (`bevyrrowind/base/records/`).
@@ -61,7 +61,9 @@ fn row_verbs_carry_their_prompt_and_the_defs_priority() {
 #[test]
 fn tag_names_are_the_codes_tags() {
     let tags: Vec<TagId> = TAGS.iter().map(|t| TagId::of(t)).collect();
-    assert_eq!(tags, [LIT, LOCKED, BURNING, WET, CHARRED, DOOR_OPEN, TagId::of(USER_NPC)]);
+    // `trapped` is the crime host's (`sf_crime::TAG_TRAPPED`), the tools' are the lock verbs' user tags.
+    let [trapped, pick, probe] = ["trapped", HOLDING_LOCKPICK, HOLDING_PROBE].map(TagId::of);
+    assert_eq!(tags, [LIT, LOCKED, trapped, BURNING, WET, CHARRED, DOOR_OPEN, TagId::of(USER_NPC), pick, probe]);
     let v = vocabulary();
     assert!(v.materials.contains("wood") && v.materials.len() == 8);
     assert!(v.families.is_empty() && v.clip_families.is_empty(), "families are data, not code");
