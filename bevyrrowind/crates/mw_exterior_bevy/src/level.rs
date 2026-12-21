@@ -102,6 +102,8 @@ mod swash_lab_probe_tests;
 mod ground_texture_probe_tests;
 #[cfg(test)]
 mod swash_lab_tests;
+#[cfg(test)]
+mod open_sea_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";

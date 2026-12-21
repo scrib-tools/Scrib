@@ -1395,6 +1395,17 @@
             flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true", "--set", "shore.enabled=true", "--set", "shore.window.follow=true", "--set", "shore.sand=true", "--set", "shore.cells=1536", "--set", "water.foam.style=swash", "--set", "terrain.ground_window.enabled=true", "--set", "terrain.sand_look.style=swash", "--set", "water.clipmap.base_spacing=0.03125", "--set", "water.clipmap.rings=10"],
             checks: ["WA-43"],
         ),
+        // ---- open sea (levels/open-sea.ron; storm sea slice 1, BG-325: the whitecaps) ----
+        (
+            name: "level-open-sea",
+            level: "open-sea",
+            camera: "low",
+            hour: 10.0,
+            description: "The open sea (whitecaps): deep water to the horizon, no shore, 12 m/s wind, clear weather at 10:00, whitecaps on at the start. Panel: Go to camera, whitecaps on/off, threshold, choppiness, the sea's wind (cameras low 3 m, high 12 m)",
+            look_for: "white caps on the crests where the swell folds, fading behind them; more with more wind; gone with the toggle off",
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.foam.style=cut"],
+            checks: ["WA-47"],
+        ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (
             name: "level-life",

@@ -1,0 +1,24 @@
+// The open sea (scene `level-open-sea`, check WA-47; storm sea slice 1, BG-325): nothing but deep water to the horizon,
+// for the whitecaps. Places are (x east, z south), heights y, metres. Fixed clear weather and hour.
+//
+// Depth: no `land`, so the sea is open everywhere (`level::sea_of`: no wet mask, no shore bake, the sea's own level and
+// wind). The one object is the seabed, a floor slab with its top at y -80: 80 m under the water, below anything that
+// reads the depth, and the level validator wants an object or a land. No `shore`: no simulated square.
+// One more camera is one more line below.
+(
+    name: "open-sea",
+    description: "The open sea: deep water to the horizon (80 m), no shore, a 12 m/s wind from the west, clear weather at 10:00; for the whitecaps (WA-47)",
+    cameras: [
+        // Low: 3 m over the water, looking along the wind into the swell.
+        (name: "low", eye: (0, 3, 0), target: (-60, 0, 0)),
+        // High: 12 m over the water, looking out at the horizon.
+        (name: "high", eye: (0, 12, 0), target: (-80, 0, 0)),
+    ],
+    spawns: [(name: "start", at: (0, 3, 0), yaw: 90)],
+    hour: 10.0,
+    weather: "clear",
+    sea: (level: 0, wind: 12, toward: (1, 0), cell: 1.0),
+    objects: [
+        (name: "seabed", shape: Ground(size: (4000, 4000)), at: (0, -80, 0), material: Yellow),
+    ],
+)
