@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-47: Whitecaps on the open sea (`scene level-open-sea`; storm sea slice 1, BG-325, `water.whitecaps`)
+
+Status: awaiting owner (built 2026-12-21; the GPU pass has run only headless, no look yet).
+Built: the fold of the summed FFT cascades is found each frame on the GPU (`water_whitecaps.wesl`) and drawn as white caps over the carried foam, fading behind the crest; off in the game (the base mod's row), on in this scene. Deep water (80 m), no shore, clear weather, 10:00, wind 12 m/s.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-open-sea` (camera `low`, 3 m over the water).
+Panel (Insert): Go to camera `low` / `high` (12 m); Whitecaps on / off (live); threshold; choppiness; the sea's wind (try 5, 12, 20, 30).
+Questions: (1) Do white caps form on the crests where the swell folds and fade behind them? (2) With more wind do more crests break, with 0 do they stop? (3) Does the toggle take them away and bring them back at once?
+Reachable: `mw_exterior_bevy` `open_sea_tests::` (level parses: sea, no land, no shore, seabed 80 m down, cameras at 3 m and 12 m; panel rows bind the game's catalog and the camera row is there; the scene sets whitecaps on, the game's row is off); `sf_water` `whitecaps` and `sf_water_bevy` `whitecap` (fold maths, pass runs headless). Not proven: the look, the cost.
+
 ### WA-46: Big seas reach the beach (`scene level-swash`; sea-state-into-square-2026-12-20.md slice 2, shore-sim.md)
 
 Status: PARTIAL 2026-12-21 (run bw-owner-2026-12-21-143538, Medium, ~30-35 fps): (1) bigger with the switch on, "yeah but not by much"; (2) from above no line or jump, "all good"; (3) "no pop"; (4) at 30 m/s "nah still very tame but the waves at sea are also very small" (BG-325: the log said Hs 3.85 m expected). The rim itself passes; the height waits for BG-325.
