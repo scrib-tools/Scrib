@@ -45,7 +45,7 @@ Any live tunable, in the running game (`mw_devtools_bevy/src/perf/console_ab.rs`
 and stats `sf_diag::flip_ab` / `sf_diag::sweep`). Camera still, window focused:
 - `ab <tunable> <A>,<B> [pairs]`: A B A B, one cycle discarded, `pairs` kept (default `diag.switch.ab_rounds`); prints B - A for
   frame, main, render, GPU and the top 3 passes by GPU delta. `sweep <tunable> <v1>,<v2>,...`: each value once, against the first.
-  `ab stop` / `sweep stop` cancel. A value with commas is written `a|b`. Example: `ab sg.shadows.enabled false,true 3`.
+  `ab stop` / `sweep stop` cancel. A value with commas is written `a|b`. Example: `ab terrain.blend.enabled false,true 3`.
 - It queues, and starts when the console is closed (an open console draws its overlay). Phase `diag.ab.phase_s` (3 s), wait
   `diag.ab.wait_s` (30 s), settle, noise line and still limits are the `diag.switch.*` tunables. The F3 gauges are kept running.
 - Ends with no number ("moved", "unfocused", "stopped") when the camera moves past `still_m`/`still_deg`, the window loses focus,
