@@ -179,20 +179,33 @@ effects.
 | **A6** enchantments | constant effect on equip, on use, on strike (combat), charge | charge spent; constant follows the loadout |
 | **A7** afflictions + requests | diseases, curses, cures, dispel; first requests (Open/Lock, Levitate, Paralyze) | cure removes by tag; dispel chance |
 
-### A5b, as decided (2026-12-22, by the agents overnight, owner to confirm; not built)
+### A5b, as decided (2026-12-22, by the agents overnight, owner to confirm)
 
-The drink's path (C32) is the pattern, so nothing new is invented:
-- **Class**: `ActionClass::Cast` (`sf_action/src/command.rs`, `CLASSES` 14, `player_actions!` in `sf_action_bevy/src/input.rs`).
-- **Move data**: `cast: (release: s)` beside `use_item` in the sheet (`sf_combat/src/sheet.rs` `MoveDef`, compiled as `sip` is, only for
-  class `[Cast]`); `item_use.rs` `UseRun` gets a kind, so one tracker sends `CastRelease { who }` / `CastCancelled { who }` beside `ItemUse`.
-- **Which clip**: one move per delivery (self, touch, target). A gate on the rule entry like `load` (`sf_action/src/rule.rs` `Entry`,
-  checked in `step.rs` by `Sense`): a named variant the host sets from the readied spell. Slots `cast.self`, `cast.touch`, `cast.target` fall
-  back to `SpellCast@self|touch|target` (`base/animation/sources.ron`); the moves go in `base/combat/movesets/sword_1h.ron`, upper body, walking.
-- **Host** (`mw_player_bevy`): `ReadiedSpell` (a component like `QuickItem`; none = `Cast` withheld), default the first castable spell of the
-  book, Z = next. `CastRelease` -> `mw_rpg_bevy::cast::CastRequest`, with the touch target from a short probe along the aim.
-- **Keys**: X and Z (free in the game; C is the dev weather key), pad `LeftTrigger2` and `DPadLeft`, all rebindable.
-- **Then** the HUD line (readied spell, why a cast failed: today `report_casts` only logs), C8a projectiles for target spells (now dropped by
-  `deliver_casts`; until then they are not offered), the magic window (U-P6).
+The drink's path (C32) is the pattern, so nothing new is invented.
+
+**(a) Framework, built (headless tests in `sf_combat/tests/combat.rs` `a_cast_plays_the_move_of_the_readied_variant_...`):**
+`ActionClass::Cast`; a sheet move's `cast: (release: s)` (class `[Cast]`) and `variant: ["name", ...]`; `Sense::variant` from the
+component `sf_action_bevy::ActionVariant` picks the move (names are the game's); `sf_combat_bevy::CastCue { who, at: Start | Release |
+Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
+
+**(b) Host, not built.** No key, clip or spell is wired yet, so the player cannot cast.
+- **`mw_player_bevy/src/combat.rs`**: component `ReadiedCast { variant: Option<TagId> }` like `QuickItem`; `withhold_item` also withholds
+  `Cast` without one or while `Stance::Changing`, and writes `ActionVariant`; `set_stance` and `arm` keep the `Cast` bit as they keep `Item`'s.
+- **Sheet** `sword_1h.ron`: `cast_self`, `cast_touch`, `cast_target` (variants `self`, `touch`, `target`), copied from `use`; slots
+  `cast.self|touch|target` in `base/animation/sources.ron` as `use.drink`, fallback `Clip("SpellCast@self|touch|target")`. Release times: the
+  clips' own `events::CAST_RELEASE` key (`mw_anim`), read them first. `mw_combat/src/lib.rs` tests count slots (26) and list clip
+  lengths. Re-bake afterwards.
+- **`mw_rpg_bevy/src/cast/readied.rs`** (new; the crate gets `mw_player_bevy`, already in its graph through `mw_scripts_bevy`; the other
+  direction is a cycle): the readied spell is the book's own `selected()` (saved already), changed by `EffectOp::Select`; default = the
+  first castable (`SourceDef::is_castable`) whose entries are not all `Range::Target`; the variant is the first entry's range, as OpenMW.
+  `CastCue::Release` -> `CastRequest`; the touch target is the nearest `CombatSheet` body in a reach and cone (tunables, `CATALOG`).
+- **Keys**: `Control::Cast` X / `LeftTrigger2`, `Control::NextSpell` Z / `DPadLeft` (free in play; UI uses them in menus only), bound in
+  `spawn_controls`, `keybind-gameplay-*` strings.
+- **Feedback**: `HudMarks` id `spell` (the name, a few seconds after a switch or cast), `Toasts` for `CastFailReason` (Fluent). Refuse a
+  press the magicka does not cover before the clip plays: today's plan only runs at the release.
+- **Something to cast**: a new player knows only race powers and birthsign spells; port the start spells (`F_PCStart`, "A3b") with it.
+
+**(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window (U-P6).
 - **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).
 
 Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Soultrap (with soul

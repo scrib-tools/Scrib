@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Casting, framework half (A5b slice a): action class `Cast`, casting moves in a moveset file (`cast: (release: s)`, `variant: [names]` picks the move), `CastCue` start / release / cancelled. Headless tests; no key or spell is wired, the player cannot cast yet.
 - 2026-12-22 Walk key (2.1e): Left Alt held walks instead of jogging, rebindable, hold or toggle; a light analog stick already walked (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`). Headless tests; not run in the game yet.
 - 2026-12-22 LW11b: picking a lock by hand (find the angle with the mouse or stick, hold to turn), behind `lock.by_hand`, off: headless tests only, never run in the game yet. A snapped or used-up pick is replaced by the next one in the bag.
 - 2026-12-22 LW11a part 3: with a lockpick or probe in the right hand, E picks a locked door or chest, or disarms a trapped one (Morrowind's chance, one use, Security trained). Verbs and their conditions are records (`base/records/interaction.ron`); two generic words: a binding that `adds` its layer, and `requires` also reads the user's tags. Tests `mw_crime_bevy` `tests_locks::`, `mw_interaction_bevy` `tests_object_use::a_held_lockpick_*`.

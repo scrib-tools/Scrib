@@ -11,7 +11,7 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use crate::ids::{PlayerId, TICK_HZ, Tick};
 
 /// Number of action classes.
-pub const CLASSES: usize = 13;
+pub const CLASSES: usize = 14;
 
 /// One vocabulary for buttons, buffers and windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -34,6 +34,9 @@ pub enum ActionClass {
     /// Held: sneak. Hold or toggle is the player's input setting, applied before the command
     /// (`sf_ui::PressMode`), so the action layer only sees the state. Never latched.
     Sneak,
+    /// Uses the ability the host readied (a spell, a skill): what it is, and which move plays, is host state
+    /// ([`crate::Sense::variant`]).
+    Cast,
 }
 
 impl ActionClass {
@@ -51,6 +54,7 @@ impl ActionClass {
         Self::Move,
         Self::Sprint,
         Self::Sneak,
+        Self::Cast,
     ];
 
     pub const fn index(self) -> usize {

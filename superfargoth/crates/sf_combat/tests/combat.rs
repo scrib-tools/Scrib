@@ -151,6 +151,7 @@ struct Actor {
     hand_back: bool,
     /// The body's load class (`Sense::load`; C27).
     load: LoadClass,
+    variant: Option<TagId>,
     /// A player character (C28 damage scales).
     player: bool,
 }
@@ -223,6 +224,7 @@ impl World {
             events: Vec::new(),
             hand_back: false,
             load: LoadClass::Light,
+            variant: None,
             player: false,
         });
         i
@@ -278,6 +280,7 @@ impl World {
                 swim: a.swim,
                 handed_back: std::mem::take(&mut a.hand_back),
                 load: a.load,
+                variant: a.variant,
                 ..Sense::default()
             };
             let ctx = StepCtx { rules: &self.rules, slots: &a.slots, params: &self.params, source: a.fighter.id };
@@ -2422,6 +2425,75 @@ fn use_sheet_with(moves: &str) -> Result<CompiledSheet, Vec<sf_combat::SheetErro
     let text = SHEET.replacen("moves: {", moves, 1);
     assert_ne!(text, SHEET, "the test sheet has a moves map");
     load(&text, &clip_len)
+}
+
+/// Two casting moves told apart by the host's variant; the release at 0.5 s.
+const CAST_MOVES: &str = r#"moves: {
+        "cast_a": (
+            category: Interact, classes: [Cast], from: [Any], rank: 10, variant: ["glow"],
+            slots: ["use.test.drink"], cast: (release: 0.5), move_scale: Some(0.5), layer: Upper,
+            windows: [Cancel([Move, Dodge, Guard], 0.8, End)],
+        ),
+        "cast_b": (
+            category: Interact, classes: [Cast], from: [Any], rank: 10, variant: ["throw", "spit"],
+            slots: ["use.test.drink"], cast: (release: 0.5), move_scale: Some(0.5), layer: Upper,
+            windows: [Cancel([Move, Dodge, Guard], 0.8, End)],
+        ),"#;
+
+fn cast_world(variant: Option<&str>) -> World {
+    let sheet = use_sheet_with(CAST_MOVES).expect("cast sheet loads");
+    assert!(sheet.warnings.is_empty(), "{:?}", sheet.warnings);
+    let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+    w.spawn(Vec3::ZERO, 0.0);
+    w.spawn(Vec3::new(0.0, 0.0, 1.0), std::f32::consts::PI);
+    w.settle();
+    w.actors[1].variant = variant.map(TagId::of);
+    w
+}
+
+fn casts(w: &World) -> Vec<(Tick, CombatEvent)> {
+    let cast = |e: &CombatEvent| matches!(e, CombatEvent::CastStart { .. } | CombatEvent::CastRelease { .. } | CombatEvent::CastCancelled { .. });
+    w.log.iter().filter(|(_, e)| cast(e)).copied().collect()
+}
+
+#[test]
+fn a_cast_plays_the_move_of_the_readied_variant_and_releases_once() {
+    for (variant, mov) in [(Some("glow"), Some("cast_a")), (Some("spit"), Some("cast_b")), (Some("other"), None), (None, None)] {
+        let mut w = cast_world(variant);
+        let who = w.actors[1].fighter.id;
+        w.run(&[Command::default(), press(ActionClass::Cast)]);
+        let start = w.tick;
+        assert_eq!(mov.is_some_and(|m| w.started(1, w.key(m))), mov.is_some(), "{variant:?}");
+        w.until_loco(1, 400);
+        let want = if mov.is_some() { vec![(start, CombatEvent::CastStart { who }), (Tick(start.0 + 29), CombatEvent::CastRelease { who })] } else { vec![] };
+        assert_eq!(casts(&w), want, "{variant:?}");
+        assert!(uses(&w, 1).is_empty(), "a cast is no item use");
+    }
+}
+
+#[test]
+fn a_hit_before_the_release_cancels_the_cast() {
+    let mut w = cast_world(Some("glow"));
+    let who = w.actors[1].fighter.id;
+    w.run(&[press(ActionClass::Light), press(ActionClass::Cast)]);
+    w.until_loco(1, 400);
+    assert_eq!(w.landings().len(), 1, "{:?}", w.log);
+    let ev: Vec<_> = casts(&w).into_iter().map(|(_, e)| e).collect();
+    let released = w.landings()[0].0.0 >= casts(&w)[0].0.0 + 29;
+    assert_eq!(ev, [CombatEvent::CastStart { who }, if released { CombatEvent::CastRelease { who } } else { CombatEvent::CastCancelled { who } }]);
+    assert!(!released, "the test's swing lands before the release");
+}
+
+#[test]
+fn cast_load_checks() {
+    for (from, to, why) in [
+        ("classes: [Cast], from: [Any], rank: 10, variant: [\"glow\"]", "classes: [Interact], from: [Any], rank: 10, variant: [\"glow\"]", "only a Cast move"),
+        ("cast: (release: 0.5)", "cast: (release: -1.0)", "a time >= 0"),
+        ("cast: (release: 0.5)", "cast: (release: 0.5), use_item: (sip: 0.5)", "one or the other"),
+    ] {
+        let err = use_sheet_with(&CAST_MOVES.replace(from, to)).unwrap_err();
+        assert!(err.iter().any(|e| e.message.contains(why)), "{to}: {err:?}");
+    }
 }
 
 fn use_world() -> World {

@@ -74,6 +74,9 @@ pub struct Sense {
     /// The body's load class ([`crate::Entry::load`]): the shell classifies the game's equip-load
     /// ratio (combat-load.md, C27). Default `Light`.
     pub load: LoadClass,
+    /// The named variant the host picks its moves by ([`crate::Entry::variant`]), e.g. how the readied
+    /// ability leaves the hand. `None`: only rules that name no variant start.
+    pub variant: Option<TagId>,
     /// What the carried load allows (inventory.md "Weight", INV7): the game's adapter grades it.
     /// Default: no limit.
     pub limit: crate::MoveLimit,
@@ -204,6 +207,8 @@ pub enum Refused {
     /// The body's load class is not one the rule lists ([`crate::Entry::load`]: a roll variant, or
     /// no roll at all over the cap).
     Load,
+    /// The host's variant is not one the rule names ([`crate::Entry::variant`]).
+    Variant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,6 +330,7 @@ struct Facts {
     /// The stick's side of the lock target (locked and the stick active).
     lock_side: Option<StickSide>,
     load: LoadClass,
+    variant: Option<TagId>,
 }
 
 impl Facts {
@@ -371,6 +377,9 @@ impl Facts {
         }
         if !e.load.is_empty() && !e.load.contains(&self.load) {
             return Err(Refused::Load);
+        }
+        if !r.variant.is_empty() && !self.variant.is_some_and(|v| r.variant.contains(&v)) {
+            return Err(Refused::Variant);
         }
         if e.lock.is_some() && e.lock != self.lock_side {
             return Err(Refused::Lock);
@@ -514,6 +523,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         moveset: state.mode.moveset,
         lock_side: lock_dir(sense).filter(|_| stick_active).and_then(|d| StickSide::of(d, stick)),
         load: sense.load,
+        variant: sense.variant,
     };
 
     // 4-8. Candidates, pick, start; settle while the new move ends or exits at once. A forced

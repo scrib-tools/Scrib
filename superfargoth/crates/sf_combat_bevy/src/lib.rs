@@ -111,6 +111,7 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<CombatantDied>()
             .add_message::<ItemUse>()
             .add_message::<ItemUseCancelled>()
+            .add_message::<CastCue>()
             .init_resource::<HitFeelSettings>()
             .init_resource::<ThudFeel>()
             .add_message::<HitFeelCue>()
@@ -245,6 +246,21 @@ pub struct ItemUseCancelled {
     pub who: Entity,
 }
 
+/// A casting move's moments: the host latches what `who` casts at `Start` and casts it at `Release`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CastCue {
+    pub who: Entity,
+    pub at: CastMoment,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastMoment {
+    Start,
+    Release,
+    /// Ended before the release (a forced reaction, death): nothing is cast.
+    Cancelled,
+}
+
 /// Bakes the weapon socket track of each slot clip: the socket joint `bone` in root space at
 /// 60 Hz (`sf_anim::sample_socket_track`), with its reach bound. Run once at load.
 pub fn socket_tracks<'a>(skeleton: &Skeleton, bone: usize, clips: impl IntoIterator<Item = (SlotKey, &'a Clip)>) -> SocketTracks {
@@ -293,6 +309,7 @@ fn step<R: CombatRules + Resource>(
     mut deaths: MessageWriter<CombatantDied>,
     mut uses: MessageWriter<ItemUse>,
     mut cancels: MessageWriter<ItemUseCancelled>,
+    mut casts: MessageWriter<CastCue>,
 ) {
     let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
@@ -349,6 +366,16 @@ fn step<R: CombatRules + Resource>(
             CombatEvent::ItemUseCancelled { who } => {
                 if let Some(&who) = ids.get(&who) {
                     cancels.write(ItemUseCancelled { who });
+                }
+            }
+            CombatEvent::CastStart { who } | CombatEvent::CastRelease { who } | CombatEvent::CastCancelled { who } => {
+                if let Some(&who) = ids.get(&who) {
+                    let at = match *e {
+                        CombatEvent::CastStart { .. } => CastMoment::Start,
+                        CombatEvent::CastRelease { .. } => CastMoment::Release,
+                        _ => CastMoment::Cancelled,
+                    };
+                    casts.write(CastCue { who, at });
                 }
             }
             CombatEvent::Whiff { attacker, defender, move_key, hit, reason } => {

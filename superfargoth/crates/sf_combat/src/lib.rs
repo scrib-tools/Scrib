@@ -44,7 +44,7 @@ pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
 pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble, ThudTuning};
 pub use fighter::{Defense, FightState, Fighter, Offense, Pool, Probe, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
-pub use item_use::{UseRun, UseTuning};
+pub use item_use::{UseKind, UseRun, UseTuning};
 pub use load::LoadTiers;
 pub use lock::{LockEvent, LockInput, lock_key, update_lock};
 pub use packet::{BUILDUPS, BuildupPacket, DAMAGE_TYPES, DEALT_CAP, DamagePacket, DamageSplit, DamageType, Dealt, SplitFixes, StatusId, add_capped, packet_sum};

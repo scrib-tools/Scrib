@@ -90,7 +90,7 @@ ticks per action class, lock request. Presses between ticks accumulate in the sh
 sketch: [archive](archive/action-history.md#command).
 
 **Action classes** (one vocabulary for buttons, buffers and windows): `Light`, `Heavy`, `Offhand`,
-`Dodge`, `Jump`, `Up`, `Down`, `Guard`, `Interact`, `Item`, `Move`, `Sprint`, `Sneak`.
+`Dodge`, `Jump`, `Up`, `Down`, `Guard`, `Interact`, `Item`, `Move`, `Sprint`, `Sneak`, `Cast` (the ability the host readied; `Entry.variant` picks the move by a name the host sets).
 
 **Intents.** `Jump` is a jump; with forward input at an obstacle it becomes the matching vault or
 mantle in Normal and Free-run (decision). `Up` is the explicit traversal intent: mantle, climb up,

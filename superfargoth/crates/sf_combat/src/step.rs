@@ -235,6 +235,12 @@ pub enum CombatEvent {
     ItemUse { who: CharacterId, spend: bool, apply: bool },
     /// The item-use move ended before its sip (a forced reaction, death): nothing applies (C32).
     ItemUseCancelled { who: CharacterId },
+    /// A casting move started: the host latches what it casts.
+    CastStart { who: CharacterId },
+    /// The casting move reached its release: the host casts it now.
+    CastRelease { who: CharacterId },
+    /// The casting move ended before its release (a forced reaction, death): nothing is cast.
+    CastCancelled { who: CharacterId },
     /// A swing ended with a hit row whose window opened and landed on no one, while a living
     /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
     /// one the blade came nearest.

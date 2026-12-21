@@ -239,6 +239,9 @@ pub struct Entry {
     pub still: bool,
     /// Starts only in one of these load classes ([`crate::Sense::load`]; empty = any).
     pub load: Vec<LoadClass>,
+    /// Starts only while the host's variant ([`crate::Sense::variant`]) is one of these names (one cast
+    /// move per way a spell leaves the hand; empty = any, none included). The names are the game's.
+    pub variant: Vec<String>,
     pub modes: Vec<Mode>,
     /// Any of these.
     pub states: Vec<Phase>,
@@ -460,6 +463,8 @@ pub struct CompiledRule {
     pub classes: ClassSet,
     pub slots: Vec<SlotKey>,
     pub focus: Option<Vec<TagId>>,
+    /// [`Entry::variant`]; empty = any.
+    pub variant: Vec<TagId>,
     /// Exit triggers with their target's index (`None` = `Loco`).
     pub exits: Vec<(ExitOn, Option<usize>)>,
     pub policy: WindowPolicy,
@@ -649,6 +654,7 @@ impl RuleSetBuilder {
                 classes: ClassSet::of(&r.entry.classes),
                 slots: r.slots.iter().map(|s| SlotKey::of(s)).collect(),
                 focus: r.entry.focus.as_ref().map(|tags| tags.iter().map(|t| TagId::of(t)).collect()),
+                variant: r.entry.variant.iter().map(|v| TagId::of(v)).collect(),
                 exits,
                 policy: match r.windows {
                     WindowPolicy::Category => r.category.default_policy(),

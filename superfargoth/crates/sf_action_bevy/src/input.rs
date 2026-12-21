@@ -83,6 +83,7 @@ player_actions! {
     PlayerItem => Item;
     PlayerSprint => Sprint;
     PlayerSneak => Sneak;
+    PlayerCast => Cast;
 }
 
 /// The shared Dodge/Sprint button.

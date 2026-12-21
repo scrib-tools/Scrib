@@ -197,6 +197,14 @@ pub struct MoveDef {
     /// item is spent and applied (`CombatEvent::ItemUse`).
     #[serde(default)]
     pub use_item: Option<UseItemDef>,
+    /// A casting move (classes `[Cast]`): `release` (move time) is where the ability leaves the hand
+    /// (`CombatEvent::CastRelease`); the host decides what it is.
+    #[serde(default)]
+    pub cast: Option<CastDef>,
+    /// Starts only while the host's variant is one of these names (`Entry::variant`; empty = any): one
+    /// cast move per way a spell leaves the hand.
+    #[serde(default)]
+    pub variant: Vec<String>,
     /// The body hits the ground: `(when, how hard 0..1)`, timed as the windows. Presentation (the
     /// player's gamepads, `combat.feel.thud.*`): never gameplay.
     #[serde(default)]
@@ -216,6 +224,14 @@ pub struct MoveDef {
 pub struct UseItemDef {
     /// The sip: the item is spent and applied here (move time, clip time for a phased move).
     pub sip: f32,
+}
+
+/// A casting move's timing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CastDef {
+    /// The release: the cast happens here (move time, clip time for a phased move).
+    pub release: f32,
 }
 
 /// The hit-stop's ease back to full rate. The hold comes from the hit row's `stop` or the hit feel
@@ -419,6 +435,8 @@ pub struct MoveSpec {
     pub guard: Option<GuardSpec>,
     /// An item-use move's sip (C32): the item is spent and applied when the clock reaches it.
     pub sip: Option<ClockTime>,
+    /// A casting move's release: the cast happens when the clock reaches it.
+    pub release: Option<ClockTime>,
     /// The body's thuds (`MoveDef::thuds`), move time.
     pub thuds: Vec<(ClockTime, f32)>,
 }
@@ -820,29 +838,34 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         if m.move_scale.is_some_and(|s| !(s.is_finite() && (0.0..=1.0).contains(&s))) {
             errors.push(err(Some(name), "move_scale must be in [0, 1]".into()));
         }
-        let sip = match m.use_item {
-            Some(_) if !m.classes.contains(&ActionClass::Item) => {
-                errors.push(err(Some(name), "use_item: only an Item move (classes [Item]) uses an item".into()));
-                None
+        if m.use_item.is_some() && !m.classes.contains(&ActionClass::Item) {
+            errors.push(err(Some(name), "use_item: only an Item move (classes [Item]) uses an item".into()));
+        }
+        if m.cast.is_some() && !m.classes.contains(&ActionClass::Cast) {
+            errors.push(err(Some(name), "cast: only a Cast move (classes [Cast]) casts".into()));
+        }
+        if m.use_item.is_some() && m.cast.is_some() {
+            errors.push(err(Some(name), "use_item and cast: a move does one or the other".into()));
+        }
+        // The tick the move does its thing on (`field.what`: use_item's sip, cast's release).
+        let mut commit = |field: &str, what: &str, secs: f32| {
+            if !(secs.is_finite() && secs >= 0.0) {
+                errors.push(err(Some(name), format!("{field}: {what} must be a time >= 0")));
+                return None;
             }
-            Some(u) if !(u.sip.is_finite() && u.sip >= 0.0) => {
-                errors.push(err(Some(name), "use_item: sip must be a time >= 0".into()));
-                None
+            // A shorter clip than authored (a mod's) keeps the move: it lands on its last tick.
+            let mut t = at(secs);
+            if t >= length {
+                warnings.push(format!("moveset '{}', move '{name}': the {what} lies past the move's end; it lands on the last tick", def.id));
+                t = ClockTime(length.0.saturating_sub(1));
             }
-            Some(u) => {
-                // A shorter clip than authored (a mod's) keeps the move: the sip lands on its last tick.
-                let mut sip = at(u.sip);
-                if sip >= length {
-                    warnings.push(format!("moveset '{}', move '{name}': the sip lies past the move's end; it lands on the last tick", def.id));
-                    sip = ClockTime(length.0.saturating_sub(1));
-                }
-                if windows.iter().any(|w| matches!(w.kind, WindowKind::Cancel(_)) && w.start < sip) {
-                    warnings.push(format!("moveset '{}', move '{name}': a cancel window opens before the sip (the use can end unspent)", def.id));
-                }
-                Some(sip)
+            if windows.iter().any(|w| matches!(w.kind, WindowKind::Cancel(_)) && w.start < t) {
+                warnings.push(format!("moveset '{}', move '{name}': a cancel window opens before the {what} (the move can end without it)", def.id));
             }
-            None => None,
+            Some(t)
         };
+        let sip = m.use_item.and_then(|u| commit("use_item", "sip", u.sip));
+        let release = m.cast.and_then(|c| commit("cast", "release", c.release));
         if m.thuds.iter().any(|&(t, hard)| !(t.is_finite() && t > 0.0 && (0.0..=1.0).contains(&hard))) {
             errors.push(err(Some(name), "thuds: each needs a time > 0 and a strength in [0, 1]".into()));
         }
@@ -873,7 +896,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             slots: present,
             // A walking move (C32) is body-steered; the rest are clip-driven.
             owner: if m.move_scale.is_some() { Owner::Sim } else { Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp } },
-            entry: Entry { classes: m.classes.clone(), still: m.still, load: m.load.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
+            entry: Entry { classes: m.classes.clone(), still: m.still, load: m.load.clone(), variant: m.variant.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
             windows: WindowPolicy::Committed,
             exits: Vec::new(),
             launch: None,
@@ -900,6 +923,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 regen_from,
                 guard,
                 sip,
+                release,
                 thuds,
             },
         );
@@ -1064,6 +1088,7 @@ fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: 
         regen_from,
         guard: None,
         sip: None,
+        release: None,
         thuds: Vec::new(),
     }
 }
