@@ -35,8 +35,8 @@ create only); UAL2 clip pack purchase.
 
 - [~] HOUSE-1 **Main is green.** What fails belongs to the shore port and goes with the merge of `fix/swash-port`. Before it: 15 undeclared
   values of `sf_audio`, `sf_shore_bevy`, `sf_terrain_bevy` become tunables, the owner's look WA-46, one review, CI. `.sessions/swash-port.md`.
-- [~] HOUSE-2 **Unvalidated looks off in the game**: foam, wakes, terrain blending, the shore's sand look (built 2026-12-21). Open: rivers
-  and lakes as simulated water (`water.network.world`), on by the owner's word of 2026-12-17, asked again. frame-budget.md §3.
+- [~] HOUSE-2 **Unvalidated looks off in the game**: foam, wakes, terrain blending, the shore's sand look (built 2026-12-21). Rivers
+  and lakes as simulated water stay on (`water.network.world`, owner 2026-12-21: it should replace the old water). frame-budget.md §3.
 - [ ] HOUSE-3 **The owner's sittings**: far more than the cap of 8 wait (about 180 lines in the check files). First sitting: CB-24, IN-LOOT, PUI-SV3, PUI-SV4, TV-1, LV-1, SK-1,
   KM-1. The rest is retired, merged or queued by chain step (`specs/player-chain.md` §3).
 - [~] 1.1 **Stability**: crash and door fixes built (owner: DR-4, AU-1, RG-1); one game walk past Balmora's doors. Left: BG-34 (physics
@@ -64,7 +64,7 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
   they cannot tell apart. Order: terrain, sky light, caustics, transmissive, sun visibility, clouds.
 - [ ] FB-6 **The gate**: a feature is on by default only with a measured cost inside its line; per-preset bench files and
   `tools/feature-cost-census.mjs` (§5).
-- [ ] FB-7 **Nightly check** on the owner's laptop, about ten minutes (§6; needs the owner's yes).
+- [ ] FB-7 **Nightly check** on the owner's laptop, about ten minutes (§6; owner 2026-12-21: yes): script, scheduler entry, history.
 - [~] 1.2 Bench gates at 16.7 ms (2026-12-21); left: the per-preset table (FB-6) and `flight`'s origin-shift spikes. `docs/ledger/perf.md`.
 - [~] 1.22 **CPU frame plan** (owner, confirmed 2026-12-20): next F4b one static vertex layout at bake, F5 fewer command buffers, F6
   PostUpdate scans, F7 standing GPU (atmosphere LUT slicing, half-rate SSPR), F8 culling per view. Full row; `docs/ledger/perf.md`.

@@ -125,7 +125,7 @@ Today this turns off in the real game (each by its base mod override or its fram
 
 | Feature | Switch | Today in the real game |
 |---|---|---|
-| River and lakes as simulated water | `water.network.world` | stays on: owner 2026-12-17 "on by default"; asked again 12-21 |
+| River and lakes as simulated water | `water.network.world` | stays on (owner 2026-12-17, again 12-21: "ideally yeah it should replace the water"): the aim is that it replaces the old water |
 | Foam | `water.foam.look`, `water.foam.field` (`sf_water_bevy/src/foam.rs:26`, `foam_field.rs:33`) | on → **off** (built 12-21; the older foam draws instead) |
 | Water reactions and wakes | `water.reactive` (`sf_water_bevy/src/reactive_tunables.rs:7`) | on → **off** (built 12-21) |
 | Shore (sand, rim swell, warm-up) | `shore.enabled`, `shore.sand`, `shore.swell.from_sea` (`sf_shore/src/tunables.rs:22, 62`) | never ran in the game: only levels add the shore plugin (`mw_exterior_bevy/src/level/shore.rs:114`). Its sand look did reach the game's beaches (`terrain.sand_look`): → **off** (built 12-21) |
@@ -261,6 +261,6 @@ are thin layers on it. No Rust crate gates a game's frame (`criterion` times CPU
 
 Not found with a source: a published per-pass budget from Epic or Unity, or a regression threshold in ms; the 0.5 ms line is ours.
 
-## 11. Open question for the owner
+## 11. Answered by the owner
 
-**The nightly check.** May the laptop, plugged in and untouched at night, open the game for about ten minutes (fans spin up)?
+**The nightly check** (2026-12-21): yes, the laptop, plugged in and untouched at night, may open the game for about ten minutes.
