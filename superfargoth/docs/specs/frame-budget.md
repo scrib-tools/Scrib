@@ -130,7 +130,7 @@ Today this turns off in the real game (each by its base mod override or its fram
 | Water reactions and wakes | `water.reactive` (`sf_water_bevy/src/reactive_tunables.rs:7`) | on → **off** (built 12-21) |
 | Shore (sand, rim swell, warm-up) | `shore.enabled`, `shore.sand`, `shore.swell.from_sea` (`sf_shore/src/tunables.rs:22, 62`) | never ran in the game: only levels add the shore plugin (`mw_exterior_bevy/src/level/shore.rs:114`). Its sand look did reach the game's beaches (`terrain.sand_look`): → **off** (built 12-21) |
 | River network drawing | `water.network.draw` (`mesh`/`map`, `mw_environment_bevy/src/water_network.rs:59`) | a mode, not on/off: stays, measured when accepted |
-| Terrain blending | `terrain.blend.enabled` (`sf_terrain_bevy/src/blend.rs:60`) | on → **off** (built 12-21): its look passed (TR-BL1; owner 12-21 "visually, it works everywhere"), its cost was never measured nor optimised: first in line for the in-game A/B (the +10-13 ms of ledger `terrain.md` 2026-10-20 was the removed first version) |
+| Terrain blending | `terrain.blend.enabled` (`sf_terrain_bevy/src/blend.rs:60`) | on → **off** (built 12-21): its look passed (TR-BL1; owner 12-21 "visually, it works everywhere"), its cost, measured in its scene 12-21 (console `ab`, native TAA): GPU +0.23 ms Medium, +0.30 ms High, main pass, CPU within noise; inside the accepted-features line (0.4 / 0.85). Left before it is on: the same `ab` in `balmora` (the +10-13 ms of ledger `terrain.md` 2026-10-20 was the removed first version) |
 | Surf spray | no switch found (`sf_shore_bevy/src/spray.rs`) | needs a switch before anything |
 
 Owner-accepted and on (measured in the baselines): groundcover blades, clouds v2, sky light (ledger `perf.md:20`).

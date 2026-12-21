@@ -297,7 +297,7 @@ impl Measured {
                 let mut out = vec![format!("ab {} {} -> {}: {} pair(s) of {:.1} s (B - A, positive = B costs more)", schedule.tunable, schedule.a, schedule.b, schedule.phases, schedule.phase_s)];
                 for (label, metric) in [("frame", Metric::Median), ("main", Metric::Main), ("render", Metric::Render), ("GPU", Metric::Gpu)] {
                     let Some(d) = deltas.iter().find(|d| d.metric == metric) else {
-                        let why = if metric == Metric::Gpu { " (GPU timers are off: start with diag.panel.gpu_timers on, or BEVYRROWIND_PANEL_GPU_TIMERS=1)" } else { "" };
+                        let why = if metric == Metric::Gpu { " (GPU timers are off: start the game with BEVYRROWIND_PANEL_GPU_TIMERS=1; `--set` comes too late)" } else { "" };
                         out.push(format!("  {label:<6} no measurement{why}"));
                         continue;
                     };

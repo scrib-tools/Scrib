@@ -58,7 +58,8 @@ and stats `sf_diag::flip_ab` / `sf_diag::sweep`). Camera still, window focused:
 Hides-only switches still pay their cost (surface weather, night sky, ambient, terrain RO-16 set, puddles). No cost
 column per GPU pass yet (cost tags declared, not matched to timers). Fog, froxels, sun visibility, groundcover, far
 shadows and particles are in no `sg.*` preset group. `set part.x` writes the value past the refusal; `--off sky` leaves
-cloud, fog and night switches "available". A flip with both panels closed records no delta. Console `ab` GPU columns need `diag.panel.gpu_timers` on.
+cloud, fog and night switches "available". A flip with both panels closed records no delta. Console `ab` GPU columns need the
+environment variable `BEVYRROWIND_PANEL_GPU_TIMERS=1` at launch (`--set diag.panel.gpu_timers=true` is applied too late).
 
 ## Specs
 `superfargoth/docs/specs/feature-switches.md`; menus `superfargoth/docs/specs/menus.md` §7.
