@@ -106,6 +106,8 @@ fn app(presenter: bool) -> (App, Entity, ActorKey) {
     app.world_mut().spawn((PlayerBody, Transform::default(), GlobalTransform::default()));
     app.init_resource::<Toasts>().init_resource::<Heard>().insert_resource(rpg).add_systems(Update, hear);
     tick(&mut app);
+    // The 0.2 ms wall-clock budget a tick puts a cue off on a busy machine (CI 2026-12-21): these tests are about the pick.
+    app.world_mut().resource_mut::<super::BarkSettings>().tick_budget_ms = 60_000.0;
     (app, e, k)
 }
 
