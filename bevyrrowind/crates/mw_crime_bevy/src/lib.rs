@@ -43,6 +43,7 @@
 //! - **Jail** ([`jail`], `LW15b`): `GoToJail`'s second step travels the player to the closest prison marker and
 //!   begins the host's sentence there; served, the days pass as a rest (Classic loses a skill a day) and
 //!   `GetPCInJail` clears; a saved sentence begins again on load.
+//! - **Locks** ([`locks`], `LW11a`): the lockpick or probe in the player's hand, Morrowind's lock rules, the tool's wear.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,7 +68,7 @@ use sf_crime_bevy::{
     ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
 };
 use sf_ids::PlayerId;
-use sf_interaction::VERB_OPEN;
+use sf_interaction::{TagId, VERB_OPEN};
 use sf_interaction_bevy::ActivationSystems;
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_rpg::service::{DealVeto, TradeLine};
@@ -82,6 +83,7 @@ pub mod arrest;
 pub mod bounty;
 pub mod concern;
 pub mod jail;
+pub mod locks;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -92,6 +94,8 @@ mod tests_bounty;
 mod tests_concern;
 #[cfg(test)]
 mod tests_jail;
+#[cfg(test)]
+mod tests_locks;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
@@ -178,6 +182,8 @@ pub fn mw_rules() -> CrimeHostRules {
         ..CrimeHostRules::default()
     };
     rules.verbs.insert(VERB_OPEN, VerbClass::Open);
+    rules.verbs.insert(TagId::of(mw_interaction::data::VERB_PICK), VerbClass::Pick);
+    rules.verbs.insert(TagId::of(mw_interaction::data::VERB_PROBE), VerbClass::Probe);
     rules
 }
 
@@ -192,6 +198,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let law = RefLaw::from_records(&db, &StandardLockRules(lock));
     info!("crime: {} object laws ({:?})", law.objects.len(), law.counts);
     let content = MwCrimeContent::new(&db, &law);
+    app.world_mut().resource_mut::<CrimeView>().trap_difficulty = locks::trap_costs(&db, &law);
+    app.insert_resource(locks::challenge_kinds(&db));
     let jurisdictions = bounty::MwJurisdictions::from_records(&db, false);
     let gmst = mw_crime::MwCrimeGmst::from_db(&db);
     let law_rules = bounty::law_rules(&gmst, jurisdictions.0.classic);
@@ -223,9 +231,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
         .add_systems(
             FixedUpdate,
-            (sync_view, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
-        .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses).after(CrimeHostSystems::Apply))
+        .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
         .add_systems(
             FixedUpdate,
             bounty::sync_bounties

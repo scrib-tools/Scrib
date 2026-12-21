@@ -170,7 +170,7 @@ fn slot_keys_are_verb_and_ordinal() {
 }
 
 fn bind(db: &mut RecordDb, source: SourceId, id: &str, matcher: MatchData, def: &str) {
-    db.define(source, RecordId::new(id), BindData { matcher, def: RecordId::new(def) }).expect("bind kind");
+    db.define(source, RecordId::new(id), BindData { matcher, def: RecordId::new(def), adds: false }).expect("bind kind");
 }
 
 fn facts(record: &str, model: Option<&str>, class: &str) -> ObjectFacts {
@@ -209,6 +209,31 @@ fn bindings_rank_record_model_longest_prefix_class_and_break_ties_by_load_order(
     assert_eq!(pick(facts("lever", None, "acti")).as_deref(), Some("d_tie_mod"));
     assert_eq!(pick(facts("crate", None, "cont")).as_deref(), Some("d_id_b"));
     assert_eq!(pick(facts("rock", None, "misc")), None);
+}
+
+#[test]
+fn an_adding_binding_applies_beside_the_best_one_and_keeps_the_slot_keys() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let base = db.add_source("base", &[]);
+    for d in ["own", "extra"] {
+        db.define(base, RecordId::new(d), DefData::default()).expect("def kind");
+    }
+    let class = || MatchData { class: Some("cont".into()), ..MatchData::default() };
+    bind(&mut db, base, "a", class(), "own");
+    db.define(base, RecordId::new("b"), BindData { matcher: class(), def: RecordId::new("extra"), adds: true }).expect("bind");
+    let (bindings, issues) = Bindings::from_db(&db);
+    assert!(issues.is_empty(), "{issues:?}");
+    let (chest, rock) = (facts("chest", None, "cont"), facts("rock", None, "stat"));
+    assert_eq!(bindings.resolve(&chest).map(RecordId::as_str), Some("own"), "adding does not compete");
+    assert_eq!(bindings.added(&chest).map(RecordId::as_str).collect::<Vec<_>>(), ["extra"]);
+    assert_eq!(bindings.added(&rock).count(), 0);
+    // Over a def an earlier layer gave: its slot keys stay, the verb joins.
+    let named = DefData { slots: [("throne".to_owned(), Some(slot_data("seat", "seat.stool")))].into(), ..DefData::default() };
+    let first = overlay(None, &compiled(&named), &chest.record, &vocab()).expect("one seat");
+    let read = DefData { verbs: [("read".to_owned(), Some(read_entry()))].into(), ..DefData::default() };
+    let both = overlay_keyed(Some((&first.def, first.slot_keys.clone())), &compiled(&read), &chest.record).expect("both");
+    assert_eq!((both.slot_keys.as_slice(), both.def.verbs.len()), (&["throne".to_owned()][..], 1));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use sf_interaction::InteractableDef;
-use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay};
+use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay, overlay_keyed, slot_keys};
 use sf_records::{RecordDb, RecordId};
 
 /// A rebuild changed the layers, bindings or vocabulary: hooks re-resolve their residents.
@@ -43,7 +43,7 @@ pub struct InteractionData {
     layers: HashMap<RecordId, Layer>,
     bindings: Bindings,
     issues: Vec<DataIssue>,
-    cache: HashMap<(RecordId, RecordId), Option<Arc<ResolvedDef>>>,
+    cache: HashMap<(Option<RecordId>, RecordId), Option<Arc<ResolvedDef>>>,
     generation: u64,
 }
 
@@ -127,13 +127,14 @@ impl InteractionData {
 
     /// The def for `facts` over the hook's `code` default (cached until the next rebuild).
     pub fn resolve(&mut self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
-        let Some(layer_id) = self.layer_for(facts).cloned() else { return Resolved::Code };
-        let key = (layer_id, facts.record.clone());
+        if !self.applies(facts) {
+            return Resolved::Code;
+        }
+        let key = (self.layer_for(facts).cloned(), facts.record.clone());
         if let Some(hit) = self.cache.get(&key) {
             return hit.clone().map_or(Resolved::None, Resolved::Data);
         }
-        let Some(layer) = self.layers.get(&key.0) else { return Resolved::Code };
-        let out = overlay(code, layer, &facts.record, &self.vocab).map(Arc::new);
+        let out = self.layered(facts, code).map(Arc::new);
         self.cache.insert(key, out.clone());
         out.map_or(Resolved::None, Resolved::Data)
     }
@@ -142,8 +143,27 @@ impl InteractionData {
     /// (a door's doorway, a light's flame: built from the placement's model and scale).
     #[must_use]
     pub fn resolve_fresh(&self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
-        let Some(layer) = self.layer_for(facts).and_then(|id| self.layers.get(id)) else { return Resolved::Code };
-        overlay(code, layer, &facts.record, &self.vocab).map_or(Resolved::None, |r| Resolved::Data(Arc::new(r)))
+        if !self.applies(facts) {
+            return Resolved::Code;
+        }
+        self.layered(facts, code).map_or(Resolved::None, |r| Resolved::Data(Arc::new(r)))
+    }
+
+    /// Whether any layer applies to `facts`: its own, a binding's, an added one.
+    fn applies(&self, facts: &ObjectFacts) -> bool {
+        self.layer_for(facts).is_some_and(|id| self.layers.contains_key(id)) || self.bindings.added(facts).next().is_some()
+    }
+
+    /// `code` under the one layer that applies to `facts`, then under every added one (`BindData::adds`).
+    fn layered(&self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Option<ResolvedDef> {
+        let mut out = match self.layer_for(facts).and_then(|id| self.layers.get(id)) {
+            Some(layer) => overlay(code, layer, &facts.record, &self.vocab),
+            None => code.map(|d| ResolvedDef { def: d.clone(), slot_keys: slot_keys(d, &self.vocab) }),
+        };
+        for layer in self.bindings.added(facts).filter_map(|id| self.layers.get(id)) {
+            out = overlay_keyed(out.as_ref().map(|r| (&r.def, r.slot_keys.clone())), layer, &facts.record);
+        }
+        out
     }
 }
 

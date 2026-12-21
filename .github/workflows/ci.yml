@@ -95,6 +95,8 @@ jobs:
       # (its own timeout) so the cache is still saved after it; a job timeout would save nothing.
       - name: build tests (cargo test -p <shard> --no-run)
         id: build
+        # A hung build (2026-12-21: over an hour, normally 11 min) holds main's queue until the job's own limit.
+        timeout-minutes: 90
         shell: bash
         run: '{ cargo test $SHARD --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/test.jsonl"; } 2>&1 | tee "$RUNNER_TEMP/build.log"'
       - name: run tests (cargo test -p <shard>)

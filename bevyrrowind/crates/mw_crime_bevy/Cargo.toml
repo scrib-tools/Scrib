@@ -21,6 +21,8 @@ bevy_math = { workspace = true, features = ["std"] }
 mw_game_core.workspace = true
 # `RefLaw`, `MwOffence`, `merchant_view`, `is_gold`, `STOLEN_GOODS`: the adapter's data and rules.
 mw_crime.workspace = true
+# The `pick` and `probe` verbs and the user tags they require.
+mw_interaction.workspace = true
 # `StolenVet`, `trade_item`: the barter seam and item values.
 mw_rpg.workspace = true
 # `ItemsTaken`, `Rpg`, `DialogueSheets`: the take paths, globals, game day and the vetter's slot.

@@ -72,6 +72,35 @@ fn the_base_mod_object_uses_validate_and_every_binding_names_a_class_with_uses()
 }
 
 #[test]
+fn a_held_lockpick_or_probe_is_offered_first_on_a_locked_or_trapped_chest_or_door() {
+    use sf_interaction::{TagId, rank_verbs};
+    let mut db = RecordDb::new();
+    apply(&mut db);
+    let src = db.add_source("locks", &[]);
+    let outcome = apply_record_file(&mut db, src, &mw_base::GAME.text("records/interaction.ron"), RecordFormat::Ron).expect("parses");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let app = rebuilt(&db);
+    let defs = app.world().resource::<InteractionData>();
+    assert!(defs.issues().is_empty(), "{:?}", defs.issues());
+    let id = RecordId::new("chest_small_01");
+    for (class, record) in [("cont", mw_interaction::RecordClass::Container), ("door", mw_interaction::RecordClass::Door)] {
+        let code = mw_interaction::bash_def(&id, record);
+        let facts = ObjectFacts { record: id.clone(), model: None, class: TagId::of(class) };
+        let sf_interaction_bevy::Resolved::Data(r) = defs.resolve_fresh(&facts, Some(&code)) else { panic!("{class}: no layer") };
+        let offers = |tags: &[&str]| {
+            let tags: Vec<TagId> = tags.iter().map(|t| TagId::of(t)).collect();
+            rank_verbs(&r.def, sf_world::PlacementId(1), &tags, |_| true).iter().map(|c| c.verb).collect::<Vec<_>>()
+        };
+        let [open, bash, pick, probe] = ["open", "bash", "pick", "probe"].map(TagId::of);
+        assert_eq!(offers(&[]), [open], "{class}");
+        assert_eq!(offers(&["holding.lockpick"]), [open], "{class}: not locked");
+        assert_eq!(offers(&["locked"]), [open, bash], "{class}: empty hands");
+        assert_eq!(offers(&["locked", "holding.lockpick"]), [pick, open, bash], "{class}");
+        assert_eq!(offers(&["trapped", "holding.probe"]), [probe, open], "{class}");
+    }
+}
+
+#[test]
 fn over_a_real_install_every_binding_matches_records_and_each_resolves_its_class() {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");

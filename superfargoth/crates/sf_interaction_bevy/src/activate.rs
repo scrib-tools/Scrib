@@ -206,8 +206,8 @@ pub enum ActivationSystems {
 
 // --- Systems ------------------------------------------------------------------------------------
 
-/// The verbs `target` offers `user` now, best first ([`rank_verbs`]: the target's state tags meet
-/// the verb's `requires`, and its slot is the user's claim already or one [`Claims::would_claim`]
+/// The verbs `target` offers `user` now, best first ([`rank_verbs`]: the target's state tags and
+/// the user's `tags` meet the verb's `requires`, and its slot is the user's claim already or one [`Claims::would_claim`]
 /// grants at `priority` for `tags`); `None` when the target has no def. A pose slot is offered only when
 /// `clips` (the host's [`crate::SeatClipSets`]; `None`: no host clips known, no check) can play its family
 /// at its band (`playable`: a verb that cannot run is not offered, interaction.md "Using a slot" 7). Shared by
@@ -242,7 +242,9 @@ pub(crate) fn offered_verbs(
         terms.enabled = index.0.get(r).is_some();
         claims.would_claim(r, &terms, user, tags, priority).is_ok()
     };
-    Some(rank_verbs(def, target, state.tags(target), offered))
+    // A verb's `requires` reads the object's state and its user's tags as one set (`locked` and `holding.lockpick`).
+    let all: SmallVec<[TagId; 8]> = state.tags(target).iter().chain(tags).copied().collect();
+    Some(rank_verbs(def, target, &all, offered))
 }
 
 /// The activation `cmd` gives and the slot its verb acts through, `None` when refused (step 2).

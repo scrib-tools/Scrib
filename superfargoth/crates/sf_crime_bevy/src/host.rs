@@ -625,6 +625,7 @@ impl Plugin for CrimeHostPlugin {
                     .chain(),
             )
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
+            .add_systems(Update, crate::challenge::request_sessions.after(ActivationSystems::Default))
             .add_systems(
                 FixedUpdate,
                 (

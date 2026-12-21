@@ -213,7 +213,7 @@ fn lock_of(app: &App, object: PlacementId) -> Option<(i32, bool)> {
 
 fn tagged_locked(app: &App, object: PlacementId) -> bool {
     let tags = app.world().resource::<sf_interaction_bevy::InteractionStateTags>();
-    tags.tags(object).contains(&sf_interaction::TagId::of(sf_crime::TAG_LOCKED))
+    tags.tags(object).contains(&TagId::of(sf_crime::TAG_LOCKED))
 }
 
 /// LW-AI2: a scheduled lock (a shop's street door at closing) is a `CrimeCommand` edge: a level-less

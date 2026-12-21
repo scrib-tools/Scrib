@@ -41,9 +41,9 @@ use sf_crime::challenge::{
     ChallengeCatalog, ChallengeEnd, ChallengeEvent, ChallengeInput, ChallengeKindDef, ChallengeMode, ChallengeSolver,
     ChallengeStart, Params, ROLL, RollSolver, SLOT_PICK, SLOT_PROBE, SolverState, resolve_params, rules_version, session_seed,
 };
-use sf_crime::{AttemptKind, LockOutcome, LockRules, LockTier, ObjectLaw, PickIn, ProbeIn, RollMode, Tool, effective_chance};
+use sf_crime::{AttemptKind, LockOutcome, LockRules, LockTier, ObjectLaw, PickIn, ProbeIn, RollMode, Tool, VerbClass, effective_chance};
 use sf_ids::PlayerId;
-use sf_interaction_bevy::InteractionTick;
+use sf_interaction_bevy::{InteractionTick, UseApproved};
 use sf_records::RecordId;
 use sf_tunables::{AnyDef, Def, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -424,6 +424,27 @@ pub(crate) fn open_sessions(
             object,
             Session { id, player: player.id, attempt: o.attempt, start, tool: o.tool, params, solver, state, tick: 0, inputs: VecDeque::new() },
         );
+    }
+}
+
+/// The default action of the `Pick` and `Probe` verb classes: an approved use by a player becomes its [`LockRequest`].
+#[allow(clippy::needless_pass_by_value)] // system params
+pub(crate) fn request_sessions(
+    mut approved: MessageReader<UseApproved>,
+    rules: Res<CrimeHostRules>,
+    view: Res<CrimeView>,
+    mut out: MessageWriter<LockRequest>,
+) {
+    for u in approved.read() {
+        let object = PlacementId(u.activation.target.0);
+        let action = match u.verb.and_then(|v| rules.verbs.get(&v)) {
+            Some(VerbClass::Pick) => LockAction::Pick { object },
+            Some(VerbClass::Probe) => LockAction::Probe { object },
+            _ => continue,
+        };
+        if let Some(player) = view.players.iter().find(|p| p.handle == u.activation.actor) {
+            out.write(LockRequest { player: player.id, action });
+        }
     }
 }
 

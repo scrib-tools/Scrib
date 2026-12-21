@@ -5304,6 +5304,7 @@ dependencies = [
  "mw_crime",
  "mw_game_core",
  "mw_install",
+ "mw_interaction",
  "mw_records",
  "mw_rpg",
  "mw_rpg_bevy",

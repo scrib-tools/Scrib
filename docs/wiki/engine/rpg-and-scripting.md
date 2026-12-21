@@ -227,3 +227,5 @@ player to the jurisdiction's closest `prisonmarker` (jail and release), the days
 ## Specs
 `superfargoth/docs/specs/rpg.md`, `stats.md`, `scripting.md`, `rule-hooks.md`, `services.md`, `crime.md`;
 `bevyrrowind/docs/specs/rpg-adapter.md`, `stats-adapter.md`, `scripting-adapter.md`, `services-adapter.md`.
+
+**Locks (LW11a, 2026-12-22):** hold a pick or probe, use the `pick` / `probe` verb (`bevyrrowind/base/records/interaction.ron`): `UseApproved` -> `LockRequest` (`superfargoth/crates/sf_crime_bevy/src/challenge.rs`) -> a session of the slot's challenge kind (today always `roll`) -> `LockChanged`, `ToolWorn`, `LockSkillUsed`. The held tool, the stats and the wear: `bevyrrowind/crates/mw_crime_bevy/src/locks.rs`.

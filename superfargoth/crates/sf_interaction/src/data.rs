@@ -169,6 +169,10 @@ pub struct BindData {
     pub matcher: MatchData,
     /// The `sf.interact.def` record id.
     pub def: RecordId,
+    /// `true`: the layer is added over whatever the object already has (its code default and the one layer the most
+    /// specific binding picks), on every object matched, instead of competing to be that one layer.
+    #[serde(default)]
+    pub adds: bool,
 }
 
 /// `sf.interact.verb`: a verb of the vocabulary; record id = the verb's name.
@@ -694,7 +698,13 @@ pub fn slot_keys(def: &InteractableDef, vocab: &Vocabulary) -> Vec<String> {
 /// Order: code order, then new keys in key order.
 #[must_use]
 pub fn overlay(code: Option<&InteractableDef>, layer: &Layer, record: &RecordId, vocab: &Vocabulary) -> Option<ResolvedDef> {
-    let base = code.filter(|_| !layer.replace);
+    overlay_keyed(code.map(|d| (d, slot_keys(d, vocab))), layer, record)
+}
+
+/// [`overlay`] over a def whose slot keys are known (the def an earlier layer gave).
+#[must_use]
+pub fn overlay_keyed(base: Option<(&InteractableDef, Vec<String>)>, layer: &Layer, record: &RecordId) -> Option<ResolvedDef> {
+    let (base, mut keys) = base.filter(|_| !layer.replace).map_or((None, Vec::new()), |(d, k)| (Some(d), k));
     let mut def = base.cloned().unwrap_or_else(|| InteractableDef {
         id: record.clone(),
         slots: Vec::new(),
@@ -705,7 +715,6 @@ pub fn overlay(code: Option<&InteractableDef>, layer: &Layer, record: &RecordId,
         adverts: Vec::new(),
     });
     def.id = record.clone();
-    let mut keys = base.map(|d| slot_keys(d, vocab)).unwrap_or_default();
 
     // Slots: replace or remove by key in place, then append new keys.
     let mut slots: Vec<Option<SlotDef>> = def.slots.drain(..).map(Some).collect();
@@ -783,6 +792,38 @@ pub struct Bindings {
     /// Longest prefix first.
     prefixes: Vec<(String, Bound)>,
     by_class: HashMap<TagId, Bound>,
+    /// The bindings that add their layer ([`BindData::adds`]), in the order they apply.
+    adds: Vec<(Matcher, Bound)>,
+}
+
+/// A binding's one key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Matcher {
+    Record(RecordId),
+    Model(String),
+    Prefix(String),
+    Class(TagId),
+}
+
+impl Matcher {
+    fn of(m: &MatchData) -> Option<Self> {
+        Some(match (&m.record, &m.model, &m.prefix, &m.class) {
+            (Some(r), None, None, None) => Self::Record(RecordId::new(r)),
+            (None, Some(p), None, None) => Self::Model(p.to_ascii_lowercase()),
+            (None, None, Some(p), None) => Self::Prefix(p.to_ascii_lowercase()),
+            (None, None, None, Some(c)) => Self::Class(TagId::of(c)),
+            _ => return None,
+        })
+    }
+
+    fn matches(&self, facts: &ObjectFacts) -> bool {
+        match self {
+            Self::Record(r) => *r == facts.record,
+            Self::Model(p) => facts.model.as_ref().is_some_and(|m| m.eq_ignore_ascii_case(p)),
+            Self::Prefix(p) => facts.record.as_str().starts_with(p.as_str()),
+            Self::Class(c) => *c == facts.class,
+        }
+    }
 }
 
 fn keep_best<K: std::hash::Hash + Eq>(map: &mut HashMap<K, Bound>, key: K, b: Bound) {
@@ -825,18 +866,30 @@ impl Bindings {
             }
             let order = db.entry::<BindData>(id).map_or(0, |e| e.last_touched_by().0);
             let b = Bound { order, id: id.clone(), def: bind.def.clone() };
-            let m = &bind.matcher;
-            match (&m.record, &m.model, &m.prefix, &m.class) {
-                (Some(r), None, None, None) => keep_best(&mut out.by_record, RecordId::new(r), b),
-                (None, Some(p), None, None) => keep_best(&mut out.by_model, p.to_ascii_lowercase(), b),
-                (None, None, Some(p), None) => keep_best(&mut prefixes, p.to_ascii_lowercase(), b),
-                (None, None, None, Some(c)) => keep_best(&mut out.by_class, TagId::of(c), b),
-                _ => issue(Problem::MatchKeys, "match", "a match needs exactly one of record, model, prefix, class".into()),
+            let Some(matcher) = Matcher::of(&bind.matcher) else {
+                issue(Problem::MatchKeys, "match", "a match needs exactly one of record, model, prefix, class".into());
+                continue;
+            };
+            if bind.adds {
+                out.adds.push((matcher, b));
+                continue;
+            }
+            match matcher {
+                Matcher::Record(r) => keep_best(&mut out.by_record, r, b),
+                Matcher::Model(p) => keep_best(&mut out.by_model, p, b),
+                Matcher::Prefix(p) => keep_best(&mut prefixes, p, b),
+                Matcher::Class(c) => keep_best(&mut out.by_class, c, b),
             }
         }
+        out.adds.sort_by(|a, b| a.1.cmp(&b.1));
         out.prefixes = prefixes.into_iter().collect();
         out.prefixes.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
         (out, issues)
+    }
+
+    /// The def layers added to `facts` ([`BindData::adds`]), in the order they apply: load order, then binding id.
+    pub fn added<'a>(&'a self, facts: &'a ObjectFacts) -> impl Iterator<Item = &'a RecordId> {
+        self.adds.iter().filter(|(m, _)| m.matches(facts)).map(|(_, b)| &b.def)
     }
 
     /// The def layer the most specific binding gives `facts`: record > model > longest prefix > class.

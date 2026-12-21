@@ -281,6 +281,8 @@ hud-use-take = Take
 hud-use-carry = Carry
 hud-use-throw = Throw
 hud-use-put-down = Put down
+hud-use-pick = Pick lock
+hud-use-probe = Disarm trap
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).

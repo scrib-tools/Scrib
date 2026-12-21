@@ -139,7 +139,7 @@ pub struct VerbDef {
     pub verb: TagId,
     /// Focus order (higher first).
     pub priority: i16,
-    /// State tags the object must have (`Lit` for snuff).
+    /// Tags the object's state (`lit` for snuff) and its user (`holding.lockpick` for pick) must have, together.
     pub requires: TagFilter,
 }
 

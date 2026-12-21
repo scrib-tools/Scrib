@@ -333,12 +333,13 @@ fn primary_prompt(
 /// The player's focus candidate this fixed tick: a pending automatic press's target (so the
 /// command names what was pressed on), else the ray's raw hit, else none; and its keys, the
 /// latch's edges taken (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn candidates(
     focus: Res<Focus>,
     presses: Res<UsePresses>,
     settings: Res<InteractionSettings>,
     defs: Res<InteractionDefs>,
+    users: Query<&InteractionUser, With<PlayerBody>>,
     mut latch: ResMut<InteractLatch>,
     mut out: MessageWriter<FocusCandidates>,
     mut keys: MessageWriter<InteractInput>,
@@ -365,7 +366,7 @@ pub(crate) fn candidates(
         candidates,
         held: input.use_btn.down,
         priority: settings.0.priority_player,
-        tags: SmallVec::new(),
+        tags: users.iter().next().map(|u| u.tags.clone()).unwrap_or_default(),
     });
     let held = |b: Button| Button { down: b.down, ..Button::IDLE };
     latch.0 = GestureInput { use_btn: held(input.use_btn), secondary_btn: held(input.secondary_btn), scroll: 0, point: 0, back: false, ..input };

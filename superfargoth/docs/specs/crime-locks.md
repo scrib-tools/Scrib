@@ -261,6 +261,11 @@ no probe term) and its rank the tier of the trap's difficulty. Not yet: the lock
 first kind that needs them), readying the next piece after a snap (`LW11b`), mastery (`LW11c`), Simplified (`LW11d`).
 New tunables `lock.term_full`, `lock.auto_min_chance`, `lock.snap_chance.<tier>` (`CHALLENGE_TUNABLES`).
 
+**As built (LW11a part 3, 2026-12-22):** an approved use of a `Pick` or `Probe` class verb becomes the `LockRequest`
+(`request_sessions`). A verb's `requires` reads the object's state tags and its user's tags together (`locked` +
+`holding.lockpick`), and a `sf.interact.bind` with `adds: true` lays its def over whatever the object has. Morrowind's side:
+`mw_crime_bevy/src/locks.rs` (held tool, stats, rules, wear, trap costs). Until `sweet_spot` has a solver every pick runs `roll`.
+
 ### The game's part
 
 `LockRules` (term, chance, tiers, mastery ranks, skill use through its skill-use seam), tool quality, and patches of
