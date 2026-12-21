@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
+<style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
+<h1>Scrib, night of 22 December 2026</h1>
+<p>Balmora now runs twice as fast on High: 75 frames per second instead of 37, standing above the town. The night is still going; this page is updated as work lands.</p>
+<h2>What is faster</h2>
+<p>1920x1080, laptop plugged in, High with DLSS Quality. One run per line.</p>
+<table><tr><th>Scene</th><th>Before</th><th>Now</th><th>Target</th></tr>
+<tr><td>Balmora, standing, High</td><td>26.7 ms (37 fps)</td><td>13.3 ms (75 fps)</td><td>16.7 ms: met</td></tr>
+<tr><td>Balmora, standing, Medium</td><td>not measured</td><td>12.4 ms (81 fps)</td><td>11.1 ms: missed</td></tr>
+<tr><td>Balmora, walking, High</td><td>not measured</td><td>12.8 ms (78 fps)</td><td>16.7 ms: met, but it stutters</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>not measured</td><td>12.1 ms (83 fps)</td><td>11.1 ms: missed</td></tr></table>
+<p>These numbers are at 1080p. Your target is set at 1440p, which has not been measured since the fix.</p>
+<p>The game was recomputing every river and lake around you on every frame, even when nothing moved. It now does so only for the ground that comes into range as you move. A second, smaller saving is in how the water's movement is drawn.</p>
+<h2>Bugs fixed</h2><ul><li>The river recomputation above (BG-355).</li></ul>
+<h2>Still wrong</h2><ul><li>Walking through Balmora stutters: 64 slow frames a minute on High and 94 on Medium, the worst at 40 ms. The cause is not known yet (BG-356).</li></ul>
+<h2>To try</h2><p>Nothing to switch on. The water should look exactly as before: I compared one picture of Balmora before and after and saw nothing missing. If a river edge or a beach looks different while you move, tell me.</p>
+<h2>Decisions taken for you</h2><p>None so far.</p>
+<h2>Blocked</h2><p>One command that only read old benchmark files was refused. Nothing depended on it.</p>
+</body></html>

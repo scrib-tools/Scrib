@@ -56,7 +56,7 @@ Spec for all of it: `superfargoth/docs/specs/frame-budget.md` (targets §1, shar
 Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 
 - [x] FB-1 **Measure in the running game**: console `ab` and `sweep` built and used in the live game 2026-12-21. Wiki `feature-switches.md`.
-- [ ] FB-2 **Baselines**: Balmora standing and walk, Seyda Neen, High and Medium; a village and a fight for the game's own share
+- [~] FB-2 **Baselines** (2026-12-22, 1080p, ledger `perf.md`: Balmora standing and walk done; left: Seyda Neen, village, fight): Balmora standing and walk, Seyda Neen, High and Medium; a village and a fight for the game's own share
   (12 windows, ~13 min, needs the owner's go and a free GPU; §4).
 - [~] FB-3 **Terrain blending** (1.6b; look passed 2026-12-15 and 12-21): measured in its scene 2026-12-21, GPU +0.23 ms Medium, +0.30 ms High,
   inside its line (0.4 / 0.85). Left: the same `ab` in Balmora, inside an FB-2 window, then on in the game.

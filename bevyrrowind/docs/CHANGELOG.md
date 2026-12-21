@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Balmora at High, 1080p: 26.7 -> 13.3 ms a frame. Rivers and lakes no longer rewrite the whole water level map every frame (BG-355), and the water motion vectors draw shared vertices once (`docs/ledger/perf.md`).
 - 2026-12-21 HOUSE-1 shore port tunables: the surf voice (`shore.audio.*`, 13 values via `SurfTuning`), water on stones and fronts (`shore.stone.*`, `shore.front.reach`, `WaterParams` 80 -> 96 B), spray (`shore.spray.min_px`, `phase_rays`), sand ripple bake (`terrain.sand_look.*_steps`) declared at their old values; tunables census passes. Tests `sf_shore` `the_look_tunables_`, `sf_audio` surf `the_surf_tuning_`, `sf_shore_bevy` audio, `sf_terrain_bevy` `the_ripple_bake_`.
 - 2026-12-21 FB-1 console `ab <tunable> <A>,<B> [pairs]` and `sweep <tunable> <v1>,<v2>,...` (`mw_devtools_bevy/src/perf/console_ab*.rs`, `sf_diag::sweep`): frame, main, render, GPU and top-pass deltas in the running game, value restored on every end, no number when moved/unfocused/stopped, one line into `docs/ledger/perf.md`; the F3 target lines are now 8.3 / 16.7 ms.
 - 2026-12-21 One plan: the ROADMAP is regrouped (clean house, frame budget, player chain, engine sample, Morrowind in the background, started but not next, parked), the old one whole in `archive/ROADMAP-to-2026-12-21.md`; `docs/roadmaps/order.md` is history; the 11 ms budget table of perf.md archived; BG-353 logged.

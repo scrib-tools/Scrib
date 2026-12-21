@@ -10,7 +10,10 @@ The map's GPU half (M2, `sf_water_bevy/src/level_map.rs` + `water_level_map.wesl
 (level, ground, weight, body index; flow, foam, sea share), composes the sea default (weight 0, ground from the shore
 field until C2's terrain height) over dirty strips before the water pass, shifts each moved level toroidally through a
 copied layer, and runs `LevelMapInput` passes in ascending priority (`LevelMapInputs`, `add_level_map_input`; `LevelMapPrepare`
-hands an input the map uniform's binding and the pipeline cache). The shore window is the `"shore"` input (M3,
+hands an input the map uniform's binding and the pipeline cache). An input says when it writes (`LevelMapRefresh`): `Live`
+(the shore window) every frame, `Strips` (the rest bodies, `rest.rs` priority 10) only over the strips the sea default rewrites
+(`still_strips`: entered by the eye's move, or left by a live input), so a still camera away from a shore window composes
+nothing. A new rest body, shore field or sea level (`StillKey`) refreshes every level whole in one frame. The shore window is the `"shore"` input (M3,
 `sf_shore_bevy/src/level_map.rs` + `shaders/shore_level_map.wesl`, priority 100): its render-world extract shares the
 solver's `surface` (all mips), `flow`, current `foam` side and a linear sampler with the prepare closure, which builds a
 window uniform (render-space centre, axes, sea-level offset under the floating origin, each level's texel rectangle in
