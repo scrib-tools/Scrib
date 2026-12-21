@@ -110,8 +110,11 @@ Read in this order, and only what your task needs:
   "Morrowind doesn't need it" is never a reason to skip or shrink a feature.
 - **Tie-breaker:** as fast as possible, as good-looking as possible. Baking is a one-time step under a few minutes; nothing bakes
   during play, except navmesh tiles that are missing or changed: built once off the frame, cached to disk, never a stall.
-- **Frame target:** High, 1440p + DLSS Quality on an RTX 4060 laptop: ≤ 11.1 ms median, ≤ 16.7 ms p99 in exteriors; Medium
-  8.3 ms median. Raster must meet it; ray tracing (Solari) is an Ultra tier that may cost more. Report ms per preset.
+- **Frame target** (owner 2026-12-21; RTX 4060 laptop, 1440p output, the whole game running): High (DLSS Quality) never over
+  16.7 ms median, 20 ms p99; Medium (its own upscaler) 11.1 and 13.3 ms. The aim is 8.3 ms (120 fps) wherever possible. Raster
+  must meet it; ray tracing (Solari) is an Ultra tier. Report ms per preset. Shares per system: `specs/frame-budget.md`.
+- **Off in the real game until validated** (owner 2026-12-21). A new feature is on in its test scene and off in the game until the
+  owner passed its look *and* its cost, measured in the running game, fits its budget line. An unfinished look is not benched.
 - **Not a 1:1 port; modern first.** Content mechanics (MWScript, dialogue, magic effects, levelled lists, factions, crime) are
   ported from OpenMW into `bevyrrowind/` (cite file + commit). Feel systems (combat, movement, progression, AI, formulas, UI flow)
   are modern, each behind a seam for a later classic version; never build the classic side early. Rules stay data/adapter-driven.
@@ -265,7 +268,7 @@ never opens decompiled output or analysis notes, only `docs/specs/`. Never both 
 - **A brief** names exact files, functions and line ranges, the previous handoff, what's ruled out and how to verify; it pastes its
   system's ledger lines and links the wiki page, not research docs. Check first that a component you build on really runs in
   the game. Never add scope to a running agent: queue a new slice.
-- **Read lean:** grep first, only the lines needed, never a whole large file, output filtered. Every call re-sends the context.
+- **Read lean:** grep first, only the lines needed, never a whole large file, output filtered.
 - **How to run a piece of work.** A fresh agent pays ~$1.40 of reading before its first edit, and every request re-sends the whole
   context, so one context carries the same work as far as ~240k tokens (never past ~300k, or once summarised). Then it stops at a
   committed, compiling state, writes the handoff in the session file, and a fresh one continues.
@@ -299,13 +302,13 @@ never opens decompiled output or analysis notes, only `docs/specs/`. Never both 
   2. *One review, one fix round* per session or branch, at the end, before it merges into main: `lean-routing:reviewer` gets the brief
      or spec, the diff (`git diff main...HEAD`) and the tests. Fixed: what a player would notice, crashes, lost data, hardcoded
      content. The rest: `docs/bugs.md`. No review of the fixes, of a few-line fix or of docs.
-  3. *Narrow tests while working;* dependents and the workspace run once, on CI, after the push.
+  3. The wide test run is CI's, once, after the push. No new visible work while more than 8 checks wait for the owner.
 - **Measure the cheapest way** (`docs/reviews/bench-method-2026-11-23.md`). Start from a measured ceiling and an expected ms. Hitches: a
   headless test or one run's gauges. A live switch: `perf ab` (ABAB in one launch). Restart-only parts and regressions: `perf suite`,
   one run per arm, same exe; switches on the same work also as one combined arm. No repeats unless the harness flags a run or the
   delta is within 0.5 ms of a decision. Report median, p99, hitches/min, main, render and GPU ms (a cut off the bound thread is
   "banked"); under ~0.5 ms is noise. Over ~10 min of bench needs the owner's go. Log it in `docs/ledger/perf.md`.
 - **Verdicts.** No win is "inconclusive": it never deletes, freezes or disables code; the change stays behind an opt-in switch and
-  its ledger line says what is left. A win with no look awaiting the owner becomes the default, its off value the A/B arm. Dead code
+  its ledger line says what is left. A perf win that changes no look becomes the default, its off value the A/B arm. Dead code
   something else replaced is deleted, tagged.
 - Windows: no text files through PowerShell 5.1 `Get-/Set-Content` (ANSI, BOMs). `grep -rlE "Â|â€"` finds the damage.

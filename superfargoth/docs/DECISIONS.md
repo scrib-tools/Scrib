@@ -2336,3 +2336,19 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-20 Lockpicking (owner): minigame kinds are data from the start (each lock or preset names one; per-lock kinds later
   come free); first kind = sweet spot, a chance roll is "auto"; high skill banks automatic picks AND a broken pick keeps
   progress; leaving costs no pick and the lock stays the same on return; one normal/simplified/auto option for every minigame.
+- 2026-12-21 Next finished thing (owner, after the audit docs/reviews/reality-check-2026-12-21.html): the player chain, a list of what a
+  player can do anywhere (bevyrrowind/docs/specs/player-chain.md), never a place. Started work serves it or is parked in writing.
+- 2026-12-21 Frame target (owner): 60 fps on High is a floor never crossed with the whole game running, 120 fps the aim; Medium's floor
+  is 90 fps at its own upscaler; p99 = 1.2 x the floor. A share stays free for the game not built yet. Replaces 2026-12-07.
+  Spec: frame-budget.md.
+- 2026-12-21 No feature goes into the real game before validation (owner): on in its test scene, off in the game until its look passed
+  and its cost was measured. Unfinished looks (foam, wakes, shore, rivers) are not benched.
+- 2026-12-21 A/B tests run in the running game (owner: dev time is bound by builds and tests): a live switch and a console command,
+  no rebuild, relaunch or separate bench run.
+- 2026-12-21 Values audit (owner): many settings were guesses nobody checked. Per pass, most expensive first: compare with shipped
+  engines, step live in game, keep the cheapest value the owner cannot tell apart. frame-budget.md section 7.
+- 2026-12-21 Engine proof = a plain sample (owner): grey boxes, one free character, no Morrowind install, no setting or art; it is the
+  benchmark scene, then the starter project. No second game universe.
+- 2026-12-21 Scope stays wide, order is the lever (owner): the whole of Morrowind is a goal, its rule ports go on beside the chain;
+  best-in-class stays the aim for everything code decides. Parked until the chain is done: world generation, co-op, ray tracing, ships.
+- 2026-12-21 Owner's looks: one sitting a day of 30-45 minutes, at most 8 checks waiting; no new visible work above that.

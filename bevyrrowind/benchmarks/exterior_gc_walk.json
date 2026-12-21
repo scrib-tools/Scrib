@@ -721,7 +721,7 @@
     {
       "gate": "max_frame_stat",
       "stat": "median",
-      "ms": 11.0
+      "ms": 16.7
     },
     {
       "gate": "max_stutters",
