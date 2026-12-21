@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrib reality check, 2026-12-21</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1c1a; --mute:#6b675f; --line:#dcd8cf; --bad:#a8321f; --warn:#8a6100; --ok:#2c6b3f; --card:#fff; --bar:#c9553f; --bar2:#7d9a6a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191817; --fg:#e9e6df; --mute:#a09b90; --line:#38352f; --bad:#ef8a75; --warn:#e0b354; --ok:#86c79a; --card:#22201e; --bar:#d2664f; --bar2:#7d9a6a; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.55 Georgia, "Iowan Old Style", serif; max-width:920px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:30px; margin:0 0 4px; } h2 { font-size:21px; margin:38px 0 8px; border-top:1px solid var(--line); padding-top:22px; }
+  h3 { font-size:16px; margin:20px 0 6px; }
+  p, li { max-width:74ch; } .sub { color:var(--mute); margin:0 0 20px; }
+  table { border-collapse:collapse; width:100%; font:14px/1.4 system-ui, sans-serif; margin:10px 0 14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; } td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .verdict { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--bad); padding:14px 18px; margin:18px 0; }
+  .verdict li { margin:4px 0; }
+  .bad { color:var(--bad); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .ok { color:var(--ok); font-weight:600; }
+  .bar { display:inline-block; height:11px; background:var(--bar); vertical-align:middle; border-radius:2px; }
+  .bar.g { background:var(--bar2); }
+  .target { font:13px system-ui, sans-serif; color:var(--mute); }
+  code { font:13px ui-monospace, Consolas, monospace; }
+  .src { font:13px system-ui, sans-serif; color:var(--mute); }
+</style>
+</head>
+<body>
+<h1>Scrib reality check</h1>
+<p class="sub">2026-12-21. Read-only audit of the repo, its records and its history. Five reading passes, numbers recounted where two passes disagreed. No code was changed, nothing was built or launched.</p>
+
+<div class="verdict">
+<strong>Verdict.</strong> Both things you suspected are true, and measurable.
+<ul>
+<li><span class="bad">Started beats finished.</span> The roadmap holds 52 done rows, 67 started, 17 not started, 17 parked. The "playable slice" phase has 0 rows done and 11 started; its end-to-end test has waited for you since 2026-10-26.</li>
+<li><span class="bad">The frame got slower with every batch of features.</span> Standing in town on High: 9.5 ms on 2026-10-28, 17.6 ms on 2026-12-14. The target is 11.1 ms. Nothing stops a feature from landing unmeasured, and about ten did since 12-14.</li>
+<li><span class="bad">Nobody but us can make a game on the engine today.</span> No starter game, no getting-started page, no editor, no art that ships with the repo. Every test level and every benchmark needs a Morrowind install.</li>
+<li><span class="warn">The bottleneck is your eyes.</span> 1,547 commits landed in the last 30 days; roughly 180 check lines wait for your look, the oldest from October.</li>
+<li><span class="ok">The base is real.</span> Dialogue and a quest run end to end, saves work, the framework never depends on the game, content is data, 9,300 tests exist, and the measuring tools are already built. The problem is steering, not skill.</li>
+</ul>
+</div>
+
+<h2>1. Size of the thing</h2>
+<table>
+<tr><th>What</th><th class="n">Number</th><th>Note</th></tr>
+<tr><td>Age</td><td class="n">10 weeks</td><td>first commit 2026-10-11</td></tr>
+<tr><td>Commits on main</td><td class="n">2,411</td><td>October 549, November 1,100, December 762 so far; about 50 a day now</td></tr>
+<tr><td>Rust, framework</td><td class="n">649,000 lines</td><td>116 crates, about 213,000 lines of it tests</td></tr>
+<tr><td>Rust, game</td><td class="n">313,000 lines</td><td>47 crates + the app, about 112,000 lines of it tests</td></tr>
+<tr><td>Tests</td><td class="n">9,306</td><td>329 ignored (measurements)</td></tr>
+<tr><td>Shaders</td><td class="n">146 files</td><td>28,600 lines</td></tr>
+<tr><td>Docs</td><td class="n">759 files, 17 MB</td><td>245 specs, 112 of them over the 25 KB guideline; 35 % of last month's commits touch only docs</td></tr>
+<tr><td>Agent input, one week</td><td class="n">3.58 billion tokens</td><td>from the context audit of 2026-12-20 (67 sessions, 318 sub-agents)</td></tr>
+</table>
+<p>Almost a million lines in ten weeks, written by agents, accepted by one person. Every other finding follows from that ratio.</p>
+
+<h2>2. Started beats finished</h2>
+<table>
+<tr><th>Roadmap phase</th><th class="n">Done</th><th class="n">Started</th><th class="n">Not started</th><th class="n">Parked</th></tr>
+<tr><td>0. Stop and clean up ("now" since 2026-10-19)</td><td class="n">3</td><td class="n">2</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>1. Performance, stability, image quality</td><td class="n">7</td><td class="n">21</td><td class="n">4</td><td class="n">1</td></tr>
+<tr><td>2. A playable vertical slice</td><td class="n bad">0</td><td class="n">11</td><td class="n">1</td><td class="n">2</td></tr>
+<tr><td>3. Animation, combat, physics</td><td class="n bad">0</td><td class="n">16</td><td class="n">2</td><td class="n">3</td></tr>
+<tr><td>4. Eye candy and the wider world ("after phase 2")</td><td class="n">5</td><td class="n">15</td><td class="n">14</td><td class="n">10</td></tr>
+</table>
+<ul>
+<li>Phase 4 is labelled "after phase 2". It has more done rows than phases 2 and 3 together, and 15 in progress.</li>
+<li>About 180 "awaiting owner" lines sit in the visual-check files (player UI 23, weather and sky 23, terrain and water 22, rendering 16, shadows 14). The oldest are from 2026-10-19.</li>
+<li>153 bugs are open (animation 25, interaction 20, weather 20, water 15, locomotion 15, NPC AI 15).</li>
+<li>Four plans exist side by side: the roadmap, twelve lane roadmaps (3,218 lines, their order file last updated 2026-11-26), the wishlist with fourteen topic files, and the bug list. None of them is binding, so each session follows the one it was handed.</li>
+<li>Your own note of 2026-12-09 says "bogged down: many systems started, few finished". The counts have not moved since: the look plan, clouds, terrain blending, the shore port and foam all went ahead of the inventory after that date.</li>
+</ul>
+
+<h2>3. Performance debt</h2>
+<p>Frame time, standing in Balmora, High preset, 1440p with DLSS Quality, median:</p>
+<table>
+<tr><th>Date</th><th class="n">Frame</th><th>&nbsp;</th></tr>
+<tr><td>2026-10-28</td><td class="n">9.5 ms</td><td><span class="bar g" style="width:95px"></span></td></tr>
+<tr><td>2026-11-17</td><td class="n">9.6 ms</td><td><span class="bar g" style="width:96px"></span></td></tr>
+<tr><td>2026-11-23</td><td class="n">12.7 ms</td><td><span class="bar" style="width:127px"></span></td></tr>
+<tr><td>2026-12-07</td><td class="n">14.1 ms</td><td><span class="bar" style="width:141px"></span></td></tr>
+<tr><td>2026-12-14</td><td class="n">17.6 ms</td><td><span class="bar" style="width:176px"></span></td></tr>
+<tr><td>after the 12-14 fixes (estimate, not re-measured)</td><td class="n">~15.7 ms</td><td><span class="bar" style="width:157px"></span></td></tr>
+<tr><td class="target">target</td><td class="n target">11.1 ms</td><td><span class="bar g" style="width:111px;opacity:.45"></span></td></tr>
+</table>
+<p class="src">About 2 ms of the rise is the DLSS fix of 2026-11-30 (Quality now renders 1707x960 inside, it rendered 1280x720 before), so the October numbers were flattered. The rest is new passes and a heavier main pass.</p>
+<ul>
+<li><strong>Medium has never been measured as it ships.</strong> The 16.3 ms on record (target then 8.3 ms) was taken with High's upscaler setting forced; Medium's own preset picks a cheaper one. The passes added since November have no Medium level, so they cost the same on both presets. (Corrected after the frame budget spec was written.)</li>
+<li><strong>No guard.</strong> CI runs tests and lints only. The benchmark files carry limits (median 11.0 ms), but they run only when someone starts the suite by hand, with the GPU free and the Morrowind install present.</li>
+<li><strong>No budget.</strong> Nothing splits the 11.1 ms between systems or passes. The 12-14 review ended with "no single defect left over 0.7 ms: needs a per-pass budget". The budget was not made.</li>
+<li><strong>No maintained baseline.</strong> The table in <code>bevyrrowind/docs/perf.md</code> is from 2026-11-10. Later numbers are single lines in the ledger. There is no p99 per preset after 11-10 and no walking number after 11-30.</li>
+<li><strong>Landed since 12-14 with no frame cost logged:</strong> the shore port (warm-up on the GPU, moving window, sand look, surf spray), water reactions and wakes (on by default), foam (on by default), the river network drawing, the rim swell, the inventory stage and item pictures, terrain blending, the village of 18 people, the NPC fight brain. The roadmap says "every task reports its ms cost per preset".</li>
+<li><strong>The engine fundamentals that set the frame are still open</strong> in the project's own industry audit: draw distance by object size, instancing of near geometry, shadow caster culling and cached static shadows, occlusion, texture streaming and a terrain virtual texture, interior portals. These are what shipped open-world engines rest on. Water foam went ahead of them.</li>
+<li>Two open items from the regression reviews were never closed: the growth of the fixed-step loop (0.21 to 1.67 ms, cause known only from reading code), and the two fixes built on 11-30 that were never measured.</li>
+</ul>
+
+<h2>4. Fundamentals</h2>
+<table>
+<tr><th>State</th><th>Systems</th></tr>
+<tr><td class="bad">Nothing</td><td>Character creation. Packaging a build for a player (installer, first-run setup, crash handling). Accessibility (subtitles, text size, colour). An editor or any authoring tool beyond the console.</td></tr>
+<tr><td class="bad">Built but the player cannot use it</td><td>Magic (the rules exist, there is no way to cast). The world map (the code exists, the game does not use it).</td></tr>
+<tr><td class="warn">Partial</td><td>Settings (audio, graphics, gameplay, interface and key rebinding work; there is no display page for resolution, window mode and vsync, and no Apply/Revert; corrected after the player-chain check). Gamepad. Player controller (first person awaiting your look). Locomotion animation (rebuild in progress, 21 bugs). Combat (8 checks awaiting, ranged unclear). Physics (held objects). HUD. Barter and services. Localisation (one language). Distant land. Groundcover (0 checks confirmed).</td></tr>
+<tr><td class="warn">Built, mostly unseen by you</td><td>Stats, skills and levelling ("mostly headless, untested in game"). Crime (jail and arrest not seen). Camera. Navigation.</td></tr>
+<tr><td class="ok">Works and confirmed</td><td>Dialogue, journal and one quest end to end. Save and load. Streaming of exterior cells. Doors and interiors. Main menu. Mod loading.</td></tr>
+<tr><td>Deep, still unfinished</td><td>Water (201 KB ledger, 26 open bugs with swimming). Weather and sky (20 failed or rejected looks). Shadows (26 open bugs, still no single finished design).</td></tr>
+</table>
+<p><strong>The chain a player would follow breaks at its first step:</strong> New game gives a fixed baseline character. After that, walking, doors, talking and the quest work; fighting works in part; casting a spell is impossible; a full run from new game to quit and reload has never been recorded.</p>
+<p><strong>Where the effort went instead</strong> (ledger size as a proxy for rounds of work): water 201 KB, interaction 165 KB, NPC AI 134 KB. There is no ledger for saves or audio. The three deepest systems are the three with the most failed looks.</p>
+
+<h2>5. The engine as a product</h2>
+<ul>
+<li><strong>No way in.</strong> The framework has no starter game, no plugin group that assembles it, no getting-started page. Its README lists 3 crates of 116 and calls itself "early foundation work". Its architecture document still says only the first milestone is built and names crates that do not exist.</li>
+<li><strong>The only game assembly is the Morrowind app</strong> (1,822 lines of main, plus 2,279 in the exterior crate).</li>
+<li><strong>About 108,000 lines of engine work live on the game side.</strong> The NPC host (39,500 lines), the exterior crate with the test-level loader, menus and graphics presets (33,300), the player controller (14,900), the dev tools and tunables catalogue (10,800), the environment wiring (9,900). Their own file headers describe generic work. Another game would have to copy them.</li>
+<li><strong>The engine is proven only through Morrowind.</strong> The 68 test levels are synthetic in layout, but their props, characters and records come from the Morrowind install. So does every benchmark. Nothing with a mesh or a texture ships in the repo.</li>
+<li><span class="ok">Holds:</span> no framework crate depends on a game crate. The Morrowind words inside framework sources (about 140 code lines) are mostly test fixtures and source citations; the crime and RPG crates deserve one read.</li>
+<li>The biggest framework crate is world generation (47,400 lines). It is not in the architecture document.</li>
+</ul>
+
+<h2>6. Hygiene</h2>
+<ul>
+<li><strong>Main is red.</strong> Last green CI run: 2026-12-18 05:48 UTC. Of the 40 runs since: 14 failed, 23 cancelled by the next push, 3 passed. The rule says a red main is fixed before anything else.</li>
+<li><strong>The checkout and main have drifted apart.</strong> The working tree sits on the shore branch, which is 38 commits ahead of main and 30 behind, while the gameplay lane commits straight to main around it. <code>git status</code> lists 204 entries, but about 180 of them are files that are already on main; roughly 24 are really uncommitted. (Corrected: the first version of this report called all 204 uncommitted.) Nobody can read the state of the tree at a glance, and the shore branch cannot merge before your look at it.</li>
+<li><strong>Tunables:</strong> 4,259 candidate values, 1,279 classed as tunable, 686 not yet classed. Content: 79 hardcoded items left, mostly in the game crates.</li>
+<li><strong>Process weight:</strong> seven gate scripts, a 25 KB rule file, a wiki, 21 ledgers. The context audit of 12-20 measured that sessions still read specs four times more often than the wiki. The rules are good; they are aimed at how agents work, and none of them says what must be finished next.</li>
+<li>One side effect of this audit: a reading agent ran the tunables census script, which rewrites <code>superfargoth/docs/specs/tunables-census.md</code>. The committed copy was far behind the tree (1,749 constants then, 2,608 now); the file now matches the code. I left it uncommitted.</li>
+</ul>
+
+<h2>7. Why it happens</h2>
+<ol>
+<li><strong>Nothing says "done".</strong> There is no fixed thing to ship, so every system can absorb another round, and the systems that are fun to look at absorb the most.</li>
+<li><strong>Acceptance is one person looking, and production is fifty commits a day.</strong> Work piles up behind your look; agents move on to the next thing because the previous one is "awaiting owner".</li>
+<li><strong>Performance is audited after the fact.</strong> A feature becomes the default when it passes your look. Its cost is found weeks later by a regression review.</li>
+<li><strong>Morrowind is the only proof.</strong> With no second game, generic code lands wherever the Morrowind app needs it, and nothing tests that the engine stands alone.</li>
+<li><strong>Many plans, none binding.</strong> A new idea becomes a lane the same day. Seventeen parked rows and three half-stopped lanes are the residue.</li>
+</ol>
+
+<h2>8. Direction proposed</h2>
+<p>The plan file carries the steps. In short:</p>
+<ol>
+<li><strong>Freeze, then land what is open.</strong> Green main, the working tree committed or dropped, one checkout doing one thing.</li>
+<li><strong>A budget that bites.</strong> One frame budget split per pass and per system; one benchmark scene that needs no Morrowind data and runs on every push that can change the frame; a feature turns on by default only with its measured cost inside its budget, per preset. First pay the debt back to 11.1 ms.</li>
+<li><strong>One target with an end.</strong> A fixed slice a player can finish, from new game to reload, at the frame target. Every started row either serves it or is parked in writing.</li>
+<li><strong>A second, tiny game on the engine,</strong> with free art and no Morrowind data: it is the benchmark scene, the starter template and the proof of the split at once. Generic code moves to the framework when that game needs it.</li>
+<li><strong>Work in progress capped by your looks.</strong> No new visible work starts while more than a set number of checks wait for you.</li>
+<li><strong>One plan.</strong> The roadmap becomes the only list of what is next; lane files, wishlists and audits feed it and stop being plans.</li>
+</ol>
+
+<h2>9. Your answers, 2026-12-21</h2>
+<ul>
+<li><strong>Engine users:</strong> prove it now with a tiny second game, release later. Its setting is far from Morrowind on purpose.</li>
+<li><strong>Next target:</strong> a playable slice with an end.</li>
+<li><strong>Frame target, relaxed:</strong> High 60 fps (16.7 ms median), Medium 90 fps (11.1 ms). Budgets and the gate apply from now. High sits at its budget with no room left, before the unmeasured features are counted; Medium has to be measured as it ships.</li>
+<li><strong>Excellence:</strong> state of the art for everything that depends on code (mechanics, shaders): water and shore, sky, weather and light, a living world. Combat too; animation clips are its limit.</li>
+<li><strong>Morrowind:</strong> the whole game is a goal now; rule systems keep being ported.</li>
+<li><strong>World generation:</strong> paused until the slice is done.</li>
+<li><strong>Your looks:</strong> one sitting a day, 30-45 minutes; no new visible work while more than 8 checks wait.</li>
+</ul>
+<p><strong>Corrected the same day:</strong> the target is a list of what a player can do, not a place: once the systems work, they work in the whole game. And no throwaway second universe: at most a plain engine sample with no setting, which runs without Morrowind data, serves as the benchmark scene and is kept as the starter project.</p>
+<p>Since excellence stays wide and the whole game stays a goal, the plan cannot cut scope. It orders the work instead: the slice decides what is next, the budget decides what may be on by default, and your daily sitting decides how much visible work can be open at once.</p>
+
+<p class="src">Sources: <code>bevyrrowind/docs/ROADMAP.md</code>, <code>bevyrrowind/docs/perf.md</code>, <code>docs/ledger/perf.md</code>, <code>docs/reviews/perf-regression-2026-12-14.html</code>, <code>superfargoth/docs/specs/industry-audit.md</code>, <code>docs/bugs.md</code>, <code>bevyrrowind/docs/visual-checks/</code>, <code>docs/reviews/context-audit-2026-12-20.html</code>, git history, GitHub Actions run list, line counts of the tree. Counts taken by grep are approximate to a few units.</p>
+</body>
+</html>
