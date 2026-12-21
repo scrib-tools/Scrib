@@ -174,7 +174,7 @@ pub struct ChallengeStart {          // the same for every kind
     pub rank: u8,                    // difficulty 0..=4: the lock's tier (pickpocket: the victim's)
     pub term01: f32, pub tools: u32, // skill term 0..=1; uses left on the held tool item
     pub break_chance: f32,           // per jam, `LockRules::snap_chance(tier)`
-    pub keep_on_break: f32, pub auto_steps: u8, // mastery
+    pub keep_on_break: f32,         // mastery (auto_steps removed 2026-12-21, LW11c)
     pub mode: ChallengeMode,         // Normal | Simplified (Auto swaps the kind)
 }
 pub struct ChallengeInput { pub tick: u32 /* since start */, pub axes: [i16; 2], pub buttons: u8 }
@@ -218,10 +218,12 @@ pub trait ChallengeSolver: Send + Sync {
 
 `LockRules::mastery` gives the picker's rank; it reaches every kind through the start:
 
-- **Automatic steps** (Starfield banks auto-attempts per Security rank): `auto_steps =
-  lock.mastery.auto_steps_per_rank × max(0, mastery − lock tier)`, done at the start with no input, jam or wear. When
-  they cover every step the lock opens at once, quietly, with the skill use: a master opens a novice lock without the
-  minigame and plays one of their own rank. The prompt says so (LW8). Classic sets the rate to 0.
+- **No lock opens by itself** (owner 2026-12-21, replaces the automatic steps of 2026-12-20): every lock, at any rank,
+  starts the slot's kind; the player is always free to play it. **Auto attempt** is offered in every kind's view
+  (Oblivion's "Auto Attempt" button): one `roll` step, one use, as a jam on failure. Mastery makes it easy: its chance
+  under `RollMode::Auto` is the ported chance + `lock.mastery.auto_bonus_per_rank` × max(0, mastery − lock tier)
+  percent points, floored at `lock.auto_min_chance`, capped at 100. Its binding in the view is the owner's call (LW11b).
+  Classic sets the bonus to 0.
 - **A broken pick keeps progress** (Oblivion keeps set tumblers by Security rank): a `Snap` keeps
   `floor(done × keep_on_break)` steps, `keep_on_break = lock.mastery.keep_progress.<rank>`.
 
@@ -315,7 +317,7 @@ Declared in `sf_crime` (tunables.md); the adapter may override them.
 | `lock.hp_per_level` | hp per level | 0-20 | 2 | Guess |
 | `lock.auto_min_chance` | percent | 0-50 | 5 | Guess |
 | `lock.mastery_levels` | term, 4 bounds (Apprentice..Master) | 1-200 | 25, 50, 75, 100 | Guess (Oblivion's milestones) |
-| `lock.mastery.auto_steps_per_rank` | steps per rank above the lock | 0-5 | 1 | Guess (Starfield banks auto-attempts) |
+| `lock.mastery.auto_bonus_per_rank` | percent points per rank above the lock | 0-50 | 25 | Guess (owner 2026-12-21: auto attempt easy with mastery) |
 | `lock.mastery.keep_progress` | share kept per rank, 5 values | 0-1 | 0, 0.25, 0.5, 0.75, 1 | Guess (Oblivion) |
 
 A kind's numbers (window, jam time, notches) are its record's `params`, declared by its solver ("Kinds and slots are
@@ -336,7 +338,8 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
   error; an out-of-range param warns and uses the default.
 - **Solvers**: same start and inputs give the same events and end; the window widens with `term01` and is never zero;
   a jam costs one use; snap chance per tier; `Abort` costs nothing; a tampered client result loses to the host's steps.
-- **Mastery and option**: `auto_steps` covering every step opens at once with no wear; a snap keeps
+- **Mastery and option**: no lock opens without a start (any rank); the auto attempt's chance rises by the bonus per
+  rank above the lock, capped at 100, and costs one use; a snap keeps
   `floor(done × keep)`; Simplified applies the kind's patch; Auto runs the slot's `auto` kind; the spot is the same
   after an abort and after a reload; a reload replays the same first roll.
 - **Force**: `Damaged` until 0 hp, then `Forced`, `broken`, unlocked; owned gives vandalism and trespass, unowned
@@ -355,10 +358,10 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 | Game | Technique | Us |
 |---|---|---|
 | Morrowind / OpenMW | one roll per attempt (`security.cpp` `pickLock`), pick uses, refused below a skill term, key disarms, trap on activation, Open spell, trespass on each attempt | **match** in Classic (`Roll`, adapter A5); Modern drops the skill refusal |
-| Oblivion | tumbler minigame plus an "Auto Attempt" button; picks break on a fail; set tumblers kept by Security rank | **match**: auto option, `keep_progress` |
+| Oblivion | tumbler minigame plus an "Auto Attempt" button; picks break on a fail; set tumblers kept by Security rank | **match**: auto attempt in every view, auto option, `keep_progress` |
 | Skyrim | rotate to a sweet spot, skill widens it, a jam breaks the pick; five tiers on the prompt; "requires key" locks; no forcing | **match**: `sweet_spot`, tiers, `impossible`; we add forcing |
 | KCD2 | sweet spot glows when aligned, a wrong turn jams and snaps loudly, skill gives margin, opening makes noise | **match**: jam and snap, outcome noise |
-| Fallout 4, Starfield | locks above a perk level cannot be tried; Starfield banks auto-attempts per rank | **depart** (only the data flag refuses); **match** `auto_steps` |
+| Fallout 4, Starfield | locks above a perk level cannot be tried; Starfield banks auto-attempts per rank | **depart** (only the data flag refuses; owner 2026-12-21: no lock opens by itself, mastery raises the auto attempt's chance) |
 | Dying Light 2 | cancel keeps the pick and the spot | **match**: free `Abort`, seed per object |
 | GTA 6, Star Wars Outlaws | one "simplified minigames" setting | **match**: Normal / Simplified / Auto |
 | Foundry VTT "Lock Picking" | each lock names a minigame type or the global default | **match**: lock > tool > slot |
@@ -386,9 +389,10 @@ probes in the pack. Seyda Neen is Stage 1's later in-context check.
    exact vs the rules. Owner check **LW-1** (with LW11a): the prompt matches each chest; pick by roll, probe the trap.
 4. **LW11b** `sweet_spot` solver + its view (`sf_rpg_ui`, over the world, one line of keys, mouse and stick). Tests:
    "Solvers". Owner check **LW-2**: the feel at Novice and Master.
-5. **LW11c** mastery: `LockRules::mastery`, `auto_steps`, `keep_on_break`, the prompt's "sure" mark. Tests: mastery half.
+5. **LW11c** mastery: `LockRules::mastery`, the auto attempt in every kind's view and its rank bonus, `keep_on_break`;
+   drop the as-built `ChallengeStart::auto_steps` (always 0). Tests: mastery half.
 6. **LW11d** the option: `ChallengeAssist` setting, `simplified` patches, Auto. Tests: option half, a setting override.
-   Owner check **LW-9** (with LW11c): a master opens a novice chest at once; a snapped pick keeps a notch; Simplified
+   Owner check **LW-9** (with LW11c): a master's auto attempt on a novice chest opens it; the minigame stays playable; a snapped pick keeps a notch; Simplified
    and Auto each open a Master chest.
 
 Then **LW13** outcome noises, **LW22** proximity and tripwire traps, Classic's slot patch in Stage 5.

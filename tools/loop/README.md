@@ -41,6 +41,14 @@ Tool: [frankbria/ralph-claude-code](https://github.com/frankbria/ralph-claude-co
   (CONTRIBUTING "Building") and push. Merge main back into `wt/<name>` so the loop builds on current code.
 - Done: the loop ends on its STOP item. Merge, archive `.sessions/loop-<name>.md`.
 
+## The overnight relay
+
+`night.sh` (owner 2026-12-22): for a night of mixed work without a lane or a branch. It starts one fresh `claude -p` session after
+another in the main checkout, each with the same `.sessions/night/PROMPT.md`; `PLAN.md` and `HANDOFF.md` beside it carry the state.
+Every fourth session, or when one leaves a file `AUDIT`, a read-only step-back audit runs instead. It restarts after a crash or a
+usage limit and stops a session that is silent for 75 minutes. Stop it: `touch .sessions/night/STOP` (the running session finishes).
+Log: `.sessions/night/relay.log`.
+
 ## Why ~240k
 
 Measured 2026-11-29 over 215 loop sessions (`context_cost.py`): a fresh session spends ~21 requests and ~$1.40 (half

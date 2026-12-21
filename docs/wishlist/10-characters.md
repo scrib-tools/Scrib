@@ -117,6 +117,13 @@ external claims are U** (not read in full).
 5. **Creator** (owner go; not in Phase 2): data-driven parts, class and birthsign, a saved appearance record, removing
    `skip_chargen`. Appearance is a small record plus a slider vector, so net replication and mods come cheap.
 6. **Modern bodies and heads** behind a classic switch: trial CC0 MakeHuman shapes through `ShapeWeights`; MetaHuman's
-   own terms make it a poor fit for an open pack (our reading, not legal advice).
+   own terms make it a poor fit for an open pack (our reading, not legal advice). Owner 2026-12-20: important, plugs into
+   the creator (5) as a ready-made parametric human, Morrowind gets it as a replacer. Candidates read 2026-12-20, both
+   Apache-2.0 with their model files: Meta's [MHR](https://github.com/facebookresearch/MHR) (full body: 45 identity,
+   204 pose, 72 expression parameters, 7 LODs, glTF export) and Google's [GNM Head](https://github.com/google/GNM)
+   (head with eyes, teeth, tongue; semantic identity and expression sampling; OpenXR expression mapping; no body, no
+   skin textures). [Humanoit](https://github.com/azakhary/humanoit) (MIT editor) is ideas only: its characters are
+   MetaHuman under Epic's terms (`docs/packages.md:140`). Open: beast races, elf ears, armour refit, skin, hair.
+   Hair physics waits until cloth physics is right (owner 2026-12-20).
 7. **Finish or drop smooth bodies**, then dirt, blood and wetness as one per-character surface state.
 8. **Later:** NPC variety rules (with anonymous crowds), growth and build, wounds, simulated capes, strand hair.

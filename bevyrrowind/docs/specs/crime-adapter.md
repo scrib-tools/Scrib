@@ -382,7 +382,7 @@ game's whole part; the challenge kinds and slots stay the framework's records, w
   that disarms its `Security_DisarmTrap` use; the framework's `SkillUse { skill, attempt }` names the attempt and
   `mw_crime::refs::security_use_kind` maps it to the SKIL use kind (a record format fact).
 - **Classic** (Stage 5): the `lock.pick` slot patched to `roll` (`RollMode::Classic`: `x <= 0` refuses with
-  `sLockImpossible`), no option, `lock.mastery.auto_steps_per_rank` 0. The tooltip shows the raw `sLockLevel: <n>`. No
+  `sLockImpossible`), no option, `lock.mastery.auto_bonus_per_rank` 0. The tooltip shows the raw `sLockLevel: <n>`. No
   forcing.
 - **Modern**: the framework's `sweet_spot` default, mastery and the Normal / Simplified / Auto option; `x <= 0` gives
   the narrowest window, never a refusal. The prompt shows one of the five tier labels. Only the data `impossible` flag

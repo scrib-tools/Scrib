@@ -2328,6 +2328,15 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   on a synthetic beach (`level-beach`). Kept: our FFT sea, rivers' foam sources and carried field, wakes, openness. This round stops after the
   foam look; shore map, shore waves, swash and wet sand wait for the owner. Audit: `docs/reviews/rayengine-water-audit-2026-12-18.md`.
 - 2026-12-19 Shore sim redesigned (owner): the Swash window is a data layer, never a mesh. Its water is an input of a camera-centred water level map that our one clipmap draws (no holes, no patches); its sand is terrain layer 3 with Swash's sand look; the window engages near coasts, follows the camera by snapped copy-shift, fades out away from them. Specs `shore-sim.md`, `water-seams.md`, `water-volumes.md`.
+- 2026-12-20 Shore sim covers whole coasts by nesting (owner chose option A): the 72 m Swash window stays; coarser windows of the same
+  solver (e.g. 4x and 16x cells) follow the camera around it, each relaxing its rims toward the next coarser one, the last toward
+  the sea; each is one more priority input of the same water level map, never a mesh. Research: research/shore-coverage-2026-12-20.md.
+- 2026-12-20 Swash's sand look is a data-driven ground look, not a square (owner): every surface whose `sf.surface` record asks for it
+  draws Swash's procedural look everywhere (Morrowind beaches included), its palette, grain and ripple values per surface in data
+  (sand = Swash's values, ash = a second profile); the shore sim only adds wetness, film and moving sand inside its window. Ends BG-329's name test.
+- 2026-12-20 Magic is data, open to anything (owner): a modder can build a whole magic system, not only spells (turn people into
+  goats, tornados, local gravity inversion, a Dishonored-style blink, seeing everyone's thoughts). Engine = a broad set of generic
+  verbs + spells composed from words as data; Morrowind's magic is one data set. Brainstorm sheet: docs/reviews/magic-brainstorm-2026-12-20.html.
 - 2026-12-20 A reloaded corpse comes back exactly as it lay (owner): its ragdoll rest pose is saved with its death record, never
   replayed nor replaced by a death clip's last frame (those do not match a ragdoll's pose). BG-343.
 - 2026-12-20 Level-up (owner): modern default = a quiet "ready" cue, the level-up screen opens from the character menu at any
@@ -2336,6 +2345,12 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-20 Lockpicking (owner): minigame kinds are data from the start (each lock or preset names one; per-lock kinds later
   come free); first kind = sweet spot, a chance roll is "auto"; high skill banks automatic picks AND a broken pick keeps
   progress; leaving costs no pick and the lock stays the same on return; one normal/simplified/auto option for every minigame.
+- 2026-12-20 Big waves at the shore square (owner, option A of superfargoth/docs/research/sea-state-into-square-2026-12-20.md): they rise
+  and break into a surf line further out, drawn without simulation; white water rolls into the simulated square (~25 % more
+  solver time). Swash's sea field over the real floor (option C) is a later Ultra upgrade on top of A; deeper square (B) rejected.
+- 2026-12-21 No lock ever opens by itself (owner): every lock, at any rank, starts its minigame and the player may always
+  play it; an "Auto attempt" in every minigame view rolls once, and mastery above the lock's tier makes that roll easy
+  (bonus per rank). Replaces the 2026-12-20 automatic steps. Spec: crime-locks.md "Mastery".
 - 2026-12-21 Next finished thing (owner, after the audit docs/reviews/reality-check-2026-12-21.html): the player chain, a list of what a
   player can do anywhere (bevyrrowind/docs/specs/player-chain.md), never a place. Started work serves it or is parked in writing.
 - 2026-12-21 Frame target (owner): 60 fps on High is a floor never crossed with the whole game running, 120 fps the aim; Medium's floor
@@ -2352,3 +2367,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-21 Scope stays wide, order is the lever (owner): the whole of Morrowind is a goal, its rule ports go on beside the chain;
   best-in-class stays the aim for everything code decides. Parked until the chain is done: world generation, co-op, ray tracing, ships.
 - 2026-12-21 Owner's looks: one sitting a day of 30-45 minutes, at most 8 checks waiting; no new visible work above that.
+- 2026-12-22 Agents may decide open designs alone (owner, for the night's unattended relay; magic and character creation named): research, then the
+  industry standard's pick, generic, and able to carry Morrowind's content (not 1:1). Look changes stay behind a switch until the owner has seen them.

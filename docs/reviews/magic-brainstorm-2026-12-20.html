@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Magic: brainstorm sheet (2026-12-20)</title>
+<style>
+  :root { --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .2px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  p.lede { color: var(--muted); margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card .from { color: var(--muted); font-size: 13.5px; margin-top: 6px; font-style: italic; }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 14px 18px; margin: 12px 0; }
+  .q ol { margin: 6px 0 0; padding-left: 20px; }
+  .q li { margin: 3px 0; }
+  .rec { color: var(--pick); font-size: 14.5px; margin-top: 8px; }
+  .rec b { font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); font-size: 15px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1ebe1; }
+  tr.pick td:first-child { border-left: 4px solid var(--pick); }
+  ul.tight li { margin: 3px 0; }
+  .note { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Magic: brainstorm sheet</h1>
+<p class="lede">The goal: magic more interesting than Morrowind's, and open enough that a modder can ship a whole different magic system, not only new spells. This sheet is the input to our talk: what other games do well, the choices that are yours, and how the engine could carry any of them. Built from two research passes (14 games and mods, 9 engines and modding systems).</p>
+
+<h2>What makes magic great elsewhere</h2>
+<div class="grid">
+  <div class="card"><h3>Spells built from words</h3>A spell is a short sentence: how it travels, what it does, and modifiers that change what follows. Each word carries its own cost and limits. Mods add words, and every word works with all the others.<div class="from">Noita, Ars Nouveau, Two Worlds II (almost a million card combinations), Ars Magica</div></div>
+  <div class="card"><h3>Magic changes the world</h3>Fire, water, ice and lightning write into the same states that the world uses: wet, burning, frozen, charged. A new spell then reacts with the old ones without special cases.<div class="from">Zelda BotW/TotK, Divinity 2, Baldur's Gate 3, Noita</div></div>
+  <div class="card"><h3>Magic is a force</h3>Telekinesis, a wind blast, freezing the floor and then kicking: magic pushes the same physics bodies that swords and props do.<div class="from">Dark Messiah, Zelda Ultrahand, Dishonored</div></div>
+  <div class="card"><h3>Live element mixing</h3>No spell menu: you queue two or three elements and fire. You learn it quickly, the depth is deep, and you can hit yourself or your friends.<div class="from">Magicka</div></div>
+  <div class="card"><h3>Wands and foci hold the spell</h3>An item holds a spell program, with stats for delay, recharge and capacity. Building one is a loadout game, and enemies can carry the same items.<div class="from">Noita, Magicraft, Path of Exile gems</div></div>
+  <div class="card"><h3>Discovery, not levels</h3>You find runes, glyphs or tomes, research them or experiment. What you know gates your magic, not your level.<div class="from">Arx Fatalis, Ultima Underworld, Skyrim "Spell Research", Hex Casting</div></div>
+  <div class="card"><h3>Casting has a body</h3>Cast time, a movement lock and interruption all grow with power. Melee covers the mage, the mage covers melee, and you can cast faster for stamina.<div class="from">Elden Ring, Dragon's Dogma 2, Avowed</div></div>
+  <div class="card"><h3>Magic as a tool</h3>Spells for moving around, defending and utility, cheap enough to use all the time. The levels allow combinations instead of blocking them.<div class="from">Dishonored (Blink), Black Myth</div></div>
+</div>
+<p class="note">Known traps: modifiers that stack without limit break balance (Noita's "always cast"), freedom without guidance loses players, and drawing gestures with the mouse annoys them (Arx). The cure in shipped games: a cost on each chain, a spell that fizzles cheaply when it is short of mana, and a readout that shows why a build works.</p>
+
+<h2>Your choices (in player terms)</h2>
+
+<div class="q"><b>1. How does the player get new magic?</b>
+<ol><li>Bought from trainers and made at an altar (Morrowind)</li><li>Found words (runes, glyphs, tomes) plus experimenting</li><li>Research: study an effect, then cast it</li><li>A mix: the basics bought, rare words only found</li></ol>
+<div class="rec"><b>My pick:</b> 4. Exploring rewards you, and the classic trainers stay.</div></div>
+
+<div class="q"><b>2. What is a spell, for the player?</b>
+<ol><li>A fixed spell from a list (Morrowind, Elden Ring)</li><li>A sentence made of words, composed at a table or on the go</li><li>Elements mixed live in combat (Magicka)</li><li>A program loaded into a wand or focus (Noita)</li></ol>
+<div class="rec"><b>My pick:</b> 2 as the main game, with fixed spells as ready-made sentences. 3 and 4 then become other ways of casting the same words, which a mod (or we, later) can add.</div></div>
+
+<div class="q"><b>3. How does casting feel in a fight?</b>
+<ol><li>Instant, like a ranged weapon</li><li>A wind-up that grows with power and can be interrupted, plus an off-hand focus beside the weapon</li><li>Channelled spells that break when you are hit (concentration)</li></ol>
+<div class="rec"><b>My pick:</b> 2 + 3. It fits the Elden Ring feel we chose for combat.</div></div>
+
+<div class="q"><b>4. Does magic change the world?</b>
+<ol><li>No: spells hit characters only (Morrowind)</li><li>Yes: surfaces and objects get wet, burn, freeze, conduct and get pushed, and NPCs and the weather react</li></ol>
+<div class="rec"><b>My pick:</b> 2, but as its own later stage. It is the biggest piece of work, because it needs a state layer for "wet, burning, frozen" on terrain, water and objects that every system shares.</div></div>
+
+<div class="q"><b>5. What does magic cost?</b>
+<ol><li>Magicka only</li><li>Magicka plus stamina for fast casting</li><li>Any resource as data: health, an item or reagent, a cooldown, and backfire when short</li></ol>
+<div class="rec"><b>My pick:</b> 3 in the engine, 2 as our modern default.</div></div>
+
+<div class="q"><b>6. Co-op: do players' spells combine?</b> For example, one makes rain and the other casts lightning. Is friendly fire on?
+<div class="rec"><b>My pick:</b> they combine through the world state (choice 4). Friendly fire is an option.</div></div>
+
+<h2>How the engine could carry any of it</h2>
+<p>Our current magic design (ported from OpenMW) has effects, active effects, a spell book and saves. A modder cannot yet add a new kind of effect, a new way for a spell to travel (it is self, touch or target only), combine spells, store a spell a player built, pay with anything but magicka, or react to a hit or a kill. Three ways forward:</p>
+<table>
+<tr><th>Way</th><th>What a modder gets</th><th>Cost</th></tr>
+<tr class="pick"><td><b>A. Open effect layer</b><br>(like Unreal's ability system)</td><td>New effects, travel shapes, tags ("wet", "silenced"), conditions, "when hit, then…" triggers, any cost, all as text files</td><td>Extends what exists; fast and co-op-safe. A brand-new kind of verb still needs engine code.</td></tr>
+<tr class="pick"><td><b>B. Spell words on top</b><br>(Noita, Ars Nouveau, PoE)</td><td>A spell = an ordered list of words. A "casting model" file says how words combine (sentence, wand deck, element queue), so a mod can swap Morrowind's spellmaking for runes or wands</td><td>A small, pure step at cast time, then plain effects. The design work is what a word may change.</td></tr>
+<tr><td><b>C. Spells as programs</b><br>(Hex Casting)</td><td>Loops, conditions, spells written by players</td><td>Heavy for normal content; hard to debug and to balance. Better as one optional casting model later, or a mod once scripting reopens.</td></tr>
+</table>
+<p class="rec"><b>My pick:</b> A then B. Morrowind's whole magic becomes one data set on top: its effects as words, its spellmaking as one casting model, and the classic rules behind the existing switch. Fully new kinds of verbs wait for the scripting hook (Lua is parked). No existing Bevy crate does this from data files. The closest, <i>bevy_diesel</i>, is young and code-only: we can read it for ideas but not use it.</p>
+
+<h2>Your examples, as data (owner, 2026-12-20)</h2>
+<p>"Modders should be able to do whatever they want." Each example below becomes a text file if the engine offers a handful of general verbs. None of them is a goat verb or a tornado verb.</p>
+<table>
+<tr><th>Spell</th><th>Engine verbs it is made of</th><th>What else must exist first</th></tr>
+<tr><td>Turn someone into a goat</td><td><b>Swap body</b>: the character wears another creature's record for a duration (body, moves, AI), keeps who they are, and changes back</td><td>Characters already swap records cleanly (creature bodies, movesets, AI from data)</td></tr>
+<tr><td>Cast a tornado</td><td><b>Spawn a thing</b> (a record with a lifetime and a path) + <b>force field</b> on physics bodies in a volume (lift, swirl) + visuals and sound by cue</td><td>Force fields in physics; NPCs and the player can be lifted (Delirium ragdolls)</td></tr>
+<tr><td>Invert gravity locally</td><td><b>Field</b> that overrides gravity for bodies inside a volume; the player's and NPCs' movement reads it</td><td>Movement and ragdolls take gravity per body, not one world constant</td></tr>
+<tr><td>Dishonored's blink</td><td><b>Move the caster</b> to an aimed point, with a <b>targeting rule</b> (range, valid ground, ledges) and a preview marker</td><td>Mantle/ledge queries already exist (traversal); aim + preview on hold</td></tr>
+<tr><td>See everyone's thoughts</td><td><b>Grant a sense</b>: a tag that lets the HUD read characters' AI state (intent, mood, current goal) and show it as text above them</td><td>The AI exposes its state as readable data with display text (it mostly does: goals, needs)</td></tr>
+</table>
+<p>The same verbs cover far more: a summon is "spawn a thing", levitation is a gravity field on yourself, Mark/Recall is "move the caster" to a stored point, Detect Life is "grant a sense". A truly new kind of verb (one nobody planned) is where scripting comes in. Lua is parked today, so until it reopens, a new verb is engine code.</p>
+
+<h2>After the talk</h2>
+<ul class="tight">
+  <li>Your answers become the magic spec: a reuse check and an industry comparison, then the build plan.</li>
+  <li>First slice I'd expect: the open effect layer's tags and triggers, plus one test scene with three or four spells built from words, cast with a wind-up.</li>
+  <li>The world-state layer (wet, burning, frozen) gets its own research pass, shared with water and weather.</li>
+</ul>
+<p class="note">Sources and details: research files on the game design survey and the moddable architecture, both dated 2026-12-20. A few claims could not be confirmed and are marked there (some Skyrim mod internals, Avowed's reception).</p>
+</main>
+</body>
+</html>

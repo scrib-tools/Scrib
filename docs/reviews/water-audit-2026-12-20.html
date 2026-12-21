@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Water system audit, 2026-12-20</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1c2328; --soft:#5a6670; --line:#d9dfe3; --bg:#fbfcfc; --card:#fff; --ok:#1f7a4d; --warn:#a15c00; --bad:#b3261e; --accent:#0b5c8a; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6eaed; --soft:#9aa7b0; --line:#2c363d; --bg:#12171a; --card:#1a2126; --ok:#5fcf97; --warn:#e7a94a; --bad:#ff8a80; --accent:#6cc0ee; } }
+  body { font: 16px/1.55 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); margin:0; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 1.7rem; margin: 0 0 4px; }
+  h2 { font-size: 1.25rem; margin: 40px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.02rem; margin: 22px 0 6px; }
+  p, li { max-width: 78ch; }
+  .sub { color: var(--soft); margin: 0 0 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin: 14px 0; }
+  .tag { display:inline-block; font-size:.74rem; font-weight:600; letter-spacing:.03em; padding:1px 8px; border-radius:10px; border:1px solid currentColor; margin-right:6px; vertical-align: 2px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: .93rem; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--soft); font-weight: 600; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code { font: .86em ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--line) 45%, transparent); padding: 1px 4px; border-radius: 3px; }
+  a { color: var(--accent); }
+  .src { color: var(--soft); font-size: .86rem; }
+  ol.order > li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Water system audit</h1>
+<p class="sub">2026-12-20, branch <code>fix/swash-port</code> at 793abfa8. Read: the handoff, the plan, the specs, the shaders and Rust of the join and the draw, Swash's own notes (rev 339d120), today's owner-run logs, and one sourced industry pass.</p>
+
+<h2>Verdict</h2>
+<div class="card">
+<p><span class="tag ok">Sound</span>The shape of the system is right and matches what Unreal and Crest do: one water material for every body, one surface function read by the draw, the motion vectors, the waterline and the shafts, one CPU query, and simulations as data layers under them. Swash's solvers are ported faithfully. Sand as a terrain layer is right.</p>
+<p><span class="tag bad">Cost</span>The shore simulation costs about 7 to 8 ms per frame at Medium in today's runs. The budget for the whole frame at Medium is 8.3 ms. Nobody has measured it; the plan's figure (1.1 to 1.6 ms at High) is an estimate and the logs contradict it. Three more plan steps add load on top (nesting, river reaction, sand everywhere).</p>
+<p><span class="tag bad">Join</span>When rivers went back to their own meshes on 12-20, they were also taken out of the water level map. That removed the one thing that made joins seamless by construction. Every seam fix since (held skirts, two discards, the planned "coverage mask") rebuilds a piece of what the map already did.</p>
+<p><span class="tag warn">Generality</span>No shipped game found runs a live shallow-water simulation for surf. It is a premium layer. The engine has no finished cheap shore under it, so today the expensive layer is the only shore, and the plan extends it (nesting) to cover what the cheap layer should cover.</p>
+<p><span class="tag warn">Process</span>The handoff is 181 KB, the wiki page 60 KB, the ledger 193 KB. Engineers run out of context reading. Tests run at other resolutions than the game, so a seam fix passes its test and stays unproven live.</p>
+</div>
+
+<h2>1. Cost: measured from today's logs</h2>
+<p>The game logs a frame count every 10 seconds. Same exe, same machine, preset Medium, owner at the controls. Not a bench: the camera moved and the machine was not quiet, so read the differences inside one run, not the absolute values.</p>
+<table>
+<tr><th>Run (local time)</th><th>Scene</th><th>State</th><th class="n">Frames / 10 s</th><th class="n">ms / frame</th></tr>
+<tr><td>12:13</td><td>level-coast</td><td>shore on, 1024² cells, sand off</td><td class="n">472 to 541</td><td class="n">18.5 to 21.2</td></tr>
+<tr><td>12:13</td><td>level-coast</td><td>shore removed (one 6 s sample)</td><td class="n">about 650</td><td class="n">about 15.4</td></tr>
+<tr><td>12:13</td><td>level-coast</td><td>shore on, sand on (5 steady samples)</td><td class="n">432 to 436</td><td class="n">23.1</td></tr>
+<tr><td>14:41</td><td>level-swash</td><td>1024² cells</td><td class="n">400 (median)</td><td class="n">25.0</td></tr>
+<tr><td>15:37, 16:27</td><td>level-swash</td><td>1536² cells (High's grid)</td><td class="n">329 to 376 (medians)</td><td class="n">26.6 to 30.4</td></tr>
+<tr><td>19:09</td><td>level-river</td><td>no shore window</td><td class="n">603 (median), 936 (best)</td><td class="n">16.6, 10.7</td></tr>
+</table>
+<p class="src">Source: <code>%TEMP%\bw-owner-2026-12-20-*\last.log</code>, lines "physics: ... peaks over N frames"; shore state from the "shore: the solver started / stopped" lines.</p>
+
+<h3>Why it costs this much</h3>
+<ul>
+<li>Swash is tuned and measured on an RTX 4090 and 5090. Its notes say the solve is bound by memory bandwidth, "about 1 TB/s on a 4090, 0.36 TB/s on a 3060" (<code>swash/docs/notes/ocean-scales.md:211</code>), and give water 0.3 ms + surf 0.2 to 0.4 ms at 2048² on the 4090 (<code>:217</code>). Our target card is in the 3060's class: three to four times slower on this work.</li>
+<li>The cost grows with the cube of the grid: cells² times substeps, and substeps grow as cells shrink (<code>sf_shore/src/step.rs:53-62</code>: <code>dt_max = 0.62 dx / (sqrt(g x deepest) + 1.6)</code>; at High about 4 substeps per 60 Hz frame). High's water is about 3.4 times Medium's.</li>
+<li>Deeper water at the rim means more substeps. The plan's open point for step 3 (the square reaches deeper water on a big sea) raises the cost again.</li>
+<li>The sand grid is 2048² from Medium up (<code>sf_shore/src/sand.rs:28-32</code>). Swash's own comment prices it at 0.45 ms on its card (<code>swash/src/app/quality.ts:61</code>); here it is the largest single part.</li>
+<li>Around the solvers: three full-resolution textures copied into the foam look every frame (<code>sf_water_bevy/src/foam_swash.rs:16, 318-325</code>), the level map composed every frame, mip chains, readbacks. None of the shore passes has a GPU timing span (only <code>water_level_map</code> has one), so the gauges cannot show which part costs what.</li>
+<li>Memory: level map 60 MiB (10 x 512², <code>sf_water_bevy/src/level_map.rs:12-32</code>), ground window 48 MiB allocated for every terrain world (BG-330), and Swash puts its beach at "about 0.5 GB at 2048".</li>
+</ul>
+<p><b>What follows:</b> Swash's resolutions are Ultra-tier settings on our target card. The presets copy Swash's quality table as is (<code>graphics_presets.ron:223-254</code>). Each preset needs its grid, its sand rate and its extras chosen from a measurement, and the plan's later steps need that number before they are built, because it decides whether nesting is affordable at all.</p>
+
+<h2>2. The join: rivers left the map</h2>
+<p>The 12-19 design has one rule: every water writes into the water level map, and a join is a blend inside one texture (<code>water-seams.md</code> "The rule"). The owner's 12-20 decision was about the draw and the simulation: rivers and lakes keep their own. It was implemented by removing them from the map too.</p>
+<ul>
+<li><code>water.network.draw = mesh</code> empties <code>RestBodies</code> (<code>mw_environment_bevy/src/water_network.rs:59, 426, 563</code>); the ocean then learns that "the map holds no rest body" (<code>sf_water_bevy/src/lib.rs:1801-1802</code>).</li>
+<li>Who owns a pixel is now decided by two unrelated tests: the river mesh discards where an analytic window weight is above zero (<code>water_material.wesl:711-713</code>); the ocean discards from the map's sea share and the shore field (<code>:787</code>). Two functions at two resolutions cannot agree along a line: that is the gap and the z-fight.</li>
+<li>The fixes so far widen the overlap (held skirt 1.5 to 3.5 texels) and the next planned step gives the ocean "the networks' footprint as a coverage mask", which is the river back in the map under another name.</li>
+<li>Side effects already logged in the handoff come from the same cause: a following square loses the river rim (<code>sf_shore_bevy/src/render.rs:1119</code>), the two sides of the mouth look different, the sea draws under the mouth outside the square.</li>
+<li>With rivers out, the 60 MiB map carries one input, the shore square, which is itself a texture.</li>
+</ul>
+<p><b>Fix direction:</b> separate "is in the map" from "who draws it". Every body always writes level, ground, owner, flow and sea share into the map (the layout already has the owner channel, <code>water-seams.md</code> §1). <code>water.network.draw</code> only chooses who rasterises the inside of a body. The river mesh and the ocean read the same map value with opposite thresholds, so each pixel has one owner everywhere, inside and outside the square, and both stand at the map's level at the cut. The owner's decision is unchanged: rivers keep their simulation and their mesh.</p>
+
+<h2>3. Generality: the cheap shore is missing</h2>
+<table>
+<tr><th>Who</th><th>Surf and run-up</th><th>Source</th></tr>
+<tr><td>Horizon Forbidden West</td><td>Baked breaking-wave profile laid along beaches with curves; a live simulation called "not plausible for realtime"</td><td><a href="https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-Water-Malan.pdf">SIGGRAPH 2022</a></td></tr>
+<tr><td>Fluid Flux (Unreal plugin)</td><td>Coastline up to 10 km is baked maps (distance, direction, wave height) plus a wave-profile animation; its live solver is a separate local domain</td><td><a href="https://imaginaryblend.com/2023/05/25/fluid-flux-2-0-release-notes/">2.0 notes</a></td></tr>
+<tr><td>Sea of Thieves</td><td>FFT sea; a small live shallow-water simulation only for decks, falls and streams</td><td><a href="https://history.siggraph.org/wp-content/uploads/2022/09/2018-Talks-Ang_The-Technical-Art-of-Sea-of-Thieves.pdf">SIGGRAPH 2018</a></td></tr>
+<tr><td>Unreal Water, Crest</td><td>One mesh for all bodies, transition materials at river mouths; Crest's docs admit bordering bodies join badly</td><td><a href="https://dev.epicgames.com/documentation/unreal-engine/water-meshing-system-and-surface-rendering-in-unreal-engine">Epic</a>, <a href="https://crest.readthedocs.io/en/4.20/user/water-bodies.html">Crest</a></td></tr>
+<tr><td>Swash's author</td><td>"None of the shipped games found does refraction, shoaling and breaking at runtime. They damp an FFT or Gerstner sea by depth and build shore waves by hand."</td><td><code>ocean-scales.md:37</code></td></tr>
+</table>
+<p class="src">No primary source found for RDR2, Ghost of Tsushima, Assassin's Creed, Avatar or Far Cry 6: nothing is claimed about them. No shipped simulation publishes a cell size or a cost.</p>
+<ul>
+<li>A live surf window is ahead of the industry. That is fine as the top tier. It cannot be the only shore of a general engine: it covers 72 m, and every coast beyond it, every low preset and every weaker machine needs something else.</li>
+<li>That something exists in our code: the analytic shore waves (<code>water_common.wesl</code> <code>shore_waves</code>, <code>shore_trains</code>, <code>surf_foam</code>, <code>swash_edge</code>). Its last look was "partial" on 2026-11-15 (WA-5: faint bulges, crests do not bend). It was left there when RayEngine and then Swash arrived.</li>
+<li>Nesting (plan 6b) answers "what about the rest of the coast" with two more simulations. The far coast is the analytic layer's job in every engine found; nesting is worth deciding only after the cost is known.</li>
+<li>Plan step 3 (the sea's own waves enter the square) is the right next design step, and the most important one: it is what makes the simulated square and the analytic sea around it the same sea, so the square can fade in and out and each preset can pick its layer.</li>
+<li>Overlap to settle when foam goes everywhere (step 7): three foam looks (<code>cut</code>, <code>rayengine</code> which failed its look, <code>swash</code> only inside the square) plus the carried foam field; four wave sources at a beach (FFT damped by depth, shore trains, Swash's local swell, the solver).</li>
+</ul>
+
+<h2>4. Process</h2>
+<ul>
+<li><code>.sessions/swash-port.md</code> is 181 KB against a 2 KB rule; <code>docs/wiki/engine/terrain-and-water.md</code> 60 KB against 6 KB; <code>shore-sim.md</code> opens with one 60-line sentence. The handoff itself says "engineers keep hitting 200k on reading".</li>
+<li>The seam fix 793abfa8 "never hit the game's 0.05 m texel": its test's map is 0.56 m at the finest. Seam and edge tests must take their sizes from the preset file the game uses.</li>
+<li>The shore passes have no timing spans, so two days of looks produced no cost data.</li>
+<li>What works: since the fix branch, one step, one look. Keep it.</li>
+</ul>
+
+<h2>5. Recommended order</h2>
+<ol class="order">
+<li><b>Measure, 10 minutes.</b> Timing spans on the shore passes (small), then <code>perf ab</code> on <code>level-swash</code>, release exe, quiet machine: shore on/off and sand on/off, at Medium and at High. This is a number to design with, the full perf pass stays at the end. Needs the owner's go (2 windows).</li>
+<li><b>Rivers back in the map as data</b>, meshes still drawing them. One engineer slice in place of the "coverage mask" step. Look: <code>level-coast</code>, mouth camera, inside and outside the square.</li>
+<li><b>One sea state into the square</b> (plan steps 3 and 4).</li>
+<li><b>The square's edge and following</b> (plan steps 5 and 6, hitch BG-334).</li>
+<li><b>Tiers from the measurement:</b> grid, sand rate and extras per preset; the analytic shore brought to a passing look as the shore of low presets and far coasts.</li>
+<li><b>Then</b> river reaction, foam everywhere, sand look everywhere (plan 6c, 7, 8). Nesting (6b) only if step 1's number leaves room.</li>
+</ol>
+<p>Beside the build, without cargo: archive the handoff down to 2 KB, split the wiki page (terrain, water draw, shore, joins).</p>
+
+<h2>6. For the owner to decide</h2>
+<ol>
+<li>Ten minutes of measuring now, before step 3, instead of only at the end?</li>
+<li>Should the live surf be the beach on every graphics preset, or the beach of High and Ultra, with the lighter hand-built waves on lower presets and on distant coasts?</li>
+</ol>
+
+</main>
+</body>
+</html>
