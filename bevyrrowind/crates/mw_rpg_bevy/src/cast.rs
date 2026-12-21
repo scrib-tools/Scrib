@@ -41,11 +41,12 @@ use sf_records::RecordId;
 use sf_rpg::PlayerId;
 use sf_effects_bevy::sf_effects::{CastQuery, SourceClass};
 use sf_effects_bevy::EffectTableRes;
-use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 
+pub mod harm;
 pub mod readied;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
@@ -70,6 +71,7 @@ pub fn add(app: &mut App) {
         .add_systems(Update, (apply_cast_requests, report_casts))
         .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests))
         .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
+    harm::add(app);
     readied::add(app);
 }
 
@@ -130,17 +132,31 @@ pub fn spell_skill_uses(
     }
 }
 
-/// Host side of [`CastRequest`] (see the module docs). Only the host player casts here.
+/// Host side of [`CastRequest`] (see the module docs). Only the host player casts here, and only alive: a heal
+/// from a dead caster would bring them back (BG-372).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn apply_cast_requests(
     mut requests: MessageReader<CastRequest>,
     tick: Option<Res<StatTick>>,
+    table: Option<Res<StatTableRes>>,
+    index: Option<Res<StatIndex>>,
+    sheets: Query<&Stats>,
     mut commands: MessageWriter<EffectCommand>,
 ) {
     let tick = tick.map_or(0, |t| t.0);
+    let owner = StatOwner::Player(HOST_KEY);
+    let dead = || {
+        let (table, sheet) = (table.as_ref()?, sheets.get(index.as_ref()?.get(owner)?).ok()?);
+        Some(sheet.view(&table.0).current(table.0.role(Role::Health)?) <= 0.0)
+    };
+    let dead = dead().unwrap_or(false);
     for (n, request) in requests.read().enumerate() {
         if request.player != PlayerId::HOST {
             warn!("cast: player {:?} is not on this host", request.player);
+            continue;
+        }
+        if dead {
+            info!("cast: {} refused, the caster is dead", request.source);
             continue;
         }
         let rolls = RollSeed((u64::from(tick) << 32) | CAST_SEED_SALT | n as u64);
@@ -149,7 +165,7 @@ pub fn apply_cast_requests(
             target: request.target,
             rolls,
         };
-        commands.write(EffectCommand::new(StatOwner::Player(HOST_KEY), vec![op]));
+        commands.write(EffectCommand::new(owner, vec![op]));
     }
 }
 

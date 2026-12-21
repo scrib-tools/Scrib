@@ -19,7 +19,7 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
 
 use super::CastRequest;
-use crate::effects::test_records::{HEAL_SPELL, TOUCH_SPELL};
+use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, TOUCH_SPELL};
 
 const HERO: StatOwner = StatOwner::Player(HOST_KEY);
 
@@ -270,4 +270,50 @@ fn the_readied_spell_is_cast_at_the_moves_release() {
         app.update();
     }
     assert_eq!(ready(&app), (Some(RecordId::new(HEAL_SPELL)), None), "no magicka: readied, but no move");
+}
+
+/// A harmful touch spell is an attack to its target, blamed on the caster; a helpful one is not.
+#[test]
+fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
+    #[derive(Resource, Default)]
+    struct Hurt(Vec<sf_ai_bevy::AiDamaged>);
+    let mut app = app();
+    app.init_resource::<Hurt>()
+        .add_systems(bevy_app::Update, |mut m: MessageReader<sf_ai_bevy::AiDamaged>, mut h: ResMut<Hurt>| h.0.extend(m.read().copied()));
+    let hero = player(&mut app);
+    let rat = app.world_mut().spawn(Character::record("CREA", RecordId::new("rat"))).id();
+    app.update();
+    let owner = app.world().get::<Effects>(rat).unwrap().owner;
+    for (spell, attacks) in [(TOUCH_SPELL, 0), (HARM_SPELL, 1)] {
+        learn(&mut app, spell);
+        cast(&mut app, PlayerId::HOST, spell, Some(owner));
+        for _ in 0..4 {
+            app.update();
+        }
+        let hurt = &app.world().resource::<Hurt>().0;
+        assert_eq!(hurt.len(), attacks, "{spell}: {hurt:?}");
+    }
+    let hurt = app.world().resource::<Hurt>().0[0];
+    assert_eq!((hurt.victim, hurt.by), (rat, Some(hero)));
+    assert!(hurt.harm > 0.0, "a stronger spell angers more: {}", hurt.harm);
+}
+
+/// BG-372: a heal cast while dead does nothing.
+#[test]
+fn a_dead_player_casts_nothing() {
+    let mut app = app();
+    let hero = player(&mut app);
+    learn(&mut app, HEAL_SPELL);
+    let health = app.world().resource::<StatTableRes>().0.find("health").unwrap();
+    let kill = StatOp::PoolSetCurrent { pool: health, value: 0.0 };
+    app.world_mut().write_message(StatCommand::new(HERO, CauseKind::Rules, vec![kill]));
+    app.update();
+    app.update();
+    let magicka = stat(&app, hero, "magicka").1;
+    assert_eq!(stat(&app, hero, "health").1, 0.0, "dead");
+    cast(&mut app, PlayerId::HOST, HEAL_SPELL, None);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!((stat(&app, hero, "health").1, stat(&app, hero, "magicka").1), (0.0, magicka), "still dead, nothing spent");
 }

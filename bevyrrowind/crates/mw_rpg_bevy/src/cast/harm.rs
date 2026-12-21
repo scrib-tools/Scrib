@@ -1,0 +1,62 @@
+//! A harmful spell that lands is an attack: its target perceives it as it does a blow (`OpenMW`'s
+//! `mwmechanics/spelleffects.cpp` calls `MechanicsManager::actorAttacked` for a harmful effect on another
+//! actor). Each target and caster of one tick make one [`AiDamaged`], blamed on the caster, so the target
+//! turns to them, fights back or flees by its own policy (`sf_ai_bevy::combat::answer_hits`).
+//!
+//! - **What counts**: an effect whose definition is harmful ([`EffectFlags::harmful`], data), applied to
+//!   someone other than its caster. A resisted effect or a missed touch says nothing.
+//! - **Harm**: the magnitudes against the target's max health, the threat a stronger spell builds.
+//!
+//! [`EffectFlags::harmful`]: sf_effects_bevy::sf_effects::EffectFlags
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use sf_action_bevy::ActionBody;
+use sf_ai_bevy::AiDamaged;
+use sf_coords::WorldPos;
+use sf_effects_bevy::sf_effects::EffectEvent;
+use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, EffectTableRes};
+use sf_stats_bevy::sf_stats::{Role, StatOwner};
+use sf_stats_bevy::{StatTableRes, Stats};
+
+pub(super) fn add(app: &mut App) {
+    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.after(EffectSystems::Out));
+}
+
+/// This tick's harmful effects, reported to their targets' perception (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn report_harm(
+    mut events: MessageReader<EffectMessage>,
+    defs: Option<Res<EffectTableRes>>,
+    table: Option<Res<StatTableRes>>,
+    index: Option<Res<EffectIndex>>,
+    actors: Query<(Option<&Stats>, Option<&ActionBody>)>,
+    mut out: MessageWriter<AiDamaged>,
+) {
+    let (Some(defs), Some(table), Some(index)) = (defs, table, index) else {
+        events.clear();
+        return;
+    };
+    let mut harmed: Vec<(StatOwner, StatOwner, f32)> = Vec::new();
+    for EffectMessage(event) in events.read() {
+        let EffectEvent::Applied { target, effect, magnitude, caster: Some(caster), .. } = event else { continue };
+        if caster == target || !defs.0.get(effect).is_some_and(|d| d.flags.harmful) {
+            continue;
+        }
+        match harmed.iter_mut().find(|(t, c, _)| t == target && c == caster) {
+            Some((_, _, sum)) => *sum += magnitude,
+            None => harmed.push((*target, *caster, *magnitude)),
+        }
+    }
+    for (target, caster, magnitude) in harmed {
+        let Some(victim) = index.get(target) else { continue };
+        let Ok((stats, body)) = actors.get(victim) else { continue };
+        let max = stats.and_then(|s| Some(s.view(&table.0).max(table.0.role(Role::Health)?))).unwrap_or(0.0);
+        out.write(AiDamaged {
+            victim,
+            by: index.get(caster),
+            at: body.map_or(WorldPos::ORIGIN, |b| b.loco.position),
+            harm: if max > 0.0 { (magnitude / max).max(0.0) } else { 0.0 },
+        });
+    }
+}

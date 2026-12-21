@@ -240,6 +240,14 @@ SOFTWARE.
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_ai/src/wander.rs`, `bevyrrowind/crates/mw_ai/src/fast_forward.rs`, `bevyrrowind/crates/mw_ai/src/packages.rs`, `bevyrrowind/crates/mw_ai/src/policy.rs` and `bevyrrowind/crates/mw_ai/src/settings.rs` (the game).
 
+## OpenMW (start spells)
+
+- Source: https://github.com/OpenMW/openmw, commit `5f3aafb010a26b789b6a5e590b4e218d1ddf0cd9`:
+  `apps/openmw/mwmechanics/autocalcspell.cpp` (`autoCalcPlayerSpells`, `attrSkillCheck`, `calcWeakestSchool`,
+  `calcAutoCastChance`).
+- Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_effects/src/autocalc.rs`.
+
 ## Veloren (erosion)
 
 - Source: https://gitlab.com/veloren/veloren master commit `6c99b292e0c3cbb5ab9c76e2c2f83a3ce73b295c` (2026-11-10):

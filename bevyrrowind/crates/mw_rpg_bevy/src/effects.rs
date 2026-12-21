@@ -346,6 +346,8 @@ pub mod test_records {
     pub const HEAL_SPELL: &str = "test_heal";
     /// SPEL spell: Fortify Strength 10 for 10 s on touch, cost 5 (in no list).
     pub const TOUCH_SPELL: &str = "test_touch_might";
+    /// SPEL spell: Drain Strength 10 for 10 s on touch, cost 5 (in no list): harmful.
+    pub const HARM_SPELL: &str = "test_touch_drain";
     /// RACE: [`RACE_ABILITY`], [`RACE_POWER`].
     pub const RACE: &str = "test_race";
     /// BSGN: [`SIGN_ABILITY`].
@@ -574,6 +576,7 @@ pub mod test_records {
             range: EffectRange::OnTouch,
             ..strength(10, 10)
         };
+        let drain = Effect { range: EffectRange::OnTouch, ..on_self(EffectId2::DrainAttribute, AttributeId2::Strength, 10, 10) };
         let max_magicka = on_self(
             EffectId2::FortifyMagickaMultiplier,
             AttributeId2::None,
@@ -593,6 +596,7 @@ pub mod test_records {
             ability(NPC_SPELL, SpellType::Spell, vec![resist(10, 10)]),
             ability(HEAL_SPELL, SpellType::Spell, vec![heal]),
             ability(TOUCH_SPELL, SpellType::Spell, vec![touch]),
+            ability(HARM_SPELL, SpellType::Spell, vec![drain]),
         ] {
             db.define(src, RecordId::new(&s.id), s).expect("spel");
         }
