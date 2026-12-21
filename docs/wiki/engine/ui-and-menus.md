@@ -12,7 +12,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Bevy glue**: `SfUiPlugin` (`sf_ui_bevy/src/lib.rs:204`): resources `UiRegistryRes`, `ScreenStackRes`,
   `UiSettingsStore`; input router (`router.rs`) gives one `bevy_enhanced_input` context per screen and activates only
   the stack target's, above gameplay priority; named UI actions and rebinding (`actions.rs`, `keybinds.rs`); toasts
-  (`notify.rs`); profile sync (`profile.rs`).
+  (`notify.rs`; the column rises above a shown node marked `UnderToasts`, such as the quick replies); profile sync (`profile.rs`).
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.

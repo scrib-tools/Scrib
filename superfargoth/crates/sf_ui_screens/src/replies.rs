@@ -19,7 +19,7 @@ use bevy_ui::prelude::*;
 use sf_rpg::rules::DialogueTick;
 use sf_rpg_ui::ReplyPanel;
 use sf_ui::ActionRef;
-use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
+use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap, UnderToasts};
 
 use crate::hud::HudScreen;
 use crate::widgets::{ScreenColors, classes, label_in, part, show};
@@ -77,11 +77,12 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
         let panel = commands
             .spawn((
                 part("sf-hud-replies"),
+                UnderToasts,
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(0.0),
                     right: Val::Px(0.0),
-                    // Under the subtitle column (toasts sit from 12 % up).
+                    // Under the subtitle column, which rises above it (`UnderToasts`).
                     bottom: Val::Percent(4.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,

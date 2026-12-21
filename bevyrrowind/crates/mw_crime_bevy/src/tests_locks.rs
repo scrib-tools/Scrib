@@ -181,3 +181,14 @@ fn with_the_ui_a_lock_is_picked_by_hand() {
     frame(&mut app, 0.0, false);
     assert!(!is_open(&app));
 }
+
+#[test]
+fn every_told_lock_outcome_has_its_words() {
+    use sf_crime::LockOutcome as O;
+    let words = include_str!("../../../base/l10n/en/bevyrrowind.ftl");
+    let told: Vec<_> = [O::Unlocked, O::Failed, O::ToolBroken, O::Impossible, O::Disarmed, O::TrapSprung, O::Forced].into_iter().filter_map(lock_view::outcome_key).collect();
+    assert_eq!(told.len(), 7);
+    for key in told {
+        assert!(words.lines().any(|l| l.starts_with(&format!("{key} = "))), "{key} has no words");
+    }
+}

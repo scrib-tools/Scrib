@@ -171,6 +171,7 @@ fn e_on_a_real_locked_chest_or_door_picks_it_and_the_key_wins_over_the_pick() {
         let mut app = before(&db, kind, object, &base, None);
         assert!(locked(&app, object), "{base}: the game's own lock");
         assert_eq!(prompt(&app).as_deref(), Some("Pick lock"), "{base}");
+        assert!(app.world().resource::<Focus>().target.as_ref().is_some_and(|t| !t.name.is_empty()), "{base}: the prompt names the thing");
         let full = uses_left(&app);
         let mut taps = 0;
         while locked(&app, object) && taps < 40 {

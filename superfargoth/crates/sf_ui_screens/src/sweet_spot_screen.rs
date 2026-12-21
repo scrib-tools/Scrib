@@ -16,7 +16,7 @@ use bevy_input::mouse::{AccumulatedMouseMotion, MouseButton};
 use bevy_math::Rot2;
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
-use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiActionTag, UiHandlesBack, UiOwnsFocus, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiActionTag, UiHandlesBack, UiOwnsFocus, UiScreenRoot, UnderToasts};
 
 use crate::is_target;
 use crate::widgets::{ScreenColors, label, label_in, part};
@@ -171,7 +171,7 @@ pub(crate) fn spawn_sweet_spot(mut commands: Commands, colors: Res<ScreenColors>
             .spawn((part("sf-lock-notches"), Node { column_gap: Val::Px(8.0), height: Val::Px(DOT), ..Node::default() }, ChildOf(root)))
             .id();
         let tool = commands.spawn((label("sf-lock-tool", "", &colors), ChildOf(root))).id();
-        let keys = commands.spawn((label_in("sf-lock-keys", "", colors.muted, &colors), ChildOf(root))).id();
+        let keys = commands.spawn((label_in("sf-lock-keys", "", colors.muted, &colors), ChildOf(root), UnderToasts)).id();
         commands.entity(root).insert(SweetSpotParts { title, pick, pick_bar, cylinder, notches, dots: Vec::new(), tool, keys, seen: None });
     }
 }

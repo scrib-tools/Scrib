@@ -5,7 +5,7 @@
 //! Status: written 2026-11-08 without compiling: UNTESTED (owner test pass 2026-11-10).
 
 use crate::message::{
-    MAX_BUTTONS, MAX_FIELD, Message, MessageArg, MessageReport, Placeholder, format_message,
+    MAX_BUTTONS, MAX_FIELD, Message, MessageArg, MessageReport, Placeholder, expand_actions, format_message,
     message_box, message_box_from_args, placeholders,
 };
 
@@ -329,4 +329,12 @@ fn field_limits() {
         "precision clamped"
     );
     assert_eq!(one("%.99999999999f", 1.5), "2", "an overflowing precision reads 0");
+}
+
+#[test]
+fn key_names_in_a_text_become_the_bound_key() {
+    let key = |word: &str| (word == "journal").then(|| "J".to_owned());
+    assert_eq!(expand_actions("Press ^ActionJournal to use", &key), "Press J to use");
+    assert_eq!(expand_actions("^actionjournal, ^ActionRestMenu.", &key), "J, RestMenu.");
+    assert_eq!(expand_actions("2^3 é^ ^PCName ^action", &key), "2^3 é^ ^PCName ^action", "nothing else changes");
 }

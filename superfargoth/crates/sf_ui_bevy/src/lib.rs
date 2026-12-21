@@ -79,7 +79,7 @@ pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts,
+    MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
@@ -364,6 +364,7 @@ impl Plugin for UiTextPlugin {
                     notify::sync_message_box,
                     notify::tick_toasts,
                     notify::sync_toasts,
+                    notify::lift_toasts,
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),

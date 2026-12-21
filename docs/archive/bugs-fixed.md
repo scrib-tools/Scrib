@@ -2,6 +2,13 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-12-22
+
+- BG-367 | fixed 2026-12-22 (this commit; found and seen in the first steered run) | A lock attempt told the player nothing: a failed pick, a broken tool and a disarmed trap were only log lines. Now a toast (`mw_crime_bevy/src/lock_view.rs` `tell_attempts`).
+- BG-368 | fixed 2026-12-22 (this commit; `tests_lock_reach`) | "Pick lock" and "Disarm trap" did not say on what: `primary_prompt` dropped the name.
+- BG-369 | fixed 2026-12-22 (this commit) | A spoken line was drawn over the quick replies and over the lock screen's key line: the toast column stood at a fixed height (`UnderToasts`, `sf_ui_bevy/src/notify.rs`).
+- BG-370 | fixed 2026-12-22 (this commit; `mw_ui` `key_names_in_a_text_become_the_bound_key`) | Script message boxes showed `^ActionJournal` instead of the key (`mw_rpg_bevy/src/dialogue/key_words.rs`).
+
 ## 2026-12-17
 
 - BG-314 | fixed 2026-12-16 (577237ab; owner 2026-12-17: "Plain blue are fixed !") | Ripples on water show one plain colour that does not follow the light (owner 2026-12-16: first "a grey color that doesn't seem to change with lighting", after the second bounce "it's still a plain color (dark blue)"). Facts and leads: `.sessions/water-next.md`. | visual-checks/terrain-water.md WA-31 | -

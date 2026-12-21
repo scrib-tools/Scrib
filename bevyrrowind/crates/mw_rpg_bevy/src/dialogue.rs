@@ -72,6 +72,7 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
+mod key_words;
 mod lab_voices;
 mod local_scripts;
 pub mod look;
@@ -1804,6 +1805,7 @@ fn show_events(
     mut toasts: ResMut<Toasts>,
     mut boxes: ResMut<MessageBoxes>,
     config: Option<Res<MessageBoxConfig>>,
+    keys: key_words::KeyWords,
     mut audio: script_audio::ScriptAudio,
 ) {
     if !rpg.has_events() {
@@ -1813,11 +1815,11 @@ fn show_events(
         let Some(event) = audio.send(event, &mut toasts) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
-                toasts.push(text);
+                toasts.push(keys.expand(&text));
             }
             ResultEffect::MessageBox { text, buttons } => {
                 let config = config.as_deref().cloned().unwrap_or_default();
-                boxes.show(text, buttons, &config);
+                boxes.show(keys.expand(&text), buttons, &config);
             }
             _ => {}
         }

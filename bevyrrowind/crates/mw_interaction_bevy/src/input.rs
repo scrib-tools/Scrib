@@ -319,11 +319,13 @@ fn primary_prompt(
         return;
     }
     let verb = best.map(|c| c.verb);
+    // `activatable`'s name for the thing ("Small Chest"); a static has none.
+    let name = focus.target.as_ref().filter(|_| named).map(|t| t.name.clone()).unwrap_or_default();
     let record = focus.target.as_ref().map(|t| t.record.clone()).or_else(|| placements.loaded.get(&hit.handle).map(|p| p.record.clone()));
     focus.target = verb.and_then(|v| verb_label(vocab, v)).zip(record).map(|(prompt, record)| FocusTarget {
         handle: hit.handle,
         record,
-        name: String::new(),
+        name,
         verb: Some(prompt),
         distance: hit.distance,
         extras: PromptExtras::default(),

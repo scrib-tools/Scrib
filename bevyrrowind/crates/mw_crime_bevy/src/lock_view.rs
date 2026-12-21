@@ -14,6 +14,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_crime::challenge::ChallengeInput;
+use sf_crime::LockOutcome;
 use sf_crime::sweet_spot::{SWEET_SPOT, SweetSpotSolver, TURN};
 use sf_crime_bevy::{
     ChallengeInputSent, ChallengeKinds, ChallengeLeave, ChallengeSessions, ChallengeSettings, ChallengeViews, CrimeHostSystems,
@@ -22,7 +23,7 @@ use sf_crime_bevy::{
 use sf_ids::PlayerId;
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::UiRegistry;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotScreen};
 
 /// The screen's id.
@@ -49,16 +50,36 @@ pub struct LockHands {
     turn: bool,
 }
 
-/// One line per attempt's outcome.
-pub(crate) fn log_attempts(mut attempts: MessageReader<LockAttempted>) {
+/// The Fluent key of what the player reads after an attempt; none when the screen or the prompt already says it.
+pub(crate) const fn outcome_key(outcome: LockOutcome) -> Option<&'static str> {
+    Some(match outcome {
+        LockOutcome::Unlocked => "lock-unlocked",
+        LockOutcome::Failed => "lock-failed",
+        LockOutcome::ToolBroken => "lock-tool-broken",
+        LockOutcome::Impossible => "lock-impossible",
+        LockOutcome::Disarmed => "lock-disarmed",
+        LockOutcome::TrapSprung => "lock-trap-sprung",
+        LockOutcome::Forced => "lock-forced",
+        LockOutcome::Jammed | LockOutcome::Damaged { .. } | LockOutcome::Busy => return None,
+    })
+}
+
+/// One line per attempt's outcome: the log's, and the player's own as a toast.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn tell_attempts(mut attempts: MessageReader<LockAttempted>, localizer: Option<Res<UiLocalizer>>, mut toasts: Option<ResMut<Toasts>>) {
     for a in attempts.read() {
         info!("crime: lock {:?} {:?} by {:?}", a.object, a.outcome, a.player);
+        if a.player == PlayerId::HOST
+            && let (Some(toasts), Some(key)) = (toasts.as_mut(), outcome_key(a.outcome))
+        {
+            toasts.push(text(localizer.as_deref(), key));
+        }
     }
 }
 
 /// After the UI registry and `CrimeHostPlugin`; without the UI nothing (module docs).
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, log_attempts.after(CrimeHostSystems::Apply));
+    app.add_systems(FixedUpdate, tell_attempts.after(CrimeHostSystems::Apply));
     let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() else { return };
     registry.0.extend_screens(&screens());
     app.init_resource::<LockHands>()

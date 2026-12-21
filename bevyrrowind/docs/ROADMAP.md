@@ -92,7 +92,7 @@ The list with today's state per step: [`specs/player-chain.md`](specs/player-cha
 
 - [ ] CHAIN-1 **Character creation** (steps 2, 3): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
   owner's design first.** Stats side built (`specs/stats-adapter.md`).
-- [~] 2.1e **Walk input** (step 4): built 2026-12-22: Caps Lock, held by default, toggle in the keybinds screen; a light stick walks by itself.
+- [~] 2.1e **Walk input** (step 4): built and run in the game 2026-12-22: Caps Lock, held by default, toggle in the keybinds screen; a light stick walks by itself.
   Left: a look in the running game (WALK-0 can be judged with it).
 - [ ] CHAIN-2 **Cast a spell** (step 12): input, choice, window, HUD, clip, delivery. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
@@ -109,7 +109,7 @@ The list with today's state per step: [`specs/player-chain.md`](specs/player-cha
   every saved part. Wiki `saves.md`, `superfargoth/docs/specs/save.md`.
 - [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
   `docs/roadmaps/dialogue-quests.md`.
-- [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); LW11b sweet spot built, off (`lock.by_hand`) until run in the game; next that run, a locks scene, LW8 prompt,
+- [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
   LW11c mastery, LW11d options; then witnesses, sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.

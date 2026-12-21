@@ -344,6 +344,50 @@ pub(crate) fn tick_toasts(
     toasts.queue.tick(time.delta_secs());
 }
 
+/// On a bottom-centre node: while it is shown, the toast column stands above it instead of over it
+/// (a reply panel, a minigame's key line).
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct UnderToasts;
+
+/// The toast column's height above the bottom of the screen with nothing under it.
+// tunables: const (layout, with the column's node)
+const TOAST_BOTTOM_PERCENT: f32 = 12.0;
+/// The gap between a node under the toasts and the column.
+// tunables: const (layout, the column's own row gap)
+const TOAST_GAP: f32 = 6.0;
+
+/// Raises the toast column above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
+/// down only once no toast is up, so a line being read never drops.
+#[allow(clippy::type_complexity)]
+pub(crate) fn lift_toasts(
+    toasts: Res<Toasts>,
+    under: Query<(&ComputedNode, &UiGlobalTransform), (With<UnderToasts>, Without<ToastStack>)>,
+    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo), With<ToastStack>>,
+) {
+    for (mut node, target) in &mut stacks {
+        let height = target.physical_size().as_vec2().y;
+        let scale = target.scale_factor();
+        if height <= 0.0 || scale <= 0.0 {
+            continue;
+        }
+        let top = under
+            .iter()
+            .filter(|(n, _)| n.size().x > 0.0 && n.size().y > 0.0)
+            .map(|(n, at)| (height - (at.translation.y - n.size().y / 2.0)) / scale + TOAST_GAP)
+            .fold(0.0_f32, f32::max);
+        let base = height / scale * TOAST_BOTTOM_PERCENT / 100.0;
+        let lifted = match node.bottom {
+            Val::Px(px) => px,
+            _ => base,
+        };
+        let want = if top > base { Val::Px(top) } else { Val::Percent(TOAST_BOTTOM_PERCENT) };
+        let lower = top.max(base) < lifted;
+        if node.bottom != want && (!lower || toasts.queue.visible().is_empty()) {
+            node.bottom = want;
+        }
+    }
+}
+
 /// Spawns, relabels and despawns toast nodes, and fades them.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn sync_toasts(
@@ -370,7 +414,7 @@ pub(crate) fn sync_toasts(
                     Node {
                         position_type: PositionType::Absolute,
                         width: Val::Percent(100.0),
-                        bottom: Val::Percent(12.0),
+                        bottom: Val::Percent(TOAST_BOTTOM_PERCENT),
                         flex_direction: FlexDirection::Column,
                         align_items: AlignItems::Center,
                         row_gap: Val::Px(6.0),
