@@ -119,6 +119,11 @@ pub const SCENARIOS: &[SuiteScenario] = &[
         about: "light-cost lab (level light-lab): closed room, 8 lamps, two walkers, fixed `wide` camera; `perf sweep` steps one variable",
         args: &["view", "level:light-lab", "--camera", "wide", "--bench", "benchmarks/light_lab.json"],
     },
+    SuiteScenario {
+        name: "village",
+        about: "the game's own share of the frame (level village): 18 townspeople living their day, fixed `green` camera; arms `base` and `--off actors`",
+        args: &["view", "level:village", "--camera", "green", "--bench", "benchmarks/village.json"],
+    },
 ];
 
 /// The resolution of a CPU-floor run: small enough that the GPU drops out.
