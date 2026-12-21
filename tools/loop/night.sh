@@ -9,6 +9,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 N="${NIGHT_DIR:-.sessions/night}"; mkdir -p "$N/logs"
 MODEL="${NIGHT_MODEL:-claude-opus-5-6}"; AUDIT_MODEL="${NIGHT_AUDIT_MODEL:-claude-fable-5-2}"
 AUDIT_EVERY="${AUDIT_EVERY:-4}"; STALE_MIN="${STALE_MIN:-75}"; MAX_HOURS="${MAX_HOURS:-14}"
+# target/ is a junction to this folder: without it, commands that read or write target/ wait for an approval nobody gives.
+BUILD_DIR="${NIGHT_BUILD_DIR:-C:/cargo-target/scrib}"
 PROJ="$HOME/.claude/projects/D--Gamedev-Bevyrrowind"
 unset NO_COLOR CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_PID CLAUDE_EFFORT CLAUDE_CODE_MESSAGING_SOCKET \
   CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_CHILD_NOTES_DIR CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_EXECPATH
@@ -24,6 +26,7 @@ while [ ! -f "$N/STOP" ] && [ "$(date +%s)" -lt "$end" ]; do
   log="$N/logs/$(date +%m%d-%H%M)-$kind.jsonl"; t0=$(date +%s)
   say "session $n ($kind) starts: $log"
   SCRIB_SESSION="night-$n" claude -p --model "$model" --fallback-model claude-opus-5-6,opus --effort high --permission-mode auto \
+    --add-dir "$BUILD_DIR" \
     --disallowedTools AskUserQuestion EnterPlanMode EnterWorktree ScheduleWakeup --strict-mcp-config --mcp-config "$MCP" \
     --output-format stream-json --verbose < "$prompt" > "$log" 2>&1 &
   pid=$!
