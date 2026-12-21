@@ -60,7 +60,7 @@ highest held level; `sea_share` gives `S` on the grid: 1 at the sea rim, 0 at th
 d_river) * (1 - smoothstep(0, reach, d_sea))` from wet-at-rest distances, `reach` = `shore.join.reach_widths` x river
 width. `level/shore.rs` builds them from the bed at load (`from_bed`: kind 1 under the still sea) and rebuilds them with
 the network when `WaterNetworks` reports it rested. The solver uploads them to a `cells`² `rgba32float` texture bound
-by `continuity` at binding 13, and `WaterParams` (80 B) carries `riverRim`: kind 1 runs the unchanged swell relaxation
+by `continuity` at binding 13, and `WaterParams` (96 B) carries `riverRim`: kind 1 runs the unchanged swell relaxation
 (sea-level gate), kind 2 relaxes toward `max(seaLevel + level - bed, 0)` and the local current over `riverRim` with
 `f = 1 - exp(-dt * 14 q²)` and no gate, kind 0 forces nothing. `ShoreRim(Arc<RimTargets>)` reaches the render world
 through `ShoreFrameOut` and is uploaded when it changes.
@@ -73,3 +73,12 @@ With `shore.swell.from_sea` on (default) the square's rim swell is the open sea'
 refracts them to the rim and caps Hs at `shore.swell.breaking` x rim depth; `sea_at` beyond the rim follows the breaking
 envelope (`superfargoth/crates/sf_water/src/local_swell.rs` `envelope`), 1 at the rim. Wired in
 `superfargoth/crates/sf_shore_bevy/src/render.rs` `RimDrive`. Spec: `shore-sim.md` "Sea state at the rim".
+
+## Tests
+
+The simulation and renderer tests of `sf_shore_bevy` need a real GPU: `gpu_tests.rs` `real_gpu` prints a `SKIPPED` line and
+skips them on a software adapter, which is all CI has (WARP). There they are both slow (minutes to compile the solvers at
+the first dispatch) and wrong: `evolve` (`shaders/shore_sand_grid.wesl`) reads its workgroup memory as 0 on WARP, so all
+sand heights become 0, while DX12 and Vulkan on an RTX 4060 agree. CI keeps the shader compile, layout, sand map bake,
+level map mip and surf sense tests. So shore changes are checked locally, on a GPU, before a push. To see what CI sees:
+`WGPU_FORCE_FALLBACK_ADAPTER=1`.

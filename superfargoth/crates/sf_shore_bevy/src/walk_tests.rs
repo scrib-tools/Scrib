@@ -64,20 +64,6 @@ const BEACH: &str = r#"
 /// Depth over which a readback sample counts as wet, m.
 const WET: f32 = 0.005; // tunables: const (test threshold)
 
-/// The GPU this test needs: a real adapter with `FLOAT32_FILTERABLE`. Without one the test fails, unless `CI` is set
-/// (a runner without a GPU), where it prints a loud line and skips.
-fn real_gpu(what: &str) -> Option<wgpu::AdapterInfo> {
-    let adapter = crate::gpu_tests::adapter();
-    let ok = adapter.as_ref().filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu && a.features().contains(wgpu::Features::FLOAT32_FILTERABLE));
-    if let Some(a) = ok {
-        return Some(a.get_info());
-    }
-    let found = adapter.map(|a| a.get_info().name);
-    assert!(std::env::var_os("CI").is_some(), "{what} needs a GPU with FLOAT32_FILTERABLE; found {found:?} (set CI to skip)");
-    eprintln!("!!!!!!!! {what}: NO GPU ({found:?}), SKIPPED because CI is set !!!!!!!!");
-    None
-}
-
 /// The wet edge along the transect at `z`: the landward end of the wet run that starts at the seaward side.
 fn wet_edge(level: &ShoreLevel, z: f64) -> Option<f64> {
     let surface = level.surface.as_ref()?;
@@ -98,7 +84,8 @@ fn wet_edge(level: &ShoreLevel, z: f64) -> Option<f64> {
 #[test]
 fn a_40_m_walk_along_the_beach_moves_the_window_and_keeps_the_sea() {
     let began = Instant::now();
-    let Some(info) = real_gpu("the 40 m walk") else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the 40 m walk") else { return };
+    let info = adapter.get_info();
     eprintln!("walk: on {:?} ({:?}, {:?})", info.name, info.device_type, info.backend);
     let level = Level::parse(BEACH).expect("the walk beach parses");
     let host = LevelCoast::from_level(&level).expect("it has a sea");

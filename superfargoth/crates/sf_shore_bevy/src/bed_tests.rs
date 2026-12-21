@@ -142,12 +142,8 @@ impl Rng {
 #[test]
 #[allow(clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn fill_bed_matches_the_lands_ground_and_the_signed_shore_distance() {
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the fill_bed test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the fill_bed test");
-        return;
-    }
     let level = Level::parse(SLOPE_LEVEL).expect("the slope level parses");
     let land = Arc::new(level.land.clone().expect("a land"));
     let ws = WorldspaceId::new("level/bed-test");
@@ -271,12 +267,8 @@ fn a_far_square_steps_on_the_host_bed_and_shows_only_after_its_first_step() {
     use sf_terrain_bevy::GroundWindow;
     use sf_water_bevy::foam_swash::WaterFoamLook;
 
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the far square test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the far square test");
-        return;
-    }
     let level = Level::parse(SLOPE_LEVEL).expect("the slope level parses");
     let land = Arc::new(level.land.clone().expect("a land"));
     let ws = WorldspaceId::new("level/bed-test");

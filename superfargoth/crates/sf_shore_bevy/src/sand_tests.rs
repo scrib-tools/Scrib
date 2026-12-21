@@ -66,11 +66,7 @@ struct Rig {
 
 impl Rig {
     fn new(setup: ShoreSetup, settings: ShoreSettings) -> Option<Self> {
-        let adapter = crate::gpu_tests::adapter()?;
-        if !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-            eprintln!("adapter {:?} has no FLOAT32_FILTERABLE; skipping the sand solver test", adapter.get_info().name);
-            return None;
-        }
+        let adapter = crate::gpu_tests::real_gpu("the sand solver test")?;
         eprintln!("sand solver test on {:?}", adapter.get_info().name);
         let desc = wgpu::DeviceDescriptor { required_features: wgpu::Features::FLOAT32_FILTERABLE, ..wgpu::DeviceDescriptor::default() };
         let (device, queue) = match futures_lite::future::block_on(adapter.request_device(&desc)) {

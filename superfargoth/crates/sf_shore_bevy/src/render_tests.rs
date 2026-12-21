@@ -55,12 +55,8 @@ fn setup() -> ShoreSetup {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn the_shore_runs_in_the_renderer_and_its_ledger_comes_back() {
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the shore's app test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the shore's app test");
-        return;
-    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -219,12 +215,8 @@ fn the_shore_runs_in_the_renderer_and_its_ledger_comes_back() {
 /// fix the batch was appended in extract and cleared in prepare as a new square: zero warm-up frames ever ran.
 #[test]
 fn shore_warmup_runs_on_the_gpu_spread_over_frames() {
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the shore's warm-up test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the shore's warm-up test");
-        return;
-    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -275,12 +267,8 @@ fn shore_warmup_runs_on_the_gpu_spread_over_frames() {
 /// and the main-world burst queue accepts a burst through [`ShoreSpray::burst`].
 #[test]
 fn the_spray_pipelines_compile_in_the_renderer() {
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the spray pipeline test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the spray pipeline test");
-        return;
-    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -558,12 +546,8 @@ fn the_moving_window_warms_up_fades_follows_and_releases() {
 fn the_moving_window_moves_the_gpu_grid_and_frees_it_on_release() {
     use sf_level::Level;
     use sf_shore::LevelCoast;
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the moving window GPU test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the moving window GPU test");
-        return;
-    }
     let level = Level::parse(COAST_LEVEL).expect("the synthetic coast parses");
     let host = LevelCoast::from_level(&level).expect("it has a sea");
     let mut app = App::new();

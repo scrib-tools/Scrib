@@ -21,18 +21,32 @@ const SHELF: f32 = 2.4;
 const FAR: f32 = 9.9;
 const DT: f64 = 1.0 / 30.0;
 
-/// The GPU every test of this crate shares (as `sf_water_bevy::foam_gpu_tests::adapter`).
+/// The GPU every test of this crate shares (as `sf_water_bevy::foam_gpu_tests::adapter`). `WGPU_FORCE_FALLBACK_ADAPTER=1`
+/// (the variable Bevy's renderer reads) takes the software adapter first: CI's runners have no other.
 pub(crate) fn adapter() -> Option<wgpu::Adapter> {
     static SHARED: OnceLock<(wgpu::Instance, Option<wgpu::Adapter>)> = OnceLock::new();
     let (_, adapter) = SHARED.get_or_init(|| {
+        let software = std::env::var_os("WGPU_FORCE_FALLBACK_ADAPTER").is_some_and(|v| v == "1");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = [false, true].into_iter().find_map(|fallback| {
+        let adapter = [software, true].into_iter().find_map(|fallback| {
             let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::LowPower, force_fallback_adapter: fallback, compatible_surface: None, ..wgpu::RequestAdapterOptions::default() };
             futures_lite::future::block_on(instance.request_adapter(&options)).ok()
         });
         (instance, adapter)
     });
     adapter.clone()
+}
+
+/// The shared GPU for a test that runs a simulation or the renderer: a real one with `FLOAT32_FILTERABLE`. On a
+/// software adapter it prints a line and returns None, and the test skips: there the first dispatch of a solver takes
+/// minutes to compile, and WARP runs the sand's `evolve` wrong (`docs/wiki/engine/water-shore.md` "Tests").
+pub(crate) fn real_gpu(what: &str) -> Option<wgpu::Adapter> {
+    let adapter = adapter();
+    let real = adapter.as_ref().filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu && a.features().contains(wgpu::Features::FLOAT32_FILTERABLE));
+    if real.is_none() {
+        eprintln!("SKIPPED {what}: it needs a real GPU with FLOAT32_FILTERABLE, found {:?}", adapter.as_ref().map(|a| a.get_info().name));
+    }
+    real.cloned()
 }
 
 fn compiled() -> String {
@@ -215,7 +229,11 @@ pub(crate) struct Sim {
 
 impl Sim {
     pub(crate) fn new(setup: ShoreSetup, settings: ShoreSettings) -> Option<Self> {
-        let adapter = adapter()?;
+        Self::on(&real_gpu("the shore solver test")?, setup, settings)
+    }
+
+    /// As [`Self::new`], on any adapter: for a test short enough for a software one.
+    fn on(adapter: &wgpu::Adapter, setup: ShoreSetup, settings: ShoreSettings) -> Option<Self> {
         if !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
             eprintln!("adapter {:?} has no FLOAT32_FILTERABLE; skipping the shore solver test", adapter.get_info().name);
             return None;
@@ -753,8 +771,11 @@ fn the_water_params_layout_matches_the_shader_struct() {
     assert_eq!(u32::from_le_bytes(b[48..52].try_into().unwrap()), 1);
     assert_eq!(f32::from_le_bytes(b[56..60].try_into().unwrap()), 13.0);
     assert_eq!(f32::from_le_bytes(b[60..64].try_into().unwrap()), 1.0);
-    assert_eq!(f32::from_le_bytes(b[64..68].try_into().unwrap()), 14.0);
-    assert_eq!(b.len(), 80, "Swash's 64 B plus riverRim and padding to the 80 B uniform struct");
+    // Ours: riverRim, the stones' wetting (`shore.stone.*`) and frontReach.
+    for (k, want) in [14.0f32, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0].iter().enumerate() {
+        assert_eq!(f32::from_le_bytes(b[64 + k * 4..68 + k * 4].try_into().unwrap()), *want);
+    }
+    assert_eq!(b.len(), 96, "Swash's 64 B plus our seven values and padding to the 96 B uniform struct");
 }
 
 // ---- S2: surf, foam, drift ----
@@ -936,7 +957,9 @@ fn a_breaking_bore_makes_foam_and_the_drift_stays_finite() {
 fn surf_sense_sums_breaking_water_into_the_sector_it_lies_in() {
     let mut store = Tunables::default();
     let settings = ShoreSettings::read(&mut store).expect("registers");
-    let Some(sim) = Sim::new(beach_setup(), settings) else { return };
+    // Runs on CI's software adapter too: only the two short sense passes are dispatched.
+    let Some(adapter) = adapter() else { return };
+    let Some(sim) = Sim::on(&adapter, beach_setup(), settings) else { return };
     // Still water 0.3 m deep everywhere, foam 0.5 everywhere, flow with breaking 2.0 m/s on one side of x = 5 m.
     let mut state_bytes = Vec::with_capacity(CELLS as usize * CELLS as usize * 16);
     for _ in 0..CELLS * CELLS {
