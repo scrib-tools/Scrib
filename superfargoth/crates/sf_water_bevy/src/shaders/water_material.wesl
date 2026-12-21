@@ -125,6 +125,8 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
 @group(constants::MATERIAL_BIND_GROUP) @binding(130) var foam_swash_dome: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(131) var foam_swash_response: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(132) var foam_swash_sampler: sampler;
+// The sea's whitecaps: (foam, fold), read with the waves' sampler.
+@group(constants::MATERIAL_BIND_GROUP) @binding(133) var whitecaps: texture_2d_array<f32>;
 
 // (Height, slope XZ) of the disturbance at `xz` on the water whose rest level is `level` (render space): 0 past the window, and on
 // a water that lies over or under the one it was made on.
@@ -919,9 +921,14 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let tap = weights[k] * cascade_scale(c, look_nscales) * chop_keep[c] * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
             s += tap;
             s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);
-            // Whitecaps from the long cascades only (the short ones fold constantly at chop scale).
-            // (The displacement has no mips: foam fades out once it would alias.)
-            whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * look_scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
+        }
+    }
+    // The sea's whitecaps (`water_whitecaps.wesl`): one map over the longest tile, its mean cover far off.
+    if n_cascades > 0u && look.whitecaps * look_scales.x > 0.0 {
+        let texel = water.sizes.x / f32(textureDimensions(whitecaps).x);
+        let lod = clamp(log2(max(footprint / texel, 1e-3)), 0.0, f32(textureNumLevels(whitecaps) - 1));
+        for (var k = 0u; k < taps; k++) {
+            whitecap += weights[k] * textureSampleLevel(whitecaps, wave_sampler, cascade_uv(water, 0u, in.lagrangian + offsets[k]), 0, lod).x * look_scales.x;
         }
     }
     // The current's heading ripples replace the wind's (their weights fell by `sqrt(1 - share^2)` above): on a
@@ -1144,6 +1151,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
                 foam = max(foam, against);
             }
         }
+        // The whitecaps lie over what the water carries: they live on the waves, at every distance the same.
+        let white = saturate(whitecap * look.whitecaps);
+        foam_fresh = mix(foam_fresh, 1.0, max(white - foam, 0.0) / max(white, 1e-4));
+        foam = max(foam, white);
     }
 
     // (The river's own foam stays at the lip; the fall has its own below.)

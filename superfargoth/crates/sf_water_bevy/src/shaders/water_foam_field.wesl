@@ -5,7 +5,7 @@
 // where this one has nothing, none on dry ground), ocean-renderer-godot-csharp bea668b `foam_field.glsl:76-132` (MIT: all foam and
 // its fresh part, the wash at the moving water's edge) and tekano/shoreline c567748 `simulation.js:121-159` (MIT: foam from the
 // water's own turbulence, carried by its current).
-import package::shaders::water_common::{WaterParams, behind_crest, bore_profile, cascade_scale, cascade_uv, shore_at, shore_scales, shore_slope, shore_waves, surf_birth, swash_edge};
+import package::shaders::water_common::{WaterParams, behind_crest, bore_profile, cascade_uv, shore_at, shore_scales, shore_slope, shore_waves, surf_birth, swash_edge};
 
 struct FoamTick {
     // Render-space XZ of the window's low corner (m), texel (m), seconds of this tick.
@@ -48,7 +48,7 @@ const UNKNOWN = -1000.0;
 @group(0) @binding(3) var next: texture_storage_2d_array<rgba16float, write>;
 @group(0) @binding(4) var cover_map: texture_2d_array<f32>;
 @group(0) @binding(5) var edge_sampler: sampler;
-@group(0) @binding(6) var displacement: texture_2d_array<f32>;
+@group(0) @binding(6) var whitecaps: texture_2d_array<f32>;
 @group(0) @binding(7) var wave_sampler: sampler;
 @group(0) @binding(8) var shore_field: texture_2d<f32>;
 @group(0) @binding(9) var shore_bed: texture_2d<f32>;
@@ -93,14 +93,12 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
         let sh = shore_at(water, shore_field, edge_sampler, xz);
         let scales = shore_scales(water, sh.xy, xz);
         moves = max(moves, saturate(sh.y * water.waves.x));
-        // Crests that fold over (the FFT's Jacobian, its long cascades). A coarse texel takes the mean of four places.
+        // Crests that fold over (`water_whitecaps.wesl`). A coarse texel takes the mean of four places.
         var crest = 0.0;
         let taps = select(1u, 4u, tick.place.z > 1.0);
-        for (var c = 0u; c < min(u32(water.misc.x), 2u); c++) {
-            for (var k = 0u; k < taps; k++) {
-                let aside = select(vec2(0.0), (vec2(f32(k & 1u), f32(k >> 1u)) - 0.5) * 0.5 * tick.place.z, taps > 1u);
-                crest += textureSampleLevel(displacement, wave_sampler, cascade_uv(water, c, xz + aside), i32(c), 0.0).w * cascade_scale(c, scales) / f32(taps);
-            }
+        for (var k = 0u; k < taps; k++) {
+            let aside = select(vec2(0.0), (vec2(f32(k & 1u), f32(k >> 1u)) - 0.5) * 0.5 * tick.place.z, taps > 1u);
+            crest += textureSampleLevel(whitecaps, wave_sampler, cascade_uv(water, 0u, xz + aside), 0, 0.0).x * scales.x / f32(taps);
         }
         birth += tick.rates.z * saturate(crest * water.foam.x);
         // Breakers and the wash: the bore behind the breaking crest, and the thin sheet at the edge that runs up and down the beach.

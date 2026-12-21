@@ -64,7 +64,7 @@ pub(crate) fn prepare(
     if gpu.pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() {
         return;
     }
-    let (Some(held), Some(waves), Some(shore), Some(bed)) = (images.get(frame.held), images.get(ids.displacement), images.get(ids.shore), images.get(ids.shore_bed)) else { return };
+    let (Some(held), Some(waves), Some(shore), Some(bed)) = (images.get(frame.held), images.get(ids.whitecaps), images.get(ids.shore), images.get(ids.shore_bed)) else { return };
     if gpu.place != frame.place {
         gpu.held = [None; 2];
         gpu.place = frame.place;

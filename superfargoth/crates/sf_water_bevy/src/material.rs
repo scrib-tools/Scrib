@@ -241,7 +241,7 @@ pub struct WaterExt {
     pub mesh: bool,
     #[uniform(100)]
     pub params: WaterParams,
-    /// Per cascade (array layer): (Dx, h, Dz, foam).
+    /// Per cascade (array layer): (Dx, h, Dz, ∂Dx/∂z).
     #[texture(101, dimension = "2d_array", visibility(vertex, fragment))]
     #[sampler(102, visibility(vertex, fragment))]
     pub displacement: Handle<Image>,
@@ -317,6 +317,9 @@ pub struct WaterExt {
     pub foam_swash_dome: Handle<Image>,
     #[texture(131)]
     pub foam_swash_response: Handle<Image>,
+    /// The sea's whitecaps ([`WaterImages::whitecaps`]), read with the waves' sampler.
+    #[texture(133, dimension = "2d_array")]
+    pub whitecaps: Handle<Image>,
 }
 
 impl WaterExt {
@@ -348,6 +351,7 @@ impl WaterExt {
             foam_swash_raft: images.foam_swash.raft.clone(),
             foam_swash_dome: images.foam_swash.dome.clone(),
             foam_swash_response: images.foam_swash.response.clone(),
+            whitecaps: images.whitecaps.clone(),
         }
     }
 

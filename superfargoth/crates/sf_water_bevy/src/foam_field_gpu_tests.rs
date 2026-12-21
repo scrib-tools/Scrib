@@ -284,6 +284,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
     let frame = crate::WaterFrame { enabled: true, time, ..crate::WaterFrame::default() };
     let surf = sf_water::SurfFoam::default();
     let shared = crate::Shared {
+        whitecaps: true,
         frame: &frame,
         spectrum: &spectrum,
         clip: &crate::ClipmapSettings::default(),
@@ -379,7 +380,7 @@ fn zone(series: &[(f64, Vec<f32>)], from: f64, to: f64) -> f32 {
 
 #[test]
 fn the_sea_makes_foam_where_its_crests_fold_and_none_where_they_do_not() {
-    // One stripe of cascade 0's displacement has foam (the Jacobian's channel w) 1: world x from -12 to -4.
+    // One stripe of the whitecaps' map has foam (channel x) 1: world x from -12 to -4.
     let Some(mut f) = Field::new(sea_map(128, |_| [2.0, 5.0, 0.0, 0.0, 0.0])) else { return };
     f.sea = true;
     f.water = sea_params(0.0, None, false);
@@ -387,7 +388,7 @@ fn the_sea_makes_foam_where_its_crests_fold_and_none_where_they_do_not() {
     let layers = |stripe: bool| -> Vec<Vec<f32>> {
         let layer = |on: bool| (0..DISP * DISP).flat_map(|i| {
             let x = ((((i % DISP) as f32 + 0.5) / DISP as f32 * size - phase).rem_euclid(size) + 0.5 * size).rem_euclid(size) - 0.5 * size;
-            [0.0, 0.0, 0.0, f32::from(u8::from(on && (-12.0..=-4.0).contains(&x)))]
+            [f32::from(u8::from(on && (-12.0..=-4.0).contains(&x))), 0.0, 0.0, 0.0]
         }).collect();
         vec![layer(stripe), layer(false)]
     };

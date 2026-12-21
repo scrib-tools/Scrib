@@ -85,6 +85,9 @@ mod shader_tests;
 mod shafts;
 #[cfg(test)]
 mod shafts_tests;
+pub mod whitecaps;
+#[cfg(test)]
+mod whitecaps_gpu_tests;
 
 use std::sync::Arc;
 
@@ -227,6 +230,11 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_CONTACT_RATE,
     &foam_field::WATER_FOAM_CONTACT_COVER,
     &foam_field::WATER_FOAM_CONTACT_SLOPE,
+    &whitecaps::WATER_WHITECAPS,
+    &whitecaps::WATER_WHITECAPS_THRESHOLD,
+    &whitecaps::WATER_WHITECAPS_GAIN,
+    &whitecaps::WATER_WHITECAPS_DECAY_S,
+    &whitecaps::WATER_CHOPPINESS,
     &reactive::WATER_REACTIVE,
     &reactive::WATER_REACTIVE_STRENGTH,
     &reactive::WATER_REACTIVE_LASTS_S,
@@ -463,10 +471,6 @@ pub struct WaterLook {
     pub shore_foam: f32,
     /// Contact foam: water depth (m) below which foam shows at shores and objects (0 = none).
     pub contact_depth: f32,
-    /// Jacobian below which the surface foams, and how fast foam saturates and decays (s).
-    pub foam_threshold: f32,
-    pub foam_gain: f32,
-    pub foam_decay: f32,
     /// Caustics scale on the bed (U5c, `WaterOptics::caustics`; 0 = none, 1 = physical).
     pub caustics: f32,
     /// Henyey-Greenstein asymmetry of the light the water scatters (U6c, `WaterOptics::phase_g`): the
@@ -491,9 +495,6 @@ impl WaterLook {
             whitecaps: o.foam.whitecaps,
             shore_foam: 0.8 * o.foam.shore,
             contact_depth: 0.35 * o.foam.contact,
-            foam_threshold: 0.35,
-            foam_gain: 1.5,
-            foam_decay: 2.5,
             caustics: o.caustics,
             phase_g: o.phase_g,
         }
@@ -754,12 +755,14 @@ pub struct WaterImages {
     /// `h0` upload (`sf_water::H0::gpu_texels`), one layer per cascade, then the same for a
     /// transition's `from` sea state (W-WIND).
     pub h0: Handle<Image>,
-    /// (Dx, h, Dz, foam) per cascade, written by the FFT pass every frame, with mips.
+    /// (Dx, h, Dz, ∂Dx/∂z) per cascade, written by the FFT pass every frame.
     pub displacement: Handle<Image>,
     /// Last frame's displacement (motion vectors), level 0 only.
     pub prev_displacement: Handle<Image>,
     /// (∂h/∂x, ∂h/∂z, ∂Dx/∂x, ∂Dz/∂z) per cascade, with mips.
     pub slopes: Handle<Image>,
+    /// The sea's whitecaps over the longest tile ([`whitecaps`]): (foam, fold, 0, 0), with mips.
+    pub whitecaps: Handle<Image>,
     pub snapshot_color: Handle<Image>,
     pub snapshot_depth: Handle<Image>,
     /// SSPR output (`Rgba16Float`, premultiplied colour + confidence), at the snapshot size / the
@@ -836,6 +839,7 @@ impl WaterImages {
             displacement: one(assets, TextureFormat::Rgba16Float, true),
             prev_displacement: one(assets, TextureFormat::Rgba16Float, true),
             slopes: one(assets, TextureFormat::Rgba16Float, true),
+            whitecaps: one(assets, TextureFormat::Rgba16Float, true),
             snapshot_color: one(assets, TextureFormat::Rgba16Float, false),
             snapshot_depth: one(assets, TextureFormat::R32Float, false),
             reflection: one(assets, TextureFormat::Rgba16Float, false),
@@ -878,6 +882,7 @@ impl Plugin for WaterPlugin {
         load_shader_library!(app, "shaders/water_fall.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
+        embedded_asset!(app, "shaders/water_whitecaps.wesl");
         embedded_asset!(app, "shaders/water_foam_field.wesl");
         embedded_asset!(app, "shaders/water_reactive.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");
@@ -899,6 +904,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<H0Cache>()
             .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
+            .init_resource::<whitecaps::WhitecapSettings>()
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
@@ -935,7 +941,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, (follow_wind, whitecaps::follow_choppiness, upload_spectrum).chain(), upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow, level_map::size_images, level_map::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -1088,6 +1094,7 @@ fn create_images(
         displacement: images.add(displacement),
         prev_displacement: images.add(prev),
         slopes: images.add(slopes),
+        whitecaps: images.add(whitecaps::image()),
         snapshot_color: images.add(snapshot_image(UVec2::ONE, TextureFormat::Rgba16Float)),
         snapshot_depth: images.add(snapshot_image(UVec2::ONE, TextureFormat::R32Float)),
         reflection: images.add(reflection_image(UVec2::ONE)),
@@ -1487,6 +1494,8 @@ struct Shared<'a> {
     local_dt: f32,
     /// The shore window's simulation foam look inputs (F1; `None`: off).
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
+    /// The sea's whitecaps are drawn (`water.whitecaps`).
+    whitecaps: bool,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
     /// The sloping levels of the map's rest bodies drawn by their own meshes (`water-seams.md` J5 amended,
@@ -1560,6 +1569,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
     let mut looks = [Vec4::ZERO; MAX_LOOKS * 3];
     for (i, l) in s.regions.looks.iter().take(MAX_LOOKS).enumerate() {
         looks[i * 3..i * 3 + 3].copy_from_slice(&l.table());
+        looks[i * 3].w *= f32::from(u8::from(s.whitecaps));
     }
     let shape = sw.map_or([Vec4::ZERO; 3], |w| surf_shape_slots(&w.surf));
     let c = s.caustics.with_look(look.caustics);
@@ -1591,7 +1601,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         absorption: look.absorption.extend(0.0),
         scattering: look.scattering.extend(0.0),
         clip: Vec4::new(s.clip.base_spacing, (s.clip.quads.max(8) & !3) as f32, s.clip.rings.max(1) as f32, level),
-        foam: Vec4::new(look.whitecaps, look.contact_depth, look.refraction, look.roughness),
+        foam: Vec4::new(look.whitecaps * f32::from(u8::from(s.whitecaps)), look.contact_depth, look.refraction, look.roughness),
         misc: Vec4::new(s.cascades as f32, s.clip.skirt, s.clip.displacement_range, 1.0),
         waves: Vec4::new(swell, chop, f32::from(u8::from(bounds.is_some())), f32::from(u8::from(shore_field.is_some()))),
         bounds: bounds.map_or(Vec4::ZERO, |[lo, hi]| Vec4::new(lo.x, lo.y, hi.x, hi.y)),
@@ -1780,7 +1790,7 @@ fn drive(
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    (images, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
+    (images, caps, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     local_swell: Option<Res<WaterLocalSwell>>,
     foam_look: Option<Res<foam_swash::WaterFoamLook>>,
     level_map: Res<level_map::LevelMap>,
@@ -1788,7 +1798,7 @@ fn drive(
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut state: ResMut<render::WaterRender>,
-    mut clock: Local<(u64, [Option<f64>; MAX_CASCADES])>,
+    mut clock: Local<(u64, Option<f64>)>,
     (mut last_time, mut shore_waves, mut fft_clock): (Local<Option<f64>>, Local<Option<(OceanSpectrum, ShoreSettings, [ShoreWaves; 2])>>, Local<gate::FftClock>),
     mut height: ResMut<WaterWaveHeight>,
     mut planes: ResMut<RefractivePlanes>,
@@ -1852,6 +1862,7 @@ fn drive(
     let reflection = plane.zip(sspr_scale(*quality, *reflections)).map(|(level, scale)| (level, scale, reflections.wave_distortion));
     let foam = foam::slots(&foam_settings);
     let shared = Shared {
+        whitecaps: caps.on,
         reflection,
         slip: reflections.slip,
         second_bounce: reflections.second_bounce,
@@ -1974,19 +1985,18 @@ fn drive(
     let (count, k) = (u32::try_from(cascades).unwrap_or(0), clock.0);
     clock.0 += 1;
     let skip = if quality.amortised() && count >= 3 && !plan.full { u32::from(k % 2 == 0) } else { u32::MAX };
-    let mut dts = Vec4::ZERO;
-    #[allow(clippy::cast_possible_truncation)]
-    for c in (0..cascades).filter(|c| plan.run && u32::try_from(*c).ok() != Some(skip)) {
-        dts[c] = clock.1[c].map_or(0.0, |l| (frame.time - l).clamp(0.0, 0.2)) as f32;
-        clock.1[c] = Some(frame.time);
-    }
     #[allow(clippy::cast_possible_truncation)]
     let cycles_t = (frame.time.rem_euclid(REPEAT_PERIOD) / REPEAT_PERIOD) as f32;
     let n = images.resolution;
     let clipmap = primary.is_none_or(|(rank, _)| rank < WaterBody::MESH_RANK);
     let p = primary.map_or_else(|| params(&shared, &look, None, false, false), |(_, p)| p);
+    let fold = if plan.run { caps.step(p.sizes, cascades, frame.time, clock.1) } else { None };
+    if fold.is_some() {
+        clock.1 = Some(frame.time);
+    }
     #[allow(clippy::cast_possible_truncation)]
     let next = render::WaterRender {
+        whitecaps: fold,
         active: any,
         seen,
         clipmap,
@@ -1994,7 +2004,6 @@ fn drive(
         fft_copy_before: plan.copy_before,
         fft: render::FftUniform {
             sizes: p.sizes,
-            dts,
             n: n as u32,
             log_n: n.trailing_zeros(),
             skip,
@@ -2002,9 +2011,6 @@ fn drive(
             cycles_t,
             choppiness: spectrum.params.choppiness,
             blend: weight,
-            foam_decay: look.foam_decay,
-            foam_threshold: look.foam_threshold,
-            foam_gain: look.foam_gain,
         },
         mips: wave_mips(n),
         layers: count,

@@ -50,7 +50,6 @@ use crate::{UnderwaterUniform, WaterCamera, WaterGate, WaterImages, WaterParams,
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub(crate) struct FftUniform {
     pub sizes: Vec4,
-    pub dts: Vec4,
     pub n: u32,
     pub log_n: u32,
     pub skip: u32,
@@ -59,9 +58,6 @@ pub(crate) struct FftUniform {
     pub choppiness: f32,
     /// Weight of the sea state's `h0` layers against a transition's `from` layers (W-WIND; 1 = none).
     pub blend: f32,
-    pub foam_decay: f32,
-    pub foam_threshold: f32,
-    pub foam_gain: f32,
 }
 /// The SSPR passes' uniform (`water_sspr.wesl` `Sspr`).
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
@@ -99,6 +95,7 @@ pub(crate) struct ImageIds {
     /// The water level map's channels (M2-M4).
     pub(crate) level_map_a: AssetId<Image>,
     pub(crate) level_map_b: AssetId<Image>,
+    pub(crate) whitecaps: AssetId<Image>,
 }
 
 impl ImageIds {
@@ -116,6 +113,7 @@ impl ImageIds {
             caustics: i.caustics.id(),
             level_map_a: i.level_map_a.id(),
             level_map_b: i.level_map_b.id(),
+            whitecaps: i.whitecaps.id(),
         }
     }
 }
@@ -136,6 +134,8 @@ pub(crate) struct WaterRender {
     /// Copy the displacement to `prev_displacement` before the FFT (`gate::FftPlan::copy_before`).
     pub fft_copy_before: bool,
     pub fft: FftUniform,
+    /// The whitecaps' step (`None`: off, or no FFT this frame).
+    pub whitecaps: Option<crate::whitecaps::FoldUniform>,
     /// Mip levels of the wave images, and the cascades (array layers) written.
     pub mips: u32,
     pub layers: u32,
@@ -209,6 +209,8 @@ struct GateCounts {
 
 #[derive(Resource, Default)]
 pub(crate) struct WaterGpu {
+    /// The whitecaps' step (`None`: off).
+    whitecaps: Option<BindGroup>,
     buffers: Option<(Buffer, Buffer)>,
     /// SSPR hash (one u32 key per reflection texel) and its size in bytes.
     hash: Option<(Buffer, u64)>,
@@ -230,6 +232,8 @@ pub(crate) struct WaterGpu {
 
 #[derive(Resource)]
 pub(crate) struct WaterPipelines {
+    whitecaps: BindGroupLayoutDescriptor,
+    whitecaps_shader: Handle<Shader>,
     fft: BindGroupLayoutDescriptor,
     snapshot: [BindGroupLayoutDescriptor; 2],
     velocity: [BindGroupLayoutDescriptor; 2],
@@ -262,6 +266,7 @@ pub(crate) struct WaterPipelines {
 }
 
 impl FromWorld for WaterPipelines {
+    #[allow(clippy::too_many_lines)] // one long struct literal
     fn from_world(world: &mut World) -> Self {
         let unfiltered = TextureSampleType::Float { filterable: false };
         let filtered = TextureSampleType::Float { filterable: true };
@@ -308,12 +313,26 @@ impl FromWorld for WaterPipelines {
                         uniform_buffer::<FftUniform>(false),
                         texture_2d_array(unfiltered),
                         storage_buffer_sized(false, None),
-                        storage_buffer_sized(false, None),
                         texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
                         texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
                     ),
                 ),
             ),
+            whitecaps: BindGroupLayoutDescriptor::new(
+                "water_whitecaps",
+                &BindGroupLayoutEntries::sequential(
+                    ShaderStages::COMPUTE,
+                    (
+                        uniform_buffer::<crate::whitecaps::FoldUniform>(false),
+                        texture_2d_array(filtered),
+                        texture_2d_array(filtered),
+                        sampler(SamplerBindingType::Filtering),
+                        storage_buffer_sized(false, None),
+                        texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                    ),
+                ),
+            ),
+            whitecaps_shader: load_embedded_asset!(world, "shaders/water_whitecaps.wesl"),
             snapshot: [snapshot(false), snapshot(true)],
             sspr: BindGroupLayoutDescriptor::new(
                 "water_sspr",
@@ -372,6 +391,7 @@ pub(crate) const SSPR_GROUP: u32 = 8;
 #[derive(Resource, Default)]
 pub(crate) struct WaterPipelineIds {
     fft: Option<[CachedComputePipelineId; 2]>,
+    whitecaps: Option<CachedComputePipelineId>,
     mips: Option<CachedComputePipelineId>,
     sspr: Option<[CachedComputePipelineId; 2]>,
     snapshot: HashMap<u32, CachedRenderPipelineId>,
@@ -591,6 +611,9 @@ fn queue_pipelines(views: Query<&Msaa, With<WaterView>>, pipelines: Option<Res<W
     if ids.fft.is_none() {
         ids.fft = Some(FFT_ENTRIES.map(|e| cache.queue_compute_pipeline(p.compute(&p.fft, &p.fft_shader, e))));
     }
+    if ids.whitecaps.is_none() {
+        ids.whitecaps = Some(cache.queue_compute_pipeline(p.compute(&p.whitecaps, &p.whitecaps_shader, "whitecap_fold")));
+    }
     if ids.mips.is_none() {
         ids.mips = Some(cache.queue_compute_pipeline(p.compute(&p.mips, &p.mips_shader, "downsample")));
     }
@@ -614,6 +637,7 @@ fn queue_pipelines(views: Query<&Msaa, With<WaterView>>, pipelines: Option<Res<W
 type ViewItem<'a> = (Entity, &'a ExtractedView, &'a ViewTarget, &'a ViewDepthStencilTexture, &'a Msaa, Option<&'a bevy_render::view::OriginRebase>, Option<&'a ViewGate>);
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)] // one bind group after another
 fn prepare(
     mut commands: Commands,
     views: Query<ViewItem, With<WaterView>>,
@@ -643,9 +667,11 @@ fn prepare(
     let (Some(shore), Some(shore_bed)) = (images.get(ids.shore), images.get(ids.shore_bed)) else { return };
     let (Some(map_a), Some(map_b)) = (images.get(ids.level_map_a), images.get(ids.level_map_b)) else { return };
     let n = RESOLUTION as u64;
+    let caps = images.get(ids.whitecaps);
+    let px = u64::from(crate::whitecaps::WHITECAP_PX);
     let (spec, foam) = gpu.buffers.get_or_insert_with(|| {
         let buffer = |label, size| device.create_buffer(&BufferDescriptor { label: Some(label), size, usage: BufferUsages::STORAGE, mapped_at_creation: false });
-        (buffer("water_spectrum", MAX_CASCADES as u64 * n * n * 32), buffer("water_foam", MAX_CASCADES as u64 * n * n * 4))
+        (buffer("water_spectrum", MAX_CASCADES as u64 * n * n * 32), buffer("water_whitecaps", px * px * 4))
     });
     let (spec, foam) = (spec.clone(), foam.clone());
     let mut fft_uniform = UniformBuffer::from(state.fft);
@@ -665,11 +691,20 @@ fn prepare(
     gpu.fft = Some(device.create_bind_group(
         "water_fft",
         &cache.get_bind_group_layout(&pipelines.fft),
-        &BindGroupEntries::sequential((fft_binding, &h0.texture_view, spec.as_entire_binding(), foam.as_entire_binding(), &disp0, &slopes0)),
+        &BindGroupEntries::sequential((fft_binding, &h0.texture_view, spec.as_entire_binding(), &disp0, &slopes0)),
     ));
+    gpu.whitecaps = None;
+    let caps = caps.zip(state.whitecaps);
+    if let Some((caps, fold)) = caps {
+        let mut fold = UniformBuffer::from(fold);
+        fold.write_buffer(&device, &queue);
+        if let Some(fold) = fold.binding() {
+            let layout = cache.get_bind_group_layout(&pipelines.whitecaps);
+            gpu.whitecaps = Some(device.create_bind_group("water_whitecaps", &layout, &BindGroupEntries::sequential((fold, &disp0, &slopes0, &disp.sampler, foam.as_entire_binding(), &level(caps, 0)))));
+        }
+    }
     gpu.mips.clear();
-    let levels = state.mips.min(slopes.texture.mip_level_count());
-    for t in [slopes] {
+    for (t, levels, layers) in [(slopes, state.mips.min(slopes.texture.mip_level_count()), state.layers.max(1))].into_iter().chain(caps.map(|(c, _)| (c, c.texture.mip_level_count(), 1))) {
         let size = t.texture.width();
         for mip in 1..levels {
             let group = device.create_bind_group(
@@ -678,7 +713,7 @@ fn prepare(
                 &BindGroupEntries::sequential((&level(t, mip - 1), &level(t, mip))),
             );
             let s = (size >> mip).max(1);
-            gpu.mips.push((group, [s.div_ceil(8), s.div_ceil(8), state.layers.max(1)]));
+            gpu.mips.push((group, [s.div_ceil(8), s.div_ceil(8), layers]));
         }
     }
     let mut params = UniformBuffer::from(state.params);
@@ -896,7 +931,17 @@ pub(crate) fn fft_pass(_view: ViewQuery<&WaterView>, gpu: Res<WaterGpu>, state: 
     if !state.fft_copy_before {
         ctx.command_encoder().copy_texture_to_texture(disp.texture.as_image_copy(), prev.texture.as_image_copy(), extent);
     }
-    // Mip chains of both wave images (level k from k−1).
+    // The whitecaps, from the waves just made.
+    if let Some((group, pipeline)) = gpu.whitecaps.as_ref().zip(ids.whitecaps.and_then(|id| cache.get_compute_pipeline(id))) {
+        let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("water_whitecaps"), timestamp_writes: None });
+        let span = diagnostics.pass_span(&mut pass, "water_whitecaps");
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
+        let groups = crate::whitecaps::WHITECAP_PX.div_ceil(8);
+        pass.dispatch_workgroups(groups, groups, 1);
+        span.end(&mut pass);
+    }
+    // Mip chains of the slopes and the whitecaps (level k from k−1).
     if let Some(mips) = ids.mips.and_then(|id| cache.get_compute_pipeline(id)) {
         let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("water_mips"), timestamp_writes: None });
         let span = diagnostics.pass_span(&mut pass, "water_mips");

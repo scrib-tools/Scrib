@@ -107,7 +107,7 @@ pub(crate) fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 44] = [
+    let jobs: [(&str, &[&str]); 45] = [
         // F1: Swash's foam look library and its start-up bakes.
         ("sf_water_bevy::shaders::water_foam_bake", &[]),
         ("sf_water_bevy::shaders::water_shafts", &[]),
@@ -120,6 +120,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
         ("sf_water_bevy::shaders::water_fft", &[]),
+        ("sf_water_bevy::shaders::water_whitecaps", &[]),
         ("sf_water_bevy::shaders::water_level_map", &[]),
         ("sf_water_bevy::shaders::water_mips", &[]),
         ("sf_water_bevy::shaders::water_snapshot", &[]),

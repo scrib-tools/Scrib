@@ -114,14 +114,15 @@ impl FoldTwin {
         }
     }
 
-    /// The fold at undisplaced `x`, `z` (m) of the longest tile, of the cascades in `which` (bilinear, as the GPU samples).
+    /// The fold at undisplaced `x`, `z` (m) of the longest tile, of the cascades in `which` (bilinear, as the GPU samples: grid point
+    /// `i` is drawn at the middle of texel `i`).
     #[must_use]
     pub fn fold(&self, x: f32, z: f32, which: std::ops::Range<usize>) -> f32 {
         let mut d = [0.0f32; 3];
         for l in &self.layers[which] {
             let n = l.h0.n;
-            let u = (x * n as f32 / l.h0.size as f32).rem_euclid(n as f32);
-            let v = (z * n as f32 / l.h0.size as f32).rem_euclid(n as f32);
+            let u = (x * n as f32 / l.h0.size as f32 - 0.5).rem_euclid(n as f32);
+            let v = (z * n as f32 / l.h0.size as f32 - 0.5).rem_euclid(n as f32);
             let (i, j) = (u as usize % n, v as usize % n);
             let (i1, j1, fu, fv) = ((i + 1) % n, (j + 1) % n, u.fract(), v.fract());
             for (d, g) in d.iter_mut().zip(&l.grids) {

@@ -76,10 +76,10 @@ pub const WATER_FOAM_FRESH_S: Def<f32> = def!(float "water.foam.fresh_s" = 0.8)
     .group(Group::Water);
 
 /// `water.foam.crests`: births at the sea's folding crests.
-pub const WATER_FOAM_CRESTS: Def<f32> = def!(float "water.foam.crests" = 0.5)
+pub const WATER_FOAM_CRESTS: Def<f32> = def!(float "water.foam.crests" = 0.0)
     .range(0.0, 10.0)
     .unit(Unit::None)
-    .help("Carried foam: how fast the sea's breaking crests make it (per second)")
+    .help("Carried foam: how fast the sea's breaking crests make it (per second); 0: whitecaps are drawn by water.whitecaps alone")
     .source(Source::Guess)
     .group(Group::Water);
 

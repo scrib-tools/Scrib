@@ -612,6 +612,7 @@ pub(crate) fn bind_flow(app: &mut App) {
     let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
     bind_falls(app);
     bind_foam(app);
+    bind_whitecaps(app);
     bind_reactive(app);
     // What a ripple that reflects downwards shows, on every water.
     let _slip = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SLIP).bind_resource(|r: &mut WaterReflections, v| r.slip = v);
@@ -649,6 +650,17 @@ pub(crate) fn bind_foam(app: &mut App) {
     let _whitewater = app.add_tunable(&f::WATER_FOAM_WHITEWATER_M).bind_resource(|s: &mut F, v| s.whitewater_m = v);
     let _cover_rough = app.add_tunable(&f::WATER_FOAM_COVER_ROUGHNESS).bind_resource(|s: &mut F, v| s.cover_roughness = v);
     bind_foam_field(app);
+}
+
+/// The sea's whitecaps and the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), live into `WhitecapSettings`.
+fn bind_whitecaps(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
+    let _on = app.add_tunable(&w::WATER_WHITECAPS).bind_resource(|s: &mut S, v| s.on = v);
+    let _threshold = app.add_tunable(&w::WATER_WHITECAPS_THRESHOLD).bind_resource(|s: &mut S, v| s.threshold = v);
+    let _gain = app.add_tunable(&w::WATER_WHITECAPS_GAIN).bind_resource(|s: &mut S, v| s.gain = v);
+    let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
+    let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
 }
 
 /// Binds the reacting water's tunables (`water.reactive*`, RF-5).
@@ -1401,6 +1413,22 @@ mod tests {
         let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25, contact: 0.5, contact_rate: 8.0, contact_still: 0.4, contact_full_mps: 3.0, contact_cover: 0.75 };
         let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact_slope: 2.0 };
         assert_eq!(*app.world().resource::<FoamFieldSettings>(), want);
+    }
+
+    /// BG-325: `water.whitecaps*` and `water.choppiness` reach `WhitecapSettings`, live both ways.
+    #[test]
+    fn whitecap_tunables_bind_live() {
+        use sf_water_bevy::whitecaps::WhitecapSettings;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>();
+        super::bind_whitecaps(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings::default(), "defaults bound");
+        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings { on: false, threshold: 0.5, gain: 8.0, decay_s: 4.0, choppiness: 1.0 });
     }
 
     /// RF-5: `water.reactive.*` reach `WaterReactiveSettings`, live; the reacting water is on by default.

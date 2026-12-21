@@ -1,8 +1,8 @@
 // sf_water_bevy: the ocean's FFT cascades (water.md "Simulation"), two fused dispatches per frame:
 // `fft_rows` evolves h0 to t (height, choppy displacement, slopes, displacement derivatives,
 // packed as 4 complex signals per texel) straight into workgroup memory and runs the inverse FFT
-// along each row; `fft_cols` runs it along each column and assembles the textures + persistent
-// Jacobian foam from workgroup memory. One storage round trip instead of three (the pass is
+// along each row; `fft_cols` runs it along each column and assembles the textures from workgroup
+// memory (the sea's foam: `water_whitecaps.wesl`). One storage round trip instead of three (the pass is
 // bandwidth-bound). Radix-2 Cooley-Tukey in workgroup memory, one line per workgroup; the grid
 // size `n` (128 or 256), the cascade count and a skipped cascade are uniforms, so quality
 // tiers and amortisation need no recompile. Conventions match the CPU twin
@@ -13,8 +13,6 @@
 
 struct FftParams {
     sizes: vec4<f32>,
-    // Foam decay step per cascade (s since that cascade was last evaluated).
-    dts: vec4<f32>,
     n: u32,
     log_n: u32,
     // A cascade not evaluated this frame (amortised), or >= 4.
@@ -25,9 +23,6 @@ struct FftParams {
     choppiness: f32,
     // Weight of layers 0..4 (the sea state) against 4..8 (a transition's `from`, W-WIND); 1 = none.
     blend: f32,
-    foam_decay: f32,
-    foam_threshold: f32,
-    foam_gain: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: FftParams;
@@ -36,11 +31,9 @@ struct FftParams {
 @group(0) @binding(1) var h0: texture_2d_array<f32>;
 // Two vec4 (four complex) per texel: [h + i Dx, Dz + i Sx], [Sz + i Jxx, Jzz + i Jxz].
 @group(0) @binding(2) var<storage, read_write> spec: array<vec4<f32>>;
-@group(0) @binding(3) var<storage, read_write> foam: array<f32>;
-@group(0) @binding(4) var displacement: texture_storage_2d_array<rgba16float, write>;
-@group(0) @binding(5) var slopes: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(3) var displacement: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(4) var slopes: texture_storage_2d_array<rgba16float, write>;
 
-const MAX_N: u32 = 256u;
 const LANES: u32 = 128u;
 const TAU: f32 = 6.283185307179586;
 
@@ -159,7 +152,7 @@ fn fft_rows(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id)
     }
 }
 
-// Column x of cascade first + wid.y: storage -> inverse FFT along z -> textures + foam.
+// Column x of cascade first + wid.y: storage -> inverse FFT along z -> textures.
 @compute @workgroup_size(128, 1, 1)
 fn fft_cols(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>) {
     let lane = lid.x;
@@ -183,15 +176,8 @@ fn fft_cols(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id)
         let jxx = p1.y;
         let jzz = p1.z;
         let jxz = p1.w;
-        // Whitecaps where the surface folds (Jacobian below the threshold), kept with decay
-        // (Dupuy and Bruneton 2012).
-        let jacobian = (1.0 + jxx) * (1.0 + jzz) - jxz * jxz;
-        let fi = (c * MAX_N + z) * MAX_N + x;
-        let fresh = saturate((params.foam_threshold - jacobian) * params.foam_gain);
-        let f = max(foam[fi] * exp(-params.dts[c] / max(params.foam_decay, 1e-3)), fresh);
-        foam[fi] = f;
         let p = vec2<i32>(i32(x), i32(z));
-        textureStore(displacement, p, i32(c), vec4(dx, h, dz, f));
+        textureStore(displacement, p, i32(c), vec4(dx, h, dz, jxz));
         textureStore(slopes, p, i32(c), vec4(sx, sz, jxx, jzz));
     }
 }
