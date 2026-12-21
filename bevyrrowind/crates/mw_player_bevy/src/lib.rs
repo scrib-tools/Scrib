@@ -522,12 +522,15 @@ fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity)
             // One button: tap rolls on release, hold sprints; mid-move, while the move buffers
             // Dodge, the press rolls (the separate Sprint and Dodge buttons stay unbound).
             PlayerAction::DodgeSprint => bind(commands, keymap, Control::Sprint, action, plain),
+            PlayerAction::Button(ActionClass::Cast) => bind(commands, keymap, Control::Cast, action, plain),
             PlayerAction::Walk => bind(commands, keymap, Control::Walk, action, plain),
             PlayerAction::Button(_) => {}
         }
     }
     let ready = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::ReadyWeaponAction>::new())).id();
     bind(commands, keymap, Control::ReadyWeapon, ready, plain);
+    let next = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::NextSpellAction>::new())).id();
+    bind(commands, keymap, Control::NextSpell, next, plain);
     combat::spawn_lock(commands, keymap, body);
     for (tag, action) in spawn_camera_actions(commands, body) {
         match tag {

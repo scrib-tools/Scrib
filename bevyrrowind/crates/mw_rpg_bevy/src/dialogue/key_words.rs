@@ -25,6 +25,8 @@ fn bound(word: &str) -> Option<Bound> {
         "slideleft" => Bound::Action(Control::MoveLeft),
         "slideright" => Bound::Action(Control::MoveRight),
         "readyitem" => Bound::Action(Control::ReadyWeapon),
+        "readymagic" => Bound::Action(Control::Cast),
+        "nextspell" => Bound::Action(Control::NextSpell),
         "menumode" => Bound::Action(Control::Inventory),
         "journal" => Bound::Input("key:KeyJ"),
         _ => return None,

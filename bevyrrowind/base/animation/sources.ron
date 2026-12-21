@@ -813,6 +813,22 @@
       root: Progress,
       fallback: Clip("pose:drink"),
     ),
+    // Casting: how the readied spell leaves the hand (the sword sheet's `cast_*` moves).
+    "cast.self": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("SpellCast@self"),
+    ),
+    "cast.touch": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("SpellCast@touch"),
+    ),
+    "cast.target": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("SpellCast@target"),
+    ),
     // Creature lab (MQ25, levels/creature-lab.ron): every creature's own Morrowind groups by one name
     // each, the twin of the `creature.<action>.unimate` slots, so both bodies play the same step list.
     "creature.idle.game": (graph: "creature", fallback: Clip("Idle")),

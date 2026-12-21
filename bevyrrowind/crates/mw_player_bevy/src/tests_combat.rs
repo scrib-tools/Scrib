@@ -23,6 +23,7 @@ pub(crate) fn slot_len(slot: &str) -> Option<f32> {
         s if s.starts_with("attack.sword_1h.") => 0.333,
         // C32 `pose:drink` (keys to 1.4 s).
         "use.drink" => 1.4,
+        "cast.self" | "cast.touch" | "cast.target" => 2.0,
         _ => 0.5,
     })
 }
@@ -920,6 +921,52 @@ fn a_ready_quick_item_drinks_and_sends_one_item_use() {
     let uses = app.world().resource::<Uses>();
     assert_eq!(uses.0, vec![sf_combat_bevy::ItemUse { who: player, spend: true, apply: true }]);
     assert_eq!(uses.1, vec![combat::PlayerItemUse::Used { spend: true, apply: true }]);
+}
+
+#[derive(Resource, Default)]
+struct Cues(Vec<sf_combat_bevy::CastMoment>, usize);
+
+fn collect_cues(mut cues: MessageReader<sf_combat_bevy::CastCue>, mut next: MessageReader<combat::NextSpell>, mut out: ResMut<Cues>) {
+    out.1 += next.read().count();
+    out.0.extend(cues.read().map(|c| c.at));
+}
+
+/// A5b (effects-adapter.md): the bound cast key does nothing without a readied spell; with one, sheathed too, it
+/// plays the move of the way the spell leaves the hand, whose cues reach the spell host; the next-spell key asks.
+#[test]
+fn the_cast_key_plays_the_readied_spells_move() {
+    use crate::combat::ReadiedCast;
+    use sf_combat_bevy::CastMoment::{Release, Start};
+    let (mut app, player) = armed_with(|app| {
+        app.init_resource::<Cues>().add_systems(Update, collect_cues);
+    });
+    let sheet = app.world().resource::<combat::PlayerCombat>().sheet.clone();
+    app.insert_resource(rules(&[], sheet.as_ref()));
+    for _ in 0..30 {
+        app.update();
+    }
+    let tap = |app: &mut App, key| {
+        for down in [true, true, false, false] {
+            hold_key(app, key, down);
+            app.update();
+        }
+    };
+    tap(&mut app, KeyCode::KeyX);
+    assert!(app.world().resource::<Cues>().0.is_empty(), "nothing readied: no cast");
+    for (variant, mov) in [("self", "cast_self"), ("touch", "cast_touch"), ("target", "cast_target")] {
+        app.world_mut().entity_mut(player).insert(ReadiedCast { variant: Some(sf_action::TagId::of(variant)) });
+        app.update();
+        tap(&mut app, KeyCode::KeyX);
+        let playing = app.world().get::<ActionCharacter>(player).unwrap().state.mov;
+        assert_eq!(playing, sheet.as_ref().unwrap().rule_key(mov), "{variant}");
+        for _ in 0..180 {
+            app.update();
+        }
+        assert_eq!(std::mem::take(&mut app.world_mut().resource_mut::<Cues>().0), [Start, Release], "{variant}");
+    }
+    assert_eq!(app.world().resource::<Cues>().1, 0);
+    tap(&mut app, KeyCode::KeyZ);
+    assert_eq!(app.world().resource::<Cues>().1, 1, "Z asks for the next spell, once a press");
 }
 
 /// BG-126: the combat plugin registers every combat tunable and reads them from the store: a

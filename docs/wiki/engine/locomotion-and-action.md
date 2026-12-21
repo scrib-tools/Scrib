@@ -22,7 +22,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `Gait::Sneak` in `Mode::Sneak` (crouch is held by its button, not by speed: the graph's `sneaking` and `sneak_idle`
   follow it), `Walk` in every other mode (`step.rs` `rest`, ROADMAP 2.1f).
   A rule with `Entry.variant` names starts only while the host's `ActionVariant` is one of them (one cast move per way a spell leaves the hand).
-  A steering move with `MoveRule.move_scale` below 1 (C32: drinking; casting; later aiming) walks at most (sprint or a
+  A steering move with `MoveRule.move_scale` below 1 (C32: drinking; casting, `mw_rpg_bevy/src/cast/readied.rs`; later aiming) walks at most (sprint or a
   run stick walk, sneak stays sneak), velocity × the scale (`step.rs` `slowed`); `MoveRule.layer: Upper` asks the host
   to play its clips in the masked upper slot (the action layer never reads it).
 - **Moving bases** (IN11a): on ground with a body, `Locomotion::ride_base` (`mover.rs:406`, first in `begin`) moves

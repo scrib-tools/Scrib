@@ -188,7 +188,7 @@ The drink's path (C32) is the pattern, so nothing new is invented.
 component `sf_action_bevy::ActionVariant` picks the move (names are the game's); `sf_combat_bevy::CastCue { who, at: Start | Release |
 Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
 
-**(b) Host, not built.** No key, clip or spell is wired yet, so the player cannot cast.
+**(b) Host, built 2026-12-22** (`mw_player_bevy` `combat.rs` `ReadiedCast`, `withhold_cast`; `mw_rpg_bevy` `cast/readied.rs`; tests `the_cast_key_plays_the_readied_spells_move`, `the_readied_spell_is_cast_at_the_moves_release`; in the game: a self power and a heal). Release 0.93 s of a 2.0 s clip, the same for the three. A cast that would be refused withholds the move and the press says why (the step plans again at the release). One more way to cast needs: a file. Left: the start spells (last bullet), casts tried on an NPC, hostility and crime of a harmful touch, a glow. As planned:
 - **`mw_player_bevy/src/combat.rs`**: component `ReadiedCast { variant: Option<TagId> }` like `QuickItem`; `withhold_item` also withholds
   `Cast` without one or while `Stance::Changing`, and writes `ActionVariant`; `set_stance` and `arm` keep the `Cast` bit as they keep `Item`'s.
 - **Sheet** `sword_1h.ron`: `cast_self`, `cast_touch`, `cast_target` (variants `self`, `touch`, `target`), copied from `use`; slots

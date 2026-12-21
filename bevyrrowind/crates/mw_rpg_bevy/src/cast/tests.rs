@@ -211,3 +211,63 @@ fn a_successful_spell_cast_trains_its_school_once() {
     }
     assert_eq!(app.world().resource::<Used>().0.len(), 1, "a power trains nothing");
 }
+
+/// A5b, the host half: the first spell the player knows is readied by itself with the way it leaves the hand, the
+/// cast move's release casts it, a caster without the magicka gets no move, and the next-spell press goes round.
+#[test]
+fn the_readied_spell_is_cast_at_the_moves_release() {
+    use mw_game_core::player::PlayerBody;
+    use mw_player_bevy::combat::{NextSpell, ReadiedCast};
+    use sf_action::TagId;
+    use sf_combat_bevy::{CastCue, CastMoment};
+    use super::readied::Readied;
+
+    let mut app = app();
+    let hero = player(&mut app);
+    let body = app.world_mut().spawn((PlayerBody, sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(sf_coords::WorldPos::ORIGIN, 0.0), sf_controller::MoverParams::default(), sf_coords::WorldPos::ORIGIN))).id();
+    app.update();
+    assert!(app.world().get::<ReadiedCast>(body).unwrap().variant.is_some(), "the start power readies itself");
+    let start: Vec<EffectOp> = app.world().get::<Effects>(hero).unwrap().book.known().iter().map(|id| EffectOp::Forget { source: id.clone() }).collect();
+    app.world_mut().write_message(EffectCommand::new(HERO, start));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<ReadiedCast>(body), Some(&ReadiedCast { variant: None }), "an empty book casts nothing");
+    for spell in [HEAL_SPELL, TOUCH_SPELL] {
+        learn(&mut app, spell);
+    }
+    app.update();
+    let ready = |app: &App| (app.world().resource::<Readied>().source.clone(), app.world().get::<ReadiedCast>(body).unwrap().variant);
+    assert_eq!(ready(&app), (Some(RecordId::new(HEAL_SPELL)), Some(TagId::of("self"))));
+
+    let magicka = stat(&app, hero, "magicka").1;
+    let cue = |app: &mut App, at| {
+        app.world_mut().write_message(CastCue { who: body, at });
+        for _ in 0..3 {
+            app.update();
+        }
+    };
+    cue(&mut app, CastMoment::Start);
+    assert_eq!(stat(&app, hero, "magicka").1, magicka, "nothing is spent before the release");
+    cue(&mut app, CastMoment::Cancelled);
+    cue(&mut app, CastMoment::Release);
+    assert_eq!(stat(&app, hero, "magicka").1, magicka, "a cast cut short casts nothing");
+    cue(&mut app, CastMoment::Start);
+    cue(&mut app, CastMoment::Release);
+    assert!(stat(&app, hero, "magicka").1 < magicka, "the release casts and costs");
+
+    for (press, spell, way) in [(1, TOUCH_SPELL, "touch"), (2, HEAL_SPELL, "self")] {
+        app.world_mut().write_message(NextSpell);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(ready(&app), (Some(RecordId::new(spell)), Some(TagId::of(way))), "press {press}");
+    }
+    let pool = app.world().resource::<StatTableRes>().0.find("magicka").unwrap();
+    let empty = StatOp::PoolAdjust { pool, delta: -1000.0, below_zero: false, above_max: false };
+    app.world_mut().write_message(StatCommand::new(HERO, CauseKind::Debug, vec![empty]));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(ready(&app), (Some(RecordId::new(HEAL_SPELL)), None), "no magicka: readied, but no move");
+}

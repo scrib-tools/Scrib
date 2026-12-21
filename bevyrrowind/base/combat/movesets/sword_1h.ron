@@ -204,6 +204,25 @@
             armor: [(0.0, End, 0.5)],
             windows: [Cancel([Move, Dodge, Guard], 1.1, End)],
         ),
+        // Casting (effects-adapter.md "A5b, as decided"): one move per way the readied spell leaves the hand
+        // (`variant`; the host withholds Cast without one). Morrowind's own `SpellCast` sections on the upper
+        // body, 2.0 s; the release is the clip's key (0.93 s after the section's start), and past it the cast
+        // can be left. Half walk speed as the drink (Guess).
+        "cast_self": (
+            category: Interact, classes: [Cast], from: [Any], rank: 10, variant: ["self"],
+            slots: ["cast.self"], cast: (release: 0.93), move_scale: Some(0.5), layer: Upper,
+            windows: [Cancel([Move, Dodge, Guard, Light, Heavy], 1.1, End)],
+        ),
+        "cast_touch": (
+            category: Interact, classes: [Cast], from: [Any], rank: 10, variant: ["touch"],
+            slots: ["cast.touch"], cast: (release: 0.93), move_scale: Some(0.5), layer: Upper,
+            windows: [Cancel([Move, Dodge, Guard, Light, Heavy], 1.1, End)],
+        ),
+        "cast_target": (
+            category: Interact, classes: [Cast], from: [Any], rank: 10, variant: ["target"],
+            slots: ["cast.target"], cast: (release: 0.93), move_scale: Some(0.5), layer: Upper,
+            windows: [Cancel([Move, Dodge, Guard, Light, Heavy], 1.1, End)],
+        ),
     },
     // Reactions (AN35): slots only here; each tier's rate and free point come from the
     // `mw.combat.clips.react.*` tunables at load (mw_combat::react::cook_reactions).

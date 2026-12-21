@@ -588,11 +588,12 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
         .add_message::<PlayerItemUse>()
-        .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use))
+        .add_message::<NextSpell>()
+        .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use, next_spell))
         .init_resource::<BladeFits>()
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
-        .add_systems(FixedUpdate, (advance_stance, withhold_item).chain().before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
     app.add_systems(Update, toggle_gizmos);
@@ -716,6 +717,7 @@ fn arm(
         let mut combatant = Combatant::new(fighter);
         combatant.withheld = ATTACKS;
         combatant.withheld.insert(ActionClass::Item);
+        combatant.withheld.insert(ActionClass::Cast);
         commands.entity(entity).insert((combatant, Stance::Sheathed, StancePlay::default(), LockOwner::default()));
     }
 }
@@ -727,14 +729,14 @@ pub(crate) fn spawn_lock(commands: &mut Commands, keymap: &sf_ui::Keymap, body: 
     mw_controls_bevy::bind(commands, keymap, mw_controls_bevy::Control::LockOn, lock, |_, _| {});
 }
 
-/// Withholds the attacks unless drawn (so while drawing and sheathing too); the item bit is
-/// [`withhold_item`]'s.
+/// Withholds the attacks unless drawn (so while drawing and sheathing too); the item and cast bits are
+/// [`withhold_item`]'s and [`withhold_cast`]'s.
 fn set_stance(stance: &mut Stance, combatant: &mut Combatant, to: Stance) {
     *stance = to;
-    let item = combatant.withheld.contains(ActionClass::Item);
+    let kept = [ActionClass::Item, ActionClass::Cast].map(|class| (class, combatant.withheld.contains(class)));
     combatant.withheld = if to == Stance::Drawn { ClassSet::EMPTY } else { ATTACKS };
-    if item {
-        combatant.withheld.insert(ActionClass::Item);
+    for (class, _) in kept.into_iter().filter(|(_, withheld)| *withheld) {
+        combatant.withheld.insert(class);
     }
 }
 
@@ -751,13 +753,60 @@ pub struct QuickItem {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn withhold_item(mut bodies: Query<(&Stance, Option<&QuickItem>, &mut Combatant), With<PlayerBody>>) {
     for (stance, quick, mut combatant) in &mut bodies {
-        let refuse = !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_));
-        if refuse != combatant.withheld.contains(ActionClass::Item) {
-            if refuse {
-                combatant.withheld.insert(ActionClass::Item);
-            } else {
-                combatant.withheld.remove(ActionClass::Item);
-            }
+        withhold(&mut combatant, ActionClass::Item, !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_)));
+    }
+}
+
+/// Writes `class`'s withheld bit, only when it changes.
+fn withhold(combatant: &mut Mut<Combatant>, class: ActionClass, refuse: bool) {
+    if refuse != combatant.withheld.contains(class) {
+        if refuse {
+            combatant.withheld.insert(class);
+        } else {
+            combatant.withheld.remove(class);
+        }
+    }
+}
+
+/// The spell or power the cast press uses is ready, and how it leaves the hand: the sheet's cast move
+/// whose `variant` names it plays (effects-adapter.md "A5b, as decided"). The spell host keeps it and
+/// answers the move's `sf_combat_bevy::CastCue`. `None` or absent: the press does nothing.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReadiedCast {
+    pub variant: Option<sf_action::TagId>,
+}
+
+/// Next readied spell (on the player's `PlayerControls` context); the spell host answers [`NextSpell`].
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct NextSpellAction;
+
+/// The player asked for the next spell of the book.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NextSpell;
+
+/// A press of the next-spell key → [`NextSpell`].
+fn next_spell(presses: Query<&ActionEvents, With<Action<NextSpellAction>>>, mut out: MessageWriter<NextSpell>) {
+    if presses.iter().any(|e| e.contains(ActionEvents::START)) {
+        out.write(NextSpell);
+    }
+}
+
+/// What [`withhold_cast`] reads and writes on the player's body.
+type CastGate = (Entity, &'static Stance, Option<&'static ReadiedCast>, Option<&'static sf_action_bevy::ActionVariant>, &'static mut Combatant);
+
+/// Fixed tick, before the combat gate: `Cast` is withheld without a [`ReadiedCast`] and while a draw or
+/// sheathe plays; the readied variant reaches the action step as [`sf_action_bevy::ActionVariant`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn withhold_cast(
+    mut commands: Commands,
+    mut bodies: Query<CastGate, With<PlayerBody>>,
+) {
+    for (body, stance, readied, shown, mut combatant) in &mut bodies {
+        let variant = readied.and_then(|r| r.variant);
+        withhold(&mut combatant, ActionClass::Cast, variant.is_none() || matches!(stance, Stance::Changing(_)));
+        if shown.and_then(|s| s.0) != variant {
+            commands.entity(body).insert(sf_action_bevy::ActionVariant(variant));
         }
     }
 }

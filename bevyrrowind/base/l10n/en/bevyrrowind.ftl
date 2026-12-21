@@ -24,6 +24,8 @@ keybind-gameplay-attack = Attack
 keybind-gameplay-heavy_attack = Heavy Attack
 keybind-gameplay-guard = Guard
 keybind-gameplay-ready_weapon = Ready Weapon
+keybind-gameplay-cast = Cast Spell
+keybind-gameplay-next_spell = Next Spell
 keybind-gameplay-lock_on = Lock On
 keybind-gameplay-quicksave = Quicksave
 keybind-gameplay-quickload = Quickload
@@ -436,3 +438,11 @@ lock-trap-sprung = The trap goes off.
 lock-forced = The lock gives way.
 lock-uses = Uses left:
 lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. Esc leaves.
+
+## Casting (mw_rpg_bevy cast/readied.rs)
+spell-readied = { $name }
+spell-none = You know no spell you can cast.
+spell-no-magicka = You do not have enough magicka.
+spell-silenced = You are silenced.
+spell-recharging = You have already used that power today.
+spell-failed = The spell failed.

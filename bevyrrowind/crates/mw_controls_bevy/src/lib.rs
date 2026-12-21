@@ -111,6 +111,10 @@ pub enum Control {
     Guard,
     /// Ready / sheathe the weapon (Morrowind's F).
     ReadyWeapon,
+    /// Casts the readied spell or power (`ActionClass::Cast`).
+    Cast,
+    /// Readies the next spell of the book.
+    NextSpell,
     /// Lock on to the best target, or release it (combat.md "Lock-on and camera").
     LockOn,
     /// Save / load the quick slot (`saves.rs`).
@@ -119,7 +123,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 22] = [
+    pub const ALL: [Control; 24] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -139,6 +143,8 @@ impl Control {
         Control::HeavyAttack,
         Control::Guard,
         Control::ReadyWeapon,
+        Control::Cast,
+        Control::NextSpell,
         Control::LockOn,
         Control::QuickSave,
         Control::QuickLoad,
@@ -165,6 +171,8 @@ impl Control {
             Control::HeavyAttack => "heavy_attack",
             Control::Guard => "guard",
             Control::ReadyWeapon => "ready_weapon",
+            Control::Cast => "cast",
+            Control::NextSpell => "next_spell",
             Control::LockOn => "lock_on",
             Control::QuickSave => "quicksave",
             Control::QuickLoad => "quickload",
@@ -206,6 +214,10 @@ impl Control {
             // Held; toggle is the player's setting.
             Control::Guard => button(&["mouse:Right", "pad:LeftTrigger"]).press(PressMode::Hold),
             Control::ReadyWeapon => keys("key:KeyF"),
+            // X casts what is readied, Z readies the next (effects-adapter.md A5b): both free on foot, under the left
+            // hand. On a pad the left trigger, Skyrim's left-hand cast.
+            Control::Cast => button(&["key:KeyX", "pad:LeftTrigger2"]),
+            Control::NextSpell => button(&["key:KeyZ", "pad:DPadLeft"]),
             // The wheel click (Elden Ring, Dark Souls III on PC; Q went to Use Secondary, `IN47c`);
             // R3 on a pad.
             Control::LockOn => button(&["mouse:Middle", "pad:RightThumb"]),

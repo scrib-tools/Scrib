@@ -1,6 +1,6 @@
 //! Spellcasting on the host (effects-adapter.md "Casting rules", slice A5a): a player's cast
 //! request becomes the framework's `Cast` op on the player's effects, and touch casts land on
-//! their contact. No input or spell menu here (A5b: `mw_player_bevy`).
+//! their contact. The player's input, readied spell and feedback: [`readied`].
 //!
 //! - **Request, then host** (effects.md "Co-op": clients send intents, the host makes ops): a
 //!   [`CastRequest`] (player, spell id, the contact the caller found) becomes
@@ -14,8 +14,8 @@
 //!   (`Delivery::inflict`, one fixed tick later); target entries come back as
 //!   `EffectRequest::Launch` and are logged and dropped until projectiles own them (adapter
 //!   "Later: bolts and area").
-//! - **Outcome** ([`report_casts`]): the player's refused and failed casts are logged; the
-//!   message boxes (`sMagicSkillFail`, `sMagicInsufficientSP`, `sPowerAlreadyUsed`) are A5b's HUD.
+//! - **Outcome** ([`report_casts`]): the player's refused and failed casts are logged; the words on screen are
+//!   [`readied`]'s.
 //! - **Skill use** ([`spell_skill_uses`], `FixedUpdate` after `EffectSystems::Out`): a successful
 //!   cast by the player of a source of class `Cast` (a SPEL of type Spell) without the always
 //!   succeeds flag (`spellIncreasesSkill`, `OpenMW` `ca5e2576` `spellutil.cpp:332-335`) uses the
@@ -26,8 +26,7 @@
 //!   request from the player at the click-selected actor, learning the spell first if the book
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
-//! Not yet: the cast animation and its release frame (the action layer, A5b: the request is the
-//! release), breaking Invisibility on a cast (A7), NPC casts (AI).
+//! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -46,6 +45,8 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+
+pub mod readied;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
 // tunables: const (record format fact)
@@ -69,6 +70,7 @@ pub fn add(app: &mut App) {
         .add_systems(Update, (apply_cast_requests, report_casts))
         .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests))
         .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
+    readied::add(app);
 }
 
 /// The effect tables a cast's school is read from.
@@ -172,7 +174,7 @@ pub fn deliver_casts(
     }
 }
 
-/// The player's cast outcomes, logged until the HUD shows them (A5b).
+/// The player's cast outcomes in the log (on screen: [`readied`]).
 pub fn report_casts(mut events: MessageReader<EffectMessage>) {
     let player = StatOwner::Player(HOST_KEY);
     for EffectMessage(event) in events.read() {

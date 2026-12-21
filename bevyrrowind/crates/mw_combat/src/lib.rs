@@ -159,7 +159,7 @@ mod tests {
 
     /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike
     /// `Start`..`Hit`, follow-throughs), the roll and the guard's library clips.
-    const CLIP_LENGTHS: [(&str, f32); 18] = [
+    const CLIP_LENGTHS: [(&str, f32); 21] = [
         ("attack.sword_1h.chop", 0.80),
         ("attack.sword_1h.chop.small", 0.333),
         ("attack.sword_1h.chop.medium", 0.333),
@@ -180,6 +180,10 @@ mod tests {
         ("guard.sword_1h.break", 1.07),
         // C32 `pose:drink` (mw_graphs `drink.pose.ron`, keys to 1.4 s).
         ("use.drink", 1.4),
+        // `SpellCast` sections (Start..Stop of the install's keys).
+        ("cast.self", 2.0),
+        ("cast.touch", 2.0),
+        ("cast.target", 2.0),
     ];
 
     pub(crate) fn first_candidates(slot: &str) -> Option<f32> {
@@ -210,8 +214,8 @@ mod tests {
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
         let slots = sheet_slots(&SWORD_1H).unwrap();
-        // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink; C27: + the medium and heavy rolls.
-        assert_eq!(slots.len(), 26, "{slots:?}");
+        // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink; C27: + the medium and heavy rolls; A5b: + three casts.
+        assert_eq!(slots.len(), 29, "{slots:?}");
         assert!(["dodge.backstep", "react.knockdown", "react.knockdown.get_up", "use.drink"].iter().all(|s| slots.iter().any(|x| x == s)), "{slots:?}");
         // C32: the drink walks at half speed on the upper body, sips at 0.8 s, and no warning names it.
         let drink = sheet.rules.iter().find(|r| r.id == "sword_1h.use").expect("the use move");

@@ -75,6 +75,10 @@ sf_calendar = { workspace = true, features = ["bevy"] }
 # The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,
 # `ProbeQuery`); Bevy-free, already in the graph through `sf_physics_bevy`.
 sf_controller.workspace = true
+# The player's casting: key, cast move and readied spell (`cast::readied`); in the graph through `mw_scripts_bevy`.
+mw_player_bevy.workspace = true
+sf_action.workspace = true
+sf_combat_bevy.workspace = true
 # `ActionBody`: where the player stands, for a drop (already in the graph through `mw_player_bevy`).
 sf_action_bevy.workspace = true
 # `Readiness`: whether the player's weapon is drawn for a bash (`bash`, IN37c3); already in the graph.
