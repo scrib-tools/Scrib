@@ -32,6 +32,7 @@ pub use mw_game_core::perf::{Off, Part};
 pub mod console_ab;
 pub mod console_ab_model;
 pub mod flip_ab;
+pub mod machine;
 pub mod tunables;
 
 /// Default benchmark window, physical pixels (the stored baselines).

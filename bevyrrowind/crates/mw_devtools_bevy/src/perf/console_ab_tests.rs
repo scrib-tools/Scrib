@@ -167,6 +167,8 @@ fn a_synthetic_stream_gives_the_known_delta_and_a_ledger_line() {
     let at = lines.iter().position(|l| l.contains("console `ab test.ab.live 1,2`")).expect("the ledger line");
     assert_eq!(lines[at + 1], "2026-12-01 | older | m | v | s", "newest first, before the older entries");
     assert!(lines[at].contains("+2.50"), "{}", lines[at]);
+    // What it ran at: window, upscaler, build, power. A test world has no window or battery reading: "?".
+    assert!(lines[at].contains("window ?, ?, dev build, ?, tree test"), "{}", lines[at]);
     assert_eq!(file.matches("console `ab test.ab.live").count(), 1);
 }
 
@@ -347,4 +349,29 @@ fn the_ledger_line_goes_first_among_the_entries_in_either_line_ending() {
 fn an_abort_names_itself_in_words() {
     assert!(Abort::Moved.text().starts_with("moved"));
     assert!(Abort::Unfocused.text().starts_with("unfocused"));
+}
+
+#[test]
+fn the_ledger_line_says_what_it_ran_at_and_flags_battery() {
+    use crate::perf::console_ab_model::Meta;
+    let meta = Meta {
+        date: "2026-12-21".to_owned(),
+        tree: "abc1234".to_owned(),
+        scene: Some("level-village".to_owned()),
+        camera: None,
+        preset: "high".to_owned(),
+        window: Some((2560, 1440)),
+        render: Some((1707, 960)),
+        upscaler: Some("DLSS quality".to_owned()),
+        build: "release",
+        on_battery: Some(true),
+    };
+    let line = meta.place();
+    assert!(line.contains("window 2560x1440, render 1707x960, DLSS quality, release build, battery, tree abc1234"), "{line}");
+    assert_eq!(meta.with_power_note("B slower".to_owned()), "B slower; on battery: not comparable");
+    let same = Meta { render: Some((2560, 1440)), on_battery: Some(false), ..meta };
+    let line = same.place();
+    assert!(line.contains("window 2560x1440, DLSS quality, release build, mains,"), "{line}");
+    assert!(!line.contains("render "), "{line}");
+    assert_eq!(same.with_power_note("B slower".to_owned()), "B slower");
 }

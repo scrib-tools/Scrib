@@ -194,8 +194,7 @@ impl Probe for MachineProbe {
     }
 
     fn battery_status(&self) -> Option<u32> {
-        let out = output("powershell", &["-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_Battery).BatteryStatus"])?;
-        out.lines().find_map(|l| l.trim().parse().ok())
+        mw_devtools_bevy::perf::machine::read_battery_status().flatten()
     }
 
     fn power_overlay(&self) -> Option<String> {
@@ -230,15 +229,7 @@ pub fn parse_power_scheme(out: &str) -> Option<String> {
     Some(if name.is_empty() { guid.to_owned() } else { format!("{name} ({guid})") })
 }
 
-/// AC or battery from `Win32_Battery.BatteryStatus` (1 discharging, 2 on AC, 3 full, 4-5 low/critical, 6-9 charging).
-pub fn power_source(status: Option<u32>) -> String {
-    match status {
-        None => "AC (no battery)".to_owned(),
-        Some(2 | 3 | 6..=9) => "AC".to_owned(),
-        Some(1 | 4 | 5) => "**battery**".to_owned(),
-        Some(s) => format!("unknown (battery status {s})"),
-    }
-}
+pub use mw_devtools_bevy::perf::machine::power_source;
 
 /// `YYYY-MM-DD HH:MM:SS UTC` (civil-from-days, Howard Hinnant).
 pub fn utc(unix_s: f64) -> String {

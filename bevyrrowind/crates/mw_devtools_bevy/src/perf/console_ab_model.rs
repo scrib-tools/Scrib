@@ -361,13 +361,8 @@ impl Measured {
 
     /// The one ledger line (`docs/ledger/perf.md` format: date | tried | measured | verdict | source).
     pub fn ledger_line(&self, meta: &Meta) -> String {
-        let place = format!(
-            "scene {}, camera {}, {}, tree {}",
-            meta.scene.as_deref().unwrap_or("none"),
-            meta.camera.as_deref().unwrap_or("none"),
-            meta.preset,
-            meta.tree
-        );
+        let place = meta.place();
+        let verdict = meta.with_power_note(self.verdict());
         let (tried, measured) = match self {
             Self::Ab { schedule, deltas, passes, gpu_timed, .. } => {
                 let d = |m: Metric| deltas.iter().find(|d| d.metric == m).map_or_else(|| "?".to_owned(), |d| format!("{} ({}..{})", signed(d.median), signed(d.min), signed(d.max)));
@@ -393,7 +388,7 @@ impl Measured {
                 )
             }
         };
-        format!("{} | {tried} | {measured} | {} | console `ab` / `sweep`, mw_devtools_bevy perf/console_ab.rs", meta.date, self.verdict())
+        format!("{} | {tried} | {measured} | {} | console `ab` / `sweep`, mw_devtools_bevy perf/console_ab.rs", meta.date, verdict)
     }
 }
 
@@ -406,6 +401,48 @@ pub struct Meta {
     pub scene: Option<String>,
     pub camera: Option<String>,
     pub preset: String,
+    /// The window's physical size; `None` when there is no window.
+    pub window: Option<(u32, u32)>,
+    /// The main view's render size (shown only when it differs from the window).
+    pub render: Option<(u32, u32)>,
+    /// The temporal resolve running: `MSAA`, `TAA`, `DLSS quality`...; `None` when unknown.
+    pub upscaler: Option<String>,
+    /// `dev` / `release` (`perf::build_label`).
+    pub build: &'static str,
+    /// `None` when the power source could not be read.
+    pub on_battery: Option<bool>,
+}
+
+impl Meta {
+    /// Where it ran: scene, camera, preset, window (and render size when it differs), upscaler, build,
+    /// power source, tree. An unknown value prints `?`.
+    pub fn place(&self) -> String {
+        let size = |s: Option<(u32, u32)>| s.map_or_else(|| "?".to_owned(), |(w, h)| format!("{w}x{h}"));
+        let render = match (self.window, self.render) {
+            (w, Some(r)) if w != Some(r) => format!(", render {}", size(Some(r))),
+            _ => String::new(),
+        };
+        let power = match self.on_battery {
+            Some(true) => "battery",
+            Some(false) => "mains",
+            None => "?",
+        };
+        format!(
+            "scene {}, camera {}, {}, window {}{render}, {}, {} build, {power}, tree {}",
+            self.scene.as_deref().unwrap_or("none"),
+            self.camera.as_deref().unwrap_or("none"),
+            self.preset,
+            size(self.window),
+            self.upscaler.as_deref().unwrap_or("?"),
+            self.build,
+            self.tree
+        )
+    }
+
+    /// The verdict, with "on battery: not comparable" when the power source was the battery.
+    pub fn with_power_note(&self, verdict: String) -> String {
+        if self.on_battery == Some(true) { format!("{verdict}; on battery: not comparable") } else { verdict }
+    }
 }
 
 /// `YYYY-MM-DD` (UTC) of a Unix time.

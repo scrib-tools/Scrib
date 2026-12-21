@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
+use bevy_camera::{Camera, MainPassResolutionOverride};
 use bevy_diagnostic::DiagnosticsStore;
 use bevy_ecs::prelude::*;
 use bevy_log::info;
@@ -38,6 +39,8 @@ use mw_game_core::exterior::ExteriorCamera;
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_console_bevy::{ConsoleAppExt, ConsoleOpen, DevConsole};
 use sf_diag_bevy::DiagScenario;
+use sf_sky_bevy::sf_sky::Upscaling;
+use sf_sky_bevy::ActiveUpscaling;
 use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec};
 use sf_diag_bevy::sf_diag::sweep::SweepSchedule;
 use sf_tunables_bevy::sf_tunables::{self, Def, Source, Unit, def};
@@ -321,7 +324,30 @@ fn collect_meta(world: &mut World) -> Meta {
         format!("{:.0} {:.0} {:.0} yaw {:.0}", pos.x, pos.y, pos.z, yaw.to_degrees())
     });
     let preset = world.get_resource::<Tunables>().and_then(|t| t.id("sf.graphics_preset").map(|id| t.get(id).to_string())).unwrap_or_else(|| "preset unknown".to_owned());
-    Meta { date: civil_date(secs), tree: tree_label(), scene: mw_game_core::scenes::active().map(|s| s.name.clone()), camera, preset }
+    let window = world.query_filtered::<&Window, With<PrimaryWindow>>().iter(world).next().map(|w| (w.physical_width(), w.physical_height()));
+    // The main view's render size: the upscaler's override, else the camera's target.
+    let render = world
+        .query_filtered::<(&Camera, Option<&MainPassResolutionOverride>), With<ExteriorCamera>>()
+        .iter(world)
+        .next()
+        .and_then(|(c, o)| o.map(|o| (o.0.x, o.0.y)).or_else(|| c.physical_target_size().map(|s| (s.x, s.y))));
+    let upscaler = world.get_resource::<ActiveUpscaling>().map(|a| match a.0 {
+        Upscaling::Off => "MSAA".to_owned(),
+        Upscaling::Taa => "TAA".to_owned(),
+        Upscaling::Dlss(q) => format!("DLSS {}", q.name()),
+    });
+    Meta {
+        date: civil_date(secs),
+        tree: tree_label(),
+        scene: mw_game_core::scenes::active().map(|s| s.name.clone()),
+        camera,
+        preset,
+        window,
+        render,
+        upscaler,
+        build: super::build_label(),
+        on_battery: if cfg!(test) { None } else { super::machine::read_on_battery() },
+    }
 }
 
 /// `<short commit>` plus `+dirty N` (tracked files changed) of the folder the game runs from.

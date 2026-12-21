@@ -51,6 +51,9 @@ and stats `sf_diag::flip_ab` / `sf_diag::sweep`). Camera still, window focused:
 - Ends with no number ("moved", "unfocused", "stopped") when the camera moves past `still_m`/`still_deg`, the window loses focus,
   the console opens again or `stop`; the console layer's value always goes back. One line is added at the top of the entries of
   `docs/ledger/perf.md` (found from the working folder or the exe's; an installed copy without it prints the line instead).
+  The line says what it ran at: window size (and the render size when it differs), upscaler (MSAA / TAA / DLSS mode), build
+  (dev / release), mains or battery (`?` when unknown); on battery the verdict adds "on battery: not comparable"
+  (`perf/console_ab_model.rs` `Meta::place`, filled by `collect_meta`; the power reader is `perf/machine.rs`, shared with the suite).
 - Refused: unknown tunable or value, `restart`/`bake` or start-up switches, another run or the Features panel's quick A/B, a
   benchmark run (use `--ab` / `perf suite`).
 
