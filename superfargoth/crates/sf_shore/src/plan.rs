@@ -165,6 +165,12 @@ impl ShorePlanner {
                 drift_cycle: drift.cycle,
                 seep: 1.0,
                 river_rim: s.join.river_rim,
+                damp_wet: s.look.wet_depth,
+                damp_film: s.look.film,
+                damp_spread: s.look.spread,
+                damp_film_time: s.look.film_time,
+                damp_dry: s.look.dry_time,
+                front_reach: s.look.front_reach,
             });
             let state: SeaState = self.waves.pack(t, self.swell_gain);
             swells.push(SwellParams::new(&state, i.shape).with_origin(i.grid_origin));

@@ -745,7 +745,7 @@ fn a_swell_enters_at_the_rim_runs_up_the_slope_and_drains_back() {
 #[test]
 fn the_water_params_layout_matches_the_shader_struct() {
     // WaterParams field order is the WGSL struct's (`shore_water.wesl`); a moved field would be a silent GPU bug.
-    let p = WaterParams { dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 6.0, manning: 7.0, calm: 8.0, rim: 9.0, swell_gain: 10.0, foam_gain: 11.0, foam_life: 12.0, drift_reset: 1, reset: 0, drift_cycle: 13.0, seep: 1.0, river_rim: 14.0 };
+    let p = WaterParams { dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 6.0, manning: 7.0, calm: 8.0, rim: 9.0, swell_gain: 10.0, foam_gain: 11.0, foam_life: 12.0, drift_reset: 1, reset: 0, drift_cycle: 13.0, seep: 1.0, river_rim: 14.0, damp_wet: 15.0, damp_film: 16.0, damp_spread: 17.0, damp_film_time: 18.0, damp_dry: 19.0, front_reach: 20.0 };
     let b = p.to_bytes();
     for (k, want) in [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0].iter().enumerate() {
         assert_eq!(f32::from_le_bytes(b[k * 4..k * 4 + 4].try_into().unwrap()), *want);

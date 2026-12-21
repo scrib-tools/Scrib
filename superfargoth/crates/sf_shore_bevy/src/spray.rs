@@ -144,6 +144,8 @@ pub struct SprayView {
     pub shadow_extents: [f32; 2],
     pub scene_offset: [f32; 2],
     pub domain: f32,
+    /// Smallest radius in pixels a drop is drawn at (`shore.spray.min_px`); the 12 B after `domain` were padding.
+    pub min_px: f32,
 }
 
 impl SprayView {
@@ -171,6 +173,7 @@ impl SprayView {
         put_vec2(&mut b, 400, self.shadow_extents);
         put_vec2(&mut b, 408, self.scene_offset);
         put_f32(&mut b, 416, self.domain);
+        put_f32(&mut b, 420, self.min_px);
         b
     }
 }
@@ -436,19 +439,18 @@ pub struct SprayDrawPipelines<'a> {
 // ---------------------------------------------------------------------------------------------------------------
 
 const PHASE_INDEX: [f64; 3] = [1.3312, 1.3340, 1.3395];
-const PHASE_RAYS: usize = 60_000;
 
 /// `phaseTable()` (`optics.ts:15-51`): radiance of a water ball per unit illuminance against the sun angle, RGB.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-pub fn phase_table() -> Vec<f32> {
+pub fn phase_table(rays: usize) -> Vec<f32> {
     let size = PHASE_SIZE;
     let mut out = vec![0.0f32; size * 4];
     for (channel, n) in PHASE_INDEX.iter().enumerate() {
         let n = *n;
         let mut energy = vec![0.0f64; size];
-        for k in 0..PHASE_RAYS {
-            let b = ((k as f64 + 0.5) / PHASE_RAYS as f64).sqrt();
+        for k in 0..rays {
+            let b = ((k as f64 + 0.5) / rays as f64).sqrt();
             let i = b.asin();
             let r = (b / n).asin();
             let c = i.cos();
@@ -466,7 +468,7 @@ pub fn phase_table() -> Vec<f32> {
                 };
                 let angle = if angle > std::f64::consts::PI { 2.0 * std::f64::consts::PI - angle } else { angle };
                 let at = ((angle / std::f64::consts::PI) * size as f64).floor().min(size as f64 - 1.0) as usize;
-                energy[at] += share / PHASE_RAYS as f64;
+                energy[at] += share / rays as f64;
             }
         }
         let raw: Vec<f64> = (0..size)
@@ -620,6 +622,8 @@ pub struct SprayGpu {
     pub surf_gain: f32,
     /// Seconds that the virtual shutter stays open, sets the length of the streaks (`Spray.ts:118`).
     pub shutter: f32,
+    /// Smallest radius in pixels a drop is drawn at (`shore.spray.min_px`).
+    pub min_px: f32,
     /// Ring slope xz, foam, wetness in a window around the viewer (`Spray.ts:112`, `[cx, cz, extent]`).
     pub landing_window: [f32; 3],
     /// Ping-pong index of the buffer the last step wrote (`Spray.ts:124`).
@@ -647,7 +651,7 @@ impl SprayGpu {
     /// (`Spray.ts:146-196`).
     #[must_use]
     #[allow(clippy::too_many_lines)]
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, phase_rays: usize) -> Self {
         let storage_copy = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
         let buffer = |label: &str, bytes: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
@@ -672,7 +676,7 @@ impl SprayGpu {
 
         let (landing, landing_view) = make_texture(device, "spray.landing", LANDING_SIZE, LANDING_SIZE, 1, 1, TextureFormat::Rgba16Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let (phase, phase_view) = make_texture(device, "spray.phase", PHASE_SIZE as u32, 1, 1, 1, TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
-        write_f16_texture(queue, &phase, PHASE_SIZE as u32, 1, &phase_table());
+        write_f16_texture(queue, &phase, PHASE_SIZE as u32, 1, &phase_table(phase_rays));
         let veil = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("spray.veil"),
             size: wgpu::Extent3d { width: VEIL_SIZE, height: VEIL_SIZE, depth_or_array_layers: 1 },
@@ -725,6 +729,7 @@ impl SprayGpu {
             splashes: Splashes::new(f64::from((CAPACITY >> 1).min(12_000))),
             surf_gain: 1.0,
             shutter: 1.0 / 110.0,
+            min_px: sf_shore::tunables::SPRAY_MIN_PX.default_value(),
             landing_window: [0.0, 0.0, LANDING_EXTENT],
             flip: 0,
             index: 0,
@@ -1069,6 +1074,7 @@ impl SprayGpu {
             shadow_extents: [0.0, 0.0],
             scene_offset: [targets.scene_offset[0] as f32, targets.scene_offset[1] as f32],
             domain: self.last_domain,
+            min_px: self.min_px,
         };
         queue.write_buffer(&self.view_uniform, 0, &view.to_bytes());
 

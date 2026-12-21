@@ -52,9 +52,6 @@ pub const SAND_NOISE_SIZE: u32 = 1024; // tunables: const (texture format: baked
 pub const SAND_RIPPLE_SIZE: u32 = 512; // tunables: const (texture format: baked map edge)
 /// Side of the ripple relaxation's field grid, cells (`RIPPLE_GRID`).
 const RIPPLE_GRID: u32 = 128;
-/// Relaxation steps of the wind ripple field, then of the wave field (`WIND_STEPS`, `WAVE_STEPS`).
-const WIND_STEPS: u32 = 420;
-const WAVE_STEPS: u32 = 1300;
 /// `BakeParams` size, bytes (seven 4-byte fields, padded to 16).
 const BAKE_PARAMS_SIZE: usize = 32; // tunables: const (layout: uniform size in bytes)
 /// Every bake entry point of `shaders/sand_bake.wesl`, in the order the bake runs them.
@@ -98,13 +95,31 @@ pub struct SandMapHandles {
 
 /// Main world: the sand maps' images, made once when the first terrain is set up; `ready` turns true once the render
 /// world's startup bake finished (the terrain material samples the images regardless).
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Resource, Clone, Debug)]
 pub struct SandMaps {
     pub handles: SandMapHandles,
     pub created: bool,
     pub rev: u64,
     pub ready: Arc<AtomicBool>,
     pub bake_ms: f32,
+    /// Relaxation steps of the wind ripple field and in all with the wave field's (`terrain.sand_look.wind_steps`,
+    /// `terrain.sand_look.ripple_steps`), read from the settings when the maps are made: the bake runs once.
+    pub wind_steps: u32,
+    pub ripple_steps: u32,
+}
+
+impl Default for SandMaps {
+    fn default() -> Self {
+        Self {
+            handles: SandMapHandles::default(),
+            created: false,
+            rev: Default::default(),
+            ready: Arc::default(),
+            bake_ms: Default::default(),
+            wind_steps: crate::TERRAIN_SAND_WIND_STEPS.default_value(),
+            ripple_steps: crate::TERRAIN_SAND_RIPPLE_STEPS.default_value(),
+        }
+    }
 }
 
 impl SandMaps {
@@ -163,6 +178,8 @@ struct SandBakeMain {
     shader: Handle<Shader>,
     ids: [AssetId<Image>; 6],
     ready: Arc<AtomicBool>,
+    wind_steps: u32,
+    ripple_steps: u32,
 }
 
 struct SandBakeGpu {
@@ -241,6 +258,8 @@ pub(crate) fn extract(main: ResMut<MainWorld>, mut bake: ResMut<SandBakeRender>,
                 shader,
                 ids: [h.grain_color.id(), h.grain_shape.id(), h.detail_color.id(), h.detail_shape.id(), h.noise.id(), h.ripple.id()],
                 ready: maps.ready.clone(),
+                wind_steps: maps.wind_steps,
+                ripple_steps: maps.ripple_steps,
             });
         }
         _ => bake.main = None,
@@ -458,6 +477,7 @@ pub(crate) fn run(mut bake: ResMut<SandBakeRender>, device: Res<RenderDevice>, c
         return;
     }
     let Some(gpu) = bake.gpu.as_ref() else { return };
+    let (steps, wind_steps) = bake.main.as_ref().map_or((0, 0), |m| (m.ripple_steps, m.wind_steps.min(m.ripple_steps)));
     let mut pipes = Vec::with_capacity(12);
     for id in ids {
         let Some(p) = cache.get_compute_pipeline(id) else { return };
@@ -517,18 +537,20 @@ pub(crate) fn run(mut bake: ResMut<SandBakeRender>, device: Res<RenderDevice>, c
         let group = gpu.group(d, &gpu.noise_params, &gpu.noise_mips[m - 1], sd1, &gpu.noise_mips[m], st1, se0, se1, &gpu.field_a, &gpu.field_b);
         dispatch(SHRINK16, &group, s(size), s(size));
     }
-    // 3. Ripple envelope: seed, the 1300 relaxation steps, then pack.
+    // 3. Ripple envelope: seed, the relaxation steps (1300 by default), then pack.
     let grid = s(RIPPLE_GRID);
     let group = gpu.group(d, &gpu.ripple_wind, sd0, sd1, st0, st1, se0, se1, &gpu.field_b, &gpu.field_a);
     dispatch(RIPPLE_SEED, &group, grid, grid);
-    for i in 0..WAVE_STEPS {
-        let params = if i < WIND_STEPS { &gpu.ripple_wind } else { &gpu.ripple_wave };
+    for i in 0..steps {
+        let params = if i < wind_steps { &gpu.ripple_wind } else { &gpu.ripple_wave };
         let (read, write) = if i % 2 == 0 { (&gpu.field_a, &gpu.field_b) } else { (&gpu.field_b, &gpu.field_a) };
         let group = gpu.group(d, params, sd0, sd1, st0, st1, se0, se1, read, write);
         dispatch(RIPPLE_RELAX, &group, grid, grid);
     }
     let ripple = s(SAND_RIPPLE_SIZE);
-    let group = gpu.group(d, &gpu.ripple_pack, sd0, sd1, &gpu.ripple_view, st1, se0, se1, &gpu.field_a, &gpu.field_b);
+    // The last step wrote `field_a` after an even count, `field_b` after an odd one.
+    let (last, other) = if steps % 2 == 0 { (&gpu.field_a, &gpu.field_b) } else { (&gpu.field_b, &gpu.field_a) };
+    let group = gpu.group(d, &gpu.ripple_pack, sd0, sd1, &gpu.ripple_view, st1, se0, se1, last, other);
     dispatch(RIPPLE_PACK, &group, ripple, ripple);
     }
     span.end(&mut pass);
@@ -545,6 +567,23 @@ pub(crate) fn run(mut bake: ResMut<SandBakeRender>, device: Res<RenderDevice>, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bake's step counts default to Swash's (1300 in all, 420 of them the wind's), come from the settings when the
+    /// maps are made, and the pack reads the buffer the last step wrote whatever the parity.
+    #[test]
+    fn the_ripple_bake_steps_default_to_swash_and_follow_the_settings() {
+        let maps = SandMaps::default();
+        assert_eq!((maps.ripple_steps, maps.wind_steps), (1300, 420));
+        let s = crate::TerrainSettings::default();
+        assert_eq!((s.sand_ripple_steps, s.sand_wind_steps), (1300, 420));
+        let mut store = sf_tunables::Tunables::default();
+        store.register_any(&crate::TERRAIN_SAND_RIPPLE_STEPS).expect("registers");
+        let id = store.id_of(&crate::TERRAIN_SAND_RIPPLE_STEPS).expect("registered");
+        store.write(id, 801, sf_tunables::SetBy::User).expect("in range");
+        let tuned = crate::TerrainSettings { sand_ripple_steps: store.read(id), ..s };
+        assert_eq!(tuned.sand_ripple_steps, 801);
+        assert_eq!(crate::TERRAIN_SAND_RIPPLE_STEPS.meta().lifetime, sf_tunables::Lifetime::Bake);
+    }
 
     /// The images are made once per process with Swash's formats, mip chains, usage and sampler (`SandMaps.ts`).
     #[test]

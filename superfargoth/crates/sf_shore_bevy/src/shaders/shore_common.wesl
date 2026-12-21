@@ -26,8 +26,10 @@ struct WaterParams {
   seaLevel: f32, g: f32, manning: f32, calm: f32,
   rim: f32, swellGain: f32, foamGain: f32, foamLife: f32,
   driftReset: u32, reset: u32, driftCycle: f32, seep: f32,
-  // J3 (water-seams.md "Design 2"): the held-water rim's sponge width, m, then padding to the 80 B uniform size.
-  riverRim: f32, riverPad0: f32, riverPad1: f32, riverPad2: f32,
+  // J3 (water-seams.md "Design 2"): the held-water rim's sponge width, m. Then the stones' wetting (shore.stone.*) and the
+  // fronts' widest face (shore.front.reach), and padding to the 96 B uniform size.
+  riverRim: f32, dampWet: f32, dampFilm: f32, dampSpread: f32,
+  dampFilmTime: f32, dampDry: f32, frontReach: f32, damPad0: f32,
 }
 
 struct Impulses {

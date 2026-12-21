@@ -12,8 +12,9 @@ use bevy_camera::Camera;
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3};
 use bevy_transform::components::GlobalTransform;
-use sf_audio::surf::{AudioFrame, ShoreMap, SurfSector};
+use sf_audio::surf::{AudioFrame, ShoreMap, SurfSector, SurfTuning};
 use sf_audio_bevy::surf::SurfAudio;
+use sf_shore::tunables as t;
 use sf_shore::{ShoreFrame, ShoreSettings, ShoreSetup};
 use sf_tunables_bevy::Tunables;
 
@@ -104,6 +105,30 @@ pub(crate) fn hearing(
     }
 }
 
+/// The synth's values from the `shore.audio.*` tunables (registered by `ShoreSettings::read`, called first).
+pub(crate) fn surf_tuning(store: &Tunables) -> Option<SurfTuning> {
+    // Through the shortest decimal, so a default of 0.39 reaches the synth as 0.39, not as the f32's 0.38999998.
+    let f = |d: &sf_tunables::Def<f32>| store.id_of(d).ok().map(|id| {
+        let v = store.read(id);
+        v.to_string().parse::<f64>().unwrap_or_else(|_| f64::from(v))
+    });
+    Some(SurfTuning {
+        soft_limit: store.id_of(&t::AUDIO_SOFT_LIMIT).ok().map(|id| store.read(id))?,
+        reference_distance: f(&t::AUDIO_REFERENCE_DISTANCE)?,
+        soften_hz: f(&t::AUDIO_SOFTEN_HZ)?,
+        contrast: f(&t::AUDIO_CONTRAST)?,
+        contrast_seconds: f(&t::AUDIO_CONTRAST_SECONDS)?,
+        settle_seconds: f(&t::AUDIO_SETTLE_SECONDS)?,
+        grain_reach: f(&t::AUDIO_GRAIN_REACH)?,
+        foam_margin: f(&t::AUDIO_FOAM_MARGIN)?,
+        ear_height: f(&t::AUDIO_EAR_HEIGHT)?,
+        output_gain: f(&t::AUDIO_OUTPUT_GAIN)?,
+        deep_gain: f(&t::AUDIO_DEEP_GAIN)?,
+        deep_width: f(&t::AUDIO_DEEP_WIDTH)?,
+        wind_scale: f(&t::AUDIO_WIND_SCALE)?,
+    })
+}
+
 /// Fills [`SurfAudio`] from the shore's state each frame (after the spray drive, which reads the active camera). Does
 /// nothing when the audio plugin is not in the app.
 #[allow(clippy::too_many_arguments)]
@@ -123,6 +148,9 @@ pub(crate) fn drive_shore_audio(
         return;
     };
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else { return };
+    if let Some(tuning) = surf_tuning(&tunables) {
+        audio.tuning = tuning;
+    }
     if !settings.audio {
         audio.enabled = false;
         return;
@@ -243,6 +271,38 @@ mod tests {
         let mut packed = [0.0f32; sf_audio::surf::FRAME_SIZE];
         sf_audio::surf::pack_frame(&f, &mut packed);
         assert_eq!(packed[sf_audio::surf::FRAME_SECTORS + 3 * 4], 0.7);
+    }
+
+    /// The `shore.audio.*` values equal Swash's (what the synth ran on before they were declared) and an override reaches
+    /// the synth's tuning, and from there the sound.
+    #[test]
+    fn the_surf_tunables_default_to_swash_and_an_override_reaches_the_synth() {
+        let mut store = Tunables(Store::default());
+        for d in sf_shore::TUNABLES {
+            store.0.register_any(*d).expect("registers");
+        }
+        assert_eq!(surf_tuning(&store), Some(SurfTuning::SWASH), "defaults are the old constants");
+        let id = store.id_of(&t::AUDIO_OUTPUT_GAIN).expect("registered");
+        store.write(id, 0.5, SetBy::User).expect("in range");
+        let tuned = surf_tuning(&store).expect("reads");
+        assert_eq!(tuned.output_gain, 0.5);
+        // The same wind blows quieter through the synth at half the output gain.
+        let level = |tuning: &SurfTuning| {
+            let mut synth = sf_audio::surf::SurfSynth::new(sf_audio::surf::SAMPLE_RATE, 1);
+            synth.set_tuning(tuning);
+            let mut frame = [0.0f32; sf_audio::surf::FRAME_SIZE];
+            sf_audio::surf::pack_frame(&AudioFrame { wind: 12.0, dt: 0.01, ..AudioFrame::default() }, &mut frame);
+            let (mut l, mut r) = ([0.0f32; sf_audio::surf::BLOCK], [0.0f32; sf_audio::surf::BLOCK]);
+            let mut peak = 0.0f32;
+            for _ in 0..400 {
+                synth.set_frame(&frame, 0);
+                synth.render(&mut l, &mut r, 0);
+                peak = l.iter().chain(r.iter()).fold(peak, |m, v| m.max(v.abs()));
+            }
+            peak
+        };
+        let (full, half) = (level(&SurfTuning::SWASH), level(&tuned));
+        assert!(full > 1e-4 && half < full * 0.8, "full {full} half {half}");
     }
 
     /// The `shore.audio` override reaches the bridge: on fills `SurfAudio`, off sets `enabled` false (the synth fades out).

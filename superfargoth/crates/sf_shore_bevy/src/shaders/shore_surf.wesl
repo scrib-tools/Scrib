@@ -389,19 +389,16 @@ fn compose_cell(i: vec2i, size: vec2f) -> vec2f {
 // lie in them, reads it unthinned. Down a steep flank the water runs as a film a fraction of a millimetre
 // thin, and not in every cell: whatever runs counts, and a stone cell between wet ones gets wet with them,
 // a little less, so the flank shows no stripes along the rows of cells.
-const DAMP_WET = 0.0001;
-const DAMP_FILM = 0.08;
-const DAMP_SPREAD = 0.45;
+// DAMP_WET, DAMP_FILM, DAMP_SPREAD, DAMP_FILM_TIME and DAMP_DRY are the uniform's dampWet, dampFilm, dampSpread,
+// dampFilmTime and dampDry (shore.stone.wet_depth, film, spread, film_time, dry_time; defaults 0.0001, 0.08, 0.45, 7, 300).
 // The film runs off in DAMP_FILM_TIME seconds, the soak then goes in DAMP_DRY, about as long as the band the
 // surf leaves (foam.w sinks 0.004 m/s) needs to fall from the top of a waist-high stone, and as the sand beside
 // it needs when a bucket wetted it (100 to 450 s, more high up the beach). The pace slows as the pores empty, the same law as a stone
 // carries it out of the sea (physics/wetting.ts: there for a hand-sized stone, here for the big ones).
-const DAMP_FILM_TIME = 7.0;
-const DAMP_DRY = 300.0;
 
 fn damp_dry(v: f32, dt: f32) -> f32 {
-  if (v > 1.0) { return max(1.0, v - dt * DAMP_FILM / DAMP_FILM_TIME); }
-  return max(0.0, v - dt * (0.45 + 0.55 * v) * 1.45 / DAMP_DRY);
+  if (v > 1.0) { return max(1.0, v - dt * P.dampFilm / P.dampFilmTime); }
+  return max(0.0, v - dt * (0.45 + 0.55 * v) * 1.45 / P.dampDry);
 }
 
 @compute @workgroup_size(8, 8)
@@ -418,11 +415,11 @@ fn damp(@builtin(global_invocation_id) gid: vec3u) {
   if (P.reset == 0u) {
     if (raised) {
       v = damp_dry(textureLoad(damp0, i, 0).x, P.frameDt);
-      if (column.z > DAMP_WET) { v = max(v, 1.0 + DAMP_FILM * smoothstep(DAMP_WET, 0.002, column.z)); }
+      if (column.z > P.dampWet) { v = max(v, 1.0 + P.dampFilm * smoothstep(P.dampWet, 0.002, column.z)); }
       var ring = array<vec2i, 4>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
       for (var k = 0; k < 4; k++) {
         let j = clamp(i + ring[k], vec2i(0), edge);
-        if (on_stone(at(j), j, size)) { v = max(v, textureLoad(damp0, j, 0).x - DAMP_SPREAD); }
+        if (on_stone(at(j), j, size)) { v = max(v, textureLoad(damp0, j, 0).x - P.dampSpread); }
       }
     } else {
       for (var y = -1; y <= 1; y++) {
@@ -442,16 +439,15 @@ fn damp(@builtin(global_invocation_id) gid: vec3u) {
 
 // Cells per block of the front map; 4 or 8, set per quality so that a block is 28 to 38 cm (shader def FRONT_BLOCK).
 const FRONT_WET = 0.004;
-// The widest face in metres.
-const FRONT_REACH = 1.1;
-// Blocks around a block that spread looks at; enough for FRONT_REACH plus the soft edge on any quality.
-const FRONT_SPREAD = 5; // tunables: const (maths: blocks that cover FRONT_REACH plus the soft edge)
+// The widest face in metres is the uniform's frontReach (shore.front.reach, at most 1.1).
+// Blocks around a block that spread looks at; enough for the widest face (1.1 m) plus the soft edge on any quality.
+const FRONT_SPREAD = 5; // tunables: const (maths: blocks that cover the widest face, 1.1 m, plus the soft edge; shore.front.reach is ranged to it)
 // Most taps along a face; beyond that they move further apart than 1.2 cells.
 const FRONT_TAPS = 20;
 // The lip in the swash stays short. Over water the roller spreads to a mean face
 // angle of about 20 degrees in developed surf.
 fn front_width(height: f32, strength: f32) -> f32 {
-  return clamp(mix(1.5, 2.7, strength) * height + 0.05, 2.5 * P.dx, FRONT_REACH);
+  return clamp(mix(1.5, 2.7, strength) * height + 0.05, 2.5 * P.dx, P.frontReach);
 }
 
 // Share of the height reached at t = distance behind the toe / width: a short concave foot,
@@ -611,7 +607,7 @@ fn spread(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_id) local
     return;
   }
   let span = P.dx * f32(FRONT_BLOCK);
-  let reach = min(i32(ceil(FRONT_REACH / span + 1.75)), FRONT_SPREAD);
+  let reach = min(i32(ceil(P.frontReach / span + 1.75)), FRONT_SPREAD);
   var coverage = 0.0;
   var sum = vec4f(0.0);
   var moving = vec3f(0.0);

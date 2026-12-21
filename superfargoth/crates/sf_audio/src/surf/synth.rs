@@ -11,13 +11,11 @@ use super::wind::Wind;
 use super::{
     AudioMix, BLOCK, EVENT_FLOATS, FRAME_DAYLIGHT, FRAME_DT, FRAME_FAUNA, FRAME_FIRE, FRAME_FIRE_X, FRAME_FIRE_Y, FRAME_FIRE_Z, FRAME_FORWARD_X,
     FRAME_FORWARD_Y, FRAME_FORWARD_Z, FRAME_SEA_STATE, FRAME_SHORE_DISTANCE, FRAME_SIZE, FRAME_SUBMERSION, FRAME_WIND, FRAME_X, FRAME_Y, FRAME_Z,
-    Random, clamp, follow_coef, smoothstep,
+    Random, SurfTuning, clamp, follow_coef, smoothstep,
 };
 
 /// Without a new frame for this long the scene is assumed to be paused and fades out.
 const STALE_SECONDS: f64 = 1.5;
-/// Overall level: at volume 1 the surf meets the target levels in `docs/notes/audio.md`.
-const OUTPUT_GAIN: f64 = 1.0;
 
 #[derive(Clone, Debug)]
 pub struct SurfSynth {
@@ -37,6 +35,8 @@ pub struct SurfSynth {
     fade: f64,
     /// Seconds since the last frame.
     silence: f64,
+    /// Overall level: at volume 1 the surf meets the target levels in `docs/notes/audio.md` (`surf.output_gain`).
+    output_gain: f64,
 }
 
 impl SurfSynth {
@@ -66,7 +66,17 @@ impl SurfSynth {
             fade_out: follow_coef(0.9, block_rate),
             fade: 0.0,
             silence: f64::INFINITY,
+            output_gain: SurfTuning::SWASH.output_gain,
         }
+    }
+
+    /// Takes the tunable values: copies of numbers into the layers, no lock, no allocation (the host calls it between blocks).
+    pub fn set_tuning(&mut self, t: &SurfTuning) {
+        self.surf.tune(t);
+        self.events.tune(t);
+        self.underwater.tune(t);
+        self.wind.scale = t.wind_scale;
+        self.output_gain = t.output_gain;
     }
 
     /// Takes a packed frame, see [`pack_frame`](super::pack_frame). `at` is the offset into `data`.
@@ -154,11 +164,11 @@ impl SurfSynth {
         self.underwater.render(&pose, left, right, &mut events.water_rings);
 
         let step = (self.fade - fade_start) / BLOCK as f64;
-        let mut gain = fade_start * OUTPUT_GAIN;
+        let mut gain = fade_start * self.output_gain;
         let left = &mut self.left;
         let right = &mut self.right;
         for n in 0..BLOCK {
-            gain += step * OUTPUT_GAIN;
+            gain += step * self.output_gain;
             left[n] *= gain;
             right[n] *= gain;
         }

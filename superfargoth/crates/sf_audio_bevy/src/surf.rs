@@ -18,7 +18,7 @@ use bevy_log::info;
 use bevy_reflect::TypePath;
 use bevy_time::{Real, Time};
 use sf_audio::surf::{
-    AudioEvent, AudioFrame, AudioMix, BLOCK, EVENT_FLOATS, FRAME_SIZE, SAMPLE_RATE, SurfSynth, pack_event, pack_frame,
+    AudioEvent, AudioFrame, AudioMix, BLOCK, EVENT_FLOATS, FRAME_SIZE, SAMPLE_RATE, SurfSynth, SurfTuning, pack_event, pack_frame,
 };
 
 use crate::{AudioMixer, AudioSystems, Bus};
@@ -30,6 +30,8 @@ pub struct SurfSynthShared {
     events: Vec<[f32; EVENT_FLOATS]>,
     mix: AudioMix,
     mix_dirty: bool,
+    tuning: SurfTuning,
+    tuning_dirty: bool,
     frames_pushed: u64,
     events_pushed: u64,
     left: [f32; BLOCK],
@@ -46,6 +48,8 @@ impl SurfSynthShared {
             events: Vec::new(),
             mix: AudioMix::default(),
             mix_dirty: true,
+            tuning: SurfTuning::SWASH,
+            tuning_dirty: false,
             frames_pushed: 0,
             events_pushed: 0,
             left: [0.0; BLOCK],
@@ -66,6 +70,10 @@ impl SurfSynthShared {
 
     fn next_sample(&mut self) -> f32 {
         if self.at >= 2 * BLOCK {
+            if self.tuning_dirty {
+                self.synth.set_tuning(&self.tuning);
+                self.tuning_dirty = false;
+            }
             if self.mix_dirty {
                 self.synth.set_mix(&self.mix);
                 self.mix_dirty = false;
@@ -106,6 +114,8 @@ pub struct SurfAudio {
     pub frame: AudioFrame,
     /// Layer balance (`AudioMix`: surf, foam, bed, wind, underwater, events around 1).
     pub mix: AudioMix,
+    /// The synth's tunable values (`surf.*` tunables of the host), handed over when they change.
+    pub tuning: SurfTuning,
     /// One-shot sounds queued for the next update (steps, stones, splashes).
     pub events: Vec<AudioEvent>,
     /// Whether the streaming voice entity was spawned (headless check).
@@ -114,7 +124,7 @@ pub struct SurfAudio {
 
 impl Default for SurfAudio {
     fn default() -> Self {
-        Self { enabled: true, frame: AudioFrame::default(), mix: AudioMix::default(), events: Vec::new(), voice_started: false }
+        Self { enabled: true, frame: AudioFrame::default(), mix: AudioMix::default(), tuning: SurfTuning::SWASH, events: Vec::new(), voice_started: false }
     }
 }
 
@@ -247,6 +257,10 @@ fn drive_surf(
         }
         shared.mix = audio.mix;
         shared.mix_dirty = true;
+        if shared.tuning != audio.tuning {
+            shared.tuning = audio.tuning;
+            shared.tuning_dirty = true;
+        }
         shared.frames_pushed += 1;
     } else {
         audio.events.clear();

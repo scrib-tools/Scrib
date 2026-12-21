@@ -1,7 +1,7 @@
 //! The shore's tunables (`shore-sim.md` "Tunables"): Swash's settings and the constants of `src/sim/Water.ts`,
 //! `World.ts`, `ocean/longwaves.ts` at `3ff9796` that trade quality, feel or cost. Kernel maths stays `const` in WESL.
 
-use sf_tunables::{AnyDef, Def, Group, Source, Tunables, Unit, def};
+use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Tunables, Unit, def};
 
 use crate::sand::SandSettings;
 use crate::swell::Swell;
@@ -125,6 +125,43 @@ pub const WINDOW_WARMUP_PER_FRAME: Def<f32> = def!(float "shore.window.warmup_pe
     .source(Source::Reference("Swash 339d120 src/app/App.ts:223"))
     .group(Group::Water);
 
+// The surf voice's values (Swash's `src/audio/dsp/*` at `3ff9796`), handed to `sf_audio::surf::SurfTuning`.
+shore_float!(AUDIO_OUTPUT_GAIN, "shore.audio.output_gain", 1.0, 0.0, 4.0, Unit::Ratio, "Swash 3ff9796 src/audio/dsp/synth.ts OUTPUT_GAIN", "Overall level of the surf voice before the Ambience bus, 1 = the target levels");
+shore_float!(AUDIO_WIND_SCALE, "shore.audio.wind_scale", 0.00052, 0.0, 0.005, Unit::Ratio, "Swash 3ff9796 src/audio/dsp/wind.ts SCALE", "Level of the wind at the ears at 1 m/s (grows with the square of the speed)");
+shore_float!(AUDIO_CONTRAST, "shore.audio.contrast", 1.5, 1.0, 4.0, Unit::Ratio, "Swash 3ff9796 src/audio/dsp/surf.ts CONTRAST", "How much waves stand out against pauses in the surf (1 = no stretch)");
+shore_float!(AUDIO_CONTRAST_SECONDS, "shore.audio.contrast_seconds", 14.0, 2.0, 60.0, Unit::Seconds, "Swash 3ff9796 src/audio/dsp/surf.ts CONTRAST_SECONDS", "How long the surf's contrast remembers the mean wave energy, s");
+shore_float!(AUDIO_SETTLE_SECONDS, "shore.audio.settle_seconds", 0.6, 0.0, 5.0, Unit::Seconds, "Swash 3ff9796 src/audio/dsp/surf.ts SETTLE_SECONDS", "Seconds the surf waits at a new place before its contrast learns the mean, s");
+shore_float!(AUDIO_GRAIN_REACH, "shore.audio.grain_reach", 7.0, 1.0, 30.0, Unit::Meters, "Swash 3ff9796 src/audio/dsp/surf.ts GRAIN_REACH", "Within this distance water is heard as separate bubbles, beyond it blurs into noise, m");
+shore_float!(AUDIO_FOAM_MARGIN, "shore.audio.foam_margin", 1.2, 0.0, 5.0, Unit::Meters, "Swash 3ff9796 src/audio/dsp/surf.ts FOAM_MARGIN", "Foam and sheet flow reach this far past the sensed waterline distance, m");
+shore_float!(AUDIO_EAR_HEIGHT, "shore.audio.ear_height", 1.5, 0.5, 3.0, Unit::Meters, "Swash 3ff9796 src/audio/dsp/surf.ts EAR_HEIGHT", "Height of the ear above the water it hears; tilts the direction of close sources, m");
+shore_float!(AUDIO_REFERENCE_DISTANCE, "shore.audio.reference_distance", 1.5, 0.5, 10.0, Unit::Meters, "Swash 3ff9796 src/audio/dsp/events.ts REFERENCE_DISTANCE", "One-shot sounds (steps, stones, splashes) are flat inside this distance and fall with 1/r beyond it, m");
+shore_float!(AUDIO_SOFTEN_HZ, "shore.audio.soften_hz", 8500.0, 2000.0, 16000.0, Unit::None, "Swash 3ff9796 src/audio/dsp/events.ts SOFTEN_HZ", "Corner above which splashing water and shearing sand radiate little, Hz");
+shore_float!(AUDIO_DEEP_GAIN, "shore.audio.deep_gain", 0.39, 0.05, 1.0, Unit::Ratio, "Swash 3ff9796 src/audio/dsp/underwater.ts DEEP_GAIN", "Level of the world above the surface when the ears are fully under water");
+shore_float!(AUDIO_DEEP_WIDTH, "shore.audio.deep_width", 0.2, 0.0, 1.0, Unit::Ratio, "Swash 3ff9796 src/audio/dsp/underwater.ts DEEP_WIDTH", "Stereo width of the world above the surface when fully under water");
+// The look of water on stones and of fronts' faces (`shore_surf.wesl` `damp`, `faces`): Swash `src/sim/surf.wgsl` at `339d120`.
+shore_float!(STONE_WET_DEPTH, "shore.stone.wet_depth", 0.0001, 0.00002, 0.002, Unit::Meters, "Swash 339d120 src/sim/surf.wgsl DAMP_WET", "Depth of water running over a stone's cell that counts as wetting it, m");
+shore_float!(STONE_FILM, "shore.stone.film", 0.08, 0.0, 0.3, Unit::Ratio, "Swash 339d120 src/sim/surf.wgsl DAMP_FILM", "Wetness a stone has above 1 while water runs over it (a film a fraction of a millimetre thin)");
+shore_float!(STONE_SPREAD, "shore.stone.spread", 0.45, 0.0, 1.0, Unit::Ratio, "Swash 339d120 src/sim/surf.wgsl DAMP_SPREAD", "How much less wet a stone's cell between wet ones gets than its wet neighbour (no stripes along the rows of cells)");
+shore_float!(STONE_FILM_TIME, "shore.stone.film_time", 7.0, 1.0, 60.0, Unit::Seconds, "Swash 339d120 src/sim/surf.wgsl DAMP_FILM_TIME", "Seconds the film of running water takes to leave a stone, s");
+shore_float!(STONE_DRY_TIME, "shore.stone.dry_time", 300.0, 30.0, 1800.0, Unit::Seconds, "Swash 339d120 src/sim/surf.wgsl DAMP_DRY", "Seconds a soaked stone takes to dry, about as long as the sand beside it after a bucket, s");
+shore_float!(FRONT_REACH, "shore.front.reach", 1.1, 0.3, 1.1, Unit::Meters, "Swash 339d120 src/sim/surf.wgsl FRONT_REACH", "The widest face of a front, m (at most 1.1: the spread kernel's 5 blocks cover no more)");
+shore_float!(SPRAY_MIN_PX, "shore.spray.min_px", 0.62, 0.2, 2.0, Unit::Pixels, "Swash 3ff9796 src/sim/spray/drops.wgsl SPRAY_MIN_PX", "Smallest radius in pixels a spray drop is drawn at; thinner ones keep that size and lose opacity, px");
+/// `shore.spray.phase_rays`: rays traced per colour channel to bake the spray's phase table (Swash `optics.ts` `RAYS`).
+pub const SPRAY_PHASE_RAYS: Def<u32> = def!(count "shore.spray.phase_rays" = 60_000)
+    .range(5_000, 400_000)
+    .unit(Unit::Count)
+    .help("Rays traced to bake the spray drops' light table: more = smoother highlights, longer first load")
+    .source(Source::Reference("Swash 3ff9796 src/sim/spray/optics.ts RAYS"))
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+/// `shore.audio.soft_limit`: noise layers of the one-shot sounds above which the quietest is faded out (the pool holds 56).
+pub const AUDIO_SOFT_LIMIT: Def<u32> = def!(count "shore.audio.soft_limit" = 44)
+    .range(8, 56)
+    .unit(Unit::Count)
+    .help("Above this many layers of one-shot noise the quietest is faded out to make room (the pool holds 56)")
+    .source(Source::Reference("Swash 3ff9796 src/audio/dsp/bursts.ts SOFT_LIMIT"))
+    .group(Group::Water);
+
 /// The crate's list (game CATALOG, plugin registration).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED, &AUDIO, &CELLS, &READBACK_TEXELS, &SWELL_HEIGHT, &SWELL_PERIOD, &SWELL_ANGLE, &SWELL_SPREADING, &SWELL_PEAKEDNESS, &SWELL_REGULAR, &SWELL_CROSSING,
@@ -132,6 +169,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WIND, &WIND_ANGLE, &SAND, &SAND_TRANSPORT, &SAND_LEVELLING, &SAND_SCOUR, &SAND_RECOVERY, &SAND_FILM_TIME, &MAX_STEPS,
     &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_FOLLOW,
     &JOIN_RIVER_RIM, &JOIN_MIN_DEPTH, &JOIN_REACH_WIDTHS,
+    &AUDIO_OUTPUT_GAIN, &AUDIO_WIND_SCALE, &AUDIO_CONTRAST, &AUDIO_CONTRAST_SECONDS, &AUDIO_SETTLE_SECONDS, &AUDIO_GRAIN_REACH, &AUDIO_FOAM_MARGIN,
+    &STONE_WET_DEPTH, &STONE_FILM, &STONE_SPREAD, &STONE_FILM_TIME, &STONE_DRY_TIME, &FRONT_REACH, &SPRAY_MIN_PX, &SPRAY_PHASE_RAYS,
+    &AUDIO_EAR_HEIGHT, &AUDIO_REFERENCE_DISTANCE, &AUDIO_SOFTEN_HZ, &AUDIO_DEEP_GAIN, &AUDIO_DEEP_WIDTH, &AUDIO_SOFT_LIMIT,
 ];
 
 /// The shore window's settings (`shore.window.*`), rebuilt from the [`Tunables`] store.
@@ -163,6 +203,27 @@ pub struct JoinSettings {
     /// Distance the sea's share `S` falls away from the river rim, in river widths at the rim
     /// (`shore.join.reach_widths`).
     pub reach_widths: f32,
+}
+
+/// The look of water on stones and of fronts' faces (`shore.stone.*`, `shore.front.reach`), uniform fields of the surf pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookSettings {
+    /// Water depth in a stone's cell that wets it, m.
+    pub wet_depth: f32,
+    /// Wetness above 1 while water runs over a stone.
+    pub film: f32,
+    /// Wetness a cell between wet ones gets less than its neighbour.
+    pub spread: f32,
+    /// Seconds the film takes to leave, s.
+    pub film_time: f32,
+    /// Seconds a soaked stone takes to dry, s.
+    pub dry_time: f32,
+    /// The widest face of a front, m.
+    pub front_reach: f32,
+    /// Smallest radius a spray drop is drawn at, px (`shore.spray.min_px`).
+    pub spray_min_px: f32,
+    /// Rays traced to bake the spray's phase table (`shore.spray.phase_rays`, read at the first build).
+    pub spray_phase_rays: u32,
 }
 
 /// The shore's settings as one value, rebuilt from the [`Tunables`] store.
@@ -198,6 +259,8 @@ pub struct ShoreSettings {
     pub window: WindowSettings,
     /// The joins with the water outside the square (`shore.join.*`).
     pub join: JoinSettings,
+    /// Stones' wetting and fronts' faces (`shore.stone.*`, `shore.front.reach`).
+    pub look: LookSettings,
 }
 
 impl ShoreSettings {
@@ -261,6 +324,16 @@ impl ShoreSettings {
                 river_rim: f(store, &JOIN_RIVER_RIM)?,
                 min_depth: f(store, &JOIN_MIN_DEPTH)?,
                 reach_widths: f(store, &JOIN_REACH_WIDTHS)?,
+            },
+            look: LookSettings {
+                wet_depth: f(store, &STONE_WET_DEPTH)?,
+                film: f(store, &STONE_FILM)?,
+                spread: f(store, &STONE_SPREAD)?,
+                film_time: f(store, &STONE_FILM_TIME)?,
+                dry_time: f(store, &STONE_DRY_TIME)?,
+                front_reach: f(store, &FRONT_REACH)?,
+                spray_min_px: f(store, &SPRAY_MIN_PX)?,
+                spray_phase_rays: c(store, &SPRAY_PHASE_RAYS)?,
             },
         })
     }

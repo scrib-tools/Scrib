@@ -153,6 +153,10 @@ pub(crate) struct SprayFrameOut {
     pub(crate) light: SprayLightOut,
     pub(crate) bursts: Vec<SprayBurst>,
     pub(crate) counts: [u32; 4],
+    /// `shore.spray.min_px`.
+    pub(crate) min_px: f32,
+    /// `shore.spray.phase_rays`, used when the spray's GPU side is first built.
+    pub(crate) phase_rays: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1458,6 +1462,8 @@ fn drive_spray(
         light,
         bursts,
         counts: spray.counts,
+        min_px: settings.look.spray_min_px,
+        phase_rays: settings.look.spray_phase_rays,
     }));
 }
 
@@ -1827,7 +1833,8 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
         gpu.bed_fill_pending = true;
     }
     if gpu.spray.is_none() {
-        gpu.spray = Some(SprayGpu::new(device.wgpu_device(), &queue));
+        let rays = frame.spray.as_ref().map_or(sf_shore::tunables::SPRAY_PHASE_RAYS.default_value(), |o| o.phase_rays);
+        gpu.spray = Some(SprayGpu::new(device.wgpu_device(), &queue, rays as usize));
     }
     if gpu.ground_layout.is_none() {
         gpu.ground_layout = Some(crate::ground_window::prepare_layout(device.wgpu_device()));
@@ -2607,6 +2614,7 @@ fn spray_step(
     };
     let Some(landing) = spray_landing.as_ref() else { return };
     let (Some(ring), Some(speck)) = (cache.get_render_pipeline(landing.ring), cache.get_render_pipeline(landing.speck)) else { return };
+    spray.min_px = out.min_px;
     spray.note_counts(out.counts[0], out.counts[1], out.counts[2], out.counts[3], out.time);
     for b in &out.bursts {
         spray.splashes.add(b.clone());

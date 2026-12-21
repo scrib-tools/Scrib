@@ -75,6 +75,7 @@ fn spray_uniforms_and_phase_table_match_swash() {
         shadow_extents: [33.0, 34.0],
         scene_offset: [35.0, 36.0],
         domain: 37.0,
+        min_px: 38.0,
     };
     let b = view.to_bytes();
     assert_eq!(b.len(), 432);
@@ -89,7 +90,8 @@ fn spray_uniforms_and_phase_table_match_swash() {
     assert_eq!(f(400), 33.0);
     assert_eq!(f(408), 35.0);
     assert_eq!(f(416), 37.0);
-    assert!(b[420..].iter().all(|v| *v == 0), "tail padding zero");
+    assert_eq!(f(420), 38.0, "min_px sits in the old padding");
+    assert!(b[424..].iter().all(|v| *v == 0), "tail padding zero");
     assert_eq!(SPRAY_VIEW_SIZE, 432);
 
     let land = SprayLandingFrame { window: [1.0, 2.0, 9.0], time: 3.0, ring_capacity: RINGS };
@@ -99,7 +101,7 @@ fn spray_uniforms_and_phase_table_match_swash() {
     assert_eq!(u32::from_le_bytes(b[16..20].try_into().expect("4")), RINGS);
     assert_eq!(SPRAY_LANDING_FRAME_SIZE, 32);
 
-    let table = phase_table();
+    let table = phase_table(sf_shore::tunables::SPRAY_PHASE_RAYS.default_value() as usize);
     assert_eq!(table.len(), PHASE_SIZE * 4);
     let mut max = 0.0f32;
     for px in table.as_chunks::<4>().0 {
@@ -162,7 +164,7 @@ impl Rig {
     fn new(settings: ShoreSettings) -> Option<Self> {
         let mut sim = crate::gpu_tests::Sim::new(crate::gpu_tests::beach_setup(), settings)?;
         let (device, queue) = (sim.device.clone(), sim.queue.clone());
-        let mut spray = SprayGpu::new(&device, &queue);
+        let mut spray = SprayGpu::new(&device, &queue, sf_shore::tunables::SPRAY_PHASE_RAYS.default_value() as usize);
         let veil_module = module(&device, "spray.veil", "sf_shore_bevy::shaders::shore_spray_veil");
         let veil_make = compute(&device, &veil_module, "veil_make", &raw_layout(&device, &veil_make_layout()));
         let veil_shrink = compute(&device, &veil_module, "veil_shrink", &raw_layout(&device, &veil_shrink_layout()));

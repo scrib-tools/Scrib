@@ -14,6 +14,8 @@ lists; each is in the app catalog (`bevyrrowind tunables --md`) and registered b
 (baked into the shore field, `water.rs` `shore_tunables`), lake/river mesh `water.lake.*` / `water.river.*`
 (`worldgen_water::settings`).
 
+**Shore port values (HOUSE-1), all in `sf_shore::TUNABLES` (registered by the shore plugin): the surf voice `shore.audio.*` (`output_gain`, `wind_scale`, `contrast`, `contrast_seconds`, `settle_seconds`, `grain_reach`, `foam_margin`, `ear_height`, `reference_distance`, `soften_hz`, `deep_gain`, `deep_width`, `soft_limit`; `sf_shore_bevy::audio::surf_tuning` into `SurfAudio::tuning`, then `SurfSynth::set_tuning` between blocks, numbers only), water on stones `shore.stone.*` and the front face `shore.front.reach` (fields of the `WaterParams` uniform, 96 B; `reach` is ranged to 1.1 m, what the 5-block spread covers), spray `shore.spray.min_px` (`SprayView.minPx`, live) and `shore.spray.phase_rays` (Restart: the phase table is baked once), sand ripple bake `terrain.sand_look.ripple_steps` / `wind_steps` (Bake: read when the sand maps are made; bound in `quality_presets.rs`). Defaults are the old constants. Foam, wakes and the sand look are off in the game and on in their test scenes (`bevyrrowind/base/records/tunables.ron`).
+
 **Water visibility gate (CW-10a, opt-in, built 2026-11-17, not measured):** without it the FFT, mips, snapshot, SSPR and
 velocity run in every exterior frame (the velocity redraw tests the view's depth in hardware, read-only, since 2026-12-07: `water.velocity.depth_test`, on; its shader test still decides) (the clipmap is one `NoFrustumCulling` mesh to the 32 km skirt). `set water.gate.visible on`
 (live both ways; `water.gate.margin_m` 16, `water.gate.idle_fft_s` 0.125; `sf_water_bevy/src/gate.rs`, bound in

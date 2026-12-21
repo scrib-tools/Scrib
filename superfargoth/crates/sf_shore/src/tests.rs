@@ -114,18 +114,20 @@ fn gpu_uniforms_have_swash_offsets_and_sizes() {
     let p = WaterParams {
         dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 9.81, manning: 0.021, calm: 0.01,
         rim: 6.0, swell_gain: 0.5, foam_gain: 1.0, foam_life: 5.5, drift_reset: 3, reset: 1, drift_cycle: 7.0, seep: 1.0,
-        river_rim: 12.0,
+        river_rim: 12.0, damp_wet: 13.0, damp_film: 14.0, damp_spread: 15.0, damp_film_time: 16.0, damp_dry: 17.0, front_reach: 18.0,
     };
     let b = p.to_bytes();
     assert_eq!(b.len(), WATER_PARAMS_SIZE);
-    assert_eq!(WATER_PARAMS_SIZE, 80);
+    assert_eq!(WATER_PARAMS_SIZE, 96);
+    assert_eq!(f32::from_le_bytes(b[68..72].try_into().unwrap()), 13.0, "damp_wet follows river_rim");
+    assert_eq!(f32::from_le_bytes(b[88..92].try_into().unwrap()), 18.0, "front_reach is the last field");
     assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 1.0);
     assert_eq!(f32::from_le_bytes(b[44..48].try_into().unwrap()), 5.5);
     assert_eq!(u32::from_le_bytes(b[48..52].try_into().unwrap()), 3);
     assert_eq!(u32::from_le_bytes(b[52..56].try_into().unwrap()), 1);
     assert_eq!(f32::from_le_bytes(b[60..64].try_into().unwrap()), 1.0);
     assert_eq!(f32::from_le_bytes(b[64..68].try_into().unwrap()), 12.0);
-    assert_eq!(&b[68..80], &[0u8; 12]);
+    assert_eq!(&b[92..96], &[0u8; 4]);
     let waves = LongWaves::new(Swell::default(), 2.4);
     let state = waves.pack(1.5, 0.5);
     let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
@@ -539,4 +541,33 @@ fn a_synthetic_setup_builds_its_sand_scene_from_the_bed() {
     assert!((setup.sand_scene[(n / 2 * n + n / 2) * 2] + 0.5).abs() < 1e-4);
     assert_eq!(setup.sand_under.len(), n * n);
     assert!((decode_f16(setup.sand_under[0]) - 1000.0).abs() < 1.0);
+}
+
+/// The look, audio and spray values default to what the shaders and the synth used before they were declared, and an
+/// override reaches the planner's uniform (`shore.stone.*`, `shore.front.reach`) or the settings (`shore.audio.*`).
+#[test]
+fn the_look_tunables_default_to_the_old_constants_and_reach_the_uniform() {
+    use crate::tunables as t;
+    use sf_tunables::{SetBy, Tunables};
+    let mut store = Tunables::default();
+    let s = ShoreSettings::read(&mut store).expect("registers");
+    let l = s.look;
+    assert_eq!((l.wet_depth, l.film, l.spread, l.film_time, l.dry_time, l.front_reach), (0.0001, 0.08, 0.45, 7.0, 300.0, 1.1));
+    assert_eq!((l.spray_min_px, l.spray_phase_rays), (0.62, 60_000));
+    assert_eq!(t::AUDIO_SOFT_LIMIT.default_value(), 44);
+    assert_eq!((t::AUDIO_CONTRAST.default_value(), t::AUDIO_DEEP_GAIN.default_value(), t::AUDIO_WIND_SCALE.default_value()), (1.5, 0.39, 0.00052));
+    let id = store.id_of(&t::STONE_DRY_TIME).expect("registered");
+    store.write(id, 120.0, SetBy::User).expect("in range");
+    let id = store.id_of(&t::FRONT_REACH).expect("registered");
+    assert!(store.write(id, 2.0, SetBy::User).is_err(), "wider than the spread kernel covers is refused");
+    store.write(id, 0.8, SetBy::User).expect("in range");
+    let s = ShoreSettings::read(&mut store).expect("reads");
+    assert_eq!((s.look.dry_time, s.look.front_reach), (120.0, 0.8));
+    let frame = ShoreFrame::new(Vec2::new(-12.0, 46.0), 72.0, Vec2::new(-1.0, 0.0));
+    let swell = crate::swell_for(&s, &frame, Vec2::new(1.0, 0.0));
+    let mut planner = ShorePlanner::new(swell, 2.4);
+    let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
+    let input = crate::PlanInput { frame_dt: 1.0 / 60.0, shape, sea_level: 0.0, cells: 128, dx: 72.0 / 128.0, grid_origin: [0.0, 0.0], settings: &s };
+    let p = planner.plan(&input).params[0];
+    assert_eq!((p.damp_dry, p.front_reach, p.damp_film, p.damp_wet), (120.0, 0.8, 0.08, 0.0001), "the uniform carries the store's values");
 }

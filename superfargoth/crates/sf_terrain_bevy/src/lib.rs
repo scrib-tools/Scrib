@@ -179,6 +179,10 @@ pub struct TerrainSettings {
     /// How sand layers look ([`TERRAIN_SAND_LOOK`], C4): Swash's sand everywhere, the layer texture with the waves'
     /// wetting and film inside the ground window, or the layer texture alone.
     pub sand_look: SandLook,
+    /// Relaxation steps of the sand ripple bake, in all and of them the wind's ([`TERRAIN_SAND_RIPPLE_STEPS`],
+    /// [`TERRAIN_SAND_WIND_STEPS`]): read when the sand maps are made.
+    pub sand_ripple_steps: u32,
+    pub sand_wind_steps: u32,
     /// Culling margin either way for the ground window's delta, meters ([`TERRAIN_GROUND_WINDOW_MARGIN_M`]).
     pub ground_window_margin_m: f32,
     /// Object-terrain blending (`blend.rs`).
@@ -425,6 +429,23 @@ pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.
     .source(Source::Owner("2026-12-20: one sand look everywhere, no edge at the shore square; swash the default, texture the other arm (shore-sim.md C4)"))
     .lifetime(Lifetime::Live);
 
+/// `terrain.sand_look.ripple_steps`: relaxation steps of the sand's ripple envelope bake, wind field then wave field.
+/// A bake value: the maps are made once, when the terrain first needs them.
+pub const TERRAIN_SAND_RIPPLE_STEPS: Def<u32> = def!(count "terrain.sand_look.ripple_steps" = 1300)
+    .range(100, 4000)
+    .unit(Unit::Count)
+    .help("Relaxation steps of the sand ripples' baked envelope (wind field first, then the waves'): more = smoother ripples, a longer first load")
+    .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WAVE_STEPS"))
+    .lifetime(Lifetime::Bake);
+
+/// `terrain.sand_look.wind_steps`: of those, the steps that relax the wind's ripples before the waves' take over.
+pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind_steps" = 420)
+    .range(0, 2000)
+    .unit(Unit::Count)
+    .help("Of the ripple bake's relaxation steps, those spent on the wind's ripples before the waves' (more = the wind's pattern reaches further into the waves')")
+    .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WIND_STEPS"))
+    .lifetime(Lifetime::Bake);
+
 /// The sand look of sand layers ([`TERRAIN_SAND_LOOK`], `P_GROUND_SAND.z`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SandLook {
@@ -585,6 +606,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_GROUND_WINDOW,
     &TERRAIN_GROUND_WINDOW_MARGIN_M,
     &TERRAIN_SAND_LOOK,
+    &TERRAIN_SAND_RIPPLE_STEPS,
+    &TERRAIN_SAND_WIND_STEPS,
     &TERRAIN_HEX_TILING,
     &TERRAIN_HEX_SIDES,
     &TERRAIN_HEX_ROT_STRENGTH,
@@ -774,6 +797,8 @@ impl Default for TerrainSettings {
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
             ground_window_enabled: TERRAIN_GROUND_WINDOW.default_value(),
             sand_look: SandLook::from_choice(TERRAIN_SAND_LOOK.default_value()),
+            sand_ripple_steps: TERRAIN_SAND_RIPPLE_STEPS.default_value(),
+            sand_wind_steps: TERRAIN_SAND_WIND_STEPS.default_value(),
             ground_window_margin_m: TERRAIN_GROUND_WINDOW_MARGIN_M.default_value(),
             blend: BlendSettings::default(),
         }
@@ -1024,6 +1049,8 @@ fn attach_sand_maps(
     if !settings.sand_look.needs_maps(ground_window.frame.is_some(), sand_layers) {
         return;
     }
+    sand_maps.ripple_steps = settings.sand_ripple_steps;
+    sand_maps.wind_steps = settings.sand_wind_steps;
     let maps = sand_maps.ensure(&mut images);
     for (_, m) in materials.iter_mut() {
         m.sand_grain_color = maps.grain_color.clone();
