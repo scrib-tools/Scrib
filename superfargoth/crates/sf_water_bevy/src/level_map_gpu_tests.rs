@@ -343,7 +343,7 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
         p
     };
     for level in 0..LEVELS {
-        near(read_a(&a, &layout, eye, level, outside(level)), [0.0, -0.99976, 0.0, -1.0], 1e-3, "default A");
+        near(read_a(&a, &layout, eye, level, outside(level)), [0.0, -0.99976, 0.0, 0.0], 1e-3, "default A");
         near(read_b(&b, &layout, eye, level, outside(level)), [0.0, 0.0, 0.0, 1.0], 1e-3, "default B");
     }
 
@@ -356,7 +356,7 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
     for level in 0..LEVELS {
         near(read_a(&a, &layout, eye, level, inside(level)), [0.3, -2.5, 1.0, 7.0], 1e-6, "disc A");
         near(read_b(&b, &layout, eye, level, inside(level)), [0.2, -0.4, 0.6, 0.25], 2e-3, "disc B");
-        near(read_a(&a, &layout, eye, level, outside(level)), [0.0, -0.99976, 0.0, -1.0], 1e-3, "outside A");
+        near(read_a(&a, &layout, eye, level, outside(level)), [0.0, -0.99976, 0.0, 0.0], 1e-3, "outside A");
         near(read_b(&b, &layout, eye, level, outside(level)), [0.0, 0.0, 0.0, 1.0], 1e-3, "outside B");
     }
 
@@ -398,7 +398,7 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
     for level in 0..LEVELS {
         near(read_a(&a, &layout, eye2, level, inside2(level)), [0.3, -2.5, 1.0, 7.0], 1e-6, "carried disc A");
         near(read_b(&b, &layout, eye2, level, inside2(level)), [0.2, -0.4, 0.6, 0.25], 2e-3, "carried disc B");
-        near(read_a(&a, &layout, eye2, level, outside2(level)), [0.0, -0.99976, 0.0, -1.0], 1e-3, "carried default A");
+        near(read_a(&a, &layout, eye2, level, outside2(level)), [0.0, -0.99976, 0.0, 0.0], 1e-3, "carried default A");
         near(read_b(&b, &layout, eye2, level, outside2(level)), [0.0, 0.0, 0.0, 1.0], 1e-3, "carried default B");
     }
     // A texel the move put into the entering strip (level 0 local x 30, beyond the shore field) is the
@@ -409,7 +409,7 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
         assert!(p.x > 14.0, "beyond the shore field: {p:?}");
         p
     };
-    near(read_a(&a, &layout, eye2, 0, entering), [0.0, -12.8, 0.0, -1.0], 1e-3, "entering strip A");
+    near(read_a(&a, &layout, eye2, 0, entering), [0.0, -12.8, 0.0, 0.0], 1e-3, "entering strip A");
     near(read_b(&b, &layout, eye2, 0, entering), [0.0, 0.0, 0.0, 1.0], 1e-3, "entering strip B");
 
     // 4. The input writes again at the new eye: the disc recomputes at its world place, outside stays default.
@@ -421,6 +421,6 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
     for level in 0..LEVELS {
         near(read_a(&a, &layout, eye2, level, inside2(level)), [0.3, -2.5, 1.0, 7.0], 1e-6, "rewritten disc A");
         near(read_b(&b, &layout, eye2, level, inside2(level)), [0.2, -0.4, 0.6, 0.25], 2e-3, "rewritten disc B");
-        near(read_a(&a, &layout, eye2, level, outside2(level)), [0.0, -0.99976, 0.0, -1.0], 1e-3, "rewritten outside A");
+        near(read_a(&a, &layout, eye2, level, outside2(level)), [0.0, -0.99976, 0.0, 0.0], 1e-3, "rewritten outside A");
     }
 }

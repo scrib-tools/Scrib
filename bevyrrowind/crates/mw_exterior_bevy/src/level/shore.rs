@@ -201,6 +201,7 @@ fn rebuild_on_cells(
     cache: Option<ResMut<ShoreSetupCache>>,
     square: Option<Res<ShoreSquare>>,
     rim: Option<ResMut<ShoreRimTargets>>,
+    host_rim: Option<Res<ShoreRim>>,
     mut commands: Commands,
 ) {
     let (Some(ground), Some(mut tunables), Some(mut cache), Some(mut rim)) = (ground, tunables, cache, rim) else { return };
@@ -213,9 +214,12 @@ fn rebuild_on_cells(
     let Some(setup) = setup_of(&ground.level, cells) else { return };
     info!("shore: {} rebuilt at shore.cells {} (was {})", ground.level.name, cells, cache.0.cells);
     let targets = RimTargets::from_bed(&setup, settings.rim, settings.join.river_rim);
-    if square.is_some() {
-        // Only the pinned square takes the host's rim; the moving window builds its own (it follows the grid).
+    if host_rim.is_some() {
+        // Only the pinned square takes the host's rim; the moving window builds its own (it follows the grid). The rim
+        // stays while the shore is off, so it follows the size then too: the solver refuses a rim of another grid.
         commands.insert_resource(ShoreRim(Arc::new(targets.clone())));
+    }
+    if square.is_some() {
         commands.insert_resource(ShoreSquare::new(setup.clone()));
     }
     *rim = ShoreRimTargets { targets, with_network: false };
@@ -454,6 +458,7 @@ mod tests {
         }
         app.update();
         assert_eq!(app.world().resource::<ShoreSquare>().0.cells, 304, "back on at the new size");
+        assert_eq!(app.world().resource::<ShoreRim>().0.cells, 304, "with a rim of the same grid (the solver refuses another)");
     }
 
     /// S3c: the surface read back from the GPU reaches the CPU water query inside the square; the old sea answers
