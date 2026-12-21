@@ -95,4 +95,5 @@ Render-thread fixes (perf render pass 2026-12-06): particles upload only the spa
 
 ## Specs
 
+[`frame-budget.md`](../../../superfargoth/docs/specs/frame-budget.md): the frame target, the share of each system, the gate for a new feature.
 `superfargoth/docs/specs/diag.md`, `shadows.md`, `sky-lighting.md`, `gi.md`.

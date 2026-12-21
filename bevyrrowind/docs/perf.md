@@ -18,32 +18,12 @@ package (`bash ../superfargoth/plugins/sf_dlss/build-package.sh`, needs `../sdk`
 copies to `target/<profile>/dlss/` (superfargoth `sky-lighting.md`, "DLSS plugin package"). `dlss`
 alone (without `solari`) is enough for Super Resolution on raster.
 
-## Frame budget (ROADMAP 1.2)
+## Frame budget (ROADMAP section 2)
 
-Target (owner decision 1): High, 2560x1440 output + DLSS Quality (1707x960 internal) on the RTX 4060
-Laptop: **median <= 11 ms** in every exterior benchmark (`max_frame_stat` median gate in
-`benchmarks/exterior_*.json`; the gates assume this setup: `perf suite <tag> --resolution 2560x1440
---env BEVYRROWIND_DLSS=quality` with a `dlss` build). Bevy pipelines the main thread, the render thread
-and the GPU, so a frame costs about the slowest of the three: each gets the whole 11 ms minus ~1.5 ms
-headroom for spikes and thermal clocks.
-
-| lane (High, 1440p DLSS Q) | budget ms | Balmora | Seyda Neen | Red Mountain | run | balmora_walk | flight | Balmora night | walk night |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| frame (median) | 11.0 | 9.63 | 10.08 | 9.27 | 10.20 | 10.77 | 10.90 | 8.68 | 10.26 |
-| frame p95 | | 11.03 | 11.88 | 10.67 | 16.05 | 13.60 | 14.00 | 10.07 | 14.81 |
-| render thread busy | 9.5 | 7.4 | 8.2 | 7.4 | 8.6 | 9.1 | 8.5 | 6.8 | 8.8 |
-| - of it graph encoding | 4.0 | 3.9 | 4.2 | 3.6 | 4.2 | 4.5 | 3.9 | 3.5 | 4.5 |
-| main thread busy | 9.5 | 6.8 | 7.2 | 6.8 | 7.5 | 8.1 | 7.8 | 6.5 | 8.0 |
-| GPU (Bevy-timed) | 9.5 | 8.6 | 8.7 | 7.9 | 8.3 | 7.5 | 8.5 | 8.0 | 7.2 |
-| - main opaque + prepasses | 3.5 | 3.2 | 2.9 | 2.5 | 2.6 | 2.0 | 2.9 | 2.8 | 1.7 |
-| - DLSS SR | 2.1 | 2.2 | 2.2 | 2.2 | 2.2 | 2.2 | 2.2 | 2.2 | 2.2 |
-
-Measured 2026-11-10 (`s0_baseline`, main `018c0f6`, Delirium off; 2560x1440 + `BEVYRROWIND_DLSS=quality`, ×3; frame
-and GPU = medians of runs from `summary.md`, lanes = median run of the per-run means; reports in
-`benchmarks/runs/s0_baseline/`). Every median passes `<= 11.0 ms`; the weak spot is pacing while moving (`run`,
-the walks, `flight`: p95 13.6-16 ms, 1 % lows 52-66 fps). "Opaque + prepasses" is `main_opaque_pass_3d` plus every
-`*prepass*` pass (the 2026-10-28 row may have summed differently); the sky/clouds/fog row moved to the archive with
-the 2026-10-28 table ([Frame budget (2026-10-28)](archive/perf-log-2026-10.md#frame-budget-2026-10-28)).
+Targets, shares per system and what is measured: [frame-budget.md](../../superfargoth/docs/specs/frame-budget.md). The bench gates
+(`benchmarks/exterior_*.json`, `max_frame_stat` median 16.7 ms) assume its setup: `perf suite <tag> --resolution 2560x1440 --env
+BEVYRROWIND_DLSS=quality` with a `dlss` build. The 11 ms budget and its table of 2026-11-10:
+[archive](archive/perf-log-2026-10.md#frame-budget-2026-11-10).
 
 ### Render-thread baseline, A/B and trace
 

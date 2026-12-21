@@ -1,5 +1,8 @@
 # Cross-lane order (all lane roadmaps)
 
+> **2026-12-21: history.** What is next is decided in `bevyrrowind/docs/ROADMAP.md` only; this order no longer applies. The chains
+> between lanes below stay useful as dependencies.
+
 One order over the lane files in this folder: anim, combat, ai, nav, interaction, crime, dialogue-quests, travel, and since
 2026-12-08 life.
 
