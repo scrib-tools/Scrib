@@ -70,7 +70,7 @@ Measured = `tc1214_new2` per-pass table (Bevy-timed, ms per frame). Gap + = must
 | Sun visibility | `sun_visibility` | 0.50 | 0.5 | 0 | |
 | Clouds | `clouds_*` (7 passes) | 0.91 | 0.9 | 0 | |
 | Atmosphere and fog | `atmosphere_luts` (0.37, every frame), `atmos_froxel_*`, `render_sky`, ... | 0.84 | 0.8 | +0.04 | |
-| Water | `water_caustics` 0.76, `water_velocity` 0.31, fft, sspr, snapshot, mips, `surface_trail` | 1.47 | 1.0 | +0.47 | caustics one-plane mode −0.49 (measured, `perf.md:9`; waits for the owner's look WA-26) |
+| Water | `water_caustics` 0.76, `water_velocity` 0.31, fft, sspr, snapshot, mips, `surface_trail` | 1.47 | 1.0 | +0.47 | caustics one-plane mode −0.49 (measured, `perf.md:9`): passed and default since 12-15 (WA-26, ledger `water.md:45`), after this measurement |
 | Post | `ssao`, `bloom`, `tonemapping`, `upscaling` | 0.85 | 0.85 | 0 | |
 | Probes, Bevy bookkeeping, ~20 small passes | `lightprobe_*`, culling, clustering, grass, ... | 0.63 | 0.65 | 0 | |
 | **Sum** | | **15.37** | **14.35** + 0.85 for accepted features = 15.2 | **+1.0** | before G |
@@ -125,11 +125,12 @@ Today this turns off in the real game (each by its base mod override or its fram
 
 | Feature | Switch | Today in the real game |
 |---|---|---|
-| Foam | `water.foam.look`, `water.foam.field` (`sf_water_bevy/src/foam.rs:26`, `foam_field.rs:33`) | on → **off** (owner agreed) |
-| Water reactions and wakes | `water.reactive` (`sf_water_bevy/src/reactive_tunables.rs:7`) | on → **off** (owner agreed) |
-| Shore (sand, rim swell, warm-up) | `shore.enabled`, `shore.sand`, `shore.swell.from_sea` (`sf_shore/src/tunables.rs:22, 62`) | on → off by the rule |
+| River and lakes as simulated water | `water.network.world` | stays on: owner 2026-12-17 "on by default"; asked again 12-21 |
+| Foam | `water.foam.look`, `water.foam.field` (`sf_water_bevy/src/foam.rs:26`, `foam_field.rs:33`) | on → **off** (built 12-21; the older foam draws instead) |
+| Water reactions and wakes | `water.reactive` (`sf_water_bevy/src/reactive_tunables.rs:7`) | on → **off** (built 12-21) |
+| Shore (sand, rim swell, warm-up) | `shore.enabled`, `shore.sand`, `shore.swell.from_sea` (`sf_shore/src/tunables.rs:22, 62`) | never ran in the game: only levels add the shore plugin (`mw_exterior_bevy/src/level/shore.rs:114`). Its sand look did reach the game's beaches (`terrain.sand_look`): → **off** (built 12-21) |
 | River network drawing | `water.network.draw` (`mesh`/`map`, `mw_environment_bevy/src/water_network.rs:59`) | a mode, not on/off: stays, measured when accepted |
-| Terrain blending | `terrain.blend.enabled` (`sf_terrain_bevy/src/blend.rs:60`), look TR-BL1 open | on → off by the rule (its first version cost +10-13 ms render thread on the walk, ledger `terrain.md:10`) |
+| Terrain blending | `terrain.blend.enabled` (`sf_terrain_bevy/src/blend.rs:60`) | on → **off** (built 12-21): its look passed (TR-BL1; owner 12-21 "visually, it works everywhere"), its cost was never measured nor optimised: first in line for the in-game A/B (the +10-13 ms of ledger `terrain.md` 2026-10-20 was the removed first version) |
 | Surf spray | no switch found (`sf_shore_bevy/src/spray.rs`) | needs a switch before anything |
 
 Owner-accepted and on (measured in the baselines): groundcover blades, clouds v2, sky light (ledger `perf.md:20`).
@@ -228,11 +229,11 @@ untimed on the GPU, 1.09 ms encoding). Measured option costs already in the ledg
 | # | Work | Expected | Basis |
 |---|---|---|---|
 | 1 | Medium at its own upscaler (accepted) + the new passes into `sg.*` groups | −3.5..−4.1, then −1.5..−2.0 ms at Medium | estimated from the 12-14 review, `perf.md:436`; per-tunable costs measured at High (`perf.md:18`, `:20`) |
-| 2 | §3's switches off in the real game | unknown; terrain blending's first version cost +10-13 ms | ledger `terrain.md:10` |
+| 2 | §3's switches off in the real game | unknown | rows built 2026-12-21 (`bevyrrowind/base/records/tunables.ron`) |
 | 3 | Values audit (§7), terrain and sky light first | unknown per value; ladder options sum −1.5..−2 at High | measured, review 12-14 |
 | 4 | Fixed step 0.21 → 1.55-1.67: one traced walk names the systems | up to −1.4 main | estimated, review 11-30 |
 | 5 | PostUpdate: groundcover reconcile on ring change, trace the rest | −0.5..−1.4 main (walk) | estimated, review 11-30 |
-| 6 | Caustics one-plane mode as default (look WA-26) | −0.49 GPU | measured, `perf.md:9` |
+| 6 | ~~Caustics one-plane mode as default~~ done 12-15, after the 15.38 ms baseline | −0.49 GPU | measured, `perf.md:9` |
 | 7 | Transmissive: find what it draws | ≤ −0.6 | unknown |
 | 8 | 11-30 fixes never benched (sun visibility adaptive samples, binds folded on the walk) | unknown | `perf.md:59` |
 | 9 | Engine basics (industry audit 2026-10-12): occlusion + prepass (#15, #17; prepass measured slower in October), terrain virtual texture (#25; terrain ~2.1 ms), static shadow caching (#14) | unknown each | audit rows. Done since: size culling (`lod.size_cull.*`), precombined statics; caster size culling reverted (−0.3, `statics.md:36`) |
