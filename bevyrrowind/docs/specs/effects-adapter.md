@@ -179,6 +179,22 @@ effects.
 | **A6** enchantments | constant effect on equip, on use, on strike (combat), charge | charge spent; constant follows the loadout |
 | **A7** afflictions + requests | diseases, curses, cures, dispel; first requests (Open/Lock, Levitate, Paralyze) | cure removes by tag; dispel chance |
 
+### A5b, as decided (2026-12-22, by the agents overnight, owner to confirm; not built)
+
+The drink's path (C32) is the pattern, so nothing new is invented:
+- **Class**: `ActionClass::Cast` (`sf_action/src/command.rs`, `CLASSES` 14, `player_actions!` in `sf_action_bevy/src/input.rs`).
+- **Move data**: `cast: (release: s)` beside `use_item` in the sheet (`sf_combat/src/sheet.rs` `MoveDef`, compiled as `sip` is, only for
+  class `[Cast]`); `item_use.rs` `UseRun` gets a kind, so one tracker sends `CastRelease { who }` / `CastCancelled { who }` beside `ItemUse`.
+- **Which clip**: one move per delivery (self, touch, target). A gate on the rule entry like `load` (`sf_action/src/rule.rs` `Entry`,
+  checked in `step.rs` by `Sense`): a named variant the host sets from the readied spell. Slots `cast.self`, `cast.touch`, `cast.target` fall
+  back to `SpellCast@self|touch|target` (`base/animation/sources.ron`); the moves go in `base/combat/movesets/sword_1h.ron`, upper body, walking.
+- **Host** (`mw_player_bevy`): `ReadiedSpell` (a component like `QuickItem`; none = `Cast` withheld), default the first castable spell of the
+  book, Z = next. `CastRelease` -> `mw_rpg_bevy::cast::CastRequest`, with the touch target from a short probe along the aim.
+- **Keys**: X and Z (free in the game; C is the dev weather key), pad `LeftTrigger2` and `DPadLeft`, all rebindable.
+- **Then** the HUD line (readied spell, why a cast failed: today `report_casts` only logs), C8a projectiles for target spells (now dropped by
+  `deliver_casts`; until then they are not offered), the magic window (U-P6).
+- **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).
+
 Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Soultrap (with soul
 gems), Corprus, Vampirism, disease transmission on creature hits (`fDiseaseXferChance`; source location to find).
 

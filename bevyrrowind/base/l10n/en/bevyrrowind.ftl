@@ -15,6 +15,7 @@ keybind-gameplay-zoom = Camera Zoom
 keybind-gameplay-jump = Jump
 keybind-gameplay-sprint = Dodge / Sprint
 keybind-gameplay-sneak = Sneak
+keybind-gameplay-walk = Walk
 keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV

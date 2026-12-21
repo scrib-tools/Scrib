@@ -40,7 +40,7 @@
 //!
 //! Bindings come from the player's keymap (`controls.rs`: defaults, gamepad, hold / toggle,
 //! profile, F10 keybinds screen); a keymap change respawns the body's bindings ([`rebind`]).
-//! Keyboard defaults: WASD move, Shift dodge / sprint (tap rolls, hold sprints), Ctrl sneak, Space
+//! Keyboard defaults: WASD move, Shift dodge / sprint (tap rolls, hold sprints), Ctrl sneak, Alt walk, Space
 //! jump (modern default; Morrowind used E), Tab first/third person (Morrowind's default), mouse
 //! look, wheel zoom, E use, left mouse attack, F ready weapon ([`combat`]).
 
@@ -522,6 +522,7 @@ fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity)
             // One button: tap rolls on release, hold sprints; mid-move, while the move buffers
             // Dodge, the press rolls (the separate Sprint and Dodge buttons stay unbound).
             PlayerAction::DodgeSprint => bind(commands, keymap, Control::Sprint, action, plain),
+            PlayerAction::Walk => bind(commands, keymap, Control::Walk, action, plain),
             PlayerAction::Button(_) => {}
         }
     }

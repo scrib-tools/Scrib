@@ -327,6 +327,34 @@ fn sneak_holds_by_default_and_toggles_when_set() {
     assert_eq!(sneak_modes(&toggle, 2), [(Sneak, Sneak), (Normal, Normal)], "toggle: a press on, the next off");
 }
 
+/// ROADMAP 2.1e, from the default keys: W jogs, W + Alt walks, Shift on top sprints; the toggle option
+/// keeps walking after the key is up.
+#[test]
+fn the_walk_key_walks_until_released_or_toggled_off() {
+    use KeyCode::{AltLeft, KeyW, ShiftLeft};
+    use sf_controller::Gait;
+    let gait_after = |keymap: &sf_ui::Keymap, steps: &[(KeyCode, bool)]| {
+        let (mut app, player) = app_setup(60, keymap, |_| {});
+        for _ in 0..10 {
+            app.update();
+        }
+        for &(key, down) in steps {
+            hold_key(&mut app, key, down);
+            for _ in 0..30 {
+                app.update();
+            }
+        }
+        app.world().get::<ActionCharacter>(player).unwrap().output.intent.gait
+    };
+    let hold = keymap_with("");
+    assert_eq!(gait_after(&hold, &[(KeyW, true)]), Gait::Run);
+    assert_eq!(gait_after(&hold, &[(KeyW, true), (AltLeft, true)]), Gait::Walk);
+    assert_eq!(gait_after(&hold, &[(KeyW, true), (AltLeft, true), (AltLeft, false)]), Gait::Run);
+    assert_eq!(gait_after(&hold, &[(KeyW, true), (AltLeft, true), (ShiftLeft, true)]), Gait::Sprint);
+    let toggle = keymap_with(r#"walk = { press = "toggle" }"#);
+    assert_eq!(gait_after(&toggle, &[(KeyW, true), (AltLeft, true), (AltLeft, false)]), Gait::Walk);
+}
+
 /// SW-5b (swimming.md): a toggled sneak clears when the body starts swimming; in water Ctrl is
 /// the dive key, held only while held; on land (once the key is up) the toggle works as before.
 #[test]

@@ -92,8 +92,8 @@ The list with today's state per step: [`specs/player-chain.md`](specs/player-cha
 
 - [ ] CHAIN-1 **Character creation** (steps 2, 3): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
   owner's design first.** Stats side built (`specs/stats-adapter.md`).
-- [ ] 2.1e **Walk input** (step 4): walk action, hold by default with a toggle option, stick magnitude picks walk or jog. No owner input
-  needed. 2.1b (hold or toggle per action) goes with it. `specs/action.md`.
+- [~] 2.1e **Walk input** (step 4): built 2026-12-22: Left Alt, held by default, toggle in the keybinds screen; a light stick walks by itself.
+  Left: a look in the running game (WALK-0 can be judged with it).
 - [ ] CHAIN-2 **Cast a spell** (step 12): input, choice, window, HUD, clip, delivery. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the

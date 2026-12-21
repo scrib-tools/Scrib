@@ -25,13 +25,15 @@ pub struct PlayerInput {
     /// = sprint, from the press when already moving; mid-move, while the move buffers Dodge, roll on
     /// press), fed by [`PlayerAction::DodgeSprint`].
     pub dodge_sprint: usize,
+    /// [`PlayerAction::Walk`] is down: a sampled stick stays under the run threshold.
+    pub walk: bool,
 }
 
 impl PlayerInput {
     pub fn new(player: PlayerId) -> Self {
         let mut sampler = InputSampler::new();
         let dodge_sprint = sampler.bind(TapHold::DODGE_SPRINT);
-        Self { player, sampler, dodge_sprint }
+        Self { player, sampler, dodge_sprint, walk: false }
     }
 }
 
@@ -45,6 +47,10 @@ pub enum PlayerAction {
     /// One button for Dodge and Sprint ([`PlayerInput::dodge_sprint`]): tap rolls on release, hold
     /// sprints. A host binds either this or the separate Dodge and Sprint buttons.
     DodgeSprint,
+    /// Walk while held (keys have no half-way): the stick is capped just under
+    /// [`sf_action::CharacterParams::run_threshold`], so it is the same walk a light analog stick asks for.
+    /// Sprint and sneak keep their own gait.
+    Walk,
 }
 
 macro_rules! player_actions {
@@ -84,6 +90,11 @@ player_actions! {
 #[action_output(bool)]
 pub struct PlayerDodgeSprint;
 
+/// The walk button.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct PlayerWalk;
+
 /// The move stick action.
 #[derive(InputAction)]
 #[action_output(Vec2)]
@@ -105,6 +116,8 @@ pub fn spawn_player_actions(commands: &mut Commands, context: Entity) -> Vec<(Pl
     }
     let shared = commands.spawn((ActionOf::<PlayerControls>::new(context), PlayerAction::DodgeSprint, Action::<PlayerDodgeSprint>::new())).id();
     out.push((PlayerAction::DodgeSprint, shared));
+    let walk = commands.spawn((ActionOf::<PlayerControls>::new(context), PlayerAction::Walk, Action::<PlayerWalk>::new())).id();
+    out.push((PlayerAction::Walk, walk));
     out
 }
 
@@ -127,6 +140,7 @@ fn gather(mut players: Query<(&mut PlayerInput, &Actions<PlayerControls>)>, acti
                 PlayerAction::Stick => input.sampler.set_stick(value.as_axis2d()),
                 PlayerAction::Button(class) if *state == TriggerState::Fired => input.sampler.press(class),
                 PlayerAction::Button(class) => input.sampler.release(class),
+                PlayerAction::Walk => input.walk = *state == TriggerState::Fired,
                 PlayerAction::DodgeSprint if *state == TriggerState::Fired => {
                     let b = input.dodge_sprint;
                     input.sampler.press_shared(b);
@@ -140,6 +154,10 @@ fn gather(mut players: Query<(&mut PlayerInput, &Actions<PlayerControls>)>, acti
     }
 }
 
+/// The walk button's stick length as a share of the run threshold: under it whatever the rounding, and the
+/// full walk speed for the eye.
+const WALK_SHARE: f32 = 0.999; // tunables: const (rounding guard)
+
 /// Fixed tick: advances the tick and samples every local player's command for it.
 pub(crate) fn sample(mut tick: ResMut<ActionTick>, mut players: Query<(&mut PlayerInput, &mut ActionCharacter)>) {
     tick.0 = tick.0.next();
@@ -150,13 +168,40 @@ pub(crate) fn sample(mut tick: ResMut<ActionTick>, mut players: Query<(&mut Play
         // Sneaking, the press waits: a tap must roll from the crouch, not stand the body up first.
         let early = character.output.steers && character.state.mode.mode != sf_action::Mode::Sneak;
         input.sampler.set_free(early, character.params.deadzone);
-        character.command = input.sampler.sample(tick.0, Some(player));
+        let mut command = input.sampler.sample(tick.0, Some(player));
+        if input.walk {
+            command.stick = command.stick.clamp_length_max(character.params.run_threshold * WALK_SHARE);
+        }
+        character.command = command;
     }
 }
 
 #[cfg(test)]
 mod sneak_tests {
     use super::*;
+
+    /// The walk button on a full stick (keys): just under the run threshold, so the full walk; off, untouched.
+    #[test]
+    fn the_walk_button_caps_the_stick_under_the_run_threshold() {
+        let params = sf_action::CharacterParams::default();
+        for walk in [false, true] {
+            let mut world = World::new();
+            world.init_resource::<ActionTick>();
+            let mut input = PlayerInput::new(PlayerId::new(1).expect("a player"));
+            input.sampler.set_stick(Vec2::Y);
+            input.walk = walk;
+            let state = sf_action::ActionState::new(sf_action::RuleKey::of("loco"));
+            let e = world.spawn((input, ActionCharacter::new(sf_action::CharacterId(1), state, params))).id();
+            let id = world.register_system(sample);
+            world.run_system(id).unwrap();
+            let stick = world.get::<ActionCharacter>(e).unwrap().command.stick.length();
+            if walk {
+                assert!(stick < params.run_threshold && stick > 0.99 * params.run_threshold, "{stick}");
+            } else {
+                assert!((stick - 1.0).abs() < 1e-6, "{stick}");
+            }
+        }
+    }
 
     /// On the move a press sprints at once; sneaking it waits, and a quick release is still the dodge.
     #[test]
