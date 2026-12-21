@@ -237,6 +237,8 @@ fn the_rest_input_reads_the_network_like_the_cpu_and_dilates_one_texel() {
     let rest = NetworkRest::of(&network);
     let mut bodies = RestBodies::default();
     bodies.set("river", 0, RestBodySource::Network(rest));
+    // Drawn by its own mesh (J5 amended): its own texels carry mesh share 1, the dilated ones 0.
+    bodies.set_drawn("river", true);
     let gpu = crate::rest::build_gpu(&device, bodies.bodies(), bodies.revision()).expect("drawable bodies");
 
     let layout = LevelMapLayout { levels: LEVELS, texels: TEXELS, finest: f64::from(FINEST) };
@@ -278,7 +280,8 @@ fn the_rest_input_reads_the_network_like_the_cpu_and_dilates_one_texel() {
                         assert!((got_a[0] - want_level).abs() < 5e-3, "level {level} ({i},{j}) {xz:?}: map {} vs network {want_level}", got_a[0]);
                         assert!((got_a[1] - want_ground).abs() < 5e-3, "ground {level} ({i},{j}): map {} vs {want_ground}", got_a[1]);
                         assert!((got_a[2] - 1.0).abs() < 1e-4, "weight at covered texel {got_a:?}");
-                        assert!((got_a[3] - 0.0).abs() < 1e-4, "body index at covered texel {got_a:?}");
+                        let share = if own.is_some() { 1.0 } else { 0.0 };
+                        assert!((got_a[3] - share).abs() < 1e-4, "mesh share {share} at {level} ({i},{j}): {got_a:?}");
                         let (fx, fz) = (s.current.x as f32, s.current.y as f32);
                         assert!((got_b[0] - fx).abs() < 5e-3 && (got_b[1] - fz).abs() < 5e-3, "flow {level} ({i},{j}): map {got_b:?} vs {}", s.current);
                         assert!(got_b[2].abs() < 1e-4 && got_b[3].abs() < 1e-4, "foam/sea share at held water: {got_b:?}");
@@ -430,7 +433,9 @@ fn the_rest_input_reads_guide_bodies_like_the_query() {
 fn check_shape_texel(level: u32, i: u32, j: u32, xz: DVec2, body: &RecordId, height: f64, flow: DVec2, index_of: &dyn Fn(&str) -> f32, got_a: [f32; 4], got_b: [f32; 4]) {
     assert!((f64::from(got_a[0]) - height).abs() < 5e-3, "shape level {level} ({i},{j}) {xz:?}: map {} vs {height}", got_a[0]);
     assert!(got_a[1].is_finite() && (got_a[2] - 1.0).abs() < 1e-4, "shape ground/weight {level} ({i},{j}): {got_a:?}");
-    assert!((got_a[3] - index_of(body.as_str())).abs() < 1e-4, "shape body index {level} ({i},{j}): {got_a:?} for {body:?}");
+    // Guide shapes here are drawn by the clipmap: mesh share 0 (the index stays in the body record, `info.z`).
+    let _ = index_of;
+    assert!(got_a[3].abs() < 1e-4, "shape mesh share {level} ({i},{j}): {got_a:?} for {body:?}");
     assert!((f64::from(got_b[0]) - flow.x).abs() < 5e-3 && (f64::from(got_b[1]) - flow.y).abs() < 5e-3, "shape flow {level} ({i},{j}): map {got_b:?} vs {flow:?}");
     assert!(got_b[2].abs() < 1e-4 && got_b[3].abs() < 1e-4, "shape foam/sea share {level} ({i},{j}): {got_b:?}");
 }

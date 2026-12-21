@@ -397,6 +397,43 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-46: Big seas reach the beach (`scene level-swash`; sea-state-into-square-2026-12-20.md slice 2, shore-sim.md)
+
+Status: PARTIAL 2026-12-21 (run bw-owner-2026-12-21-143538, Medium, ~30-35 fps): (1) bigger with the switch on, "yeah but not by much"; (2) from above no line or jump, "all good"; (3) "no pop"; (4) at 30 m/s "nah still very tame but the waves at sea are also very small" (BG-325: the log said Hs 3.85 m expected). The rim itself passes; the height waits for BG-325.
+Built (796ad258): the shore square's waves now come from the open sea's wind instead of a fixed 0.42 m swell: shoaled and bent toward the beach, capped where they break (about 1.5 m on this 2.2 m deep rim, so 12, 20 and 30 m/s all reach the cap). Outside the square the sea grows the same way toward its edge, so the two should meet. Not yet: the fade from the open sea into the square and foam on broken waves arriving (slice 3), whitecaps offshore (BG-325).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-swash` (camera `surf`).
+Panel (Insert): "Waves at the rim come from the open sea" on / off (off = the old fixed swell); "The sea's wind outside the square" 12, 20, 30; Go to camera `surf`, `above`.
+Questions: (1) Are the waves at the beach clearly bigger with the switch on than off? (2) From `above`, no line or jump where the square meets the open sea? (3) Changing the wind, does the surf change smoothly, no pop? (4) At 30 m/s, does it read as a rough surf zone?
+Reachable: `sf_shore` `swell_tests::` (rim height per wind, cap), `sf_shore_bevy` `sea_drive_tests::` (GPU solver follows the wind, finite), `mw_exterior_bevy` `swash_lab_tests::` (panel row binds).
+
+### WA-45: Sand inside the square = outside, and the river through it (`scene level-coast`; shore-sim.md C4, J5)
+
+Status: PARTIAL 2026-12-21 (run bw-owner-2026-12-21-063814): (1) yes, no wet rectangle; (2) yes, the paleness snap is mostly gone, "but there's still a snap (change of mesh?)" (BG-346); (3) "almost": the river inside the square reacts strongly to the character (BG-349) and its tint differs at the square's edge (BG-350, screenshot ShareX 2026-12/bevyrrowind_M8tXp9gBQM.jpg). Also: no foam on the wave tips, waves never aggressive at wind 30 (BG-325); the whole scene feels heavy (perf pass at the end).
+Built (after WA-44 failed): the sand beyond the square now starts in the shore's own state, the same damp band near the sea, and the sand's patterns stay put on the ground as the square follows you (0d8f69e1); inside the square the river shades as river, with its flow ripples, up to the square's edge (aa4ca4f7). Known: a small paleness change may remain when the square moves (BG-346, ~0.03 moisture).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-coast` (camera `mouth`, 10:00, clear, Sand look Swash).
+Do: look at the mouth, then walk along the beach and sideways so the square follows you; then look where the river enters the square.
+Questions: (1) Does the sand inside the square look like the sand outside it, no wet rectangle? (2) As you walk, does the sand stay still, no paleness snap? (3) Does the river look the same inside and outside the square, no seam at its edge?
+Reachable: `sf_shore_bevy` `sand_tests::` (dry cells = far state at the same world place, worst < 0.03), `seam_probe_tests::` (river share inside the square), `mw_exterior_bevy` `coast_lab_tests::`.
+
+### WA-44: One sand look on the whole beach (`scene level-coast`; shore-sim.md C4, `terrain.sand_look.style`)
+
+Status: failed 2026-12-20 (run bw-owner-2026-12-20-225514): owner prefers `swash`; inside the square the sand still looks different, wet; its paleness snaps as the camera moves, even sideways; river/square seam still broken. Same run: mouth staircase and black squares gone (02194025), sea waves run onto the beach (BG-324, bf589032). Owner screenshot: ShareX 2026-12/bevyrrowind_iAc63hOQ2h.jpg.
+Built: the sand look is one live choice, panel row "Sand look": `swash` (default) Swash's sand on every sand surface, the shore's simulated state inside its square and dry-high / damp-near-the-sea outside, blended over the square's last 3 m; `texture` the sand layer's own texture with only the waves' wetting, gloss and water film inside the square, fading out at its edge; `off` the layer texture alone.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-coast` (camera `mouth`, 10:00, clear).
+Panel (Insert): "Sand look" Swash / Texture / Off (a toast confirms each); walk along the beach so the square follows you.
+Questions: (1) With Swash, does the sand look the same inside and outside the square, no edge sliding across the beach as you walk? (2) With Texture, does the sand keep its texture everywhere, with only the wet band and film near the water? (3) Which arm do you prefer?
+Reachable: `sf_terrain_bevy` `ground_window_tests::ground_window_params_follow_the_origin_and_the_tunables` (arm to shader, maps without a window), `mw_exterior_bevy` `coast_lab_tests::` (panel row in the catalog), GPU probe `coast_lab_probe_tests::` (ignored: look weight per arm, in and out of the square, across its rim).
+
+### WA-43: The shore port on Swash's own beach (`scene level-swash`; audit 2026-12-20 W4, `superfargoth/docs/research/swash-contract-and-golden-2026-12-20.md`)
+
+Status: awaiting owner.
+Built: `levels/swash-lab.ron`, a level that meets Swash's scene contract (72 m square, seaward rim 33 m out and 2.2 m deep, 1:10 underwater levelling to 2.2 m, 1:8.5 foreshore, 0.42 m 7.7 s swell 9 deg off the normal), straight sand beach, grass behind, one rock outcrop 64 m north. Everything of the port on at the start (scene `--set`s): shore, sand, High grid (1536 cells, over any options-menu preset), Swash foam style; the first step waits for the sand and surf pipelines.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-swash` (starts at camera `surf`).
+Panel (Insert): "View" Go to camera (`surf`, `swash`, `above`, `sea`); "Shore" shore, sand, ground, sand look, sound, swell, foam, spray wind; "Foam" style; "Sea" the wind outside the square.
+Questions: the 4 of WA-43 in the kit (break and white water; run-up and drain with wet sand; no edge at the rims; spray).
+Known: the side rims cross the surf (Swash's cay keeps them in 2.2 m water; a straight beach cannot). Drawing fixes of the audit (W1 solver slope, W2 thin-film cover) are the next slice.
+Reachable: `mw_exterior_bevy` `swash_lab_tests::` (contract numbers, layers, panel + start values over a Medium menu), `sf_shore_bevy` `render_tests::the_shore_runs_in_the_renderer_and_its_ledger_comes_back` (first step: sand and surf on).
+
 ### WA-42: RayEngine's foam look on all water foam (FO-3; `scene level-beach`, `scene level-river`; `docs/reviews/rayengine-water-audit-2026-12-18.md` foam rows)
 
 Status: FAILED, run 1, owner 2026-12-18 (`level-river`; the style switch never toggled): 1 yes, 2 yes, 3 NO: "It's still 'a big splash of white' style. Here it's just that the splashes are elongated and spiky. But the end result is still: you have a white thing that has a well defined border, that gives way to water where it's not drawn. The foam is always spawning at the same place, not moving at all. For example, around a pillar in still water it will form the exact same pattern over and over again." White roll height at its top (1 m): "strange blocky patterns" (BG-326, screenshot `C:/Users/leogloglo/Documents/ShareX/Screenshots/2026-12/bevyrrowind_RNIJCgJR9R.jpg`). "So maybe their foam wasn't the solution. If anything our foam looked a bit better." The cut is the default again; RayEngine's stays a choice. Next: research of foam in games (`superfargoth/docs/research/foam-in-games-2026-12-18.md`).

@@ -274,8 +274,9 @@ impl ShoreHost for LevelCoast {
     }
 
     fn strips(&self, frame: &ShoreFrame, cells: u32, shift: Shift) -> Option<StripFill> {
-        // A level drawn through the terrain fills the bed and scene map on the GPU (`fill_bed` on the strips); only
-        // the objects' raster is CPU work here. Greybox levels keep the CPU twin of the bed.
+        // A level drawn through the terrain fills the bed and scene map on the GPU (`fill_bed` on the strips); the
+        // CPU work here is the objects' raster and the strip's bed from the land (the host's CPU copy: rim targets and
+        // audio map). Greybox levels also get the scene map from the CPU.
         if matches!(self.level.land_draw, sf_level::LandDraw::Terrain) {
             Some(crate::strip_fill_objects(&self.level, frame, cells, self.sea_level, shift))
         } else {
@@ -394,6 +395,9 @@ pub struct ShoreWindow {
     fade_to: f32,
     warmup_done: f32,
     pinned: bool,
+    /// The host holds the warm-up while its solver is not stepping yet (pipelines compiling): no chunk is planned
+    /// that the render world would run all at once later (S3).
+    warmup_hold: bool,
     placement: Option<ShorePlacement>,
     sea_level: f32,
 }
@@ -417,9 +421,16 @@ impl ShoreWindow {
             fade_to: 0.0,
             warmup_done: 0.0,
             pinned: false,
+            warmup_hold: false,
             placement: None,
             sea_level: 0.0,
         }
+    }
+
+    /// Holds (true) or releases the warm-up: while held, a warming window plans no warm-up seconds (its solver has
+    /// not stepped yet); release and engagement checks run as usual.
+    pub fn hold_warmup(&mut self, hold: bool) {
+        self.warmup_hold = hold;
     }
 
     /// A pinned window on a level's `shore` line: live at once, never moves or releases.
@@ -453,7 +464,7 @@ impl ShoreWindow {
             WindowState::WarmingUp => {
                 if coast_distance(probe, eye, release_reach, s.min_depth).is_none() {
                     self.begin_fade(0.0);
-                } else {
+                } else if !self.warmup_hold {
                     self.warmup_done += s.warmup_per_frame;
                     if self.warmup_done >= self.warmup_total {
                         if s.fade_s > 0.0 {

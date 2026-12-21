@@ -4,7 +4,7 @@
 //! iteration (HDRP and Crest do the same).
 //!
 //! Spatial field convention: `f(x) = Σ_k F(k)·e^{i k·x}` over the tile; heights
-//! `h̃(k,t) = h0(k)·e^{iωt} + conj(h0(−k))·e^{−iωt}`; horizontal displacement `D̃ = λ·i·k̂·h̃`
+//! `h̃(k,t) = h0(k)·e^{−iωt} + conj(h0(−k))·e^{iωt}` (each component `e^{i(k·x − ωt)}` runs along +k, downwind); horizontal displacement `D̃ = λ·i·k̂·h̃`
 //! (crests sharpen, as Gerstner waves). Grids are stored x-major: `grid[ix * n + iz]`.
 
 // Numeric kernels: grid indices, frequencies and sizes convert between integer and float types
@@ -205,7 +205,7 @@ impl CascadeTwin {
         for bin in &self.bins {
             let phase = (bin.omega * t).rem_euclid(TAU) as f32;
             let (s, c) = phase.sin_cos();
-            let e = Complex32::new(c, s);
+            let e = Complex32::new(c, -s);
             let (h0, h0m) = if w >= 1.0 {
                 (bin.h0, bin.h0_mirror_conj)
             } else {
@@ -214,7 +214,7 @@ impl CascadeTwin {
             let a = h0 * e;
             let b = h0m * e.conj();
             let h = a + b;
-            let rate = i * (bin.omega as f32) * (a - b);
+            let rate = -i * (bin.omega as f32) * (a - b);
             let idx = bin.index as usize;
             // Two Hermitian spectra per complex transform: re = first, im = second.
             self.buffers[0][idx] = h + i * rate;
@@ -430,10 +430,10 @@ pub fn reference_height(h0: &H0, params: &SpectrumParams, t: f64, x0: Vec2) -> (
             let k = glam::DVec2::new(f64::from(signed(ix, n)), f64::from(signed(iz, n))) * dk;
             let w = params.omega_repeat(k.length());
             let e = |p: f64| (p.cos(), p.sin());
-            let (c, s) = e(w * t);
+            let (c, s) = e(-w * t);
             let a = (f64::from(h0.h0[i].re), f64::from(h0.h0[i].im));
             let b = (f64::from(h0.h0[m].re), -f64::from(h0.h0[m].im));
-            // h̃ = a·e^{iωt} + b·e^{−iωt}
+            // h̃ = a·e^{−iωt} + b·e^{iωt}
             let hr = a.0 * c - a.1 * s + b.0 * c + b.1 * s;
             let hi = a.0 * s + a.1 * c - b.0 * s + b.1 * c;
             let (pc, ps) = e(k.dot(x0.as_dvec2()));

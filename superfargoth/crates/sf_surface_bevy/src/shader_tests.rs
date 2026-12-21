@@ -738,11 +738,12 @@ fn sand_look_links_in_the_terrain_material_and_the_bake_validates() {
     for (base, weather) in [(LOW, &[][..]), (HIGH, &[][..]), (HIGH, &["SURFACE_WEATHER"][..])] {
         let defs = with(&with(base, &["GROUND_WINDOW", "SAND_LOOK"]), weather);
         let wgsl = compile("sf_terrain_bevy::shaders::terrain", &defs).unwrap_or_else(|e| panic!("{e}"));
-        for name in ["sand_look", "sand_state_at", "sand_far_state", "sand_surface", "sand_shade", "sand_shadeFilm"] {
+        for name in ["sand_look", "sand_state_at", "sand_far_state", "sand_surface", "sand_shade", "sand_shadeFilm", "sand_wetting", "sand_moistAlbedo"] {
             assert!(body(&wgsl, name).is_some(), "{name} not linked with {defs:?}");
         }
         let frag = body(&wgsl, "fragment").expect("fragment");
         assert!(frag.contains("sand_shade(") && frag.contains("sand_shadeFilm("), "the fragment shades sand with Swash's maths");
+        assert!(frag.contains("sand_wetting("), "the texture arm wets the layer texture with Swash's moisture maths");
         assert!(frag.contains("s.sand"), "blended by the sand layers' share of the surface");
         // The material bindings 117-123 are declared in the material group (3).
         let parsed = naga::front::wgsl::parse_str(&wgsl).expect("validated");

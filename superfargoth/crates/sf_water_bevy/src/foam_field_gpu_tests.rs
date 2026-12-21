@@ -308,8 +308,10 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         local_dt: 0.0,
         foam_look: None,
         level_map: None,
+        drawn_levels: Vec::new(),
+        any_drawn: false,
     };
-    crate::params(&shared, &crate::WaterLook::default(), None, false)
+    crate::params(&shared, &crate::WaterLook::default(), None, false, false)
 }
 
 /// A straight beach: water for x < 0 (distance to the shore = -x), open sea, the shore to the east (+X).
@@ -557,7 +559,7 @@ fn the_contact_foam_is_still_there_in_the_carried_arm() {
     let contact = [
         // Screen-space contact: depth of the water seen behind the surface, against the look's reach, in the textured arm too.
         "let vertical = select(1e6, path * abs(V.y), valid && path < 1e5);",
-        "let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));",
+        "let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam * sea_look) * select(0.0, 1.0, trains), 0.0));",
         "foam = 1.0 - (1.0 - foam) * (1.0 - t.bore) * (1.0 - edge);",
         // What it makes in place stays by what the carried foam does not know, and the contact against objects joins it.
         "foam = foam * (1.0 - c.share) + c.foam.x;",

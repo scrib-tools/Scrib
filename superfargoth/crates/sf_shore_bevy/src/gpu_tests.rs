@@ -21,18 +21,32 @@ const SHELF: f32 = 2.4;
 const FAR: f32 = 9.9;
 const DT: f64 = 1.0 / 30.0;
 
-/// The GPU every test of this crate shares (as `sf_water_bevy::foam_gpu_tests::adapter`).
+/// The GPU every test of this crate shares (as `sf_water_bevy::foam_gpu_tests::adapter`). `WGPU_FORCE_FALLBACK_ADAPTER=1`
+/// (the variable Bevy's renderer reads) takes the software adapter first: CI's runners have no other.
 pub(crate) fn adapter() -> Option<wgpu::Adapter> {
     static SHARED: OnceLock<(wgpu::Instance, Option<wgpu::Adapter>)> = OnceLock::new();
     let (_, adapter) = SHARED.get_or_init(|| {
+        let software = std::env::var_os("WGPU_FORCE_FALLBACK_ADAPTER").is_some_and(|v| v == "1");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = [false, true].into_iter().find_map(|fallback| {
+        let adapter = [software, true].into_iter().find_map(|fallback| {
             let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::LowPower, force_fallback_adapter: fallback, compatible_surface: None, ..wgpu::RequestAdapterOptions::default() };
             futures_lite::future::block_on(instance.request_adapter(&options)).ok()
         });
         (instance, adapter)
     });
     adapter.clone()
+}
+
+/// The shared GPU for a test that runs a simulation or the renderer: a real one with `FLOAT32_FILTERABLE`. On a
+/// software adapter it prints a line and returns None, and the test skips: there the first dispatch of a solver takes
+/// minutes to compile, and WARP runs the sand's `evolve` wrong (`docs/wiki/engine/water-shore.md` "Tests").
+pub(crate) fn real_gpu(what: &str) -> Option<wgpu::Adapter> {
+    let adapter = adapter();
+    let real = adapter.as_ref().filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu && a.features().contains(wgpu::Features::FLOAT32_FILTERABLE));
+    if real.is_none() {
+        eprintln!("SKIPPED {what}: it needs a real GPU with FLOAT32_FILTERABLE, found {:?}", adapter.as_ref().map(|a| a.get_info().name));
+    }
+    real.cloned()
 }
 
 fn compiled() -> String {
@@ -197,7 +211,7 @@ pub(crate) struct Sim {
     sense_sense: wgpu::ComputePipeline,
     sense_sum: wgpu::Buffer,
     ledger: wgpu::Buffer,
-    planner: ShorePlanner,
+    pub(crate) planner: ShorePlanner,
     settings: ShoreSettings,
     shape: SeaShape,
     dt: f64,
@@ -207,6 +221,7 @@ pub(crate) struct Sim {
     strip_drift: wgpu::ComputePipeline,
     strip_clear: wgpu::ComputePipeline,
     scratch: Option<crate::window::ShiftScratch>,
+    cells: u32,
     origin: [f32; 2],
     last_params: Option<WaterParams>,
     last_swell: Option<SwellParams>,
@@ -214,7 +229,11 @@ pub(crate) struct Sim {
 
 impl Sim {
     pub(crate) fn new(setup: ShoreSetup, settings: ShoreSettings) -> Option<Self> {
-        let adapter = adapter()?;
+        Self::on(&real_gpu("the shore solver test")?, setup, settings)
+    }
+
+    /// As [`Self::new`], on any adapter: for a test short enough for a software one.
+    fn on(adapter: &wgpu::Adapter, setup: ShoreSetup, settings: ShoreSettings) -> Option<Self> {
         if !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
             eprintln!("adapter {:?} has no FLOAT32_FILTERABLE; skipping the shore solver test", adapter.get_info().name);
             return None;
@@ -256,6 +275,7 @@ impl Sim {
         let swell = swell_for(&settings, &setup.frame, setup.toward);
         let planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
         let shape = setup.shape();
+        let cells = setup.cells;
         // D2: the strip fill pipelines (`shore_window_water.wesl` `reset_rect`, `shore_window_clear.wesl` `clear`),
         // their layouts and the scratch twins of the single carried textures.
         let strip_layouts = crate::window::StripLayouts::new(&device);
@@ -269,7 +289,7 @@ impl Sim {
         let scratch = crate::window::ShiftScratch::new(&device, &solver, None);
         Some(Self {
             device, queue, solver, prepare, momentum, continuity, surf_damp, surf_compose, surf_spread, surf_faces, surf_foam, surf_raft, surf_reduce, surf_flow_reduce,
-            sense_clear, sense_sense, sense_sum, ledger, planner, settings, shape, dt: DT, strip_layouts, strip_reset, strip_drift, strip_clear, scratch: Some(scratch),
+            sense_clear, sense_sense, sense_sum, ledger, planner, settings, shape, dt: DT, strip_layouts, strip_reset, strip_drift, strip_clear, scratch: Some(scratch), cells,
             origin: [0.0, 0.0], last_params: None, last_swell: None,
         })
     }
@@ -280,7 +300,7 @@ impl Sim {
     }
 
     pub(crate) fn step(&mut self) -> FramePlan {
-        let plan = self.planner.plan(&PlanInput { frame_dt: self.dt, shape: self.shape, sea_level: 0.0, cells: CELLS, dx: self.shape.domain / CELLS as f32, grid_origin: self.origin, settings: &self.settings });
+        let plan = self.planner.plan(&PlanInput { frame_dt: self.dt, shape: self.shape, sea_level: 0.0, cells: self.cells, dx: self.shape.domain / self.cells as f32, grid_origin: self.origin, settings: &self.settings });
         self.solver.upload(&self.queue, &plan);
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         let pipelines = SolverPipelines { prepare: &self.prepare, momentum: &self.momentum, continuity: &self.continuity };
@@ -305,7 +325,7 @@ impl Sim {
     /// Moves the window's grid by `shift` water cells (`shore-sim.md` D2): copies the carried textures at the offset
     /// and fills the entering strips in one encoder, and moves the anchored-frame origin for the next step's plan.
     pub(crate) fn shift(&mut self, shift: crate::window::Shift) {
-        let dx = self.shape.domain / CELLS as f32;
+        let dx = self.shape.domain / self.cells as f32;
         let new_origin = [self.origin[0] + shift.x as f32 * dx, self.origin[1] + shift.y as f32 * dx];
         let params = self.last_params.expect("step before shift");
         let mut swell = self.last_swell.expect("step before shift");
@@ -322,13 +342,13 @@ impl Sim {
 
     /// The state texture the frame read (`rgba32float`: h, u, v, bed), whole grid.
     pub(crate) fn read_state(&self) -> Vec<[f32; 4]> {
-        let row = CELLS * 16;
-        let out = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("shore.read"), size: u64::from(row * CELLS), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let row = self.cells * 16;
+        let out = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("shore.read"), size: u64::from(row * self.cells), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture: &self.solver.state[self.solver.state_read_index()], mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &out, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(CELLS) } },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferInfo { buffer: &out, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(self.cells) } },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
         self.queue.submit([encoder.finish()]);
         out.map_async(wgpu::MapMode::Read, .., |r| r.expect("map"));
@@ -367,13 +387,13 @@ impl Sim {
             wgpu::TextureFormat::R32Float => 4,
             other => panic!("read_tex: unsupported format {other:?}"),
         };
-        let row = CELLS * bpp;
-        let out = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("shore.read"), size: u64::from(row * CELLS), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let row = self.cells * bpp;
+        let out = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("shore.read"), size: u64::from(row * self.cells), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &out, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(CELLS) } },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferInfo { buffer: &out, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(self.cells) } },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
         self.queue.submit([encoder.finish()]);
         out.map_async(wgpu::MapMode::Read, .., |r| r.expect("map"));
@@ -433,9 +453,9 @@ impl Sim {
     /// Writes a whole `rgba16float` texture from a per-cell function (tests of the sense pass).
     fn write_f16(&self, texture: &wgpu::Texture, value: impl Fn(u32, u32) -> [f32; 4]) {
         let f = sf_shore::solids::f16_bits;
-        let mut bytes = Vec::with_capacity(CELLS as usize * CELLS as usize * 8);
-        for j in 0..CELLS {
-            for i in 0..CELLS {
+        let mut bytes = Vec::with_capacity(self.cells as usize * self.cells as usize * 8);
+        for j in 0..self.cells {
+            for i in 0..self.cells {
                 for ch in value(i, j) {
                     bytes.extend_from_slice(&f(ch).to_le_bytes());
                 }
@@ -444,15 +464,15 @@ impl Sim {
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(CELLS * 8), rows_per_image: Some(CELLS) },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cells * 8), rows_per_image: Some(self.cells) },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
     }
 
     /// Writes the same state `[h, u, v, bed]` into every cell before the next step.
     fn seed_state(&self, value: [f32; 4]) {
-        let mut bytes = Vec::with_capacity(CELLS as usize * CELLS as usize * 16);
-        for _ in 0..CELLS * CELLS {
+        let mut bytes = Vec::with_capacity(self.cells as usize * self.cells as usize * 16);
+        for _ in 0..self.cells * self.cells {
             for v in value {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
@@ -460,14 +480,14 @@ impl Sim {
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &self.solver.state[self.solver.state_read_index()], mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(CELLS * 16), rows_per_image: Some(CELLS) },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cells * 16), rows_per_image: Some(self.cells) },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
     }
 
     /// Writes a whole state grid `[h, u, v, bed]` into the state texture the next step reads.
     fn write_state(&self, state: &[[f32; 4]]) {
-        assert_eq!(state.len(), (CELLS * CELLS) as usize);
+        assert_eq!(state.len(), (self.cells * self.cells) as usize);
         let mut bytes = Vec::with_capacity(state.len() * 16);
         for cell in state {
             for v in cell {
@@ -477,24 +497,24 @@ impl Sim {
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &self.solver.state[self.solver.state_read_index()], mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(CELLS * 16), rows_per_image: Some(CELLS) },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cells * 16), rows_per_image: Some(self.cells) },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
     }
 
     /// Writes a whole `r32float` texture (the pressure head `load`) from one value per cell.
     fn write_r32(&self, texture: &wgpu::Texture, value: impl Fn(u32, u32) -> f32) {
-        let mut bytes = Vec::with_capacity((CELLS * CELLS * 4) as usize);
-        for j in 0..CELLS {
-            for i in 0..CELLS {
+        let mut bytes = Vec::with_capacity((self.cells * self.cells * 4) as usize);
+        for j in 0..self.cells {
+            for i in 0..self.cells {
                 bytes.extend_from_slice(&value(i, j).to_le_bytes());
             }
         }
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(CELLS * 4), rows_per_image: Some(CELLS) },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cells * 4), rows_per_image: Some(self.cells) },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
     }
 
@@ -551,9 +571,9 @@ impl Sim {
     /// Writes a Gaussian foam blob of radius 1.5 m at local `(cx, cz)` into the foam the next step reads.
     fn seed_foam(&self, cx: f32, cz: f32) {
         let f = sf_shore::solids::f16_bits;
-        let mut bytes = Vec::with_capacity(CELLS as usize * CELLS as usize * 8);
-        for j in 0..CELLS {
-            for i in 0..CELLS {
+        let mut bytes = Vec::with_capacity(self.cells as usize * self.cells as usize * 8);
+        for j in 0..self.cells {
+            for i in 0..self.cells {
                 let (x, z) = cell_centre(i, j);
                 let v = (-((x - cx).powi(2) + (z - cz).powi(2)) / (1.5 * 1.5)).exp();
                 for ch in [v, 0.5 * v, 0.0, 0.0] {
@@ -564,8 +584,8 @@ impl Sim {
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &self.solver.foam[self.solver.foam_read_index()], mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             &bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(CELLS * 8), rows_per_image: Some(CELLS) },
-            wgpu::Extent3d { width: CELLS, height: CELLS, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.cells * 8), rows_per_image: Some(self.cells) },
+            wgpu::Extent3d { width: self.cells, height: self.cells, depth_or_array_layers: 1 },
         );
     }
 }
@@ -743,7 +763,7 @@ fn a_swell_enters_at_the_rim_runs_up_the_slope_and_drains_back() {
 #[test]
 fn the_water_params_layout_matches_the_shader_struct() {
     // WaterParams field order is the WGSL struct's (`shore_water.wesl`); a moved field would be a silent GPU bug.
-    let p = WaterParams { dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 6.0, manning: 7.0, calm: 8.0, rim: 9.0, swell_gain: 10.0, foam_gain: 11.0, foam_life: 12.0, drift_reset: 1, reset: 0, drift_cycle: 13.0, seep: 1.0, river_rim: 14.0 };
+    let p = WaterParams { dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 6.0, manning: 7.0, calm: 8.0, rim: 9.0, swell_gain: 10.0, foam_gain: 11.0, foam_life: 12.0, drift_reset: 1, reset: 0, drift_cycle: 13.0, seep: 1.0, river_rim: 14.0, damp_wet: 15.0, damp_film: 16.0, damp_spread: 17.0, damp_film_time: 18.0, damp_dry: 19.0, front_reach: 20.0 };
     let b = p.to_bytes();
     for (k, want) in [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0].iter().enumerate() {
         assert_eq!(f32::from_le_bytes(b[k * 4..k * 4 + 4].try_into().unwrap()), *want);
@@ -751,8 +771,11 @@ fn the_water_params_layout_matches_the_shader_struct() {
     assert_eq!(u32::from_le_bytes(b[48..52].try_into().unwrap()), 1);
     assert_eq!(f32::from_le_bytes(b[56..60].try_into().unwrap()), 13.0);
     assert_eq!(f32::from_le_bytes(b[60..64].try_into().unwrap()), 1.0);
-    assert_eq!(f32::from_le_bytes(b[64..68].try_into().unwrap()), 14.0);
-    assert_eq!(b.len(), 80, "Swash's 64 B plus riverRim and padding to the 80 B uniform struct");
+    // Ours: riverRim, the stones' wetting (`shore.stone.*`) and frontReach.
+    for (k, want) in [14.0f32, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0].iter().enumerate() {
+        assert_eq!(f32::from_le_bytes(b[64 + k * 4..68 + k * 4].try_into().unwrap()), *want);
+    }
+    assert_eq!(b.len(), 96, "Swash's 64 B plus our seven values and padding to the 96 B uniform struct");
 }
 
 // ---- S2: surf, foam, drift ----
@@ -934,7 +957,9 @@ fn a_breaking_bore_makes_foam_and_the_drift_stays_finite() {
 fn surf_sense_sums_breaking_water_into_the_sector_it_lies_in() {
     let mut store = Tunables::default();
     let settings = ShoreSettings::read(&mut store).expect("registers");
-    let Some(sim) = Sim::new(beach_setup(), settings) else { return };
+    // Runs on CI's software adapter too: only the two short sense passes are dispatched.
+    let Some(adapter) = adapter() else { return };
+    let Some(sim) = Sim::on(&adapter, beach_setup(), settings) else { return };
     // Still water 0.3 m deep everywhere, foam 0.5 everywhere, flow with breaking 2.0 m/s on one side of x = 5 m.
     let mut state_bytes = Vec::with_capacity(CELLS as usize * CELLS as usize * 16);
     for _ in 0..CELLS * CELLS {

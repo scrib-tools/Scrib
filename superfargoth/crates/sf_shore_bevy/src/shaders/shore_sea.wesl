@@ -20,7 +20,8 @@ struct SwellParams {
     // Ours (D2, `shore-sim.md` "The window"): the grid's centre in the anchored local frame, metres. The swell phases
     // stay in the anchored frame while the grid moves; sea_at takes anchored xz.
     origin: vec2f,
-    // Ours (decision 2): the square's side, rim depth, far depth, 0 (Swash `DOMAIN_SIZE`, `SHELF_DEPTH`, `FAR_DEPTH`).
+    // Ours (decision 2): the square's side, rim depth, far depth (Swash `DOMAIN_SIZE`, `SHELF_DEPTH`, `FAR_DEPTH`), and
+    // the components' breaking reach m (`swell_envelope`; 0 = Swash's shoaling gain beyond the rim).
     world: vec4f,
 }
 
@@ -32,6 +33,7 @@ struct SwellParams {
 @if(SHORE_SOLVER) fn domain_size() -> f32 { return U.world.x; }
 @if(SHORE_SOLVER) fn shelf_depth() -> f32 { return U.world.y; }
 @if(SHORE_SOLVER) fn far_depth() -> f32 { return U.world.z; }
+@if(SHORE_SOLVER) fn swell_reach() -> f32 { return U.world.w; }
 
 fn scene_shelter(xz: vec2f, heading: vec2f) -> f32 {
     return 1.0;
@@ -100,6 +102,14 @@ struct SeaSample {
 // wavenumber ratio of the carrying wave for all components). The carrying wave is component 0, the
 // groundswell at the peak period (ocean/longwaves.ts), with most of the energy. Inside the square all of
 // this is the shelf swell of the solver's rim.
+// ours (sea state into the square, `shore-sim.md` "Sea state at the rim"): the height gain beyond the rim, the CPU's
+// `sf_water::local_swell::envelope`: min(shoal Hf, gamma h) / min(Hf, gamma h_rim) written with reach = Hf / gamma (the
+// depth at which the unbroken rim swell breaks). 1 at the rim, `shoal` while nothing breaks; reach 0 = `shoal`.
+fn swell_envelope(shelf: f32, reach: f32, depth: f32, shoal: f32) -> f32 {
+    if (reach <= 0.0) { return shoal; }
+    return min(shoal * reach, depth) / max(min(reach, shelf), 1e-6);
+}
+
 fn sea_at(xz: vec2f, footprint: f32) -> SeaSample {
     let w0 = sea_wave(0);
     var gain = scene_shelter(xz, sea_heading());
@@ -116,7 +126,7 @@ fn sea_at(xz: vec2f, footprint: f32) -> SeaSample {
         let kd = sea_wavenumber(w0.z, depth);
         let n0 = 0.5 + k0 * shelf_depth() / sinh(2.0 * k0 * shelf_depth());
         let nd = 0.5 + kd * depth / sinh(2.0 * kd * depth);
-        gain *= sqrt(kd * n0 / (k0 * nd));
+        gain *= swell_envelope(shelf_depth(), swell_reach(), depth, sqrt(kd * n0 / (k0 * nd)));
         ratio = kd / k0;
         // In front of the beach z is stretched into a phase coordinate that runs rho times as fast (the beach is the
         // grid's seaward side, at `grid_origin()` in the anchored frame).

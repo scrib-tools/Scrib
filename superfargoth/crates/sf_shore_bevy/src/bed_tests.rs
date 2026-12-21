@@ -142,12 +142,8 @@ impl Rng {
 #[test]
 #[allow(clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn fill_bed_matches_the_lands_ground_and_the_signed_shore_distance() {
-    let Some(adapter) = crate::gpu_tests::adapter() else { return };
+    let Some(adapter) = crate::gpu_tests::real_gpu("the fill_bed test") else { return };
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
-        eprintln!("no GPU with FLOAT32_FILTERABLE; skipping the fill_bed test");
-        return;
-    }
     let level = Level::parse(SLOPE_LEVEL).expect("the slope level parses");
     let land = Arc::new(level.land.clone().expect("a land"));
     let ws = WorldspaceId::new("level/bed-test");
@@ -258,5 +254,142 @@ fn fill_bed_matches_the_lands_ground_and_the_signed_shore_distance() {
         );
         assert!((scene[1] >= 0.0) == (h >= 0.0) || scene[1].abs() < 1.0e-3, "sign at ({i}, {j}): {} vs h {h}", scene[1]);
         assert!(scene[1].abs() < DOMAIN, "distance within the square: {}", scene[1]);
+    }
+}
+
+/// S1, G1: a pinned square far from the eye (5 km) never gets the terrain's finest heights, so the solver steps on the
+/// host's CPU bed; the square's three looks (the water level map's window, the foam look, the ground window) stay at
+/// weight 0 until the render world has stepped its solver (and published its sand), then rise to 1. When the eye comes
+/// to the square, the terrain's heights arrive and the bed is refilled from them once.
+#[test]
+#[allow(clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn a_far_square_steps_on_the_host_bed_and_shows_only_after_its_first_step() {
+    use sf_terrain_bevy::GroundWindow;
+    use sf_water_bevy::foam_swash::WaterFoamLook;
+
+    let Some(adapter) = crate::gpu_tests::real_gpu("the far square test") else { return };
+    let info = adapter.get_info();
+    let level = Level::parse(SLOPE_LEVEL).expect("the slope level parses");
+    let land = Arc::new(level.land.clone().expect("a land"));
+    let ws = WorldspaceId::new("level/bed-test");
+
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
+            .set(RenderPlugin {
+                render_creation: WgpuSettings { backends: Some(info.backend.into()), ..default() }.into(),
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
+            .disable::<bevy::winit::WinitPlugin>()
+            .disable::<PipelinedRenderingPlugin>(),
+    )
+    .add_plugins((ShorePlugin, TerrainPlugin::default()))
+    .insert_resource(TerrainWorld::new(Arc::new(LandTiles { ws, land: land.clone() })));
+    {
+        let mut store = app.world_mut().resource_mut::<Tunables>();
+        let id = store.id_of(&sf_shore::tunables::WARMUP).expect("registered");
+        store.write(id, 0.0_f32, SetBy::User).expect("in range");
+    }
+    let eye = app.world_mut().spawn((TerrainCamera, Transform::from_xyz(5000.0, 5.0, 0.0))).id();
+    app.finish();
+    app.cleanup();
+
+    // The host's square: the CPU bed and sand scene from the land, as a level host builds them.
+    let mut host = setup();
+    let n = CELLS as usize;
+    for j in 0..n {
+        for i in 0..n {
+            let (lx, lz) = sf_shore::solids::cell_position(i as u32, j as u32, host.dx, CELLS);
+            let w = host.frame.to_world(Vec2::new(lx, lz));
+            host.bed[j * n + i] = land.ground(DVec2::new(f64::from(w.x), f64::from(w.y))).expect("inside the plain") as f32;
+        }
+    }
+    host.fill_sand_from_bed();
+    let square = ShoreSquare::new(host);
+    let key = square.0.clone();
+    let frame = key.frame;
+    let half = frame.size * 0.5;
+    let corner = |sx: f32, sz: f32| {
+        let p = frame.at + frame.ex * (sx * half) + frame.ez * (sz * half);
+        DVec2::new(f64::from(p.x), f64::from(p.y))
+    };
+    let corners = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)];
+    let lo = corners.iter().copied().fold(corners[0], DVec2::min);
+    let hi = corners.iter().copied().fold(corners[0], DVec2::max);
+    // Let the terrain settle around the far eye first.
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(!app.world().resource::<TerrainHeightWindows>().covers_rect(lo, hi), "the far eye's terrain covers the square");
+    app.insert_resource(square);
+
+    let progress = app.world().resource::<crate::render::ShoreProgress>().clone();
+    let looks = |app: &App| {
+        let map = app
+            .sub_app(RenderApp)
+            .world()
+            .resource::<crate::level_map::ShoreLevelMapState>()
+            .0
+            .lock()
+            .expect("map state")
+            .window
+            .as_ref()
+            .map(|w| w.fade);
+        let foam = app.world().get_resource::<WaterFoamLook>().map(|l| l.fade);
+        let ground = app.world().get_resource::<GroundWindow>().map(|g| g.fade);
+        (map, foam, ground)
+    };
+    let mut stepped_before = false;
+    let mut gated_frames = 0u32;
+    let mut risen = false;
+    for _ in 0..600 {
+        app.update();
+        let (map, foam, ground) = looks(&app);
+        if !stepped_before {
+            assert!(
+                map.unwrap_or(0.0) == 0.0 && foam.unwrap_or(0.0) == 0.0 && ground.unwrap_or(0.0) == 0.0,
+                "a look showed before the solver stepped: map {map:?}, foam {foam:?}, ground {ground:?}"
+            );
+            if map.is_some() || foam.is_some() {
+                gated_frames += 1;
+            }
+        }
+        stepped_before = progress.stepped(&key);
+        if stepped_before && progress.ground(&key) && map == Some(1.0) && foam == Some(1.0) && ground == Some(1.0) {
+            risen = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(gated_frames > 0, "no frame published the square's looks before its first step");
+    assert!(progress.stepped(&key), "the solver never stepped on the host's bed");
+    assert!(risen, "the looks did not rise to 1 after the first step: {:?}", looks(&app));
+    assert!(test_bed_pending(app.sub_app(RenderApp).world()), "the bed was filled although the terrain never covered the square");
+    assert!(!app.world().resource::<TerrainHeightWindows>().covers_rect(lo, hi), "the far eye's terrain covers the square");
+
+    // The eye comes to the square: the terrain's heights cover it and the bed is refilled from them once.
+    app.world_mut().entity_mut(eye).insert(Transform::from_xyz(0.0, 5.0, 0.0));
+    let mut filled = false;
+    for _ in 0..4000 {
+        app.update();
+        if !test_bed_pending(app.sub_app(RenderApp).world()) {
+            filled = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(filled, "the bed was never refilled once the terrain covered the square");
+    assert!(progress.stepped(&key), "the refill restarted the solver");
+    let read = test_read_bed(app.sub_app_mut(RenderApp).world_mut()).expect("the solvers exist");
+    let mut rng = Rng(0x0f00_d5ea);
+    for _ in 0..32 {
+        let (i, j) = (rng.next() % CELLS, rng.next() % CELLS);
+        let (lx, lz) = sf_shore::solids::cell_position(i, j, DOMAIN / CELLS as f32, CELLS);
+        let world = frame.to_world(Vec2::new(lx, lz));
+        let want = land.ground(DVec2::new(f64::from(world.x), f64::from(world.y))).expect("inside the plain") as f32;
+        let got = read.bed[(j * CELLS + i) as usize];
+        assert!((got - want).abs() < 1.0e-3, "refilled bed at cell ({i}, {j}): gpu {got} vs land {want}");
     }
 }

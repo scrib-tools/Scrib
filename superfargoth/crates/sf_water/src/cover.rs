@@ -36,6 +36,15 @@ pub struct CoverSample {
 pub struct Cover(pub(crate) Arc<WorldspaceWater>);
 
 impl Cover {
+    /// [`WorldspaceWater::network_sample`] on this snapshot: the held water of its networks at `p` (a moving shore
+    /// window's rim, `water-seams.md` J2).
+    #[must_use]
+    pub fn network_sample(&self, p: DVec2) -> Option<crate::NetworkSample> {
+        self.0.network_sample(p)
+    }
+}
+
+impl Cover {
     #[must_use]
     pub fn at(&self, p: DVec2) -> Option<CoverSample> {
         self.0.cover_at(p)

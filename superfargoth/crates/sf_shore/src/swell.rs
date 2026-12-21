@@ -9,9 +9,19 @@
 //! The one change: Swash builds every wavenumber for its fixed shelf depth `SHELF_DEPTH` 2.2 m; here the depth is the
 //! square's measured rim depth ([`LongWaves::shelf`], `shore-sim.md` "Local frame and placement"), the mechanism and not
 //! the case.
+//!
+//! Ours ([`LongWaves::from_spectrum`], `shore-sim.md` "Sea state at the rim", owner's option A 2026-12-20): the twelve
+//! components can instead come from the open sea's own spectrum, so the rim follows the wind. Equal-energy frequencies
+//! over the swell cascades' band (Swash's `equalEnergyFrequencies` method, `longwaves.ts:168-181`, on our S(w)),
+//! stratified Donelan-Banner directions paired by the golden ratio (Swash's `spreadQuantile` pairing, `longwaves.ts:226`),
+//! shoaled and refracted from the far depth to the rim (energy flux and Snell's k sin(theta), Swash
+//! `docs/notes/ocean-scales.md:103,110` at `339d120`), the refracted angle capped at [`LIMIT`] as Swash caps its own, and
+//! the rim's height capped by depth-limited breaking (`Hs <= breaking * h`: crests break at 0.78 h, `sea-field.md:28`,
+//! and the highest wave is 1.1-1.2 Hs, `ocean-scales.md:109`).
 
 use crate::GRAVITY;
-use std::f64::consts::PI;
+use sf_water::{Cascades, SpectrumParams};
+use std::f64::consts::{PI, TAU};
 
 /// Components of the swell: 1 groundswell + 11 younger swell (`longwaves.ts:83`).
 // tunables: const (a layout: the shaders' uniform arrays hold this many)
@@ -162,6 +172,77 @@ pub struct SeaState {
     pub amp: [[f32; 4]; SWELL_COUNT],
     /// Travel direction of the swell, x and z.
     pub heading: [f32; 2],
+    /// The components' breaking reach, m: the depth at which their unbroken rim height would break (`sea_at`'s
+    /// envelope beyond the rim, `sf_water::local_swell::envelope`); 0 for Swash's own swell.
+    pub reach: f32,
+}
+
+/// What [`LongWaves::from_spectrum`] reads: the open sea's state and the square's depths.
+#[derive(Clone, Copy, Debug)]
+pub struct SeaDrive<'a> {
+    /// The open sea's spectrum (wind, fetch, amplitude) as the FFT has it.
+    pub sea: &'a SpectrumParams,
+    /// The FFT's cascades: cascades 0 and 1 are the swell the square's components stand in for.
+    pub cascades: &'a Cascades,
+    /// The sea's travel direction (the wind's `toward`) in the square's local frame, radians (PI/2 = onto the beach).
+    pub direction: f64,
+    /// Depth at the square's rim, m.
+    pub shelf: f64,
+    /// Depth of the open sea the spectrum stands for, m.
+    pub far: f64,
+    /// Highest significant height over depth before the sea breaks (`shore.swell.breaking`).
+    pub breaking: f64,
+}
+
+/// Heights [`LongWaves::from_spectrum`] arrived at, m (significant, four standard deviations).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RimSea {
+    /// Of the spectrum's band at the far depth: `4 sqrt(m0)`.
+    pub far: f64,
+    /// At the rim after shoaling and refraction, before breaking.
+    pub unbroken: f64,
+    /// At the rim after the breaking cap: what the solver's rim gets.
+    pub rim: f64,
+    /// `unbroken / breaking`, m: the depth at which the unbroken rim swell breaks (`SeaState::reach`).
+    pub reach: f64,
+}
+
+/// Points of the log-frequency grid over which [`LongWaves::from_spectrum`] integrates S(w).
+// tunables: const (an integration grid: 512 log steps keep m0 within 0.1 % of `band_variance`)
+const SPECTRUM_STEPS: usize = 512;
+/// The equal-energy band that carries the profile (slot 0): 5 of 0..12, just below the median, where a JONSWAP peaks.
+// tunables: const (a slot of the layout, fixed so slots never swap)
+pub const CARRIER: usize = 5;
+/// Upper wavenumber when the swell band has no upper edge (a single cascade), rad/m: 2 m waves.
+// tunables: const (a band edge of the method, only reached with one cascade)
+const K_TOP: f64 = PI;
+
+/// Group velocity of angular frequency `omega` in water `depth` deep, m/s.
+#[must_use]
+pub fn group_velocity(omega: f64, depth: f64) -> f64 {
+    let k = wavenumber(omega, depth);
+    let kh2 = 2.0 * k * depth;
+    let n = if kh2 > 40.0 { 0.5 } else { 0.5 * (1.0 + kh2 / kh2.sinh().max(1e-12)) };
+    n * omega / k
+}
+
+/// Shoaling and refraction of one component of angular frequency `omega` from water `far` deep to the rim `shelf` deep,
+/// travelling `off` radians off the beach's normal at the far depth: `(amplitude factor, angle off the normal at the
+/// rim)`. Energy flux along the normal is kept (`sqrt(cg_far / cg_rim) sqrt(cos off / cos off_rim)`) and Snell's
+/// `k sin(off)` too; the rim angle is capped at [`LIMIT`]. A component that runs along or away from the beach
+/// (`cos off <= 0`) never reaches it: factor 0.
+#[must_use]
+pub fn shoal(omega: f64, off: f64, far: f64, shelf: f64) -> (f64, f64) {
+    let (k_far, k_rim) = (wavenumber(omega, far), wavenumber(omega, shelf));
+    let sin_rim = (off.sin() * k_far / k_rim).clamp(-1.0, 1.0);
+    let rim = sin_rim.asin();
+    let cos_far = off.cos();
+    if cos_far <= 0.0 {
+        return (0.0, rim.clamp(-LIMIT, LIMIT));
+    }
+    let ks = (group_velocity(omega, far) / group_velocity(omega, shelf)).sqrt();
+    let kr = (cos_far / rim.cos().max(1e-9)).sqrt();
+    (ks * kr, rim.clamp(-LIMIT, LIMIT))
 }
 
 /// The twelve swell components (`LongWaves`, `longwaves.ts:195-296`).
@@ -173,19 +254,107 @@ pub struct LongWaves {
     pub shelf: f64,
     /// `[kx, kz, omega, phase at time 0, amplitude, speed factor c/h, dirX, dirZ]`; the groundswell first.
     pub components: Vec<[f64; 8]>,
+    /// The heights of a swell built from the sea's spectrum ([`Self::from_spectrum`]); `None` for Swash's own.
+    pub rim_sea: Option<RimSea>,
 }
 
 impl LongWaves {
     /// The components of `swell` on a rim `shelf` metres deep (`LongWaves.set`, `longwaves.ts:211-243`).
     pub fn new(swell: Swell, shelf: f64) -> Self {
-        let mut waves = Self { swell, shelf, components: Vec::with_capacity(SWELL_COUNT) };
+        let mut waves = Self { swell, shelf, components: Vec::with_capacity(SWELL_COUNT), rim_sea: None };
         waves.set(swell);
         waves
+    }
+
+    /// The twelve components of the open sea's own swell (`shore-sim.md` "Sea state at the rim"): equal shares of the
+    /// variance `m0` of S(w) over cascades 0-1 (amplitude `sqrt(2 m0 / 12)` each at the far depth), at the middles of
+    /// twelve equal-energy frequency bands, in stratified quantiles of Donelan-Banner's spreading around the sea's
+    /// direction, then shoaled and refracted to the rim ([`shoal`]) and all scaled by `min(1, breaking h_rim / Hs)`.
+    /// Band [`CARRIER`] goes first: it carries the cnoidal profile and the depth gain beyond the rim, as Swash's
+    /// groundswell does. `base` keeps the settings the solver does not read from the sea.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn from_spectrum(base: Swell, d: &SeaDrive<'_>) -> Self {
+        let sea = d.sea;
+        let n_c = d.cascades.len();
+        let k_lo = TAU / f64::from(d.cascades.size(0));
+        let k_hi = d.cascades.band(1.min(n_c.saturating_sub(1))).1.min(K_TOP);
+        let (l_lo, l_hi) = (sea.omega(k_lo).ln(), sea.omega(k_hi).ln());
+        let step = (l_hi - l_lo) / SPECTRUM_STEPS as f64;
+        let scale = f64::from(sea.amplitude).powi(2);
+        // S(w) dw = S(w) w dl over l = ln w, trapezoid.
+        let f = |i: usize| {
+            let w = (l_lo + step * i as f64).exp();
+            sea.frequency_spectrum(w) * w * scale
+        };
+        let mut cdf = [0.0f64; SPECTRUM_STEPS + 1];
+        let mut prev = f(0);
+        for i in 1..=SPECTRUM_STEPS {
+            let next = f(i);
+            cdf[i] = cdf[i - 1] + 0.5 * (prev + next) * step;
+            prev = next;
+        }
+        let m0 = cdf[SPECTRUM_STEPS].max(0.0);
+        let mut i = 1;
+        let omegas: Vec<f64> = (0..SWELL_COUNT)
+            .map(|j| {
+                let target = (j as f64 + 0.5) / SWELL_COUNT as f64 * m0;
+                while i < SPECTRUM_STEPS && cdf[i] < target {
+                    i += 1;
+                }
+                let t = (target - cdf[i - 1]) / (cdf[i] - cdf[i - 1]).max(1e-300);
+                (l_lo + step * ((i - 1) as f64 + t)).exp()
+            })
+            .collect();
+        let a_far = (2.0 * m0 / SWELL_COUNT as f64).sqrt();
+        // Swash's golden-ratio pairing of frequencies and direction quantiles (`longwaves.ts:226`): 12 * 0.618 -> 7.
+        let pair = (SWELL_COUNT as f64 * 0.618_033_988_75).round() as usize;
+        let normal = PI / 2.0;
+        let mut built: Vec<(f64, f64, f64)> = omegas
+            .iter()
+            .enumerate()
+            .map(|(j, &w)| {
+                let u = ((j * pair) % SWELL_COUNT) as f64 / SWELL_COUNT as f64 + 0.5 / SWELL_COUNT as f64;
+                let dir = d.direction + sea.spreading_quantile(w, u);
+                let off = (dir - normal + PI).rem_euclid(TAU) - PI;
+                let (gain, rim) = shoal(w, off, d.far, d.shelf);
+                (w, a_far * gain, normal + rim)
+            })
+            .collect();
+        // The carrying component first: the band just below the energy's median, near the spectral peak. A fixed slot,
+        // so a changing sea never swaps components between slots (`follow` keeps each slot's phase).
+        built.swap(0, CARRIER);
+        let unbroken = 4.0 * (built.iter().map(|c| c.1 * c.1).sum::<f64>() / 2.0).sqrt();
+        let cap = if unbroken > 0.0 { (d.breaking * d.shelf / unbroken).min(1.0) } else { 1.0 };
+        let rim_sea = RimSea { far: 4.0 * m0.sqrt(), unbroken, rim: unbroken * cap, reach: if d.breaking > 0.0 { unbroken / d.breaking } else { 0.0 } };
+        let components = built
+            .iter()
+            .enumerate()
+            .map(|(i, &(omega, amp, dir))| {
+                let k = wavenumber(omega, d.shelf);
+                let (dz, dx) = dir.sin_cos();
+                let phase0 = 2.0 * PI * ((i as f64 * 0.569_840_290_9 + 0.17) % 1.0);
+                [k * dx, k * dz, omega, phase0, amp * cap, omega / (k * d.shelf), dx, dz]
+            })
+            .collect();
+        let swell = Swell { height: rim_sea.rim, period: TAU / built[0].0, direction: built[0].2, ..base };
+        Self { swell, shelf: d.shelf, components, rim_sea: Some(rim_sea) }
+    }
+
+    /// Takes `next`'s components while keeping each component's phase at `time` (a change of sea state moves the rim
+    /// smoothly: no jump in the solver's boundary).
+    pub fn follow(&mut self, next: Self, time: f64) {
+        let mut next = next;
+        for (n, o) in next.components.iter_mut().zip(&self.components) {
+            n[3] = (o[3] + (n[2] - o[2]) * time).rem_euclid(TAU);
+        }
+        *self = next;
     }
 
     /// Rebuilds the components for `swell` (`longwaves.ts:211-243`).
     pub fn set(&mut self, swell: Swell) {
         self.swell = swell;
+        self.rim_sea = None;
         let Swell { height, period, direction, spreading, peakedness, regular, crossing, young_peak } = swell;
         let young = SWELL_COUNT - 1;
         let normal = PI / 2.0;
@@ -230,6 +399,7 @@ impl LongWaves {
         }
         let (s, c) = self.swell.direction.sin_cos();
         out.heading = [c as f32, s as f32];
+        out.reach = self.rim_sea.map_or(0.0, |r| r.reach as f32);
         out
     }
 

@@ -1371,7 +1371,7 @@
             hour: 10.0,
             description: "A sand beach on an open sea (water, foam and shore port, slice 0: today's water, the before): a straight 1:20 beach, a westerly swell from a 12 m/s wind, a rock headland north running out to a sea stack, a pier on posts and three posts in the surf south. Panel: the sea's wind (swell) and the foam rows (cameras beach, surf, headland, overview)",
             look_for: "the swell comes in from the open side and breaks in the shallows; surf foam on the beach; crests round the headland; foam against the posts",
-            flags: ["--weather", "clear", "--set", "terrain.sand_look.enabled=true", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
+            flags: ["--weather", "clear", "--set", "terrain.sand_look.style=swash", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
             checks: ["WA-41"],
         ),
         // ---- coast lab (levels/coast-lab.ron; water-seams.md J1: the level the shore window, water map and joins are tried on) ----
@@ -1382,7 +1382,18 @@
             hour: 10.0,
             description: "The coast test level (water-seams.md J1): a 400 m sand beach turning round a rocky headland on a westerly swell, a lake at 5 m and a 12 m river to a mouth in a 72 m shore window, the land drawn through the terrain with grass, sand and rock layers. Panel: the simulated shore, the sea's wind and what the river water shows (cameras mouth, upstream, along-beach, headland, under, open-sea, overview)",
             look_for: "terrain land with sand, rock and grass layers by region; sea from the west; the lake at 5 m and the river down to its mouth on the beach",
-            flags: ["--weather", "clear", "--set", "terrain.sand_look.enabled=true", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
+            flags: ["--weather", "clear", "--set", "terrain.sand_look.style=swash", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
+        ),
+        // ---- Swash lab (levels/swash-lab.ron; audit 2026-12-20 W4: the shore port judged on Swash's own scene contract) ----
+        (
+            name: "level-swash",
+            level: "swash-lab",
+            camera: "surf",
+            hour: 10.0,
+            description: "Swash's beach (shore port): a straight sand beach on a sea from the west, a 72 m simulated square 2.2 m deep at its seaward rim 33 m out, 1:10 underwater, 1:8.5 foreshore, a 0.42 m 7.7 s swell 9 deg off the normal; everything of the port on at the start (sand, High grid, Swash foam). Panel: Go to camera, the shore rows, foam style, the sea's wind (cameras surf, swash, above, sea)",
+            look_for: "waves break in the shallows, run up the sand and drain back; the wet sand darkens; foam and spray where they break; no edge at the square's rims",
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true", "--set", "shore.enabled=true", "--set", "shore.window.follow=true", "--set", "shore.sand=true", "--set", "shore.cells=1536", "--set", "water.foam.style=swash", "--set", "terrain.ground_window.enabled=true", "--set", "terrain.sand_look.style=swash", "--set", "water.clipmap.base_spacing=0.03125", "--set", "water.clipmap.rings=10"],
+            checks: ["WA-43"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (

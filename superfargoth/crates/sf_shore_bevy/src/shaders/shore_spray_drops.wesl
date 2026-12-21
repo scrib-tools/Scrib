@@ -16,7 +16,7 @@ import package::shaders::shore_noise::{gnoise};
 struct SprayView {
   viewProj: mat4x4f, invViewProj: mat4x4f, shadow0: mat4x4f, shadow1: mat4x4f, eye: vec3f, focal: f32, sun: vec3f, shutter: f32,
   illuminance: vec3f, reactive: f32, ambient: vec3f, time: f32, ground: vec3f, right: vec3f, up: vec3f, eyeVelocity: vec3f,
-  lens: vec2f, size: vec2f, shadowExtents: vec2f, sceneOffset: vec2f, domain: f32,
+  lens: vec2f, size: vec2f, shadowExtents: vec2f, sceneOffset: vec2f, domain: f32, minPx: f32,
 }
 
 // Requires common.wgsl, light.wgsl, noise.wgsl and the SprayView struct.
@@ -41,8 +41,7 @@ struct SpraySheet { a: vec4f, e: vec4f, f: vec4f, g: vec4f, k: vec4f }
 
 struct SprayOut { @location(0) color: vec4f, @location(1) motion: vec4f }
 
-// Smallest radius in pixels that is drawn; thinner things keep the size and lose opacity.
-const SPRAY_MIN_PX = 0.62;
+// Smallest radius in pixels that is drawn (V.minPx, shore.spray.min_px, 0.62); thinner things keep the size and lose opacity.
 
 struct SprayDropV {
   @builtin(position) pos: vec4f,
@@ -219,7 +218,7 @@ fn spray_drop_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u3
   }
   if (opacity <= 0.001) { return spray_hidden(); }
 
-  let drawn = max(radius, SPRAY_MIN_PX);
+  let drawn = max(radius, V.minPx);
   var reach = vec2f(string + streak + drawn + 1.0, drawn + sideways + 1.0);
   if (kind == SPRAY_MIST) { reach = vec2f(radius); }
   if (kind == SPRAY_VEIL) { reach = vec2f(string + streak, radius); }
@@ -414,7 +413,7 @@ fn spray_drop_fs(v: SprayDropV) -> SprayOut {
     let ground = mix(SPRAY_SAND_DRY * V.ambient / SPRAY_PI, V.ground, v.mean.w);
     if ((v.kind.y & 1u) == 1u) {
       // A grain or a crumb on it, as SPRAY_SAND; unresolved it takes the light of the surface it lies on.
-      let drawn = max(radius, SPRAY_MIN_PX);
+      let drawn = max(radius, V.minPx);
       let a = atan2(v.q.y, v.q.x);
       let rough = 1.0 + 0.22 * sin(a * 3.0 + seed * 40.0) + 0.12 * sin(a * 5.0 + seed * 90.0);
       alpha = spray_cover(v.q.x, v.q.y, drawn * rough, v.shape.y) * min(1.0, radius * radius / (drawn * drawn)) * v.misc.x * open;
@@ -464,7 +463,7 @@ fn spray_drop_fs(v: SprayDropV) -> SprayOut {
       color = spray_sand_light(v.mean.rgb * tone, lump, V.sun, E, ambient, ground, 0.35, 0.1);
     }
   } else if (v.kind.x == SPRAY_SAND) {
-    let drawn = max(radius, SPRAY_MIN_PX);
+    let drawn = max(radius, V.minPx);
     // Broken outline instead of a circle.
     let a = atan2(v.q.y, v.q.x);
     let rough = 1.0 + 0.22 * sin(a * 3.0 + seed * 40.0) + 0.12 * sin(a * 5.0 + seed * 90.0);
@@ -478,7 +477,7 @@ fn spray_drop_fs(v: SprayDropV) -> SprayOut {
     color = mix(unresolved, seen, smoothstep(0.8, 2.5, radius));
   } else {
     // A row of beads; a single drop is a row of one. Before it tears, a thread joins them.
-    let drawn = max(radius, SPRAY_MIN_PX);
+    let drawn = max(radius, V.minPx);
     let wide = drawn + v.shape.w;
     let keep = min(1.0, radius * radius / (drawn * drawn)) * drawn / wide;
     let n = v.kind.y;
@@ -607,7 +606,7 @@ fn spray_shade_fs(v: SprayShadeV) -> @location(0) vec4f {
 const SPRAY_SPOKES = 160u;
 const SPRAY_ROWS = 14u;
 const SPRAY_SIDES = 28u;
-const SPRAY_RINGS = 80u;
+const SPRAY_RINGS = 80u; // tunables: const (layout: ring count of the sheet mesh, with SPOKES and ROWS)
 
 struct SpraySheetV {
   @builtin(position) pos: vec4f,

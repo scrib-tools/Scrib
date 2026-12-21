@@ -401,6 +401,25 @@ fn bind_terrain_blend(app: &mut App) {
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.max_distance_m = v);
 }
 
+/// Binds the ground window and the sand look into the terrain settings.
+fn bind_terrain_sand(app: &mut App) {
+    let _ground_on = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
+    let _sand_look = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_look = sf_terrain_bevy::SandLook::from_choice(v));
+    let _sand_ripple = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_RIPPLE_STEPS)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_ripple_steps = v);
+    let _sand_wind = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_WIND_STEPS)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_wind_steps = v);
+    let _ground_m = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW_MARGIN_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);
+}
+
 /// The exterior's CW gates: registers their alias copies (env switches apply now), `--off selectgate`
 /// (`select_gate_off`) at `CommandLine`, and binds them live into terrain, far field and streaming
 /// settings, Bevy's skin upload settings and worldspace parking (CW-9). Returns `select.gate`'s effective value (the plugins'
@@ -425,15 +444,7 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
     let _detail_px = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_DETAIL_TRIANGLE_PX)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.detail_triangle_px = v);
-    let _ground_on = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
-    let _sand_look = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.sand_look_enabled = on);
-    let _ground_m = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW_MARGIN_M)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);
+    bind_terrain_sand(app);
     let _hex_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_TILING)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.hex_tiling.enabled = on);

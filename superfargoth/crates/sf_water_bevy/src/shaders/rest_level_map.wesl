@@ -1,5 +1,5 @@
 // sf_water_bevy: rest bodies as an input of the water level map (`water-seams.md` J4). For every map texel
-// inside a body's box it writes the body's rest water: level, ground, weight 1, body index in channel A and
+// inside a body's box it writes the body's rest water: level, ground, weight 1, mesh share in channel A and
 // world-XZ flow, no foam, sea share 0 (held water) in channel B, levels and ground relative to the map's sea
 // level. Two body kinds share the pass: a solved network (the solver's quadtree cells sampled exactly like
 // `Network::sample` in `sf_water/src/network/mod.rs`, `sample_from`) and a guide body's shape (the query's
@@ -7,7 +7,10 @@
 // A texel no body covers takes the body's value from the first covered neighbour one map texel away (the
 // dilation of `water-seams.md` "2. The draw": a brook narrower than a texel stays visible under its banks).
 // Bodies run in the order `RestBodies` gives them (networks first, then higher priority), the first covered
-// body wins, as the CPU query's order.
+// body wins, as the CPU query's order. Mesh share (channel A's w, `water_common.wesl` `map_owner`): 1 where the
+// body's own mesh draws it (`RestBody.drawn`, `water.network.draw` = `mesh`), 0 where the clipmap draws it; a
+// dilated texel is always 0: past the body's water the mesh may have no triangle, so the clipmap draws the body's
+// level there (under its banks) and a pixel never falls between the two.
 
 import super::water_common::{WaterParams, shore_at, shore_slope};
 
@@ -34,7 +37,7 @@ struct RestBody {
     bounds: vec4<f32>,
     // (cell metres, coarser levels, film depth, kind: 0 network, 1 polygon, 2 ribbon).
     grid: vec4<f32>,
-    // (polygon level world Y, 0, body index as a float, 0).
+    // (polygon level world Y, 0, body index as a float, mesh share: 1 drawn by its own mesh, 0 by the clipmap).
     info: vec4<f32>,
     // Network: (slots base in vec4 units, slot mask, cells base in cells, cells count).
     ranges: vec4<u32>,
@@ -255,8 +258,8 @@ fn rest_sample(bi: u32, p: vec2<f32>) -> RestSample {
 }
 
 // Writes one texel: the sample's level and flow, ground from the body's solved bed (a network) or from the
-// map default's ground at the texel (a guide shape), weight 1, no foam, sea share 0 (held water).
-fn rest_write(level: u32, texel: vec2<u32>, render_xz: vec2<f32>, bi: u32, s: RestSample) {
+// map default's ground at the texel (a guide shape), weight 1, mesh share `share`, no foam, sea share 0 (held water).
+fn rest_write(level: u32, texel: vec2<u32>, render_xz: vec2<f32>, bi: u32, s: RestSample, share: f32) {
     let b = rest_bodies[bi];
     let sea = rest.origin.y + map.shape.w;
     var ground = s.level - s.depth;
@@ -264,7 +267,7 @@ fn rest_write(level: u32, texel: vec2<u32>, render_xz: vec2<f32>, bi: u32, s: Re
         ground = level_map_ground(render_xz) + sea;
     }
     let cell = vec2<i32>(i32(texel.x), i32(texel.y));
-    textureStore(map_a, cell, i32(level), vec4<f32>(s.level - sea, ground - sea, 1.0, b.info.z));
+    textureStore(map_a, cell, i32(level), vec4<f32>(s.level - sea, ground - sea, 1.0, share));
     textureStore(map_b, cell, i32(level), vec4<f32>(s.flow.x, s.flow.y, 0.0, 0.0));
 }
 
@@ -290,7 +293,7 @@ fn compose_rest(@builtin(global_invocation_id) id: vec3<u32>) {
                 if (world.x < b.bounds.x || world.x > b.bounds.z || world.y < b.bounds.y || world.y > b.bounds.w) { continue; }
                 let s = rest_sample(bi, world);
                 if (s.valid) {
-                    rest_write(level, texel, xz, bi, s);
+                    rest_write(level, texel, xz, bi, s, b.info.w);
                     return;
                 }
             } else {
@@ -299,7 +302,7 @@ fn compose_rest(@builtin(global_invocation_id) id: vec3<u32>) {
                 for (var k = 0u; k < 8u; k++) {
                     let s = rest_sample(bi, world + REST_OFFSETS[k] * t);
                     if (s.valid) {
-                        rest_write(level, texel, xz, bi, s);
+                        rest_write(level, texel, xz, bi, s, 0.0);
                         return;
                     }
                 }

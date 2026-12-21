@@ -29,11 +29,11 @@ use sf_shore::ShoreSetup;
 use crate::gpu::{filtered, make_bind_group, make_texture, raw_layout, tex_bind};
 
 /// `SandTools` uniform size, bytes: `array<vec4f, 48>` + count, 16-aligned (`Tools.ts:7,66`).
-pub const TOOLS_SIZE: usize = 784;
+pub const TOOLS_SIZE: usize = 784; // tunables: const (layout: uniform size in bytes)
 /// Most movable bodies (`BodyMaps.ts:15`), empty here: bound zero with `moverCount` 0.
-pub const MAX_MOVERS: usize = 256;
+pub const MAX_MOVERS: usize = 256; // tunables: const (capacity: movable bodies in the uniform)
 /// Most tool operations per step (`Tools.ts:7`), bound zero with count 0 until S10.
-pub const MAX_OPS: usize = 16;
+pub const MAX_OPS: usize = 16; // tunables: const (capacity: tool operations in the uniform)
 
 /// The sand pass's compute pipelines (`shore_sand_ground.wesl`: bake, fill, soak, seep; `shore_sand_grid.wesl`:
 /// init, scan, list, evolve).
@@ -219,6 +219,9 @@ pub struct SandGpu {
     pub dx: f32,
     pub domain: f32,
     pub sea_level: f32,
+    /// Where the grid lies in the world (`SandParams::world`): the render world sets it from the grid's frame before
+    /// a reset, a move or a step, so the ground's patterns stay with the ground.
+    pub world: [f32; 6],
     pub height: [wgpu::Texture; 2],
     pub height_views: [wgpu::TextureView; 2],
     pub state: [wgpu::Texture; 2],
@@ -311,6 +314,12 @@ fn upload_r16(queue: &wgpu::Queue, texture: &wgpu::Texture, cells: u32, data: &[
     );
 }
 
+/// [`SandGpu::world`] of a grid framed by `frame` (`ShoreFrame`: centre and axes in world XZ).
+#[must_use]
+pub fn sand_world(frame: &sf_shore::ShoreFrame) -> [f32; 6] {
+    [frame.at.x, frame.at.y, frame.ex.x, frame.ex.y, frame.ez.x, frame.ez.y]
+}
+
 impl SandGpu {
     /// Creates the textures, buffers and layouts for `setup` and uploads the scene and fixed body maps.
     #[must_use]
@@ -392,6 +401,7 @@ impl SandGpu {
             dx,
             domain: setup.frame.size,
             sea_level: 0.0,
+            world: sand_world(&setup.frame),
             height: [height0, height1],
             height_views: [height0_view, height1_view],
             state: [state0, state1],
@@ -463,7 +473,7 @@ impl SandGpu {
     /// Encodes `Sand.reset` (`SandNext.ts:146-169`): clear the tile flags, hidden flags and transit grids, bake the
     /// origin map from the scene, then twice `init` and `fill`, swapping the ping-pong pairs after each.
     pub fn encode_reset(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, pipelines: &SandPipelines<'_>) {
-        let params = SandParams::reset(self.domain, self.cells, self.sea_level);
+        let params = SandParams::reset(self.domain, self.cells, self.sea_level).with_world(self.world);
         queue.write_buffer(&self.params, 0, &params.to_bytes());
         encoder.clear_buffer(&self.tile_flags, 0, None);
         encoder.clear_buffer(&self.tile_hidden, 0, None);
@@ -531,7 +541,7 @@ impl SandGpu {
         water_flow: &wgpu::TextureView,
         water_solids: &wgpu::TextureView,
     ) {
-        queue.write_buffer(&self.params, 0, &sand.to_bytes());
+        queue.write_buffer(&self.params, 0, &sand.with_world(self.world).to_bytes());
         let n = self.cells;
         let hr = usize::from(self.height_read);
         let sr = usize::from(self.state_read);

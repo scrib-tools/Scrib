@@ -8,6 +8,10 @@
 //! [`LocalSwell`] places the square anywhere in the world with its own axes ([`LocalSwell::at`],
 //! [`LocalSwell::ex`], [`LocalSwell::ez`]), and [`LocalSwell::weight`] is the swell's weight around the square (1 inside,
 //! fading to 0 over `sea_depth_far`'s 150 m ramp, where the FFT swell and shore trains take over).
+//!
+//! Ours (sea state into the square, `shore-sim.md` "Sea state at the rim"): beyond the rim the height follows the
+//! depth-limited envelope [`envelope`] when the square's components carry a breaking `reach` (the depth at which their
+//! unbroken rim height would break; 0 keeps Swash's pure shoaling gain).
 
 // A verbatim port keeps Swash's one-letter names (k, q, z, ...) and literals (6.2831853, 19.7392088) as written, as
 // `sf_shore::sea` does; docs quote Swash's identifiers as written.
@@ -97,12 +101,26 @@ pub fn swell_shape(height: f32, k: f32, depth: f32) -> ([f32; 3], [f32; 3]) {
     (a.map(|v| v / odd), b.map(|v| v / odd))
 }
 
+/// The height gain beyond the rim in water `depth` deep, for a carrying wave whose shoaling gain from the rim is `shoal`
+/// (`sqrt(cg_rim / cg(depth))`, Swash's `gain`): `min(shoal Hf, γ h) / min(Hf, γ h_rim)` with `Hf` the unbroken rim
+/// height and `γ` the breaking ratio, written with `reach = Hf / γ` so `γ` cancels. 1 at the rim; `shoal` itself while
+/// nothing breaks; the surf zone's growth to the open sea's height when the rim's swell is capped. `reach <= 0`: `shoal`.
+#[must_use]
+pub fn envelope(shelf: f32, reach: f32, depth: f32, shoal: f32) -> f32 {
+    if reach <= 0.0 {
+        return shoal;
+    }
+    (shoal * reach).min(depth) / reach.min(shelf).max(1e-6)
+}
+
 /// The sea at local `xz` seen with a footprint of `footprint` metres (0 for the solver) (`sea_at`, `seaSample.ts:82-168`).
+/// `reach`: the components' breaking reach, m ([`envelope`]; 0 = Swash's shoaling gain beyond the rim).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn sea_at(
     domain: f32,
     shelf: f32,
     far: f32,
+    reach: f32,
     heading: [f32; 2],
     wave: &[[f32; 4]; SWELL_COUNT],
     amp: &[[f32; 4]; SWELL_COUNT],
@@ -122,7 +140,7 @@ pub fn sea_at(
         let kd = sea_wavenumber(w0[2], depth);
         let n0 = 0.5 + k0 * shelf / (2.0 * k0 * shelf).sinh();
         let nd = 0.5 + kd * depth / (2.0 * kd * depth).sinh();
-        gain *= (kd * n0 / (k0 * nd)).sqrt();
+        gain *= envelope(shelf, reach, depth, (kd * n0 / (k0 * nd)).sqrt());
         ratio = kd / k0;
         let out = (-0.5 * domain - xz[1]).max(0.0);
         if out > 0.0 {
@@ -221,6 +239,8 @@ pub struct LocalSwell {
     pub shelf: f32,
     /// Depth of the open sea once the shelf has fallen away, m (`FAR_DEPTH`).
     pub far: f32,
+    /// The components' breaking reach, m ([`envelope`]; 0 = Swash's shoaling gain beyond the rim).
+    pub reach: f32,
     /// Per component kx, kz, omega, phase at the moment drawn (`sea_wave`).
     pub wave: [[f32; 4]; SWELL_COUNT],
     /// Per component amplitude times gain, c / h, direction x and z (`sea_amp`).
@@ -262,7 +282,7 @@ impl LocalSwell {
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
     pub fn sea_at(&self, p: DVec2, footprint: f32) -> SeaSample {
-        let local = sea_at(self.domain, self.shelf, self.far, self.heading, &self.wave, &self.amp, self.to_local(p), footprint);
+        let local = sea_at(self.domain, self.shelf, self.far, self.reach, self.heading, &self.wave, &self.amp, self.to_local(p), footprint);
         let slope = self.to_world(local.slope);
         let velocity = self.to_world(local.velocity);
         SeaSample { height: local.height, slope: [slope.x, slope.y], lost: local.lost, velocity: [velocity.x, velocity.y] }

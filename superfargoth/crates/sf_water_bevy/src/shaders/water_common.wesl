@@ -2,6 +2,7 @@
 // "Floating origin"): the clipmap's vertex placement and the cascade lookups.
 
 import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, square_distance};
+import super::water_thin_film::film_level;
 
 struct WaterParams {
     phase01: vec4<f32>,
@@ -140,6 +141,11 @@ struct WaterParams {
     // Swash's foam look inside the shore window (F1, `foam_swash.rs`): (drift phase B blend weight, window fade 0..1;
     // 0, 0). All zero with `shore_frame.z == 0`: no shore window, the Swash foam style draws no foam.
     foam_look7: vec4<f32>,
+    // The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, amended):
+    // x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it, `map_owner`), y 1 on
+    // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
+    // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
+    join: vec4<f32>,
 }
 
 // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,
@@ -761,13 +767,32 @@ fn map_texel(t: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
+// Whether render-space `xz` lies inside map level `origin`'s window with one texel to spare on every side (the
+// bilinear tap's four texels are this window's own, never a toroidal neighbour from the far side, M2).
+fn map_holds(origin: vec4<f32>, n: f32, xz: vec2<f32>) -> bool {
+    let q = (xz - origin.xy) / origin.z - 0.5;
+    return all(q >= vec2<f32>(1.0)) && all(q <= vec2<f32>(n - 2.0));
+}
+
 // The map at render-space `xz` with vertex `footprint` metres, blended across the two levels around the footprint
-// (Crest's LOD blend: smoothstep in log2(footprint / finest)). `map_shape.x == 0`: the sea default (weight 0).
+// (Crest's LOD blend: smoothstep in log2(footprint / finest)), never finer than the first level whose window holds
+// the point (the levels nest, so every coarser one holds it too). `map_shape.x == 0`, or a point past the coarsest
+// level's window: the sea default (weight 0).
 fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>, footprint: f32) -> MapSample {
     let levels = u32(p.map_shape.x);
-    if levels == 0u { return MapSample(0.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 1.0); }
+    let none = MapSample(0.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 1.0);
+    if levels == 0u { return none; }
     let last = levels - 1u;
-    let lod = clamp(log2(max(footprint, 1e-6) / max(p.map_shape.z, 1e-6)), 0.0, f32(last));
+    let n = p.map_shape.y;
+    var first = levels;
+    for (var l = 0u; l < levels; l++) {
+        if map_holds(p.map_origins[l], n, xz) {
+            first = l;
+            break;
+        }
+    }
+    if first == levels { return none; }
+    let lod = clamp(log2(max(footprint, 1e-6) / max(p.map_shape.z, 1e-6)), f32(first), f32(last));
     let lo = u32(floor(lod));
     let hi = min(lo + 1u, last);
     let t = lod - f32(lo);
@@ -780,6 +805,65 @@ fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: Wat
     let b = mix(b0, b1, w);
     let sea = p.map_shape.w;
     return MapSample(sea + a.x, sea + a.y, saturate(a.z), b.xy, b.z, b.w);
+}
+
+// Who draws the water at render-space `xz` (water-seams.md J5 amended, "one owner per pixel"): the map's mesh share
+// (channel A's w: 1 where a body's own mesh draws its water, 0 where the clipmap draws it), bilinear at the finest
+// level whose window holds the point, over `levels` levels (`WaterParams.join.z`, set on the clipmap and on every
+// mesh whose body is in the map). It does not depend on the pixel's footprint, so the clipmap's fragment and a
+// body mesh's fragment at one pixel read the same value; the clipmap keeps the pixel where it is <= the pixel's
+// dither and the mesh where it is >, so each pixel has exactly one of them. 0 past the map.
+fn map_owner(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>) -> f32 {
+    let levels = u32(p.join.z);
+    let n = p.map_shape.y;
+    for (var l = 0u; l < levels; l++) {
+        if map_holds(p.map_origins[l], n, xz) {
+            return saturate(map_texel(map_a, l, xz, p.map_origins[l]).w);
+        }
+    }
+    return 0.0;
+}
+
+// Uniform cubic B-spline weights of the four taps around fraction `f` (Swash `render/common.wgsl:26-29`
+// `sample_smooth`). CPU twin: `sf_water::bspline_weights`.
+fn bspline_weights(f: f32) -> vec4<f32> {
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    return vec4<f32>(w0, w1, 1.0 - w0 - w1 - w3, w3);
+}
+
+// The mapped water's depth over its ground at render-space `xz`: a cubic B-spline (16 `textureLoad` taps; the map is
+// not filterable) over the finest level whose window holds the point with two texels to spare, else `fallback`. The
+// thin film's cover reads it: Swash reads its depth per pixel through `sample_smooth` (`render/materials/water.wgsl:9,
+// 167`), and the map's bilinear read (`map_sample`) turns the wet edge into a polyline with a kink per texel (sf_water
+// `film_edge_tests`: 2.2-3.8 mm steps between 1 cm rows against Swash's 0.6-2.7). CPU twin: `MapGrid::depth_smooth`.
+fn map_depth_smooth(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>, fallback: f32) -> f32 {
+    let levels = u32(p.map_shape.x);
+    let n = p.map_shape.y;
+    for (var l = 0u; l < levels; l++) {
+        let o = p.map_origins[l];
+        let q = (xz - o.xy) / o.z - 0.5;
+        if all(q >= vec2<f32>(2.0)) && all(q <= vec2<f32>(n - 3.0)) {
+            let i = floor(q);
+            let wx = bspline_weights(q.x - i.x);
+            let wz = bspline_weights(q.y - i.y);
+            let c = vec2<i32>(i);
+            var depth = 0.0;
+            for (var dz = 0; dz < 4; dz++) {
+                var row = 0.0;
+                for (var dx = 0; dx < 4; dx++) {
+                    let a = textureLoad(map_a, map_wrap(c + vec2<i32>(dx - 1, dz - 1), i32(n)), i32(l), 0);
+                    row += wx[dx] * (a.x - a.y);
+                }
+                depth += wz[dz] * row;
+            }
+            return depth;
+        }
+    }
+    return fallback;
 }
 
 // The drawn surface over Lagrangian point `x0`: `mix(ocean(xz), map_level + K x chop, map_weight)` (water-seams.md
@@ -802,7 +886,12 @@ fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shor
     let depth = max(m.level - m.ground, 0.0);
     let k = m.sea_share * ocean_attenuation(depth, 0.0, 1.0, p.chop_k);
     let chop = fft_offset(p, disp, wave_s, x0, camera, vec2<f32>(1.0, 1.0), k);
-    let mapped = vec4(x0.x + chop.x, m.level + chop.y, x0.y + chop.z, chop.y);
+    // A thin film rides a hair above its ground (Swash `water.wgsl:130`, W2): the beach's dry and drying cells never
+    // lie in the ground, and the fragment's cover (`film_cover`) shows the ground through them.
+    // W3: sideways chop only where it cannot drag the waterline around (Swash `water.wgsl:148`, verbatim; the vertical
+    // chop stays). Measured before: 2.5-18 mm sideways at 5-30 cm depth, where Swash has none.
+    let side = smoothstep(0.35, 1.0, depth); // tunables: const (Swash verbatim, render/materials/water.wgsl:148)
+    let mapped = vec4(x0.x + chop.x * side, film_level(m.level, m.ground) + chop.y, x0.y + chop.z * side, chop.y);
     return mix(ocean, mapped, m.weight);
 }
 

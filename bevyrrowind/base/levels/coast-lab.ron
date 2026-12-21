@@ -34,12 +34,12 @@
     ],
     land: (
         at: (50, -20), size: (500, 480), height: 3, rough: (0.06, 4), cell: 0.75, material: Yellow, rock_material: Grey,
-        ground_layer: "tx_ai_grass_01", rock_layer: "tx_ac_rock_01",
+        ground_layer: "ai_grass_02", rock_layer: "rock_coastal",
         shapes: [
             // The beach: one course as wide as the land along z, its bed the shore profile (nearly flat across
             // z: bank 0.002). 1:40 from -4 m at x -160 to the waterline (x 0) and on up to 2 m at x 80, the dune
             // foot up to the plain at 3 m (x 100); seaward it steepens to 9 m at the west edge.
-            Course(bank: 0.002, layer: "tx_sand_01", points: [
+            Course(bank: 0.002, layer: "sand", points: [
                 (at: (-200, -20), bed: -9, half: 240), (at: (-160, -20), bed: -4, half: 240),
                 (at: (-120, -20), bed: -3, half: 240), (at: (-80, -20), bed: -2, half: 240),
                 (at: (-40, -20), bed: -1, half: 240), (at: (0, -20), bed: 0, half: 240),
@@ -47,7 +47,7 @@
                 (at: (100, -20), bed: 3, half: 240),
             ]),
             // The hill the lake sits on: 8.5 m at its top, meeting the grass plain (3 m) 70 m out.
-            Mound(at: (200, 105), radius: 80, top: 8.5, bank: 0.18, layer: "tx_ai_grass_01"),
+            Mound(at: (200, 105), radius: 80, top: 8.5, bank: 0.18, layer: "ai_grass_02"),
             // The lake: a broad hollow cut into the hill, water resting at 5 m.
             Hollow(at: (195, 110), radius: 35, floor: 2.5, bank: 0.35),
             // The 12 m river (half 6), from the lake's outlet down the hill and across the plain and the beach to
@@ -61,13 +61,13 @@
                 (at: (22, 111), bed: 0.0, half: 6), (at: (15, 112), bed: -0.12, half: 6), (at: (9, 112), bed: -0.4, half: 6),
             ]),
             // The rocky headland at the north end: a chain of rock-shouldered knolls running west into the sea.
-            Mound(at: (60, -190), radius: 30, top: 8, bank: 0.6, layer: "tx_ac_rock_01"),
-            Mound(at: (20, -200), radius: 26, top: 7, bank: 0.6, layer: "tx_ac_rock_01"),
-            Mound(at: (-20, -205), radius: 24, top: 6, bank: 0.6, layer: "tx_ac_rock_01"),
-            Mound(at: (-55, -208), radius: 20, top: 5, bank: 0.6, layer: "tx_ac_rock_01"),
-            Mound(at: (-85, -212), radius: 16, top: 3.8, bank: 0.55, layer: "tx_ac_rock_01"),
+            Mound(at: (60, -190), radius: 30, top: 8, bank: 0.6, layer: "rock_coastal"),
+            Mound(at: (20, -200), radius: 26, top: 7, bank: 0.6, layer: "rock_coastal"),
+            Mound(at: (-20, -205), radius: 24, top: 6, bank: 0.6, layer: "rock_coastal"),
+            Mound(at: (-55, -208), radius: 20, top: 5, bank: 0.6, layer: "rock_coastal"),
+            Mound(at: (-85, -212), radius: 16, top: 3.8, bank: 0.55, layer: "rock_coastal"),
             // The sea stack off its tip.
-            Mound(at: (-105, -216), radius: 8, top: 2.5, bank: 0.5, layer: "tx_ac_rock_01"),
+            Mound(at: (-105, -216), radius: 8, top: 2.5, bank: 0.5, layer: "rock_coastal"),
         ],
         rocks: [
             // Along the headland.

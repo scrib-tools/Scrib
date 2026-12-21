@@ -224,3 +224,30 @@ fn shore_map_signs_distance_to_the_waterline() {
     let higher = map.at(20.0, 0.0, 1.0);
     assert!(higher < inland, "a higher sea moves the waterline inland: {higher} vs {inland}");
 }
+
+/// The tunable values default to Swash's constants (what the synth ran on before they were declared), and handing the
+/// synth another set changes what it renders (`set_tuning`: no lock, no allocation, only numbers).
+#[test]
+fn the_surf_tuning_defaults_to_swash_and_an_override_changes_the_sound() {
+    let t = SurfTuning::default();
+    assert_eq!(
+        (t.soft_limit, t.reference_distance, t.soften_hz, t.contrast, t.contrast_seconds, t.settle_seconds),
+        (44, 1.5, 8500.0, 1.5, 14.0, 0.6)
+    );
+    assert_eq!((t.grain_reach, t.foam_margin, t.ear_height, t.output_gain, t.deep_gain, t.deep_width, t.wind_scale), (7.0, 1.2, 1.5, 1.0, 0.39, 0.2, 0.00052));
+    let mut f = AudioFrame::default();
+    f.wind = 12.0;
+    let mut packed = [0.0f32; FRAME_SIZE];
+    pack_frame(&f, &mut packed);
+    let level = |tuning: Option<SurfTuning>| {
+        let mut synth = SurfSynth::new(SAMPLE_RATE, 1);
+        if let Some(tuning) = tuning {
+            synth.set_tuning(&tuning);
+        }
+        render_quarters(&mut synth, &packed, 600).2
+    };
+    let (base, same) = (level(None), level(Some(SurfTuning::default())));
+    assert_eq!(base, same, "the defaults change nothing");
+    let louder = level(Some(SurfTuning { wind_scale: 4.0 * SurfTuning::default().wind_scale, ..SurfTuning::default() }));
+    assert!(louder > base * 1.05, "a stronger wind scale is heard: {louder} vs {base}");
+}

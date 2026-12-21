@@ -155,3 +155,56 @@ fn gpu_world_streams_near_layer_maps() {
     // Without layer maps (the Morrowind path has no GPU field at all) layers never wait.
     assert!(window_ready(&state(true), Kind::Layer, w, 1, 256, 0));
 }
+
+/// A tile-path provider (no GPU field) whose tile products carry no layers: it gives its layer maps apart
+/// (`TerrainTiles::layer_map`, what a game's synthetic level does), every sample layer 7.
+struct Apart;
+
+impl TerrainTiles for Apart {
+    fn worldspace(&self) -> &WorldspaceId {
+        static WS: std::sync::OnceLock<WorldspaceId> = std::sync::OnceLock::new();
+        WS.get_or_init(|| WorldspaceId::new("apart"))
+    }
+    fn has_tile(&self, _: TileCoord) -> bool {
+        true
+    }
+    fn tile(&self, c: TileCoord) -> Option<Result<sf_terrain::TileProduct, String>> {
+        let n = sf_terrain::TILE_SAMPLES * sf_terrain::TILE_SAMPLES;
+        let bounds = BlockBounds { min: vec![0.0; BLOCKS * BLOCKS], max: vec![1.0; BLOCKS * BLOCKS] };
+        Some(Ok(sf_terrain::TileProduct { coord: c, heights: sf_terrain::EncodedHeights::F32(vec![0.5; n]), bounds, layers: None, tint: None }))
+    }
+    fn macro_albedo(&self, _: TileCoord) -> Option<Result<sf_terrain::MacroProduct, String>> {
+        None
+    }
+    fn layers_capped(&self, _: Option<u32>, _: &LayerCap) -> Option<Result<sf_terrain::LayerArrays, String>> {
+        None
+    }
+    fn layer_map(&self, c: TileCoord) -> Option<Result<LayerMap, String>> {
+        let id = LayerId(7);
+        let samples = vec![[(id, 255), (id, 0), (id, 0), (id, 0)]; sf_terrain::LAYER_SAMPLES * sf_terrain::LAYER_SAMPLES];
+        Some(LayerMap::from_samples(c, &samples).map_err(|e| e.to_string()))
+    }
+}
+
+/// The tile path with layer maps given apart: the tiles load their maps, the layer window waits for them and
+/// writes each sample's own slot (never the fallback slot 0).
+#[test]
+fn tile_path_layer_maps_given_apart_reach_the_layer_clipmap() {
+    let mut s = state(false);
+    s.src = Arc::new(Apart);
+    s.slots.insert(LayerId(7), 5);
+    let w = ClipWindow { min: [0, 0] };
+    let mut needed = HashSet::new();
+    window_tiles(w, 1, 256, 0, &mut needed);
+    assert!(!window_ready(&s, Kind::Layer, w, 1, 256, 0), "tiles not loaded yet");
+    for c in needed {
+        let t = load_tile(s.src.clone(), c, true, true).expect("a tile");
+        assert!(t.layers.is_some(), "tile {c:?} took its layer map apart");
+        s.tiles.insert(c, Slot::Ready(Arc::new(t)));
+    }
+    assert!(window_ready(&s, Kind::Layer, w, 1, 256, 0));
+    let (mut writes, mut queue) = (Vec::new(), Vec::new());
+    upload_level(&s, None, Kind::Layer, 1, None, w, &mut writes, &mut queue);
+    let ids = &writes.first().expect("the ids write").data;
+    assert!(!ids.is_empty() && ids.chunks(4).all(|t| t[0] == 5), "every sample draws slot 5");
+}

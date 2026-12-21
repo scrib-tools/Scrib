@@ -10,17 +10,29 @@ use crate::params::{SwellParams, WaterParams};
 use crate::sand::{SandParams, sand_cells_for, transit_side};
 use crate::sea::SeaShape;
 use crate::step::{DriftClock, DriftTick, StepInput, TimeStep};
-use crate::swell::{LongWaves, Swell};
+use crate::swell::{LongWaves, SeaDrive, Swell};
 use crate::tunables::ShoreSettings;
 use crate::{GRAVITY, SeaState};
 
 /// The swell a level's sea drives: its `toward` in the square's local frame plus `shore.swell.angle`
-/// (`shore-sim.md` "Swell from the level's sea").
+/// (`shore-sim.md` "Swell from the level's sea"). `settings.swell.direction` is that offset (radians, as read by
+/// `ShoreSettings::read`), never an absolute direction: a sea running onto the beach heads `PI / 2` locally, so the
+/// result is Swash's `PI / 2 + swellAngle` (`src/app/App.ts:273` at 339d120).
 #[must_use]
 pub fn swell_for(settings: &ShoreSettings, frame: &ShoreFrame, toward: Vec2) -> Swell {
     let local = frame.dir_to_local(toward);
     let direction = f64::from(local.y.atan2(local.x)) + settings.swell.direction;
     Swell { direction, ..settings.swell }
+}
+
+/// The rim's swell from the open sea's own spectrum (`shore-sim.md` "Sea state at the rim"): `sea`'s wind direction
+/// in the square's local frame (no `shore.swell.angle` offset: the rim and the FFT are one sea), shoaled from `far` to
+/// the rim `shelf` and capped at `shore.swell.breaking`.
+#[must_use]
+pub fn swell_from_sea(settings: &ShoreSettings, frame: &ShoreFrame, sea: &sf_water::SpectrumParams, cascades: &sf_water::Cascades, shelf: f64, far: f64) -> LongWaves {
+    let local = frame.dir_to_local(sea.wind.toward);
+    let drive = SeaDrive { sea, cascades, direction: f64::from(local.y.atan2(local.x)), shelf, far: far.max(shelf), breaking: f64::from(settings.breaking) };
+    LongWaves::from_spectrum(settings.swell, &drive)
 }
 
 /// What one frame's plan reads.
@@ -105,6 +117,11 @@ impl ShorePlanner {
         self.waves.set(swell);
     }
 
+    /// Takes new components (a new sea state), each keeping its phase at the planner's time (`LongWaves::follow`).
+    pub fn follow_waves(&mut self, waves: LongWaves) {
+        self.waves.follow(waves, self.time);
+    }
+
     /// Plans one frame (`World.step` + `Water.step`, `Water.ts:341-452`).
     #[allow(clippy::cast_possible_truncation)]
     pub fn plan(&mut self, i: &PlanInput<'_>) -> FramePlan {
@@ -148,6 +165,12 @@ impl ShorePlanner {
                 drift_cycle: drift.cycle,
                 seep: 1.0,
                 river_rim: s.join.river_rim,
+                damp_wet: s.look.wet_depth,
+                damp_film: s.look.film,
+                damp_spread: s.look.spread,
+                damp_film_time: s.look.film_time,
+                damp_dry: s.look.dry_time,
+                front_reach: s.look.front_reach,
             });
             let state: SeaState = self.waves.pack(t, self.swell_gain);
             swells.push(SwellParams::new(&state, i.shape).with_origin(i.grid_origin));
@@ -182,6 +205,8 @@ impl ShorePlanner {
             mover_count: 0,
             excess_wide: transit_side(size) as i32,
             settle: u32::from(std::mem::replace(&mut self.sand_settle, false)),
+            // The render world places the grid (`SandGpu::world`).
+            world: crate::sand::SAND_WORLD_LOCAL,
         };
         FramePlan { dx: dx as f32, steps, dt: step.dt as f32, time_step: step, drift, swell_gain: self.swell_gain as f32, reset, params, swells, sand }
     }

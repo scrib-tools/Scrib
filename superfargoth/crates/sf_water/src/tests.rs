@@ -1572,7 +1572,35 @@ fn sample_swell() -> LocalSwell {
     // One component: k slightly off the axes so both slopes move, amplitude 0.4 m, travelling some way off the axes.
     wave[0] = [0.05, 0.02, 0.7, 0.3];
     amp[0] = [0.4, 0.2, 0.8, 0.6];
-    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, wave, amp, heading: [0.8, 0.6] }
+    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, reach: 0.0, wave, amp, heading: [0.8, 0.6] }
+}
+
+/// Sea state at the rim: beyond the rim the height follows the depth-limited envelope, 1 at the rim, the plain shoaling
+/// gain while nothing breaks, the surf zone's growth to the open sea's height when the rim is capped; `sea_at` is
+/// continuous across the rim with it.
+#[test]
+fn the_breaking_envelope_is_one_at_the_rim_and_grows_through_the_surf_zone() {
+    use crate::local_swell::envelope;
+    let shelf = 2.2;
+    for reach in [0.0f32, 1.0, 2.2, 3.0, 6.0] {
+        assert_eq!(envelope(shelf, reach, shelf, 1.0), 1.0, "reach {reach}");
+    }
+    // Unbroken at the rim (reach below the rim depth): the shoaling gain itself.
+    assert!((envelope(shelf, 1.5, 6.0, 0.93) - 0.93).abs() < 1e-6);
+    assert_eq!(envelope(shelf, 0.0, 6.0, 0.93), 0.93);
+    // Capped at the rim (reach 6 m): min(0.93 * 6, h) / 2.2 grows with the depth until the open sea's own height.
+    assert!((envelope(shelf, 6.0, 4.0, 0.95) - 4.0 / 2.2).abs() < 1e-6);
+    assert!((envelope(shelf, 6.0, 9.0, 0.93) - 0.93 * 6.0 / 2.2).abs() < 1e-6);
+    // `sea_at` across the rim: the same height just inside and just outside.
+    let swell = LocalSwell { reach: 6.0, ..sample_swell() };
+    let at = DVec2::new(f64::from(swell.at.x), f64::from(swell.at.y));
+    for (dx, dz) in [(0.0, -36.0), (36.0, 5.0)] {
+        let inside = swell.sea_at(at + DVec2::new(dx * 0.9999, dz * 0.9999), 0.0);
+        let outside = swell.sea_at(at + DVec2::new(dx * 1.0001, dz * 1.0001), 0.0);
+        assert!((inside.height - outside.height).abs() < 2e-3, "seam at ({dx}, {dz}): {inside:?} vs {outside:?}");
+    }
+    let out = swell.sea_at(at + DVec2::new(0.0, -36.0 - 120.0), 0.0);
+    assert!(out.height.is_finite() && out.velocity.iter().all(|v| v.is_finite()));
 }
 
 #[test]
@@ -1832,4 +1860,37 @@ fn a_sim_surfaces_weight_blends_it_with_the_water_outside() {
     // Outside the surface's cut its sample is None, so its weight is never asked: the sea answers.
     let out = water.sample(at_xz(20.0, 0.0)).expect("the sea outside the cut");
     assert!(out.height.abs() < 1e-9 && out.depth == 5.0);
+}
+
+/// Waves run downwind (BG-324): along the wind a crest moves forward, so the height falls where the
+/// surface rises downwind (dh/dt and dh/ds along `toward` are anti-correlated), and the grid's
+/// height rate is the time derivative of its height.
+#[test]
+fn waves_run_downwind() {
+    let p = sea(10.0);
+    let c = Cascades::default();
+    let h0 = H0::generate(&p, &c, 0, 64, 3);
+    let mut twin = CascadeTwin::new(&h0, &p);
+    let (t, dt) = (40.0, 0.01);
+    twin.evaluate(t + dt);
+    let ahead = twin.grids().height.clone();
+    twin.evaluate(t - dt);
+    let behind = twin.grids().height.clone();
+    twin.evaluate(t);
+    let g = twin.grids();
+    let toward = p.wind.toward.normalize();
+    let (mut cross, mut rate2, mut slope2, mut rate_err, mut rate_max) = (0.0f64, 0.0f64, 0.0f64, 0.0f32, 0.0f32);
+    for j in 0..g.height.len() {
+        let rate = g.height_rate[j];
+        let slope = g.slope_x[j] * toward.x + g.slope_z[j] * toward.y;
+        cross += f64::from(rate * slope);
+        rate2 += f64::from(rate * rate);
+        slope2 += f64::from(slope * slope);
+        rate_err = rate_err.max((rate - (ahead[j] - behind[j]) / (2.0 * dt as f32)).abs());
+        rate_max = rate_max.max(rate.abs());
+    }
+    let corr = cross / (rate2 * slope2).sqrt();
+    eprintln!("corr(dh/dt, dh/ds downwind) {corr:.3}; rate error {rate_err:.2e} of {rate_max:.3} m/s");
+    assert!(corr < -0.5, "waves run upwind: correlation {corr:.3}");
+    assert!(rate_err < 0.01 * rate_max, "height rate off its finite difference by {rate_err} m/s");
 }

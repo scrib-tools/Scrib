@@ -14,11 +14,11 @@ const JET_RADIUS: f64 = 0.24; // tunables: const (shape of the jet, splash.ts)
 /// Floats per order (`splash.ts:12`).
 pub const ORDER_FLOATS: usize = 28;
 /// Most orders in one frame (`splash.ts:13`).
-pub const MAX_ORDERS: usize = 96;
+pub const MAX_ORDERS: usize = 96; // tunables: const (capacity: orders in the frame buffer)
 /// Floats per sheet (`splash.ts:15`).
 pub const SHEET_FLOATS: usize = 20;
 /// Most sheets in one frame (`splash.ts:16`).
-pub const MAX_SHEETS: usize = 24;
+pub const MAX_SHEETS: usize = 24; // tunables: const (capacity: sheets in the frame buffer)
 /// Must match the constants in `shore_spray_sim.wesl` (`splash.ts:10-11`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

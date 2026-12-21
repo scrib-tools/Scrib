@@ -452,6 +452,10 @@ struct TerrainSurface {
     /// Share of the drawn sand layers (layer surface type sand, C4): the terrain material shades these with
     /// Swash's sand look (`terrain_sand.wesl`); 0 elsewhere (also past the splat range).
     sand: f32,
+    /// `DEBUG_PROBE` numbers (terrain.md "Verification"): the splat's share `near` (range x layer window fade), the
+    /// splat's weight sum (0: no valid splat here), the drawn sand layers' share; w: the mip level the dominant splat
+    /// layer's top projection reads (longer screen axis, before anisotropy; `DEBUG_PROBE_ALBEDO`).
+    probe: vec4<f32>,
 }
 
 /// Height range (0..1 units, high point over mean) under which a layer counts as smooth ground: it
@@ -491,6 +495,7 @@ fn terrain_surface(
     var height = 0.5;
     var relief = 0.5;
     var sand = 0.0;
+    var probe = vec4<f32>(0.0);
 
     let detail = pf(P_DETAIL);
     let cliff_f = pf(P_CLIFF);
@@ -509,9 +514,20 @@ fn terrain_surface(
     }
 
     let near = (1.0 - smoothstep(0.7 * detail.x, detail.x, dist)) * layer_edge_fade(xz);
+    probe.x = near;
     if near > 0.0 {
         let s = splat_at(xz);
         if s.valid {
+            probe.y = s.weights.x + s.weights.y + s.weights.z + s.weights.w;
+            // The dominant layer's mip (texels per pixel along the longer screen axis, log2).
+            var top_k = 0;
+            for (var k = 1; k < 4; k += 1) {
+                if s.weights[k] > s.weights[top_k] {
+                    top_k = k;
+                }
+            }
+            let texels = f32(textureDimensions(albedo_height_array).x) / layer_tiling(s.ids[top_k]);
+            probe.w = log2(max(max(length(dpx.xz), length(dpy.xz)) * texels, 1e-6));
             let steep = smoothstep(0.8, 0.6, n_geo.y);
             // Height-based blending (Mishkinis 2013), in two passes so no
             // per-layer samples are kept: heights first, then only the
@@ -631,5 +647,7 @@ fn terrain_surface(
     out.height = height;
     out.relief = select(height, relief, want_relief);
     out.sand = sand;
+    probe.z = sand;
+    out.probe = probe;
     return out;
 }

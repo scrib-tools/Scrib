@@ -143,7 +143,7 @@ fn picks_apply_live_and_rows_follow_the_drivers() {
         ("sg.post", false),
         ("sg.textures", true),
         ("sg.effects", false),
-        ("sg.water", false),
+        ("sg.water", true), // its levels write `water.clipmap.base_spacing` (restart)
         ("sg.sky", false),
     ] {
         assert_eq!(row(&mut app, key), ("high".into(), restart), "{key}");

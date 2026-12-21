@@ -1,15 +1,15 @@
 //! Wind at the ears: pressure noise of the turbulence around the head plus a soft breath. The breeze blows in from the
 //! open sea (-Z), so it changes with heading. A port of Swash `src/audio/dsp/wind.ts` at commit `3ff9796` (MIT), verbatim.
 
-use super::{BLOCK, INT_TO_UNIT, Random, Wander, clamp, flush, follow_coef, lowpass_coef, noise_gain};
+use super::{BLOCK, INT_TO_UNIT, Random, SurfTuning, Wander, clamp, flush, follow_coef, lowpass_coef, noise_gain};
 use super::spatial::Pose;
 
-/// Level at 1 m/s. Pressure grows with the square of the speed.
-const SCALE: f64 = 0.00052;
 
 #[derive(Clone, Debug)]
 pub struct Wind {
     pub gain: f64,
+    /// Level at 1 m/s, pressure grows with the square of the speed (`surf.wind_scale`).
+    pub scale: f64,
     /// Mean speed in m/s.
     pub speed: f64,
     mean: f64,
@@ -42,6 +42,7 @@ impl Wind {
         let block_rate = sample_rate / BLOCK as f64;
         Self {
             gain: 1.0,
+            scale: SurfTuning::SWASH.wind_scale,
             speed: 3.0,
             mean: 3.0,
             swell: Wander::new(3.2, block_rate),
@@ -82,7 +83,7 @@ impl Wind {
         let base = self.mean * (1.0 + 0.26 * self.swell.value + 0.17 * self.gust.value);
         let left = (base * (1.0 + 0.12 * self.buffet_l.value)).max(0.0);
         let right = (base * (1.0 + 0.12 * self.buffet_r.value)).max(0.0);
-        let level = SCALE * self.density * self.gain * exposure;
+        let level = self.scale * self.density * self.gain * exposure;
 
         // Facing the wind loads both ears, from the side the windward ear hisses and the other one rumbles.
         let front = -pose.forward_z;

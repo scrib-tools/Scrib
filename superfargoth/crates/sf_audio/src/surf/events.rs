@@ -7,17 +7,13 @@ use super::rings::{RingPool, bubble_decay, bubble_hz};
 use super::spatial::{Cues, Pose, Spatializer, cues_for, make_cues, shadow_gain, tone_gain};
 use super::{
     BLOCK, EVENT_ENERGY, EVENT_KIND, EVENT_SIZE, EVENT_WETNESS, EVENT_X, EVENT_Y, EVENT_Z, Random, SoundKind, SoundKind::*, clamp,
-    db_to_gain, flush, lowpass_coef, mix, smoothstep,
+    db_to_gain, flush, lowpass_coef, mix, smoothstep, SurfTuning,
 };
 
 const SLOTS: usize = 10;
-/// Level falls with 1/r beyond this distance in metres.
-const REFERENCE_DISTANCE: f64 = 1.5;
-const SPEED_OF_SOUND: f64 = 343.0;
+const SPEED_OF_SOUND: f64 = 343.0; // tunables: const (physics: speed of sound in air) // tunables: const (physics: speed of sound in air)
 /// Going under or coming up is heard at most this often, in seconds.
 const CROSSING_GAP: f64 = 0.5;
-/// Splashing water and shearing sand radiate little above this corner.
-const SOFTEN_HZ: f64 = 8500.0;
 
 /// Loudness per kind at energy 1 (`events.ts:19-37`).
 fn trim(kind: SoundKind) -> f64 {
@@ -49,8 +45,8 @@ const BALL_MODES: [f64; 6] = [1.0, 1.83, 2.61, 3.77, 5.2, 7.1];
 const PAIL_MODES: [f64; 4] = [1.0, 1.47, 2.09, 2.88];
 
 /// Flat inside the reference distance, 1/r beyond, faded out between 80 and 120 m.
-fn attenuation(d: f64) -> f64 {
-    let near = REFERENCE_DISTANCE / REFERENCE_DISTANCE.max(d);
+fn attenuation(d: f64, reference: f64) -> f64 {
+    let near = reference / reference.max(d);
     near * clamp((120.0 - d) / 40.0, 0.0, 1.0)
 }
 
@@ -89,6 +85,10 @@ pub struct EventField {
     rng: Random,
     rate: f64,
     k_soft: f64,
+    /// Level falls with 1/r beyond this distance in metres (`surf.reference_distance`).
+    reference_distance: f64,
+    /// Splashing water and shearing sand radiate little above this corner (`surf.soften_hz`).
+    soften_hz: f64,
 
     /// Number of recent events and the level of the loudest, both fade within a tenth of a second.
     crowd: f64,
@@ -123,7 +123,9 @@ impl EventField {
             cues: make_cues(),
             rng,
             rate: sample_rate,
-            k_soft: lowpass_coef(SOFTEN_HZ, sample_rate),
+            k_soft: lowpass_coef(SurfTuning::SWASH.soften_hz, sample_rate),
+            reference_distance: SurfTuning::SWASH.reference_distance,
+            soften_hz: SurfTuning::SWASH.soften_hz,
             crowd: 0.0,
             loudest: 0.0,
             calm: (-(BLOCK as f64) / (0.12 * sample_rate)).exp(),
@@ -138,6 +140,14 @@ impl EventField {
             wet: false,
             detail: 1.0,
         }
+    }
+
+    /// Takes the tunable values (no allocation).
+    pub fn tune(&mut self, t: &SurfTuning) {
+        self.reference_distance = t.reference_distance;
+        self.soften_hz = t.soften_hz;
+        self.k_soft = lowpass_coef(t.soften_hz, self.rate);
+        self.bursts.soft_limit = t.soft_limit as usize;
     }
 
     pub fn trigger(&mut self, data: &[f32], at: usize, pose: &Pose) {
@@ -214,7 +224,7 @@ impl EventField {
         let (dx, dy, dz) = (x - pose.x, y - pose.y, z - pose.z);
         let d = (dx * dx + dy * dy + dz * dz).sqrt();
         self.delay = (d / SPEED_OF_SOUND).min(0.25);
-        self.level = self.gain * level * attenuation(d);
+        self.level = self.gain * level * attenuation(d, self.reference_distance);
         if self.level < 1e-5 {
             return false;
         }
@@ -358,7 +368,7 @@ impl EventField {
 
     /// Rings carry their direction from the start, they are short. `scatter` widens the image in seconds of ITD.
     fn ring(&mut self, delay: f64, hz: f64, decay: f64, amp: f64, glide: f64, scatter: f64) {
-        let tone = (self.level * amp * tone_gain(self.cues.mid, self.cues.high, hz)) / (1.0 + (hz / SOFTEN_HZ).powi(2)).sqrt();
+        let tone = (self.level * amp * tone_gain(self.cues.mid, self.cues.high, hz)) / (1.0 + (hz / self.soften_hz).powi(2)).sqrt();
         let (gain_l, gain_r, itd) = if self.wet {
             // Sound is four times faster in water, so the two ears hardly differ.
             let side = if scatter != 0.0 { self.rng.bipolar() * 0.3 } else { 0.0 };

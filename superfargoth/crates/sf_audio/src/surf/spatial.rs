@@ -4,11 +4,11 @@
 
 use super::{BLOCK, TAU, clamp, flush, follow_coef, js_round, lowpass_coef};
 
-const HEAD_RADIUS: f64 = 0.0875;
-const SPEED_OF_SOUND: f64 = 343.0;
+const HEAD_RADIUS: f64 = 0.0875; // tunables: const (physics: radius of an average head) // tunables: const (physics: radius of an average head)
+const SPEED_OF_SOUND: f64 = 343.0; // tunables: const (physics: speed of sound in air) // tunables: const (physics: speed of sound in air)
 const HEAD_SECONDS: f64 = HEAD_RADIUS / SPEED_OF_SOUND;
 /// Corner of the head shadow filter, 2c/a in rad/s.
-const SHADOW_HZ: f64 = (2.0 * SPEED_OF_SOUND) / HEAD_RADIUS / TAU;
+const SHADOW_HZ: f64 = (2.0 * SPEED_OF_SOUND) / HEAD_RADIUS / TAU; // tunables: const (maths: head shadow corner 2c/a) // tunables: const (maths: head shadow corner 2c/a)
 /// Corners of the low/mid/high split used for the front/back cue and for distance.
 const MID_HZ: f64 = 750.0;
 const HIGH_HZ: f64 = 3200.0;
@@ -175,7 +175,7 @@ pub fn tone_gain(mid: f64, high: f64, hz: f64) -> f64 {
 /// Samples of the past kept for the delayed ear, enough for 0.66 ms at 96 kHz.
 const HISTORY: usize = 80;
 /// The interpolator looks two samples ahead, so both ears run that much late.
-const AHEAD: usize = 2;
+const AHEAD: usize = 2; // tunables: const (maths: the interpolator looks two samples ahead) // tunables: const (maths: the interpolator looks two samples ahead)
 
 /// Renders one mono block to both ears. All parameters glide over the block, so turning never clicks.
 #[derive(Clone, Debug)]

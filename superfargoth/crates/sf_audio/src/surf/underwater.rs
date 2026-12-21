@@ -4,22 +4,20 @@
 
 use super::rings::{RingPool, bubble_decay, bubble_hz};
 use super::spatial::Pose;
-use super::{BLOCK, INT_TO_UNIT, Random, TAU, Wander, clamp, flush, follow_coef, js_round, lowpass_coef, mix, noise_gain, smoothstep};
+use super::{BLOCK, INT_TO_UNIT, Random, SurfTuning, TAU, Wander, clamp, flush, follow_coef, js_round, lowpass_coef, mix, noise_gain, smoothstep};
 
 /// Corner of the muffling filter with the ears fully under.
 const DEEP_HZ: f64 = 690.0;
 const OPEN_HZ: f64 = 17000.0;
-/// Level of the world above when fully under.
-const DEEP_GAIN: f64 = 0.39;
-const DEEP_WIDTH: f64 = 0.2;
-/// Sounds that arise under water pass the same filter but keep their level.
-const INSIDE: f64 = 1.0 / DEEP_GAIN;
 /// Bubbles close to the ear are brighter than the surf, but their onsets must not tick.
 const BUBBLE_HZ: f64 = 2600.0;
 
 #[derive(Clone, Debug)]
 pub struct Underwater {
     pub gain: f64,
+    /// Level of the world above when fully under (`surf.deep_gain`) and how narrow its stereo image gets (`surf.deep_width`).
+    deep_gain: f64,
+    deep_width: f64,
     pub target: f64,
     /// Smoothed submersion 0..1.
     pub depth: f64,
@@ -62,6 +60,12 @@ pub struct Underwater {
 }
 
 impl Underwater {
+    /// Takes the tunable values (no allocation).
+    pub fn tune(&mut self, t: &SurfTuning) {
+        self.deep_gain = t.deep_gain;
+        self.deep_width = t.deep_width;
+    }
+
     pub fn new(sample_rate: f64, rng: Random) -> Self {
         let block_rate = sample_rate / BLOCK as f64;
         Self {
@@ -82,6 +86,8 @@ impl Underwater {
             br1: 0.0,
             br2: 0.0,
             k_bubble: lowpass_coef(BUBBLE_HZ, sample_rate),
+            deep_gain: SurfTuning::SWASH.deep_gain,
+            deep_width: SurfTuning::SWASH.deep_width,
             ml1: 0.0,
             ml2: 0.0,
             sl1: 0.0,
@@ -155,8 +161,8 @@ impl Underwater {
         let s = smoothstep(0.0, 1.0, depth);
         let hz = OPEN_HZ * (DEEP_HZ / OPEN_HZ).powf(s);
         let g_end = (std::f64::consts::PI * hz.min(self.rate * 0.4) / self.rate).tan();
-        let level_end = mix(1.0, DEEP_GAIN, s);
-        let width_end = mix(1.0, DEEP_WIDTH, s);
+        let level_end = mix(1.0, self.deep_gain, s);
+        let width_end = mix(1.0, self.deep_width, s);
         // Fade to the untouched signal close to the surface, the filter is never quite neutral.
         let blend_end = smoothstep(0.0, 0.12, depth);
         let step = 1.0 / BLOCK as f64;
@@ -216,13 +222,15 @@ impl Underwater {
         let (k_a, k_b) = (1.0 / 3.2, 1.0 / 4.0);
         let a_a1 = 1.0 / (1.0 + g_a * (g_a + k_a));
         let a_b1 = 1.0 / (1.0 + g_b * (g_b + k_b));
-        let hum_end = 0.018 * INSIDE * under * breath.max(0.2);
+        // Sounds that arise under water pass the same filter but keep their level.
+        let inside = 1.0 / self.deep_gain;
+        let hum_end = 0.018 * inside * under * breath.max(0.2);
 
         // Strokes: the faster the swimmer, the stronger and quicker the pulses.
         let speed = pose.speed.min(4.0);
         self.stroke = (self.stroke + ((1.5 + 0.7 * speed) * BLOCK as f64) / rate) % 1.0;
         let pulse = (0.5 + 0.5 * (TAU * self.stroke).sin()).powf(1.4);
-        let flow_end = 0.19 * INSIDE * under * speed.powf(0.8) * (0.1 + 1.05 * pulse) * (1.0 + 0.25 * self.eddy.value).max(0.2);
+        let flow_end = 0.19 * inside * under * speed.powf(0.8) * (0.1 + 1.05 * pulse) * (1.0 + 0.25 * self.eddy.value).max(0.2);
         let g_f = (std::f64::consts::PI * clamp(230.0 + 190.0 * speed * pulse, 200.0, 900.0) / rate).tan();
         let k_f = 1.5;
         let a_f1 = 1.0 / (1.0 + g_f * (g_f + k_f));

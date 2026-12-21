@@ -25,7 +25,7 @@ import package::shaders::shore_sand_common::{
   SandParams, sandsim_BEARING, sandsim_EXCESS, sandsim_RIGID, sandsim_STEEP, sandsim_HELD, sandsim_Strength,
   sandsim_loose, sandsim_pack, sandsim_firm, sandsim_bond, sandsim_cohesion, sandsim_culmann, sandsim_strength,
   sandsim_restingTable, sandsim_retained, sandsim_band, sandsim_bare, sandsim_perched, sandsim_packStrength,
-  sandsim_unpackStrength, sandsim_bedload, sandsim_dither, sandsim_frozen,
+  sandsim_unpackStrength, sandsim_bedload, sandsim_dither, sandsim_frozen, sandsim_onGround,
 };
 import package::shaders::shore_noise::{gnoise, hash22};
 
@@ -537,12 +537,14 @@ fn init(@builtin(global_invocation_id) id: vec3u) {
   let y = scene_height(p);
   textureStore(heightOut, id.xy, vec4f(y, 0.0, 0.0, 0.0));
   // The last high waves left a damp band with an uneven edge.
-  let edge = y - P.seaLevel + 0.05 * gnoise(p * 0.9 + 4.0) + 0.02 * gnoise(p * 3.1);
+  // Ours: the patterns at the spot's world place (`sandsim_onGround`).
+  let at = sandsim_onGround(P, p);
+  let edge = y - P.seaLevel + 0.05 * gnoise(at * 0.9 + 4.0) + 0.02 * gnoise(at * 3.1);
   let below = smoothstep(0.02, -0.02, y - P.seaLevel);
   let ripples = max(smoothstep(0.05, 0.3, edge), 0.85 * smoothstep(0.35, 1.0, P.seaLevel - y));
   // Above it the damp band that the ground water holds, as evolve keeps it.
   let table = min(sandsim_restingTable(P.seaLevel, scene_shore(p)), max(y, P.seaLevel));
-  let band = sandsim_band(y - table - sandsim_uneven(p));
+  let band = sandsim_band(y - table - sandsim_uneven(at));
   textureStore(stateOut, id.xy, vec4f(max(max(0.74 * smoothstep(0.42, 0.20, edge), below), band), below, ripples, 0.0));
 }
 
@@ -1404,10 +1406,12 @@ fn evolve(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) 
     s.z += (0.85 - s.z) * (1.0 - exp(-P.dt / 45.0)) * smoothstep(0.25, 0.7, depth) * smoothstep(0.06, 0.2, speed) * smoothstep(0.9, 0.6, speed);
   }
   if (wetness < 1.0) {
-    let patches = sandsim_patches(p);
+    // Ours: the patterns at the cell's world place (`sandsim_onGround`), not its place in the moving grid.
+    let spot = sandsim_onGround(P, p);
+    let patches = sandsim_patches(spot);
     // The damp band that capillary rise holds, and the damp layers below the dry crust that a hole lays
     // open. High above the ground water the beach is dry all the way down.
-    let band = sandsim_band(above - sandsim_uneven(p));
+    let band = sandsim_band(above - sandsim_uneven(spot));
     let buried = sandsim_bare(above, origin - g.x, origin - h);
     let rest = sandsim_dither(max(band, buried), 0.5);
     // Free water leaves the pores the faster the more there is: an exponential

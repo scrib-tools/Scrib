@@ -76,14 +76,14 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
     let origin = WorldPos::new(bevy_math::IVec3::new(0, 0, 0), bevy_math::Vec3::new(4.0, 0.0, 6.0));
     let settings = TerrainSettings::default();
     let mut p = params::Params::default();
-    set_ground_window(&mut p, Some((f, 0.6)), Some((f, 0.4)), origin, (0.5, 12.5, true));
+    set_ground_window(&mut p, Some((f, 0.6)), Some((f, 0.4)), origin, (0.5, 12.5, Some(crate::SandLook::Swash)));
     assert_eq!(slot(&p, params::P_GROUND), [96.0, 194.0, 72.0, 0.6], "centre in render space, side, fade");
     assert_eq!(slot(&p, params::P_GROUND_AXES), [0.0, 1.0, -1.0, 0.0]);
     assert_eq!(slot(&p, params::P_GROUND_PREV), [96.0, 194.0, 72.0, 0.4], "last frame for motion vectors");
     assert_eq!(slot(&p, params::P_GROUND_PREV_AXES), [0.0, 1.0, -1.0, 0.0]);
-    assert_eq!(slot(&p, params::P_GROUND_SAND), [0.5, 12.5, 1.0, 0.0], "C4: sea level, film time, look on");
+    assert_eq!(slot(&p, params::P_GROUND_SAND), [0.5, 12.5, 1.0, 0.0], "C4: sea level, film time, the swash arm");
     // No frame: zeros for the frame; the sand env stays its own.
-    set_ground_window(&mut p, None, None, origin, (0.5, 12.5, false));
+    set_ground_window(&mut p, None, None, origin, (0.5, 12.5, None));
     assert_eq!(slot(&p, params::P_GROUND), [0.0; 4]);
     assert_eq!(slot(&p, params::P_GROUND_PREV), [0.0; 4]);
     assert_eq!(slot(&p, params::P_GROUND_SAND), [0.5, 12.5, 0.0, 0.0], "look off");
@@ -97,7 +97,7 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
         assert!(TUNABLES.iter().any(|x| x.name() == d.name()), "catalogued: {}", d.name());
     }
     assert!(TerrainSettings::default().ground_window_enabled);
-    assert!(TerrainSettings::default().sand_look_enabled);
+    assert_eq!(TerrainSettings::default().sand_look, crate::SandLook::Swash, "owner 2026-12-20: swash is the default");
     assert!((TerrainSettings::default().ground_window_margin_m - 0.25).abs() < 1e-6);
     assert!((settings.ground_window_fade(0.6) - 0.6).abs() < 1e-6);
     assert!((settings.ground_window_fade(2.0) - 1.0).abs() < 1e-6, "clamped");
@@ -114,12 +114,19 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
     store.write(id, false, SetBy::User).expect("in range");
     let s = TerrainSettings { ground_window_enabled: store.read(id), ..TerrainSettings::default() };
     assert_eq!(s.ground_window_fade(0.6), 0.0, "override off: layer 3 draws nothing");
-    // C4: the sand look switch reaches the params (an override off writes 0 in P_GROUND_SAND.z).
+    // C4: the sand look's arm reaches the params (P_GROUND_SAND.z: 1 swash, 2 texture, 0 off) and decides whether
+    // the sand maps are made without a ground window (swash: on any terrain with a sand layer).
     let id = store.id_of(&crate::TERRAIN_SAND_LOOK).expect("registered");
-    assert!(store.read(id));
-    store.write(id, false, SetBy::User).expect("in range");
-    let s = TerrainSettings { sand_look_enabled: store.read(id), ..TerrainSettings::default() };
-    set_ground_window(&mut p, None, None, origin, (0.0, 0.0, s.sand_look_enabled));
-    assert_eq!(slot(&p, params::P_GROUND_SAND)[2], 0.0, "override off: sand layers draw their layer textures");
+    assert_eq!(store.read(id), "swash");
+    for (name, code, maps_without_window) in [("swash", 1.0, true), ("texture", 2.0, false), ("off", 0.0, false)] {
+        store.write(id, name, SetBy::User).expect("a declared choice");
+        let s = TerrainSettings { sand_look: crate::SandLook::from_choice(store.read(id)), ..TerrainSettings::default() };
+        let arm = (s.sand_look != crate::SandLook::Off).then_some(s.sand_look);
+        set_ground_window(&mut p, None, None, origin, (0.0, 0.0, arm));
+        assert_eq!(slot(&p, params::P_GROUND_SAND)[2], code, "override {name}: the shader's arm");
+        assert_eq!(s.sand_look.needs_maps(false, true), maps_without_window, "override {name}: sand maps with no window");
+        assert!(!s.sand_look.needs_maps(true, false), "override {name}: no sand layer, no sand maps");
+    }
+    assert!(crate::SandLook::Texture.needs_maps(true, true), "texture: its film reads the noise map in the window");
     assert!((GROUND_WINDOW_TEXELS as f32 - 2048.0).abs() < 1e-6, "the window textures cover the largest sand grid");
 }

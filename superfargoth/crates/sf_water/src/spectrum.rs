@@ -152,17 +152,29 @@ impl SpectrumParams {
 
     /// Donelan-Banner directional spreading, normalised over θ in (-π, π].
     pub fn spreading(&self, omega: f64, theta: f64) -> f64 {
+        let beta = self.spreading_beta(omega);
+        let sech = 1.0 / (beta * theta).cosh();
+        beta / (2.0 * (beta * PI64).tanh()) * sech * sech
+    }
+
+    /// The angle off the wind below which a share `u` (0..1) of [`Self::spreading`] at `omega` lies: the sech²
+    /// spreading's closed-form quantile, `atanh((2u - 1) tanh(βπ)) / β`.
+    pub fn spreading_quantile(&self, omega: f64, u: f64) -> f64 {
+        let beta = self.spreading_beta(omega);
+        ((2.0 * u - 1.0).clamp(-1.0, 1.0) * (beta * PI64).tanh()).atanh() / beta
+    }
+
+    /// Donelan-Banner's β at `omega` (Donelan, Hamilton and Hui 1985; Banner 1990 above 1.6 `ω_p`).
+    pub fn spreading_beta(&self, omega: f64) -> f64 {
         let ratio = omega / self.omega_peak();
-        let beta = if ratio < 0.95 {
+        if ratio < 0.95 {
             2.61 * ratio.powf(1.3)
         } else if ratio < 1.6 {
             2.28 * ratio.powf(-0.65)
         } else {
             let eps = -0.4 + 0.8393 * (-0.567 * (ratio * ratio).ln()).exp();
             10f64.powf(eps)
-        };
-        let sech = 1.0 / (beta * theta).cosh();
-        beta / (2.0 * (beta * PI64).tanh()) * sech * sech
+        }
     }
 
     /// Variance density in wave-vector space, m⁴ (integrate over dkx·dkz for m²).

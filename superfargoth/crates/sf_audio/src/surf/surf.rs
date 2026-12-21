@@ -8,7 +8,7 @@ use super::rings::{RingPool, damp_like_bubble};
 use super::spatial::{Cues, Pose, Spatializer, cues_for, make_cues, shadow_gain, tone_gain};
 use super::{
     BLOCK, FRAME_SECTORS, FRAME_SHORE_DISTANCE, FRAME_SEA_STATE, FRAME_Y, INT_TO_UNIT, Random, SECTOR_COUNT, SECTOR_STRIDE, Wander, WanderBank,
-    clamp, db_to_gain, flush, follow_coef, lowpass_coef, noise_gain, smoothstep,
+    clamp, db_to_gain, flush, follow_coef, lowpass_coef, noise_gain, smoothstep, SurfTuning,
 };
 
 /// What `SurfSense` delivers for a strong wave at the waterline, per feature (`surf.ts:16`).
@@ -19,9 +19,6 @@ const INPUT_FOAM: f64 = 6.5;
 const CLOSE: f64 = 4.0;
 /// Values far above 1 are bent down, heavy seas get only a little louder.
 const HEADROOM: f64 = 5.0;
-const CONTRAST: f64 = 1.5;
-const CONTRAST_SECONDS: f64 = 14.0;
-const SETTLE_SECONDS: f64 = 0.6;
 /// Furthest excursion that is still stretched, natural log of the energy.
 const SWING: f64 = 1.4;
 
@@ -68,14 +65,10 @@ const SPRAY_GRAINS: f64 = 0.000008;
 /// Peak that a single grain at 4 kHz can approach.
 const GRAIN_CEILING: f64 = 0.045;
 
-/// Within this many metres water is heard as separate bubbles, beyond it blurs into noise.
-const GRAIN_REACH: f64 = 7.0;
-fn nearness(metres: f64) -> f64 {
-    1.0 / (1.0 + (metres / GRAIN_REACH).powi(2)).powi(2)
+/// Within `reach` metres water is heard as separate bubbles, beyond it blurs into noise.
+fn nearness(metres: f64, reach: f64) -> f64 {
+    1.0 / (1.0 + (metres / reach).powi(2)).powi(2)
 }
-
-/// The sensor only reports how far away the bores are. Foam and sheet flow reach up to the waterline.
-const FOAM_MARGIN: f64 = 1.2;
 
 /// Kinds of separate grains: popping foam, gurgling bore, running trickle, thrown drops.
 const POP: usize = 0;
@@ -83,9 +76,6 @@ const GURGLE: usize = 1;
 const TRICKLE: usize = 2;
 const SPRAY: usize = 3;
 const KINDS: usize = 4;
-
-/// Height of the ear above the water it hears, only used to tilt directions of close sources.
-const EAR_HEIGHT: f64 = 1.5;
 
 #[derive(Clone, Debug)]
 struct Sector {
@@ -229,6 +219,13 @@ pub struct Surf {
     mean: f64,
     known: f64,
     seen_jumps: i32,
+    /// Tunables (`surf.*`): the contrast stretch and its timing, the grain reach, the foam's margin, the ear's height.
+    contrast: f64,
+    contrast_seconds: f64,
+    settle_seconds: f64,
+    grain_reach: f64,
+    foam_margin: f64,
+    ear_height: f64,
 }
 
 impl Surf {
@@ -271,7 +268,23 @@ impl Surf {
             mean: 0.0,
             known: 0.0,
             seen_jumps: -1,
+            contrast: SurfTuning::SWASH.contrast,
+            contrast_seconds: SurfTuning::SWASH.contrast_seconds,
+            settle_seconds: SurfTuning::SWASH.settle_seconds,
+            grain_reach: SurfTuning::SWASH.grain_reach,
+            foam_margin: SurfTuning::SWASH.foam_margin,
+            ear_height: SurfTuning::SWASH.ear_height,
         }
+    }
+
+    /// Takes the tunable values (no allocation).
+    pub fn tune(&mut self, t: &SurfTuning) {
+        self.contrast = t.contrast;
+        self.contrast_seconds = t.contrast_seconds;
+        self.settle_seconds = t.settle_seconds;
+        self.grain_reach = t.grain_reach;
+        self.foam_margin = t.foam_margin;
+        self.ear_height = t.ear_height;
     }
 
     pub fn set_frame(&mut self, data: &[f32], at: usize) {
@@ -307,7 +320,7 @@ impl Surf {
         self.walks.step(&mut self.rng);
         self.common = COMMON_DB * self.swing.value;
         let beyond = 0.0f64.max(pose.y - 2.5);
-        let shore = self.shore.abs() + FOAM_MARGIN;
+        let shore = self.shore.abs() + self.foam_margin;
         let reach = (shore * shore + beyond * beyond).sqrt();
         for i in 0..SECTOR_COUNT {
             self.sectors[i].follow(self.up, self.down, self.slow, self.drain);
@@ -338,16 +351,16 @@ impl Surf {
         }
         self.known += 1.0 / self.block_rate;
         // Let the followers arrive at a new place first, then learn its mean quickly and refine it.
-        let learned = self.known - SETTLE_SECONDS;
+        let learned = self.known - self.settle_seconds;
         if learned <= 0.0 {
             self.mean = level;
             self.lift = 0.0;
             return;
         }
         // Walking changes the mean itself, it must not be mistaken for a wave.
-        let memory = 0.5 + learned.min(CONTRAST_SECONDS / (1.0 + 0.8 * pose.speed));
+        let memory = 0.5 + learned.min(self.contrast_seconds / (1.0 + 0.8 * pose.speed));
         self.mean += (level - self.mean) / (memory * self.block_rate);
-        self.lift = (CONTRAST - 1.0) * smoothstep(0.0, 6.0, learned) * clamp(level - self.mean, -SWING, SWING);
+        self.lift = (self.contrast - 1.0) * smoothstep(0.0, 6.0, learned) * clamp(level - self.mean, -SWING, SWING);
     }
 
     /// The bore sits between two sectors most of the time: lean towards the louder neighbour.
@@ -361,11 +374,12 @@ impl Surf {
         let azimuth = s.azimuth + s.lean;
         s.x = azimuth.cos();
         s.z = azimuth.sin();
-        let d = s.distance.max(EAR_HEIGHT);
-        let slant = 1.0 / (d * d + EAR_HEIGHT * EAR_HEIGHT).sqrt();
+        let ear = self.ear_height;
+        let d = s.distance.max(ear);
+        let slant = 1.0 / (d * d + ear * ear).sqrt();
         let cues = &mut s.cues;
         cues.x = s.x * d * slant;
-        cues.y = -EAR_HEIGHT * slant;
+        cues.y = -ear * slant;
         cues.z = s.z * d * slant;
         cues_for(pose, cues);
         cues.mid *= db_to_gain(-0.02 * d);
@@ -382,10 +396,11 @@ impl Surf {
         let bed = self.bed;
         let common = self.common;
         let block_rate = self.block_rate;
+        let grain_reach = self.grain_reach;
         let target = &mut self.target;
         let s = &mut self.sectors[index];
         let walk = s.index * WALKS;
-        let near = nearness(s.reach);
+        let near = nearness(s.reach, grain_reach);
         let loud = gain_surf * gain_surf;
         let breaking = (s.breaking * s.breaking).max(1e-9).ln() + lift;
         let swash = s.swash * s.swash * loud * (0.5 * lift).exp();
@@ -532,7 +547,7 @@ impl Surf {
 
     /// Schedules the separate bubbles of one sector for this block.
     fn grains(&mut self, index: usize, pose: &Pose) {
-        let near = nearness(self.sectors[index].reach);
+        let near = nearness(self.sectors[index].reach, self.grain_reach);
         if near < 0.04 {
             return;
         }
@@ -555,7 +570,7 @@ impl Surf {
         rates[TRICKLE] = if trickle > 0.01 { 10.0 + 110.0 * trickle } else { 0.0 };
         rates[SPRAY] = if swash > 1e-3 { 4.0 + 46.0 * swash } else { 0.0 };
         levels[POP] = FOAM_GRAINS * foam * near;
-        levels[GURGLE] = BREAKING_GRAINS * breaking * nearness(distance);
+        levels[GURGLE] = BREAKING_GRAINS * breaking * nearness(distance, self.grain_reach);
         levels[TRICKLE] = TRICKLE_GRAINS * trickle * near;
         levels[SPRAY] = SPRAY_GRAINS * swash * near;
         self.rates = rates;
@@ -608,13 +623,14 @@ impl Surf {
 
         let turn = rng.range(-0.42, 0.42);
         let d = 0.6f64.max((if kind == GURGLE { s.distance } else { s.reach }) * rng.range(0.6, 1.5));
-        let slant = 1.0 / (d * d + EAR_HEIGHT * EAR_HEIGHT).sqrt();
+        let ear = self.ear_height;
+        let slant = 1.0 / (d * d + ear * ear).sqrt();
         let x = s.x - s.z * turn;
         let z = s.z + s.x * turn;
         let flat = (d * slant) / (x * x + z * z).sqrt();
         let cues = &mut self.grain_cues;
         cues.x = x * flat;
-        cues.y = -EAR_HEIGHT * slant;
+        cues.y = -ear * slant;
         cues.z = z * flat;
         cues_for(pose, cues);
         // A ring of peak A and decay d carries the energy A^2 / 4d. Log-normal spread, energy preserved.

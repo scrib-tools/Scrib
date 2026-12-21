@@ -93,6 +93,6 @@ pub fn swell_shape(height: f32, k: f32, depth: f32) -> ([f32; 3], [f32; 3]) {
 /// The sea at local `xz` seen with a footprint of `footprint` metres (0 for the solver) (`sea_at`, `seaSample.ts:82-168`),
 /// the port in `sf_water::local_swell` (shared with the CPU water query around a shore square, S3b).
 pub fn sea_at(u: &SeaState, shape: &SeaShape, xz: [f32; 2], footprint: f32) -> SeaSample {
-    let s = sf_water::local_swell::sea_at(shape.domain, shape.shelf, shape.far, u.heading, &u.wave, &u.amp, xz, footprint);
+    let s = sf_water::local_swell::sea_at(shape.domain, shape.shelf, shape.far, u.reach, u.heading, &u.wave, &u.amp, xz, footprint);
     SeaSample { height: s.height, slope: s.slope, lost: s.lost, velocity: s.velocity }
 }

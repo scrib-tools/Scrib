@@ -871,7 +871,7 @@ pub fn add(
 
 /// `water.sea_wind_mps` pins the sea's wind toward `toward` when above 0, else `pinned` (the command line's, or none: the
 /// weather's). A level's own wind (`own`) is its starting point at the preset layer; the command line or the console wins.
-fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
+pub(crate) fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
     use sf_tunables_bevy::TunablesAppExt;
     let id = app
         .add_tunable(&sf_water::sea_wind::SEA_WIND_MPS)
@@ -1783,6 +1783,45 @@ mod tests {
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert_eq!((s.meniscus_px, s.film_strength, s.film_tint, s.refract_px, s.refract_band_px), (5.0, 0.75, 0.5, 1.0, 12.0));
         assert_eq!((s.crest_hs, s.margin_m), (1.5, 0.25));
+    }
+
+    /// The base records turn the looks that have not passed the owner's check off (2026-12-21): foam look and field,
+    /// reactive water, terrain blend and the swash sand look read off with the game's records at the `Mod` layer,
+    /// and a `CommandLine` value (what a scene's `--set` does) still wins over them.
+    #[test]
+    fn the_base_records_turn_the_unchecked_looks_off() {
+        use sf_tunables_bevy::{TunablesAppExt, Value};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        let _ = app.add_tunable(&sf_water_bevy::foam::WATER_FOAM_LOOK);
+        let _ = app.add_tunable(&sf_water_bevy::foam_field::WATER_FOAM_FIELD);
+        let _ = app.add_tunable(&sf_water_bevy::reactive::WATER_REACTIVE);
+        let _ = app.add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_ENABLED);
+        let _ = app.add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK);
+        let rows = [
+            ("water.foam.look", Value::Bool(false)),
+            ("water.foam.field", Value::Bool(false)),
+            ("water.reactive", Value::Bool(false)),
+            ("terrain.blend.enabled", Value::Bool(false)),
+            ("terrain.sand_look.style", Value::Str("off".to_owned())),
+        ];
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        for (name, _) in &rows {
+            let id = tunables.id(name).unwrap_or_else(|| panic!("{name} is registered"));
+            assert_ne!(*tunables.get(id), Value::Bool(false), "{name}: the framework default is on");
+        }
+        let refused = crate::shadow_tunables::apply_mod_records(&mut tunables, crate::shadow_tunables::base_records());
+        assert!(!refused.iter().any(|r| rows.iter().any(|(n, _)| r.contains(n))), "{refused:?}");
+        for (name, want) in &rows {
+            let id = tunables.id(name).expect("registered");
+            assert_eq!(tunables.get(id), want, "{name} reads off with the base records");
+        }
+        let id = tunables.id("water.foam.look").expect("registered");
+        tunables.set_by(id, Value::Bool(true), SetBy::CommandLine).expect("set");
+        assert_eq!(*tunables.get(id), Value::Bool(true), "a --set wins over the base record");
+        let id = tunables.id("terrain.sand_look.style").expect("registered");
+        tunables.set_by(id, Value::Str("swash".to_owned()), SetBy::CommandLine).expect("set");
+        assert_eq!(*tunables.get(id), Value::Str("swash".to_owned()));
     }
 }
 

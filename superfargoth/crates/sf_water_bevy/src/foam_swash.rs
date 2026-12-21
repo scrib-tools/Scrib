@@ -50,15 +50,15 @@ use bevy_render::texture::GpuImage;
 use bevy_shader::Shader;
 
 /// Texels per edge of the small bubble (`raft`) and lace maps (Swash `foamTextures.ts`: 2048, 1024 on low settings).
-pub const FOAM_SWASH_SIZE: u32 = 2048;
+pub const FOAM_SWASH_SIZE: u32 = 2048; // tunables: const (texture format: baked map edge)
 /// Texels per edge of the large bubbles (`dome`).
-pub const FOAM_SWASH_DOME_SIZE: u32 = 1024;
+pub const FOAM_SWASH_DOME_SIZE: u32 = 1024; // tunables: const (texture format: baked map edge)
 /// The response table's size, texels (thickness x spread).
 pub const FOAM_SWASH_RESPONSE: (u32, u32) = (64, 16);
 /// Histogram bins of a rank bake (Swash `BINS`).
 const BINS: u32 = 4096;
 /// `FoamBake` uniform size, bytes (3 x u32 + 13 x f32).
-const BAKE_PARAMS_SIZE: usize = 64;
+const BAKE_PARAMS_SIZE: usize = 64; // tunables: const (layout: uniform size in bytes)
 
 /// Every bake entry point of `shaders/water_foam_bake.wesl`, in the order the bake runs them.
 const ENTRIES: [&str; 15] = [
@@ -67,7 +67,7 @@ const ENTRIES: [&str; 15] = [
 ];
 const SEED: usize = 0;
 const RELAX: usize = 1;
-const SEPARATE: usize = 2;
+const SEPARATE: usize = 2; // tunables: const (layout: pass index)
 const RASTER_RAFT: usize = 3;
 const FINISH_RAFT: usize = 4;
 const RASTER_DOME: usize = 5;

@@ -114,18 +114,20 @@ fn gpu_uniforms_have_swash_offsets_and_sizes() {
     let p = WaterParams {
         dt: 1.0, dx: 2.0, time: 3.0, frame_dt: 4.0, sea_level: 5.0, g: 9.81, manning: 0.021, calm: 0.01,
         rim: 6.0, swell_gain: 0.5, foam_gain: 1.0, foam_life: 5.5, drift_reset: 3, reset: 1, drift_cycle: 7.0, seep: 1.0,
-        river_rim: 12.0,
+        river_rim: 12.0, damp_wet: 13.0, damp_film: 14.0, damp_spread: 15.0, damp_film_time: 16.0, damp_dry: 17.0, front_reach: 18.0,
     };
     let b = p.to_bytes();
     assert_eq!(b.len(), WATER_PARAMS_SIZE);
-    assert_eq!(WATER_PARAMS_SIZE, 80);
+    assert_eq!(WATER_PARAMS_SIZE, 96);
+    assert_eq!(f32::from_le_bytes(b[68..72].try_into().unwrap()), 13.0, "damp_wet follows river_rim");
+    assert_eq!(f32::from_le_bytes(b[88..92].try_into().unwrap()), 18.0, "front_reach is the last field");
     assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 1.0);
     assert_eq!(f32::from_le_bytes(b[44..48].try_into().unwrap()), 5.5);
     assert_eq!(u32::from_le_bytes(b[48..52].try_into().unwrap()), 3);
     assert_eq!(u32::from_le_bytes(b[52..56].try_into().unwrap()), 1);
     assert_eq!(f32::from_le_bytes(b[60..64].try_into().unwrap()), 1.0);
     assert_eq!(f32::from_le_bytes(b[64..68].try_into().unwrap()), 12.0);
-    assert_eq!(&b[68..80], &[0u8; 12]);
+    assert_eq!(&b[92..96], &[0u8; 4]);
     let waves = LongWaves::new(Swell::default(), 2.4);
     let state = waves.pack(1.5, 0.5);
     let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
@@ -333,7 +335,14 @@ fn window_strip_fills_equal_a_fresh_setup_of_the_moved_grid() {
     }
     assert!(strip.full_bed.is_none());
     let objects = crate::strip_fill_objects(&level, &frame_new, cells, 0.0, shift);
-    assert!(objects.bed.iter().all(|(_, v)| v.is_empty()), "no CPU bed on the objects-only fill");
+    // The objects-only fill (terrain levels) still carries the CPU twin of the bed: the host's rim and audio copy
+    // rebuild from it after a move. It equals the land within 1 mm.
+    assert_eq!(objects.bed.len(), strip.bed.len());
+    for ((ra, va), (rb, vb)) in objects.bed.iter().zip(&strip.bed) {
+        assert_eq!(ra, rb);
+        assert_eq!(va.len(), vb.len(), "a CPU bed value per strip cell");
+        assert!(va.iter().zip(vb).all(|(a, b)| (a - b).abs() < 1e-3), "the objects-only bed equals the land");
+    }
     assert!(objects.scene.iter().all(|(_, v)| v.is_empty()), "no CPU scene on the objects-only fill");
     assert_eq!(objects.solids, strip.solids, "the solids raster is the same");
     assert_eq!(objects.under, strip.under);
@@ -352,6 +361,10 @@ fn the_planner_runs_swashs_frame_and_resets_once() {
     // The sea runs east (+x world); local +Z is world +X (toward the beach), so the swell heads PI/2 plus the angle.
     let expected = std::f64::consts::FRAC_PI_2 + settings.swell.direction;
     assert!((swell.direction - expected).abs() < 1e-5, "{} vs {expected}", swell.direction);
+    // S6 (audit 2026-12-20): the settings hold the OFFSET `shore.swell.angle` (-9 deg), not Swash's absolute
+    // direction, so the default swell is Swash's `PI / 2 + swellAngle` (`App.ts:273`), 9 deg off the beach normal.
+    let swash = std::f64::consts::FRAC_PI_2 + (-9.0_f64).to_radians();
+    assert!((swell.direction - swash).abs() < 1e-6, "{} vs Swash {swash}", swell.direction);
     let mut planner = ShorePlanner::new(swell, 2.4);
     let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
     let input = crate::PlanInput { frame_dt: 1.0 / 60.0, shape, sea_level: 0.0, cells: 128, dx: 72.0 / 128.0, grid_origin: [0.0, 0.0], settings: &settings };
@@ -377,6 +390,7 @@ fn sand_params_have_swash_offsets_and_sizes() {
         domain: 72.0, size: 1024.0, dx: 0.070_312_5, dt: 0.016, sea_level: 0.0, film_time: 6.0, transport: 1.0,
         levelling: 0.3, scour: 1.0, recovery: 900.0, pace: 1.0, reach: 0.28, wake: 0.9, frame: 7, wake_all: 1,
         map_x: 0.0, map_z: 0.0, map_half: 0.0, bodies: 1, mover_count: 0, excess_wide: 256, settle: 1,
+        world: [10.0, -20.0, 0.6, 0.8, -0.8, 0.6],
     };
     let b = p.to_bytes();
     assert_eq!(b.len(), SAND_PARAMS_SIZE);
@@ -389,6 +403,8 @@ fn sand_params_have_swash_offsets_and_sizes() {
     assert_eq!(u32::from_le_bytes(b[72..76].try_into().unwrap()), 1);
     assert_eq!(i32::from_le_bytes(b[80..84].try_into().unwrap()), 256);
     assert_eq!(u32::from_le_bytes(b[84..88].try_into().unwrap()), 1);
+    assert_eq!(f32::from_le_bytes(b[88..92].try_into().unwrap()), 10.0);
+    assert_eq!(f32::from_le_bytes(b[108..112].try_into().unwrap()), 0.6);
     let reset = SandParams::reset(72.0, 1024, 0.0);
     assert_eq!(reset.dt, 0.0);
     assert_eq!(reset.size, 1024.0);
@@ -525,4 +541,33 @@ fn a_synthetic_setup_builds_its_sand_scene_from_the_bed() {
     assert!((setup.sand_scene[(n / 2 * n + n / 2) * 2] + 0.5).abs() < 1e-4);
     assert_eq!(setup.sand_under.len(), n * n);
     assert!((decode_f16(setup.sand_under[0]) - 1000.0).abs() < 1.0);
+}
+
+/// The look, audio and spray values default to what the shaders and the synth used before they were declared, and an
+/// override reaches the planner's uniform (`shore.stone.*`, `shore.front.reach`) or the settings (`shore.audio.*`).
+#[test]
+fn the_look_tunables_default_to_the_old_constants_and_reach_the_uniform() {
+    use crate::tunables as t;
+    use sf_tunables::{SetBy, Tunables};
+    let mut store = Tunables::default();
+    let s = ShoreSettings::read(&mut store).expect("registers");
+    let l = s.look;
+    assert_eq!((l.wet_depth, l.film, l.spread, l.film_time, l.dry_time, l.front_reach), (0.0001, 0.08, 0.45, 7.0, 300.0, 1.1));
+    assert_eq!((l.spray_min_px, l.spray_phase_rays), (0.62, 60_000));
+    assert_eq!(t::AUDIO_SOFT_LIMIT.default_value(), 44);
+    assert_eq!((t::AUDIO_CONTRAST.default_value(), t::AUDIO_DEEP_GAIN.default_value(), t::AUDIO_WIND_SCALE.default_value()), (1.5, 0.39, 0.00052));
+    let id = store.id_of(&t::STONE_DRY_TIME).expect("registered");
+    store.write(id, 120.0, SetBy::User).expect("in range");
+    let id = store.id_of(&t::FRONT_REACH).expect("registered");
+    assert!(store.write(id, 2.0, SetBy::User).is_err(), "wider than the spread kernel covers is refused");
+    store.write(id, 0.8, SetBy::User).expect("in range");
+    let s = ShoreSettings::read(&mut store).expect("reads");
+    assert_eq!((s.look.dry_time, s.look.front_reach), (120.0, 0.8));
+    let frame = ShoreFrame::new(Vec2::new(-12.0, 46.0), 72.0, Vec2::new(-1.0, 0.0));
+    let swell = crate::swell_for(&s, &frame, Vec2::new(1.0, 0.0));
+    let mut planner = ShorePlanner::new(swell, 2.4);
+    let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
+    let input = crate::PlanInput { frame_dt: 1.0 / 60.0, shape, sea_level: 0.0, cells: 128, dx: 72.0 / 128.0, grid_origin: [0.0, 0.0], settings: &s };
+    let p = planner.plan(&input).params[0];
+    assert_eq!((p.damp_dry, p.front_reach, p.damp_film, p.damp_wet), (120.0, 0.8, 0.08, 0.0001), "the uniform carries the store's values");
 }

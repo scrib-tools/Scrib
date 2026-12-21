@@ -1,11 +1,9 @@
 //! Pool of enveloped, filtered noise layers for impacts, steps and splashes. Every layer plays into the mono bus of an
 //! event slot. A port of Swash `src/audio/dsp/bursts.ts` at commit `3ff9796` (MIT), verbatim.
 
-use super::{BLOCK, INT_TO_UNIT, flush, Random};
+use super::{BLOCK, INT_TO_UNIT, flush, Random, SurfTuning};
 
 const CAPACITY: usize = 56;
-/// Above this many layers the quietest one is faded out quickly to make room.
-const SOFT_LIMIT: usize = 44;
 const STEAL_SECONDS: f64 = 0.003;
 
 #[derive(Clone, Debug, Default)]
@@ -35,13 +33,15 @@ struct Burst {
 #[derive(Clone, Debug)]
 pub struct BurstPool {
     pub active: usize,
+    /// Above this many layers the quietest one is faded out quickly to make room (`surf.soft_limit`).
+    pub soft_limit: usize,
     pool: Vec<Burst>,
     rate: f64,
 }
 
 impl BurstPool {
     pub fn new(sample_rate: f64) -> Self {
-        Self { active: 0, pool: vec![Burst { damping: 1.0, noise: 1, grain_span: 32.0, ..Burst::default() }; CAPACITY], rate: sample_rate }
+        Self { active: 0, soft_limit: SurfTuning::SWASH.soft_limit as usize, pool: vec![Burst { damping: 1.0, noise: 1, grain_span: 32.0, ..Burst::default() }; CAPACITY], rate: sample_rate }
     }
 
     /// Spawns one layer; `rng` is the event field's generator (the same shared source as `EventField`).
@@ -50,7 +50,7 @@ impl BurstPool {
         if !(level > 1e-5) {
             return;
         }
-        if self.active >= SOFT_LIMIT {
+        if self.active >= self.soft_limit {
             self.fade_quietest();
         }
         let mut b: Option<usize> = None;

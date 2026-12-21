@@ -71,7 +71,7 @@ pub use synth::SurfSynth;
 /// Samples rendered per pass. Matches the render quantum of Web Audio (`dsp/math.ts:2`).
 pub const BLOCK: usize = 128;
 /// Swash's synth is tuned and measured at this rate (`audio/engine.ts:31`).
-pub const SAMPLE_RATE: f64 = 48000.0;
+pub const SAMPLE_RATE: f64 = 48000.0; // tunables: const (format: the synth is tuned and measured at this rate)
 
 pub const TAU: f64 = std::f64::consts::TAU;
 /// Scales a signed 32 bit integer to -1..1 (`dsp/math.ts:6`).
@@ -245,7 +245,7 @@ impl WanderBank {
 
 // --- Wire format (`audio/protocol.ts:10-142`, `app/contracts.ts:58-106`) ---
 
-pub const SECTOR_COUNT: usize = 8;
+pub const SECTOR_COUNT: usize = 8; // tunables: const (layout: wire format of the frame)
 pub const SECTOR_STRIDE: usize = 4;
 pub const FRAME_X: usize = 0;
 pub const FRAME_Y: usize = 1;
@@ -256,7 +256,7 @@ pub const FRAME_FORWARD_Z: usize = 5;
 pub const FRAME_SUBMERSION: usize = 6;
 pub const FRAME_SEA_STATE: usize = 7;
 pub const FRAME_WIND: usize = 8;
-pub const FRAME_SHORE_DISTANCE: usize = 9;
+pub const FRAME_SHORE_DISTANCE: usize = 9; // tunables: const (layout: wire format of the frame)
 pub const FRAME_DT: usize = 10;
 pub const FRAME_DAYLIGHT: usize = 11;
 pub const FRAME_FAUNA: usize = 12;
@@ -272,7 +272,7 @@ pub const EVENT_X: usize = 1;
 pub const EVENT_Y: usize = 2;
 pub const EVENT_Z: usize = 3;
 pub const EVENT_ENERGY: usize = 4;
-pub const EVENT_SIZE: usize = 5;
+pub const EVENT_SIZE: usize = 5; // tunables: const (layout: wire format of the frame)
 pub const EVENT_WETNESS: usize = 6;
 pub const EVENT_FLOATS: usize = 8;
 
@@ -286,7 +286,7 @@ pub struct SurfSector {
 
 impl Default for SurfSector {
     fn default() -> Self {
-        Self { breaking: 0.0, swash: 0.0, foam: 0.0, distance: 10.0 }
+        Self { breaking: 0.0, swash: 0.0, foam: 0.0, distance: 10.0 } // tunables: const (sentinel: no bore sensed, 'far' as in Swash contracts.ts)
     }
 }
 
@@ -322,7 +322,7 @@ impl Default for AudioFrame {
             submersion: 0.0,
             sea_state: 0.4,
             wind: 3.0,
-            shore_distance: 10.0,
+            shore_distance: 10.0, // tunables: const (sentinel: no waterline sensed, 'ashore and far' as in Swash contracts.ts)
             dt: 0.0,
             daylight: 1.0,
             fauna: 0.0,
@@ -433,6 +433,66 @@ pub struct AudioEvent {
     pub energy: f64,
     pub size: Option<f64>,
     pub wetness: Option<f64>,
+}
+
+/// The surf's tunable values (`shore.audio.*` in `sf_shore::tunables`), handed to the synth between
+/// blocks by `SurfSynth::set_tuning`: plain numbers, so the audio thread neither locks nor allocates for them.
+/// [`SurfTuning::SWASH`] is Swash's calibration (`src/audio/dsp/*` at `3ff9796`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfTuning {
+    /// Above this many noise layers the quietest one is faded out (`shore.audio.soft_limit`).
+    pub soft_limit: u32,
+    /// One-shot level falls with 1/r beyond this distance, m.
+    pub reference_distance: f64,
+    /// Splashes and sand radiate little above this corner, Hz.
+    pub soften_hz: f64,
+    /// How much waves stand out against pauses (1 = no stretch).
+    pub contrast: f64,
+    /// Memory of the wave contrast, s.
+    pub contrast_seconds: f64,
+    /// Seconds to arrive at a new place before the contrast learns its mean.
+    pub settle_seconds: f64,
+    /// Within this many metres water is heard as separate bubbles.
+    pub grain_reach: f64,
+    /// Foam and sheet flow reach up to the waterline: margin added to the sensed distance, m.
+    pub foam_margin: f64,
+    /// Height of the ear above the water, m.
+    pub ear_height: f64,
+    /// Overall level of the surf voice.
+    pub output_gain: f64,
+    /// Level of the world above when fully under water.
+    pub deep_gain: f64,
+    /// Stereo width of the world above when fully under water.
+    pub deep_width: f64,
+    /// Wind level at 1 m/s.
+    pub wind_scale: f64,
+}
+
+impl SurfTuning {
+    /// Swash's values, the fallback before the host hands over the store's. The `shore.audio.*` defs carry the same
+    /// numbers (a test in `sf_shore_bevy::audio` pins them equal).
+    // tunables: const (Bevy-free fallback copy of the declared shore.audio.* defaults, pinned equal by a test)
+    pub const SWASH: Self = Self {
+        soft_limit: 44,
+        reference_distance: 1.5,
+        soften_hz: 8500.0,
+        contrast: 1.5,
+        contrast_seconds: 14.0,
+        settle_seconds: 0.6,
+        grain_reach: 7.0,
+        foam_margin: 1.2,
+        ear_height: 1.5,
+        output_gain: 1.0,
+        deep_gain: 0.39,
+        deep_width: 0.2,
+        wind_scale: 0.00052,
+    };
+}
+
+impl Default for SurfTuning {
+    fn default() -> Self {
+        Self::SWASH
+    }
 }
 
 /// Linear gains per layer, 1 = calibrated to the targets (`audio/protocol.ts:47-55`).

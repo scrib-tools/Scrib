@@ -67,6 +67,8 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
         domain: 72.0,
         shelf: 2.4,
         far: 9.9,
+        // A capped rim (reach past the rim depth): beyond the rim the depth-limited envelope grows the swell.
+        reach: 5.0,
         wave,
         amp,
         heading: [0.62, 0.78],
@@ -142,7 +144,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
     let mut worst = 0.0f32;
     for (i, q) in queries.iter().enumerate() {
         let dt = q[3];
-        let cpu = sf_water::local_swell::sea_at(swell.domain, swell.shelf, swell.far, swell.heading, &swell.wave, &swell.amp, [q[0], q[1]], q[2]);
+        let cpu = sf_water::local_swell::sea_at(swell.domain, swell.shelf, swell.far, swell.reach, swell.heading, &swell.wave, &swell.amp, [q[0], q[1]], q[2]);
         let g = out[i];
         let gv = outv[i];
         for (a, b) in [(g[0], cpu.height), (g[1], cpu.slope[0]), (g[2], cpu.slope[1]), (g[3], cpu.lost), (gv[0], cpu.velocity[0]), (gv[1], cpu.velocity[1])] {
@@ -155,7 +157,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
         for k in 0..12 {
             p.wave[k][3] += p.wave[k][2] * dt;
         }
-        let cpu_prev = sf_water::local_swell::sea_at(p.domain, p.shelf, p.far, p.heading, &p.wave, &p.amp, [q[0], q[1]], q[2]);
+        let cpu_prev = sf_water::local_swell::sea_at(p.domain, p.shelf, p.far, p.reach, p.heading, &p.wave, &p.amp, [q[0], q[1]], q[2]);
         assert!((gv[2] - cpu_prev.height).abs() <= 2e-4 + 2e-3 * cpu_prev.height.abs(), "query {i} prev: gpu {} vs cpu {}", gv[2], cpu_prev.height);
         assert!((gv[3] - cpu_prev.lost).abs() <= 2e-4 + 2e-3 * cpu_prev.lost.abs(), "query {i} prev lost: gpu {} vs cpu {}", gv[3], cpu_prev.lost);
     }
@@ -172,6 +174,7 @@ fn the_local_swell_uniform_puts_the_square_in_render_space() {
         domain: 72.0,
         shelf: 2.4,
         far: 9.9,
+        reach: 3.5,
         wave: [[0.0; 4]; 12],
         amp: [[0.0; 4]; 12],
         heading: [0.8, 0.6],
@@ -181,6 +184,6 @@ fn the_local_swell_uniform_puts_the_square_in_render_space() {
     assert_eq!(u.frame, bevy_math::Vec4::new(88.0, -44.0, 72.0, 1.0));
     assert_eq!(u.axes, bevy_math::Vec4::new(0.0, 1.0, -1.0, 0.0));
     assert_eq!(u.heading, bevy_math::Vec4::new(0.8, 0.6, 2.4, 9.9));
-    assert_eq!(u.step, bevy_math::Vec4::new(0.016, 0.0, 0.0, 0.0));
+    assert_eq!(u.step, bevy_math::Vec4::new(0.016, 3.5, 0.0, 0.0));
     assert_eq!(crate::local_swell_uniform(&swell, 0.0, bevy_math::IVec3::ZERO).frame, bevy_math::Vec4::new(600.0, -300.0, 72.0, 1.0));
 }

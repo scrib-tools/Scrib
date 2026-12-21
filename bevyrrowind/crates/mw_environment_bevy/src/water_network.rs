@@ -49,15 +49,16 @@ pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
     .scope(Scope::Dev)
     .group(Group::Water);
 
-/// What [`DRAW`] offers: the water level map on the one clipmap, or the network's own mesh tiles.
+/// What [`DRAW`] offers: the network's own mesh tiles, or the water level map on the one clipmap.
 const DRAWS: &[&str] = &["mesh", "map"];
 
-/// `water.network.draw`: how a simulated water's surface is drawn (`water-seams.md` J5): through the water
-/// level map on the one water clipmap, or by the network's own mesh tiles (the live A/B arm). Falls keep
-/// their sheets either way.
-pub const DRAW: Def<&'static str> = def!(choice "water.network.draw" = "map")
+/// `water.network.draw`: who draws a simulated water's surface (`water-seams.md` J5 amended): the network's own
+/// mesh tiles (owner 2026-12-20: rivers and lakes keep their own simulation and mesh), or the one water clipmap
+/// (the live A/B arm). Either way the network is a rest body of the water level map, as data; the switch sets
+/// only its mesh share, from which the clipmap and the tiles take one owner per pixel. Falls keep their sheets.
+pub const DRAW: Def<&'static str> = def!(choice "water.network.draw" = "mesh")
     .choices(DRAWS)
-    .help("Simulated inland water: through the one water surface's map (map) or its own mesh tiles (mesh, the A/B arm)")
+    .help("Simulated inland water: its own mesh tiles (mesh) or through the one water surface's map (map, the A/B arm)")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .group(Group::Water);
@@ -117,6 +118,9 @@ struct Kept {
     sprays: Vec<Spray>,
     feet: Vec<Vec<network::foot::Foot>>,
     falls: NetworkFalls,
+    /// The network as a rest body of the water level map and its levels for the mirror plane: in the map only on
+    /// the `map` arm of [`DRAW`] ([`view`] adds and removes it).
+    rest: (RestBodySource, RestLevels),
 }
 
 struct Entry {
@@ -414,12 +418,13 @@ fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>,
         sprays,
         feet,
         falls: NetworkFalls { worldspace: entry.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin },
+        rest: (RestBodySource::Network(network_rest), rest_levels),
     });
     networks.changed += 1;
     (entry.status.cells, entry.status.seconds, entry.status.loaded, entry.status.rest) = (cells, seconds, loaded, Some(rest));
+    // A water solved again leaves the map; [`view`] puts the new one in.
     if let Some(mut bodies) = rest_bodies {
-        bodies.set(&format!("{id}"), 0, RestBodySource::Network(network_rest));
-        bodies.set_levels(&format!("{id}"), Some(rest_levels));
+        bodies.remove(&format!("{id}"));
     }
     if let Some(water) = water {
         let body = WaterBody {
@@ -530,7 +535,7 @@ fn asked_view(tunables: &Tunables, show: Show) -> usize {
 /// The place in [`DRAWS`] of what [`DRAW`] asks for: 0 = the network's own mesh tiles, 1 = the water level map.
 fn asked_draw(tunables: &Tunables, draw: Draw) -> usize {
     let name = tunables.read(draw.0);
-    DRAWS.iter().position(|d| *d == name).unwrap_or(1)
+    DRAWS.iter().position(|d| *d == name).unwrap_or(0)
 }
 
 /// What shows with the falling water.
@@ -538,10 +543,14 @@ type Falling = (Or<(With<NetworkSheet>, With<NetworkSpray>)>, Without<NetworkVie
 
 /// Shows the view [`SHOW`] asks for and the draw [`DRAW`] asks for, and says what the colours mean: the
 /// network's own mesh tiles show only on the `mesh` arm (the `map` arm is drawn by the water level map on the
-/// one clipmap), its false-colour views whenever asked, and the falling water with the water itself (J5).
+/// one clipmap), its false-colour views whenever asked, and the falling water with the water itself (J5). The
+/// networks are rest bodies of the water level map on both arms; the arm sets who draws them (`RestBody::drawn`):
+/// on `mesh` the map gives their pixels to their tiles and the clipmap leaves them (`water-seams.md` J5 amended).
+#[allow(clippy::too_many_arguments)] // system parameters
 fn view(
     tunables: Res<Tunables>,
     (show, draw): (Res<Show>, Res<Draw>),
+    rest_bodies: Option<ResMut<RestBodies>>,
     falls: Option<Res<WaterFallSettings>>,
     networks: Res<WaterNetworks>,
     mut told: ResMut<NetworkLine>,
@@ -551,6 +560,17 @@ fn view(
     let want = asked_view(&tunables, *show);
     let name = VIEWS[want];
     let mesh_drawn = asked_draw(&tunables, *draw) == 0;
+    if let Some(mut bodies) = rest_bodies {
+        for (id, entry) in &networks.list {
+            let Some(kept) = &entry.kept else { continue };
+            let id = format!("{id}");
+            if !bodies.bodies().iter().any(|b| b.id == id) {
+                bodies.set(&id, 0, kept.rest.0.clone());
+                bodies.set_levels(&id, Some(kept.rest.1.clone()));
+            }
+            bodies.set_drawn(&id, mesh_drawn);
+        }
+    }
     for (of, mut shown) in &mut surfaces {
         let visible = if of.0 == 0 { want == 0 && mesh_drawn } else { of.0 == want };
         shown.set_if_neq(if visible { Visibility::Inherited } else { Visibility::Hidden });

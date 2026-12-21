@@ -6,6 +6,7 @@
 //! words 4 and 5 become [`ShoreMeasured`].
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_asset::{AssetApp, Assets, Handle, RenderAssetUsages, embedded_asset, load_embedded_asset};
@@ -15,7 +16,7 @@ use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_light::{DirectionalLight, GlobalAmbientLight};
-use bevy_math::{DVec2, Mat4, Vec3};
+use bevy_math::{DVec2, Mat4, Vec2, Vec3};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::gpu_readback::{Readback, ReadbackComplete};
 use bevy_render::render_asset::RenderAssets;
@@ -33,16 +34,17 @@ use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy_shader::{Shader, ShaderDefVal, load_shader_library};
 use bevy_time::Time;
 use bevy_transform::components::GlobalTransform;
-use log::warn;
+use log::{info, warn};
 use sf_shore::splash::SprayBurst;
 use sf_shore::window::{ShoreHost, ShoreWindow, WindowState};
 use sf_shore::{
     FramePlan, PlanInput, RimTargets, ShoreFrame, ShorePlanner, ShoreSettings, ShoreSetup, ShoreSurface, Shift, StripFill, Swell, SwellParams,
     encode_readback_frame, readback_bytes, readback_mip, readback_row_bytes, readback_side, readback_total_bytes, swell_for,
+    swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
-use sf_water_bevy::{LocalSwell, WaterLocalSwell};
+use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use std::collections::HashMap;
 
@@ -77,6 +79,26 @@ impl ShoreSquare {
 /// `Arc`) is uploaded to the running solver.
 #[derive(Resource, Clone, Debug)]
 pub struct ShoreRim(pub Arc<RimTargets>);
+
+/// The held water (rivers and lakes) a moving window's rim takes in (`water-seams.md` J2, [`RimTargets::with_held`]),
+/// set by the host from the same bodies the water level map holds: `at` gives a world point's held water (level
+/// relative to the still sea, m; current in world (x, z), m/s), `cell_m` its own cell. Without it a moved window's
+/// rim is its bed's sea or dry land only.
+#[derive(Resource, Clone)]
+pub struct ShoreHeldWater {
+    pub cell_m: f32,
+    pub at: Arc<dyn Fn(Vec2) -> Option<(f32, Vec2)> + Send + Sync>,
+}
+
+/// A moving window's rim targets on its grid at `frame`: the bed's sea or dry land, and the host's held water.
+fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
+    let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
+    match held {
+        // J5-look: the sea's share S over the square from the held rim, for the water level map.
+        Some(h) => rim.with_held(frame, bed, h.cell_m, |p| (h.at)(p)).with_river_share(bed, settings.join.reach_widths),
+        None => rim,
+    }
+}
 
 /// The host of a moving shore window (`shore-sim.md` "The window", D3): the coast probe, the shore setup at engage
 /// and the entering-strip fill of each move. Insert this instead of [`ShoreSquare`] for a window that follows the
@@ -131,6 +153,10 @@ pub(crate) struct SprayFrameOut {
     pub(crate) light: SprayLightOut,
     pub(crate) bursts: Vec<SprayBurst>,
     pub(crate) counts: [u32; 4],
+    /// `shore.spray.min_px`.
+    pub(crate) min_px: f32,
+    /// `shore.spray.phase_rays`, used when the spray's GPU side is first built.
+    pub(crate) phase_rays: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -247,11 +273,62 @@ pub(crate) struct ShoreFrameOut {
     pub(crate) foam_look: Option<FoamLookHandles>,
 }
 
+/// What drives the square's rim this frame (`shore-sim.md` "Sea state at the rim"): Swash's fixed swell, or the open
+/// sea's own spectrum (`shore.swell.from_sea`), its wind blended through a running weather transition as the FFT
+/// blends its two sea states.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum RimDrive {
+    Fixed(Swell),
+    Sea { sea: sf_shore::SpectrumParams, cascades: sf_shore::Cascades, breaking: f32 },
+}
+
+impl RimDrive {
+    /// The drive for `settings` with the open sea `ocean` at water time `t` (Swash's swell without one).
+    pub(crate) fn of(settings: &ShoreSettings, setup: &ShoreSetup, ocean: Option<&OceanSpectrum>, t: f64) -> Self {
+        match ocean {
+            Some(o) if settings.from_sea => {
+                let mut sea = o.params;
+                if let Some(from) = o.from_params() {
+                    let w = o.weight(t);
+                    sea.wind.speed = from.wind.speed + (sea.wind.speed - from.wind.speed) * w;
+                    sea.wind.toward = from.wind.toward.lerp(sea.wind.toward, w).try_normalize().unwrap_or(sea.wind.toward);
+                }
+                Self::Sea { sea, cascades: o.cascades.clone(), breaking: settings.breaking }
+            }
+            _ => Self::Fixed(swell_for(settings, &setup.frame, setup.toward)),
+        }
+    }
+
+    /// A planner for a new square, its components from this drive.
+    pub(crate) fn planner(&self, settings: &ShoreSettings, setup: &ShoreSetup) -> ShorePlanner {
+        let mut planner = ShorePlanner::new(swell_for(settings, &setup.frame, setup.toward), f64::from(setup.placement.shelf));
+        if let Self::Sea { sea, cascades, .. } = self {
+            planner.waves = swell_from_sea(settings, &setup.frame, sea, cascades, f64::from(setup.placement.shelf), f64::from(setup.placement.far));
+        }
+        planner
+    }
+
+    /// Hands a changed drive to a running planner: Swash's swell rebuilds, the sea's own keeps each component's phase.
+    pub(crate) fn apply(&self, planner: &mut ShorePlanner, settings: &ShoreSettings, setup: &ShoreSetup) {
+        match self {
+            Self::Fixed(swell) => planner.set_swell(*swell),
+            Self::Sea { sea, cascades, .. } => planner.follow_waves(swell_from_sea(
+                settings,
+                &setup.frame,
+                sea,
+                cascades,
+                f64::from(setup.placement.shelf),
+                f64::from(setup.placement.far),
+            )),
+        }
+    }
+}
+
 #[derive(Resource)]
 pub(crate) struct ShoreRuntime {
     pub(crate) square: Arc<ShoreSetup>,
     planner: ShorePlanner,
-    swell: Swell,
+    drive: RimDrive,
     ledger: Handle<ShaderBuffer>,
     readback_entity: Entity,
     spray_counts: Handle<ShaderBuffer>,
@@ -267,6 +344,14 @@ pub(crate) struct ShoreRuntime {
     pub(crate) grid_bed: Vec<f32>,
     /// D3: bumping counter for moves and engagements.
     pub(crate) grid_gen: u64,
+    /// Whether this runtime belongs to a pinned square (a level's `shore` line); a moving window never reuses it.
+    pinned: bool,
+    /// D3: the moving window's rim targets after a move, rebuilt from the shifted bed; `None` before the first move
+    /// (the solver's default rim from the setup's bed) and for a pinned square (its host's `ShoreRim`).
+    rim: Option<Arc<RimTargets>>,
+    /// S3: the pinned square's warm-up seconds still to simulate (Swash `App.ts:71`), spread at
+    /// `shore.window.warmup_per_frame` per frame once its solver has stepped; 0 for the moving window (its own clock).
+    warm_left: f64,
 }
 
 impl ShoreRuntime {
@@ -275,12 +360,12 @@ impl ShoreRuntime {
     pub(crate) fn for_test(square: Arc<ShoreSetup>, entities: [Entity; 3]) -> Self {
         let mut store = sf_tunables::Tunables::default();
         let settings = ShoreSettings::read(&mut store).expect("registers");
-        let swell = swell_for(&settings, &square.frame, square.toward);
+        let drive = RimDrive::Fixed(swell_for(&settings, &square.frame, square.toward));
         let grid_bed = square.bed.clone();
         let grid_frame = square.frame;
         Self {
-            planner: ShorePlanner::new(swell, f64::from(square.placement.shelf)),
-            swell,
+            planner: drive.planner(&settings, &square),
+            drive,
             square,
             ledger: Handle::default(),
             readback_entity: entities[0],
@@ -293,14 +378,31 @@ impl ShoreRuntime {
             grid_origin: [0.0, 0.0],
             grid_bed,
             grid_gen: 1,
+            pinned: true,
+            rim: None,
+            warm_left: 0.0,
         }
     }
+}
+
+/// The floating origin's offset in world metres (`WaterFrame::origin_cell` x `GRID_CELL`): render space + this =
+/// world space, as `sf_water_bevy`'s level map follows the eye (S5). Zero without a water frame.
+pub(crate) fn origin_offset(frame: Option<&sf_water_bevy::WaterFrame>) -> Vec3 {
+    frame.map_or(Vec3::ZERO, |f| {
+        let o = f.origin_cell.as_dvec3() * f64::from(sf_coords::GRID_CELL);
+        #[allow(clippy::cast_possible_truncation)] // world metres of a level fit f32, as every shore frame does
+        Vec3::new(o.x as f32, o.y as f32, o.z as f32)
+    })
 }
 
 /// D3: the moving window's state machine while its host ([`ShoreCoast`]) is present.
 #[derive(Resource, Default)]
 pub(crate) struct ShoreWindowState {
     window: Option<ShoreWindow>,
+    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild),
+    /// ms: logged when a move beats it.
+    pub(crate) moves: u32,
+    pub(crate) slowest_move_ms: f32,
 }
 
 #[derive(Resource, Default)]
@@ -382,6 +484,43 @@ struct ShoreWindowShaders {
     ground: Handle<Shader>,
 }
 
+/// What the render world's solve has done for the current square, shared with the main world (S1, G1): the address
+/// of the [`ShoreSetup`] whose solver has stepped, and of the one whose sand has been published to the ground window
+/// (0: none). The window's outputs (the water level map, the foam look, the ground window) stay at weight 0 until
+/// then, so a square that has not run yet never draws its blank textures.
+#[derive(Resource, Clone, Default)]
+pub(crate) struct ShoreProgress(Arc<ShoreProgressShared>);
+
+#[derive(Default)]
+pub(crate) struct ShoreProgressShared {
+    stepped: AtomicUsize,
+    ground: AtomicUsize,
+}
+
+impl ShoreProgress {
+    fn key(setup: &Arc<ShoreSetup>) -> usize {
+        Arc::as_ptr(setup) as usize
+    }
+
+    /// Whether the solver of `setup` has stepped at least once.
+    pub(crate) fn stepped(&self, setup: &Arc<ShoreSetup>) -> bool {
+        self.0.stepped.load(Ordering::Acquire) == Self::key(setup)
+    }
+
+    /// Whether the sand of `setup` has been published to the ground window at least once.
+    pub(crate) fn ground(&self, setup: &Arc<ShoreSetup>) -> bool {
+        self.0.ground.load(Ordering::Acquire) == Self::key(setup)
+    }
+
+    pub(crate) fn set_stepped(&self, setup: Option<&Arc<ShoreSetup>>) {
+        self.0.stepped.store(setup.map_or(0, Self::key), Ordering::Release);
+    }
+
+    fn set_ground(&self, setup: Option<&Arc<ShoreSetup>>) {
+        self.0.ground.store(setup.map_or(0, Self::key), Ordering::Release);
+    }
+}
+
 #[derive(Resource, Default)]
 #[allow(clippy::struct_excessive_bools)]
 struct ShoreRenderGpu {
@@ -428,8 +567,16 @@ struct ShoreRenderGpu {
     /// D3: count of applied grid moves (tests).
     #[cfg(test)]
     shift_count: u32,
+    /// What the square's first step ran with: (sand on, surf passes on) (tests).
+    #[cfg(test)]
+    first_step: Option<(bool, bool)>,
+    /// Warm-up frames the solve has encoded for the current square, and the most in one frame (tests, S3).
+    #[cfg(test)]
+    warmup_ran: (usize, usize),
     sand_was_on: bool,
     first_frame: bool,
+    /// The current solver has stepped (S1: logged once when it starts and when it stops).
+    stepped: bool,
     failed_feature: bool,
 }
 
@@ -562,6 +709,7 @@ impl Plugin for ShorePlugin {
             .init_resource::<ShoreLevel>()
             .init_resource::<ShoreFrameOut>()
             .init_resource::<ShoreWindowState>()
+            .init_resource::<ShoreProgress>()
             .add_observer(on_ledger)
             .add_observer(on_spray_counts)
             .add_observer(on_sense)
@@ -597,8 +745,10 @@ impl Plugin for ShorePlugin {
             ground: load_embedded_asset!(app, "shaders/shore_window_ground.wesl"),
         };
         let ground_window_shader = load_embedded_asset!(app, "shaders/shore_ground_window.wesl");
+        let progress = app.world().resource::<ShoreProgress>().clone();
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
         render_app
+            .insert_resource(progress)
             .insert_resource(ShoreShader(shader))
             .insert_resource(ShoreSurfShader(surf_shader))
             .insert_resource(ShoreSurfFlowShader(surf_flow_shader))
@@ -697,6 +847,9 @@ fn shift_bed(old: &[f32], cells: u32, shift: Shift, strip: &StripFill) -> Vec<f3
     out
 }
 
+/// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
+type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
+
 /// Owns the main-world runtime: creates it when [`ShoreSquare`] (a pinned level shore) or a moving window hosted by
 /// [`ShoreCoast`] engages, rebuilds it when the square is replaced, follows the eye by grid moves and frees it when
 /// the window releases or the square is removed. Plans each frame while it runs.
@@ -705,9 +858,9 @@ pub(crate) fn drive_shore(
     mut commands: Commands,
     square: Option<Res<ShoreSquare>>,
     coast: Option<Res<ShoreCoast>>,
-    rim: Option<Res<ShoreRim>>,
+    (rim, held): (Option<Res<ShoreRim>>, Option<Res<ShoreHeldWater>>),
     mut window_state: ResMut<ShoreWindowState>,
-    cameras: Query<(&GlobalTransform, &Camera)>,
+    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
     runtime: Option<ResMut<ShoreRuntime>>,
     mut tunables: ResMut<Tunables>,
     mut assets: ResMut<Assets<ShaderBuffer>>,
@@ -716,9 +869,15 @@ pub(crate) fn drive_shore(
     mut level: ResMut<ShoreLevel>,
     mut out: ResMut<ShoreFrameOut>,
     ground_window: Option<ResMut<GroundWindow>>,
-    mut water_images: Option<ResMut<sf_water_bevy::WaterImages>>,
-    mut image_assets: Option<ResMut<Assets<Image>>>,
+    (mut water_images, mut image_assets, progress): LookParams<'_>,
+    (water_frame, ocean): (Option<Res<sf_water_bevy::WaterFrame>>, Option<Res<OceanSpectrum>>),
 ) {
+    let water_time = water_frame.as_deref().map_or(0.0, |f| f.time);
+    // S5: the camera's render-space position plus the floating origin is the world position every frame uses.
+    let origin_w = origin_offset(water_frame.as_deref());
+    // S1, G1: the window's looks show once the render world has stepped its solver (and published its sand).
+    let stepped = |setup: &Arc<ShoreSetup>| progress.as_ref().is_some_and(|p| p.stepped(setup));
+    let ground_ready = |setup: &Arc<ShoreSetup>| progress.as_ref().is_some_and(|p| p.ground(setup));
     // C3: layer 3's window frame and fade; cleared before the early returns below, set by the running path.
     let mut ground_window = ground_window;
     out.warmup = None;
@@ -759,26 +918,8 @@ pub(crate) fn drive_shore(
                     despawn_runtime(&mut commands, &old);
                 }
                 let setup = square.0.clone();
-                let swell = swell_for(&settings, &setup.frame, setup.toward);
-                let mut planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
-                // Swash `App.ts:71`: warm-up seconds are simulated behind the loading screen before the first frame.
-                if settings.warmup > 0.0 {
-                    let dt = 1.0 / 60.0;
-                    let frames = (f64::from(settings.warmup) / dt).ceil() as u64;
-                    let mut plans = Vec::with_capacity(frames as usize);
-                    for _ in 0..frames {
-                        plans.push(planner.plan(&PlanInput {
-                            frame_dt: dt,
-                            shape: setup.shape(),
-                            sea_level: 0.0,
-                            cells: setup.cells,
-                            dx: setup.dx,
-                            grid_origin: [0.0, 0.0],
-                            settings: &settings,
-                        }));
-                    }
-                    out.warmup = Some(Arc::new(plans));
-                }
+                let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
+                let planner = drive.planner(&settings, &setup);
                 let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
                 let readback_entity = commands.spawn(Readback::buffer(ledger.clone())).id();
                 let spray_counts = assets.add(ShaderBuffer::with_size(16, RenderAssetUsages::default()));
@@ -792,7 +933,7 @@ pub(crate) fn drive_shore(
                 owned = Some(ShoreRuntime {
                     square: setup,
                     planner,
-                    swell,
+                    drive,
                     ledger,
                     readback_entity,
                     spray_counts,
@@ -804,6 +945,10 @@ pub(crate) fn drive_shore(
                     grid_origin: [0.0, 0.0],
                     grid_bed,
                     grid_gen: 1,
+                    pinned: true,
+                    rim: None,
+                    // Swash `App.ts:71`: warm-up seconds simulated before the square shows (S3).
+                    warm_left: f64::from(settings.warmup),
                 });
                 owned.as_mut().expect("just set")
             };
@@ -815,17 +960,47 @@ pub(crate) fn drive_shore(
                 rt.level = make_level_readback(&mut commands, &mut assets, &rt.square, settings.readback_texels);
                 level.surface = None;
             }
-            let swell = swell_for(&settings, &rt.square.frame, rt.square.toward);
-            if swell != rt.swell {
-                rt.swell = swell;
-                rt.planner.set_swell(swell);
+            let drive = RimDrive::of(&settings, &rt.square, ocean.as_deref(), water_time);
+            if drive != rt.drive {
+                drive.apply(&mut rt.planner, &settings, &rt.square);
+                rt.drive = drive;
             }
             rt.planner.measured = f64::from(measured.measured);
             rt.planner.fastest = f64::from(measured.fastest);
             let setup = rt.square.clone();
+            // S3: Swash simulates `shore.warmup` seconds behind its loading screen (`App.ts:71`); here they run in
+            // `shore.window.warmup_per_frame` chunks (Swash's 2 s `World.advance` chunks, `App.ts:211,224`) once the
+            // square's solver has stepped (its pipelines are compiled, so each frame's GPU work stays one chunk), while
+            // the map shows the open sea (weight 0). The render world runs each chunk the frame it is extracted.
+            let warming = rt.warm_left > 0.0;
+            if warming && stepped(&setup) {
+                let chunk = rt.warm_left.min(f64::from(settings.window.warmup_per_frame.max(1.0 / 60.0)));
+                // tunables: const (Swash `World.advance` steps at 1/60 s, `App.ts:224`)
+                let n = ((chunk * 60.0).round() as u32).clamp(1, 360);
+                let dt = chunk / f64::from(n);
+                let plans: Vec<FramePlan> = (0..n)
+                    .map(|_| {
+                        rt.planner.plan(&PlanInput {
+                            frame_dt: dt,
+                            shape: setup.shape(),
+                            sea_level: 0.0,
+                            cells: setup.cells,
+                            dx: setup.dx,
+                            grid_origin: [0.0, 0.0],
+                            settings: &settings,
+                        })
+                    })
+                    .collect();
+                out.warmup = Some(Arc::new(plans));
+                rt.warm_left -= chunk;
+                if rt.warm_left <= 1e-9 {
+                    rt.warm_left = 0.0;
+                    info!("shore: warm-up done ({:.1} s simulated)", settings.warmup);
+                }
+            }
             // Hold time, the swell ramp and the drift clock until the first ledger readback lands (Swash starts its
-            // 6 s ramp once the solver runs; `World.ts:35`, `App.ts:71`).
-            let frame_dt = if measured.reads > 0 { time.delta_secs_f64() } else { 0.0 };
+            // 6 s ramp once the solver runs; `World.ts:35`, `App.ts:71`) and while the warm-up runs.
+            let frame_dt = if measured.reads > 0 && !warming { time.delta_secs_f64() } else { 0.0 };
             let plan = rt.planner.plan(&PlanInput {
                 frame_dt,
                 shape: setup.shape(),
@@ -851,6 +1026,7 @@ pub(crate) fn drive_shore(
                     domain: pack.world[0],
                     shelf: pack.world[1],
                     far: pack.world[2],
+                    reach: pack.world[3],
                     wave: pack.wave,
                     amp: pack.amp,
                     heading: pack.heading,
@@ -866,7 +1042,8 @@ pub(crate) fn drive_shore(
             out.level =
                 Some(LevelReadbackOut { buffer: rt.level.buffer.clone(), mip: rt.level.mip, side: rt.level.side, row_bytes: rt.level.row_bytes });
             out.sand = settings.sand.enabled;
-            out.weight = 1.0;
+            // S3: the open sea until the warm-up has run (the chunk extracted this frame runs before the map reads).
+            out.weight = if warming && rt.warm_left > 0.0 { 0.0 } else { 1.0 };
             out.grid_frame = Some(setup.frame);
             out.grid_gen = rt.grid_gen;
             let drift_mix = out.plan.as_ref().map_or(0.0, |p| p.drift.mix);
@@ -880,13 +1057,15 @@ pub(crate) fn drive_shore(
                 ez: setup.frame.ez,
                 size: setup.frame.size,
                 cells: setup.cells as f32,
-                fade: 1.0,
+                // The map's weight (0 during the warm-up, as the map input's fade): the J5 join cuts the rivers'
+                // meshes where the map draws them.
+                fade: if stepped(&setup) { out.weight } else { 0.0 },
                 drift_mix,
             });
             set_ground_window(
                 &mut ground_window,
                 Some(setup.frame),
-                if settings.sand.enabled { 1.0 } else { 0.0 },
+                if settings.sand.enabled && ground_ready(&setup) { 1.0 } else { 0.0 },
                 setup.sea_level,
                 time.elapsed_secs(),
             );
@@ -895,19 +1074,35 @@ pub(crate) fn drive_shore(
         // The moving window (D3): engages near a coast, warms up with weight 0 spread over frames, fades in, follows
         // the eye by whole shift quanta and fades out and frees itself away from the coast.
         let host: &dyn ShoreHost = coast.0.as_ref();
+        // A pinned square's runtime (the level switched to following) is never reused by the moving window.
+        if runtime.as_ref().is_some_and(|rt| rt.pinned)
+            && let Some(old) = runtime.take()
+        {
+            despawn_runtime(&mut commands, &old);
+            level.surface = None;
+        }
         let eye = cameras.iter().find(|(_, c)| c.is_active).map(|(t, _)| {
-            let p = t.translation();
-            bevy_math::Vec2::new(p.x, p.z)
+            let p = t.translation() + origin_w;
+            Vec2::new(p.x, p.z)
         });
         let want = ShoreWindow::new(&settings, settings.cells);
-        if window_state.window.as_ref().is_none_or(|w| {
-            w.state() == WindowState::Off
-                && (w.cells() != want.cells() || (w.size() - want.size()).abs() > 1e-6 || (w.warmup_total() - want.warmup_total()).abs() > 1e-6)
-        }) {
+        // A size, cell count or warm-up change rebuilds the window, engaged or not (`shore.cells` is live): the
+        // runtime goes with it and the window engages again at the new size.
+        let stale = window_state.window.as_ref().is_some_and(|w| {
+            w.cells() != want.cells() || (w.size() - want.size()).abs() > 1e-6 || (w.warmup_total() - want.warmup_total()).abs() > 1e-6
+        });
+        if stale && let Some(old) = runtime.take() {
+            despawn_runtime(&mut commands, &old);
+            level.surface = None;
+        }
+        if stale || window_state.window.is_none() {
             window_state.window = Some(want);
         }
-        let win = window_state.window.as_mut().expect("set above");
+        let ws = &mut *window_state;
+        let (win, move_log) = (ws.window.as_mut().expect("set above"), (&mut ws.moves, &mut ws.slowest_move_ms));
         let before_warm = win.warmup_done();
+        // S3: no warm-up seconds before the solver steps (its pipelines compile), so none pile up for one frame.
+        win.hold_warmup(progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square)));
         if let Some(eye) = eye {
             let dt = time.delta_secs().max(0.0);
             win.update(eye, dt, host.coast());
@@ -934,8 +1129,8 @@ pub(crate) fn drive_shore(
                 return;
             };
             let setup = Arc::new(setup);
-            let swell = swell_for(&settings, &setup.frame, setup.toward);
-            let planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
+            let drive = RimDrive::of(&settings, &setup, ocean.as_deref(), water_time);
+            let planner = drive.planner(&settings, &setup);
             let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
             let readback_entity = commands.spawn(Readback::buffer(ledger.clone())).id();
             let spray_counts = assets.add(ShaderBuffer::with_size(16, RenderAssetUsages::default()));
@@ -945,10 +1140,11 @@ pub(crate) fn drive_shore(
             let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
             level.surface = None;
             let grid_bed = setup.bed.clone();
+            let setup_bed = grid_bed.clone();
             owned = Some(ShoreRuntime {
                 square: setup,
                 planner,
-                swell,
+                drive,
                 ledger,
                 readback_entity,
                 spray_counts,
@@ -960,6 +1156,10 @@ pub(crate) fn drive_shore(
                 grid_origin: [0.0, 0.0],
                 grid_bed,
                 grid_gen: 1,
+                pinned: false,
+                // With held water the engaged grid's rim takes it in at once; else the setup's bed rim.
+                rim: held.as_deref().map(|h| Arc::new(grid_rim(&setup_bed, &grid_frame, cells, size, &settings, Some(h)))),
+                warm_left: 0.0,
             });
             out.warmup = None;
         }
@@ -970,10 +1170,10 @@ pub(crate) fn drive_shore(
             rt.level = make_level_readback(&mut commands, &mut assets, &rt.square, settings.readback_texels);
             level.surface = None;
         }
-        let swell = swell_for(&settings, &rt.square.frame, rt.square.toward);
-        if swell != rt.swell {
-            rt.swell = swell;
-            rt.planner.set_swell(swell);
+        let drive = RimDrive::of(&settings, &rt.square, ocean.as_deref(), water_time);
+        if drive != rt.drive {
+            drive.apply(&mut rt.planner, &settings, &rt.square);
+            rt.drive = drive;
         }
         rt.planner.measured = f64::from(measured.measured);
         rt.planner.fastest = f64::from(measured.fastest);
@@ -987,6 +1187,7 @@ pub(crate) fn drive_shore(
             let shift = Shift::new(mv.x, mv.y);
             let candidate = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
             let candidate_frame = candidate.shore_frame(size, dx);
+            let move_began = std::time::Instant::now();
             if let Some(strip) = host.strips(&candidate_frame, cells, shift) {
                 win.shift(mv);
                 grid_frame = candidate_frame;
@@ -994,7 +1195,15 @@ pub(crate) fn drive_shore(
                 rt.grid_gen += 1;
                 rt.planner.sand_wake = true;
                 rt.grid_bed = shift_bed(&rt.grid_bed, cells, shift, &strip);
+                // The rim follows the grid: rebuilt from the shifted bed (sea where it lies under the still sea).
+                rt.rim = Some(Arc::new(grid_rim(&rt.grid_bed, &candidate_frame, cells, size, &settings, held.as_deref())));
                 moved = Some((shift, Arc::new(strip)));
+                let ms = move_began.elapsed().as_secs_f32() * 1000.0;
+                *move_log.0 += 1;
+                if ms > *move_log.1 {
+                    *move_log.1 = ms;
+                    info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU (strip fill, bed, rim), the slowest so far", move_log.0, shift.x, shift.y);
+                }
             }
         }
         let frame_now = win.frame().expect("engaged");
@@ -1052,6 +1261,7 @@ pub(crate) fn drive_shore(
                 domain: pack.world[0],
                 shelf: pack.world[1],
                 far: pack.world[2],
+                reach: pack.world[3],
                 wave: pack.wave,
                 amp: pack.amp,
                 heading: pack.heading,
@@ -1060,7 +1270,7 @@ pub(crate) fn drive_shore(
         });
         out.plan = Some(Arc::new(plan));
         out.setup = Some(setup.clone());
-        out.rim = rim.as_ref().map(|r| r.0.clone());
+        out.rim.clone_from(&rt.rim);
         out.ledger = rt.ledger.clone();
         out.spray_counts = rt.spray_counts.clone();
         out.sense = rt.sense.clone();
@@ -1082,14 +1292,14 @@ pub(crate) fn drive_shore(
                 ez: grid_frame.ez,
                 size: grid_frame.size,
                 cells: cells as f32,
-                fade: win.weight(),
+                fade: if stepped(&setup) { win.weight() } else { 0.0 },
                 drift_mix,
             });
         }
         set_ground_window(
             &mut ground_window,
             Some(grid_frame),
-            win.weight() * if settings.sand.enabled { 1.0 } else { 0.0 },
+            win.weight() * if settings.sand.enabled && ground_ready(&setup) { 1.0 } else { 0.0 },
             setup.sea_level,
             time.elapsed_secs(),
         );
@@ -1178,13 +1388,14 @@ fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,
     mut clock: ResMut<ShoreSprayClock>,
-    cameras: Query<(&GlobalTransform, &Camera)>,
+    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
     lights: Query<(&DirectionalLight, &GlobalTransform)>,
     ambient: Option<Res<GlobalAmbientLight>>,
     light_override: Option<Res<ShoreSprayLight>>,
     mut tunables: ResMut<Tunables>,
     time: Res<Time>,
     mut out: ResMut<ShoreFrameOut>,
+    water_frame: Option<Res<sf_water_bevy::WaterFrame>>,
 ) {
     let Some(rt) = runtime else {
         out.spray = None;
@@ -1198,12 +1409,14 @@ fn drive_spray(
         return;
     };
     let frame = &rt.grid_frame;
-    let eye_w = transform.translation();
-    let eye_d = bevy_math::Vec2::new(eye_w.x - frame.at.x, eye_w.z - frame.at.y);
+    // S5: the eye in world space (render space + the floating origin); the draw's matrix goes back to render space.
+    let origin_w = origin_offset(water_frame.as_deref());
+    let eye_w = transform.translation() + origin_w;
+    let eye_d = Vec2::new(eye_w.x - frame.at.x, eye_w.z - frame.at.y);
     let eye = [eye_d.dot(frame.ex), eye_w.y, eye_d.dot(frame.ez)];
     out.sense_listener = Some([eye[0], eye[2]]);
     let fwd_w = transform.rotation() * Vec3::NEG_Z;
-    let fwd_d = bevy_math::Vec2::new(fwd_w.x, fwd_w.z);
+    let fwd_d = Vec2::new(fwd_w.x, fwd_w.z);
     let fl = fwd_d.dot(frame.ex);
     let fz = fwd_d.dot(frame.ez);
     let forward = [fl, fwd_w.y, fz];
@@ -1214,7 +1427,7 @@ fn drive_spray(
         bevy_math::Vec4::new(frame.ex.x, 0.0, frame.ex.y, 0.0),
         bevy_math::Vec4::new(0.0, 1.0, 0.0, 0.0),
         bevy_math::Vec4::new(frame.ez.x, 0.0, frame.ez.y, 0.0),
-        bevy_math::Vec4::new(frame.at.x, 0.0, frame.at.y, 1.0),
+        bevy_math::Vec4::new(frame.at.x - origin_w.x, -origin_w.y, frame.at.y - origin_w.z, 1.0),
     );
     let light = if let Some(l) = light_override.as_deref() {
         SprayLightOut { sun: local_from_world_dir(l.sun).normalize_or_zero(), illuminance: l.illuminance, ambient: l.ambient, ground: l.ground }
@@ -1249,6 +1462,8 @@ fn drive_spray(
         light,
         bursts,
         counts: spray.counts,
+        min_px: settings.look.spray_min_px,
+        phase_rays: settings.look.spray_phase_rays,
     }));
 }
 
@@ -1289,7 +1504,9 @@ fn extract(
     }
     // M3: the water level map input's window and the solver views it reads (the views the solver has as of last
     // frame's prepare; the foam pass writes the other side than the one `foam_read_index` names now). D3: the window
-    // is the grid's current frame and its weight is the fade.
+    // is the grid's current frame and its weight is the fade. S1: weight 0 until this square's solver has stepped (its
+    // textures hold no water before), so the map never shows a blank square.
+    let stepped = gpu.stepped && matches!((gpu.solver_setup.as_ref(), out.setup.as_ref()), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
     {
         let mut shared = map.0.lock().expect("shore level map state");
         shared.window = out.setup.as_ref().filter(|_| out.plan.is_some()).map(|s| {
@@ -1300,11 +1517,10 @@ fn extract(
                 ez: grid.ez,
                 domain: grid.size,
                 sea_level: s.sea_level,
-                fade: out.weight,
+                fade: if stepped { out.weight } else { 0.0 },
             }
         });
         shared.views.clone_from(&gpu.map_views);
-        shared.foam_index = gpu.solver.as_ref().map_or(0, |s| s.foam_read_index() ^ 1);
     }
 }
 
@@ -1540,7 +1756,8 @@ fn queue_bed_pipelines(cache: &PipelineCache, shaders: &ShoreBedShaders, gpu: &m
     });
 }
 
-fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<RenderQueue>, mut gpu: ResMut<ShoreRenderGpu>) {
+#[allow(clippy::too_many_lines)]
+fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<RenderQueue>, mut gpu: ResMut<ShoreRenderGpu>, progress: Res<ShoreProgress>) {
     if gpu.failed_feature {
         return;
     }
@@ -1552,6 +1769,17 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
     };
     if !same_setup {
         // A replaced or removed square: drop the old textures before building the next solver.
+        if gpu.stepped {
+            info!("shore: the solver stopped (its square was {})", if frame.setup.is_some() { "replaced" } else { "removed" });
+        }
+        gpu.stepped = false;
+        #[cfg(test)]
+        {
+            gpu.first_step = None;
+            gpu.warmup_ran = (0, 0);
+        }
+        progress.set_stepped(None);
+        progress.set_ground(None);
         gpu.solver = None;
         gpu.solver_setup = None;
         gpu.solver_rim = None;
@@ -1587,7 +1815,15 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
             surface: view(&solver.surface),
             flow: view(&solver.flow),
             foam: [view(&solver.foam[0]), view(&solver.foam[1])],
+            foam_side: Arc::new(dev.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("shore.mapFoamSide"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })),
             sampler: Arc::new(sampler),
+            rim: view(&solver.rim_targets),
+            river_share: view(&solver.river_share),
         }));
     }
     if gpu.sand.is_none() {
@@ -1597,7 +1833,8 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
         gpu.bed_fill_pending = true;
     }
     if gpu.spray.is_none() {
-        gpu.spray = Some(SprayGpu::new(device.wgpu_device(), &queue));
+        let rays = frame.spray.as_ref().map_or(sf_shore::tunables::SPRAY_PHASE_RAYS.default_value(), |o| o.phase_rays);
+        gpu.spray = Some(SprayGpu::new(device.wgpu_device(), &queue, rays as usize));
     }
     if gpu.ground_layout.is_none() {
         gpu.ground_layout = Some(crate::ground_window::prepare_layout(device.wgpu_device()));
@@ -1630,6 +1867,28 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
     if let (Some(solver), Some(listener)) = (gpu.solver.as_ref(), frame.sense_listener) {
         solver.upload_sense(&queue, listener, setup.frame.size);
     }
+}
+
+/// Records a strip upload on `encoder` (D3): the rows padded to wgpu's copy alignment in a staging buffer, copied
+/// into `texture` at `rect`'s corner. A `queue.write_texture` lands before every command of the next submit, so
+/// before the copy-shift recorded ahead of it on the same encoder, and the shift carried the strip into kept cells.
+fn stage_write(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, rect: [u32; 4], bytes: &[u8], row_bytes: u32) {
+    use wgpu::util::DeviceExt as _;
+    let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+    if w == 0 || h == 0 || bytes.len() < (row_bytes * h) as usize {
+        return;
+    }
+    let padded = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let mut data = vec![0u8; (padded * h) as usize];
+    for (row, chunk) in bytes.chunks_exact(row_bytes as usize).take(h as usize).enumerate() {
+        data[row * padded as usize..][..row_bytes as usize].copy_from_slice(chunk);
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shore.strip.stage"), contents: &data, usage: wgpu::BufferUsages::COPY_SRC });
+    encoder.copy_buffer_to_texture(
+        TexelCopyBufferInfo { buffer: &buffer, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
+        TexelCopyTextureInfo { texture, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
+        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
 }
 
 /// Fills the entering strips of a window move (D3) inside `encode_shift`: the bed and sand scene from the terrain
@@ -1718,15 +1977,10 @@ fn apply_strip_fill(
         for (rect, vals) in &strip.bed {
             let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
             if vals.len() as u32 != w * h {
-                continue; // a terrain-filled level leaves the CPU bed empty; without a covered terrain the strip keeps its old bed
+                continue; // a host fill without a value per cell leaves the strip as the copy left it
             }
             let bytes: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
-            queue.write_texture(
-                TexelCopyTextureInfo { texture: &solver.sand_height, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
-                &bytes,
-                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            );
+            stage_write(device, encoder, &solver.sand_height, *rect, &bytes, w * 4);
         }
         if let Some(sand) = sand {
             for (rect, vals) in &strip.scene {
@@ -1740,50 +1994,30 @@ fn apply_strip_fill(
                         bytes.extend_from_slice(&v.to_le_bytes());
                     }
                 }
-                queue.write_texture(
-                    TexelCopyTextureInfo { texture: &sand.scene, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
-                    &bytes,
-                    TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 16), rows_per_image: Some(h) },
-                    Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                );
+                stage_write(device, encoder, &sand.scene, *rect, &bytes, w * 16);
             }
         }
     }
     for (rect, vals) in &strip.solids {
-        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+        let w = rect[2] - rect[0];
         let bytes: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
-        queue.write_texture(
-            TexelCopyTextureInfo { texture: &solver.solids, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
-            &bytes,
-            TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) },
-            Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        );
+        stage_write(device, encoder, &solver.solids, *rect, &bytes, w * 8);
     }
     if let Some(sand) = sand {
         let empty = sf_shore::solids::f16_bits(sf_shore::sand::EMPTY_BODY);
         for (rect, vals) in &strip.under {
-            let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+            let w = rect[2] - rect[0];
             let mut bytes = Vec::with_capacity(vals.len() * 4);
             for &v in vals {
                 bytes.extend_from_slice(&v.to_le_bytes());
                 bytes.extend_from_slice(&empty.to_le_bytes());
             }
-            queue.write_texture(
-                TexelCopyTextureInfo { texture: &sand.under, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
-                &bytes,
-                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            );
+            stage_write(device, encoder, &sand.under, *rect, &bytes, w * 4);
         }
         for (rect, vals) in &strip.fixed {
-            let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+            let w = rect[2] - rect[0];
             let bytes: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
-            queue.write_texture(
-                TexelCopyTextureInfo { texture: &sand.fixed, mip_level: 0, origin: Origin3d { x: rect[0], y: rect[1], z: 0 }, aspect: TextureAspect::All },
-                &bytes,
-                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 2), rows_per_image: Some(h) },
-                Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            );
+            stage_write(device, encoder, &sand.fixed, *rect, &bytes, w * 2);
         }
     }
 }
@@ -1797,6 +2031,7 @@ fn solve(
     images: Res<RenderAssets<GpuImage>>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
+    progress: Res<ShoreProgress>,
     mut ctx: RenderContext,
 ) {
     let (Some(plan), Some(pipes), Some(setup)) = (frame.plan.as_ref(), gpu.pipelines, frame.setup.as_ref()) else { return };
@@ -1808,13 +2043,23 @@ fn solve(
     let Some(ledger) = buffers.get(&frame.ledger) else { return };
     let grid_frame = frame.grid_frame.unwrap_or(setup.frame);
     // C2: `fill_bed` from the terrain's base height once its clipmap heights cover the window; without an active
-    // terrain (a greybox level) the CPU twin uploaded into the textures stays.
-    if gpu.bed_fill_pending {
+    // terrain (a greybox level) the CPU twin uploaded into the textures stays. S1: until the terrain's finest heights
+    // cover the window (a camera far from a pinned square never brings them), the solver runs on the host's CPU bed
+    // uploaded with its textures (`ShoreSetup::bed`, the same height function as the terrain to 1 mm, C2's test) and
+    // the fill replaces it once when the heights arrive: the bed is world data and never waits for the renderer's
+    // residency around the eye.
+    let mut bed_from = "the terrain";
+    // A frame with a grid move defers the whole-grid fill one frame: filled before the copy-shift, the shift would
+    // move the freshly filled bed by the move again (the frame's strips are filled from the terrain inside the move).
+    let move_this_frame = gpu.pending_shift.is_some() || frame.shift.is_some();
+    if gpu.bed_fill_pending && !move_this_frame {
         let active = frame.terrain.as_ref().filter(|_| frame.terrain_windows.as_ref().is_some_and(|w| w.active));
         if active.is_none() {
             gpu.bed_fill_pending = false;
+            bed_from = "the host's heights (no terrain)";
         }
-        if let Some(terrain) = active {
+        // Whether the terrain's finest heights cover the window's bounding box.
+        let covered = active.is_some() && {
             let windows = frame.terrain_windows.as_ref().expect("active terrain windows");
             let half = grid_frame.size * 0.5;
             let corner = |sx: f32, sz: f32| {
@@ -1824,9 +2069,13 @@ fn solve(
             let corners = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)];
             let lo = corners.iter().copied().fold(corners[0], DVec2::min);
             let hi = corners.iter().copied().fold(corners[0], DVec2::max);
-            if !windows.covers_rect(lo, hi) {
-                return; // the terrain heights are not resident over the window yet
-            }
+            windows.covers_rect(lo, hi)
+        };
+        if active.is_some() && !covered {
+            bed_from = "the host's heights (the terrain's are not resident over the square yet)";
+        }
+        if let Some(terrain) = active.filter(|_| covered) {
+            let windows = frame.terrain_windows.as_ref().expect("active terrain windows");
             let ids = gpu.bed_pipes;
             let bed_pipes = ids.and_then(|ids| {
                 Some(BedPipelines {
@@ -1880,6 +2129,9 @@ fn solve(
             );
             queue.submit([encoder.finish()]);
             gpu.bed_fill_pending = false;
+            if gpu.stepped {
+                info!("shore: the bed was refilled from the terrain's heights (they now cover the square)");
+            }
         }
     }
     let surf = gpu.solver.as_ref().and_then(|s| gpu.surf_pipelines.get(&(s.front_block, s.raft_block)).copied()).and_then(|s| {
@@ -1909,13 +2161,20 @@ fn solve(
     });
     let sense_ids = gpu.sense_pipes;
     let sand_on = frame.sand && sand_pipes.is_some();
-    // Warm-up frames (Swash `WARM_UP`, `App.ts:71`; `World.advance` steps water, surf and sand): hold them until the
-    // pipelines they need are compiled, so no warm-up frame is left out.
+    // Warm-up frames and the square's first step (Swash `WARM_UP`, `App.ts:71`; `World.advance` steps water, surf and
+    // sand together): hold them until the pipelines they need are compiled, so no warm-up frame is left out and a
+    // square never starts on the water alone. Without the first-step hold, a square with no warm-up stepped while the
+    // sand and surf pipelines still compiled: the owner's run 2026-12-20 logged "sand off" at the start, and the sand
+    // then reset under water already running.
     let warmup_waiting = !gpu.warmup.is_empty();
-    if warmup_waiting && (surf.is_none() || (frame.sand && sand_pipes.is_none())) {
+    if (warmup_waiting || !gpu.stepped) && (surf.is_none() || (frame.sand && sand_pipes.is_none())) {
         return;
     }
     let warmup = std::mem::take(&mut gpu.warmup);
+    #[cfg(test)]
+    {
+        gpu.warmup_ran = (gpu.warmup_ran.0 + warmup.len(), gpu.warmup_ran.1.max(warmup.len()));
+    }
     let first = gpu.first_frame && warmup.is_empty();
     gpu.first_frame = false;
     if sand_on && !gpu.sand_was_on {
@@ -1945,6 +2204,7 @@ fn solve(
         window_pipes: window_pipes_slot,
         frame_moved: moved_slot,
         ground_layout: ground_layout_slot,
+        map_views: views_slot,
         #[cfg(test)]
         shift_count: shift_count_slot,
         ..
@@ -1952,10 +2212,28 @@ fn solve(
     *moved_slot = false;
     let Some(solver) = solver_slot.as_mut() else { return };
     let mut sand = sand_slot.as_mut().filter(|_| sand_on);
+    // The grid's place in the world for the sand's ground patterns (`SandParams::world`), before the reset, a move's
+    // strip init and the step read it: this frame's grid frame, the one a move lands on.
+    if let Some(s) = sand.as_deref_mut() {
+        s.world = crate::sand::sand_world(&grid_frame);
+    }
+    // The sand's reset before anything this frame reads its height: the water's `prepare` takes the sand height as
+    // its bed, so a reset encoded after the water (where the step goes) let a water reset on the same frame read the
+    // zero-filled texture, a bed at 0 m and no water over the shelf. Its own submit, ahead of the frame's encoder (a
+    // grid move included, which then carries the reset state), so the step's `queue.write_buffer` of the shared sand
+    // parameters cannot replace the reset's before it runs.
+    if sand_reset && let (Some(s), Some(ids)) = (sand.as_deref_mut(), &sand_pipes) {
+        let mut encoder = device.wgpu_device().create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("shore.sand.reset") });
+        s.encode_reset(device.wgpu_device(), &queue, &mut encoder, ids);
+        queue.submit([encoder.finish()]);
+        sand_reset = false;
+    }
     let pipelines = SolverPipelines { prepare: prepare_p, momentum: momentum_p, continuity: continuity_p };
     let target: &wgpu::Buffer = &ledger.buffer;
     // D3: apply a grid move before this frame's step: copy-shift, strip fill (bed from the terrain or the CPU strip
-    // fill, solids and body maps from the CPU), then the water/sand/block strip kernels.
+    // fill, solids and body maps from the CPU, staged on the same encoder), then the water/sand/block strip kernels.
+    // Its own encoder, submitted at once: the warm-up below submits its frames at once too, and they must run on the
+    // moved grid (their plans carry the new grid origin); the frame's step on the graph's encoder runs last.
     if let Some((shift, strip)) = pending_slot.take() {
         let ids = *window_pipes_slot;
         let get = |id: CachedComputePipelineId| cache.get_compute_pipeline(id);
@@ -1992,10 +2270,11 @@ fn solve(
                 bt,
             );
         };
+        let mut shift_encoder = device.wgpu_device().create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("shore.shift") });
         crate::window::encode_shift(
             device.wgpu_device(),
             &queue,
-            ctx.command_encoder(),
+            &mut shift_encoder,
             solver,
             sand.as_deref_mut(),
             bed_tex_slot.as_ref(),
@@ -2007,6 +2286,7 @@ fn solve(
             shift,
             Some(&mut hook),
         );
+        queue.submit([shift_encoder.finish()]);
         *moved_slot = true;
         #[cfg(test)]
         {
@@ -2029,10 +2309,6 @@ fn solve(
                 }
             }
             if let (Some(s), Some(ids)) = (sand.as_deref_mut(), &sand_pipes) {
-                if sand_reset {
-                    s.encode_reset(device.wgpu_device(), &queue, &mut encoder, ids);
-                    sand_reset = false;
-                }
                 s.encode_step(
                     device.wgpu_device(),
                     &queue,
@@ -2108,10 +2384,6 @@ fn solve(
     }
     // The sand step after the water and surf passes (`World.ts:37-41`), then SurfSense (`App.ts:677`).
     if let (Some(s), Some(ids)) = (sand.as_deref_mut(), &sand_pipes) {
-        if sand_reset {
-            s.encode_reset(device.wgpu_device(), &queue, ctx.command_encoder(), ids);
-            sand_reset = false;
-        }
         s.encode_step(
             device.wgpu_device(),
             &queue,
@@ -2125,12 +2397,14 @@ fn solve(
     }
     // C3: publish the sand's height change and wetness into the terrain's ground window textures (layer 3), after
     // the sand step; skipped with no terrain frames or while the publish pipeline compiles.
+    let mut ground_published = false;
     if let (Some(s), true, Some(pipe), Some(layout)) = (sand.as_deref(), sand_on, ground_pipe, ground_layout_slot.as_ref())
         && let Some(pipeline) = cache.get_render_pipeline(pipe)
         && let (Some(delta_handle), Some(wet_handle)) = (frame.ground_delta.as_ref(), frame.ground_wet.as_ref())
         && let Some(delta) = images.get(delta_handle)
         && let Some(wet) = images.get(wet_handle)
     {
+        ground_published = true;
         crate::ground_window::encode_publish(
             device.wgpu_device(),
             ctx.command_encoder(),
@@ -2147,7 +2421,35 @@ fn solve(
         let sum: &wgpu::Buffer = &sum.buffer;
         solver.encode_sense(device.wgpu_device(), ctx.command_encoder(), &SensePipelines { clear, sense }, sum);
     }
+    // M3: the foam side the water level map reads: the one this frame's last surf pass (or move) left finished. The
+    // map pass runs after this system on the GPU; the write lands before the frame's graph commands.
+    if let Some(views) = views_slot.as_ref() {
+        #[allow(clippy::cast_possible_truncation)] // 0 or 1
+        let side = [solver.foam_read_index() as u32, 0, 0, 0];
+        let bytes: Vec<u8> = side.iter().flat_map(|v| v.to_le_bytes()).collect();
+        queue.write_buffer(&views.foam_side, 0, &bytes);
+    }
     gpu.sand_reset = sand_reset;
+    // S1, G1: the square has stepped (and its sand reached the ground window): its looks may show from the next frame.
+    if !gpu.stepped {
+        gpu.stepped = true;
+        #[cfg(test)]
+        {
+            gpu.first_step = Some((sand_on, surf.is_some()));
+        }
+        info!(
+            "shore: the solver started: {} m square at ({:.1}, {:.1}), {}² water cells, sand {}, bed from {bed_from}",
+            setup.frame.size,
+            setup.frame.at.x,
+            setup.frame.at.y,
+            setup.cells,
+            if sand_on { "on" } else { "off" },
+        );
+    }
+    progress.set_stepped(Some(setup));
+    if ground_published {
+        progress.set_ground(Some(setup));
+    }
 }
 
 /// Copies the readback mip of the solver's `surface` (`rg32float`) and `flow` (`rgba16float`) into its buffer
@@ -2312,6 +2614,7 @@ fn spray_step(
     };
     let Some(landing) = spray_landing.as_ref() else { return };
     let (Some(ring), Some(speck)) = (cache.get_render_pipeline(landing.ring), cache.get_render_pipeline(landing.speck)) else { return };
+    spray.min_px = out.min_px;
     spray.note_counts(out.counts[0], out.counts[1], out.counts[2], out.counts[3], out.time);
     for b in &out.bursts {
         spray.splashes.add(b.clone());
@@ -2424,10 +2727,36 @@ pub(crate) fn test_solver_alive(render_world: &World) -> bool {
     render_world.get_resource::<ShoreRenderGpu>().is_some_and(|g| g.solver.is_some())
 }
 
+/// Warm-up frames the solve encoded for the current square: (total, most in one frame).
+#[cfg(test)]
+pub(crate) fn test_warmup_ran(render_world: &World) -> (usize, usize) {
+    render_world.get_resource::<ShoreRenderGpu>().map_or((0, 0), |g| g.warmup_ran)
+}
+
+/// What the current square's first step ran with: (sand on, surf passes on); `None` before it.
+#[cfg(test)]
+pub(crate) fn test_first_step(render_world: &World) -> Option<(bool, bool)> {
+    render_world.get_resource::<ShoreRenderGpu>().and_then(|g| g.first_step)
+}
+
 /// Grid moves the render world has applied (D3).
 #[cfg(test)]
 pub(crate) fn test_shift_count(render_world: &World) -> u32 {
     render_world.get_resource::<ShoreRenderGpu>().map_or(0, |g| g.shift_count)
+}
+
+/// The moving window as a test sees it: (state, warm-up seconds done, main-world moves, slowest move's CPU ms).
+#[cfg(test)]
+pub(crate) fn test_window(world: &World) -> Option<(WindowState, f32, u32, f32)> {
+    let ws = world.get_resource::<ShoreWindowState>()?;
+    let win = ws.window.as_ref()?;
+    Some((win.state(), win.warmup_done(), ws.moves, ws.slowest_move_ms))
+}
+
+/// The moving window's rim targets after a move (rebuilt from the CPU bed), `None` before the first move.
+#[cfg(test)]
+pub(crate) fn test_rim(world: &World) -> Option<Arc<RimTargets>> {
+    world.get_resource::<ShoreRuntime>()?.rim.clone()
 }
 
 /// Reads the solver's bed, the fill's sand-grid heights and the sand scene map back to the CPU.

@@ -1,0 +1,41 @@
+// The controls of the Swash beach check (scene `level-swash`). No keys: Insert (pad L3+R3) opens the panel. Everything
+// Swash shows is on when the scene starts (its `--set`s in scenes.ron: shore, sand, High grid, Swash foam style, the
+// square following you); the
+// rows switch it live.
+Kit(
+  title: "Swash beach",
+  sections: [
+    ( name: "View", rows: [
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
+    ( name: "Shore", rows: [
+      Toggle( id: "shore-on", label: "Simulated shore (Swash port)", tunable: "shore.enabled" ),
+      Toggle( id: "shore-follow", label: "The square: follows you (off: pinned where the level puts it)", tunable: "shore.window.follow" ),
+      Toggle( id: "shore-sand", label: "Sand (Swash port)", tunable: "shore.sand" ),
+      Toggle( id: "terrain-ground", label: "Sand moves the ground", tunable: "terrain.ground_window.enabled" ),
+      Choice( id: "terrain-sand", label: "Sand look", tunable: "terrain.sand_look.style", options: ["swash", "texture", "off"] ),
+      Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),
+      Toggle( id: "shore-from-sea", label: "Waves at the rim come from the open sea (off: the fixed swell below)", tunable: "shore.swell.from_sea" ),
+      Slider( id: "shore-height", label: "Swell height at the rim", tunable: "shore.swell.height", min: 0, max: 1, step: 0.01, unit: "m" ),
+      Slider( id: "shore-period", label: "Swell period", tunable: "shore.swell.period", min: 4, max: 16, step: 0.1, unit: "s" ),
+      Slider( id: "shore-angle", label: "Swell angle off the beach normal", tunable: "shore.swell.angle", min: -40, max: 40, step: 1, unit: "deg" ),
+      Slider( id: "shore-foam-gain", label: "How much foam breaking water makes", tunable: "shore.foam.gain", min: 0, max: 3, step: 0.05, unit: "x" ),
+      Slider( id: "shore-foam-life", label: "How long foam lasts", tunable: "shore.foam.life", min: 1, max: 20, step: 0.5, unit: "s" ),
+      Slider( id: "shore-wind", label: "Wind for the spray", tunable: "shore.wind", min: 0, max: 14, step: 0.1, unit: "m/s" ),
+    ]),
+    ( name: "Foam", rows: [
+      Choice( id: "foam-style", label: "The foam is drawn by", tunable: "water.foam.style", options: ["swash", "cut", "rayengine"] ),
+    ]),
+    ( name: "Sea", rows: [
+      Slider( id: "sea-wind", label: "The sea's wind outside the square", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-43", look_for: "Swash's beach, everything of the port on: cameras sea, surf, swash, above (row Go to camera)", questions: [
+      "From sea and surf: do the swell crests steepen and break in the shallows, white where they break?",
+      "From swash: does each broken wave run up the sand as a thin sheet and drain back, darkening the sand it wets, with no flat sheet of water lying over the beach?",
+      "From above: does the square meet the sea around it with no visible edge or step at its rims?",
+      "Do you see spray where the waves break?",
+    ]),
+  ],
+)

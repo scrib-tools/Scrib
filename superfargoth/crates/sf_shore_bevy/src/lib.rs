@@ -34,7 +34,7 @@ pub mod sand;
 pub mod spray;
 mod window;
 
-pub use render::{ShoreCoast, ShoreLevel, ShoreMeasured, ShorePlugin, ShoreRim, ShoreSectors, ShoreSpray, ShoreSprayLight, ShoreSquare};
+pub use render::{ShoreCoast, ShoreHeldWater, ShoreLevel, ShoreMeasured, ShorePlugin, ShoreRim, ShoreSectors, ShoreSpray, ShoreSprayLight, ShoreSquare};
 
 #[cfg(test)]
 mod bed_tests;
@@ -45,10 +45,18 @@ mod join_tests;
 #[cfg(test)]
 mod level_map_tests;
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
+mod sea_drive_tests;
+#[cfg(test)]
 mod render_tests;
 #[cfg(test)]
 mod sand_tests;
 #[cfg(test)]
+mod seam_probe_tests;
+#[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
 mod spray_tests;
+#[cfg(test)]
+mod walk_tests;

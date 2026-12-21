@@ -9781,6 +9781,7 @@ dependencies = [
  "sf_terrain_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_view_bevy",
  "sf_water",
  "sf_water_bevy",
  "sf_world",

@@ -38,7 +38,8 @@ pub struct LocalSwellUniform {
     pub frame: Vec4,
     /// (local +X in render xz, local +Z in render xz).
     pub axes: Vec4,
-    /// (the previous frame's time step s for the motion vectors, 0, 0, 0).
+    /// (the previous frame's time step s for the motion vectors, the components' breaking reach m
+    /// ([`sf_water::local_swell::envelope`]), 0, 0).
     pub step: Vec4,
 }
 
@@ -199,6 +200,10 @@ pub struct WaterParams {
     /// The Swash foam look's window inputs (F1, `foam_swash.rs` `WaterFoamLook`): (drift phase B weight, fade 0..1;
     /// 0, 0). All zero: no shore window, the Swash foam style draws nothing.
     pub foam_look7: Vec4,
+    /// The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, amended):
+    /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean
+    /// while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner` reads; w 0.
+    pub join: Vec4,
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,
@@ -283,7 +288,7 @@ pub struct WaterExt {
     /// The reacting window ([`WaterImages::reactive`]), read with the shore's sampler (linear, clamped).
     #[texture(120, visibility(vertex, fragment))]
     pub reactive: Handle<Image>,
-    /// The water level map, channel A `Rgba32Float` (level, ground, weight, body index; M2-M4), read with `textureLoad`
+    /// The water level map, channel A `Rgba32Float` (level, ground, weight, mesh share; M2-M4), read with `textureLoad`
     /// (non-filterable: 32-bit float textures are not filterable everywhere), blended by the shader.
     #[texture(121, dimension = "2d_array", sample_type = "float", filterable = false, visibility(vertex, fragment))]
     pub level_map_a: Handle<Image>,

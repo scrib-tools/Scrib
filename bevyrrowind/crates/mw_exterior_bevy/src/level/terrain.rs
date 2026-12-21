@@ -81,14 +81,12 @@ impl LevelTiles {
             }
             None => HashMap::new(),
         };
-        let mut tiles = Self::new(ws, land);
         if !means.is_empty() {
-            for name in [&tiles.ground, &tiles.rock] {
-                if !means.contains_key(name) {
-                    warn!("level terrain: layer {name:?} is not in the bake's layer table; it draws the default layer");
-                }
+            for name in missing_layers(&land, |n| means.contains_key(n)) {
+                warn!("level terrain: layer {name:?} is not in the bake's layer table; it draws the default layer");
             }
         }
+        let mut tiles = Self::new(ws, land);
         tiles.means = means;
         tiles.baked = Some(baked);
         tiles
@@ -138,6 +136,18 @@ fn tile_rect(c: TileCoord) -> (DVec2, DVec2) {
     let lo = DVec2::new(sample_meters(x0), sample_meters(z0));
     let hi = DVec2::new(sample_meters(x0 + span), sample_meters(z0 + span));
     (lo, hi)
+}
+
+/// The layer record names `land` uses (lower-cased, each once, in order) that `known` (a lower-cased record name in the
+/// layer table) does not hold: each draws the table's default layer.
+pub fn missing_layers(land: &Land, known: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for name in land.layer_names().map(str::to_ascii_lowercase) {
+        if !known(&name) && !missing.contains(&name) {
+            missing.push(name);
+        }
+    }
+    missing
 }
 
 /// World position of layer sample `(i, j)` of tile `c` (layer maps are at half the height lattice: 1 m at level 0).

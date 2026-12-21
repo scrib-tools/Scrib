@@ -55,12 +55,12 @@ fn the_coast_lab_is_terrain_land_a_sea_a_lake_and_a_river() {
     let level = level();
     assert_eq!(level.land_draw, sf_level::LandDraw::Terrain, "the coast land draws through the terrain");
     let land = level.land.as_ref().expect("a land");
-    assert_eq!(land.ground_layer.as_deref(), Some("tx_ai_grass_01"));
-    assert_eq!(land.rock_layer.as_deref(), Some("tx_ac_rock_01"));
+    assert_eq!(land.ground_layer.as_deref(), Some("ai_grass_02"));
+    assert_eq!(land.rock_layer.as_deref(), Some("rock_coastal"));
     let at = |x: f64, z: f64| land.layer_name(DVec2::new(x, z));
-    assert_eq!(at(60.0, -60.0), Some("tx_sand_01"), "the dry beach is sand");
-    assert_eq!(at(60.0, -190.0), Some("tx_ac_rock_01"), "the headland is rock");
-    assert_eq!(at(260.0, 160.0), Some("tx_ai_grass_01"), "the plain is grass");
+    assert_eq!(at(60.0, -60.0), Some("sand"), "the dry beach is sand");
+    assert_eq!(at(60.0, -190.0), Some("rock_coastal"), "the headland is rock");
+    assert_eq!(at(260.0, 160.0), Some("ai_grass_02"), "the plain is grass");
     // The beach profile: 1:40 from -4 m at x -160 to the waterline at x 0 and 2 m at x 80.
     for (x, want) in [(-160.0, -4.0), (-80.0, -2.0), (0.0, 0.0), (80.0, 2.0)] {
         let h = land.ground(DVec2::new(x, -20.0)).expect("on the land");
@@ -166,6 +166,27 @@ fn the_coast_labs_river_rests_from_the_lake_to_the_sea() {
     assert!(width > 2.0, "the river crosses the rim as a channel: {width:.1} m");
 }
 
+/// L1 reach: every terrain layer record a level names (plain, rock, shapes) is in the real bake's layer table, so the
+/// level draws its own layers and not the table's default. Needs an install and its bake (`mw_testkit`, loaded once);
+/// skips without.
+#[test]
+fn every_levels_layer_names_are_in_the_real_layer_table() {
+    let Some(bake) = mw_testkit::bake() else { return };
+    let baked = sf_terrain_bevy::sf_terrain::bake::BakedTerrain::new(bake.store.clone(), &bake.manifest, mw_bake::world::exterior());
+    let table = baked.layer_table().expect("the bake has a layer table").expect("it decodes");
+    let known: std::collections::HashSet<String> = table.layers.iter().map(|l| l.record.to_ascii_lowercase()).collect();
+    let mut checked = 0;
+    for name in crate::level::names() {
+        let (_, level) = crate::level::find(&name).expect("the level parses");
+        let Some(land) = level.land.as_ref() else { continue };
+        checked += land.layer_names().count();
+        let missing = crate::level::terrain::missing_layers(land, |n| known.contains(n));
+        assert!(missing.is_empty(), "level {name}: layers {missing:?} are not in the bake's layer table ({} records)", known.len());
+    }
+    println!("  {checked} layer names over every level resolve in a table of {} records", known.len());
+    assert!(checked >= 3, "the coast lab names its grass, sand and rock layers");
+}
+
 #[test]
 fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let level = level();
@@ -174,7 +195,8 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let store = sf_bake::Store::open(dir.path()).expect("a store");
     let manifest = sf_bake::Manifest::default();
     // Terrain: the level's provider serves its worldspace and its layer maps name the three layer records
-    // (grass and sand on the beach's tile, rock on the headland's).
+    // (grass and sand on the beach's tile, rock on the headland's); that the bake holds those records is
+    // `every_levels_layer_names_are_in_the_real_layer_table`.
     let tiles = crate::level::terrain::provider(&level, &ws, &store, &manifest).expect("a Terrain level has tiles");
     assert_eq!(tiles.worldspace(), &ws);
     let palette_at = |p: DVec3| {
@@ -182,11 +204,11 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
         tiles.layer_map(c).expect("a layer map for the coast tile").expect("layer map built").palette
     };
     let coast = palette_at(DVec3::ZERO);
-    for name in ["tx_ai_grass_01", "tx_sand_01"] {
+    for name in ["ai_grass_02", "sand"] {
         assert!(coast.contains(&layer_id(name)), "layer {name} is in the beach tile's palette: {coast:?}");
     }
     let headland = palette_at(DVec3::new(60.0, 0.0, -190.0));
-    assert!(headland.contains(&layer_id("tx_ac_rock_01")), "the rock layer is in the headland tile: {headland:?}");
+    assert!(headland.contains(&layer_id("rock_coastal")), "the rock layer is in the headland tile: {headland:?}");
     // Sea.
     assert!(crate::level::sea_of(&level, &ws).is_some(), "the level has a sea");
     // Network.
@@ -198,7 +220,7 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    for name in ["shore.enabled", "water.sea_wind_mps", "water.network.show", "water.network.draw", "terrain.ground_window.enabled", "terrain.sand_look.enabled", "water.foam.style"] {
+    for name in ["shore.enabled", "water.sea_wind_mps", "water.network.show", "water.network.draw", "terrain.ground_window.enabled", "terrain.sand_look.style", "water.foam.style"] {
         assert!(kit.tunables().any(|n| n == name), "{name} row");
     }
     assert!(kit.quick_keys().is_empty(), "panel only, no keys");
@@ -207,7 +229,7 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     let window = level.shore.expect("a shore window").at;
     let under = level.land.as_ref().expect("a land").layer_name(DVec2::new(f64::from(window.x + 20.0), f64::from(window.y)));
     let layer = under.expect("the beach under the window has a layer");
-    assert_eq!(layer, "tx_sand_01", "the layer under the shore window");
+    assert_eq!(layer, "sand", "the layer under the shore window");
     let look = mw_environment_bevy::terrain_shading::surface_look(mw_world::terrain::surface_for(layer, "").id.as_str());
     assert_eq!(look, sf_terrain_bevy::sf_terrain::SurfaceLook::Sand, "the layer's surface type is sand");
     let mut shadings = sf_terrain_bevy::sf_terrain::LayerShadings::default();
@@ -218,4 +240,66 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     assert!(scenes.contains("name: \"level-coast\""), "scene level-coast");
     assert!(scenes.contains("level: \"coast-lab\""), "scene points at coast-lab");
     assert!(scenes.contains("camera: \"mouth\""), "scene opens at the mouth camera");
+}
+
+/// "No texture anywhere" (owner look 2026-12-20): every layer id of the coast lab's tiles, as the game's terrain
+/// provider gives them, resolves to its own slice of the real bake's layer arrays (the table the terrain material
+/// draws with, `sf_terrain_bevy` `slots`), never the fallback slot 0 nor the fill layer.
+#[test]
+fn the_coast_labs_layer_ids_resolve_to_their_slices_of_the_real_layer_arrays() {
+    let Some(bake) = mw_testkit::bake() else { return };
+    let level = level();
+    let ws = crate::level::worldspace(LEVEL);
+    let tiles = crate::level::terrain::provider(&level, &ws, &bake.store, &bake.manifest).expect("a Terrain level has tiles");
+    let cap = sf_terrain_bevy::sf_terrain::LayerCap { max_edge: Some(sf_terrain_bevy::sf_terrain::LayerCap::MIN_EDGE), budget: None };
+    let arrays = tiles.layers_capped(None, &cap).expect("the level's provider gives the bake's layer arrays").expect("they decode");
+    let table = &arrays.table;
+    let fill = table.fill_layer.and_then(|id| table.slice_of(id));
+    let mut seen = std::collections::BTreeSet::new();
+    for p in [DVec3::ZERO, DVec3::new(60.0, 0.0, -190.0), DVec3::new(200.0, 0.0, 105.0), DVec3::new(-150.0, 0.0, 0.0)] {
+        let c = TileCoord::containing(WorldPos::from_f64(p), 0);
+        let map = tiles.layer_map(c).expect("a layer map").expect("built");
+        for id in &map.palette {
+            let slice = table.slice_of(*id);
+            let record = table.layers.iter().find(|l| l.id == *id).map(|l| l.record.clone());
+            println!("  tile {c:?}: layer {id:?} -> slice {slice:?} ({record:?}), fill {fill:?}");
+            let slice = slice.unwrap_or_else(|| panic!("layer {id:?} of tile {c:?} is not in the arrays' table"));
+            assert_ne!(Some(slice), fill, "tile {c:?} draws the fill layer");
+            seen.insert(record.expect("a record"));
+        }
+    }
+    for name in ["ai_grass_02", "sand", "rock_coastal"] {
+        assert!(seen.contains(name), "{name} is drawn somewhere: {seen:?}");
+    }
+}
+
+/// The panel's "Go to camera" row: it offers the level's own camera names, and pressing one moves the free camera to that
+/// camera's eye, facing its target (the same placement the BRP `set` camera does).
+#[test]
+fn the_camera_row_offers_the_levels_cameras_and_moves_the_view() {
+    use bevy_camera_controller::free_camera::{FreeCamera, FreeCameraState};
+    use sf_scenekit_bevy::sf_scenekit::KitValue;
+    use sf_scenekit_bevy::{ActiveKit, KitActions};
+
+    let level = level();
+    let mut app = App::new();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin).init_resource::<sf_scenekit_bevy::KitToast>();
+    crate::level::kit::add(&mut app, Some(LEVEL));
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let row = kit.rows().find(|r| matches!(r, sf_scenekit_bevy::sf_scenekit::Row::Choice { options_from: Some(f), .. } if f == crate::level::kit::CAMERAS)).expect("a camera row").clone();
+    assert_eq!(kit.rows().next().map(sf_scenekit_bevy::sf_scenekit::Row::id), Some(row.id()), "the camera row is the panel's first");
+    assert!(app.world().resource::<KitActions>().has_options(crate::level::kit::CAMERAS));
+    let offered = sf_scenekit_bevy::resolved(app.world(), &row);
+    let sf_scenekit_bevy::sf_scenekit::Row::Choice { options, .. } = offered else { unreachable!() };
+    let names: Vec<_> = level.cameras.iter().map(|c| c.name.clone()).collect();
+    assert!(names.len() >= 2 && options == names, "the options are the level's cameras: {options:?}");
+
+    let cam = app.world_mut().spawn((Transform::default(), GlobalTransform::default(), FreeCamera::default(), FreeCameraState::default())).id();
+    let want = &level.cameras[1];
+    let msg = sf_scenekit_bevy::press(app.world_mut(), row.id(), Some(KitValue::Index(1))).expect("the row presses");
+    assert!(msg.contains(&want.name), "the toast names the camera: {msg}");
+    let t = app.world().get::<Transform>(cam).unwrap();
+    assert!((t.translation - want.eye).length() < 1e-3, "{:?} vs {:?}", t.translation, want.eye);
+    let facing = t.rotation * Vec3::NEG_Z;
+    assert!(facing.dot((want.target - want.eye).normalize()) > 0.999, "faces the target: {facing:?}");
 }

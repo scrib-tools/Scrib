@@ -20,17 +20,19 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
 import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 import bevy_pbr::render::shadows::fetch_directional_shadow;
-@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::mesh_view_bindings::globals;
-@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::utils::interleaved_gradient_noise;
+import bevy_pbr::render::mesh_view_bindings::globals;
+import bevy_pbr::render::utils::interleaved_gradient_noise;
 import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
 import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_shade, foam_surface};
 import super::water_shore::sample_smooth;
+import super::water_thin_film::{film_cover, film_shows, film_thin};
+import super::water_local_swell::ocean_attenuation;
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
@@ -106,7 +108,7 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
 
 // What bodies change about the water at rest (`water_reactive.wesl`): (height, slope XZ, the resting level).
 @group(constants::MATERIAL_BIND_GROUP) @binding(120) var reacting: texture_2d<f32>;
-// The water level map (M4, `sf_water_bevy::level_map`): channel A (level, ground, weight, body index; Rgba32Float) and
+// The water level map (M4, `sf_water_bevy::level_map`): channel A (level, ground, weight, mesh share; Rgba32Float) and
 // channel B (flow x, flow z, foam, sea share S; Rgba16Float), read with `textureLoad` (`water_common.wesl`).
 @group(constants::MATERIAL_BIND_GROUP) @binding(121) var level_map_a: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(122) var level_map_b: texture_2d_array<f32>;
@@ -414,6 +416,37 @@ fn environment_along(P: vec3<f32>, dir: vec3<f32>, perceptual_roughness: f32, fr
 // on the window's simulation textures (`foam`, `drift`, `slope`, `rollers`), lit by our key light, shadow, ambient and
 // environment map. Premultiplied radiance (rgb) and coverage (a); zero outside the window's mask or without a window.
 // The window's self-shadow of the water (`water_shade`) and its occlusion map are not here (Map corrections, F1).
+// W1: the shore window's own surface slope at render-space `xz` (the solver's `faces` Sobel, `foam_look_slope.xy`, in
+// the square's local axes, B-spline sampled as Swash `surface_at` does), turned to render xz, and the window's weight
+// there (Swash `domain_mask` times the fade): (slope x, slope z, weight). Zero outside the window or before it steps.
+fn window_slope(xz: vec2<f32>) -> vec3<f32> {
+    let k = window_weight(xz);
+    if k <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let frame = water.shore_frame;
+    let ex = water.shore_axes.xy;
+    let ez = water.shore_axes.zw;
+    let d = xz - frame.xy;
+    let local = vec2<f32>(dot(d, ex), dot(d, ez));
+    let s = sample_smooth(foam_look_slope, foam_look_sampler, local / frame.z + 0.5).xy;
+    return vec3<f32>(ex * s.x + ez * s.y, k);
+}
+
+// The shore window's weight at render-space `xz`: Swash's `domain_mask` times the fade, as the window's level map
+// input writes it (`sf_shore_bevy` `shore_level_map.wesl`), computed from the window's frame. 0 outside the window
+// or without one.
+fn window_weight(xz: vec2<f32>) -> f32 {
+    let frame = water.shore_frame;
+    let fade = water.foam_look7.y;
+    if frame.z <= 0.0 || fade <= 0.0 {
+        return 0.0;
+    }
+    let d = xz - frame.xy;
+    let local = vec2<f32>(dot(d, water.shore_axes.xy), dot(d, water.shore_axes.zw));
+    return smoothstep(0.1, 3.0, 0.5 * frame.z - max(abs(local.x), abs(local.y))) * fade;
+}
+
 fn swash_foam_look(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, depth: f32, normal: vec3<f32>, view_dir: vec3<f32>, frag: vec2<f32>, world: vec4<f32>) -> vec4<f32> {
     let frame = water.shore_frame;
     let fade = water.foam_look7.y;
@@ -599,6 +632,7 @@ fn heading_ripples(k: f32, place: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: f3
 // The phase noise's seed (`sw_noise`; the surf lace uses 7, 11 and 13).
 const FLOW_NOISE_SEED = 17u;
 
+
 // `water.show` (`WATER_TERMS`, a diagnosis view; the shipped pipeline links none of it): one part of the water's light alone
 // at its true brightness, or which part is the largest. The parts add up to the drawn colour.
 @if(WATER_TERMS)
@@ -667,6 +701,18 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if water.waves.z > 0.5 && (any(in.lagrangian < water.bounds.xy) || any(in.lagrangian > water.bounds.zw)) {
         discard;
     }
+    // J5 (owner 2026-12-20, amended): one owner per pixel between the clipmap and the meshes of rivers and lakes. Both
+    // read the map's mesh share at the visible surface point (`map_owner`, footprint-free) against the same dither: a
+    // mesh whose body is in the map keeps the pixel where the share is above it (`join.x`), the clipmap where it is
+    // not (`join.y`, below). The shore window writes share 0 over its weighted area, its held rim at the river's level,
+    // so the two meet at one height; a dilated texel is 0 too, so the clipmap draws the body's level past its mesh.
+    @if(TEMPORAL_JITTER)
+    let owner_dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
+    @else
+    let owner_dither = interleaved_gradient_noise(in.position.xy, 0u);
+    if water.join.x > 0.5 && map_owner(level_map_a, water, in.world_position.xz) <= owner_dither {
+        discard;
+    }
     // A river's join (`WATER_RIVERNESS`, `sf_water::joins`): over its mixing zone the ribbon thins out and
     // the water it joins (lake, sea, main river), which lies under it there, shows. Coverage by dither,
     // not alpha: the draw is opaque and writes depth (UE `DitherTemporalAA`; Bevy's transmission and
@@ -712,12 +758,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             }
         }
     }
-    // The sea under land is not shaded (it is behind the terrain anyway).
     let sh = shore_at(water, shore_field, shore_sampler, in.lagrangian);
-    // (The swash lifts the water up to its land margin onto the beach, W-GERSTNER.)
-    if sh.x < -max(2.0, water.swash3.x) {
-        discard;
-    }
     let scales = shore_scales(water, sh.xy, in.lagrangian);
     // The normal keeps wind wavelets up to the shoreline where the displacement settles (W-SHORE).
     let nscales = shore_normal_scales(water, sh.xy, in.lagrangian);
@@ -736,9 +777,37 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // owns the water. `S` scales the analytic sea's own look (waves, shore foam); F1 brings the window's full-resolution
     // look inputs here.
     let ms = map_sample(level_map_a, level_map_b, water, in.lagrangian, footprint);
+    // The sea under land is not shaded (it is behind the terrain anyway), but water the level map holds there (a lake,
+    // a river or the shore window above the sea's level) is (M1). (The swash lifts the water up to its land margin onto
+    // the beach, W-GERSTNER.)
+    if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
+        discard;
+    }
+    // J5 amended: the clipmap leaves to a body's own mesh the pixels the map gives it (see `owner_dither` above).
+    if water.join.y > 0.5 && map_owner(level_map_a, water, in.world_position.xz) > owner_dither {
+        discard;
+    }
+    // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;
+    // dry ground with no foam on it draws no water at all, and a film shows the ground through it (blended over the
+    // scene snapshot below, as Swash blends over its scene colour).
+    // Near the edge the depth is read through a B-spline of the map, as Swash reads its own per pixel (`water.wgsl:9`).
+    var film = 1.0;
+    if ms.weight > 0.0 {
+        var film_depth = ms.level - ms.ground;
+        if film_thin(film_depth) {
+            film_depth = map_depth_smooth(level_map_a, water, in.lagrangian, film_depth);
+        }
+        film = film_cover(film_depth);
+        if !film_shows(film, saturate(ms.foam * ms.weight)) {
+            discard;
+        }
+    }
     let sea_look = mix(1.0, ms.sea_share, ms.weight);
     let look_scales = scales * sea_look;
-    let look_nscales = nscales * sea_look;
+    // The wind's wavelets in the normal are not the sea's own: held water keeps them as a river's own mesh does
+    // (`WATER_MESH`, map weight 0), so a river reads the same on both sides of the shore square's cut (J5-look); the
+    // sea's share S scales its whitecaps, shore waves, local swell and (in `surface_at`) its chop.
+    let look_nscales = nscales;
     // River flow (`WATER_FLOW`): the slopes are read twice, upstream of the point by the distance the
     // water carried each phase's ripples, and cross-faded (Vlachos 2010); the phase is shifted per
     // point by a smooth noise fixed to the water's points so the cross-fade never pulses in step.
@@ -838,13 +907,16 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let res = f32(textureDimensions(slopes).x);
     let top = f32(textureNumLevels(slopes) - 1);
+    // W1: the wind's chop over mapped water calms with its depth and under foam, per cascade (Swash `keepWaves =
+    // ocean_attenuation(depth, foam, 1)`, `water.wgsl:182-183`), as the vertex's chop does (`surface_at`'s `k`).
+    let chop_keep = mix(vec4<f32>(1.0), ocean_attenuation(max(ms.level - ms.ground, 0.0), saturate(ms.foam), 1.0, water.chop_k), ms.weight);
     for (var c = 0u; c < n_cascades; c++) {
         let texel = water.sizes[c] / res;
         let lod = clamp(log2(max(footprint / texel, 1e-3)), 0.0, top);
         lost += smoothstep(0.0, 4.0, lod) * cascade_scale(c, look_nscales);
         for (var k = 0u; k < taps; k++) {
             let uv = cascade_uv(water, c, in.lagrangian + offsets[k]);
-            let tap = weights[k] * cascade_scale(c, look_nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
+            let tap = weights[k] * cascade_scale(c, look_nscales) * chop_keep[c] * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
             s += tap;
             s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);
             // Whitecaps from the long cascades only (the short ones fold constantly at chop scale).
@@ -852,7 +924,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * look_scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
         }
     }
-    @if(WATER_CURRENT) {
+    // The current's heading ripples replace the wind's (their weights fell by `sqrt(1 - share^2)` above): on a
+    // body's mesh (`WATER_CURRENT`) and on the clipmap's map water (`WATER_MAP_FLOW`) alike.
+    @if(WATER_CURRENT || WATER_MAP_FLOW) {
         s += vec4(share * own, 0.0, 0.0);
         s_long += share * own_long;
         lost = mix(lost, own_lost, share * share);
@@ -866,8 +940,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let gw = shore_waves(water, sh, shore_slope(water, shore_bed, shore_sampler, in.lagrangian), in.lagrangian, water.misc2.x, 3.14159265 / max(footprint, 1e-4));
     s += gw.slope * sea_look;
     // The local swell around a shore square (S3b, `sea_at`): its slope at the pixel's footprint, where it owns the sea.
+    // W1: inside the shore window the light follows the solver's surface, Swash `slope = mix(far, s.slope, k)`
+    // (`water.wgsl:21,188`): the window's own slope by its weight, the local swell only where the window fades out.
     let lsw = local_swell_at(water.local_swell, in.lagrangian, footprint);
-    s += vec4<f32>(lsw.yz * sea_look, 0.0, 0.0);
+    let sim = window_slope(in.lagrangian);
+    s += vec4<f32>(lsw.yz * sea_look * (1.0 - sim.z) + sim.xy * sim.z, 0.0, 0.0);
     // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
     var own_level = water.clip.w;
     @if(WATER_MESH) own_level = in.world_position.y;
@@ -1269,6 +1346,21 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
     color += (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
+    // W2: a thin film over its ground (Swash `col = mix(base, col, cover)`, `water.wgsl:323`): the scene snapshot is the
+    // ground under it. Without a snapshot the film covers by dither (the draw is opaque, as a river's join above).
+    if film < 1.0 {
+        if valid {
+            color = mix(textureLoad(snapshot_color, px, 0).rgb, color, film);
+        } else {
+            @if(TEMPORAL_JITTER)
+            let dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
+            @else
+            let dither = interleaved_gradient_noise(in.position.xy, 0u);
+            if film <= dither && !film_shows(0.0, saturate(ms.foam * ms.weight)) {
+                discard;
+            }
+        }
+    }
     // F1: Swash's foam look (premultiplied radiance and coverage) over the finished water inside the shore window.
     if swash_foam.w > 0.0 {
         color = color * (1.0 - swash_foam.w) + view.exposure * swash_foam.rgb;

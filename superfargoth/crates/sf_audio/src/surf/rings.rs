@@ -11,15 +11,15 @@ const F_Y1: usize = 0;
 const F_Y2: usize = 1;
 const F_C1: usize = 2;
 const F_C2: usize = 3;
-const F_GAIN_L: usize = 4;
-const F_GAIN_R: usize = 5;
+const F_GAIN_L: usize = 4; // tunables: const (layout: slot index in the ring table)
+const F_GAIN_R: usize = 5; // tunables: const (layout: slot index in the ring table)
 const F_OMEGA: usize = 6;
 const F_GLIDE: usize = 7;
 const FS: usize = 8;
 const I_START: usize = 0;
 const I_LIFE: usize = 1;
-const I_LAG_L: usize = 2;
-const I_LAG_R: usize = 3;
+const I_LAG_L: usize = 2; // tunables: const (layout: slot index in the ring table)
+const I_LAG_R: usize = 3; // tunables: const (layout: slot index in the ring table)
 const IS: usize = 4;
 
 /// What a new ring is made of.
@@ -42,7 +42,7 @@ pub struct Ring {
 
 impl Default for Ring {
     fn default() -> Self {
-        Self { start: 0.5, hz: 0.5, decay: 0.5, gain_l: 0.5, gain_r: 0.5, itd: 0.5, glide: 0.5 }
+        Self { start: 0.5, hz: 0.5, decay: 0.5, gain_l: 0.5, gain_r: 0.5, itd: 0.5, glide: 0.5 } // tunables: const (fixture: neutral mid-range ring)
     }
 }
 

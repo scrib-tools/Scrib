@@ -42,7 +42,7 @@ pub const FINEST_M: Def<f32> = def!(float "water.level_map.finest_m" = 0.05)
 /// the map is built (M2).
 pub const TUNABLES: &[&dyn AnyDef] = &[&LEVELS, &TEXELS, &FINEST_M];
 
-/// Bytes per texel of the map: channel A `Rgba32Float` (level, ground, weight, body index) is 16
+/// Bytes per texel of the map: channel A `Rgba32Float` (level, ground, weight, mesh share) is 16
 /// and channel B `Rgba16Float` (flow x, flow z, foam, sea share) is 8.
 // tunables: const (format: texel channel sizes, water-seams.md "1. The map")
 pub const TEXEL_BYTES: usize = 16 + 8;
@@ -230,6 +230,43 @@ impl LevelMapLayout {
         out
     }
 
+    /// The strips to recompose once because an input stopped covering them (S4): `old` are the texel rectangles
+    /// `(level, [x0, z0, x1, z1])` (local texels, exclusive end) an input wrote at `old_eye`, `new` the ones it writes
+    /// at `new_eye` (empty when it stopped). Each old rectangle, carried by the level's move, that no new rectangle of
+    /// its level contains gets one strip across its narrower side (the sea default rewrites it, then the inputs that
+    /// still cover it write again). A level that moved by its whole side is refreshed by [`Self::dirty_strips`].
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=texels
+    pub fn uncovered_strips(&self, old_eye: DVec2, new_eye: DVec2, old: &[(u32, [u32; 4])], new: &[(u32, [u32; 4])]) -> Vec<Strip> {
+        let side = i64::from(self.texels);
+        let mut out = Vec::new();
+        for &(level, r) in old {
+            if level >= self.levels {
+                continue;
+            }
+            let moved = self.shift(level, old_eye, new_eye);
+            if moved[0].abs() >= side || moved[1].abs() >= side {
+                continue;
+            }
+            let clamp = |v: i64| v.clamp(0, side) as u32;
+            let m = [
+                clamp(i64::from(r[0]) - moved[0]),
+                clamp(i64::from(r[1]) - moved[1]),
+                clamp(i64::from(r[2]) - moved[0]),
+                clamp(i64::from(r[3]) - moved[1]),
+            ];
+            if m[2] <= m[0] || m[3] <= m[1] {
+                continue;
+            }
+            if new.iter().any(|&(l, c)| l == level && c[0] <= m[0] && c[1] <= m[1] && c[2] >= m[2] && c[3] >= m[3]) {
+                continue;
+            }
+            let (w, h) = (m[2] - m[0], m[3] - m[1]);
+            out.push(if w <= h { Strip { level, axis: Axis::X, start: m[0], count: w } } else { Strip { level, axis: Axis::Z, start: m[1], count: h } });
+        }
+        out
+    }
+
     /// The level whose texel size best matches a pixel footprint of `footprint_m` metres: the
     /// level whose texel (`finest × 2^level`) is nearest in ratio, clamped to the layout's levels.
     /// A footprint at or below the finest texel (or non-finite negative) picks level 0; a huge
@@ -307,8 +344,50 @@ pub fn surface_height(ocean_height: f32, map_level: f32, weight: f32) -> f32 {
     ocean_height * (1.0 - weight) + map_level * weight
 }
 
+/// Depth under which mapped water is a thin film on its ground, m: the surface rides [`FILM_LIFT`] above the ground
+/// there (Swash `render/materials/water.wgsl:130`, `s.y < 0.02`).
+pub const FILM_THIN: f32 = 0.02; // tunables: const (Swash verbatim, render/materials/water.wgsl:130)
+/// Height of a thin film's surface above its ground, m (Swash `water.wgsl:130`, `bed + 0.0008`).
+pub const FILM_LIFT: f32 = 0.0008; // tunables: const (Swash verbatim, render/materials/water.wgsl:130)
+/// Depths over which the water's cover of its ground fades in, m (Swash `water.wgsl:167`).
+pub const FILM_COVER: [f32; 2] = [0.0012, 0.0045]; // tunables: const (Swash verbatim, render/materials/water.wgsl:167)
+/// Cover (and foam) under which a pixel draws nothing, the ground shows (Swash `water.wgsl:171`).
+pub const FILM_MIN: f32 = 0.004; // tunables: const (Swash verbatim, render/materials/water.wgsl:171)
+
+/// The drawn level of mapped water over `ground` (render-space Y both): a thin film rides [`FILM_LIFT`] above its ground,
+/// deeper water is its level (Swash `water.wgsl:130`; the CPU twin of `water_thin_film.wesl` `film_level`).
+#[must_use]
+pub fn film_level(level: f32, ground: f32) -> f32 {
+    if level - ground < FILM_THIN { level.max(ground + FILM_LIFT) } else { level }
+}
+
+/// How much of its ground mapped water `depth` m deep covers, 0-1 (Swash `water.wgsl:167`; the CPU twin of
+/// `water_thin_film.wesl` `film_cover`): 0 on dry ground, 1 from 4.5 mm.
+#[must_use]
+pub fn film_cover(depth: f32) -> f32 {
+    let t = ((depth - FILM_COVER[0]) / (FILM_COVER[1] - FILM_COVER[0])).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Whether a pixel of mapped water with `cover` and `foam` draws at all (Swash `water.wgsl:171`).
+#[must_use]
+pub fn film_shows(cover: f32, foam: f32) -> bool {
+    cover >= FILM_MIN || foam >= FILM_MIN
+}
+
+/// Uniform cubic B-spline weights of the four taps around fraction `f` (Swash `render/common.wgsl:26-29`
+/// `sample_smooth`; the twin of `water_common.wesl` `bspline_weights`).
+#[must_use]
+pub fn bspline_weights(f: f64) -> [f64; 4] {
+    let (f2, f3) = (f * f, f * f * f);
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    [w0, w1, 1.0 - w0 - w1 - w3, w3]
+}
+
 /// The map's channels on the CPU, for the twin of the clipmap's map draw (M4): per level, `texels²`
-/// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, body index)` and
+/// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, mesh share)` and
 /// channel B `(flow x, flow z, foam, sea share)`, relative to `sea_level`. Bilinear sampling wraps
 /// toroidally and blends the two levels around a footprint exactly as `water_common.wesl`
 /// `map_sample` does (`textureLoad` taps, smoothstep LOD blend).
@@ -363,14 +442,53 @@ impl MapGrid {
         (mix(a00, a10, a01, a11), mix(b00, b10, b01, b11))
     }
 
+    /// The mapped water's depth over its ground at world XZ `p`: a cubic B-spline (16 taps) over the finest level whose
+    /// window holds `p` with two texels to spare, `None` where none does. The twin of `water_common.wesl`
+    /// `map_depth_smooth`, which the thin film's cover reads: Swash reads its depth per pixel through `sample_smooth`
+    /// (`render/materials/water.wgsl:9,167`), so the wet edge is a smooth curve, not the bilinear map's polyline.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::many_single_char_names)]
+    pub fn depth_smooth(&self, eye: DVec2, p: DVec2) -> Option<f32> {
+        let n = f64::from(self.layout.texels);
+        (0..self.layout.levels).find_map(|level| {
+            let q = self.layout.world_to_texel(level, eye, p) - DVec2::splat(0.5);
+            if !(q.x >= 2.0 && q.y >= 2.0 && q.x <= n - 3.0 && q.y <= n - 3.0) {
+                return None;
+            }
+            let i = [floor_i64(q.x), floor_i64(q.y)];
+            #[allow(clippy::cast_precision_loss)]
+            let (wx, wz) = (bspline_weights(q.x - i[0] as f64), bspline_weights(q.y - i[1] as f64));
+            let mut depth = 0.0_f64;
+            for (dz, wz) in wz.iter().enumerate() {
+                for (dx, wx) in wx.iter().enumerate() {
+                    let c = self.layout.toroidal([i[0] + dx as i64 - 1, i[1] + dz as i64 - 1]);
+                    let a = self.a[level as usize][self.layout.texel_index(c)];
+                    depth += wz * wx * f64::from(a[0] - a[1]);
+                }
+            }
+            Some(depth as f32)
+        })
+    }
+
     /// Samples the map at world XZ `p` for an eye at `eye` with vertex `footprint` metres, blended
-    /// across the two levels around the footprint (as `water_common.wesl` `map_sample`).
+    /// across the two levels around the footprint, never finer than the first level holding `p` and
+    /// weight 0 past the coarsest (as `water_common.wesl` `map_sample`).
     #[must_use]
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::many_single_char_names)]
     pub fn sample(&self, eye: DVec2, p: DVec2, footprint: f32) -> MapSample {
         let last = self.layout.levels.saturating_sub(1);
+        // M2: never finer than the first level whose window holds `p` with a texel to spare (no toroidal tap from the
+        // far side); past the coarsest, the sea default.
+        let n = f64::from(self.layout.texels);
+        let holds = |level: u32| {
+            let q = self.layout.world_to_texel(level, eye, p) - DVec2::splat(0.5);
+            q.x >= 1.0 && q.y >= 1.0 && q.x <= n - 2.0 && q.y <= n - 2.0
+        };
+        let Some(first) = (0..self.layout.levels).find(|&l| holds(l)) else {
+            return MapSample { level: self.sea_level, ground: self.sea_level, weight: 0.0, flow: [0.0, 0.0], foam: 0.0, sea_share: 1.0 };
+        };
         let ratio = (f64::from(footprint) / self.layout.finest).max(1e-6);
-        let lod = ratio.log2().clamp(0.0, f64::from(last));
+        let lod = ratio.log2().clamp(f64::from(first), f64::from(last));
         let lo = lod.floor() as u32;
         let hi = (lo + 1).min(last);
         let t = (lod - f64::from(lo)) as f32;

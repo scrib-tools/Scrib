@@ -12,15 +12,16 @@ use bevy_camera::Camera;
 use bevy_ecs::prelude::*;
 use bevy_math::{Vec2, Vec3};
 use bevy_transform::components::GlobalTransform;
-use sf_audio::surf::{AudioFrame, ShoreMap, SurfSector};
+use sf_audio::surf::{AudioFrame, ShoreMap, SurfSector, SurfTuning};
 use sf_audio_bevy::surf::SurfAudio;
+use sf_shore::tunables as t;
 use sf_shore::{ShoreFrame, ShoreSettings, ShoreSetup};
 use sf_tunables_bevy::Tunables;
 
-use crate::render::{ShoreRuntime, ShoreSectors, ShoreSquare};
+use crate::render::{ShoreRuntime, ShoreSectors};
 
 /// Cells per side of the shore map built from the bed (Swash's `ShoreMap` `SIZE`, `bridge.ts:12`).
-const MAP_SIZE: usize = 256;
+const MAP_SIZE: usize = 256; // tunables: const (layout: cells per side, matches sf_audio shore_map SIZE)
 /// Ears this far below the calm sea count as fully under when nobody says better (`bridge.ts:15`).
 const UNDER: f64 = 0.25;
 
@@ -104,24 +105,52 @@ pub(crate) fn hearing(
     }
 }
 
+/// The synth's values from the `shore.audio.*` tunables (registered by `ShoreSettings::read`, called first).
+pub(crate) fn surf_tuning(store: &Tunables) -> Option<SurfTuning> {
+    // Through the shortest decimal, so a default of 0.39 reaches the synth as 0.39, not as the f32's 0.38999998.
+    let f = |d: &sf_tunables::Def<f32>| store.id_of(d).ok().map(|id| {
+        let v = store.read(id);
+        v.to_string().parse::<f64>().unwrap_or_else(|_| f64::from(v))
+    });
+    Some(SurfTuning {
+        soft_limit: store.id_of(&t::AUDIO_SOFT_LIMIT).ok().map(|id| store.read(id))?,
+        reference_distance: f(&t::AUDIO_REFERENCE_DISTANCE)?,
+        soften_hz: f(&t::AUDIO_SOFTEN_HZ)?,
+        contrast: f(&t::AUDIO_CONTRAST)?,
+        contrast_seconds: f(&t::AUDIO_CONTRAST_SECONDS)?,
+        settle_seconds: f(&t::AUDIO_SETTLE_SECONDS)?,
+        grain_reach: f(&t::AUDIO_GRAIN_REACH)?,
+        foam_margin: f(&t::AUDIO_FOAM_MARGIN)?,
+        ear_height: f(&t::AUDIO_EAR_HEIGHT)?,
+        output_gain: f(&t::AUDIO_OUTPUT_GAIN)?,
+        deep_gain: f(&t::AUDIO_DEEP_GAIN)?,
+        deep_width: f(&t::AUDIO_DEEP_WIDTH)?,
+        wind_scale: f(&t::AUDIO_WIND_SCALE)?,
+    })
+}
+
 /// Fills [`SurfAudio`] from the shore's state each frame (after the spray drive, which reads the active camera). Does
 /// nothing when the audio plugin is not in the app.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drive_shore_audio(
     audio: Option<ResMut<SurfAudio>>,
-    square: Option<Res<ShoreSquare>>,
     runtime: Option<Res<ShoreRuntime>>,
     sectors: Option<Res<ShoreSectors>>,
-    cameras: Query<(&GlobalTransform, &Camera)>,
+    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
     mut tunables: ResMut<Tunables>,
     mut maps: Local<Option<(Arc<ShoreSetup>, u64, ShoreMap)>>,
+    water_frame: Option<Res<sf_water_bevy::WaterFrame>>,
 ) {
     let Some(mut audio) = audio else { return };
-    let (Some(square), Some(rt)) = (square, runtime) else {
+    // The runtime's setup: the pinned square's or the moving window's (D3: both are heard).
+    let Some(rt) = runtime else {
         audio.enabled = false;
         return;
     };
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else { return };
+    if let Some(tuning) = surf_tuning(&tunables) {
+        audio.tuning = tuning;
+    }
     if !settings.audio {
         audio.enabled = false;
         return;
@@ -130,7 +159,7 @@ pub(crate) fn drive_shore_audio(
         audio.enabled = false;
         return;
     };
-    let setup = &square.0;
+    let setup = &rt.square;
     let stale = !matches!(maps.as_ref(), Some((arc, generation, _)) if Arc::ptr_eq(arc, setup) && *generation == rt.grid_gen);
     if stale {
         // D3: the map rebuilds from the (shifted) bed in the grid's current frame when the grid moves.
@@ -138,7 +167,8 @@ pub(crate) fn drive_shore_audio(
         *maps = Some((Arc::clone(setup), rt.grid_gen, shore_map_from_bed(&rt.grid_bed, setup.cells, &rt.grid_frame, dx)));
     }
     let map = &mut maps.as_mut().expect("built above").2;
-    let eye_w = transform.translation();
+    // S5: world space (render space + the floating origin), as the grid frame is.
+    let eye_w = transform.translation() + crate::render::origin_offset(water_frame.as_deref());
     let forward_w = transform.rotation() * Vec3::NEG_Z;
     let secs = sectors.as_ref().map_or([SurfSector::default(); 8], |s| s.sectors);
     let daylight = audio.frame.daylight;
@@ -157,6 +187,7 @@ pub(crate) fn drive_shore_audio(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::ShoreSquare;
     use bevy_app::{App, Update};
     use bevy_camera::Camera;
     use bevy_transform::components::GlobalTransform;
@@ -242,6 +273,38 @@ mod tests {
         assert_eq!(packed[sf_audio::surf::FRAME_SECTORS + 3 * 4], 0.7);
     }
 
+    /// The `shore.audio.*` values equal Swash's (what the synth ran on before they were declared) and an override reaches
+    /// the synth's tuning, and from there the sound.
+    #[test]
+    fn the_surf_tunables_default_to_swash_and_an_override_reaches_the_synth() {
+        let mut store = Tunables(Store::default());
+        for d in sf_shore::TUNABLES {
+            store.0.register_any(*d).expect("registers");
+        }
+        assert_eq!(surf_tuning(&store), Some(SurfTuning::SWASH), "defaults are the old constants");
+        let id = store.id_of(&t::AUDIO_OUTPUT_GAIN).expect("registered");
+        store.write(id, 0.5, SetBy::User).expect("in range");
+        let tuned = surf_tuning(&store).expect("reads");
+        assert_eq!(tuned.output_gain, 0.5);
+        // The same wind blows quieter through the synth at half the output gain.
+        let level = |tuning: &SurfTuning| {
+            let mut synth = sf_audio::surf::SurfSynth::new(sf_audio::surf::SAMPLE_RATE, 1);
+            synth.set_tuning(tuning);
+            let mut frame = [0.0f32; sf_audio::surf::FRAME_SIZE];
+            sf_audio::surf::pack_frame(&AudioFrame { wind: 12.0, dt: 0.01, ..AudioFrame::default() }, &mut frame);
+            let (mut l, mut r) = ([0.0f32; sf_audio::surf::BLOCK], [0.0f32; sf_audio::surf::BLOCK]);
+            let mut peak = 0.0f32;
+            for _ in 0..400 {
+                synth.set_frame(&frame, 0);
+                synth.render(&mut l, &mut r, 0);
+                peak = l.iter().chain(r.iter()).fold(peak, |m, v| m.max(v.abs()));
+            }
+            peak
+        };
+        let (full, half) = (level(&SurfTuning::SWASH), level(&tuned));
+        assert!(full > 1e-4 && half < full * 0.8, "full {full} half {half}");
+    }
+
     /// The `shore.audio` override reaches the bridge: on fills `SurfAudio`, off sets `enabled` false (the synth fades out).
     #[test]
     fn the_audio_switch_override_reaches_the_bridge() {
@@ -258,7 +321,7 @@ mod tests {
             .insert_resource(ShoreRuntime::for_test(Arc::clone(&setup), entities))
             .add_systems(Update, drive_shore_audio);
         // Standing at the square's middle, 1.7 m above the sea, looking out to sea (-Z).
-        app.world_mut().spawn((GlobalTransform::from_translation(Vec3::new(setup.frame.at.x, 1.7, setup.frame.at.y)), Camera::default()));
+        app.world_mut().spawn((GlobalTransform::from_translation(Vec3::new(setup.frame.at.x, 1.7, setup.frame.at.y)), Camera::default(), bevy_camera::Camera3d::default()));
         app.update();
         let frame = app.world().resource::<SurfAudio>().frame.clone();
         assert!(app.world().resource::<SurfAudio>().enabled, "on by default");

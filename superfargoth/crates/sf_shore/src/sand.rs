@@ -22,8 +22,10 @@ pub const ORIGIN: u32 = 1024;
 pub const TILE: u32 = 16;
 /// Clear value of the body maps: no body (`BodyMaps.ts:92`).
 pub const EMPTY_BODY: f32 = 1000.0;
-/// `SandParams` size, bytes (`SandNext.ts:81-85`: 22 scalar fields).
-pub const SAND_PARAMS_SIZE: usize = 88;
+/// `SandParams` size, bytes (`SandNext.ts:81-85`: 22 scalar fields, then our 6 of [`SandParams::world`]).
+pub const SAND_PARAMS_SIZE: usize = 112; // tunables: const (layout: uniform size in bytes)
+/// [`SandParams::world`] of a grid whose cell coordinates are the world's (Swash's fixed square at the origin).
+pub const SAND_WORLD_LOCAL: [f32; 6] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
 
 /// Sand cells per side for a water grid of `water_cells`: Swash's quality table, low 1024, medium, high and ultra 2048
 /// (`app/quality.ts:58-62`), rounded up to a multiple of `TILE` and at least 256 (`SandNext.ts:80`).
@@ -59,7 +61,14 @@ pub struct SandSettings {
 
 impl Default for SandSettings {
     fn default() -> Self {
-        Self { enabled: true, transport: 1.0, levelling: 0.3, scour: 1.0, recovery: 900.0, film_time: 6.0 }
+        Self {
+            enabled: crate::tunables::SAND.default_value(),
+            transport: crate::tunables::SAND_TRANSPORT.default_value(),
+            levelling: crate::tunables::SAND_LEVELLING.default_value(),
+            scour: crate::tunables::SAND_SCOUR.default_value(),
+            recovery: crate::tunables::SAND_RECOVERY.default_value(),
+            film_time: crate::tunables::SAND_FILM_TIME.default_value(),
+        }
     }
 }
 
@@ -89,6 +98,12 @@ pub struct SandParams {
     pub mover_count: u32,
     pub excess_wide: i32,
     pub settle: u32,
+    /// Where the grid lies in the world, for the patterns that belong to the ground (where's not Swash's: its
+    /// square never moves): world XZ of the grid's centre, then its local X and Z axes in world XZ. The damp band's
+    /// uneven edge and drying patches, and the start state's damp edge, are drawn at these world coordinates, so a
+    /// spot keeps its pattern when the moving window steps and matches the terrain's far state beyond the square
+    /// (`sf_terrain_bevy` `terrain_sand_far.wesl`). [`SAND_WORLD_LOCAL`] keeps Swash's grid coordinates.
+    pub world: [f32; 6],
 }
 
 fn put_f32(out: &mut [u8], at: usize, x: f32) {
@@ -123,7 +138,15 @@ impl SandParams {
             mover_count: 0,
             excess_wide: 0,
             settle: 0,
+            world: SAND_WORLD_LOCAL,
         }
+    }
+
+    /// These params with the grid placed in the world at `world` ([`SandParams::world`]).
+    #[must_use]
+    pub fn with_world(mut self, world: [f32; 6]) -> Self {
+        self.world = world;
+        self
     }
 
     /// Bytes in `SandParams` WGSL order (`SandNext.ts:81-85`: plain sequential 4-byte fields).
@@ -152,6 +175,9 @@ impl SandParams {
         out[76..80].copy_from_slice(&self.mover_count.to_le_bytes());
         out[80..84].copy_from_slice(&self.excess_wide.to_le_bytes());
         out[84..88].copy_from_slice(&self.settle.to_le_bytes());
+        for (k, v) in self.world.iter().enumerate() {
+            put_f32(&mut out, 88 + 4 * k, *v);
+        }
         out
     }
 }

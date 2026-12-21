@@ -99,8 +99,8 @@
     value: "false",
     source: "owner: 2026-12-21: the look passed (TR-BL1) but the cost was never measured in game (frame-budget.md section 3; framework default on)",
   )),
-  define(kind: "sf.tunable", id: "terrain.sand_look.enabled", value: (
-    value: "false",
+  define(kind: "sf.tunable", id: "terrain.sand_look.style", value: (
+    value: "off",
     source: "owner: 2026-12-21: the shore is not finished, and this is the one part of it that reaches the game's beaches: sand keeps its own texture (framework default swash)",
   )),
 ]

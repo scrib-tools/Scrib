@@ -1,11 +1,13 @@
 //! Rest bodies as an input of the water level map (`water-seams.md` J4): solved networks ([`NetworkRest`])
 //! and guide bodies ([`ShapeRest`]) written into the map's texels as rest water (level, ground, weight 1,
-//! body index, flow, sea share 0) with one texel of dilation past their shore. The main world fills
+//! mesh share, flow, sea share 0) with one texel of dilation past their shore. The main world fills
 //! [`RestBodies`] (the game's `WaterNetworks` puts each solved network there); the render world extracts the
 //! snapshot, packs it into storage buffers once per revision and registers the `"rest"` input of the map
 //! (priority 10: after the sea default, below the shore window's 100). The shader is `shaders/rest_level_map.wesl`.
 //! A body may also carry its sloping water's [`RestLevels`] for the SSPR mirror plane (J5), which do not enter
-//! the raster.
+//! the raster. A body drawn by its own mesh ([`RestBody::drawn`], `water-seams.md` J5 amended) is in the map all the
+//! same: its texels carry mesh share 1 in channel A's fourth value, which the clipmap and the body's mesh both read
+//! (`water_common.wesl` `map_owner`) to give each pixel one owner.
 
 use std::sync::{Arc, Mutex};
 
@@ -56,6 +58,9 @@ pub struct RestBody {
     pub source: RestBodySource,
     /// Sloping water's levels for the mirror plane (`None`: level water). Not part of the map raster.
     pub levels: Option<RestLevels>,
+    /// Drawn by its own mesh (`water.network.draw` = `mesh`): its texels carry mesh share 1, so the clipmap leaves
+    /// them to the mesh and the mesh keeps them (`map_owner`). `false`: the clipmap draws it from the map.
+    pub drawn: bool,
 }
 
 impl RestBody {
@@ -85,8 +90,9 @@ impl RestBodies {
     /// Adds or replaces the body `id`.
     pub fn set(&mut self, id: &str, priority: i32, source: RestBodySource) {
         let mut bodies = self.snapshot.bodies.clone();
-        let body = RestBody { id: id.to_string(), priority, source, levels: None };
+        let mut body = RestBody { id: id.to_string(), priority, source, levels: None, drawn: false };
         if let Some(slot) = bodies.iter_mut().find(|b| b.id == id) {
+            body.drawn = slot.drawn;
             *slot = body;
         } else {
             bodies.push(body);
@@ -118,6 +124,22 @@ impl RestBodies {
             })
             .collect();
         self.snapshot = Arc::new(RestSnapshot { bodies });
+    }
+
+    /// Sets who draws the body `id`: its own mesh (`true`) or the clipmap from the map. The raster writes the
+    /// mesh share, so a change moves the revision; a body that is not there is ignored.
+    pub fn set_drawn(&mut self, id: &str, drawn: bool) {
+        if !self.snapshot.bodies.iter().any(|b| b.id == id && b.drawn != drawn) {
+            return;
+        }
+        let bodies = self.snapshot.bodies.iter().cloned().map(|mut b| {
+            if b.id == id {
+                b.drawn = drawn;
+            }
+            b
+        });
+        self.snapshot = Arc::new(RestSnapshot { bodies: bodies.collect() });
+        self.revision += 1;
     }
 
     /// Removes the body `id` if it is there.
@@ -211,6 +233,8 @@ pub(crate) fn build_gpu(device: &wgpu::Device, bodies: &[RestBody], revision: u6
         let grid: [f32; 4];
         let mut info = [0.0_f32; 4];
         info[2] = index;
+        // The mesh share of the body's texels (`rest_level_map.wesl` `rest_write`, `water_common.wesl` `map_owner`).
+        info[3] = f32::from(u8::from(body.drawn));
         let mut ranges = [0_u32; 4];
         let cut_range: [u32; 4];
         let mut ring_range = [0_u32; 4];
@@ -414,7 +438,8 @@ fn prepare_rest_input(shared: &Mutex<RestMapShared>, ctx: &LevelMapPrepare<'_>) 
     });
     let layout = ctx.frame.layout;
     let dispatch = [layout.texels.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), layout.levels.min(u32::try_from(MAX_LEVELS).unwrap_or(u32::MAX))];
-    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch })
+    // The rest bodies refresh the map whole when they change (their revision), so they report no cover.
+    Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch, covers: Vec::new() })
 }
 
 /// Copies the main world's rest bodies into the shared state each frame (render world extract).
