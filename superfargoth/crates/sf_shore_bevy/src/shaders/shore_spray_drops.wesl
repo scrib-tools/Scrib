@@ -607,7 +607,7 @@ fn spray_shade_fs(v: SprayShadeV) -> @location(0) vec4f {
 const SPRAY_SPOKES = 160u;
 const SPRAY_ROWS = 14u;
 const SPRAY_SIDES = 28u;
-const SPRAY_RINGS = 80u;
+const SPRAY_RINGS = 80u; // tunables: const (layout: ring count of the sheet mesh, with SPOKES and ROWS)
 
 struct SpraySheetV {
   @builtin(position) pos: vec4f,

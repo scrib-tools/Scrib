@@ -2,7 +2,7 @@
 // A port of Swash `src/render/spray/common.wgsl` at commit `3ff9796` (MIT), verbatim.
 
 const SPRAY_DROP = 0u;    // single water drop
-const SPRAY_STRING = 1u;  // ligament: a stretching string of water that pinches into beads
+const SPRAY_STRING = 1u;  // ligament: a stretching string of water that pinches into beads // tunables: const (layout: particle kind id)
 const SPRAY_MIST = 2u;    // cloud of droplets too fine to be seen one by one
 const SPRAY_SAND = 3u;    // sand grain or damp crumb
 const SPRAY_VEIL = 4u;    // scrap of torn, milky water that falls apart into drops

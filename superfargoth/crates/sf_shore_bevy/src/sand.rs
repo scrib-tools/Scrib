@@ -29,11 +29,11 @@ use sf_shore::ShoreSetup;
 use crate::gpu::{filtered, make_bind_group, make_texture, raw_layout, tex_bind};
 
 /// `SandTools` uniform size, bytes: `array<vec4f, 48>` + count, 16-aligned (`Tools.ts:7,66`).
-pub const TOOLS_SIZE: usize = 784;
+pub const TOOLS_SIZE: usize = 784; // tunables: const (layout: uniform size in bytes)
 /// Most movable bodies (`BodyMaps.ts:15`), empty here: bound zero with `moverCount` 0.
-pub const MAX_MOVERS: usize = 256;
+pub const MAX_MOVERS: usize = 256; // tunables: const (capacity: movable bodies in the uniform)
 /// Most tool operations per step (`Tools.ts:7`), bound zero with count 0 until S10.
-pub const MAX_OPS: usize = 16;
+pub const MAX_OPS: usize = 16; // tunables: const (capacity: tool operations in the uniform)
 
 /// The sand pass's compute pipelines (`shore_sand_ground.wesl`: bake, fill, soak, seep; `shore_sand_grid.wesl`:
 /// init, scan, list, evolve).

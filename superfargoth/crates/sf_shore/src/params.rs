@@ -12,15 +12,15 @@ use crate::swell::{SWELL_COUNT, SeaState};
 use crate::GRAVITY;
 
 /// `WaterParams` size, bytes (`Water.ts:71-76`, padded to 80 for our `riverRim` field, J3).
-pub const WATER_PARAMS_SIZE: usize = 80;
+pub const WATER_PARAMS_SIZE: usize = 80; // tunables: const (layout: uniform size in bytes)
 /// `SwellParams` size, bytes (decision 2).
-pub const SWELL_PARAMS_SIZE: usize = 416;
+pub const SWELL_PARAMS_SIZE: usize = 416; // tunables: const (layout: uniform size in bytes)
 /// `Impulses` size, bytes: `array<vec4f, 24 * 2>` + count, 16-aligned (`Water.ts:22`).
-pub const IMPULSES_SIZE: usize = 784;
+pub const IMPULSES_SIZE: usize = 784; // tunables: const (layout: uniform size in bytes)
 /// `Sources` size, bytes: `array<vec4f, 16 * 2>` + count, 16-aligned (`Water.ts:51`).
-pub const SOURCES_SIZE: usize = 528;
+pub const SOURCES_SIZE: usize = 528; // tunables: const (layout: uniform size in bytes)
 /// Most substeps a frame's buffers hold (the upper end of `shore.max_steps`, range 1..40).
-pub const MAX_SUBSTEPS: u32 = 40;
+pub const MAX_SUBSTEPS: u32 = 40; // tunables: const (capacity: the frame buffers hold this many substeps)
 
 /// One substep's `WaterParams` (`Water.ts:71-76`, `Water.ts:368-371`).
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -20,7 +20,7 @@ use sf_tunables_bevy::Tunables;
 use crate::render::{ShoreRuntime, ShoreSectors};
 
 /// Cells per side of the shore map built from the bed (Swash's `ShoreMap` `SIZE`, `bridge.ts:12`).
-const MAP_SIZE: usize = 256;
+const MAP_SIZE: usize = 256; // tunables: const (layout: cells per side, matches sf_audio shore_map SIZE)
 /// Ears this far below the calm sea count as fully under when nobody says better (`bridge.ts:15`).
 const UNDER: f64 = 0.25;
 
@@ -111,7 +111,7 @@ pub(crate) fn drive_shore_audio(
     audio: Option<ResMut<SurfAudio>>,
     runtime: Option<Res<ShoreRuntime>>,
     sectors: Option<Res<ShoreSectors>>,
-    cameras: Query<(&GlobalTransform, &Camera)>,
+    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
     mut tunables: ResMut<Tunables>,
     mut maps: Local<Option<(Arc<ShoreSetup>, u64, ShoreMap)>>,
     water_frame: Option<Res<sf_water_bevy::WaterFrame>>,
@@ -261,7 +261,7 @@ mod tests {
             .insert_resource(ShoreRuntime::for_test(Arc::clone(&setup), entities))
             .add_systems(Update, drive_shore_audio);
         // Standing at the square's middle, 1.7 m above the sea, looking out to sea (-Z).
-        app.world_mut().spawn((GlobalTransform::from_translation(Vec3::new(setup.frame.at.x, 1.7, setup.frame.at.y)), Camera::default()));
+        app.world_mut().spawn((GlobalTransform::from_translation(Vec3::new(setup.frame.at.x, 1.7, setup.frame.at.y)), Camera::default(), bevy_camera::Camera3d::default()));
         app.update();
         let frame = app.world().resource::<SurfAudio>().frame.clone();
         assert!(app.world().resource::<SurfAudio>().enabled, "on by default");

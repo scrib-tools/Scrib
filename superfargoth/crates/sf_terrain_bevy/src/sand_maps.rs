@@ -43,20 +43,20 @@ use bevy_render::texture::GpuImage;
 use bevy_shader::Shader;
 
 /// Edge of the grain maps, texels (Swash `SandMaps.ts`: 2048, 1024 on small GPUs).
-pub const SAND_GRAIN_SIZE: u32 = 2048;
+pub const SAND_GRAIN_SIZE: u32 = 2048; // tunables: const (texture format: baked map edge)
 /// Edge of the detail maps, texels.
-pub const SAND_DETAIL_SIZE: u32 = 2048;
+pub const SAND_DETAIL_SIZE: u32 = 2048; // tunables: const (texture format: baked map edge)
 /// Edge of the noise map, texels.
-pub const SAND_NOISE_SIZE: u32 = 1024;
+pub const SAND_NOISE_SIZE: u32 = 1024; // tunables: const (texture format: baked map edge)
 /// Edge of the ripple map, texels.
-pub const SAND_RIPPLE_SIZE: u32 = 512;
+pub const SAND_RIPPLE_SIZE: u32 = 512; // tunables: const (texture format: baked map edge)
 /// Side of the ripple relaxation's field grid, cells (`RIPPLE_GRID`).
 const RIPPLE_GRID: u32 = 128;
 /// Relaxation steps of the wind ripple field, then of the wave field (`WIND_STEPS`, `WAVE_STEPS`).
 const WIND_STEPS: u32 = 420;
 const WAVE_STEPS: u32 = 1300;
 /// `BakeParams` size, bytes (seven 4-byte fields, padded to 16).
-const BAKE_PARAMS_SIZE: usize = 32;
+const BAKE_PARAMS_SIZE: usize = 32; // tunables: const (layout: uniform size in bytes)
 /// Every bake entry point of `shaders/sand_bake.wesl`, in the order the bake runs them.
 const ENTRIES: [&str; 12] = [
     "bake_grainTile",
@@ -77,7 +77,7 @@ const FINISH: usize = 1;
 const DETAIL: usize = 2;
 const SHRINK8: usize = 3;
 const SHRINK16: usize = 4;
-const NOISE: usize = 5;
+const NOISE: usize = 5; // tunables: const (layout: pass index)
 const MEASURE: usize = 6;
 const SUMMARISE: usize = 7;
 const BALANCE: usize = 8;

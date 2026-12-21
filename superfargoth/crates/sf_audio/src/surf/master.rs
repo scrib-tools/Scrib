@@ -48,7 +48,7 @@ impl Rumble {
 /// Tap times in milliseconds, mutually prime-ish so no pitch builds up.
 const TAPS_L: [f64; 5] = [8.3, 14.9, 23.7, 34.1, 47.3];
 const TAPS_R: [f64; 5] = [9.7, 13.1, 26.3, 31.7, 51.1];
-const TAP_GAINS: [f64; 5] = [0.5, -0.42, 0.36, 0.3, -0.24];
+const TAP_GAINS: [f64; 5] = [0.5, -0.42, 0.36, 0.3, -0.24]; // tunables: const (algorithm: the reverb tap pattern, with TAPS_L and TAPS_R)
 
 /// Sparse reflections off rocks and dune. Keeps dry impacts from sounding glued to the ear.
 #[derive(Clone, Debug)]

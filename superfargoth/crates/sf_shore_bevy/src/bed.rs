@@ -20,11 +20,11 @@ use sf_shore::ShoreFrame;
 use crate::gpu::{make_texture, raw_layout};
 
 /// `BedParams` size, bytes (five `vec4`s).
-pub(crate) const BED_PARAMS_SIZE: usize = 80;
+pub(crate) const BED_PARAMS_SIZE: usize = 80; // tunables: const (layout: uniform size in bytes)
 /// `StepParams` size, bytes (one `vec4<u32>`).
-pub(crate) const STEP_PARAMS_SIZE: usize = 16;
+pub(crate) const STEP_PARAMS_SIZE: usize = 16; // tunables: const (layout: uniform size in bytes)
 /// Most jump-flood passes: log2(2048) + 1.
-const MAX_JFA_PASSES: usize = 16;
+const MAX_JFA_PASSES: usize = 16; // tunables: const (maths: log2 of the 2048 jump-flood grid plus one)
 
 /// The window frame and grid rectangle the fill kernels read (`shore_bed_fill.wesl` `BedParams`).
 #[derive(Clone, Copy, Debug, PartialEq)]

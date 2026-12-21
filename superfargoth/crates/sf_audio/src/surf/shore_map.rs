@@ -1,10 +1,10 @@
 //! Signed distance to the waterline from the sand's origin grid: a port of Swash `ShoreMap` in `src/audio/bridge.ts`
 //! (`3ff9796`, MIT), verbatim except that the domain size is a parameter (Swash's `DOMAIN` 72 m, `contracts.ts:7`).
 
-const SIZE: usize = 256;
+const SIZE: usize = 256; // tunables: const (layout: cells per side, matches sf_shore_bevy MAP_SIZE)
 /// The shoreline table: mean height per quarter metre of distance, from far out to the dunes.
 const BIN: f64 = 0.25;
-const NEAREST: f64 = -48.0;
+const NEAREST: f64 = -48.0; // tunables: const (layout: the shoreline table starts here, with BIN and FURTHEST)
 const FURTHEST: f64 = 12.0;
 
 /// The signed distance to the waterline, read from the sand's origin grid (`audio/bridge.ts:16-84`).

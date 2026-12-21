@@ -1395,8 +1395,8 @@ mod tests {
         assert_eq!((s.look, s.texture.as_str()), (false, "02-ragged"));
         assert_eq!((s.amount, s.tile_m, s.patch_m, s.soft_fresh, s.soft_aged, s.blur_mips, s.relief_m), (1.5, 6.0, 2.0, 0.1, 0.4, 3.0, 0.05));
         assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent, s.grain), (0.8, 0.6, 0.5, 0.5, 0.35, 0.3, 4.0, 0.3));
-        // FO-3: RayEngine's foam is the default; `cut` is the picture cut.
-        assert!(WaterFoamSettings::default().rayengine, "RayEngine's foam at launch");
+        // `cut` (the picture cut) is the default: RayEngine's foam failed the owner's look (WA-42).
+        assert!(!WaterFoamSettings::default().rayengine, "the picture cut at launch");
         assert_eq!((s.rayengine, s.bubble_m, s.color, s.whitewater_m, s.cover_roughness), (false, 1.25, [0.5, 0.6, 0.7], 0.5, 0.6));
         let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25, contact: 0.5, contact_rate: 8.0, contact_still: 0.4, contact_full_mps: 3.0, contact_cover: 0.75 };
         let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact_slope: 2.0 };
@@ -1783,6 +1783,45 @@ mod tests {
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert_eq!((s.meniscus_px, s.film_strength, s.film_tint, s.refract_px, s.refract_band_px), (5.0, 0.75, 0.5, 1.0, 12.0));
         assert_eq!((s.crest_hs, s.margin_m), (1.5, 0.25));
+    }
+
+    /// The base records turn the looks that have not passed the owner's check off (2026-12-21): foam look and field,
+    /// reactive water, terrain blend and the swash sand look read off with the game's records at the `Mod` layer,
+    /// and a `CommandLine` value (what a scene's `--set` does) still wins over them.
+    #[test]
+    fn the_base_records_turn_the_unchecked_looks_off() {
+        use sf_tunables_bevy::{TunablesAppExt, Value};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        let _ = app.add_tunable(&sf_water_bevy::foam::WATER_FOAM_LOOK);
+        let _ = app.add_tunable(&sf_water_bevy::foam_field::WATER_FOAM_FIELD);
+        let _ = app.add_tunable(&sf_water_bevy::reactive::WATER_REACTIVE);
+        let _ = app.add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_ENABLED);
+        let _ = app.add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK);
+        let rows = [
+            ("water.foam.look", Value::Bool(false)),
+            ("water.foam.field", Value::Bool(false)),
+            ("water.reactive", Value::Bool(false)),
+            ("terrain.blend.enabled", Value::Bool(false)),
+            ("terrain.sand_look.style", Value::Str("off".to_owned())),
+        ];
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        for (name, _) in &rows {
+            let id = tunables.id(name).unwrap_or_else(|| panic!("{name} is registered"));
+            assert_ne!(*tunables.get(id), Value::Bool(false), "{name}: the framework default is on");
+        }
+        let refused = crate::shadow_tunables::apply_mod_records(&mut tunables, crate::shadow_tunables::base_records());
+        assert!(!refused.iter().any(|r| rows.iter().any(|(n, _)| r.contains(n))), "{refused:?}");
+        for (name, want) in &rows {
+            let id = tunables.id(name).expect("registered");
+            assert_eq!(tunables.get(id), want, "{name} reads off with the base records");
+        }
+        let id = tunables.id("water.foam.look").expect("registered");
+        tunables.set_by(id, Value::Bool(true), SetBy::CommandLine).expect("set");
+        assert_eq!(*tunables.get(id), Value::Bool(true), "a --set wins over the base record");
+        let id = tunables.id("terrain.sand_look.style").expect("registered");
+        tunables.set_by(id, Value::Str("swash".to_owned()), SetBy::CommandLine).expect("set");
+        assert_eq!(*tunables.get(id), Value::Str("swash".to_owned()));
     }
 }
 

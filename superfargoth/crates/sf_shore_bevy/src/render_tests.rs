@@ -461,7 +461,7 @@ fn moving_window_app() -> (App, Entity) {
         .insert_resource(store)
         .insert_resource(crate::ShoreCoast::new(host))
         .add_systems(Update, crate::render::drive_shore);
-    let cam = app.world_mut().spawn((Camera::default(), GlobalTransform::from_translation(Vec3::new(0.0, 1.7, 0.0)))).id();
+    let cam = app.world_mut().spawn((Camera::default(), Camera3d::default(), GlobalTransform::from_translation(Vec3::new(0.0, 1.7, 0.0)))).id();
     (app, cam)
 }
 

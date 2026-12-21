@@ -30,7 +30,7 @@ pub const LANDING_SIZE: u32 = 2048; // tunables: const (capacity: Swash SprayOpt
 /// Metres of the landing map's window (`Spray.ts:158` default).
 pub const LANDING_EXTENT: f32 = 9.0; // tunables: const (Swash SprayOptions default)
 /// Landing rings on water (`Spray.ts:96`).
-pub const RINGS: u32 = 3072;
+pub const RINGS: u32 = 3072; // tunables: const (capacity: landing rings in the buffer)
 /// Landing specks on sand (`Spray.ts:97`).
 pub const SPECKS: u32 = 5120;
 /// Samples per side of the emission grid (`Spray.ts:98`).
@@ -42,15 +42,15 @@ pub const LATENCY: u32 = 8;
 /// Seconds after the last sheaf of sand that its clouds may still throw shadows (`Spray.ts:104`).
 pub const SHEAF_LIFE: f32 = 3.0;
 /// Pixels of the phase table (`optics.ts:13`).
-pub const PHASE_SIZE: usize = 512;
+pub const PHASE_SIZE: usize = 512; // tunables: const (texture format: baked map edge)
 /// Side of the veil texture (`veil.ts:6`).
-pub const VEIL_SIZE: u32 = 512;
+pub const VEIL_SIZE: u32 = 512; // tunables: const (texture format: baked map edge)
 /// `SprayFrame` size, bytes (WGSL uniform layout of `Spray.ts:169-172`).
-pub const SPRAY_FRAME_SIZE: usize = 80;
+pub const SPRAY_FRAME_SIZE: usize = 80; // tunables: const (layout: uniform size in bytes)
 /// `SprayView` size, bytes (`Spray.ts:173`).
-pub const SPRAY_VIEW_SIZE: usize = 432;
+pub const SPRAY_VIEW_SIZE: usize = 432; // tunables: const (layout: uniform size in bytes)
 /// `SprayLandingFrame` size, bytes (`Spray.ts:174`).
-pub const SPRAY_LANDING_FRAME_SIZE: usize = 32;
+pub const SPRAY_LANDING_FRAME_SIZE: usize = 32; // tunables: const (layout: uniform size in bytes)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Uniforms: the WGSL structs of `shore_spray_sim.wesl` and `shore_spray_drops.wesl`, byte for byte

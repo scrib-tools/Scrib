@@ -23,7 +23,7 @@ pub const TILE: u32 = 16;
 /// Clear value of the body maps: no body (`BodyMaps.ts:92`).
 pub const EMPTY_BODY: f32 = 1000.0;
 /// `SandParams` size, bytes (`SandNext.ts:81-85`: 22 scalar fields, then our 6 of [`SandParams::world`]).
-pub const SAND_PARAMS_SIZE: usize = 112;
+pub const SAND_PARAMS_SIZE: usize = 112; // tunables: const (layout: uniform size in bytes)
 /// [`SandParams::world`] of a grid whose cell coordinates are the world's (Swash's fixed square at the origin).
 pub const SAND_WORLD_LOCAL: [f32; 6] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
 
@@ -61,7 +61,14 @@ pub struct SandSettings {
 
 impl Default for SandSettings {
     fn default() -> Self {
-        Self { enabled: true, transport: 1.0, levelling: 0.3, scour: 1.0, recovery: 900.0, film_time: 6.0 }
+        Self {
+            enabled: crate::tunables::SAND.default_value(),
+            transport: crate::tunables::SAND_TRANSPORT.default_value(),
+            levelling: crate::tunables::SAND_LEVELLING.default_value(),
+            scour: crate::tunables::SAND_SCOUR.default_value(),
+            recovery: crate::tunables::SAND_RECOVERY.default_value(),
+            film_time: crate::tunables::SAND_FILM_TIME.default_value(),
+        }
     }
 }
 

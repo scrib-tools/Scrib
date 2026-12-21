@@ -445,7 +445,7 @@ const FRONT_WET = 0.004;
 // The widest face in metres.
 const FRONT_REACH = 1.1;
 // Blocks around a block that spread looks at; enough for FRONT_REACH plus the soft edge on any quality.
-const FRONT_SPREAD = 5;
+const FRONT_SPREAD = 5; // tunables: const (maths: blocks that cover FRONT_REACH plus the soft edge)
 // Most taps along a face; beyond that they move further apart than 1.2 cells.
 const FRONT_TAPS = 20;
 // The lip in the swash stays short. Over water the roller spreads to a mean face

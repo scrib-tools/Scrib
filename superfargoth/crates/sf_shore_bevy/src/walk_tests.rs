@@ -123,7 +123,7 @@ fn a_40_m_walk_along_the_beach_moves_the_window_and_keeps_the_sea() {
     let eye_at = |z: f32| Vec3::new(3.0, 1.7, z);
     let cam = app
         .world_mut()
-        .spawn((Camera::default(), bevy_camera::RenderTarget::None { size: UVec2::ONE }, GlobalTransform::from_translation(eye_at(0.0))))
+        .spawn((Camera::default(), Camera3d::default(), bevy_camera::RenderTarget::None { size: UVec2::ONE }, GlobalTransform::from_translation(eye_at(0.0))))
         .id();
     app.finish();
     app.cleanup();

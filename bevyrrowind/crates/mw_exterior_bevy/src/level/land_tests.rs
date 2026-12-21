@@ -251,7 +251,7 @@ fn the_river_labs_panel_binds_the_game() {
     for name in ["water.fall.spray", "water.fall.spray.amount", "water.fall.mist_opacity", "water.fall.mist_height"] {
         assert!(kit.tunables().any(|n| n == name), "WA-37: no row for {name}");
     }
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-40", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-42", "WA-40", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }
 

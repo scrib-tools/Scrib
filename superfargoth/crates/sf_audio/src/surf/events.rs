@@ -13,7 +13,7 @@ use super::{
 const SLOTS: usize = 10;
 /// Level falls with 1/r beyond this distance in metres.
 const REFERENCE_DISTANCE: f64 = 1.5;
-const SPEED_OF_SOUND: f64 = 343.0;
+const SPEED_OF_SOUND: f64 = 343.0; // tunables: const (physics: speed of sound in air) // tunables: const (physics: speed of sound in air)
 /// Going under or coming up is heard at most this often, in seconds.
 const CROSSING_GAP: f64 = 0.5;
 /// Splashing water and shearing sand radiate little above this corner.

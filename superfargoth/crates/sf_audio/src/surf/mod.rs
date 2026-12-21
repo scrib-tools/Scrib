@@ -71,7 +71,7 @@ pub use synth::SurfSynth;
 /// Samples rendered per pass. Matches the render quantum of Web Audio (`dsp/math.ts:2`).
 pub const BLOCK: usize = 128;
 /// Swash's synth is tuned and measured at this rate (`audio/engine.ts:31`).
-pub const SAMPLE_RATE: f64 = 48000.0;
+pub const SAMPLE_RATE: f64 = 48000.0; // tunables: const (format: the synth is tuned and measured at this rate)
 
 pub const TAU: f64 = std::f64::consts::TAU;
 /// Scales a signed 32 bit integer to -1..1 (`dsp/math.ts:6`).
@@ -245,7 +245,7 @@ impl WanderBank {
 
 // --- Wire format (`audio/protocol.ts:10-142`, `app/contracts.ts:58-106`) ---
 
-pub const SECTOR_COUNT: usize = 8;
+pub const SECTOR_COUNT: usize = 8; // tunables: const (layout: wire format of the frame)
 pub const SECTOR_STRIDE: usize = 4;
 pub const FRAME_X: usize = 0;
 pub const FRAME_Y: usize = 1;
@@ -256,7 +256,7 @@ pub const FRAME_FORWARD_Z: usize = 5;
 pub const FRAME_SUBMERSION: usize = 6;
 pub const FRAME_SEA_STATE: usize = 7;
 pub const FRAME_WIND: usize = 8;
-pub const FRAME_SHORE_DISTANCE: usize = 9;
+pub const FRAME_SHORE_DISTANCE: usize = 9; // tunables: const (layout: wire format of the frame)
 pub const FRAME_DT: usize = 10;
 pub const FRAME_DAYLIGHT: usize = 11;
 pub const FRAME_FAUNA: usize = 12;
@@ -272,7 +272,7 @@ pub const EVENT_X: usize = 1;
 pub const EVENT_Y: usize = 2;
 pub const EVENT_Z: usize = 3;
 pub const EVENT_ENERGY: usize = 4;
-pub const EVENT_SIZE: usize = 5;
+pub const EVENT_SIZE: usize = 5; // tunables: const (layout: wire format of the frame)
 pub const EVENT_WETNESS: usize = 6;
 pub const EVENT_FLOATS: usize = 8;
 
