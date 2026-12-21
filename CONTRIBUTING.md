@@ -303,11 +303,10 @@ never opens decompiled output or analysis notes, only `docs/specs/`. Never both 
      or spec, the diff (`git diff main...HEAD`) and the tests. Fixed: what a player would notice, crashes, lost data, hardcoded
      content. The rest: `docs/bugs.md`. No review of the fixes, of a few-line fix or of docs.
   3. The wide test run is CI's, once, after the push. No new visible work while more than 8 checks wait for the owner.
-- **Measure the cheapest way** (`docs/reviews/bench-method-2026-11-23.md`). Start from a measured ceiling and an expected ms. Hitches: a
-  headless test or one run's gauges. A live switch: `perf ab` (ABAB in one launch). Restart-only parts and regressions: `perf suite`,
-  one run per arm, same exe; switches on the same work also as one combined arm. No repeats unless the harness flags a run or the
-  delta is within 0.5 ms of a decision. Report median, p99, hitches/min, main, render and GPU ms (a cut off the bound thread is
-  "banked"); under ~0.5 ms is noise. Over ~10 min of bench needs the owner's go. Log it in `docs/ledger/perf.md`.
+- **Measure in the running game** (owner 2026-12-21; `superfargoth/docs/specs/frame-budget.md` §5): console `ab <tunable> <A>,<B>` or
+  `sweep <tunable> <values>`, camera still; it writes its own line in `docs/ledger/perf.md`. So every feature has a live switch. Only
+  restart-only parts, regressions and baselines use `perf suite` (one run per arm, same exe). Hitches: a headless test or one run's
+  gauges. Under ~0.5 ms is noise; a cut off the bound thread is "banked". Over ~10 min of bench needs the owner's go.
 - **Verdicts.** No win is "inconclusive": it never deletes, freezes or disables code; the change stays behind an opt-in switch and
   its ledger line says what is left. A perf win that changes no look becomes the default, its off value the A/B arm. Dead code
   something else replaced is deleted, tagged.

@@ -134,11 +134,11 @@ pub const GRAPH_TOP_MS: Def<f32> = def!(float "diag.panel.graph_top_ms" = 25.0)
     .source(Source::Guess);
 
 /// `diag.panel.target_ms`: the owner's frame target, drawn as the graph's dashed lines.
-pub const TARGET_MS: Def<[f32; 2]> = def!(float2 "diag.panel.target_ms" = [8.3, 11.0])
+pub const TARGET_MS: Def<[f32; 2]> = def!(float2 "diag.panel.target_ms" = [8.3, 16.7])
     .range([1.0, 1.0], [1000.0, 1000.0])
     .unit(Unit::Millis)
     .help("Perf panel (F3): the graph's target lines: median target, p99 target")
-    .source(Source::Owner("2026-11-15: <= 8.3 ms median, <= 11 ms p99 (High, 1440p + DLSS Quality, RTX 4060 laptop)"));
+    .source(Source::Owner("2026-12-21: aim 8.3 ms, floor 16.7 ms median on High (1440p + DLSS Quality, RTX 4060 laptop)"));
 
 /// `diag.panel.graph_px`: the graph's size at 1080p.
 pub const GRAPH_PX: Def<[f32; 2]> = def!(float2 "diag.panel.graph_px" = [400.0, 110.0])

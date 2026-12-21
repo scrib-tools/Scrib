@@ -140,7 +140,7 @@ struct Ids {
 }
 
 #[derive(Resource)]
-struct ProbeState {
+pub(crate) struct ProbeState {
     ids: Ids,
     probe: Probe,
     recording: bool,
@@ -174,12 +174,13 @@ impl Plugin for SwitchProbePlugin {
 }
 
 #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value, reason = "system parameters")]
-fn probe(
+pub(crate) fn probe(
     mut toggles: MessageReader<FeatureToggled>,
     features: Option<Res<FeaturesPanel>>,
     perf: Option<Res<PerfPanel>>,
     feed: Option<ResMut<PerfFrameFeed>>,
     demand: Option<ResMut<PerfGaugeDemand>>,
+    console_ab: Option<Res<crate::perf::console_ab::ConsoleAb>>,
     real: Res<Time<Real>>,
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
     tunables: Res<Tunables>,
@@ -245,7 +246,7 @@ fn probe(
         results.ready = ready;
     }
     if let Some(mut demand) = demand {
-        demand.set_if_neq(PerfGaugeDemand(open || measuring));
+        demand.set_if_neq(PerfGaugeDemand(open || measuring || console_ab.is_some_and(|c| c.wants_gauges())));
     }
 }
 
@@ -322,6 +323,9 @@ pub fn start_quick_ab(world: &mut World, name: &'static str) -> Result<String, S
     };
     if let Some((busy, _)) = ab.running() {
         return Err(format!("{name}: the A/B of {busy} still runs"));
+    }
+    if let Some((busy, _)) = world.get_resource::<crate::perf::console_ab::ConsoleAb>().and_then(|c| c.running()) {
+        return Err(format!("{name}: the console run of {busy} goes on (`ab stop` cancels it)"));
     }
     let (rounds, noise) = (ab.rounds, ab.noise);
     let (Some(switches), Some(tunables)) = (world.get_resource::<FeatureSwitches>(), world.get_resource::<Tunables>())

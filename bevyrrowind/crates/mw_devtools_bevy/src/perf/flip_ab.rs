@@ -20,7 +20,7 @@ use sf_diag_bevy::sf_diag::{Measure, Phase, Scenario};
 use sf_diag_bevy::{DiagScenario, DiagSystems};
 use sf_tunables_bevy::overrides::parse_set;
 use sf_tunables_bevy::sf_tunables::{self, AnyDef, Availability, Def, Lifetime, SetBy, Source, Unit, def};
-use sf_tunables_bevy::{FeatureSwitches, SetTunable, Tunables, TunablesAppExt, TunablesPlugin};
+use sf_tunables_bevy::{FeatureSwitches, SetTunable, TunableId, Tunables, TunablesAppExt, TunablesPlugin};
 
 /// `bench.ab.phase_s`: seconds per A or B phase.
 pub const PHASE_S: Def<f32> = def!(float "bench.ab.phase_s" = 5.0)
@@ -115,17 +115,51 @@ pub fn fit_scenario(scenario: &mut Scenario, spec: AbSpec, schedule: &AbSchedule
 /// (`not_built`). `live`, `respawn` (new spawns: a blade field toggle respawns its fields) and
 /// `recompile` (the first flip compiles: the discarded cycle) take effect in a running game.
 pub fn live_refusal(name: &str, lifetime: Lifetime, startup_hint: Option<&str>, not_built: Option<&str>) -> Option<String> {
+    live_refusal_as("--ab", name, lifetime, startup_hint, not_built)
+}
+
+/// [`live_refusal`] for the command `who` names (`--ab` at start-up, `ab` / `sweep` in the console).
+pub fn live_refusal_as(who: &str, name: &str, lifetime: Lifetime, startup_hint: Option<&str>, not_built: Option<&str>) -> Option<String> {
     if matches!(lifetime, Lifetime::Restart | Lifetime::Bake) {
         return Some(format!(
-            "--ab {name}: not live: its lifetime is `{}` ({}); A/B it with one run per value (`perf suite --arm`)",
+            "{who} {name}: not live: its lifetime is `{}` ({}); A/B it with one run per value (`perf suite --arm`)",
             lifetime.name(),
             lifetime.notice().unwrap_or_default()
         ));
     }
     if let Some(hint) = startup_hint {
-        return Some(format!("--ab {name}: its feature switch is startup-only ({hint}); A/B it with one run per value (`perf suite --arm`)"));
+        return Some(format!("{who} {name}: its feature switch is startup-only ({hint}); A/B it with one run per value (`perf suite --arm`)"));
     }
-    not_built.map(|reason| format!("--ab {name}: its feature switch is not built this run ({reason}): flipping it changes nothing"))
+    not_built.map(|reason| format!("{who} {name}: its feature switch is not built this run ({reason}): flipping it changes nothing"))
+}
+
+/// A layer above `ours` holds the value of `name`: a flip written at `ours` would not show.
+/// `ours_label` names the layer in the line.
+pub fn layer_refusal(who: &str, name: &str, set_by: SetBy, ours: SetBy, ours_label: &str) -> Option<String> {
+    (set_by > ours).then(|| format!("{who} {name}: set by `{}`, above the {ours_label}: the flip would not show", set_by.describe()))
+}
+
+/// The checks every live flip shares (start-up `--ab` and the console's `ab` / `sweep`): the store
+/// is there, the tunable exists, it is live ([`live_refusal_as`]) and its switch is built. Gives
+/// the tunable's id.
+pub(crate) fn check_live(world: &World, who: &str, name: &str) -> Result<TunableId, String> {
+    let switch = world.get_resource::<FeatureSwitches>().and_then(|switches| {
+        let tunables = world.get_resource::<Tunables>()?;
+        let id = tunables.id(name)?;
+        let switch = switches.iter().find(|s| switches.tunable(s.name()) == Some(id))?;
+        let not_built = match switches.state(tunables, switch.name()).map(|s| s.availability) {
+            Some(Availability::NotBuilt { reason }) => Some(reason.to_string()),
+            _ => None,
+        };
+        Some((switch.startup_hint(), not_built))
+    });
+    let (hint, not_built) = switch.unwrap_or_default();
+    let tunables = world.get_resource::<Tunables>().ok_or_else(|| format!("{who}: no tunable store this run"))?;
+    let id = tunables.id(name).ok_or_else(|| format!("{who} {name}: no such tunable (`bevyrrowind tunables --md` lists them)"))?;
+    match live_refusal_as(who, name, tunables.var(id).meta().lifetime, hint, not_built.as_deref()) {
+        Some(why) => Err(why),
+        None => Ok(id),
+    }
 }
 
 /// The flip schedule and the value last asked for.
@@ -166,32 +200,16 @@ impl Plugin for FlipAbPlugin {
 /// Checks the tunable and both values, then sets A for the warm-up.
 fn start(world: &mut World, ab: &AbSchedule) -> Result<(), String> {
     let name = ab.tunable.as_str();
-    let switch = world.get_resource::<FeatureSwitches>().and_then(|switches| {
-        let tunables = world.get_resource::<Tunables>()?;
-        let id = tunables.id(name)?;
-        let switch = switches.iter().find(|s| switches.tunable(s.name()) == Some(id))?;
-        let not_built = match switches.state(tunables, switch.name()).map(|s| s.availability) {
-            Some(Availability::NotBuilt { reason }) => Some(reason.to_string()),
-            _ => None,
-        };
-        Some((switch.startup_hint(), not_built))
-    });
-    let (hint, not_built) = switch.unwrap_or_default();
+    let id = check_live(world, "--ab", name)?;
     let mut tunables = world.get_resource_mut::<Tunables>().ok_or("--ab: no tunable store this run")?;
-    let id = tunables.id(name).ok_or_else(|| format!("--ab {name}: no such tunable (`bevyrrowind tunables --md` lists them)"))?;
-    let var = tunables.var(id);
-    if let Some(why) = live_refusal(name, var.meta().lifetime, hint, not_built.as_deref()) {
-        return Err(why);
-    }
-    let kind = var.kind().clone();
+    let kind = tunables.var(id).kind().clone();
     let [a, b] = [&ab.a, &ab.b].map(|v| kind.parse(v).map_err(|e| format!("--ab {name}={v}: {e}")));
     let (a, _) = (a?, b?);
     tunables.set_noted(id, a, SetBy::CommandLine, Some("perf ab: A".to_owned())).map_err(|e| format!("--ab {name}: {e}"))?;
-    let set_by = tunables.var(id).set_by();
-    if set_by != SetBy::CommandLine {
-        return Err(format!("--ab {name}: set by `{}`, above the command line: the flip would not show", set_by.describe()));
+    match layer_refusal("--ab", name, tunables.var(id).set_by(), SetBy::CommandLine, "command line") {
+        Some(why) => Err(why),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// `First`, after the scenario advanced: asks for the value of the frame that starts now (A during

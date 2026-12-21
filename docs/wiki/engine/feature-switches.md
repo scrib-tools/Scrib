@@ -40,11 +40,25 @@ Run conditions, messages, `bevy_ui` + `bevy_ui_widgets::Button`, `ScrollArea`; s
 ## Switches and counters
 `features` lists all of them; tunables `diag.switch.*`. No new gauges.
 
+## Console `ab` and `sweep` (FB-1)
+Any live tunable, in the running game (`mw_devtools_bevy/src/perf/console_ab.rs`, pure part `console_ab_model.rs`, schedule
+and stats `sf_diag::flip_ab` / `sf_diag::sweep`). Camera still, window focused:
+- `ab <tunable> <A>,<B> [pairs]`: A B A B, one cycle discarded, `pairs` kept (default `diag.switch.ab_rounds`); prints B - A for
+  frame, main, render, GPU and the top 3 passes by GPU delta. `sweep <tunable> <v1>,<v2>,...`: each value once, against the first.
+  `ab stop` / `sweep stop` cancel. A value with commas is written `a|b`. Example: `ab sg.shadows.enabled false,true 3`.
+- It queues, and starts when the console is closed (an open console draws its overlay). Phase `diag.ab.phase_s` (3 s), wait
+  `diag.ab.wait_s` (30 s), settle, noise line and still limits are the `diag.switch.*` tunables. The F3 gauges are kept running.
+- Ends with no number ("moved", "unfocused", "stopped") when the camera moves past `still_m`/`still_deg`, the window loses focus,
+  the console opens again or `stop`; the console layer's value always goes back. One line is added at the top of the entries of
+  `docs/ledger/perf.md` (found from the working folder or the exe's; an installed copy without it prints the line instead).
+- Refused: unknown tunable or value, `restart`/`bake` or start-up switches, another run or the Features panel's quick A/B, a
+  benchmark run (use `--ab` / `perf suite`).
+
 ## Known limits
 Hides-only switches still pay their cost (surface weather, night sky, ambient, terrain RO-16 set, puddles). No cost
 column per GPU pass yet (cost tags declared, not matched to timers). Fog, froxels, sun visibility, groundcover, far
 shadows and particles are in no `sg.*` preset group. `set part.x` writes the value past the refusal; `--off sky` leaves
-cloud, fog and night switches "available". A flip with both panels closed records no delta.
+cloud, fog and night switches "available". A flip with both panels closed records no delta. Console `ab` GPU columns need `diag.panel.gpu_timers` on.
 
 ## Specs
 `superfargoth/docs/specs/feature-switches.md`; menus `superfargoth/docs/specs/menus.md` §7.

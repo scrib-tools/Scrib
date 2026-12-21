@@ -29,6 +29,8 @@ use sf_world::{IndexedPlacement, Level, PlacementClass};
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
 pub use mw_game_core::perf::{Off, Part};
 
+pub mod console_ab;
+pub mod console_ab_model;
 pub mod flip_ab;
 pub mod tunables;
 

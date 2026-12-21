@@ -34,6 +34,7 @@ mod report;
 mod scenario;
 mod stats;
 pub mod suite;
+pub mod sweep;
 pub mod trace;
 pub mod views;
 

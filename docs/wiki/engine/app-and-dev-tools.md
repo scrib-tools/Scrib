@@ -77,10 +77,11 @@ F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Number
 (1 s), rewritten every `diag.panel.refresh_s` (0.25 s); the graph is per frame, redrawn every `diag.panel.graph_refresh_s`.
 - **Compact**: frame line (mean ms/fps, median, p99, max: `Time<Real>` delta), "bound by" in its colour, the frame-time
   graph (last `diag.panel.graph_frames` = 600 frames; a column = the worst frame it covers, so no hitch is lost; coloured by
-  that frame's own bound; main/render/GPU lines; dashed `diag.panel.target_ms` 8.3/11 ms lines; scale top
+  that frame's own bound; main/render/GPU lines; dashed `diag.panel.target_ms` 8.3/16.7 ms lines (aim, floor); scale top
   `diag.panel.graph_top_ms` 25 ms, spikes above it clipped with a mark), legend + span, main/render/GPU bars (fill =
   busy / frame, the bound one full colour). Per-frame numbers: `main/busy/ms`, `render/busy/ms` (one frame behind), the GPU
-  sum of the latest top-level `render/<pass>/elapsed_gpu` (a few frames behind), so lines can sit a column apart.
+  sum of the latest top-level `render/<pass>/elapsed_gpu` (a few frames behind), so lines can sit a column apart. Console
+  `ab` / `sweep` (FB-1) measure a live tunable from this feed: [feature-switches](feature-switches.md).
 - **Full** adds: top `diag.panel.top_passes` GPU passes and top 3 `stage/main/*` as bars (share of the frame), views
   (`views/*`: camera, cascades, lamp faces, culled, items, batch sets), point+spot lights total/shadowed, `encode/*`
   (encoders, command buffers, submits + ms, poll; CW-5b), entities, sparklines of submit ms and views drawn, the preset

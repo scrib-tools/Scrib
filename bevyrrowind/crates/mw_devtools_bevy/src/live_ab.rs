@@ -58,7 +58,7 @@ pub fn add(app: &mut App, interactive: bool) {
                 }
             },
         });
-        app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::live_switches::LiveSwitchesPlugin));
+        app.add_plugins((LiveAbPlugin, crate::perf_panel::PerfPanelPlugin, crate::features_panel::FeaturesPanelPlugin, crate::switch_probe::SwitchProbePlugin, crate::console::ConsoleWiring, crate::perf::console_ab::ConsoleAbPlugin, crate::live_switches::LiveSwitchesPlugin));
         #[cfg(feature = "remote")]
         crate::remote::add(app);
     }
