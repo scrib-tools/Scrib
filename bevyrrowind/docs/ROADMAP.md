@@ -33,8 +33,8 @@ create only); UAL2 clip pack purchase.
 
 ## 1. Clean house (now)
 
-- [~] HOUSE-1 **Main is green.** The shore port is merged (17e627c1, 2026-12-21): values are tunables, one review, no blocker, off in the
-  real game. Left: the first green CI run on main; then the shore's open bugs (BG-346, BG-349, BG-350, BG-354, BG-355).
+- [x] HOUSE-1 **Main is green.** The shore port is merged (17e627c1, 2026-12-21): values are tunables, one review, no blocker, off in the
+  real game. First green CI run on main 2026-12-21 (50767405990). Open beside it: the shore's open bugs (BG-346, BG-349, BG-350, BG-354, BG-355).
 - [~] HOUSE-2 **Unvalidated looks off in the game**: foam, wakes, terrain blending, the shore's sand look (built 2026-12-21). Rivers
   and lakes as simulated water stay on (`water.network.world`, owner 2026-12-21: it should replace the old water). frame-budget.md §3.
 - [ ] HOUSE-3 **The owner's sittings**: far more than the cap of 8 wait (about 180 lines in the check files). First sitting: CB-24, IN-LOOT, PUI-SV3, PUI-SV4, TV-1, LV-1, SK-1,
