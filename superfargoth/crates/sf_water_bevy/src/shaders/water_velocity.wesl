@@ -37,18 +37,12 @@ struct VelocityVarying {
 
 @vertex
 fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ring: u32) -> VelocityVarying {
-    let quads = u32(water.clip.y);
-    let half = i32(quads / 2u);
-    let hole = i32(quads / 4u) - 2;
-    let q = vi / 6u;
-    let corner = array<vec2<i32>, 6>(vec2(0, 0), vec2(0, 1), vec2(1, 0), vec2(1, 0), vec2(0, 1), vec2(1, 1))[vi % 6u];
-    let cell = vec2<i32>(i32(q % quads), i32(q / quads)) - vec2(half);
+    // One ring's grid of (quads + 1)^2 vertices, row by row; the index buffer (`mesh.rs` `ring_indices`) leaves out the
+    // cells a finer ring covers.
+    let side = u32(water.clip.y) + 1u;
+    let half = i32(side / 2u);
     var out: VelocityVarying;
-    if ring > 0u && cell.x >= -hole && cell.x < hole && cell.y >= -hole && cell.y < hole {
-        out.position = vec4(0.0, 0.0, 0.0, 1.0);
-        return out;
-    }
-    let g = vec2<f32>(cell + corner);
+    let g = vec2<f32>(vec2<i32>(i32(vi % side), i32(vi / side)) - vec2(half));
     let camera = vel.camera.xz;
     let x0 = clipmap_xz(water, g, f32(ring), camera);
     let spacing = ring_spacing(water, min(ring, max(u32(water.clip.z), 1u) - 1u));

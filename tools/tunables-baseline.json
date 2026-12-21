@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3514,
-    "T": 1198,
-    "C": 1788,
-    "?": 528
+    "rows": 4233,
+    "T": 1195,
+    "C": 2360,
+    "?": 678
   },
   "crates": {
     "bevyrrowind": {
@@ -105,7 +105,7 @@
     "mw_bake": {
       "T": 21,
       "?": 11,
-      "C": 26,
+      "C": 27,
       "tunables": [
         "src/census.rs MAX_BANDS",
         "src/census.rs MAX_SPAN",
@@ -151,13 +151,13 @@
     "mw_crime": {
       "T": 0,
       "?": 0,
-      "C": 31,
+      "C": 37,
       "tunables": []
     },
     "mw_crime_bevy": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "mw_delirium": {
@@ -210,7 +210,7 @@
     "mw_devtools_bevy": {
       "T": 4,
       "?": 3,
-      "C": 21,
+      "C": 22,
       "tunables": [
         "src/live_ab.rs LiveAb.sun_shadows",
         "src/live_ab.rs TIME_SCALES",
@@ -243,7 +243,7 @@
     "mw_environment_bevy": {
       "T": 4,
       "?": 1,
-      "C": 6,
+      "C": 8,
       "tunables": [
         "src/night_sky.rs DEG_PER_SIZE",
         "src/render.rs POINT_SHADOWS_DEFAULT",
@@ -254,7 +254,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 59,
+      "C": 68,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -324,8 +324,8 @@
     },
     "mw_player_bevy": {
       "T": 31,
-      "?": 6,
-      "C": 4,
+      "?": 13,
+      "C": 6,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -363,7 +363,7 @@
     "mw_rpg": {
       "T": 3,
       "?": 4,
-      "C": 22,
+      "C": 25,
       "tunables": [
         "src/barter.rs BarterOptions.cap_75",
         "src/training.rs TRAINING_HOURS",
@@ -372,8 +372,8 @@
     },
     "mw_rpg_bevy": {
       "T": 0,
-      "?": 4,
-      "C": 5,
+      "?": 6,
+      "C": 12,
       "tunables": []
     },
     "mw_saves_bevy": {
@@ -481,7 +481,7 @@
     "mw_world": {
       "T": 14,
       "?": 2,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/portal.rs ADJUST_MAX_RATIO",
         "src/portal.rs FLOOR_MAX_OFFSET_M",
@@ -508,7 +508,7 @@
     "sf_action": {
       "T": 20,
       "?": 22,
-      "C": 7,
+      "C": 11,
       "tunables": [
         "src/brace.rs BRACE_FIRM_SPEED",
         "src/brace.rs BRACE_HALFLIFE",
@@ -667,8 +667,8 @@
     },
     "sf_atmos": {
       "T": 34,
-      "?": 41,
-      "C": 27,
+      "?": 50,
+      "C": 53,
       "tunables": [
         "src/bank_edges.rs DEPTH_FLOOR",
         "src/bank_edges.rs DEPTH_SIGMA",
@@ -709,8 +709,9 @@
     "sf_atmos_bevy": {
       "T": 17,
       "?": 13,
-      "C": 17,
+      "C": 30,
       "tunables": [
+        "src/lib.rs GLOW_REACH_M",
         "src/lib.rs SHADOW_ANCHOR_CELL",
         "src/lib.rs SHADOW_HALF_EXTENT",
         "src/render.rs FOG_LIGHT_TEXELS",
@@ -720,20 +721,19 @@
         "src/shaders/bank_edges.wesl LOG_STEPS",
         "src/shaders/cloud_common.wesl CB_RAG_BOOST",
         "src/shaders/cloud_common.wesl CB_TOP_MIN",
-        "src/shaders/cloud_trace.wesl EDGE_NOISE_TILES",
-        "src/shaders/cloud_trace.wesl FAR_SHEAR",
         "src/shaders/cloud_trace.wesl FAR_STEPS",
-        "src/shaders/cloud_trace.wesl STORM_NEAR_SHARP",
         "src/shaders/fog.wesl MAX_EXPONENT",
         "src/shaders/fog_light.wesl GOLDEN_ANGLE",
         "src/shaders/fog_light.wesl SKY_FILL_SAMPLES",
-        "src/shaders/froxel_common.wesl MAX_FOG_LIGHTS"
+        "src/shaders/froxel_common.wesl MAX_FOG_LIGHTS",
+        "src/weather_map.rs CloudWeatherMap.base_lift_m",
+        "src/weather_map.rs CloudWeatherMap.fog_scale"
       ]
     },
     "sf_audio": {
       "T": 21,
-      "?": 4,
-      "C": 1,
+      "?": 61,
+      "C": 85,
       "tunables": [
         "src/attenuation.rs Attenuation.max_m",
         "src/attenuation.rs Attenuation.min_m",
@@ -760,7 +760,7 @@
     },
     "sf_audio_bevy": {
       "T": 2,
-      "?": 0,
+      "?": 2,
       "C": 0,
       "tunables": [
         "src/contacts.rs MIN_LEVEL",
@@ -781,8 +781,8 @@
     },
     "sf_camera": {
       "T": 34,
-      "?": 4,
-      "C": 1,
+      "?": 5,
+      "C": 15,
       "tunables": [
         "src/collision.rs CollisionParams.fade_end",
         "src/collision.rs CollisionParams.fade_start",
@@ -862,7 +862,7 @@
     "sf_character_bevy": {
       "T": 5,
       "?": 0,
-      "C": 1,
+      "C": 7,
       "tunables": [
         "src/cloth.rs ClothSettings.simulate",
         "src/lib.rs AnimVarietySettings.enabled",
@@ -874,7 +874,7 @@
     "sf_combat": {
       "T": 8,
       "?": 4,
-      "C": 24,
+      "C": 25,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -889,7 +889,7 @@
     "sf_combat_bevy": {
       "T": 3,
       "?": 3,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/lock.rs LockConfig.eye_height",
         "src/lock.rs LockConfig.los_radius",
@@ -984,7 +984,7 @@
     "sf_crime": {
       "T": 0,
       "?": 0,
-      "C": 12,
+      "C": 14,
       "tunables": []
     },
     "sf_crime_bevy": {
@@ -1124,7 +1124,7 @@
     "sf_level": {
       "T": 0,
       "?": 1,
-      "C": 0,
+      "C": 5,
       "tunables": []
     },
     "sf_lod": {
@@ -1160,6 +1160,24 @@
         "src/shaders/far_shadow_map.wesl FAR_PENUMBRA",
         "src/shaders/far_shadow_map.wesl FAR_PENUMBRA_MIN"
       ]
+    },
+    "sf_map": {
+      "T": 0,
+      "?": 0,
+      "C": 4,
+      "tunables": []
+    },
+    "sf_map_bake": {
+      "T": 0,
+      "?": 0,
+      "C": 3,
+      "tunables": []
+    },
+    "sf_map_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
     },
     "sf_model": {
       "T": 20,
@@ -1312,6 +1330,12 @@
         "src/stream.rs COVERAGE_PERIOD_S",
         "src/stream.rs INSERT_PRIOR_S"
       ]
+    },
+    "sf_picture_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 6,
+      "tunables": []
     },
     "sf_precip_bevy": {
       "T": 16,
@@ -1487,10 +1511,22 @@
       "C": 0,
       "tunables": []
     },
+    "sf_shore": {
+      "T": 0,
+      "?": 16,
+      "C": 46,
+      "tunables": []
+    },
+    "sf_shore_bevy": {
+      "T": 0,
+      "?": 30,
+      "C": 37,
+      "tunables": []
+    },
     "sf_sky": {
       "T": 31,
-      "?": 26,
-      "C": 24,
+      "?": 33,
+      "C": 25,
       "tunables": [
         "src/cascade_hold.rs CascadeHoldConfig.enabled",
         "src/cascade_hold.rs CascadeHoldConfig.hold_from",
@@ -1552,6 +1588,12 @@
         "src/quality.rs SunShadowQuality.split_near",
         "src/shadow_budget.rs BudgetedShadow.priority"
       ]
+    },
+    "sf_stage_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 7,
+      "tunables": []
     },
     "sf_stats": {
       "T": 1,
@@ -1683,7 +1725,7 @@
     "sf_terrain": {
       "T": 18,
       "?": 10,
-      "C": 22,
+      "C": 23,
       "tunables": [
         "src/bake.rs TerrainBakeConfig.fill_height",
         "src/bake.rs TerrainBakeConfig.min_top_level",
@@ -1707,8 +1749,8 @@
     },
     "sf_terrain_bevy": {
       "T": 31,
-      "?": 3,
-      "C": 57,
+      "?": 6,
+      "C": 92,
       "tunables": [
         "src/far_map.rs FAR_MAP_SIZE",
         "src/far_map.rs FAR_MAP_TEXEL",
@@ -1756,7 +1798,7 @@
     },
     "sf_texture_bevy": {
       "T": 1,
-      "?": 2,
+      "?": 4,
       "C": 6,
       "tunables": [
         "src/lib.rs SETTLE"
@@ -1770,6 +1812,18 @@
         "src/lib.rs TARGET_MAX",
         "src/lib.rs VIEW_HEIGHT_VH"
       ]
+    },
+    "sf_travel": {
+      "T": 0,
+      "?": 0,
+      "C": 2,
+      "tunables": []
+    },
+    "sf_travel_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
     },
     "sf_tunables": {
       "T": 0,
@@ -1831,13 +1885,13 @@
     "sf_ui_inventory": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 5,
       "tunables": []
     },
     "sf_ui_screens": {
       "T": 7,
       "?": 6,
-      "C": 3,
+      "C": 23,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
@@ -1871,10 +1925,16 @@
         "src/lib.rs QUEUE_FRAMES"
       ]
     },
+    "sf_view_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 4,
+      "tunables": []
+    },
     "sf_water": {
       "T": 37,
       "?": 39,
-      "C": 19,
+      "C": 115,
       "tunables": [
         "src/lib.rs TWIN_RESOLUTION",
         "src/records.rs WaterOptics.refraction_strength",
@@ -1916,14 +1976,12 @@
       ]
     },
     "sf_water_bevy": {
-      "T": 18,
-      "?": 14,
-      "C": 52,
+      "T": 15,
+      "?": 24,
+      "C": 106,
       "tunables": [
-        "src/lib.rs ClipmapSettings.base_spacing",
         "src/lib.rs ClipmapSettings.displacement_range",
         "src/lib.rs ClipmapSettings.quads",
-        "src/lib.rs ClipmapSettings.rings",
         "src/lib.rs ClipmapSettings.skirt",
         "src/lib.rs MAX_CASCADES",
         "src/lib.rs MAX_LOOKS",
@@ -1936,14 +1994,19 @@
         "src/shaders/water_common.wesl SW_PHASE_NOISE",
         "src/shaders/water_common.wesl SW_PHASE_SPREAD",
         "src/shaders/water_common.wesl SW_SHARES",
-        "src/shaders/water_fft.wesl MAX_N",
         "src/shaders/water_sspr.wesl MIN_HEIGHT"
       ]
     },
+    "sf_water_fx_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 11,
+      "tunables": []
+    },
     "sf_weather": {
       "T": 42,
-      "?": 22,
-      "C": 44,
+      "?": 26,
+      "C": 90,
       "tunables": [
         "src/frame.rs BORDER_BAND_M",
         "src/frame.rs LIGHTNING_BUCKET_HOURS",
@@ -1992,16 +2055,16 @@
     "sf_weather_bevy": {
       "T": 8,
       "?": 2,
-      "C": 0,
+      "C": 4,
       "tunables": [
         "src/fx.rs CUE_STEP",
-        "src/fx.rs LIGHTNING_CLOUD_GAIN",
-        "src/fx.rs LIGHTNING_GLOW_HEIGHT",
-        "src/fx.rs LIGHTNING_LUX",
-        "src/fx.rs LIGHTNING_NEAR_M",
         "src/fx.rs PrecipWind.slant_cap",
         "src/lib.rs MAP_TEXEL_M",
-        "src/lib.rs MAX_STEP_HOURS"
+        "src/lib.rs MAX_STEP_HOURS",
+        "src/lightning.rs LIGHTNING_CLOUD_GAIN",
+        "src/lightning.rs LIGHTNING_GLOW_HEIGHT",
+        "src/lightning.rs LIGHTNING_LUX",
+        "src/lightning.rs LIGHTNING_NEAR_M"
       ]
     },
     "sf_wind": {

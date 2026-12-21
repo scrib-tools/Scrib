@@ -467,12 +467,15 @@ fn gate_shader_matches_its_rust_side() {
     }
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shaders/water_gate.wesl")).expect("shader");
     let at = |offset: u64| offset / 4;
-    let (s, v, r) = (at(crate::render::GATE_ARGS_SNAPSHOT), at(crate::render::GATE_ARGS_VELOCITY), at(crate::render::GATE_ARGS_SSPR));
+    let (s, v, m, r) = (at(crate::render::GATE_ARGS_SNAPSHOT), at(crate::render::GATE_ARGS_VELOCITY), at(crate::render::GATE_ARGS_VELOCITY_MIDDLE), at(crate::render::GATE_ARGS_SSPR));
     for line in [
         format!("args[{s}] = 3u;"),
         format!("args[{}] = k;", s + 1),
         format!("args[{v}] = gate.counts.x;"),
         format!("args[{}] = gate.counts.y * k;", v + 1),
+        format!("args[{m}] = gate.middle.x;"),
+        format!("args[{}] = k;", m + 1),
+        format!("args[{}] = gate.counts.x;", m + 2),
         format!("args[{r}] = gate.counts.z * k;"),
         format!("args[{}] = gate.counts.w * k;", r + 1),
         format!("args[{}] = k;", r + 2),

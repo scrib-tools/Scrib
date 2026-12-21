@@ -29,7 +29,7 @@ use bevy_render::render_resource::binding_types::{
 };
 use bevy_render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, WgpuFeatures,
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, CompareFunction, ComputePipeline, DepthBiasState, DepthStencilState, IndexFormat, PrimitiveState, PrimitiveTopology, RenderPipeline, StencilState,
     CachedRenderPipelineId, ColorTargetState, ColorWrites, ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FragmentState, LoadOp,
     MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType,
     ShaderStages, ShaderType, StorageTextureAccess, StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension, UniformBuffer,
@@ -192,11 +192,13 @@ struct GateGpu {
     capacity: u64,
 }
 
-/// The `args` buffer (u32 offsets ×4 = bytes): snapshot draw, velocity draw, SSPR dispatch (`water_gate.wesl`).
+/// The `args` buffer (u32 offsets ×4 = bytes): snapshot draw, the velocity redraw's two indexed draws (the cells every
+/// ring has, then the finest ring's middle), SSPR dispatch (`water_gate.wesl`).
 pub(crate) const GATE_ARGS_SNAPSHOT: u64 = 0;
 pub(crate) const GATE_ARGS_VELOCITY: u64 = 16;
-pub(crate) const GATE_ARGS_SSPR: u64 = 32;
-const GATE_ARGS_BYTES: u64 = 48;
+pub(crate) const GATE_ARGS_VELOCITY_MIDDLE: u64 = 36;
+pub(crate) const GATE_ARGS_SSPR: u64 = 56;
+const GATE_ARGS_BYTES: u64 = 72;
 /// One box in the probe's storage buffer (`GateBox`: two `vec4<f32>`).
 const GATE_BOX_BYTES: u64 = 32;
 /// Vertices per box (one triangle strip, `water_gate.wesl` `strip_corner`).
@@ -204,7 +206,19 @@ pub(crate) const GATE_STRIP: u32 = 14;
 
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct GateCounts {
+    /// (velocity indices of a ring, rings, SSPR groups x, SSPR groups y).
     counts: UVec4,
+    /// (velocity indices of the finest ring's middle, 0, 0, 0).
+    middle: UVec4,
+}
+
+/// The velocity redraw's index buffer (`mesh::ring_indices`).
+struct VelocityGrid {
+    quads: u32,
+    indices: Buffer,
+    /// Indices of the cells every ring draws, then of the finest ring's middle.
+    ring: u32,
+    middle: u32,
 }
 
 #[derive(Resource, Default)]
@@ -219,6 +233,7 @@ pub(crate) struct WaterGpu {
     mips: Vec<(BindGroup, [u32; 3])>,
     /// Last frame's unjittered `clip_from_world` per view (motion vectors).
     prev: HashMap<Entity, Mat4>,
+    velocity_grid: Option<VelocityGrid>,
     /// The visibility gate's probe objects per view (CW-10a).
     gates: HashMap<Entity, GateGpu>,
     /// The waterline grid per view under the water (U4a): its size and view (re-made on a resize).
@@ -636,6 +651,12 @@ fn queue_pipelines(views: Query<&Msaa, With<WaterView>>, pipelines: Option<Res<W
 // FLICKER-1: `OriginRebase` (O_new - O_old, render space) on origin-shift frames; zero otherwise.
 type ViewItem<'a> = (Entity, &'a ExtractedView, &'a ViewTarget, &'a ViewDepthStencilTexture, &'a Msaa, Option<&'a bevy_render::view::OriginRebase>, Option<&'a ViewGate>);
 
+/// The clipmap's quads across a ring this frame.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn clip_quads(state: &WaterRender) -> u32 {
+    state.params.clip.y as u32
+}
+
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_lines)] // one bind group after another
 fn prepare(
@@ -715,6 +736,13 @@ fn prepare(
             let s = (size >> mip).max(1);
             gpu.mips.push((group, [s.div_ceil(8), s.div_ceil(8), layers]));
         }
+    }
+    let quads = clip_quads(&state);
+    if gpu.velocity_grid.as_ref().is_none_or(|g| g.quads != quads) {
+        let (indices, ring) = crate::mesh::ring_indices(quads);
+        let bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let buffer = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("water_velocity_indices"), contents: &bytes, usage: BufferUsages::INDEX });
+        gpu.velocity_grid = Some(VelocityGrid { quads, indices: buffer, ring, middle: u32::try_from(indices.len()).unwrap_or(u32::MAX) - ring });
     }
     let mut params = UniformBuffer::from(state.params);
     params.write_buffer(&device, &queue);
@@ -799,9 +827,10 @@ fn gate_bindings(
     let data: Vec<u8> = gate.boxes.iter().flat_map(|[lo, hi]| [lo.x, lo.y, lo.z, 1.0, hi.x, hi.y, hi.z, 1.0]).flat_map(f32::to_le_bytes).collect();
     queue.write_buffer(&g.boxes, 0, &data);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (quads, rings) = (state.params.clip.y as u32, state.params.clip.z as u32);
+    let rings = state.params.clip.z as u32;
+    let (ring, middle) = gpu.velocity_grid.as_ref().map(|v| (v.ring, v.middle))?;
     let [gx, gy] = sspr_groups.unwrap_or([0, 0]);
-    let mut counts = UniformBuffer::from(GateCounts { counts: UVec4::new(quads * quads * 6, rings, gx, gy) });
+    let mut counts = UniformBuffer::from(GateCounts { counts: UVec4::new(ring, rings, gx, gy), middle: UVec4::new(middle, 0, 0, 0) });
     counts.write_buffer(device, queue);
     let probe_group = device.create_bind_group(
         "water_gate_probe",
@@ -1054,12 +1083,14 @@ fn velocity_pass(
     passes: Res<crate::WaterPassSettings>,
     ids: Res<WaterPipelineIds>,
     cache: Res<PipelineCache>,
+    gpu: Res<WaterGpu>,
     mut ctx: RenderContext,
 ) {
     let (bindings, camera, resolution, prepass, depth) = view.into_inner();
     if !state.clipmap {
         return;
     }
+    let Some(grid) = gpu.velocity_grid.as_ref() else { return };
     let Some(motion) = prepass.and_then(|p| p.motion_vectors.as_ref()) else { return };
     let pipeline = |z: bool| ids.velocity.get(&(bindings.samples, z)).and_then(|id| cache.get_render_pipeline(*id));
     // The hardware depth test (`water.velocity.depth_test`): the view's depth read-only, which the
@@ -1074,7 +1105,7 @@ fn velocity_pass(
         },
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (quads, rings) = (state.params.clip.y as u32, state.params.clip.z as u32);
+    let rings = state.params.clip.z as u32;
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
@@ -1092,9 +1123,13 @@ fn velocity_pass(
     }
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, &bindings.velocity, &[]);
-    match &bindings.gate {
-        Some(g) => pass.draw_indirect(&g.args, GATE_ARGS_VELOCITY),
-        None => pass.draw(0..quads * quads * 6, 0..rings),
+    pass.set_index_buffer(*grid.indices.slice(..), IndexFormat::Uint32);
+    if let Some(g) = &bindings.gate {
+        pass.draw_indexed_indirect(&g.args, GATE_ARGS_VELOCITY);
+        pass.draw_indexed_indirect(&g.args, GATE_ARGS_VELOCITY_MIDDLE);
+    } else {
+        pass.draw_indexed(0..grid.ring, 0, 0..rings);
+        pass.draw_indexed(grid.ring..grid.ring + grid.middle, 0, 0..1);
     }
     span.end(&mut pass);
 }

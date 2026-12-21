@@ -45,6 +45,31 @@ pub fn hole_half(quads: u32) -> i32 {
     i32::try_from(quads / 4).unwrap_or(0) - 2
 }
 
+/// The velocity redraw's index buffer over one ring's grid of `(quads + 1)²` vertices (row by row, `water_velocity.wesl`
+/// reads a vertex's cell from its index), and how many of the indices every ring draws: first the cells outside the
+/// hole a coarser ring leaves, then the hole's cells, which only the finest ring draws. A vertex shared by up to six
+/// triangles is then transformed once or twice, not six times; the cells run in blocks of [`BLOCK`] so that a shared
+/// vertex is still in the GPU's small reuse window.
+#[allow(clippy::cast_sign_loss)]
+pub fn ring_indices(quads: u32) -> (Vec<u32>, u32) {
+    let half = i32::try_from(quads / 2).unwrap_or(0);
+    let hole = hole_half(quads);
+    let side = quads + 1;
+    let in_hole = |(x, z): &(i32, i32)| *x >= -hole && *x < hole && *z >= -hole && *z < hole;
+    let mut cells: Vec<(i32, i32)> = (-half..half).flat_map(|z| (-half..half).map(move |x| (x, z))).collect();
+    cells.sort_by_key(|&(x, z)| (z.div_euclid(BLOCK), x.div_euclid(BLOCK), z, x));
+    let (middle, ring): (Vec<_>, Vec<_>) = cells.into_iter().partition(in_hole);
+    let mut indices = Vec::with_capacity((ring.len() + middle.len()) * 6);
+    for (x, z) in ring.iter().chain(&middle) {
+        let i = (z + half) as u32 * side + (x + half) as u32;
+        indices.extend_from_slice(&[i, i + side, i + 1, i + 1, i + side, i + side + 1]);
+    }
+    (indices, u32::try_from(ring.len() * 6).unwrap_or(u32::MAX))
+}
+
+/// Cells across a block of [`ring_indices`].
+const BLOCK: i32 = 8; // tunables: const (layout: the index order, no effect on the picture)
+
 /// The clipmap mesh for `settings`. `ATTRIBUTE_POSITION` = (grid x, ring, grid z); the skirt's
 /// inner vertices use ring `rings`, its outer ones `rings + 1`.
 #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss, clippy::many_single_char_names)]
@@ -112,4 +137,28 @@ pub fn clipmap(settings: &ClipmapSettings) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_indices(Indices::U32(indices));
     mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The velocity redraw covers every cell of a ring once, the hole's cells last, and shares its vertices.
+    #[test]
+    fn the_velocity_grid_covers_each_cell_once_with_the_middle_last() {
+        let quads = 128;
+        let (indices, ring) = ring_indices(quads);
+        assert_eq!(indices.len(), (quads * quads * 6) as usize);
+        let hole = hole_half(quads);
+        let half = i32::try_from(quads / 2).expect("small");
+        let mut seen = std::collections::HashSet::new();
+        for (k, cell) in indices.as_chunks::<6>().0.iter().enumerate() {
+            let i = i32::try_from(cell[0]).expect("small");
+            let (x, z) = (i % (2 * half + 1) - half, i / (2 * half + 1) - half);
+            assert!(seen.insert((x, z)) && x < half && z < half, "cell ({x}, {z}) twice or outside");
+            let inside = (-hole..hole).contains(&x) && (-hole..hole).contains(&z);
+            assert_eq!(inside, k * 6 >= ring as usize, "cell ({x}, {z}) in the wrong part");
+        }
+        assert!(indices.iter().all(|&i| i < (quads + 1) * (quads + 1)));
+    }
 }

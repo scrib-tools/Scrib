@@ -13,15 +13,17 @@ struct GateBox {
 }
 
 struct GateCounts {
-    // (velocity vertices, velocity instances, SSPR groups x, SSPR groups y)
+    // (velocity indices of a ring, rings, SSPR groups x, SSPR groups y)
     counts: vec4<u32>,
+    // (velocity indices of the finest ring's middle, 0, 0, 0)
+    middle: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> boxes: array<GateBox>;
 
 @group(0) @binding(2) var<storage, read> occlusion: array<u32, 2>;
-@group(0) @binding(3) var<storage, read_write> args: array<u32, 12>;
+@group(0) @binding(3) var<storage, read_write> args: array<u32, 18>;
 @group(0) @binding(4) var<uniform> gate: GateCounts;
 
 // The unit cube as one triangle strip of 14 vertices (bit masks over the vertex index).
@@ -45,12 +47,19 @@ fn gate_args() {
     args[1] = k;
     args[2] = 0u;
     args[3] = 0u;
+    // Indexed draws: index count, instances, first index, base vertex, first instance.
     args[4] = gate.counts.x;
     args[5] = gate.counts.y * k;
     args[6] = 0u;
     args[7] = 0u;
-    args[8] = gate.counts.z * k;
-    args[9] = gate.counts.w * k;
+    args[8] = 0u;
+    args[9] = gate.middle.x;
     args[10] = k;
-    args[11] = 0u;
+    args[11] = gate.counts.x;
+    args[12] = 0u;
+    args[13] = 0u;
+    args[14] = gate.counts.z * k;
+    args[15] = gate.counts.w * k;
+    args[16] = k;
+    args[17] = 0u;
 }
