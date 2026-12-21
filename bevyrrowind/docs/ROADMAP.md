@@ -55,7 +55,7 @@ create only); UAL2 clip pack purchase.
 Spec for all of it: `superfargoth/docs/specs/frame-budget.md` (targets §1, shares §2, gate §5, values audit §7, paying back §8).
 Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 
-- [~] FB-1 **Measure in the running game**: console `ab <tunable> <A>,<B>` and `sweep <tunable> <values>`, one ledger line per run (§5).
+- [~] FB-1 **Measure in the running game**: console `ab` and `sweep` built 2026-12-21; left: the first run in the live game (FB-3). Wiki `feature-switches.md`.
 - [ ] FB-2 **Baselines**: Balmora standing and walk, Seyda Neen, High and Medium; a village and a fight for the game's own share
   (12 windows, ~13 min, needs the owner's go and a free GPU; §4).
 - [ ] FB-3 **Terrain blending** (1.6b; look passed 2026-12-15 and 12-21): measure first, optimise, then on in the game.
