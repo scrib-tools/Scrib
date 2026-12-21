@@ -1395,8 +1395,8 @@ mod tests {
         assert_eq!((s.look, s.texture.as_str()), (false, "02-ragged"));
         assert_eq!((s.amount, s.tile_m, s.patch_m, s.soft_fresh, s.soft_aged, s.blur_mips, s.relief_m), (1.5, 6.0, 2.0, 0.1, 0.4, 3.0, 0.05));
         assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent, s.grain), (0.8, 0.6, 0.5, 0.5, 0.35, 0.3, 4.0, 0.3));
-        // FO-3: RayEngine's foam is the default; `cut` is the picture cut.
-        assert!(WaterFoamSettings::default().rayengine, "RayEngine's foam at launch");
+        // `cut` (the picture cut) is the default: RayEngine's foam failed the owner's look (WA-42).
+        assert!(!WaterFoamSettings::default().rayengine, "the picture cut at launch");
         assert_eq!((s.rayengine, s.bubble_m, s.color, s.whitewater_m, s.cover_roughness), (false, 1.25, [0.5, 0.6, 0.7], 0.5, 0.6));
         let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25, contact: 0.5, contact_rate: 8.0, contact_still: 0.4, contact_full_mps: 3.0, contact_cover: 0.75 };
         let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact_slope: 2.0 };

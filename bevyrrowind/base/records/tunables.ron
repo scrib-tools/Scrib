@@ -81,4 +81,26 @@
     value: "false",
     source: "decision: classic arm off by default; true with level.offer.menu false = Morrowind (OpenMW waitdialog.cpp onWaitingFinished; owner 2026-12-20)",
   )),
+  // Off in the real game until the owner passed the look and its cost was measured in game (CONTRIBUTING.md "Off in the
+  // real game until validated"). Their test scenes turn them on (`flags` in scenes.ron). To validate one, delete its row.
+  define(kind: "sf.tunable", id: "water.foam.look", value: (
+    value: "false",
+    source: "owner: 2026-12-21: the new foam's look has not passed (WA-33, WA-40, WA-42; framework default on)",
+  )),
+  define(kind: "sf.tunable", id: "water.foam.field", value: (
+    value: "false",
+    source: "owner: 2026-12-21: foam carried by the water has not passed on the sea (WA-34; framework default on)",
+  )),
+  define(kind: "sf.tunable", id: "water.reactive", value: (
+    value: "false",
+    source: "owner: 2026-12-21: rings and wakes have not passed (WA-35, BG-349; framework default on)",
+  )),
+  define(kind: "sf.tunable", id: "terrain.blend.enabled", value: (
+    value: "false",
+    source: "owner: 2026-12-21: the look passed (TR-BL1) but the cost was never measured in game (frame-budget.md section 3; framework default on)",
+  )),
+  define(kind: "sf.tunable", id: "terrain.sand_look.enabled", value: (
+    value: "false",
+    source: "owner: 2026-12-21: the shore is not finished, and this is the one part of it that reaches the game's beaches: sand keeps its own texture (framework default swash)",
+  )),
 ]

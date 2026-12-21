@@ -936,6 +936,7 @@
             camera: "-105,+8,1100,-140,+3,1035",
             hour: 12.0,
             kit: "foam",
+            flags: ["--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
             description: "Seyda Neen coast at noon: the FFT ocean (W2) meeting the shore; A/B `--water scaffold`; the panel switches the foam (the foam before / the new one, FO-1) and its texture and look",
             look_for: "waves move and read as one sea (long swell + chop), sand visible through shallow water and colour deepening offshore, contact foam where water meets rocks and piers, sun glitter that widens with distance instead of sparkling, no square seams or cracks in the water",
             checks: ["WA-1", "WA-34", "WA-33"],
@@ -1351,7 +1352,7 @@
             hour: 12.0,
             description: "Water lab (WL-2): one still pool at y 0 over a 4 m basin; dry deck (spawn, facing east), 13 deg wade ramp to 2 m, dock lip +0.42 east, a low roof over the water north (underside +1.0); N toggles Water Walking (cameras shore, under)",
             look_for: "N then walk off the deck: you walk on the water; swim out, N: lifted onto the surface, but not under the roof; N again on the water: you drop in and swim; the bottom line says N: Water Walking ON|OFF; WA-23 (OFF): walk down the ramp into the pool: you slow as the water deepens, no jolt where you start to swim",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
             checks: ["WA-22", "WA-23"],
         ),
         (
@@ -1360,7 +1361,7 @@
             hour: 10.0,
             description: "One water (water-river-flow.md RF-6b): a lake, its outlet, a river with a riffle, an island, rocks, a narrow and a step, a side river and a delta into a pool, simulated as one until it rests and drawn as one mesh; the bottom line tells while the water still runs. Panel: what the surface shows (water, level, current, agitation) (cameras overview, island, step, delta)",
             look_for: "no seam from the lake to the pool; the water parts round the island and the rocks",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
             checks: ["WA-29", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33"],
         ),
         (
@@ -1370,7 +1371,7 @@
             hour: 10.0,
             description: "A sand beach on an open sea (water, foam and shore port, slice 0: today's water, the before): a straight 1:20 beach, a westerly swell from a 12 m/s wind, a rock headland north running out to a sea stack, a pier on posts and three posts in the surf south. Panel: the sea's wind (swell) and the foam rows (cameras beach, surf, headland, overview)",
             look_for: "the swell comes in from the open side and breaks in the shallows; surf foam on the beach; crests round the headland; foam against the posts",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "terrain.sand_look.enabled=true", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
             checks: ["WA-41"],
         ),
         // ---- coast lab (levels/coast-lab.ron; water-seams.md J1: the level the shore window, water map and joins are tried on) ----
@@ -1381,7 +1382,7 @@
             hour: 10.0,
             description: "The coast test level (water-seams.md J1): a 400 m sand beach turning round a rocky headland on a westerly swell, a lake at 5 m and a 12 m river to a mouth in a 72 m shore window, the land drawn through the terrain with grass, sand and rock layers. Panel: the simulated shore, the sea's wind and what the river water shows (cameras mouth, upstream, along-beach, headland, under, open-sea, overview)",
             look_for: "terrain land with sand, rock and grass layers by region; sea from the west; the lake at 5 m and the river down to its mouth on the beach",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "terrain.sand_look.enabled=true", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (
@@ -1795,7 +1796,7 @@
             camera: "790,+1.7,792,789,+1.7,799",
             hour: 12.0,
             kit: "terrain-blend",
-            flags: ["--weather", "clear"],
+            flags: ["--weather", "clear", "--set", "terrain.blend.enabled=true"],
             description: "Suran's corner at noon, eye height 5-8 m from a curved Hlaalu wall with rocks and trees around it: object-terrain blending (TR-BL1), the ground climbing softly onto the bases of statics; panel (Insert) switch blending on / off, sliders for its band, noise, minimum height and distance",
             look_for: "where the wall, the rocks and the tree trunk meet the ground: a soft transition (ground texture and normal climbing the base) with blending on, a hard seam with it off; nothing darker at the base, no streaks up the wall; walk away 20-80 m and watch for popping",
             checks: ["TR-BL1"],

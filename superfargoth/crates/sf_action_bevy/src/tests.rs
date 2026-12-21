@@ -386,7 +386,7 @@ fn write_idle(tick: Res<ActionTick>, mut characters: Query<&mut ActionCharacter>
 
 fn record_seat(mut seen: ResMut<SeatEvents>, characters: Query<&ActionCharacter>) {
     for c in &characters {
-        seen.0.extend(c.output.events.iter().filter(|e| matches!(e.kind, sf_action::EventKind::SeatEntered(_) | sf_action::EventKind::SeatRefused(_))));
+        seen.0.extend(c.output.events.iter().filter(|e| matches!(e.kind, EventKind::SeatEntered(_) | EventKind::SeatRefused(_))));
         seen.1.push(c.state.mov);
     }
 }
@@ -438,10 +438,10 @@ fn a_seat_aim_sits_with_no_press() {
     assert!(seen.1.contains(&enter), "never entered: {:?}", seen.1);
     let loop_at = seen.1.iter().position(|&k| k == sit).expect("sat within the ticks");
     assert!(loop_at <= 10 + 40, "sat after {loop_at} ticks");
-    let entered: Vec<_> = seen.0.iter().filter(|e| e.kind == sf_action::EventKind::SeatEntered(2)).collect();
+    let entered: Vec<_> = seen.0.iter().filter(|e| e.kind == EventKind::SeatEntered(2)).collect();
     assert_eq!(entered.len(), 1, "{:?}", seen.0);
     assert_eq!(entered[0].target, Some(seat.target));
-    assert!(!seen.0.iter().any(|e| matches!(e.kind, sf_action::EventKind::SeatRefused(_))), "{:?}", seen.0);
+    assert!(!seen.0.iter().any(|e| matches!(e.kind, EventKind::SeatRefused(_))), "{:?}", seen.0);
 }
 
 /// `AN26c`: a slot table with only seat clip slots (no `interact.sit.*`); offers the same claimed
@@ -515,10 +515,10 @@ fn seat_aliases_sit_on_clip_slots() {
     assert!(seen.1.contains(&enter), "never entered: {:?}", seen.1);
     let loop_at = seen.1.iter().position(|&k| k == sit).expect("sat within the ticks");
     assert!(loop_at <= 10 + 40, "sat after {loop_at} ticks");
-    let entered: Vec<_> = seen.0.iter().filter(|e| e.kind == sf_action::EventKind::SeatEntered(2)).collect();
+    let entered: Vec<_> = seen.0.iter().filter(|e| e.kind == EventKind::SeatEntered(2)).collect();
     assert_eq!(entered.len(), 1, "{:?}", seen.0);
     assert_eq!(entered[0].target, Some(sf_action::TargetId(9)));
-    assert!(!seen.0.iter().any(|e| matches!(e.kind, sf_action::EventKind::SeatRefused(_))), "{:?}", seen.0);
+    assert!(!seen.0.iter().any(|e| matches!(e.kind, EventKind::SeatRefused(_))), "{:?}", seen.0);
     assert!(!enter_slots.is_empty(), "no enter tick sampled");
     assert!(enter_slots.iter().all(|&s| s == Some(sf_action::SlotKey::of("interact.sit.enter"))), "{enter_slots:?}");
 }
@@ -528,8 +528,8 @@ fn seat_aliases_sit_on_clip_slots() {
 #[test]
 fn seat_clip_slots_without_aliases_refuse() {
     let (seen, enter_slots) = sit_through_aliases(None);
-    assert!(seen.0.iter().any(|e| matches!(e.kind, sf_action::EventKind::SeatRefused(2))), "{:?}", seen.0);
-    assert!(!seen.0.iter().any(|e| matches!(e.kind, sf_action::EventKind::SeatEntered(_))), "{:?}", seen.0);
+    assert!(seen.0.iter().any(|e| matches!(e.kind, EventKind::SeatRefused(2))), "{:?}", seen.0);
+    assert!(!seen.0.iter().any(|e| matches!(e.kind, EventKind::SeatEntered(_))), "{:?}", seen.0);
     assert!(enter_slots.is_empty(), "entered: {enter_slots:?}");
     assert!(seen.1.iter().skip(10).all(|&k| k == RuleKey::of("loco")), "{:?}", seen.1);
 }
