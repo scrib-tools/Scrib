@@ -17,12 +17,14 @@
 //! `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` (github.com/OpenMW/openmw); each module cites its
 //! files.
 
+mod autocalc;
 mod book;
 mod cast;
 mod mgef;
 mod source;
 mod stats;
 
+pub use autocalc::{AutoSpellActor, AutoSpellGmst, auto_player_spells};
 pub use book::{StartSpells, source_table, start_spells};
 pub use cast::{
     BaseChance, CastChanceIn, ChanceEffectIn, ModernCast, ModernCastIn, MwModernEffectRules, OpenMwEffectRules,
@@ -41,6 +43,8 @@ pub use stats::MAGNITUDE_STAT_EFFECTS;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_autocalc;
 #[cfg(test)]
 mod tests_book;
 #[cfg(test)]

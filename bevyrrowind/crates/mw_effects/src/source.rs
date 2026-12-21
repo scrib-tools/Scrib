@@ -154,7 +154,7 @@ fn range_of(range: EffectRange) -> Range {
 }
 
 /// The entry's MGEF info, if the effect has a record.
-fn info_of<'a>(fx: &'a MwEffects, e: &Effect) -> Result<&'a MwEffectInfo, i32> {
+pub(crate) fn info_of<'a>(fx: &'a MwEffects, e: &Effect) -> Result<&'a MwEffectInfo, i32> {
     let raw = i32::from(e.magic_effect as i16);
     usize::try_from(raw).ok().and_then(|i| fx.info(i)).filter(|i| i.has_record).ok_or(raw)
 }

@@ -405,3 +405,23 @@ fn stat_ops(app: &mut App, owner: StatOwner, ops: Vec<StatOp>) {
         .write_message(StatCommand::new(owner, CauseKind::Debug, ops));
     app.update();
 }
+
+/// Real records: a new mage's skills give them spells to cast; the untrained `player` record of the dev start gets
+/// none (A3b, player side).
+#[test]
+fn a_real_new_mage_has_spells_to_cast() {
+    let Some(game) = mw_testkit::game() else { return };
+    let table = std::sync::Arc::new(crate::stats::game_table(&game.db).unwrap());
+    let stats = crate::stats::MwStats { table, gmst: mw_stats::MwGmst::from_db(&game.db).0, db: game.db.clone() };
+    let player = game.db.get::<tes3::esp::Npc>(&RecordId::new("player")).unwrap();
+    let choice = mw_stats::Chargen {
+        race: game.db.get(&RecordId::new("high elf")),
+        female: false,
+        class: game.db.get(&RecordId::new("mage")),
+    };
+    assert!(choice.race.is_some() && choice.class.is_some());
+    let mage = stats.skill_spells(&mw_stats::chargen_ops(&stats.table, &stats.gmst, player, choice), &[]);
+    println!("a new high elf mage knows {mage:?}");
+    assert!(!mage.is_empty());
+    assert!(stats.skill_spells(&stats.player_ops(), &[]).is_empty());
+}

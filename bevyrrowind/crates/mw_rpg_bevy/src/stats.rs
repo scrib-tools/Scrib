@@ -90,7 +90,8 @@ impl MwStats {
     }
 
     /// The new player's start spells (`buildPlayer`): the `player` record's race's powers, then
-    /// `birthsign`'s spells; never the record's own list. `F_PCStart` autocalc spells: A3b.
+    /// `birthsign`'s spells, then the `F_PCStart` spells its skills are good enough for
+    /// (`mw_effects::auto_player_spells`); never the record's own list.
     pub fn player_spells(&self, birthsign: Option<&RecordId>) -> Vec<RecordId> {
         let player = RecordId::new(PLAYER_RECORD);
         let race = self.db.get::<Npc>(&player).and_then(|p| self.db.get::<Race>(&RecordId::new(&p.race)));
@@ -101,8 +102,27 @@ impl MwStats {
             }
             sign
         });
-        let lists = [race.map_or(&[][..], |r| &r.spells), sign.map_or(&[][..], |s| &s.spells)];
-        self.start_spells(&player, lists)
+        let powers = race.map_or(&[][..], |r| &r.spells);
+        let by_skill = self.skill_spells(&self.player_ops(), powers);
+        self.start_spells(&player, [powers, sign.map_or(&[][..], |s| &s.spells), &by_skill])
+    }
+
+    /// The `F_PCStart` spells of a new player with the init ops `ops` (their base attributes and skills). The dev
+    /// start's untrained `player` record gets none; a mage of character creation does.
+    pub(crate) fn skill_spells(&self, ops: &[StatOp], race_powers: &[String]) -> Vec<String> {
+        let base = |stat| ops.iter().rev().find_map(|op| match op {
+            StatOp::SetBase { stat: s, value } if *s == stat => Some(*value),
+            _ => None,
+        });
+        let who = mw_effects::AutoSpellActor {
+            attributes: self.table.idx.attributes.map(|i| base(i).unwrap_or(0.0)),
+            skills: self.table.idx.skills.map(|i| base(i).unwrap_or(0.0)),
+        };
+        let fx = mw_effects::MwEffects::from_db(&self.db);
+        let costs = mw_effects::MwEffectGmst::from_db(&self.db).0;
+        let auto = mw_effects::AutoSpellGmst::from_db(&self.db);
+        let spells = self.db.iter::<Spell>().map(|(_, s)| s);
+        mw_effects::auto_player_spells(&fx, (&costs, &auto, &self.gmst), spells, race_powers, &who)
     }
 
     fn start_spells<'a>(&self, who: &RecordId, lists: impl IntoIterator<Item = &'a [String]>) -> Vec<RecordId> {

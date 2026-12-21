@@ -172,7 +172,7 @@ effects.
 | **A1** table + first slice | `mw_effects`: MGEF table, magnitude stats in the stat table, A1 archetypes, SPEL/ALCH mapping | mapping and ops tests; real-install sweep |
 | **A2** potions | inventory use → `Inflict`, stack, consume; HUD icon list | drinking a Restore Health potion heals over its duration |
 | **A3** abilities + book init | race/birthsign/class spells, `Learn`/`Forget`, Permanent layer; stats S8 round trip | fortified attribute equal after a save round trip |
-| **A3b** autocalc spells | `autoCalcNpcSpells` (autocalc NPCs, before race powers), `autoCalcPlayerSpells` (`F_PCStart`, after the birthsign) | spell picks against hand-computed OpenMW results |
+| **A3b** autocalc spells | `autoCalcPlayerSpells` (`F_PCStart`, after the birthsign): built 2026-12-22, `mw_effects/src/autocalc.rs`, `MwStats::skill_spells`; the dev start's `player` record (every skill 5) gets none, a chargen mage 8. Open: `autoCalcNpcSpells` (autocalc NPCs, before race powers), with the first reader of an NPC's spells | spell picks against hand-computed OpenMW results |
 | **A4** MWScript | the table above `live` | interp tests per function |
 | **A5a** casting rules + host (built) | `OpenMwEffectRules` + `MwModernEffectRules`, `CastRequest`, self/touch casts, powers, console `cast` | chance formulas; power recharge |
 | **A5b** cast input | cast action + selected spell (`mw_player_bevy`), HUD spell slot and fail messages, first-person spell hand (FP-3) | headless input → `CastRequest` |
@@ -188,7 +188,7 @@ The drink's path (C32) is the pattern, so nothing new is invented.
 component `sf_action_bevy::ActionVariant` picks the move (names are the game's); `sf_combat_bevy::CastCue { who, at: Start | Release |
 Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
 
-**(b) Host, built 2026-12-22** (`mw_player_bevy` `combat.rs` `ReadiedCast`, `withhold_cast`; `mw_rpg_bevy` `cast/readied.rs`; tests `the_cast_key_plays_the_readied_spells_move`, `the_readied_spell_is_cast_at_the_moves_release`; in the game: a self power and a heal). Release 0.93 s of a 2.0 s clip, the same for the three. A cast that would be refused withholds the move and the press says why (the step plans again at the release). One more way to cast needs: a file. Left: the start spells (last bullet), casts tried on an NPC, hostility and crime of a harmful touch, a glow. As planned:
+**(b) Host, built 2026-12-22** (`mw_player_bevy` `combat.rs` `ReadiedCast`, `withhold_cast`; `mw_rpg_bevy` `cast/readied.rs`; tests `the_cast_key_plays_the_readied_spells_move`, `the_readied_spell_is_cast_at_the_moves_release`; in the game: a self power and a heal). Release 0.93 s of a 2.0 s clip, the same for the three. A cast that would be refused withholds the move and the press says why (the step plans again at the release). One more way to cast needs: a file. Left: casts tried on an NPC, hostility and crime of a harmful touch, a glow. As planned:
 - **`mw_player_bevy/src/combat.rs`**: component `ReadiedCast { variant: Option<TagId> }` like `QuickItem`; `withhold_item` also withholds
   `Cast` without one or while `Stance::Changing`, and writes `ActionVariant`; `set_stance` and `arm` keep the `Cast` bit as they keep `Item`'s.
 - **Sheet** `sword_1h.ron`: `cast_self`, `cast_touch`, `cast_target` (variants `self`, `touch`, `target`), copied from `use`; slots
@@ -203,7 +203,7 @@ Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
   `spawn_controls`, `keybind-gameplay-*` strings.
 - **Feedback**: `HudMarks` id `spell` (the name, a few seconds after a switch or cast), `Toasts` for `CastFailReason` (Fluent). Refuse a
   press the magicka does not cover before the clip plays: today's plan only runs at the release.
-- **Something to cast**: a new player knows only race powers and birthsign spells; port the start spells (`F_PCStart`, "A3b") with it.
+- **Something to cast**: a new player knows only race powers and birthsign spells; the start spells by skill are A3b (built).
 
 **(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window (U-P6).
 - **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).

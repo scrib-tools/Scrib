@@ -71,6 +71,24 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
+### C8a, first slice as planned (2026-12-22, by the agents overnight, owner to confirm; not built)
+
+A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet rows, stick, bounce, block) come on top with C8b.
+
+- **`sf_combat/src/projectile.rs`** (Bevy-free): `ProjectileSpec { radius, speed: (min, max), gravity_scale, drag, life_s, owner_grace_s,
+  light: Option<{ lumens, range_m }> }`, record kind `sf.combat.projectile` (needs `sf_records`; register it in both lists of `mw_mods/src/lib.rs`).
+  A live projectile keeps its spec by value and an opaque `token: u64` of the content instead of the `Delivery`, so combat never depends on effects.
+  `step(set, dt, probe, targets)`: one segment per tick against each target's `HurtShape` in the target's own frame (`p0 + feet - prev_feet`), entry point
+  = closest point backed off by `sqrt(R^2 - d^2)`, against `ProbeQuery::sphere` for the world; the earliest wins, ties to the lower `CharacterId`. A dodging
+  target (`iframes_at(clock).covers(HitMask(0))`) is passed through.
+- **`sf_combat_bevy/src/projectile.rs`**: plugin generic over the probe resource like `SfActionPlugin<G>` (the game's `G` is `sf_physics_bevy::Physics`),
+  in `FixedUpdate` after `CombatSystems::Step`; messages `LaunchProjectile` in, `ProjectileSpawned` and `ProjectileEnded { token, at, end: Character | World |
+  Expired }` out. Targets are the `Combatant`s.
+- **Game** (`mw_rpg_bevy/src/cast.rs` `deliver_casts`): `EffectRequest::Launch(d)` keeps `d` under a token and launches from the caster's chest along the
+  view; on the end `d.inflict()` lands on the body hit, and entries with an area on the others within it (`OpenMW` `explodeSpell`). `readied::leaves_as` then
+  offers target spells. Speed = the record's x the effects' mean MGEF speed (`fTargetSpellMaxSpeed` 1000 units/s = 14.3 m/s).
+- **Look**: the MGEF bolt static's NIF as `WorldAssetRoot(assets.load(model))` (particles run at run time) plus a light in the MGEF colour.
+
 ## Ranged sheet (C8b)
 
 - **Draw / charge** on the move (a `Heavy`-like hold, combat.md C3b): `MoveSpec.draw: Option<Draw { min_s, full_s, release:

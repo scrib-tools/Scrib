@@ -11,9 +11,8 @@
 //! its race's powers, then its birthsign's spells; never the player record's own list).
 //! Abilities, diseases and curses start their instance when learned (`Learn`, `sf_effects`):
 //! `OpenMW` `ActiveSpells::update` adds them from the spell list the same way.
-//! Not yet (adapter A3b): the autocalc spells of NPCs with the autocalc flag
-//! (`autocalcspell.cpp` `autoCalcNpcSpells`, before the race powers) and the new player's
-//! `F_PCStart` spells (`autoCalcPlayerSpells`, after the birthsign).
+//! The new player's `F_PCStart` spells, after the birthsign's: [`crate::auto_player_spells`]. Not yet: the
+//! autocalc spells of NPCs with the autocalc flag (`autoCalcNpcSpells`, before the race powers).
 
 use std::collections::BTreeSet;
 

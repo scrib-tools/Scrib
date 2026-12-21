@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Start spells by skill (A3b, player side): a new character knows the spells their skills can cast, by Morrowind's rule (a high elf mage: 8, a fire bite and a heal among them). The untrained default player gets none, so nothing shows until character creation. Tests only. The plan for flying spells is in `combat-delivery.md` C8a.
 - 2026-12-22 **The player casts** (A5b b): X casts the readied spell or power, Z readies the next, with Morrowind's own casting clips, the name on the HUD, a reason when refused, the school's sound. Self and touch spells; spells that only fly at a target wait for projectiles. Seen in the game: a self power and a heal. Not tried there: a touch spell on someone.
 - 2026-12-22 First steered run of the night's work: a real chest picked by roll and by hand, a trap disarmed, the walk key (1.6 m/s against 4 running), both shore levels in motion. Fixed from it: lock attempts now say what happened, the pick prompt names the thing, spoken lines stand above the replies, message boxes name the bound key (BG-367 to BG-370).
 - 2026-12-22 Locks: the key in the bag wins over the pick in the hand (BG-363), and a test on real chests and doors goes from the prompt through E to the open lock (BG-361). Walk key moved to Caps Lock (BG-360).
