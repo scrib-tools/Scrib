@@ -46,6 +46,11 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Content pipeline](engine/content-pipeline.md): VFS, records, mods, Morrowind ESM/BSA/NIF adapters, the bake steps and store
 [Content as data](engine/content-as-data.md): what is a text file and what is Rust, which file to edit for a routine, gesture, object use, schedule or clip, the census
 [Terrain and water](engine/terrain-and-water.md): baked tiles, clipmaps, CDLOD, far shadow map; FFT ocean, wave twin, shore, pools
+[Terrain](engine/terrain.md), [tiles](engine/terrain-tiles.md), [switches](engine/terrain-switches.md): bake, clipmaps, tile providers, far shadow map, ground shapes, selection gate
+[Water surface](engine/water-surface.md), [level map](engine/water-level-map.md), [switches](engine/water-switches.md): WaterPlugin, FFT ocean, clipmap, foam, M1-M4, visibility gate
+[Water bodies](engine/water-bodies.md): rivers, lakes, falls, spray, reactive water, rest bodies, networks off meshes, query across joins
+[Water shore](engine/water-shore.md), [shore window](engine/water-shore-window.md): shore bed, ground window, sand look, rim targets, Swash foam, window state machine
+[Swimming and floating](engine/swimming-and-floating.md): swimming FL-5c, floating BY-6
 [Textures](engine/textures.md): BCn KTX2 cook, de-light, normal-map companions, tangents, runtime layer
 [Physics](engine/physics.md): rapier world, collision from NIF, item bodies, carry, Rapier ragdolls, Delirium takeovers
 [Interaction](engine/interaction.md): smart-object defs and bake, point index, claims, focus and verbs, activation pipeline, seats, swing doors, rest hook

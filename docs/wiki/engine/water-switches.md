@@ -1,0 +1,29 @@
+# Water switches, tunables and visibility gate
+
+## What it does
+
+The water lane's tunables in the console and the opt-in visibility gate. Overview: [Terrain and water](terrain-and-water.md); surface: [Water surface](water-surface.md).
+
+## Switches and counters
+
+**Every water and swim tunable is in the console (TUN-W):** `mw_environment_bevy::water::LANE_TUNABLES` lists the lane's
+lists; each is in the app catalog (`bevyrrowind tunables --md`) and registered by the water setup (tests
+`every_lane_tunable_is_registered_by_the_water_setup`, `the_catalog_lists_every_water_and_swim_tunable`). Live: breaker foam
+`water.surf_foam.*` (into `WaterSurfFoam`), swim stroke `move.swim.vertical_ratio` / `pitch_below_m` (into every
+`ActionCharacter`, `swim.rs` `swim_stroke`). Read at start (Restart): surf shape `water.surf.*`, `water.shore.foam_full_breaking`
+(baked into the shore field, `water.rs` `shore_tunables`), lake/river mesh `water.lake.*` / `water.river.*`
+(`worldgen_water::settings`).
+
+**Water visibility gate (CW-10a, opt-in, built 2026-11-17, not measured):** without it the FFT, mips, snapshot, SSPR and
+velocity run in every exterior frame (the velocity redraw tests the view's depth in hardware, read-only, since 2026-12-07: `water.velocity.depth_test`, on; its shader test still decides) (the clipmap is one `NoFrustumCulling` mesh to the 32 km skirt). `set water.gate.visible on`
+(live both ways; `water.gate.margin_m` 16, `water.gate.idle_fft_s` 0.125; `sf_water_bevy/src/gate.rs`, bound in
+`mw_environment_bevy/src/water.rs` `bind_gate`). Frustum term (CPU): per `WaterCamera`, boxes where water can be drawn (the shore
+field's wet leaves, `sf_water::WetTiles`, plus the open sea around the field and the shown bodies, grown by the margin) culled by
+the frustum planes and a view-pyramid SAT; none left: that camera's snapshot, SSPR, velocity are not queued and the FFT runs every
+`idle_fft_s` with all cascades (foam stays current), re-entry runs every cascade and copies `prev_displacement` after the FFT (no
+stale motion). Occlusion term (GPU, same frame, no readback): the boxes are drawn depth-only after the opaque pass in an occlusion
+query (`water_gate.wesl`, `render.rs` `gate_probe`), resolved into the indirect arguments of the snapshot, SSPR and velocity
+(zero when no sample passed). The camera inside a box (shore, swimming) skips the probe. Counters: `sf_water_bevy::gate_stats()`
+(frustum closes, probes), GPU timer `water_gate`. On an island the frustum term rarely closes looking level (the sea is in every
+direction): the occlusion term is the one that saves in streets and valleys; the FFT (~0.16 ms) is only frustum-gated.
+
