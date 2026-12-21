@@ -591,6 +591,7 @@ fn the_moving_window_moves_the_gpu_grid_and_frees_it_on_release() {
         .world_mut()
         .spawn((
             Camera::default(),
+            Camera3d::default(),
             bevy_camera::RenderTarget::None { size: UVec2::ONE },
             GlobalTransform::from_translation(Vec3::new(0.0, 1.7, 0.0)),
         ))
