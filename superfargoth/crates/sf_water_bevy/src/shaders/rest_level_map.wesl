@@ -7,7 +7,8 @@
 // A texel no body covers takes the body's value from the first covered neighbour one map texel away (the
 // dilation of `water-seams.md` "2. The draw": a brook narrower than a texel stays visible under its banks).
 // Bodies run in the order `RestBodies` gives them (networks first, then higher priority), the first covered
-// body wins, as the CPU query's order. Mesh share (channel A's w, `water_common.wesl` `map_owner`): 1 where the
+// body wins, as the CPU query's order. One dispatch writes one strip of one level: the strips the sea default just
+// rewrote (the water stands still, so the rest of the map keeps its texels). Mesh share (channel A's w, `water_common.wesl` `map_owner`): 1 where the
 // body's own mesh draws it (`RestBody.drawn`, `water.network.draw` = `mesh`), 0 where the clipmap draws it; a
 // dilated texel is always 0: past the body's water the mesh may have no triangle, so the clipmap draws the body's
 // level there (under its banks) and a pixel never falls between the two.
@@ -19,6 +20,11 @@ struct LevelMapUniform {
     // texel size in metres, its side in metres; then (levels, texels, finest m, sea level render-space Y).
     origins: array<vec4<f32>, 14>,
     shape: vec4<f32>,
+}
+
+// As `water_level_map.wesl`: (level, axis: 0 = X column strip, 1 = Z row strip, start, count) in local texels.
+struct LevelMapStrip {
+    job: vec4<u32>,
 }
 
 struct RestUniform {
@@ -74,6 +80,7 @@ struct RestSample {
 @group(0) @binding(11) var<storage, read> rest_rings: array<vec4<u32>>;
 @group(0) @binding(12) var map_a: texture_storage_2d_array<rgba32float, write>;
 @group(0) @binding(13) var map_b: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(14) var<uniform> strip: LevelMapStrip;
 
 // Render-space XZ of local texel `texel`'s centre at `level` (as `water_level_map.wesl`).
 fn texel_centre(map_u: LevelMapUniform, level: u32, texel: vec2<u32>) -> vec2<f32> {
@@ -278,11 +285,10 @@ const REST_OFFSETS = array<vec2<f32>, 8>(
 
 @compute @workgroup_size(8, 8, 1)
 fn compose_rest(@builtin(global_invocation_id) id: vec3<u32>) {
-    let levels = u32(map.shape.x);
-    let n = u32(map.shape.y);
-    if (id.z >= levels || id.x >= n || id.y >= n || rest.count == 0u) { return; }
-    let level = id.z;
-    let texel = vec2<u32>(id.x, id.y);
+    let level = strip.job.x;
+    if (id.x >= strip.job.w || id.y >= u32(map.shape.y) || rest.count == 0u) { return; }
+    let along = strip.job.z + id.x;
+    let texel = select(vec2<u32>(id.y, along), vec2<u32>(along, id.y), strip.job.y == 0u);
     let xz = texel_centre(map, level, texel);
     let world = xz + rest.origin.xz;
     // First covered body at the texel itself, then the same over its eight neighbours one texel away.

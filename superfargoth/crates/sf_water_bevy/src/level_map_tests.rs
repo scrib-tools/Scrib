@@ -5,9 +5,9 @@
 use bevy_math::{DVec2, IVec3, Vec4};
 use bevy_render::render_resource::binding_types::uniform_buffer;
 use bevy_render::render_resource::{BindGroupLayoutDescriptor, BindGroupLayoutEntries, ShaderStages};
-use sf_water::level_map::LevelMapLayout;
+use sf_water::level_map::{Axis, LevelMapLayout, Strip};
 
-use crate::level_map::{LevelMapInput, LevelMapInputs, LevelMapSettings, LevelMapUniform, MAX_LEVELS, run_order, uniform_for};
+use crate::level_map::{LevelMapInput, LevelMapInputs, LevelMapRefresh, LevelMapSettings, LevelMapUniform, MAX_LEVELS, StillKey, run_order, still_strips, uniform_for};
 
 fn small() -> LevelMapLayout {
     LevelMapLayout { levels: 4, texels: 16, finest: 0.5 }
@@ -47,6 +47,7 @@ fn dummy(name: &str, priority: i32) -> LevelMapInput {
     LevelMapInput {
         name: name.into(),
         priority,
+        refresh: LevelMapRefresh::Live,
         shader: bevy_asset::Handle::default(),
         entry_point: "main".into(),
         layout: BindGroupLayoutDescriptor::new("test_input", &BindGroupLayoutEntries::sequential(ShaderStages::COMPUTE, (uniform_buffer::<LevelMapUniform>(false),))),
@@ -76,4 +77,31 @@ fn the_settings_make_the_layout() {
     let l = LevelMapSettings { levels: 40, texels: 0, finest_m: 0.25 }.layout();
     assert_eq!((l.levels, l.texels), (u32::try_from(MAX_LEVELS).expect("fits"), 2));
     assert!((l.finest - 0.25).abs() < 1e-9);
+}
+
+/// BG-355: a still camera writes no still texel (no strip, so no rest dispatch), a small step only the columns that
+/// came in, a live input's leftovers come on top, and a change refreshes every level whole.
+#[test]
+fn a_still_camera_rewrites_nothing() {
+    let l = LevelMapLayout::default();
+    let eye = DVec2::new(-202.6, 324.8);
+    assert_eq!(still_strips(&l, false, eye, eye, Vec::new()), []);
+    let step = still_strips(&l, false, eye, eye + DVec2::new(0.1, 0.0), Vec::new());
+    let texels: u32 = step.iter().map(|s| s.count * l.texels).sum();
+    assert!(!step.is_empty() && texels < l.texels * 8, "a 10 cm step writes a few columns, not {texels} texels");
+    let left = Strip { level: 2, axis: Axis::Z, start: 3, count: 4 };
+    assert_eq!(still_strips(&l, false, eye, eye, vec![left]), [left]);
+    let whole = still_strips(&l, true, eye, eye, Vec::new());
+    assert!(whole.len() == l.levels as usize && whole.iter().all(|s| s.covers_whole(l.texels)));
+}
+
+/// The still texels stay while nothing they are made of changes; a floating origin shift does not count as a change.
+#[test]
+fn a_new_body_shore_or_sea_level_refreshes_the_map() {
+    let id = |n: u128| bevy_asset::AssetId::Uuid { uuid: bevy_asset::uuid::Uuid::from_u128(n) };
+    let key = StillKey { rest: 3, shore: (id(1), id(2)), sea_level: 12.5 };
+    assert!(key.holds(&StillKey { sea_level: 12.500_01, ..key }));
+    assert!(!key.holds(&StillKey { rest: 4, ..key }));
+    assert!(!key.holds(&StillKey { shore: (id(3), id(2)), ..key }));
+    assert!(!key.holds(&StillKey { sea_level: 12.6, ..key }));
 }

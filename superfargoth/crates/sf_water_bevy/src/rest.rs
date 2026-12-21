@@ -22,14 +22,12 @@ use bevy_render::render_resource::{
     StorageTextureAccess, TextureFormat, TextureSampleType,
 };
 use bevy_render::{Extract, ExtractSchedule, RenderApp};
+use sf_water::level_map::{Axis, Strip};
 use sf_water::{NetworkRest, ShapeKind, ShapeRest, WaterLevels};
 use wgpu::util::DeviceExt as _;
 
-use crate::level_map::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapPrepare, LevelMapUniform, LevelMapWork, MAX_LEVELS};
+use crate::level_map::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapPrepare, LevelMapRefresh, LevelMapStrip, LevelMapUniform, LevelMapWork, strip_dispatch};
 use crate::WaterParams;
-
-/// Compute workgroup side of `compose_rest` (`rest_level_map.wesl`).
-const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
 
 /// The source of a rest body's water (`water-seams.md` J4).
 #[derive(Clone, Debug)]
@@ -196,6 +194,8 @@ pub(crate) struct RestUniform {
 pub(crate) struct RestGpu {
     pub(crate) revision: u64,
     pub(crate) count: u32,
+    /// Each body's world XZ box (min x, min z, max x, max z), for skipping strips no body touches.
+    pub(crate) boxes: Vec<[f64; 4]>,
     pub(crate) bodies: wgpu::Buffer,
     pub(crate) cells: wgpu::Buffer,
     pub(crate) slots: wgpu::Buffer,
@@ -220,6 +220,7 @@ fn push_i32(out: &mut Vec<u8>, v: i32) {
 pub(crate) fn build_gpu(device: &wgpu::Device, bodies: &[RestBody], revision: u64) -> Option<RestGpu> {
     let (mut body_bytes, mut cells, mut slots, mut cuts, mut shape, mut rings) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut count = 0_u32;
+    let mut boxes = Vec::new();
     for body in bodies {
         let Some((lo, hi)) = (match &body.source {
             RestBodySource::Network(n) => n.bounds,
@@ -308,6 +309,7 @@ pub(crate) fn build_gpu(device: &wgpu::Device, bodies: &[RestBody], revision: u6
                 cut_range = [0, 0, shape_base, shape_count];
             }
         }
+        boxes.push([lo[0], lo[1], hi[0], hi[1]].map(f64::from));
         // RestBody: bounds, grid, info, ranges, cuts, shape (96 B).
         for v in [lo[0], lo[1], hi[0], hi[1]] {
             push_f32(&mut body_bytes, v);
@@ -333,6 +335,7 @@ pub(crate) fn build_gpu(device: &wgpu::Device, bodies: &[RestBody], revision: u6
     Some(RestGpu {
         revision,
         count,
+        boxes,
         bodies: buffer("rest_bodies", &body_bytes),
         cells: buffer("rest_cells", &cells),
         slots: buffer("rest_slots", &slots),
@@ -342,7 +345,7 @@ pub(crate) fn build_gpu(device: &wgpu::Device, bodies: &[RestBody], revision: u6
     })
 }
 
-/// The input's bind group layout (`group(0)`, bindings 0-13).
+/// The input's bind group layout (`group(0)`, bindings 0-14).
 pub(crate) fn rest_level_map_layout() -> BindGroupLayoutDescriptor {
     let filtered = TextureSampleType::Float { filterable: true };
     BindGroupLayoutDescriptor::new(
@@ -364,6 +367,7 @@ pub(crate) fn rest_level_map_layout() -> BindGroupLayoutDescriptor {
                 storage_buffer_read_only_sized(false, None),
                 texture_storage_2d_array(TextureFormat::Rgba32Float, StorageTextureAccess::WriteOnly),
                 texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                uniform_buffer::<LevelMapStrip>(false),
             ),
         ),
     )
@@ -395,8 +399,24 @@ fn world_origin(frame: &LevelMapFrame) -> [f32; 3] {
     [o.x as f32 * cell, o.y as f32 * cell, o.z as f32 * cell]
 }
 
-/// The input's prepare closure: packs the snapshot into storage buffers when its revision changed, then
-/// binds them with the map uniform and the default's ground inputs. `None` with no drawable bodies.
+/// Whether a strip of the map, grown by the one texel of dilation, touches any of the boxes (world XZ min, max).
+fn strip_touches(strip: &Strip, frame: &LevelMapFrame, boxes: &[[f64; 4]]) -> bool {
+    let layout = &frame.layout;
+    let t = layout.texel_size(strip.level);
+    let low = layout.low_corner(strip.level, frame.eye);
+    let (from, to) = (f64::from(strip.start) * t, f64::from(strip.start + strip.count) * t);
+    let side = layout.side(strip.level);
+    let (x, z) = match strip.axis {
+        Axis::X => ((from, to), (0.0, side)),
+        Axis::Z => ((0.0, side), (from, to)),
+    };
+    let (x0, x1, z0, z1) = (low.x + x.0 - t, low.x + x.1 + t, low.y + z.0 - t, low.y + z.1 + t);
+    boxes.iter().any(|b| b[0] <= x1 && b[2] >= x0 && b[1] <= z1 && b[3] >= z0)
+}
+
+/// The input's prepare closure, once per strip the map rewrites: packs the snapshot into storage buffers when its
+/// revision changed, then binds them with the map uniform, the strip and the default's ground inputs. `None` with no
+/// drawable body in the strip.
 fn prepare_rest_input(shared: &Mutex<RestMapShared>, ctx: &LevelMapPrepare<'_>) -> Option<LevelMapWork> {
     let mut shared = shared.lock().ok()?;
     let current = shared.snapshot.clone();
@@ -405,6 +425,10 @@ fn prepare_rest_input(shared: &Mutex<RestMapShared>, ctx: &LevelMapPrepare<'_>) 
         shared.gpu = build_gpu(device, &current.bodies, shared.revision);
     }
     let gpu = shared.gpu.as_ref()?;
+    let (strip, strip_binding) = ctx.strip.clone()?;
+    if !strip_touches(&strip, ctx.frame, &gpu.boxes) {
+        return None;
+    }
     let origin = world_origin(ctx.frame);
     let uniform = RestUniform { origin: Vec4::new(origin[0], origin[1], origin[2], 0.0), count: gpu.count, pad0: 0, pad1: 0, pad2: 0 };
     let mut bytes = UniformBuffer::new(Vec::<u8>::new());
@@ -434,11 +458,10 @@ fn prepare_rest_input(shared: &Mutex<RestMapShared>, ctx: &LevelMapPrepare<'_>) 
             wgpu::BindGroupEntry { binding: 11, resource: zero.rings.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 12, resource: BindingResource::TextureView(map_a) },
             wgpu::BindGroupEntry { binding: 13, resource: BindingResource::TextureView(map_b) },
+            wgpu::BindGroupEntry { binding: 14, resource: strip_binding },
         ],
     });
-    let layout = ctx.frame.layout;
-    let dispatch = [layout.texels.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), layout.levels.min(u32::try_from(MAX_LEVELS).unwrap_or(u32::MAX))];
-    // The rest bodies refresh the map whole when they change (their revision), so they report no cover.
+    let dispatch = strip_dispatch(&strip, ctx.frame.layout.texels);
     Some(LevelMapWork { bind_group: bevy_render::render_resource::BindGroup::from(group), dispatch, covers: Vec::new() })
 }
 
@@ -463,6 +486,8 @@ pub(crate) fn build(app: &mut App) {
             name: "rest".to_string(),
             // Rest inputs after the sea default and below the live shore window (100).
             priority: 10,
+            // Still water: written where the map's strips are, not every frame (BG-355).
+            refresh: LevelMapRefresh::Strips,
             shader,
             entry_point: "compose_rest".to_string(),
             layout: rest_level_map_layout(),

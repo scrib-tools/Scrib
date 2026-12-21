@@ -113,7 +113,7 @@ use sf_water::{mirror_plane, nearest_plane, origin_phase, WaterLevels, Cascades,
 use sf_water::level_map::LevelMapLayout;
 
 pub use material::{LocalSwellUniform, WaterExt, WaterKey, WaterMaterial, WaterParams};
-pub use level_map::{add_level_map_input, uniform_for, LevelMapFrame, LevelMapInput, LevelMapInputs, LevelMapPrepare, LevelMapSettings, LevelMapUniform, LevelMapWork, MAX_LEVELS};
+pub use level_map::{add_level_map_input, uniform_for, LevelMapFrame, LevelMapInput, LevelMapInputs, LevelMapPrepare, LevelMapRefresh, LevelMapSettings, LevelMapUniform, LevelMapWork, MAX_LEVELS};
 pub use rest::{RestBodies, RestBody, RestBodySource, RestLevels, RestSnapshot};
 /// The local swell around a shore square (`sf_water::LocalSwell`; S3b): `sf_shore_bevy` publishes [`WaterLocalSwell`],
 /// the host hands the same swell to the CPU water query (`WorldspaceWater::set_local_swell`).

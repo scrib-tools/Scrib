@@ -8,7 +8,7 @@
 use bevy_math::{DVec2, DVec3, IVec3, Vec4};
 use bevy_render::render_resource::encase::UniformBuffer;
 use bevy_render::render_resource::ShaderType;
-use sf_water::level_map::LevelMapLayout;
+use sf_water::level_map::{Axis, LevelMapLayout, Strip};
 use sf_water::network::{Area, Inflow, Network, NetworkInput, NetworkSettings, Outlet};
 use sf_water::query::WorldspaceWater;
 use sf_water::records::{RiverPoint, WaterBody, WaterKind, WaterShape, WaveTerms};
@@ -16,7 +16,7 @@ use sf_coords::WorldPos;
 use sf_water::{NetworkRest, RecordId, ShapeRest, WorldspaceId};
 use wgpu::util::DeviceExt as _;
 
-use crate::level_map::uniform_for;
+use crate::level_map::{still_strips, strip_dispatch, strip_job, uniform_for};
 use crate::rest::{RestBodies, RestBodySource, RestGpu, RestUniform};
 
 const TEXELS: u32 = 32;
@@ -149,10 +149,13 @@ fn run_rest(
     gpu: &RestGpu,
     origin: [f32; 3],
     map: (&wgpu::TextureView, &wgpu::TextureView),
+    strips: &[Strip],
 ) {
     let map_buf = uniform_buf(device, &bytes(map_uniform));
     let water_buf = uniform_buf(device, &bytes(water));
     let rest_buf = uniform_buf(device, &bytes(&RestUniform { origin: Vec4::new(origin[0], origin[1], origin[2], 0.0), count: gpu.count, pad0: 0, pad1: 0, pad2: 0 }));
+    let groups: Vec<(wgpu::BindGroup, [u32; 3])> = strips.iter().map(|strip| {
+    let strip_buf = uniform_buf(device, &bytes(&strip_job(strip)));
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("rest_level_map"),
         layout: &pipeline.get_bind_group_layout(0),
@@ -171,14 +174,19 @@ fn run_rest(
             wgpu::BindGroupEntry { binding: 11, resource: gpu.rings.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(map.0) },
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(map.1) },
+            wgpu::BindGroupEntry { binding: 14, resource: strip_buf.as_entire_binding() },
         ],
     });
+    (group, strip_dispatch(strip, TEXELS))
+    }).collect();
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(TEXELS.div_ceil(8), TEXELS.div_ceil(8), LEVELS);
+        for (group, d) in &groups {
+            pass.set_bind_group(0, group, &[]);
+            pass.dispatch_workgroups(d[0], d[1], d[2]);
+        }
     }
     queue.submit([encoder.finish()]);
 }
@@ -249,7 +257,7 @@ fn the_rest_input_reads_the_network_like_the_cpu_and_dilates_one_texel() {
     let (map_a, map_a_view) = map_texture(&device, wgpu::TextureFormat::Rgba32Float);
     let (map_b, map_b_view) = map_texture(&device, wgpu::TextureFormat::Rgba16Float);
     seed_default(&queue, &map_a, &map_b);
-    run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view));
+    run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view), &still_strips(&layout, true, eye, eye, Vec::new()));
     let a = read_map(&device, &queue, &map_a, 16);
     let b = read_map(&device, &queue, &map_b, 8);
 
@@ -378,7 +386,11 @@ fn the_rest_input_reads_guide_bodies_like_the_query() {
     let (map_a, map_a_view) = map_texture(&device, wgpu::TextureFormat::Rgba32Float);
     let (map_b, map_b_view) = map_texture(&device, wgpu::TextureFormat::Rgba16Float);
     seed_default(&queue, &map_a, &map_b);
-    run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view));
+    // In strips that make up each level, columns on the even ones and rows on the odd: the same map as in one piece.
+    let pieces: Vec<Strip> = (0..LEVELS)
+        .flat_map(|level| [(0, 5), (5, 11), (16, TEXELS - 16)].map(|(start, count)| Strip { level, axis: if level % 2 == 0 { Axis::X } else { Axis::Z }, start, count }))
+        .collect();
+    run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view), &pieces);
     let a = read_map(&device, &queue, &map_a, 16);
     let b = read_map(&device, &queue, &map_b, 8);
 

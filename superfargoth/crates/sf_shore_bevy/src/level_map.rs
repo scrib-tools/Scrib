@@ -22,7 +22,7 @@ use bevy_render::render_resource::{
     StorageTextureAccess, TextureFormat, TextureSampleType,
 };
 use bevy_shader::Shader;
-use sf_water_bevy::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapPrepare, LevelMapUniform, LevelMapWork, MAX_LEVELS};
+use sf_water_bevy::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapPrepare, LevelMapRefresh, LevelMapUniform, LevelMapWork, MAX_LEVELS};
 
 /// Compute workgroup side of `compose_shore` (`shore_level_map.wesl`).
 const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
@@ -212,6 +212,7 @@ pub(crate) fn register(app: &mut App, shader: Handle<Shader>) {
             name: "shore".to_string(),
             // Live input: above the sea default and the rest inputs to come (`water-seams.md` priority).
             priority: 100,
+            refresh: LevelMapRefresh::Live,
             shader,
             entry_point: "compose_shore".to_string(),
             layout: shore_level_map_layout(),

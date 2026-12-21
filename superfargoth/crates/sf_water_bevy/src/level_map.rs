@@ -114,11 +114,23 @@ pub struct LevelMapWork {
     pub dispatch: [u32; 3],
     /// The texels this work writes, `(level, [x0, z0, x1, z1])` in the level's local texels (exclusive end), when it
     /// writes a bounded part of the map: the map recomposes once the texels a later frame's work no longer covers
-    /// (S4). Empty for an input that refreshes the map itself when its content leaves (the rest bodies' revision).
+    /// (S4). Only read of live inputs; a [`LevelMapRefresh::Strips`] input leaves it empty.
     pub covers: Vec<(u32, [u32; 4])>,
 }
 
+/// When an input writes its texels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelMapRefresh {
+    /// Its water changes every frame (the shore window): `prepare` runs once per frame.
+    Live,
+    /// Its water stands still (the rest bodies): `prepare` runs once per strip the sea default rewrites this frame
+    /// (entered by the eye's move, left by a live input, or every level whole after a change), never for the rest of
+    /// the map. With a still camera it writes nothing.
+    Strips,
+}
+
 /// What an input's `prepare` sees this frame.
+#[derive(Clone)]
 pub struct LevelMapPrepare<'a> {
     pub device: &'a RenderDevice,
     /// The pipeline cache: `get_bind_group_layout(&input.layout)` gives the layout its pipeline uses (M3).
@@ -141,17 +153,22 @@ pub struct LevelMapPrepare<'a> {
     pub shore_sampler: &'a bevy_render::render_resource::Sampler,
     /// The shore's bed slope texture (binding 4 of the default layout).
     pub bed: &'a TextureView,
+    /// The strip to write and its uniform's binding (`LevelMapStrip`: level, axis 0 = X / 1 = Z, start, count) for a
+    /// [`LevelMapRefresh::Strips`] input; `None` for a live one.
+    pub strip: Option<(Strip, BindingResource<'a>)>,
 }
 
 /// One input pass of the water level map (`water-seams.md` "1. The map": live inputs such as the shore
-/// window, M3, and later rest bodies and volume tops). The compose runs inputs every frame in ascending
-/// `priority` (higher overwrites lower) after the sea default; each writes whole texels (both channels)
-/// where its own mask says, through the map's write-storage views.
+/// window, M3, and later rest bodies and volume tops). The compose runs inputs in ascending `priority` (higher
+/// overwrites lower) after the sea default, as often as their `refresh` says; each writes whole texels (both
+/// channels) where its own mask says, through the map's write-storage views.
 pub struct LevelMapInput {
     /// Name for the pipeline label and logs.
     pub name: String,
     /// Higher runs later and overwrites lower.
     pub priority: i32,
+    /// Every frame, or only the strips the sea default rewrites.
+    pub refresh: LevelMapRefresh,
     /// The compute shader.
     pub shader: Handle<Shader>,
     /// Its compute entry point.
@@ -231,9 +248,8 @@ pub(crate) struct LevelMapGpu {
     map_ids: Option<(AssetId<Image>, AssetId<Image>)>,
     /// (world eye, layout) of the last frame that composed; `None`: the textures are new.
     shown: Option<(DVec2, LevelMapLayout)>,
-    /// The rest bodies' revision the map was last refreshed for (J4): a change refreshes the map whole,
-    /// so a body that changed or left leaves no texels behind.
-    rest_revision: Option<u64>,
+    /// What the still texels were last composed from: a change refreshes the map whole.
+    key: Option<StillKey>,
     /// Moved levels this frame: (level, bind group).
     shifts: Vec<(u32, BindGroup)>,
     steps: Vec<(BindGroup, [u32; 3])>,
@@ -241,6 +257,52 @@ pub(crate) struct LevelMapGpu {
     /// Per input: the eye and the texel rectangles its last work covered (S4).
     covered: Vec<(DVec2, Vec<CoveredRect>)>,
     ran: AtomicBool,
+}
+
+/// What the texels that no live input writes depend on besides the eye and the layout. The map keeps them from frame
+/// to frame, so a change of any of these refreshes the map whole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StillKey {
+    /// The rest bodies' revision (J4): a body that changed or left leaves no texels behind.
+    pub(crate) rest: u64,
+    /// The sea's shore field and bed slope images (the default's ground).
+    pub(crate) shore: (AssetId<Image>, AssetId<Image>),
+    /// World Y of the sea level: levels and ground are stored relative to it.
+    pub(crate) sea_level: f64,
+}
+
+impl StillKey {
+    /// Whether texels composed for `self` still hold for `now` (the sea level within a millimetre: a floating origin
+    /// shift rounds it).
+    pub(crate) fn holds(&self, now: &Self) -> bool {
+        const SAME_LEVEL_M: f64 = 1e-3; // tunables: const (maths: f32 rounding of a render-space height)
+        self.rest == now.rest && self.shore == now.shore && (self.sea_level - now.sea_level).abs() < SAME_LEVEL_M
+    }
+}
+
+/// The strips whose still texels are written this frame: every level whole when `fresh`, else what the eye's move
+/// brought in plus what the live inputs left. Empty for a still camera.
+pub(crate) fn still_strips(layout: &LevelMapLayout, fresh: bool, old_eye: DVec2, eye: DVec2, uncovered: Vec<Strip>) -> Vec<Strip> {
+    if fresh {
+        return (0..layout.levels).map(|level| Strip { level, axis: Axis::X, start: 0, count: layout.texels }).collect();
+    }
+    let mut strips = layout.dirty_strips(old_eye, eye);
+    strips.extend(uncovered);
+    strips
+}
+
+/// The compute dispatch over one strip: its texels across, the level's side along.
+pub(crate) fn strip_dispatch(strip: &Strip, texels: u32) -> [u32; 3] {
+    [strip.count.div_ceil(WORKGROUP), texels.div_ceil(WORKGROUP), 1]
+}
+
+/// The strip as its uniform.
+pub(crate) fn strip_job(strip: &Strip) -> LevelMapStrip {
+    let axis = match strip.axis {
+        Axis::X => 0,
+        Axis::Z => 1,
+    };
+    LevelMapStrip { job: UVec4::new(strip.level, axis, strip.start, strip.count) }
 }
 
 /// A texel rectangle an input covered: (level, `[x0, z0, x1, z1]` local texels, exclusive end).
@@ -408,12 +470,14 @@ pub(crate) fn prepare(
     gpu.input_steps.clear();
     *gpu.ran.get_mut() = false;
     let (Some(frame), Some(ids)) = (state.level_map.as_ref(), state.images.filter(|_| state.active && !views.is_empty())) else { return };
-    if let Some(rest) = rest {
-        let rev = rest.revision();
-        if gpu.rest_revision != Some(rev) {
-            gpu.rest_revision = Some(rev);
-            gpu.shown = None;
-        }
+    let key = StillKey {
+        rest: rest.map_or(0, |r| r.revision()),
+        shore: (ids.shore, ids.shore_bed),
+        sea_level: f64::from(frame.sea_level) + f64::from(frame.origin_cell.y) * f64::from(sf_coords::GRID_CELL),
+    };
+    if gpu.key.is_none_or(|k| !k.holds(&key)) {
+        gpu.key = Some(key);
+        gpu.shown = None;
     }
     if gpu.pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() || gpu.shift_pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() {
         return;
@@ -469,24 +533,24 @@ pub(crate) fn prepare(
             gpu.shifts.push((*level, group));
         }
     }
-    // The inputs first: the texels they stop covering this frame are recomposed by the default below (S4).
+    let ctx = LevelMapPrepare {
+        device: &device,
+        cache: &cache,
+        frame,
+        uniform: &uniform,
+        map_binding: map_binding.clone(),
+        map_a: &map_a.texture_view,
+        map_b: &map_b.texture_view,
+        water_binding: water_binding.clone(),
+        shore: &shore.texture_view,
+        shore_sampler: &shore.sampler,
+        bed: &bed.texture_view,
+        strip: None,
+    };
+    // The live inputs first: the texels they stop covering this frame are recomposed below (S4).
     gpu.covered.resize_with(inputs.inputs.len(), || (frame.eye, Vec::new()));
     let mut uncovered: Vec<Strip> = Vec::new();
-    for i in run_order(&inputs.inputs) {
-        let input = &mut inputs.inputs[i];
-        let ctx = LevelMapPrepare {
-            device: &device,
-            cache: &cache,
-            frame,
-            uniform: &uniform,
-            map_binding: map_binding.clone(),
-            map_a: &map_a.texture_view,
-            map_b: &map_b.texture_view,
-            water_binding: water_binding.clone(),
-            shore: &shore.texture_view,
-            shore_sampler: &shore.sampler,
-            bed: &bed.texture_view,
-        };
+    for (i, input) in inputs.inputs.iter_mut().enumerate().filter(|(_, input)| input.refresh == LevelMapRefresh::Live) {
         let work = (input.prepare)(&ctx);
         let covers = work.as_ref().map_or_else(Vec::new, |w| w.covers.clone());
         let (old_eye_i, old_covers) = std::mem::replace(&mut gpu.covered[i], (frame.eye, covers));
@@ -497,22 +561,17 @@ pub(crate) fn prepare(
             gpu.input_steps.push((i, work.bind_group, work.dispatch));
         }
     }
+    // Then the strips: the sea default, and every still input over the same ones.
     let default_layout = cache.get_bind_group_layout(&default_layout());
-    let strips: Vec<Strip> = if fresh {
-        (0..layout.levels).map(|level| Strip { level, axis: Axis::X, start: 0, count: layout.texels }).collect()
-    } else {
-        let mut strips = layout.dirty_strips(old_eye, frame.eye);
-        strips.extend(uncovered);
-        strips
-    };
-    for strip in strips {
-        let axis = match strip.axis {
-            Axis::X => 0,
-            Axis::Z => 1,
-        };
-        let mut job = UniformBuffer::from(LevelMapStrip { job: UVec4::new(strip.level, axis, strip.start, strip.count) });
+    for strip in still_strips(&layout, fresh, old_eye, frame.eye, uncovered) {
+        let mut job = UniformBuffer::from(strip_job(&strip));
         job.write_buffer(&device, &queue);
         let Some(job_binding) = job.binding() else { continue };
+        for (i, input) in inputs.inputs.iter_mut().enumerate().filter(|(_, input)| input.refresh == LevelMapRefresh::Strips) {
+            if let Some(work) = (input.prepare)(&LevelMapPrepare { strip: Some((strip, job_binding.clone())), ..ctx.clone() }) {
+                gpu.input_steps.push((i, work.bind_group, work.dispatch));
+            }
+        }
         let group = device.create_bind_group(
             "water_level_map_default",
             &default_layout,
@@ -527,8 +586,10 @@ pub(crate) fn prepare(
                 job_binding,
             )),
         );
-        gpu.steps.push((group, [strip.count.div_ceil(WORKGROUP), layout.texels.div_ceil(WORKGROUP), 1]));
+        gpu.steps.push((group, strip_dispatch(&strip, layout.texels)));
     }
+    let rank = run_order(&inputs.inputs);
+    gpu.input_steps.sort_by_key(|(i, ..)| rank.iter().position(|r| r == i));
     if gpu.shifts.is_empty() && gpu.steps.is_empty() && gpu.input_steps.is_empty() {
         return;
     }
