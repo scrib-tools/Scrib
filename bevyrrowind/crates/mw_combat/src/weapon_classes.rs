@@ -119,9 +119,11 @@ mod tests {
         let (t, issues) = WeaponClasses::or_shipped(Ok(WEAPON_CLASSES.clone()));
         assert_eq!(issues, Vec::<String>::new());
         assert_eq!(t, WeaponClasses::shipped());
-        assert!(t.default.is_some() && t.classes.len() == 2);
+        assert!(t.default.is_some());
         assert!(t.rows().all(|r| r.launcher() != (sheet_path(&r.sheet) == crate::SWORD_1H_PATH)), "a launcher has its own sheet, the rest the sword's");
-        assert_eq!((&t.classes["bow"].types[..], &t.classes["bow"].ammo[..]), (&["bow".to_owned()][..], &["arrow".to_owned()][..]));
+        for (class, ammo) in [("bow", "arrow"), ("crossbow", "bolt")] {
+            assert_eq!((&t.classes[class].types[..], &t.classes[class].ammo[..]), (&[class.to_owned()][..], &[ammo.to_owned()][..]));
+        }
     }
 
     #[test]

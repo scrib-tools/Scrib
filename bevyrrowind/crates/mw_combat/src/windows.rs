@@ -608,6 +608,29 @@ mod tests {
     }
 
     /// `WeaponOneHand` slash keys of the male set (`AN32a` digest), section start at 10 s of the group.
+    /// A crossbow's `Min Attack` and `Max Attack` are one key (combat-clips.md: 0.200 = 0.200 / 0.333 s): one draw length, always
+    /// full strength, and the click and the reload stay the sheet's.
+    #[test]
+    fn the_crossbow_sheet_cooks_one_draw_length_from_one_key() {
+        let mut def = crate::read_sheet(&crate::shipped_sheet("crossbow").unwrap(), &crate::shipped_sheet).expect("crossbow.ron and what it includes");
+        let authored = def.clone();
+        let keys = ShotKeys { min_attack: 0.2, max_attack: 0.2, release: 0.133, loose_len: 1.0 };
+        assert_eq!(cook_shot(&mut def, &|d, l| ((d, l) == ("shoot.crossbow.draw", "shoot.crossbow.loose")).then_some(keys), &WindowParams::default()), ["draw"]);
+        assert_eq!(def.moves["draw"], authored.moves["draw"]);
+        assert!(approx_windows(&def.moves["loose"].windows, &authored.moves["loose"].windows), "{:?}", def.moves["loose"].windows);
+        assert_eq!(def.moves["loose"].hits, authored.moves["loose"].hits);
+        let len = |s: &str| Some(match s {
+            "shoot.crossbow.draw" => 0.2,
+            "shoot.crossbow.hold" => 0.0,
+            _ => 1.2,
+        });
+        let sheet = sf_combat::compile(&def, &len).expect("compiles");
+        assert!(sheet.warnings.is_empty(), "{:?}", sheet.warnings);
+        let draw = sheet.moves.moves[&sheet.rule_key("draw")].draw.unwrap();
+        assert!(draw.strength(draw.min) >= 1.0 && draw.reload > sf_action::ClockTime::ZERO);
+        assert!(sheet.rules.iter().any(|r| r.commit && r.hold));
+    }
+
     fn one_hand_slash() -> Vec<(f32, &'static str)> {
         let s = 10.0;
         vec![

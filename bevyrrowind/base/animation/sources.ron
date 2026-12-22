@@ -630,6 +630,22 @@
       root: Progress,
       fallback: Clip("BowAndArrow@shoot.loose"),
     ),
+    // The crossbow (`crossbow.ron`): its Min and Max Attack are one key, so its draw is the short raise before it.
+    "shoot.crossbow.draw": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("Crossbow@shoot.draw"),
+    ),
+    "shoot.crossbow.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("Crossbow@shoot.hold"),
+    ),
+    "shoot.crossbow.loose": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("Crossbow@shoot.loose"),
+    ),
     // Rolls: Morrowind has none, so no fallback (a roll without a clip refuses the move).
     "dodge.roll.fwd": (
       graph: "humanoid",

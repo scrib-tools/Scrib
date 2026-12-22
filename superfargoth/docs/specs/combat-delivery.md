@@ -189,7 +189,16 @@ game sheet draws yet and nothing launches a shot.
     keeps its aim until it has left. The camera stays out through the loose, so it does not swing between two quick shots.
   - Reticle: a ring at the screen's centre in both views, closing in with the draw (held time over full time), another colour at full draw. Drawing at a
     locked target the ring stays in the centre as the gauge and the dot is on the target, where the arrow goes. Look speed is not slowed.
-- Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
+- **Crossbow** (S6, first part, 2026-12-22; decided by the agents, owner to confirm; never seen): `crossbow.ron`, a class row and the record `bolt`,
+  behind the same switch; off, it swings as the sword does. Always at full strength: its least and full draw are one key, 0.2 s in.
+  - `draw.commit`: a click shoots once at `min`, however early it was let go; held, it aims until let go. A click made just before the draw may start
+    counts too. The button lost to a menu, or a load even after a click, drops the draw and keeps the bolt.
+  - `draw.reload` (2.5 s): from the moment the shot leaves, the draw's buttons are refused for that sheet; it runs on through dodges and weapon
+    swaps; a load clears it (`FightState` is not saved), as does a new body. A press during the reload is dropped, not kept for its end.
+  - The ring shows the reload closing in, aiming or not, then vanishes, or stays closed in the full colour while aiming.
+  - Guesses: the 2.5 s, the bolt's flight (the arrow's numbers), stamina and slowdown (the bow's). No source was opened for how games let a crossbow
+    be held or clicked, nor for a reload that starts by itself. The clip's own reload motion in the loose is unchecked on an install.
+- Not yet: throwing weapons, an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

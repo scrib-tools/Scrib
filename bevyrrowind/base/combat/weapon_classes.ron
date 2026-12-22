@@ -6,7 +6,7 @@
 // and it is drawn only with such ammunition equipped (`mw.combat.ranged.enabled`; off, it plays the default row). Types: short_blade_1h, long_blade_1h, long_blade_2h, blunt_1h, blunt_2h_close,
 // blunt_2h_wide (staves), spear, axe_1h, axe_2h, bow, crossbow, thrown, arrow, bolt, and none (bare hands).
 (
-    // Every type without a row of its own: today the two-handers, the spear, crossbows, throwing weapons and bare
+    // Every type without a row of its own: today the two-handers, the spear, throwing weapons and bare
     // hands, which have no sheet yet and swing as the one-handed sword does.
     default: (sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip"),
     classes: {
@@ -15,5 +15,6 @@
             sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip",
         ),
         "bow": (types: ["bow"], ammo: ["arrow"], sheet: "bow", draw: "BowAndArrow@equip", sheathe: "BowAndArrow@unequip"),
+        "crossbow": (types: ["crossbow"], ammo: ["bolt"], sheet: "crossbow", draw: "Crossbow@equip", sheathe: "Crossbow@unequip"),
     },
 )

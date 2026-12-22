@@ -1,5 +1,5 @@
 //! The player shoots, end to end and headless: held attack, release, flight, hit, one piece less, on made-up records: the
-//! bow `bent_stick` (2-10), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig`. The shipped bow sheet and weapon classes
+//! bow `bent_stick` (2-10), the crossbow `cranked_stick` (3-8), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig` (1-5). The shipped bow sheet and weapon classes
 //! play, with made-up clip lengths; the projectile record is the shipped file's.
 
 #![allow(clippy::float_cmp)] // nothing lost is exactly 0
@@ -14,6 +14,7 @@ use bevy_math::Vec3;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
 use mw_actors::equip::EquipRules;
+use mw_combat::weapon_classes::WeaponClass;
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::combat::{self, ArmedClass, PlayerCombat, Stance, StanceClips};
 use mw_player_bevy::defense::{self, DefenseRecords};
@@ -64,9 +65,12 @@ impl GroundProbe for Yard {
 fn records() -> Arc<RecordDb> {
     let mut db = Arc::try_unwrap(crate::effects::test_records::spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
     let src = db.add_source("arrows", &[]);
-    for (id, weapon_type, chop_min, chop_max) in
-        [("bent_stick", WeaponType::MarksmanBow, 2, 10), ("blunt_twig", WeaponType::Arrow, 1, 5), ("wrong_twig", WeaponType::Bolt, 1, 5)]
-    {
+    for (id, weapon_type, chop_min, chop_max) in [
+        ("bent_stick", WeaponType::MarksmanBow, 2, 10),
+        ("cranked_stick", WeaponType::MarksmanCrossbow, 3, 8),
+        ("blunt_twig", WeaponType::Arrow, 1, 5),
+        ("wrong_twig", WeaponType::Bolt, 1, 5),
+    ] {
         let data = WeaponData { weapon_type, chop_min, chop_max, ..Default::default() };
         db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
     }
@@ -118,25 +122,36 @@ impl Rig {
     }
 
     pub(crate) fn with(on: bool, ammo: &str, more: impl FnOnce(&mut App, &Arc<RecordDb>)) -> Self {
+        Self::armed("bent_stick", on, ammo, more)
+    }
+
+    /// The crossbow in hand.
+    fn crossbow(on: bool, ammo: &str) -> Self {
+        Self::armed("cranked_stick", on, ammo, |_, _| {})
+    }
+
+    fn armed(weapon: &str, on: bool, ammo: &str, more: impl FnOnce(&mut App, &Arc<RecordDb>)) -> Self {
         let db = records();
         let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
         let clips = PlayerClips::default();
-        let def = clips.files.sheet(&clips.files.movesets["bow"]).unwrap();
-        let bow = sf_combat::compile(&def, &|_| Some(1.4)).unwrap();
+        // Every row with the sheet its clips would give.
+        let own = |row: &WeaponClass| sf_combat::compile(&clips.files.sheet(&clips.files.movesets[&row.sheet]).unwrap(), &|_| Some(1.4)).unwrap();
+        let classes: Vec<ArmedClass> =
+            clips.files.classes.rows().map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { own(row) } else { sheet.clone() }, clips: StanceClips::default() }).collect();
+        let launchers: Vec<_> = classes.iter().filter(|c| c.row.launcher()).map(|c| c.sheet.clone()).collect();
         let mut app = App::new();
         app.add_plugins((TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin, TunablesPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
             .init_resource::<Yard>()
             .init_resource::<Toasts>()
             .add_plugins((SfActionPlugin::<Yard>::default(), ActionInputPlugin))
-            .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), std::slice::from_ref(&bow)));
+            .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), &launchers));
         app.add_plugins(sf_combat_bevy::SfCombatPlugin::<combat::ModernRules>::default()).add_plugins((SfProjectilePlugin::<Yard>::default(), SfCameraPlugin::<Yard>::default()));
         mw_player_bevy::shot_aim::add::<Yard>(&mut app);
         combat::add(&mut app, Some(sheet.clone()), &clips);
-        app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
-        // The bow's row with the sheet its clips would give.
-        let rows = clips.files.classes.rows().map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { bow.clone() } else { sheet.clone() }, clips: StanceClips::default() });
-        let classes = rows.collect();
+        for s in launchers {
+            app.world_mut().resource_mut::<CombatData>().movesets.insert(s);
+        }
         app.insert_resource(PlayerCombat { sheet: Some(sheet.clone()), classes });
         defense::systems(&mut app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), 1.0));
         let mut rpg = Rpg::new(db.clone()).unwrap();
@@ -154,7 +169,7 @@ impl Rig {
         let mut avatar = Character::record("NPC_", RecordId::new("player"));
         let Character::Record { state, .. } = &mut avatar else { unreachable!() };
         let model = sf_vfs::VfsPath::new("a.nif").unwrap();
-        state.held = Some(vec![HeldItem { item: RecordId::new("bent_stick"), model, hand: Hand::Main, drawn: None, sheathed: None, light: None }]);
+        state.held = Some(vec![HeldItem { item: RecordId::new(weapon), model, hand: Hand::Main, drawn: None, sheathed: None, light: None }]);
         app.world_mut().spawn((avatar, ChildOf(body)));
         let dummy = CharacterId(7);
         let p = MoverParams::default();
@@ -220,6 +235,11 @@ impl Rig {
         self.ticks(n);
         self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap().sampler.release(ActionClass::Light);
         self.ticks(12);
+    }
+
+    /// The sheet the player's weapon plays.
+    fn moveset(&self) -> sf_action::MovesetKey {
+        self.app.world().get::<Combatant>(self.body).unwrap().fighter.moveset
     }
 
     fn left(&self) -> u32 {
@@ -334,6 +354,107 @@ fn the_wrong_ammunition_is_never_drawn() {
     assert_eq!((rig.flying(), rig.left(), rig.lost(), rig.toasts()), (0, 3, 0.0, 1));
 }
 
+/// The attack button down for `ticks`, then up; the bolts spent in the 30 ticks after.
+fn click(rig: &mut Rig, ticks: usize) -> u32 {
+    let before = rig.left();
+    rig.draw(ticks);
+    rig.ticks(18);
+    before - rig.left()
+}
+
+/// A click over in one tick fires one bolt, at full strength (8 + 5), and spends one; held, it aims until let go. Until the reload is over
+/// no other leaves, nor is one spent; then the next click fires.
+#[test]
+fn a_click_fires_one_bolt_and_the_reload_holds_the_next() {
+    for held in [1, 90] {
+        let mut rig = Rig::crossbow(true, "wrong_twig");
+        let sheet = rig.moveset();
+        assert_eq!(click(&mut rig, held), 1, "held {held}");
+        rig.ticks(20);
+        assert_eq!((rig.flying(), rig.left()), (0, 2));
+        assert!((rig.lost() - 13.0).abs() < 1e-3, "{}", rig.lost());
+        let loading = |rig: &Rig| rig.app.world().get::<Combatant>(rig.body).unwrap().fight.reload(sheet).is_some();
+        let mut clicks = 0;
+        while loading(&rig) {
+            rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+            rig.ticks(1);
+            rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.release(ActionClass::Light);
+            // The last tick of the reload: a press in the next one is the first that may shoot.
+            if loading(&rig) {
+                rig.ticks(1);
+            }
+            clicks += 1;
+            assert!(clicks < 200, "never loaded");
+            assert_eq!((rig.flying(), rig.left()), (0, 2), "click {clicks}");
+        }
+        assert!(clicks > 30, "{clicks}");
+        rig.ticks(40);
+        assert_eq!(rig.left(), 2, "no press of the reload fires late");
+        assert_eq!(click(&mut rig, held), 1);
+        rig.ticks(20);
+        assert!((rig.lost() - 26.0).abs() < 1e-3, "{}", rig.lost());
+        assert_eq!(rig.toasts(), 0);
+    }
+}
+
+/// Arrows on a crossbow: no shot, and the press says why. With the switch off it swings as it always did.
+#[test]
+fn a_crossbow_takes_no_arrows_and_the_switch_off_is_the_old_one() {
+    let mut rig = Rig::crossbow(true, "blunt_twig");
+    let crossbow = rig.moveset();
+    assert_eq!(click(&mut rig, 1), 0);
+    rig.ticks(60);
+    assert_eq!((rig.flying(), rig.left(), rig.lost(), rig.toasts()), (0, 3, 0.0, 1));
+    let mut off = Rig::crossbow(false, "wrong_twig");
+    assert_ne!(off.moveset(), crossbow);
+    assert_eq!(click(&mut off, 1), 0);
+    off.ticks(60);
+    assert_eq!((off.flying(), off.left(), off.lost(), off.toasts()), (0, 3, 0.0, 0));
+}
+
+/// A menu over a crossbow held at the aim, or a game loaded in the middle of a click, keeps the bolt.
+#[test]
+fn a_crossbow_that_loses_its_button_keeps_the_bolt() {
+    for loaded in [false, true] {
+        let mut rig = Rig::crossbow(true, "wrong_twig");
+        let press = |rig: &mut Rig| rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+        press(&mut rig);
+        if loaded {
+            rig.ticks(5);
+            rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.release(ActionClass::Light);
+            rig.ticks(1);
+            let mut character = rig.app.world_mut().get_mut::<ActionCharacter>(rig.body).unwrap();
+            character.state = postcard::from_bytes(&postcard::to_allocvec(&character.state).unwrap()).unwrap();
+        } else {
+            rig.ticks(60);
+            rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.lose(ActionClass::Light);
+        }
+        rig.ticks(60);
+        assert_eq!((rig.flying(), rig.left(), rig.lost()), (0, 3, 0.0), "loaded {loaded}");
+        rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.release(ActionClass::Light);
+        assert_eq!(click(&mut rig, 1), 1);
+    }
+}
+
+/// The reticle is there from the shot until the crossbow is loaded, closing in all the way; aimed, it stays closed after that.
+#[test]
+fn the_reticle_closes_in_with_the_reload() {
+    let mut rig = Rig::crossbow(true, "wrong_twig");
+    rig.look_at(ViewChoice::ThirdPerson, Vec3::new(8.0, 2.5, 20.0));
+    assert_eq!(rig.aiming().reticle(), None);
+    assert_eq!(click(&mut rig, 1), 1);
+    let (mut last, mut ticks) = (0.0, 0);
+    while let Some(share) = rig.aiming().reticle() {
+        assert!(share > last && share < 1.0, "{share} after {last}");
+        (last, ticks) = (share, ticks + 1);
+        assert!(ticks < 300, "never loaded");
+        rig.ticks(1);
+    }
+    assert!(ticks > 60 && last > 0.98, "{ticks} ticks, {last}");
+    rig.guard(true);
+    assert_eq!(rig.aiming().reticle(), Some(1.0), "loaded and aimed");
+}
+
 /// A wall between them stops it; the arrow is spent all the same. Another place clears one in the air.
 #[test]
 fn a_wall_or_another_place_ends_the_flight() {
@@ -355,7 +476,7 @@ fn a_wall_or_another_place_ends_the_flight() {
 #[test]
 fn the_switch_off_is_the_old_bow_and_a_draw_under_way_is_finished() {
     let mut rig = Rig::new(true, "blunt_twig");
-    let moveset = |rig: &Rig| rig.app.world().get::<Combatant>(rig.body).unwrap().fighter.moveset;
+    let moveset = Rig::moveset;
     let bow = moveset(&rig);
     rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
     rig.ticks(60);

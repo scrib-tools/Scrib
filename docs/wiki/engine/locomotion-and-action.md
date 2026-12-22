@@ -76,7 +76,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`SheetDef::resolve`; the game reads every sheet through `mw_player_bevy::PlayerFiles::sheet`). The bow
   (`bevyrrowind/base/combat/movesets/bow.ron`) plays `shoot.bow.draw|hold|loose`, cut at `Max Attack` (`mw_graphs` `attack_part`) and timed from the
   clips' keys (`mw_combat::windows::cook_shot`). An upper-body clip stays on its last frame until its move ends (`SlotRequest.hold_end`),
-  so the one-frame hold keeps the bow bent.
+  so the one-frame hold keeps the bow bent. A draw's `commit` lets a click shoot at `min` (`ActionState.let_go`), its `reload` refuses
+  its classes after the shot (`FightState.reloads`, read by `gate`): the crossbow (`crossbow.ron`).
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -174,7 +175,7 @@ over the shoulder, closer, first person narrower), `Command.aim_view` (the body 
 (`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
-`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but the bow play the sword sheet) and waits for the
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow and crossbow play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in

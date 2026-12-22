@@ -44,21 +44,21 @@ fn give(app: &mut App, avatar: Entity, item: &str) {
     state.held = Some(vec![held]);
 }
 
-/// Every type plays the sword's sheet but the bow with `mw.combat.ranged.enabled` on; the bow's own sheet needs its clips.
+/// Every type plays the sword's sheet but the launchers with `mw.combat.ranged.enabled` on; their own sheets need their clips.
 #[test]
-fn the_shipped_classes_cover_every_weapon_type_and_only_the_bow_leaves_the_sword_sheet() {
+fn the_shipped_classes_cover_every_weapon_type_and_only_launchers_leave_the_sword_sheet() {
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(1.0)).unwrap();
     let clips = |slots: Vec<String>| PlayerClips { slots: slots.iter().map(|s| tests_combat::stance_clip(s, 1.0, "x", 0.1)).collect(), ..PlayerClips::default() };
     let combat = PlayerCombat::new(Some(sheet.clone()), &clips(player_slots()), &mw_combat::windows::WindowParams::default());
     let words: Vec<&str> = std::iter::once("none").chain(TYPES.map(defense::type_word)).collect();
     assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>(), WEAPON_TYPES.iter().collect(), "the file's words are the record types");
-    for (ranged, own) in [(false, vec![]), (true, vec!["bow"])] {
+    for (ranged, own) in [(false, vec![]), (true, vec!["bow", "crossbow"])] {
         let of = |w: &str| &combat.classes[combat.class_of(w, ranged)];
         assert_eq!(words.iter().copied().filter(|w| of(w).sheet.key != sheet.key).collect::<Vec<_>>(), own, "ranged {ranged}");
         assert_eq!(words.iter().copied().filter(|w| of(w).shoots()).collect::<Vec<_>>(), own, "ranged {ranged}");
     }
     assert!(combat.class_of("long_blade_1h", false) > 0 && combat.class_of("bow", false) == 0, "off, bows take the default row");
-    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow"]);
+    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow", "crossbow"]);
 }
 
 /// A row `zorp` for bows, its sheet and clips made up: the bow plays them, the blade the default; a change waits for

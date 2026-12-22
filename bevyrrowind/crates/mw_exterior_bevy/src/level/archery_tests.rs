@@ -78,7 +78,11 @@ fn range() -> Range {
     let db = records(&level);
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
     let clips = PlayerClips::default();
-    let bow = sf_combat::compile(&clips.files.sheet(&clips.files.movesets["bow"]).unwrap(), &|_| Some(1.4)).unwrap();
+    // Every row with the sheet its clips would give.
+    let own = |name: &str| sf_combat::compile(&clips.files.sheet(&clips.files.movesets[name]).unwrap(), &|_| Some(1.4)).unwrap();
+    let rows = clips.files.classes.rows();
+    let classes: Vec<_> = rows.map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { own(&row.sheet) } else { sheet.clone() }, clips: StanceClips::default() }).collect();
+    let launchers: Vec<_> = classes.iter().filter(|c| c.row.launcher()).map(|c| c.sheet.clone()).collect();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::input::InputPlugin, EnhancedInputPlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -93,12 +97,11 @@ fn range() -> Range {
         .init_resource::<Ends>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
         .add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
-        .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), std::slice::from_ref(&bow)));
+        .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), &launchers));
     combat::add(&mut app, Some(sheet.clone()), &clips);
-    app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
-    let rows = clips.files.classes.rows();
-    let classes = rows.map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { bow.clone() } else { sheet.clone() }, clips: StanceClips::default() });
-    let classes = classes.collect();
+    for s in launchers {
+        app.world_mut().resource_mut::<CombatData>().movesets.insert(s);
+    }
     app.insert_resource(PlayerCombat { sheet: Some(sheet.clone()), classes });
     defense::systems(&mut app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), 1.0));
     app.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(ItemRecords(db));
