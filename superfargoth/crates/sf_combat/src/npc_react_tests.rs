@@ -234,3 +234,28 @@ fn table_reads_react_odds_and_default_skill() {
     let set = Tactics::from_ron("Tactics(skill: 0.7)").expect("bare value");
     assert_eq!(set.skill, Some(0.7));
 }
+
+#[test]
+fn a_shot_goes_wide_anywhere_within_its_magnitude_and_keeps_its_place() {
+    let t = ReactTuning::default();
+    let at = |skill: f32, speed: f32, drawn: u32| shot_error(skill, speed, SEED, ME, Tick(drawn), &t);
+    assert_eq!(at(1.0, 0.0, 7), (0.0, 0.0), "skill 1 at a standing target");
+    assert_eq!(at(0.3, 2.0, 7), at(0.3, 2.0, 7), "one draw, one error");
+    let most = t.aim_base_deg * 0.5 + t.aim_per_mps_deg * 2.0;
+    let shots: Vec<(f32, f32)> = (0..1000).map(|n| at(0.5, 2.0, n)).collect();
+    let (yaw, pitch): (Vec<f32>, Vec<f32>) = shots.iter().copied().unzip();
+    for axis in [yaw, pitch] {
+        assert!(axis.iter().all(|e| e.abs() <= most));
+        // Quarters of the range from one end to the other, 250 each.
+        for quarter in 0..4u8 {
+            let lo = most * (f32::from(quarter) * 0.5 - 1.0);
+            let n = axis.iter().filter(|e| (lo..lo + most * 0.5).contains(*e)).count();
+            within_binomial(u32::try_from(n).unwrap(), 1000, 0.25);
+        }
+    }
+    // Both axes on their own: not one along the other.
+    let same = shots.iter().filter(|e| e.0 * e.1 > 0.0).count();
+    within_binomial(u32::try_from(same).unwrap(), 1000, 0.5);
+    let (slow, fast) = (at(0.5, 1.0, 3), at(0.5, 4.0, 3));
+    assert!(slow.0 * fast.0 > 0.0 && fast.0.abs() > slow.0.abs(), "the same way, wider at a runner: {slow:?} {fast:?}");
+}

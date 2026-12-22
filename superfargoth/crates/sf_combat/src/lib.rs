@@ -25,6 +25,7 @@ pub mod feel;
 pub mod hud;
 mod fighter;
 mod hitstop;
+pub mod lead;
 pub mod lean;
 pub mod lint;
 pub mod item_use;
