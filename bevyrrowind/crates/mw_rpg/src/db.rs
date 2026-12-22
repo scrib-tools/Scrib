@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use sf_records::{RecordDb, RecordId};
+use sf_rpg::tracked::QuestNames;
 use sf_rpg::{
     DialogueDb, EntryDraft, GameTime, LinkError, LinkRules, RpgCommand, StageFlags, TopicEntry,
     TopicKind, WorldRpg,
@@ -42,6 +43,8 @@ pub struct JournalStage {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MwQuest {
     pub name: Option<String>,
+    /// Its name, case-folded: quests that share it are one to the player ([`QuestNames`]).
+    listed_as: Option<String>,
     pub stages: BTreeMap<i32, JournalStage>,
 }
 
@@ -89,7 +92,14 @@ impl MwJournalDb {
                     flags,
                 });
         }
+        quest.listed_as = quest.name.as_deref().map(str::to_lowercase).filter(|n| !n.is_empty());
         self.quests.insert(RecordId::new(&topic.id), quest);
+    }
+}
+
+impl QuestNames for MwJournalDb {
+    fn listed_as(&self, quest: &RecordId) -> Option<&str> {
+        self.quest(quest)?.listed_as.as_deref()
     }
 }
 

@@ -44,7 +44,8 @@ screen and Continue.
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
-  `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
+  `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
+  player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
   locals/globals). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`

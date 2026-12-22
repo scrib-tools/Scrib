@@ -21,6 +21,7 @@
 //!   - `sf/services`: merchant purses (`Rpg::services`; placement-id actors only). Old saves
 //!     without it load with none: each merchant restocks to its base on its next open. Open
 //!     trade sessions are never saved and close on load.
+//!   - `sf/quests` ([`quests`]): the quest each player follows; a save without it follows none until the next frame picks.
 //!   - `sf/map`: what each player uncovered and found on the map, their pins, where they last stood outside
 //!     (`sf_map_bevy::map_section`); an old save without it loads an empty map.
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
@@ -107,6 +108,7 @@ mod capture;
 pub mod death;
 pub mod menu;
 mod pictures;
+mod quests;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 
 /// The adapter's section owner.
@@ -351,6 +353,7 @@ pub fn register(app: &mut App) {
             }
         },
     ))
+    .add_save_section(quests::section())
     .add_save_section(sections::clock(
         |w| w.get_resource::<GameClock>().copied(),
         |w, v| {

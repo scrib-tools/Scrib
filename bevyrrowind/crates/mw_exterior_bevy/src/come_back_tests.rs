@@ -200,6 +200,7 @@ fn play(app: &mut App) {
         state.pc.loadout.add(id(test_records::MISC_ITEM), 7, default()).unwrap();
         state.deaths.counts.insert(id("mill rat"), 3);
         state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 2));
+        assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");
         rpg.services.purses.insert(MILLER, Purse { gold: 137, last_restock: sf_rpg::GameTime { day: 2, minute: 615 } });
     });
 

@@ -185,11 +185,11 @@ pub enum TrackCommand { Track(RecordId), Untrack(RecordId), Clear }
   (same group first); with `quests.track.auto_new`, a `Started` listed quest is tracked when nothing is.
 - Ownership: per-player presentation state (decision 9). The client applies `TrackCommand` at once (no round trip)
   and sends it to the host only so the save carries it; the host never reads it for gameplay. Saved in the
-  player's `CharacterSave` (Saves).
+  save as `sf/quests` (Saves).
 
 ### As built (2026-12-22, `sf_rpg/src/tracked.rs`)
 
-Over the flat store, before DQ-17's statuses and objectives; no host, save or screen yet (ROADMAP 2.4, next slices).
+Over the flat store, before DQ-17's statuses and objectives.
 
 - `PlayerQuests { tracked: Option<RecordId>, off: bool }`: one quest. `off` is the player's own Untrack: nothing is
   picked until they track again. `TrackCommand::{Track(quest), Untrack}`; tracking a finished, unlisted or unbegun
@@ -203,6 +203,15 @@ Over the flat store, before DQ-17's statuses and objectives; no host, save or sc
   `records/quest_steps.ron`, any mod adds or patches them). `current_step`: the step with the highest `from` not above the
   stage, so it follows a stage down too; before the first step, or without a record, the latest journal entry. They stand
   in for the authored objectives until DQ-17.
+- **Host** (`mw_rpg_bevy/src/quest_track.rs`): `Rpg::quests` is the host player's; `follow` runs in `Update` (an open
+  journal pauses virtual time) after `Rpg` changed, on a copy, written back only when it moved. Morrowind's `QuestNames`
+  is the journal table (`mw_rpg/src/db.rs`): the `QSTN` name, case-folded; an empty or missing one is bookkeeping.
+- **Automatic picks are not a setting** (decided by the agents, owner to confirm): with nothing followed the newest open
+  quest is picked, a finished one hands over, and the player's one switch is the journal's stop button, which stays off.
+  `quests.track.auto_new`, `.auto_next` and `.max` are therefore not declared. Why: The Witcher 3 picks the next quest
+  itself and Cyberpunk 2077 tracks arriving ones and tracks the main quest again after an untrack; what players add mods
+  for is making an untrack stick (Nexus Mods cyberpunk2077/6328 "Untrack Quest Ultimate"; Nexus forum topic 13495185
+  "more control over how next quest is auto chosen"; both read as search excerpts 2026-12-22, the pages were not reachable).
 
 ## Markers (decision 7)
 
@@ -233,9 +242,10 @@ Over the flat store, before DQ-17's statuses and objectives; no host, save or sc
   else 0. Golden shape test updated (`sf_save_bevy/src/tests_formats.rs:99`). Load: an objective or alias id the
   def no longer has is dropped with one log line (a mod changed the quest); an unknown quest id is kept (dormant
   mod data, save.md).
-- **`CharacterSave` v5** (`sections/character.rs:37`, `CHARACTER_VERSION` 4 -> 5, or the next free version when
-  built): field `quests: PlayerQuests`; v4 -> v5 tracks nothing (auto_next picks on the next change). A tracked id
-  that is no longer `Active` on load is dropped.
+- **`sf/quests` v1** (as built 2026-12-22, `sections::quests`; instead of a field of `CharacterSave`, whose version then
+  stays): `PlayerQuests` by `PlayerKey`, applied after `sf/rpg`. Players who never chose are left out, and nobody left
+  means no section. A save without it (every older one) loads as "never chose", so the last world's quest never stays;
+  the next `follow` picks. One that finished or left the content hands over the same way.
 
 ## Tunables
 
