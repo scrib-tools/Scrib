@@ -22,7 +22,7 @@
 //!
 //! **Pins** (`MA20b`): the dialogue partner's `AiPin(Pin::Dialogue)` is written by `mw_rpg_bevy`
 //! when a talk session opens (and removed when it closes), in the same sets' place: before
-//! `AiAllocSystems::Allocate`. Combat and scripted pins follow when those run in game.
+//! `AiAllocSystems::Allocate`. [`crate::greeting`] holds that partner still, facing the player. Combat and scripted pins follow when those run in game.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_camera::{PerspectiveProjection, Projection};
