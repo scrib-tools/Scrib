@@ -21,7 +21,7 @@ use sf_records::RecordId;
 type LinkBody<'a> = (Entity, &'a Holder, Option<&'a HeldProp>, Option<&'a HeldPresent>);
 
 /// Grab → link, let-go → no link (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn link(
     mut commands: Commands,
     defs: Option<Res<InteractionData>>,
