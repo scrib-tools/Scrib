@@ -43,6 +43,7 @@ fn main() {
             &CharacterState {
                 worn: Some(Vec::new()),
                 held: None,
+                person: None,
             },
         )
         .unwrap();

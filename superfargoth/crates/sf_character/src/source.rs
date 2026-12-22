@@ -6,6 +6,18 @@ use sf_vfs::VfsPath;
 use crate::records::{CharacterRecipe, HeldItem, WearableRef};
 use crate::rig::RigMap;
 
+/// Who a character is when that is not its base record's own answer: a player made in a creation
+/// screen, a disguise. The adapter reads the ids (its races, its head and hair parts) and builds the
+/// body, the skeleton and the height from them; the base record keeps everything else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Person {
+    pub race: RecordId,
+    pub female: bool,
+    /// `None`: no head part of its own (the adapter leaves it out).
+    pub head: Option<RecordId>,
+    pub hair: Option<RecordId>,
+}
+
 /// Runtime state layered over a base record: what the character wears and
 /// holds now. Owned by gameplay (`sf_rpg` later; a component in M3).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -16,6 +28,8 @@ pub struct CharacterState {
     /// Held items (weapon, shield, torch). `None` keeps the adapter's
     /// default choice for the base record; `Some` replaces it.
     pub held: Option<Vec<HeldItem>>,
+    /// Who it is. `None` keeps the base record's own race, sex, head and hair.
+    pub person: Option<Person>,
 }
 
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]

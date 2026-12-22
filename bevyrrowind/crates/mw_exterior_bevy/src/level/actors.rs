@@ -230,7 +230,7 @@ fn install(actors: Res<LevelActors>, spawners: Option<ResMut<PlacementSpawners>>
         .enumerate()
         .map(|(i, a)| {
             let worn = a.def.outfit.as_ref().map(|o| o.iter().map(|item| WearableRef::new(item)).collect());
-            (a.placement, (i, CharacterState { worn, held: None }))
+            (a.placement, (i, CharacterState { worn, held: None, person: None }))
         })
         .collect();
     spawners.set(PlacementClass::Actor, Arc::new(LevelActorSpawner { actors: map }));

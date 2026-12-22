@@ -1287,7 +1287,7 @@ fn character_source_is_object_safe() {
         }
     }
     let source: Box<dyn CharacterSource> = Box::new(Fixed);
-    let state = CharacterState { worn: Some(vec![RecordId::new("robe")]), held: None };
+    let state = CharacterState { worn: Some(vec![RecordId::new("robe")]), held: None, person: None };
     let r = source.recipe("npc", &RecordId::new("guard"), &state).unwrap();
     assert_eq!(r.worn, vec![RecordId::new("robe")]);
     assert!(source.recipe("creature", &RecordId::new("rat"), &state).is_err());

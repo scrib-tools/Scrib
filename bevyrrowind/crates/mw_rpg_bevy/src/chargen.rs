@@ -4,8 +4,9 @@
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_game_core::player::HOST_KEY;
+use mw_game_core::player::{HOST_KEY, PlayerAvatar};
 use serde::{Deserialize, Serialize};
+use sf_character_bevy::Character;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow};
 use tes3::esp::{Birthsign, Class, Race};
@@ -77,6 +78,38 @@ pub fn quick_start(db: &RecordDb) -> Option<PlayerIdentity> {
     identity_of(db, flow, &ChargenChoices::defaults(flow))
         .map_err(|e| warn!("chargen: the quick start doesn't resolve ({e}): the `player` record's start"))
         .ok()
+}
+
+/// The avatar's body and what the people know of the player (race, class, sex, name in dialogue) follow
+/// [`PlayerIdentity`]; without one, both are the `player` record's. Written only when they differ.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn show_identity(
+    identity: Option<Res<PlayerIdentity>>,
+    stats: Option<Res<crate::stats::MwStats>>,
+    rpg: Option<ResMut<crate::dialogue::Rpg>>,
+    mut avatars: Query<&mut Character, With<PlayerAvatar>>,
+    mut shown: Local<Option<PlayerIdentity>>,
+) {
+    let Some(stats) = stats else { return };
+    let changed = identity.as_deref() != shown.as_ref();
+    if changed {
+        *shown = identity.as_deref().cloned();
+    }
+    if let Some(mut rpg) = rpg
+        && (changed || rpg.is_added())
+    {
+        rpg.set_player_identity(shown.as_ref());
+    }
+    for mut character in &mut avatars {
+        if !changed && !character.is_added() {
+            continue;
+        }
+        let person = shown.as_ref().map(|i| mw_actors::stock_person(&stats.db, &i.race, i.female));
+        let differs = matches!(&*character, Character::Record { state, .. } if state.person != person);
+        if differs && let Character::Record { state, .. } = &mut *character {
+            state.person = person;
+        }
+    }
 }
 
 /// The console's `chargen`: who the player is, `screen` (the creation screen over this character), or (`<field> <value>`)

@@ -16,7 +16,7 @@ fn met(app: &mut App, root: Entity, at: Vec3) -> Option<String> {
 }
 
 fn wear(app: &mut App, root: Entity, worn: &[&str]) {
-    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: None };
+    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: None, person: None };
     *app.world_mut().get_mut::<Character>(root).unwrap() = npc(state);
     app.update();
     run_until(app, |w| w.get::<StagePick>(root).is_some_and(|p| p.prepared_ms().is_some()) && w.get::<crate::CharacterBuild>(root).is_none());
@@ -37,7 +37,7 @@ fn the_outer_piece_under_the_ray_is_met_where_its_joint_is() {
     content.wearables.insert(coat, wearable);
     let mut app = app();
     app.insert_resource(Characters::new(Arc::new(content)));
-    let root = app.world_mut().spawn(npc(CharacterState { worn: Some(vec![]), held: None })).id();
+    let root = app.world_mut().spawn(npc(CharacterState { worn: Some(vec![]), held: None, person: None })).id();
     run_until(&mut app, |w| w.get::<CharacterBody>(root).is_some());
     (0..20).for_each(|_| app.update());
     assert!(app.world().get::<StagePick>(root).is_none(), "nothing is kept of a body that is on no stage");

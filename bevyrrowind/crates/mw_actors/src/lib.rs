@@ -25,7 +25,7 @@ pub mod slots;
 mod source;
 
 pub use source::{
-    ActorConfig, CREATURE_KIND, LEVELED_CREATURE_KIND, ModelProbe, MwActors, NPC_KIND, PartModel, creature_part_id, layer, leveled_pick, part_id, skeleton,
+    ActorConfig, CREATURE_KIND, LEVELED_CREATURE_KIND, ModelProbe, MwActors, NPC_KIND, PartModel, creature_part_id, layer, leveled_pick, part_id, skeleton, stock_person,
     wearable_id, wearable_item,
 };
 

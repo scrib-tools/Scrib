@@ -138,6 +138,7 @@ pub fn add(app: &mut App) {
                 .after(ScreenSystems::Input)
                 .before(crate::inventory_ui::sync_open),
         )
+        .add_systems(Update, crate::chargen::show_identity.before(CharacterSystems))
         .add_systems(Update, wear_equipped.after(crate::item_drop::apply_item_drops).before(CharacterSystems));
 }
 

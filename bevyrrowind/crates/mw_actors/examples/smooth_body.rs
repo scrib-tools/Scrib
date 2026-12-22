@@ -44,7 +44,7 @@ fn main() {
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
     let a = MwActors::new(Arc::new(content.db), Arc::clone(&vfs));
 
-    let naked_state = CharacterState { worn: Some(Vec::new()), held: None };
+    let naked_state = CharacterState { worn: Some(Vec::new()), held: None, person: None };
     let npc = args.first().map_or_else(
         || {
             candidates
@@ -88,7 +88,7 @@ fn main() {
     let mut body_vanilla = load(&naked);
     let hair_part = body_vanilla.iter().position(|p| Some(&p.id) == hair.as_ref()).map(|i| body_vanilla.remove(i));
     let dressed_recipe =
-        a.recipe("NPC_", &RecordId::new(npc), &CharacterState { worn: Some(ARMOR.iter().map(|w| RecordId::new(w)).collect()), held: None }).unwrap();
+        a.recipe("NPC_", &RecordId::new(npc), &CharacterState { worn: Some(ARMOR.iter().map(|w| RecordId::new(w)).collect()), held: None, person: None }).unwrap();
     let dressed = load(&resolve_recipe(&a, a.slots(), &dressed_recipe, View::ThirdPerson).unwrap());
     let body_ids: Vec<&str> = body_vanilla.iter().map(|p| p.id.as_str()).collect();
     let (min, max) = body_vanilla.iter().flat_map(|p| &p.surface.positions).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));

@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **You look like who you chose** (character creation slice 3, BG-385): body, first-person arms, height and dialogue follow race, sex, class and name; any playable race, seen from New Game as an Argonian woman. Saving is refused while no game runs (F5 on the menus could overwrite good quicksaves). Lamp shadows ruled out as the walk's stutter.
 - 2026-12-22 **New Game asks who you are** (character creation slice 2): name, race, sex, class, birthsign on one screen of tabs, with the resulting character beside it; `skip: true` in `records/chargen.ron` turns it off, console `chargen screen` opens it in play. Seen from the main menu into the world. The body on screen does not follow the choice yet (BG-385).
 - 2026-12-22 A stolen item leaves its shelf (BG-384: items with an unbaked model had no pivot), and the victim stands back while the guard talks; dying closes the talk (BG-383). Seen in the game.
 - 2026-12-22 **A new game starts as somebody** (character creation slice 1): a Dark Elf Spellsword under the Lady, 45 health, five skills at 30 or more, 8 spells, from a file (`base/records/chargen.ron`); saved; console `chargen class <id>`.

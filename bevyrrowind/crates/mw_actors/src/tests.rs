@@ -156,7 +156,7 @@ fn actors() -> MwActors {
 }
 
 fn visible(a: &MwActors, worn: &[&str], id: &str, view: View) -> Vec<(String, String)> {
-    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: None };
+    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: None, person: None };
     let recipe = a.recipe("NPC_", &RecordId::new(id), &state).unwrap();
     let outfit = resolve_recipe(a, a.slots(), &recipe, view).unwrap();
     outfit.parts.iter().map(|(s, p)| (a.slots().name(*s).unwrap().to_owned(), p.as_str().to_owned())).collect()

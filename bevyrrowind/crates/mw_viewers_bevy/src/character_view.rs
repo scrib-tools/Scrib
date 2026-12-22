@@ -197,7 +197,7 @@ fn stage(
     }
     let center = x / 2.0;
     for (e, x) in entries.iter().zip(xs) {
-        let state = CharacterState { worn: e.worn.clone(), held: None };
+        let state = CharacterState { worn: e.worn.clone(), held: None, person: None };
         commands.spawn((
             Character::Record { kind: e.kind.into(), id: e.id.clone(), state },
             Transform::from_xyz(x - center, 0.0, 0.0),

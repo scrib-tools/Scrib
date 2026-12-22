@@ -14,14 +14,18 @@
 //!   `ActiveWorldspace` and the player's start (as the app built them), `WorldOverlay`,
 //!   `FadeTransition`, the player's mode (no body), `RestoreBody`, `ArrivalSpot`, `Focus`; and
 //!   `Settled` is removed, so the next world settles again.
+//! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
+//!   save would keep the last playthrough's character over an empty world, and two quicksaves would
+//!   rotate its good ones out.
 //! - **Not here** (F2b): the RPG state (stats, inventory, journal), the clock, script globals and
 //!   a fresh save identity. The app-lifetime framework entities (sky lights and atmosphere,
 //!   precipitation views, the HUD root, input contexts) stay, as in the first front end.
 
 use bevy::prelude::*;
 use mw_game_core::player::PlayerMode;
-use sf_app_bevy::WorldAlive;
-use sf_app_bevy::bevy_state::prelude::OnExit;
+use sf_app_bevy::bevy_state::prelude::{OnExit, State};
+use sf_app_bevy::{AppPhase, WorldAlive};
+use sf_save_bevy::SaveGate;
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, Streaming, WorldOverlay, WorldspaceRegistry, WorldspaceRoot};
 
 /// What a new world starts from: the values the app was built with.
@@ -42,7 +46,29 @@ pub(crate) fn add(app: &mut App) {
         player_start: world.get_resource::<mw_player_bevy::PlayerStart>().cloned(),
         player_on: world.get_resource::<PlayerMode>().map(|m| m.on),
     };
-    app.insert_resource(fresh).add_systems(OnExit(WorldAlive), tear_down);
+    app.insert_resource(fresh)
+        .add_systems(OnExit(WorldAlive), tear_down)
+        // Before `Update`, where the save keys and requests are.
+        .add_systems(PreUpdate, save_only_in_game);
+}
+
+/// The [`SaveGate`] refusal held while no game runs.
+const NO_GAME: &str = "no game is running";
+
+/// Holds [`NO_GAME`] in every phase but [`AppPhase::InGame`].
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn save_only_in_game(phase: Res<State<AppPhase>>, gate: Option<ResMut<SaveGate>>, mut held: Local<Option<bool>>) {
+    let Some(mut gate) = gate else { return };
+    let playing = *phase.get() == AppPhase::InGame;
+    if *held == Some(!playing) {
+        return;
+    }
+    *held = Some(!playing);
+    if playing {
+        gate.allow(NO_GAME);
+    } else {
+        gate.refuse(NO_GAME);
+    }
 }
 
 /// `OnExit(WorldAlive)`: despawns the world and resets the world resources (module docs).
@@ -82,8 +108,7 @@ fn tear_down(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
-    use sf_app_bevy::AppPhase;
-    use sf_app_bevy::bevy_state::prelude::{NextState, State};
+    use sf_app_bevy::bevy_state::prelude::NextState;
     use sf_world_bevy::StreamingConfig;
 
     use super::*;
@@ -129,6 +154,21 @@ mod tests {
     /// round trip inserts some, e.g. `PreviousState<WorldAlive>`).
     fn entities(app: &mut App) -> usize {
         app.world_mut().query_filtered::<Entity, Without<bevy::ecs::resource::IsResource>>().iter(app.world()).count()
+    }
+
+    /// The creation screen and the menus save nothing; a running game does, and leaving it closes the gate again.
+    #[test]
+    fn only_a_running_game_saves() {
+        let mut app = app();
+        app.init_resource::<SaveGate>();
+        app.update();
+        let refusal = |app: &App| app.world().resource::<SaveGate>().refusal().map(str::to_owned);
+        assert_eq!(refusal(&app).as_deref(), Some(NO_GAME), "the first front end");
+        for (to, saves) in [(AppPhase::Loading, false), (AppPhase::InGame, true), (AppPhase::Frontend, false)] {
+            go(&mut app, to);
+            app.update();
+            assert_eq!(refusal(&app).is_none(), saves, "{to:?}");
+        }
     }
 
     fn cameras(app: &mut App) -> usize {

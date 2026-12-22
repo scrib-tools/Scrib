@@ -83,7 +83,7 @@ fn main() {
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
     let db = Arc::new(content.db);
     let a = MwActors::new(Arc::clone(&db), Arc::clone(&vfs));
-    let naked = CharacterState { worn: Some(Vec::new()), held: None };
+    let naked = CharacterState { worn: Some(Vec::new()), held: None, person: None };
 
     // One NPC per playable race × sex (first in load order whose recipe resolves).
     let mut races: Vec<(&RecordId, &Race)> = db.iter::<Race>().filter(|(_, r)| r.data.flags.contains(RaceFlags::PLAYABLE)).collect();
@@ -374,7 +374,7 @@ fn load_case(
     npc: &str,
     worn: Vec<RecordId>,
 ) -> Option<Case> {
-    let recipe = a.recipe("NPC_", &RecordId::new(npc), &CharacterState { worn: Some(worn), held: None }).ok()?;
+    let recipe = a.recipe("NPC_", &RecordId::new(npc), &CharacterState { worn: Some(worn), held: None, person: None }).ok()?;
     let skeleton = mw_anim::rig::skeleton(&mw_nif::load(&vfs.read(&recipe.skeleton).ok()?).ok()?).ok()?;
     let rest = skeleton.rest_model();
     let joint = |n: &str| skeleton.find(n).and_then(|j| u16::try_from(j).ok());

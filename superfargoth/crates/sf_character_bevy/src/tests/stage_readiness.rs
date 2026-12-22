@@ -38,7 +38,7 @@ fn held_things_follow_the_stages_own_readiness_and_the_worlds_stay() {
     let both = HeldItem { sheathed: Some(Mount::at("thigh_l")), ..held("sword", "hand_r", false) };
     // Steps back for what is drawn.
     let lamp = HeldItem { hand: Hand::Off, drawn: None, sheathed: Some(Mount::at("hand_l")), ..held("torch", "hand_l", false) };
-    let state = CharacterState { worn: None, held: Some(vec![held("shield", "hand_r", false), both, lamp]) };
+    let state = CharacterState { worn: None, held: Some(vec![held("shield", "hand_r", false), both, lamp]), person: None };
     let a = app.world_mut().spawn(npc(state)).id();
     run_until(&mut app, |w| w.get::<HeldProps>(a).is_some());
     let world = |app: &App| ["shield", "sword", "torch"].map(|i| prop(app.world(), a, i));

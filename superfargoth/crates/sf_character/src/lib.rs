@@ -54,7 +54,7 @@ pub use smooth::{
 };
 #[cfg(feature = "smooth")]
 pub use smooth_outfit::{OutfitSmoothReport, OutfitSmoothing, SmoothRig, smooth_outfit};
-pub use source::{CharacterError, CharacterSource, CharacterState};
+pub use source::{CharacterError, CharacterSource, CharacterState, Person};
 
 #[cfg(test)]
 mod tests;

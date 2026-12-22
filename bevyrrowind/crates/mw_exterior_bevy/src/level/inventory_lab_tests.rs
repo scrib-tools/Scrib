@@ -202,7 +202,7 @@ fn real_install_the_body_wears_the_starting_clothes_and_the_packs_cuirass() {
 
     let actors = mw_actors::MwActors::new(game.db.clone(), game.vfs.clone());
     let build = |worn: Option<Vec<RecordId>>| {
-        let recipe = actors.recipe("NPC_", &RecordId::new("player"), &CharacterState { worn, held: None }).expect("the player");
+        let recipe = actors.recipe("NPC_", &RecordId::new("player"), &CharacterState { worn, held: None, person: None }).expect("the player");
         resolve_recipe(&actors, actors.slots(), &recipe, View::ThirdPerson).expect("an outfit")
     };
     let worn = |rpg: &Rpg| Some(mw_rpg::worn_items(&rpg.state.pc.loadout));

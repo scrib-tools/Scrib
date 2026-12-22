@@ -4,6 +4,8 @@ Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../
 
 ## 2026-12-22
 
+- BG-385 | fixed 2026-12-22 (this commit; `the_avatar_and_the_talk_follow_the_choice`, `every_playable_person_has_a_whole_body`, seen from New Game) | After character creation the body, the first-person arms, the height and what people say stayed a Dark Elf man's. They follow `PlayerIdentity` now (`CharacterState::person`). The player has no voice lines of their own yet, so there was nothing to change there. | `mw_rpg_bevy/src/chargen.rs` `show_identity`
+- (review of a081cde9) | fixed 2026-12-22 (this commit; `only_a_running_game_saves`, seen in the game) | F5 on the main menu or the creation screen after leaving a game saved the old character over an emptied world, and two presses replaced both good quicksaves. | `mw_exterior_bevy/src/teardown.rs`
 - BG-383 | fixed 2026-12-22 (this commit; `tests_witness`, seen in Meldor's shop) | The robbed smith hit the player to death behind the arrest talk, and the talk stayed over the death screen. An open arrest calms everyone the crime made fight; a death closes every menu and dismisses the arrest.
 - BG-384 | fixed 2026-12-22 (this commit; `a_wrapped_class_wraps_its_uncooked_models_too`, seen in Meldor's shop) | A taken item stayed drawn: an item whose model the bake skips (animated or skinned) was spawned by the uncooked hook alone, without its pivot, so taking it removed only its body (`PlacementSpawners::fold_uncooked`).
 - BG-367 | fixed 2026-12-22 (this commit; found and seen in the first steered run) | A lock attempt told the player nothing: a failed pick, a broken tool and a disarmed trap were only log lines. Now a toast (`mw_crime_bevy/src/lock_view.rs` `tell_attempts`).

@@ -59,6 +59,9 @@ lies, no blow, once its ground is loaded (`lay_out_dead`, the walkers' `GroundRe
 body's `searched` blob re-dresses it from its saved store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`). Rides
 `sf/overlay`: no new section. Spec save.md "Dead actors".
 
+## No game, no save
+Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not.
+
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
 a constant; guest character files (S4) not built; the game does not set an autosave policy beyond the default timer

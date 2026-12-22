@@ -66,6 +66,22 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
 use crate::stats::MwStats;
 
+/// The player as dialogue filters and texts read them. Without an identity (an old save, no creation flow):
+/// a nameless, raceless outlander, so race and sex filters stay neutral.
+fn player_facts(records: &RecordDb, identity: Option<&crate::chargen::PlayerIdentity>) -> ActorFacts {
+    let nobody = ActorFacts { id: id("player"), name: "Outlander".into(), npc: true, rank: -1, ..ActorFacts::default() };
+    let Some(i) = identity else { return nobody };
+    ActorFacts {
+        name: i.name.clone(),
+        race_name: records.get::<tes3::esp::Race>(&i.race).map(|r| r.name.clone()).unwrap_or_default(),
+        class_name: records.get::<tes3::esp::Class>(&i.class).map(|c| c.name.clone()).unwrap_or_default(),
+        race: Some(i.race.clone()),
+        class: Some(i.class.clone()),
+        female: i.female,
+        ..nobody
+    }
+}
+
 pub mod barks;
 pub mod checks;
 pub mod crime_hooks;
@@ -628,15 +644,7 @@ impl Rpg {
             .collect();
         let look_full_gold = look::ATTIRE_FULL_GOLD.default_value();
         let look = MwLookRules::from_records(&records, f64::from(look_full_gold));
-        // Scaffold `PlayerFactsPlaceholder` (no character generation yet): a nameless,
-        // raceless player, so race/sex filters stay neutral. Removal path: chargen (M7).
-        let player = ActorFacts {
-            id: id("player"),
-            name: "Outlander".into(),
-            npc: true,
-            rank: -1,
-            ..ActorFacts::default()
-        };
+        let player = player_facts(&records, None);
         // Missing GMSTs take vanilla values (the stats glue logs them).
         let (gmst, _) = MwGmst::from_db(&records);
         let crime_gmst = crime_hooks::gmst(&records);
@@ -806,6 +814,12 @@ impl Rpg {
     /// `World::getCellName`; `crate::place` writes it from the player's place).
     pub fn player_cell(&self) -> &str {
         &self.content.player.cell
+    }
+
+    /// Who the people think they talk to: `identity`, or nobody in particular.
+    pub fn set_player_identity(&mut self, identity: Option<&crate::chargen::PlayerIdentity>) {
+        let cell = std::mem::take(&mut self.content.player.cell);
+        self.content.player = ActorFacts { cell, ..player_facts(&self.content.records, identity) };
     }
 
     /// Sets [`Rpg::player_cell`].

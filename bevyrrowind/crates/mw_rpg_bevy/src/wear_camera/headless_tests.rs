@@ -54,7 +54,7 @@ pub(crate) fn open_with(id: &str, cloth: mw_physics::ClothMode) -> Option<Rig> {
 
     let player = game.db.get::<tes3::esp::Npc>(&RecordId::new(id)).expect("the NPC record");
     let worn = player.inventory.iter().map(|(_, id)| RecordId::new(id.as_str())).collect::<Vec<_>>();
-    let dressed = Character::Record { kind: "NPC_".into(), id: RecordId::new(id), state: CharacterState { worn: Some(worn), held: None } };
+    let dressed = Character::Record { kind: "NPC_".into(), id: RecordId::new(id), state: CharacterState { worn: Some(worn), held: None, person: None } };
     let held = mw_actors_bevy::held::EquippedHeld(vec!["iron dagger".to_owned()]);
     // Opened from first person: the head and the arms are on no camera's layer.
     let body = app.world_mut().spawn((dressed, held, PlayerAvatar, RoleLayers::first_person(true), Transform::from_xyz(4.0, 2.0, -3.0), Visibility::Inherited)).id();

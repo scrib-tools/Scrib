@@ -382,8 +382,8 @@ pub trait CharacterSource: Send + Sync {
 As built, `recipe` takes the base record's kind and id: `RecordRef` lives in
 `sf_world`, and depending on it for one type would tie this crate to a
 fast-changing one. Follow-up: move `RecordRef` to `sf_records`, then take
-`&RecordRef`. `CharacterState { worn, held }` holds `Option`s: `None` keeps
-the base record's own equipment.
+`&RecordRef`. `CharacterState { worn, held, person }` holds `Option`s: `None` keeps
+the base record's own equipment, race, sex, head and hair (`Person`: a created player).
 
 `sf_character_bevy::spawn_character(commands, recipe, transform)` returns
 the root entity. Equipment changes go through `CharacterState` (owned by

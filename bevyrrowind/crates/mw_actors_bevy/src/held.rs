@@ -263,7 +263,7 @@ fn carry_lights_when_dark(
         let held = match &equipped {
             Some(e) => {
                 let items: Vec<&str> = e.0.iter().map(String::as_str).collect();
-                rules.0.actors().held_equipped(id, &items).inspect_err(|err| bevy_log::warn!("held items of {kind}:{id}: {err}")).ok()
+                rules.0.actors().held_equipped(id, state.person.as_ref(), &items).inspect_err(|err| bevy_log::warn!("held items of {kind}:{id}: {err}")).ok()
             }
             None => held_override(&rules.0, kind, id, dark),
         };

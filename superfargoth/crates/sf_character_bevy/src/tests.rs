@@ -283,7 +283,7 @@ fn outfit_swap_keeps_the_rig_and_replaces_meshes_in_one_step() {
         let b = app.world().get::<CharacterBody>(a).unwrap();
         (b.body, b.meshes.clone())
     };
-    *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn: Some(vec![]), held: None });
+    *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn: Some(vec![]), held: None, person: None });
     run_until(&mut app, |w| {
         // No pop: every frame shows a live outfit, old or new.
         let b = w.get::<CharacterBody>(a).unwrap();
@@ -407,7 +407,7 @@ impl OutfitCacheKeyParts {
 fn quick_swaps_on_a_paused_clock_end_on_the_last_and_keep_the_rig_and_the_held_item() {
     let mut app = app();
     let items = || Some(vec![held("sword", "thigh_l", false)]);
-    let a = app.world_mut().spawn(npc(CharacterState { worn: None, held: items() })).id();
+    let a = app.world_mut().spawn(npc(CharacterState { worn: None, held: items(), person: None })).id();
     run_until(&mut app, |w| w.get::<HeldProps>(a).is_some_and(|p| p.props.len() == 1));
     app.world_mut().resource_mut::<Time<Virtual>>().pause();
     let look = |w: &World| {
@@ -419,7 +419,7 @@ fn quick_swaps_on_a_paused_clock_end_on_the_last_and_keep_the_rig_and_the_held_i
     let (body, dressed, sword) = look(app.world());
     assert_eq!(dressed, 2);
     let wear = |app: &mut App, worn: Option<Vec<RecordId>>, frames: usize| {
-        *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn, held: items() });
+        *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn, held: items(), person: None });
         for _ in 0..frames {
             app.update();
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -461,7 +461,7 @@ fn held_items_mount_on_their_socket_follow_it_and_move_with_readiness() {
     let mut app = app();
     app.add_plugins(bevy::camera::visibility::VisibilityPlugin);
     let shield = HeldItem::always(RecordId::new("shield"), path("meshes/shield.nif"), Hand::Off, Mount::at("hand_l"));
-    let state = CharacterState { worn: None, held: Some(vec![held("sword", "thigh_l", false), shield]) };
+    let state = CharacterState { worn: None, held: Some(vec![held("sword", "thigh_l", false), shield]), person: None };
     let a = app.world_mut().spawn(npc(state)).id();
     run_until(&mut app, |w| w.get::<HeldProps>(a).is_some());
     let props = app.world().get::<HeldProps>(a).unwrap().props.clone();
@@ -511,7 +511,7 @@ fn held_items_mount_on_their_socket_follow_it_and_move_with_readiness() {
     // Held items alone change (a torch at dusk): props change, the outfit meshes stay.
     let meshes = app.world().get::<CharacterBody>(a).unwrap().meshes.clone();
     let torch = held("torch", "hand_l", true);
-    *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn: None, held: Some(vec![torch.clone()]) });
+    *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn: None, held: Some(vec![torch.clone()]), person: None });
     run_until(&mut app, |w| w.get::<HeldProps>(a).unwrap().props.iter().any(|p| p.item == torch));
     let w = app.world();
     assert_eq!(w.get::<CharacterBody>(a).unwrap().meshes, meshes, "outfit meshes kept");
@@ -558,7 +558,7 @@ fn characters_and_their_parts_follow_their_worldspace_render_layer() {
     let three = worldspace(app.world_mut(), "outside", 3);
     let five = worldspace(app.world_mut(), "inside", 5);
     let carrier = app.world_mut().spawn((Transform::IDENTITY, Visibility::default(), ChildOf(three))).id();
-    let state = CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]) };
+    let state = CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]), person: None };
     let a = app.world_mut().spawn((npc(state), Transform::IDENTITY, Visibility::default(), ChildOf(carrier))).id();
     let mesh = app.world_mut().spawn((Mesh3d(Handle::default()), ChildOf(a))).id();
     let light = app.world_mut().spawn((PointLight::default(), ChildOf(a))).id();
@@ -627,7 +627,7 @@ fn first_person_head_is_shadow_only_in_its_worldspace_and_follows_travel() {
     let player = Character::Record {
         kind: "player".into(),
         id: RecordId::new("player"),
-        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]) },
+        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]), person: None },
     };
     let a = app.world_mut().spawn((player, RoleLayers::first_person(false), Transform::IDENTITY, Visibility::default(), ChildOf(outside))).id();
     run_until(&mut app, |w| w.get::<CharacterBody>(a).is_some() && w.get::<HeldProps>(a).is_some_and(|h| h.props.iter().any(|p| p.light.is_some())));
@@ -670,7 +670,7 @@ fn role_layers_split_the_outfit_by_role_and_relayer_on_a_view_switch() {
     let player = || Character::Record {
         kind: "player".into(),
         id: RecordId::new("player"),
-        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]) },
+        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]), person: None },
     };
     let ws = RenderLayers::layer(3);
     let shadow = RenderLayers::layer(4);
@@ -798,7 +798,7 @@ fn view_copies_redraw_arms_and_held_items_only_with_the_view_model() {
     let player = |held_item: HeldItem, worn: Option<Vec<RecordId>>| Character::Record {
         kind: "player".into(),
         id: RecordId::new("player"),
-        state: CharacterState { worn, held: Some(vec![held_item]) },
+        state: CharacterState { worn, held: Some(vec![held_item]), person: None },
     };
     let (ws, shadow) = (RenderLayers::layer(3), RenderLayers::layer(4));
     let a = app.world_mut().spawn((player(held("torch", "hand_l", true), None), RoleLayers::world(), ws.clone(), crate::ShadowLayers(shadow.clone()))).id();
@@ -886,7 +886,7 @@ fn view_copies_follow_travel() {
     let player = Character::Record {
         kind: "player".into(),
         id: RecordId::new("player"),
-        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]) },
+        state: CharacterState { worn: None, held: Some(vec![held("torch", "hand_l", true)]), person: None },
     };
     let a = app.world_mut().spawn((player, RoleLayers::first_person(true), Transform::IDENTITY, Visibility::default(), ChildOf(outside))).id();
     run_until(&mut app, |w| w.get::<CharacterBody>(a).is_some() && w.get::<HeldProps>(a).is_some_and(|h| !h.props.is_empty()));
@@ -918,7 +918,7 @@ fn view_copies_draw_the_view_model_material_derived_from_their_parts() {
     let player = |held_item: HeldItem| Character::Record {
         kind: "player".into(),
         id: RecordId::new("player"),
-        state: CharacterState { worn: None, held: Some(vec![held_item]) },
+        state: CharacterState { worn: None, held: Some(vec![held_item]), person: None },
     };
     let a = app.world_mut().spawn((player(held("torch", "hand_l", true)), RoleLayers::first_person(true))).id();
     run_until(&mut app, |w| w.get::<CharacterBody>(a).is_some() && w.get::<HeldProps>(a).is_some_and(|h| !h.props.is_empty()));

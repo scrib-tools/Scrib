@@ -122,3 +122,32 @@ fn the_flow_file_decides_the_character_and_a_bad_pick_falls_back() {
     assert!(app.world().get_resource::<PlayerIdentity>().is_none());
     assert_eq!(stat(&mut app, "health").1, 30.0, "the `player` record");
 }
+
+/// BG-385: the avatar's body and what the people know follow the choice, an avatar spawned later gets it too, and
+/// without an identity both are the `player` record's again.
+#[test]
+fn the_avatar_and_the_talk_follow_the_choice() {
+    let Some(db) = db(|t| t) else { return };
+    let mut app = game(db);
+    app.add_systems(Update, show_identity);
+    let spawn = |app: &mut App| app.world_mut().spawn((PlayerAvatar, Character::record("NPC_", RecordId::new("player")))).id();
+    let person = |app: &App, e| match app.world().get::<Character>(e) {
+        Some(Character::Record { state, .. }) => state.person.clone(),
+        _ => panic!("a record character"),
+    };
+    let first = spawn(&mut app);
+    app.update();
+    assert_eq!(person(&app, first).map(|p| p.race), Some(app.world().resource::<PlayerIdentity>().race.clone()), "the quick start");
+    console(app.world_mut(), "race high elf").unwrap();
+    console(app.world_mut(), "sex female").unwrap();
+    let late = spawn(&mut app);
+    app.update();
+    for e in [first, late] {
+        let p = person(&app, e).expect("a person");
+        assert_eq!((p.race.as_str(), p.female), ("high elf", true));
+        assert!(p.head.is_some() && p.hair.is_some(), "{p:?}");
+    }
+    app.world_mut().remove_resource::<PlayerIdentity>();
+    app.update();
+    assert_eq!(person(&app, first), None, "nobody made: the record");
+}

@@ -150,7 +150,7 @@ fn gpu_the_players_dressed_body_stands_on_the_stage_at_1440p() {
         let own = npc.inventory.iter().map(|(_, id)| RecordId::new(id.as_str()));
         Some(own.chain(extra.iter().map(|id| RecordId::new(id))).collect::<Vec<_>>())
     };
-    let dressed = Character::Record { kind: "NPC_".into(), id: RecordId::new("player"), state: CharacterState { worn: worn(&[]), held: None } };
+    let dressed = Character::Record { kind: "NPC_".into(), id: RecordId::new("player"), state: CharacterState { worn: worn(&[]), held: None, person: None } };
     let held = mw_actors_bevy::held::EquippedHeld(vec!["iron dagger".to_owned()]);
     let layers = RoleLayers::first_person(true);
     let body = app.world_mut().spawn((dressed, (held, CharacterReadiness(Readiness::Drawn)), PlayerAvatar, layers, Transform::from_xyz(4.0, 2.0, -3.0), Visibility::Inherited)).id();

@@ -429,7 +429,7 @@ fn abbard_the_wild_in_iron_armor_shows_every_piece() {
         let refs: Vec<(usize, &str, &str)> = found.parts().iter().map(|o| (o.biped_object_type as usize, o.male_bodypart.as_str(), o.female_bodypart.as_str())).collect();
         eprintln!("{item}: {refs:?}");
     }
-    let state = CharacterState { worn: Some(items.iter().map(|i| RecordId::new(i)).collect()), held: None };
+    let state = CharacterState { worn: Some(items.iter().map(|i| RecordId::new(i)).collect()), held: None, person: None };
     let recipe = a.recipe("NPC_", &RecordId::new("abbard the wild"), &state).unwrap();
     let outfit = resolve_recipe(&a, a.slots(), &recipe, View::ThirdPerson).unwrap();
     eprintln!("skeleton {} worn {:?}", recipe.skeleton, recipe.worn);

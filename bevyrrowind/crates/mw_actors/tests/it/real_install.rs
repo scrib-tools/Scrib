@@ -57,7 +57,7 @@ fn kept_meshes(vfs: &Vfs, part: &BodyPart) -> (usize, usize) {
 /// Resolves an NPC (base equipment unless `worn` is given), checks every
 /// visible part exists, and that skinned parts keep some geometry.
 fn dress(a: &MwActors, vfs: &Vfs, id: &str, worn: Option<Vec<RecordId>>) -> (CharacterRecipe, Vec<(String, String)>) {
-    let recipe = a.recipe("NPC_", &RecordId::new(id), &CharacterState { worn, held: None }).unwrap();
+    let recipe = a.recipe("NPC_", &RecordId::new(id), &CharacterState { worn, held: None, person: None }).unwrap();
     let outfit = resolve_recipe(a, a.slots(), &recipe, View::ThirdPerson).unwrap();
     for (_, p) in &outfit.parts {
         let part = a.part(p).unwrap();
@@ -201,6 +201,36 @@ fn rigid_parts_keep_their_root_transform_and_close_the_leg() {
     for (s, p) in &v {
         if let Some((lo, hi)) = rigid_bounds(&vfs, &skeleton, a.part(&RecordId::new(p)).unwrap()) {
             assert!(lo.y > -0.03 && hi.y < 2.2, "{s}: {p} spans {}..{}", lo.y, hi.y);
+        }
+    }
+}
+
+/// Every race a player may be made of, both sexes, over the `player` record: a head, hair, a whole body whose models are
+/// in the install, on the race's own skeleton and height (BG-385).
+#[test]
+fn every_playable_person_has_a_whole_body() {
+    let Some((a, vfs)) = setup() else { return };
+    let races: Vec<_> = a
+        .db()
+        .iter::<tes3::esp::Race>()
+        .filter(|(_, r)| r.data.flags.contains(tes3::esp::RaceFlags::PLAYABLE))
+        .map(|(id, r)| (id.clone(), r.data.height))
+        .collect();
+    assert!(races.len() >= 10, "{}", races.len());
+    for (race, height) in races {
+        for female in [false, true] {
+            let person = mw_actors::stock_person(a.db(), &race, female);
+            assert!(person.head.is_some() && person.hair.is_some(), "{person:?}");
+            let state = CharacterState { worn: Some(Vec::new()), held: None, person: Some(person.clone()) };
+            let recipe = a.recipe("NPC_", &RecordId::new("player"), &state).unwrap();
+            let outfit = resolve_recipe(&a, a.slots(), &recipe, View::ThirdPerson).unwrap();
+            let parts = names(&a, &outfit);
+            for (_, p) in &outfit.parts {
+                assert!(vfs.contains(&a.part(p).unwrap().model), "{person:?}: {p}");
+            }
+            assert!((recipe.scale.y - height[usize::from(female)]).abs() < 1e-5, "{person:?}");
+            assert!(vfs.contains(&recipe.skeleton), "{person:?}");
+            assert!(parts.len() >= 14, "{person:?}: {parts:?}");
         }
     }
 }

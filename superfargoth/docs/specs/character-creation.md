@@ -50,7 +50,8 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
    the numbers and spells of OpenMW's rules; an old save without identity loads as today.
 2. **The flow and the screen (built).** New Game opens it; dev runs open it by console (`chargen screen`). Option records
    (`sf.chargen.option`) and their grants moved to slice 4: an option that gives nothing is not worth a tab.
-3. **Everything that reads who the player is**: dialogue filters (race, class, sex), the avatar's body and head, first-person
+3. **Everything that reads who the player is (body, arms, height and dialogue built 2026-12-22; head and hair are the first
+   playable ones until appearance is a step)**: dialogue filters (race, class, sex), the avatar's body and head, first-person
    voice and height. Check each against the identity, not the `player` record.
 4. Item grants and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the
    questionnaire, appearance: order in the research.

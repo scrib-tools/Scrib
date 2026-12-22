@@ -1,17 +1,18 @@
 //! [`MwActors`]: the `CharacterSource` and `PartLookup` for `NPC_`/`CREA`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{Affine3A, Vec3};
 use sf_character::{
     AnimGraphRef, BodyPart, CharacterError, CharacterRecipe, CharacterSource, CharacterState, FirstPersonRecipe, HeldItem, Layer, PartKind,
-    PartLookup, PartRef, RigMap, RigRef, ShapeWeights, SlotId, SlotRegistry, TintParams, Wearable, WearableRef,
+    PartLookup, PartRef, Person, RigMap, RigRef, ShapeWeights, SlotId, SlotRegistry, TintParams, Wearable, WearableRef,
 };
 use sf_records::{RecordDb, RecordId};
 use sf_vfs::{Vfs, VfsPath};
 use tes3::esp::{
-    Armor, Bodypart, BodypartFlags, BodypartType, Clothing, ClothingType, Creature, CreatureFlags, LeveledCreature, Npc, NpcFlags, Race, RaceFlags,
+    Armor, Bodypart, BodypartFlags, BodypartId, BodypartType, Clothing, ClothingType, Creature, CreatureFlags, LeveledCreature, Npc, NpcFlags, Race, RaceFlags,
 };
 
 use crate::equip::{self, EquipRules, EquipSlot, Item};
@@ -408,10 +409,10 @@ impl MwActors {
 
     /// The held items of an `NPC_` that holds `items` equipped by hand
     /// ([`held::equipped`]: the player), as `CharacterState::held` takes
-    /// them; the record gives the sex (the shield's part).
-    pub fn held_equipped(&self, id: &RecordId, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
+    /// them; `person`, else the record, gives the sex (the shield's part).
+    pub fn held_equipped(&self, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
         let npc = self.db.get::<Npc>(id).ok_or_else(|| CharacterError::UnknownBase { kind: NPC_KIND.to_owned(), id: id.clone() })?;
-        Ok(self.held_items(&held::equipped(&self.db, items), npc.npc_flags.contains(NpcFlags::FEMALE)))
+        Ok(self.held_items(&held::equipped(&self.db, items), as_person(npc, person).npc_flags.contains(NpcFlags::FEMALE)))
     }
 
     /// A loadout as framework held items: models from the VFS (missing
@@ -570,7 +571,7 @@ impl CharacterSource for MwActors {
     fn recipe(&self, kind: &str, id: &RecordId, state: &CharacterState) -> Result<CharacterRecipe, CharacterError> {
         let unknown = || CharacterError::UnknownBase { kind: kind.to_owned(), id: id.clone() };
         if kind.eq_ignore_ascii_case(NPC_KIND) {
-            self.npc_recipe(self.db.get::<Npc>(id).ok_or_else(unknown)?, state)
+            self.npc_recipe(&as_person(self.db.get::<Npc>(id).ok_or_else(unknown)?, state.person.as_ref()), state)
         } else if kind.eq_ignore_ascii_case(CREATURE_KIND) {
             self.creature_recipe(self.db.get::<Creature>(id).ok_or_else(unknown)?, state)
         } else if kind.eq_ignore_ascii_case(LEVELED_CREATURE_KIND) {
@@ -595,6 +596,40 @@ impl CharacterSource for MwActors {
             })
             .collect()
     }
+}
+
+/// `npc` as `person`: their race, sex, head and hair, on the race's own skeleton.
+fn as_person<'a>(npc: &'a Npc, person: Option<&Person>) -> Cow<'a, Npc> {
+    let Some(p) = person else { return Cow::Borrowed(npc) };
+    let mut npc = npc.clone();
+    p.race.as_str().clone_into(&mut npc.race);
+    npc.npc_flags.set(NpcFlags::FEMALE, p.female);
+    let part = |id: &Option<RecordId>| id.as_ref().map_or_else(String::new, |id| id.as_str().to_owned());
+    npc.head = part(&p.head);
+    npc.hair = part(&p.hair);
+    npc.mesh.clear();
+    Cow::Owned(npc)
+}
+
+/// The person of `race` and sex with the first head and hair a player may have, in id order (a creation
+/// flow that asks for neither).
+#[must_use]
+pub fn stock_person(db: &RecordDb, race: &RecordId, female: bool) -> Person {
+    let first = |part: BodypartId| {
+        db.iter::<Bodypart>()
+            .filter(|(id, b)| {
+                b.data.part == part
+                    && b.data.bodypart_type == BodypartType::Skin
+                    && !b.data.flags.contains(BodypartFlags::NOT_PLAYABLE)
+                    && !b.data.vampire
+                    && b.data.flags.contains(BodypartFlags::FEMALE) == female
+                    && b.race.eq_ignore_ascii_case(race.as_str())
+                    && !id.as_str().ends_with("1st")
+            })
+            .map(|(id, _)| id.clone())
+            .min()
+    };
+    Person { race: race.clone(), female, head: first(BodypartId::Head), hair: first(BodypartId::Hair) }
 }
 
 /// Skin parts per (race, female, first person), from `BODY` records of type

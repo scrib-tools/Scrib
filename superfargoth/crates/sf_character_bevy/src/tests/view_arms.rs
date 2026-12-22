@@ -7,7 +7,7 @@ use super::*;
 use crate::{ArmsBody, ArmsTrail, ViewArms};
 
 fn player(worn: &[&str], carried: Vec<HeldItem>) -> Character {
-    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: Some(carried) };
+    let state = CharacterState { worn: Some(worn.iter().map(|w| RecordId::new(w)).collect()), held: Some(carried), person: None };
     Character::Record { kind: "player".into(), id: RecordId::new("player"), state }
 }
 
