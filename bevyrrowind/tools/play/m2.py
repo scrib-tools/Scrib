@@ -53,7 +53,7 @@ def dead(record):
     return max((int(n) for n in re.findall(re.escape(record) + r' dead: (\d+)', log)), default=0)
 
 
-def kill(name, seconds=60):
+def kill(name, seconds=90):
     """Fights the nearest `name` still up with the drawn weapon until one more is dead."""
     before, end = dead(name), time.time() + seconds
     while time.time() < end:
@@ -72,6 +72,8 @@ def kill(name, seconds=60):
         if dead(name) > before:
             down.add(up[1])
             return True
+        ex('send_mouse_button', button='Right', duration_ms=700)  # guard until the next swing: a new character has 45 health
+        time.sleep(.75)
     return False
 
 
