@@ -104,7 +104,7 @@ FadeIn                  num                 void   ui          live     -
 FadeOut                 num                 void   ui          live     -
 FadeTo                  num,num             void   ui          live     -
 Enable{$MENUS}          -                   void   ui          live     -
-ShowRestMenu            -                   void   ui          later    -
+ShowRestMenu            -                   void   ui          live     r
 MenuTest                num?                void   ui          stub     -
 ToggleMenus|TM          -                   void   console     stub     -
 PlayBink                text,num            void   ui          stub     -

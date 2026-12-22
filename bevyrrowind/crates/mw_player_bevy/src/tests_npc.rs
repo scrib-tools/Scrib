@@ -402,6 +402,37 @@ fn a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll() {
     assert!(w.get::<ActionBody>(npc).is_none() && w.get::<Combatant>(npc).is_none() && w.get::<NpcFighter>(npc).is_none());
 }
 
+/// BG-436: a person who fights can be locked on by the player's press, at the chest of a body of its size; the setting
+/// reaches the lock-on.
+#[test]
+fn the_player_locks_on_to_a_fighter() {
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins(TunablesPlugin);
+        combat::register_tunables(app);
+    });
+    app.world_mut().write_message(SetTunable::new("combat.lock.view_back", "2.5", SetBy::Console));
+    app.world_mut().write_message(SetTunable::new("combat.step.reach_inset_m", "0.4", SetBy::Console));
+    let npc = walker(&mut app, player, 4.0);
+    let press = |app: &mut App| {
+        app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
+        frames(app, 3);
+        app.world().get::<ActionCharacter>(player).unwrap().state.lock
+    };
+    assert_eq!(press(&mut app), None, "a walker with every weapon away is nobody's target");
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    let (id, height) = {
+        let w = app.world();
+        (w.get::<ActionCharacter>(npc).expect("promoted").id, w.get::<ActionBody>(npc).unwrap().params.height)
+    };
+    assert_eq!(press(&mut app), Some(sf_action::TargetId(id.0)));
+    let aim = app.world().get::<sf_camera_bevy::Lockable>(npc).unwrap().aim_height;
+    assert!(aim > 0.6 * height && aim < 0.8 * height, "{aim} of {height}");
+    assert!((app.world().resource::<sf_combat_bevy::LockConfig>().params.view_back - 2.5).abs() < 1e-6);
+    assert!((app.world().resource::<sf_combat_bevy::LockConfig>().step_inset - 0.4).abs() < 1e-6);
+}
+
 #[test]
 fn a_fighter_left_alone_past_demote_s_is_a_walker_again() {
     let (mut app, player) = armed();
@@ -679,31 +710,102 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
 #[test]
 fn a_creatures_bite_deals_its_records_damage() {
     let bite = |on: bool, combat: u32| {
-        let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
-        let mut db = RecordDb::new();
-        db.register::<tes3::esp::Creature>("CREA").unwrap();
-        let src = db.add_source("test", &[]);
-        let data = tes3::esp::CreatureData { attack1: (2, 3), combat, ..Default::default() };
-        db.define(src, RecordId::new("zorp"), tes3::esp::Creature { id: "zorp".into(), data, ..Default::default() }).unwrap();
-        let rules = mw_actors::equip::EquipRules::from_db(&db);
-        defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
-        app.world_mut().resource_mut::<combat::CombatTuning>().creature_damage = on;
-        let beast = creature(&mut app, player, 1.2, "zorp", creature_asset(&["Attack1", "Hit1"]));
-        wait_rig(&mut app, "zorp");
-        app.world_mut().entity_mut(beast).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
-        tap_f(&mut app);
-        frames(&mut app, 5);
-        strike(&mut app, beast, 1, 6);
-        for _ in 0..300 {
-            frames(&mut app, 1);
-            if let Some((_, h)) = app.world().resource::<Log>().hits.iter().find(|(_, h)| h.attacker == beast && h.defender == player) {
-                return h.damage.total();
-            }
-        }
-        panic!("no bite landed");
+        let (mut app, player, beast) = beast_of_2_to_3(on, combat);
+        next_hit(&mut app, beast, player, 0).damage.total()
     };
     assert!((2.0..=3.0).contains(&bite(true, 200)));
     let clumsy = bite(true, 40);
     assert!((0.1..2.0).contains(&clumsy), "{clumsy}");
     assert!((bite(false, 200) - 10.0).abs() < 1e-3);
+}
+
+/// A shot is worth what it left with, never a roll of its shooter's own attacks, also when a beast that bites for 2-3 shot
+/// it; the beast's next bite is its own again.
+#[test]
+fn a_beasts_shot_deals_the_shots_damage_and_its_next_bite_its_own() {
+    let (mut app, player, beast) = beast_of_2_to_3(true, 200);
+    let from = app.world().resource::<Log>().hits.len();
+    land_shot(&mut app, beast, player, 9.0);
+    frames(&mut app, 2);
+    let shot = sf_action::TagId::of("shot");
+    let log = &app.world().resource::<Log>().hits;
+    let at = from + log[from..].iter().position(|(_, h)| h.attacker == beast && h.kind == shot).expect("the shot lands");
+    assert_eq!((log[at].1.defender, log[at].1.damage.total()), (player, 9.0));
+    let bite = next_hit(&mut app, beast, player, at + 1);
+    assert!(bite.kind != shot && (2.0..=3.0).contains(&bite.damage.total()), "{bite:?}");
+}
+
+/// The first of the logged hits from `from` on that `by` lands on `on`, waited for.
+fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> HitLanded {
+    for _ in 0..300 {
+        frames(app, 1);
+        if let Some((_, h)) = app.world().resource::<Log>().hits.iter().skip(from).find(|(_, h)| h.attacker == by && h.defender == on) {
+            return *h;
+        }
+    }
+    panic!("no hit landed");
+}
+
+/// `(app, player, beast)`: a made-up beast whose record bites for 2-3, struck once by the player, so it fights back;
+/// `on`: `mw.combat.creature_damage.enabled`; `combat`: its combat skill (200 never misses in the original).
+fn beast_of_2_to_3(on: bool, combat: u32) -> (App, Entity, Entity) {
+    let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+    let mut db = RecordDb::new();
+    db.register::<tes3::esp::Creature>("CREA").unwrap();
+    let src = db.add_source("test", &[]);
+    let data = tes3::esp::CreatureData { attack1: (2, 3), combat, ..Default::default() };
+    db.define(src, RecordId::new("zorp"), tes3::esp::Creature { id: "zorp".into(), data, ..Default::default() }).unwrap();
+    let rules = mw_actors::equip::EquipRules::from_db(&db);
+    defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
+    app.world_mut().resource_mut::<combat::CombatTuning>().creature_damage = on;
+    let beast = creature(&mut app, player, 1.2, "zorp", creature_asset(&["Attack1", "Hit1"]));
+    wait_rig(&mut app, "zorp");
+    app.world_mut().entity_mut(beast).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    strike(&mut app, beast, 1, 6);
+    (app, player, beast)
+}
+
+/// A shot strikes a peaceful NPC or creature far from any drawn weapon: a fighter on the next tick, at the health of its
+/// sheet, and the hit that waited for it lands and names the shooter.
+#[test]
+fn a_walker_a_shot_struck_becomes_a_fighter_and_takes_the_hit() {
+    let (mut app, player) = armed();
+    let npc = walker(&mut app, player, 60.0);
+    shoot_the_peaceful(app, player, npc);
+    let (mut app, player) = armed();
+    let crab = creature(&mut app, player, 60.0, "kagouti", creature_asset(&["Attack1", "Hit1"]));
+    wait_rig(&mut app, "kagouti");
+    shoot_the_peaceful(app, player, crab);
+}
+
+fn shoot_the_peaceful(mut app: App, player: Entity, npc: Entity) {
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_none(), "nobody has a weapon out");
+    app.world_mut().entity_mut(npc).insert(npc_fighters::StruckByShot);
+    frames(&mut app, 2);
+    let w = app.world();
+    assert!(w.get::<NpcFighter>(npc).is_some() && w.get::<npc_fighters::StruckByShot>(npc).is_none());
+    let health = w.get::<Combatant>(npc).unwrap().fighter.vitals.health.cur;
+    land_shot(&mut app, player, npc, 9.0);
+    frames(&mut app, 2);
+    let hit = app.world().resource::<Log>().hits.last().expect("it lands").1;
+    assert_eq!((hit.defender, hit.attacker, hit.credit), (npc, player, Some(player)));
+    let lost = health - app.world().get::<Combatant>(npc).unwrap().fighter.vitals.health.cur;
+    assert!(lost > 0.0 && (lost - hit.damage.total()).abs() < 1e-3, "{lost}");
+}
+
+/// `by`'s shot of `damage` reaches `defender`'s chest on the next combat step.
+fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
+    use sf_combat_bevy::{CombatData, LandShot};
+    let files = PlayerFiles::from_base();
+    let bow = sf_combat::compile(&files.sheet(&files.movesets["bow"]).unwrap(), &|_| Some(1.4)).unwrap();
+    app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
+    let player = app.world().get::<NpcFighter>(by).is_none();
+    let mut shooter = app.world().get::<Combatant>(by).unwrap().fighter.clone();
+    shooter.moveset = bow.key;
+    let shot = sf_combat::Shot::of(&app.world().resource::<CombatData>().movesets, &shooter, player, (bow.rule_key("loose"), 0), 1.0, sf_combat::ShotPower::new(damage)).unwrap();
+    let at = app.world().get::<ActionBody>(defender).unwrap().loco.position.offset(Vec3::Y);
+    app.world_mut().write_message(LandShot { shot, by, defender, at, direction: Vec3::Z });
 }

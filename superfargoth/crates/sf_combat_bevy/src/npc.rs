@@ -20,12 +20,12 @@ use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
 use bevy_math::{Vec2, Vec3};
 use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lint::{TelegraphFloors, telegraph};
-use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, pick};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, pick};
 use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
-use sf_combat::{CompiledSheet, MoveSpec, Tier};
+use sf_combat::{CompiledSheet, HurtShape, MoveSpec, SocketSource, Tier, WeaponShape};
 use sf_coords::WorldPos;
 
 use crate::{CombatData, CombatSystems, Combatant, HitLanded};
@@ -80,6 +80,47 @@ pub struct NpcBrain {
     pub recovered: bool,
     /// Its death was told to the book.
     pub dead: bool,
+    /// How far its blade really reaches.
+    pub sweeps: BladeSweeps,
+}
+
+/// A move, its hit windows' span and its reach, m.
+type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<f32>);
+
+/// How far a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, m), each measured once and
+/// again when the weapon, the target's body or the move's hit windows change.
+#[derive(Clone, Debug, Default)]
+pub struct BladeSweeps {
+    /// The blade, and the target's hurt shape and rig, they were measured with.
+    with: Option<(WeaponShape, HurtShape, MovesetKey)>,
+    rows: Vec<RowReach>,
+}
+
+impl BladeSweeps {
+    /// Measures `mov` of `sheet` for that blade and target, unless it is known.
+    pub(crate) fn refresh(&mut self, data: &CombatData, sheet: &CompiledSheet, mov: RuleKey, with: (WeaponShape, HurtShape, MovesetKey)) {
+        if self.with != Some(with) {
+            self.rows.clear();
+            self.with = Some(with);
+        }
+        let spec = sheet.moves.moves.get(&mov);
+        let span = spec.and_then(|s| Some((s.hits.iter().map(|h| h.start).min()?, s.hits.iter().map(|h| h.end).max()?)));
+        let row = self.rows.iter().position(|r| r.0 == mov);
+        if row.is_some_and(|i| self.rows[i].1 == span) {
+            return;
+        }
+        let (weapon, hurt, rig) = with;
+        let new = (mov, span, spec.and_then(|s| blade_reach(s, &data.sockets, &weapon, &hurt, data.sockets.limbs(rig))));
+        match row {
+            Some(i) => self.rows[i] = new,
+            None => self.rows.push(new),
+        }
+    }
+
+    /// The measured reach of `mov`.
+    pub(crate) fn of(&self, mov: RuleKey) -> Option<f32> {
+        self.rows.iter().find(|r| r.0 == mov)?.2
+    }
 }
 
 /// The pools' events of one tick (AI15 and the debug trace).
@@ -209,6 +250,9 @@ struct Shown {
     yaw: f32,
     speed: f32,
     radius: f32,
+    hurt: HurtShape,
+    /// The moveset whose rig its limbs are.
+    rig: MovesetKey,
     phase: TargetPhase,
     /// A running attack: (move, start tick, predicted first hit tick, moveset).
     attack: Option<(RuleKey, Tick, Tick, Option<MovesetKey>)>,
@@ -274,7 +318,7 @@ fn fight(
     data: Res<CombatData>,
     mut ledger: ResMut<TokenLedger>,
     mut hits: MessageReader<HitLanded>,
-    mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>>)>,
+    mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>, Without<Operated>>)>,
 ) {
     let now = tick.0;
     let mut shown: HashMap<Entity, Shown> = HashMap::new();
@@ -294,6 +338,8 @@ fn fight(
             yaw: body.loco.motion.yaw,
             speed: Vec2::new(v.x, v.z).length(),
             radius: ch.params.radius,
+            hurt: c.fighter.hurt,
+            rig: c.fighter.moveset,
             phase: if dead { TargetPhase::Down } else { phase },
             attack: if dead { None } else { attack },
             guard_up: phase == TargetPhase::Guarding,
@@ -395,7 +441,7 @@ fn fight(
             let spec = ms.and_then(|m| data.movesets.spec(m, mov));
             let geometry = ms
                 .and_then(|m| tables.tables.get(&m))
-                .and_then(|t| t.row_of(mov).zip(spec).map(|(row, spec)| t.tactics.reach_of(row, spec)))
+                .and_then(|t| t.row_of(mov).zip(spec).map(|(row, spec)| t.tactics.reach_of(row, spec, None)))
                 .or_else(|| spec.map(|s| sf_combat::npc::MoveReach::of(s, tactics.geometry.travel_m, tactics.geometry.sweep_m, tactics.geometry.arc_deg)))
                 .unwrap_or_default();
             Swing {
@@ -500,7 +546,12 @@ fn fight(
         };
         let withheld = combatant.withheld;
         let can_start = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| s.classes.iter().next().is_some_and(|c| !withheld.contains(c)));
-        let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s));
+        let sweeps = &mut brain.sweeps;
+        for k in &table.keys {
+            sweeps.refresh(&data, sheet, *k, (combatant.fighter.weapon, tgt.hurt, tgt.rig));
+        }
+        let inset = tuning.pick.reach_inset_m;
+        let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s, sweeps.of(sheet.rule_key(m)).map(|reach| reach - tgt.radius - inset)));
         // A fighter turns on the spot for its attacks, not for a camera: its own limit, inside its narrowest arc.
         ch.params.view_turn_limit = sf_combat::npc::turn_limit(tuning.turn_limit_deg, tactics, &reach);
         let health = combatant.fighter.vitals.health;

@@ -7,13 +7,13 @@
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
-use sf_controller::{LocomotionIntent, PathFollower, PathMode};
+use sf_controller::{LocomotionIntent, MoverParams, PathFollower, PathMode};
 use sf_controller_bevy::{ControllerSettings, ControllerSystems, Dormant, Held, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::{
-    AgentClassId, CorridorConfig, Goal, NavError, PathCorridor, PathPriority, PathQuery,
-    PathStatus, QueryFilter, RequestId,
+    AgentClassId, CorridorConfig, CorridorLink, Goal, LinkCosts, LinkFailRules, LinkFails, NavError,
+    PathCorridor, PathPriority, PathQuery, PathStatus, QueryFilter, RequestId, TraverseKind,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -87,6 +87,86 @@ pub const CORRIDOR_REPAIR_NODES: Def<u32> = def!(count "ai.nav.corridor.repair_n
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.nav.link.reach_m`: how near its start (XZ) a body has reached a link.
+pub const LINK_REACH_M: Def<f32> = def!(float "ai.nav.link.reach_m" = 0.4)
+    .range(0.05, 5.0)
+    .unit(Unit::Meters)
+    .help("A walker this near a link's start, seen from above, has reached it")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.cost_vault_m`: what a vault costs a path on top of its length ([`LinkCosts`]).
+pub const LINK_COST_VAULT_M: Def<f32> = def!(float "ai.nav.link.cost_vault_m" = 4.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Walking this much further around is as good as one vault")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.cost_mantle_m`: what a mantle costs a path on top of its length ([`LinkCosts`]).
+pub const LINK_COST_MANTLE_M: Def<f32> = def!(float "ai.nav.link.cost_mantle_m" = 8.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Walking this much further around is as good as one mantle")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.cost_drop_m`: what a drop costs a path on top of its length ([`LinkCosts`]).
+pub const LINK_COST_DROP_M: Def<f32> = def!(float "ai.nav.link.cost_drop_m" = 4.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Walking this much further around is as good as one drop")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.cost_jump_m`: what a jump costs a path on top of its length ([`LinkCosts`]).
+pub const LINK_COST_JUMP_M: Def<f32> = def!(float "ai.nav.link.cost_jump_m" = 8.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Walking this much further around is as good as one jump")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.fail_cost_m`: [`LinkFailRules::cost_m`].
+pub const LINK_FAIL_COST_M: Def<f32> = def!(float "ai.nav.link.fail_cost_m" = 50.0)
+    .range(0.0, 1000.0)
+    .unit(Unit::Meters)
+    .help("Extra walk meters a link costs an actor for each time it failed there")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.fail_decay_s`: [`LinkFailRules::decay_s`].
+pub const LINK_FAIL_DECAY_S: Def<f32> = def!(float "ai.nav.link.fail_decay_s" = 60.0)
+    .range(5.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("An actor forgets its failures at a link this long after the last one")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.link.max_fails`: [`LinkFailRules::max_fails`].
+pub const LINK_MAX_FAILS: Def<u32> = def!(count "ai.nav.link.max_fails" = 2)
+    .range(1, 10)
+    .unit(Unit::Count)
+    .help("Failures at a link that bar an actor from it until it forgets them")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &CORRIDOR_MAX_CORNERS,
@@ -95,12 +175,25 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CORRIDOR_TOPOLOGY_PERIOD_S,
     &CORRIDOR_REPAIR_DRIFT_M,
     &CORRIDOR_REPAIR_NODES,
+    &LINK_REACH_M,
+    &LINK_COST_VAULT_M,
+    &LINK_COST_MANTLE_M,
+    &LINK_COST_DROP_M,
+    &LINK_COST_JUMP_M,
+    &LINK_FAIL_COST_M,
+    &LINK_FAIL_DECAY_S,
+    &LINK_MAX_FAILS,
 ];
 
 /// Corridor maintenance settings (bound live from [`TUNABLES`]).
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[derive(Resource, Clone, Debug, PartialEq)]
 pub struct NavCorridorSettings {
     pub config: CorridorConfig,
+    /// How near its start a link is reached, meters.
+    pub link_reach_m: f32,
+    /// Extra walk meters by kind of link, on top of the walker's own ([`NavCorridor::filter`]).
+    pub link_costs: LinkCosts,
+    pub link_fails: LinkFailRules,
 }
 
 impl Default for NavCorridorSettings {
@@ -116,8 +209,58 @@ impl Default for NavCorridorSettings {
                 repair_drift_m: CORRIDOR_REPAIR_DRIFT_M.default_value(),
                 repair_nodes: CORRIDOR_REPAIR_NODES.default_value(),
             },
+            link_reach_m: LINK_REACH_M.default_value(),
+            link_costs: LinkCosts::default()
+                .with_kind(TraverseKind::Vault, LINK_COST_VAULT_M.default_value())
+                .with_kind(TraverseKind::Mantle, LINK_COST_MANTLE_M.default_value())
+                .with_kind(TraverseKind::Drop, LINK_COST_DROP_M.default_value())
+                .with_kind(TraverseKind::Jump, LINK_COST_JUMP_M.default_value()),
+            link_fails: LinkFailRules {
+                cost_m: LINK_FAIL_COST_M.default_value(),
+                decay_s: LINK_FAIL_DECAY_S.default_value(),
+                max_fails: LINK_MAX_FAILS.default_value(),
+            },
         }
     }
+}
+
+/// Why a body did not cross a link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LinkFailure {
+    /// The move took too long, or never began.
+    Timeout,
+    /// Something stands in the way, or another body holds the ledge.
+    Blocked,
+    /// The body has no such move here.
+    Envelope,
+    /// The link went away with its tile or was switched off.
+    Disabled,
+    /// A blow, a fall or its owner stopped the move.
+    Interrupted,
+}
+
+impl LinkFailure {
+    /// Whether the actor should think twice about that link: not when the link itself is fine.
+    pub fn counts(self) -> bool {
+        matches!(self, Self::Timeout | Self::Blocked | Self::Envelope)
+    }
+}
+
+/// How crossing a link ended ([`NavCorridor::answer_link`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LinkAnswer {
+    /// The body stands at the link's far end.
+    Done,
+    /// The body stands somewhere on the ground.
+    Failed(LinkFailure),
+}
+
+/// A link a corridor waits at while the body's own moves cross it.
+#[derive(Clone, Debug, PartialEq)]
+struct LinkWait {
+    link: CorridorLink,
+    lost: bool,
+    answer: Option<LinkAnswer>,
 }
 
 /// Drives a [`Mover`] along a navmesh [`PathCorridor`] via [`PathFollower`] (`NV8`).
@@ -141,6 +284,8 @@ pub struct NavCorridor {
     /// [`NavMeshes`] changed since the last request was issued (re-arms one retry while
     /// [`Self::failed`] is set).
     mesh_changed_since_request: bool,
+    waits: Option<LinkWait>,
+    fails: LinkFails,
 }
 
 impl NavCorridor {
@@ -158,6 +303,8 @@ impl NavCorridor {
             arrived: false,
             failed: None,
             mesh_changed_since_request: false,
+            waits: None,
+            fails: LinkFails::default(),
         }
     }
 
@@ -203,6 +350,26 @@ impl NavCorridor {
         self.corridor.as_ref()
     }
 
+    /// The link this corridor has reached. It stands still, steers nothing and asks no path until
+    /// [`Self::answer_link`]: whoever crosses links owns the body meanwhile. A new goal waits too.
+    pub fn at_link(&self) -> Option<&CorridorLink> {
+        self.waits.as_ref().filter(|w| w.answer.is_none()).map(|w| &w.link)
+    }
+
+    /// The link of [`Self::at_link`] left the mesh (its tile dropped or rebuilt) or was disabled:
+    /// don't start its move any more; one under way is finished.
+    pub fn link_lost(&self) -> bool {
+        self.waits.as_ref().is_some_and(|w| w.lost)
+    }
+
+    /// Ends the wait at a link, once the body stands on the ground again: the corridor goes on past
+    /// it, or asks a new path from there.
+    pub fn answer_link(&mut self, answer: LinkAnswer) {
+        if let Some(w) = &mut self.waits {
+            w.answer = Some(answer);
+        }
+    }
+
     /// How far from the goal (XZ, meters) the path under way ends, when there is none to the goal itself
     /// ([`PathStatus::Partial`]). Its walk ends there, neither [`Self::is_arrived`] nor [`Self::failed`].
     #[must_use]
@@ -217,13 +384,30 @@ impl NavCorridor {
         self.pending.is_none() && (self.failed.is_none() || self.mesh_changed_since_request)
     }
 
+    /// The actor's filter with what links cost it now.
+    fn query_filter(&self, settings: &NavCorridorSettings) -> QueryFilter {
+        let mut f = self.filter.clone();
+        if f.uses_links() {
+            for kind in TraverseKind::ALL {
+                f.links.set_kind(kind, f.links.of_kind(kind) + settings.link_costs.of_kind(kind));
+            }
+            self.fails.add_to(&mut f.links, &settings.link_fails);
+        }
+        f
+    }
+
     /// Queues a path from `from` to the goal, replacing the actor's other requests.
-    fn request_path(&mut self, queries: &mut NavQueries, from: Location) {
+    fn request_path(
+        &mut self,
+        queries: &mut NavQueries,
+        from: Location,
+        settings: &NavCorridorSettings,
+    ) {
         let Some(goal) = self.goal.clone() else {
             return;
         };
         queries.cancel_actor(self.actor);
-        let q = PathQuery::new(self.class, from, Goal::Point(goal), self.filter.clone());
+        let q = PathQuery::new(self.class, from, Goal::Point(goal), self.query_filter(settings));
         self.pending = Some(queries.request(self.actor, q, self.priority));
         self.mesh_changed_since_request = false;
     }
@@ -261,6 +445,30 @@ impl Plugin for NavCorridorPlugin {
         let _nodes = app
             .add_tunable(&CORRIDOR_REPAIR_NODES)
             .bind_resource(|s: &mut NavCorridorSettings, v| s.config.repair_nodes = v);
+        let _reach = app
+            .add_tunable(&LINK_REACH_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_reach_m = v);
+        let _fail_cost = app
+            .add_tunable(&LINK_FAIL_COST_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_fails.cost_m = v);
+        let _fail_decay = app
+            .add_tunable(&LINK_FAIL_DECAY_S)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_fails.decay_s = v);
+        let _max_fails = app
+            .add_tunable(&LINK_MAX_FAILS)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_fails.max_fails = v);
+        let _vault = app
+            .add_tunable(&LINK_COST_VAULT_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_costs.set_kind(TraverseKind::Vault, v));
+        let _mantle = app
+            .add_tunable(&LINK_COST_MANTLE_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_costs.set_kind(TraverseKind::Mantle, v));
+        let _drop = app
+            .add_tunable(&LINK_COST_DROP_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_costs.set_kind(TraverseKind::Drop, v));
+        let _jump = app
+            .add_tunable(&LINK_COST_JUMP_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.link_costs.set_kind(TraverseKind::Jump, v));
     }
 }
 
@@ -296,114 +504,161 @@ fn drive_corridors(
         if mesh_changed && !nav.mesh_changed_since_request {
             nav.mesh_changed_since_request = true;
         }
-        step_mover_corridor(
-            mover,
-            &mut intent,
-            &mut nav,
-            dormant || held,
-            dt,
-            &settings.config,
-            &*meshes.0,
-            queries,
-            debug_paths.as_deref_mut(),
-        );
+        let body = CorridorBody {
+            position: mover.loco.position,
+            params: &mover.params,
+            inactive: dormant || held,
+        };
+        let out =
+            step_corridor(&body, &mut nav, dt, &settings, &*meshes.0, queries, debug_paths.as_deref_mut());
+        if let Some(out) = out {
+            intent.0 = out;
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn step_mover_corridor(
-    mover: &Mover,
-    intent: &mut MoveIntent,
+/// The body a corridor steers.
+#[derive(Clone, Copy, Debug)]
+pub struct CorridorBody<'a> {
+    pub position: WorldPos,
+    pub params: &'a MoverParams,
+    /// Asleep or held by another owner: nothing is steered or asked.
+    pub inactive: bool,
+}
+
+/// Steps one corridor by a tick: what its body should do, `None` to leave the body's intent alone.
+/// [`NavCorridorPlugin`] runs it for every [`Mover`]; the owner of another kind of body calls it.
+pub fn step_corridor(
+    body: &CorridorBody,
     nav: &mut NavCorridor,
-    inactive: bool,
     dt: f32,
-    cfg: &CorridorConfig,
+    settings: &NavCorridorSettings,
     backend: &dyn sf_nav::NavBackend,
     queries: &mut NavQueries,
     debug_paths: Option<&mut NavDebugPaths>,
-) {
-    if inactive {
+) -> Option<LocomotionIntent> {
+    const IDLE: Option<LocomotionIntent> = Some(LocomotionIntent::IDLE);
+    nav.fails.tick(dt);
+    if !settle_link(nav, backend, queries, settings) {
+        return if body.inactive { None } else { IDLE };
+    }
+    if body.inactive {
         if let Some(id) = nav.pending.take() {
             queries.cancel(id);
         }
-        return;
+        return None;
     }
     if nav.goal.is_none() {
         if let Some(id) = nav.pending.take() {
             queries.cancel(id);
         }
         nav.corridor = None;
-        intent.0 = LocomotionIntent::IDLE;
-        return;
+        return IDLE;
     }
 
-    if !poll_pending_reply(mover, intent, nav, queries, debug_paths) {
-        return;
+    if !poll_pending_reply(body.params, nav, queries, settings, debug_paths) {
+        return IDLE;
     }
 
-    let from = Location::new(nav.worldspace.clone(), mover.loco.position);
+    let from = Location::new(nav.worldspace.clone(), body.position);
     let needs_initial_or_replan = nav
         .corridor
         .as_ref()
         .is_none_or(PathCorridor::needs_replan);
     if !nav.arrived && needs_initial_or_replan && nav.may_request() {
-        nav.request_path(queries, from.clone());
+        nav.request_path(queries, from.clone(), settings);
     }
     let may_replan = nav.may_request();
 
-    if let Some(ref mut c) = nav.corridor {
-        match c.step(backend, from.clone(), dt, cfg) {
-            Ok(_) => {}
-            Err(NavError::MeshChanged) => {
-                c.mark_needs_replan();
-            }
-            Err(e) => {
-                nav.failed = Some(e);
-                nav.corridor = None;
-                intent.0 = LocomotionIntent::IDLE;
-                return;
-            }
+    let Some(c) = &mut nav.corridor else {
+        return IDLE;
+    };
+    match c.step(backend, from.clone(), dt, &settings.config) {
+        Ok(_) => {}
+        Err(NavError::MeshChanged) => {
+            c.mark_needs_replan();
         }
-
-        // Gated like the request above: a failed replan keeps following the valid prefix without
-        // re-requesting every tick (request spam into the NV6 service) until a re-arm.
-        if c.needs_replan()
-            && may_replan
-            && let Some(goal) = nav.goal.clone()
-        {
-            queries.cancel_actor(nav.actor);
-            let q = PathQuery::new(nav.class, from, Goal::Point(goal), nav.filter.clone());
-            nav.pending = Some(queries.request(nav.actor, q, nav.priority));
-            nav.mesh_changed_since_request = false;
-        }
-
-        let stop_at_end = c.stop_at_end();
-        let mut corners: Vec<WorldPos> = c.corners().iter().map(|l| l.pos).collect();
-        if corners.is_empty() && stop_at_end {
-            corners.push(c.target().pos);
-        }
-        nav.follower.set_corridor_corners(&corners, stop_at_end);
-        let out = nav.follower.update(mover.loco.position, dt);
-        if out.finished && stop_at_end {
-            nav.arrived = true;
+        Err(e) => {
+            nav.failed = Some(e);
             nav.corridor = None;
-            if let Some(id) = nav.pending.take() {
-                queries.cancel(id);
-            }
-            intent.0 = LocomotionIntent::IDLE;
-        } else {
-            intent.0 = out.intent;
+            return IDLE;
         }
-    } else {
-        intent.0 = LocomotionIntent::IDLE;
     }
+
+    // The corridor's own steering stops at a link: the body comes to rest at its start, and waits
+    // there for whoever crosses links.
+    let at_link = c.link_ahead().map(|l| l.from.pos);
+    if let Some(at) = at_link {
+        let off = body.position.delta_f32(at);
+        if off.x.hypot(off.z) <= settings.link_reach_m
+            && let Some(link) = c.pass_link()
+        {
+            nav.waits = Some(LinkWait { link, lost: false, answer: None });
+            return IDLE;
+        }
+    }
+
+    let needs_replan = c.needs_replan();
+    let stop_at_end = c.stop_at_end() || at_link.is_some();
+    let mut corners: Vec<WorldPos> = c.corners().iter().map(|l| l.pos).collect();
+    if corners.is_empty() && stop_at_end {
+        corners.push(c.target().pos);
+    }
+    // Gated like the request above: a failed replan keeps following the valid prefix without
+    // re-requesting every tick (request spam into the NV6 service) until a re-arm.
+    if needs_replan && may_replan {
+        nav.request_path(queries, from, settings);
+    }
+    nav.follower.set_corridor_corners(&corners, stop_at_end);
+    let out = nav.follower.update(body.position, dt);
+    if out.finished && stop_at_end && at_link.is_none() {
+        nav.arrived = true;
+        nav.corridor = None;
+        if let Some(id) = nav.pending.take() {
+            queries.cancel(id);
+        }
+        return IDLE;
+    }
+    Some(out.intent)
 }
 
+/// Whether the corridor steers: `false` while it waits at a link. An answer ends the wait.
+fn settle_link(
+    nav: &mut NavCorridor,
+    backend: &dyn sf_nav::NavBackend,
+    queries: &mut NavQueries,
+    settings: &NavCorridorSettings,
+) -> bool {
+    let Some(w) = &mut nav.waits else {
+        return true;
+    };
+    let Some(answer) = w.answer else {
+        w.lost |= !backend.is_valid_poly(w.link.poly, &nav.filter);
+        // A path asked for before the link was reached starts on the wrong side of it.
+        if let Some(id) = nav.pending.take() {
+            queries.cancel(id);
+        }
+        return false;
+    };
+    let link = w.link.id;
+    nav.waits = None;
+    if let LinkAnswer::Failed(why) = answer {
+        if why.counts() {
+            nav.fails.fail(link, &settings.link_fails);
+        }
+        nav.corridor = None;
+        // The way failed, not the goal: one more try, whatever a request said before.
+        nav.failed = None;
+    }
+    true
+}
+
+/// `false`: no path to follow this tick.
 fn poll_pending_reply(
-    mover: &Mover,
-    intent: &mut MoveIntent,
+    params: &MoverParams,
     nav: &mut NavCorridor,
     queries: &mut NavQueries,
+    settings: &NavCorridorSettings,
     debug_paths: Option<&mut NavDebugPaths>,
 ) -> bool {
     let Some(id) = nav.pending else {
@@ -420,19 +675,18 @@ fn poll_pending_reply(
                     .corridor
                     .take()
                     .unwrap_or_else(|| PathCorridor::new(nav.class, nav.filter.clone()));
-                c.set_filter(nav.filter.clone());
+                c.set_filter(nav.query_filter(settings));
                 match c.load(goal, &path) {
                     Ok(()) => {
                         nav.corridor = Some(c);
                         nav.failed = None;
-                        nav.follower = nav.follower.clone().for_mover(&mover.params);
+                        nav.follower = nav.follower.clone().for_mover(params);
                         if let Some(dbg) = debug_paths {
                             dbg.record(nav.actor.0.to_string(), &path);
                         }
                     }
                     Err(e) => {
                         nav.failed = Some(e);
-                        intent.0 = LocomotionIntent::IDLE;
                         return false;
                     }
                 }
@@ -442,7 +696,6 @@ fn poll_pending_reply(
         Err(NavError::MeshChanged) => true,
         Err(e) => {
             nav.failed = Some(e);
-            intent.0 = LocomotionIntent::IDLE;
             false
         }
     }

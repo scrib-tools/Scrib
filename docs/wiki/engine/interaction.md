@@ -169,9 +169,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the spring). Proof: `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips`.
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
-  script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,
-  after the script slot, `lib.rs:401`) gather the rest, let gate systems refuse, and write one `UseApproved`
-  or `UseRefused` each (`activate.rs:317`). A script's own `Activate` enters at the gates, never the scripts.
+  script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Handlers / Gates / Default`
+  (`Update`, after the script slot) gather the rest, let a game's own handler take the uses it answers itself
+  (`PendingUses::take_handled`: no approval, no refusal; Morrowind's: `mw_rpg_bevy/src/dialogue/script_uses.rs`), let gate systems refuse, and
+  write one `UseApproved` or `UseRefused` each (`activate.rs` `finish`). A script's own `Activate` enters at the gates, never the scripts.
   Verb defaults read `UseApproved` after `ActivationSystems::Default`.
 - **Seats.** `seat_requests` (`seat.rs:388`, `Update`) turns an approved pose use into a claim request;
   `seat_offers` (`seat.rs:426`, `FixedUpdate`) turns the grant into the action body's seat aim (approach rule

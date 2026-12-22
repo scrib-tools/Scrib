@@ -9,6 +9,7 @@ use glam::Vec2;
 use sf_bake::{Digest, Inputs, Store};
 use sf_coords::WorldTransform;
 use sf_nav::{AgentClassId, RouteBuildRules, RouteError, RouteGraph, RouteKind, RouteNodeId, TravelRules};
+use sf_nav_bake::default_route_build_rules;
 use sf_vfs::{MemSource, Vfs};
 use sf_world::Location;
 use tes3::esp::{CellFlags, FileType, Header, PathGrid, PathGridPoint, Plugin, TES3Object};
@@ -438,7 +439,7 @@ fn route_graph_over_the_real_install() {
     // The bake itself (cold store).
     let dir = tempfile::tempdir().unwrap();
     let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(NoInputs));
-    let report = bake_routes(&mut baker, &db);
+    let report = bake_routes(&mut baker, &db, default_route_build_rules());
     println!("nv12c2: {report}");
 
     // Route timings.

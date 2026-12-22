@@ -126,6 +126,8 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<ItemUse>()
             .add_message::<ItemUseCancelled>()
             .add_message::<CastCue>()
+            .add_message::<ShotReleased>()
+            .add_message::<LandShot>()
             .init_resource::<HitFeelSettings>()
             .init_resource::<ThudFeel>()
             .add_message::<HitFeelCue>()
@@ -277,6 +279,29 @@ pub enum CastMoment {
     Cancelled,
 }
 
+/// A shot's moment came in `who`'s move `mov`, row `hit` (`sf_combat::HitSource::Shot`): the host launches it, drawn to
+/// `strength` 0..=1. What it does where it lands: [`sf_combat::Shot::of`] now, [`LandShot`] then.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct ShotReleased {
+    pub who: Entity,
+    pub mov: sf_action::RuleKey,
+    pub hit: u8,
+    pub strength: f32,
+}
+
+/// A shot struck `defender`: the next combat step lands it (a defender without a [`Combatant`] then takes nothing).
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct LandShot {
+    pub shot: sf_combat::Shot,
+    /// Who shot it: the attacker and the blame of the hit's messages, also when it fights no more by then (its entity may be
+    /// gone).
+    pub by: Entity,
+    pub defender: Entity,
+    pub at: WorldPos,
+    /// The way it flew (any length).
+    pub direction: bevy_math::Vec3,
+}
+
 /// Bakes the weapon socket track of each slot clip: the socket joint `bone` in root space at
 /// 60 Hz (`sf_anim::sample_socket_track`), with its reach bound. Run once at load.
 pub fn socket_tracks<'a>(skeleton: &Skeleton, bone: usize, clips: impl IntoIterator<Item = (SlotKey, &'a Clip)>) -> SocketTracks {
@@ -326,6 +351,7 @@ fn step<R: CombatRules + Resource>(
     mut uses: MessageWriter<ItemUse>,
     mut cancels: MessageWriter<ItemUseCancelled>,
     mut casts: MessageWriter<CastCue>,
+    (mut released, mut landing): (MessageWriter<ShotReleased>, MessageReader<LandShot>),
 ) {
     let data = &mut *data;
     let mut rows: Vec<_> = fighters.iter_mut().collect();
@@ -344,10 +370,22 @@ fn step<R: CombatRules + Resource>(
             Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, trace: data.trace };
+    let mut shooters: HashMap<_, Entity> = HashMap::new();
+    let shots: Vec<_> = landing
+        .read()
+        .filter_map(|l| {
+            shooters.insert(l.shot.by.id, l.by);
+            let i = entities.iter().position(|&e| e == l.defender)?;
+            Some(sf_combat::ShotContact { shot: l.shot.clone(), defender: units[i].fighter.id, point: anchor.delta_f32(l.at), direction: l.direction })
+        })
+        .collect();
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
+    // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
+    let doing: HashMap<_, _> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
-    let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();
+    let mut ids = shooters;
+    ids.extend(units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)));
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     drop(units);
     if data.trace {
@@ -360,13 +398,18 @@ fn step<R: CombatRules + Resource>(
         data.trails.clear();
     }
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
+    let movesets = &data.movesets;
+    let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
     for e in &out.events {
         match *e {
             CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, .. } => {
+                let state = doing.get(&defender).map_or_else(String::new, |&(mov, at, lock)| {
+                    format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
+                });
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
-                    bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}", name(attacker), name(defender), damage.total());
+                    bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}{state}", name(attacker), name(defender), damage.total());
                     hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
                 }
             }
@@ -395,10 +438,14 @@ fn step<R: CombatRules + Resource>(
                     casts.write(CastCue { who, at });
                 }
             }
+            CombatEvent::ShotReleased { who, mov, hit, strength } => {
+                if let Some(&who) = ids.get(&who) {
+                    released.write(ShotReleased { who, mov, hit, strength });
+                }
+            }
             CombatEvent::Whiff { attacker, defender, move_key, hit, reason } => {
                 if let (Some(&a), Some(&d)) = (ids.get(&attacker), ids.get(&defender)) {
-                    let mov = data.movesets.sheets.values().find_map(|s| s.moves.moves.get(&move_key)).map_or_else(|| format!("{move_key:?}"), |m| m.id.clone());
-                    bevy_log::info!("{}", whiff_line(&name(a), &mov, hit, &name(d), reason));
+                    bevy_log::info!("{}", whiff_line(&name(a), &move_name(move_key), hit, &name(d), reason));
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}

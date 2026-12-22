@@ -13,8 +13,8 @@ use sf_coords::WorldPos;
 use sf_world::{Location, WorldspaceId};
 
 use crate::{
-    AgentClassId, DEFAULT_EXTENT, NavBackend, NavError, NavPoint, PathResult, PathStatus, PolyRef,
-    QueryFilter,
+    AgentClassId, DEFAULT_EXTENT, NavBackend, NavError, NavLinkId, NavPoint, PathResult,
+    PathStatus, PolyRef, QueryFilter, TraverseKind,
 };
 
 // tunables: const (Detour dtPathCorridor findCorners 1 cm pruning epsilon)
@@ -65,6 +65,18 @@ impl Default for CorridorConfig {
     }
 }
 
+/// An off-mesh link on a corridor: a body crosses it with a move, never by steering.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CorridorLink {
+    pub id: NavLinkId,
+    pub kind: TraverseKind,
+    /// The feet before the move.
+    pub from: Location,
+    /// The feet after it.
+    pub to: Location,
+    pub poly: PolyRef,
+}
+
 /// Output of one [`PathCorridor::step`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct CorridorStep {
@@ -98,6 +110,7 @@ pub struct PathCorridor {
     status: PathStatus,
     needs_replan: bool,
     topology_timer: f32,
+    link_ahead: Option<CorridorLink>,
 }
 
 impl PathCorridor {
@@ -118,6 +131,7 @@ impl PathCorridor {
             status: PathStatus::Partial,
             needs_replan: true,
             topology_timer: 0.0,
+            link_ahead: None,
         }
     }
 
@@ -173,7 +187,27 @@ impl PathCorridor {
         self.needs_replan = false;
         self.stop_at_end = false;
         self.topology_timer = 0.0;
+        self.link_ahead = None;
         Ok(())
+    }
+
+    /// The link the last corner of the last step stands at: the steering ends there, and nothing
+    /// past it is steered at until [`Self::pass_link`].
+    pub fn link_ahead(&self) -> Option<&CorridorLink> {
+        self.link_ahead.as_ref()
+    }
+
+    /// Detour's `moveOverOffmeshConnection`: puts the corridor past [`Self::link_ahead`], at its
+    /// landing. The caller moves the body there, and steps the corridor again only then.
+    pub fn pass_link(&mut self) -> Option<CorridorLink> {
+        let link = self.link_ahead.take()?;
+        let at = self.polys.iter().position(|&p| p == link.poly)?;
+        self.polys.drain(..=at);
+        self.pos = link.to.clone();
+        self.corners.clear();
+        self.stop_at_end = false;
+        self.topology_timer = 0.0;
+        Some(link)
     }
 
     pub fn class(&self) -> AgentClassId {
@@ -237,6 +271,7 @@ impl PathCorridor {
         dt: f32,
         cfg: &CorridorConfig,
     ) -> Result<CorridorStep, NavError> {
+        self.link_ahead = None;
         // 1. Worldspace mismatch or empty corridor requires a replan.
         if mover_pos.worldspace != self.pos.worldspace || self.polys.is_empty() {
             self.needs_replan = true;
@@ -312,7 +347,10 @@ impl PathCorridor {
         let corners = self.optimize_visibility_and_corners(backend, cfg)?;
 
         let end_corner = corners.last().unwrap_or(&self.pos);
-        let reaches_target = xz_dist(end_corner, &self.target) <= CORNER_PRUNE_DIST_M;
+        let link = self.first_link(backend);
+        let reaches_target =
+            link.is_none() && xz_dist(end_corner, &self.target) <= CORNER_PRUNE_DIST_M;
+        self.link_ahead = link.filter(|l| xz_dist(end_corner, &l.from) <= CORNER_PRUNE_DIST_M);
         self.stop_at_end =
             self.status == PathStatus::Complete && !self.needs_replan && reaches_target;
         self.corners.clone_from(&corners);
@@ -324,6 +362,17 @@ impl PathCorridor {
             stop_at_end: self.stop_at_end,
             needs_replan: self.needs_replan,
             repaired,
+        })
+    }
+
+    fn first_link(&self, backend: &dyn NavBackend) -> Option<CorridorLink> {
+        if !self.filter.uses_links() {
+            return None;
+        }
+        self.polys.iter().find_map(|&poly| {
+            let l = backend.poly_link(poly)?;
+            let (from, to) = backend.link_ends(poly)?;
+            Some(CorridorLink { id: l.id, kind: l.kind, from, to, poly })
         })
     }
 
@@ -511,6 +560,10 @@ impl PathCorridor {
             .take_while(|&&p| backend.is_valid_poly(p, &self.filter))
             .count();
         self.polys.truncate(valid_len);
+        // Nobody can stand on a link.
+        while self.polys.last().is_some_and(|&p| backend.poly_link(p).is_some()) {
+            self.polys.pop();
+        }
         if let Some(&last) = self.polys.last()
             && let Ok(t) = backend.closest_point_on_poly(last, &self.target)
         {

@@ -275,3 +275,19 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   the wall is `ends: World, lands on None`. `cast: .. it flies as a ball` = no model. No sound or impact yet.
 - Reach: `mw_exterior_bevy` `level/known_tests.rs` with a made-up spell and target; the level's own ids (`fireball`, `vodunius nuccius`)
   only on an install (`real_install_the_ranges_spell_flies_and_its_target_lives`). Status: awaiting owner.
+
+### CB-26: The bow (C8b)
+
+- First `bevyrrowind bake` (the bow's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
+  `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped;
+  townspeople stand 5, 15 and 40 m ahead, a wall 5 m ahead on the right.
+- Do: F draws the bow; hold LMB about a second, let go; Tab for first person; shoot at each target and at the wall. Hold RMB to aim, with and without
+  LMB; lock a target (middle mouse) and aim past it with RMB. X casts. Insert: bow on/off, the aiming camera (beside the body, distances, blend, first-person narrowing), arrow drop, launch height, wait of a peaceful target, "Drink" (no key drinks yet), "Fill" (health of the living, magicka).
+- Questions: (1) Does the arrow fly tip first, and does the pose hold still while the button is held? (2) Does the arrow end where the middle of
+  the screen was, near and at 15 m, in both views? (3) Is a full draw clear from the ring in the middle, and do the camera's ways over the shoulder,
+  closer with RMB, and back feel right? (4) Do the drink and the spell cast still look right to their end?
+- Log: `level: the pack holds ..`; a hit is `shot: <arrow> flies at <n> m/s, drawn to <s>, <d> damage`, then `shot: <arrow> ends: Character(..)`; the
+  wall is `ends: World`. `flight: .. flies as a stick` or `.. does not load` = no model. `shot: nothing flies: ..` says why.
+- Not there yet: arrow on the string, an arrow that sticks, sounds. A struck townsperson may fight back; the dead stay dead.
+- Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
+  (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.

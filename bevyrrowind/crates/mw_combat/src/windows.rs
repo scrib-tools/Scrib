@@ -512,6 +512,53 @@ pub fn cook_sheet(def: &mut SheetDef, keys_of: &dyn Fn(&str) -> Option<AttackKey
     cooked
 }
 
+/// A launcher's keys as its baked clips carry them, clip seconds: the draw clip (`<G>@shoot.draw`) has `Min Attack` and
+/// `Max Attack`, the loose clip (`<G>@shoot.loose`) `Release`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotKeys {
+    pub min_attack: f32,
+    pub max_attack: f32,
+    /// From the loose clip's start.
+    pub release: f32,
+    pub loose_len: f32,
+}
+
+/// Cooks every draw of `def` (C8b) from its clips' keys (`keys_of(draw slot, loose slot)`): its least and full draw are
+/// `Min Attack` and `Max Attack` (`OpenMW` `character.cpp` 1236-1251 @ `ca5e2576`), its loose move's shot leaves at
+/// `Release`, and what the loose cancels into opens `p.chain_s` / `dodge_s` / `move_s` after it, as after a blow's `Hit`.
+/// Strengths, slots, rates and costs stay the sheet's; a draw without keys keeps its authored times. Returns the cooked
+/// draws, sorted.
+pub fn cook_shot(def: &mut SheetDef, keys_of: &dyn Fn(&str, &str) -> Option<ShotKeys>, p: &WindowParams) -> Vec<String> {
+    let mut cooked = Vec::new();
+    let draws: Vec<(String, String)> = def.moves.iter().filter_map(|(n, m)| Some((n.clone(), m.draw.as_ref()?.loose.clone()))).collect();
+    for (name, loose) in draws {
+        let first = |m: &str| def.moves.get(m).and_then(|m| m.slots.first());
+        let Some(keys) = first(&name).zip(first(&loose)).and_then(|(d, l)| keys_of(d, l)) else { continue };
+        if let Some(m) = def.moves.get_mut(&name) {
+            let rate = m.rate;
+            if let Some(d) = &mut m.draw {
+                (d.min, d.full) = (keys.min_attack / rate, keys.max_attack / rate);
+            }
+        }
+        if let Some(m) = def.moves.get_mut(&loose) {
+            let rate = m.rate;
+            let after = |s: f32| (keys.release + s).min(keys.loose_len) / rate;
+            m.windows = vec![
+                WindowDef::Accept(vec![ActionClass::Light, ActionClass::Heavy, ActionClass::Dodge], 0.0, At::End),
+                WindowDef::Cancel(vec![ActionClass::Dodge], after(p.dodge_s), At::End),
+                WindowDef::Cancel(vec![ActionClass::Light, ActionClass::Heavy], after(p.chain_s), At::End),
+                WindowDef::Cancel(vec![ActionClass::Move], after(p.move_s), At::End),
+            ];
+            for h in &mut m.hits {
+                h.window = (keys.release / rate, At::End);
+            }
+        }
+        cooked.push(name);
+    }
+    cooked.sort();
+    cooked
+}
+
 /// A hit row's window as cooked (for tests and tools comparing a sheet with its clip).
 pub fn hit_window(h: &HitDef) -> (f32, Option<f32>) {
     (h.window.0, match h.window.1 {
@@ -524,6 +571,41 @@ pub fn hit_window(h: &HitDef) -> (f32, Option<f32>) {
 #[allow(clippy::many_single_char_names, reason = "short test bindings: keys, cooked, params")]
 mod tests {
     use super::*;
+
+    /// The male bow's keys (combat-clips.md: 0.933 / 1.333 / 1.467 s; the loose starts at 1.333): the shipped sheet's
+    /// authored times are what they cook, and another set's keys move them.
+    #[test]
+    fn the_bow_sheet_cooks_its_draw_and_loose_from_the_keys() {
+        let text = crate::shipped_sheet("bow").unwrap();
+        let authored = crate::read_sheet(&text, &crate::shipped_sheet).expect("bow.ron and what it includes");
+        let cook = |keys: ShotKeys| {
+            let mut def = authored.clone();
+            let named = cook_shot(&mut def, &|d, l| ((d, l) == ("shoot.bow.draw", "shoot.bow.loose")).then_some(keys), &WindowParams::default());
+            assert_eq!(named, ["draw"]);
+            def
+        };
+        let def = cook(ShotKeys { min_attack: 0.933, max_attack: 1.333, release: 0.134, loose_len: 1.0 });
+        assert_eq!(def.moves["draw"], authored.moves["draw"]);
+        assert!(approx_windows(&def.moves["loose"].windows, &authored.moves["loose"].windows), "{:?}", def.moves["loose"].windows);
+        assert_eq!(def.moves["loose"].hits, authored.moves["loose"].hits);
+        let quick = cook(ShotKeys { min_attack: 0.2, max_attack: 0.2, release: 0.1, loose_len: 0.3 });
+        let draw = quick.moves["draw"].draw.as_ref().unwrap();
+        assert_eq!((draw.min, draw.full, draw.floor), (0.2, 0.2, 0.35));
+        assert_eq!(hit_window(&quick.moves["loose"].hits[0]), (0.1, None));
+        for def in [def, quick] {
+            let len = |s: &str| Some(match s {
+                "shoot.bow.draw" => 1.4,
+                "shoot.bow.hold" => 0.0,
+                _ => 1.2,
+            });
+            let sheet = sf_combat::compile(&def, &len).expect("compiles");
+            assert!(sheet.warnings.is_empty(), "{:?}", sheet.warnings);
+            for m in ["roll", "roll_mid", "roll_heavy", "roll_fat", "backstep", "backstep_fat", "use", "cast_self", "cast_touch", "cast_target"] {
+                assert!(sheet.moves.moves.contains_key(&sheet.rule_key(m)), "{m} comes from the sword's sheet");
+            }
+            assert!(!sheet.moves.moves.contains_key(&sheet.rule_key("light1")));
+        }
+    }
 
     /// `WeaponOneHand` slash keys of the male set (`AN32a` digest), section start at 10 s of the group.
     fn one_hand_slash() -> Vec<(f32, &'static str)> {

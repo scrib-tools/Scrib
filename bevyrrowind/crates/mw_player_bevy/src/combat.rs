@@ -123,6 +123,15 @@ pub struct ArmedClass {
     pub clips: StanceClips,
 }
 
+impl ArmedClass {
+    /// A launcher whose sheet has a shot: its attacks need ammunition ([`ReadiedShot`]). One that plays the sword's sheet
+    /// (its own is missing or broken) strikes as the sword does.
+    #[must_use]
+    pub fn shoots(&self) -> bool {
+        self.row.launcher() && self.sheet.moves.moves.values().any(|m| m.hits.iter().any(|h| h.source == sf_combat::HitSource::Shot))
+    }
+}
+
 impl PlayerCombat {
     /// `sheet` and the classes of `clips`' files, their sheets cooked with `p`; a sheet that is missing or doesn't
     /// compile (logged) is the sword's.
@@ -144,10 +153,11 @@ impl PlayerCombat {
         Self { classes: classes.collect(), sheet: sheet.clone() }
     }
 
-    /// The class of a weapon type (the file's word): its row, else the default.
+    /// The class of a weapon type (the file's word): its row, else the default. A launcher's row counts only with
+    /// `ranged` ([`CombatTuning::ranged`]).
     #[must_use]
-    pub fn class_of(&self, weapon_type: &str) -> usize {
-        self.classes.iter().skip(1).position(|c| c.row.types.iter().any(|t| t == weapon_type)).map_or(0, |i| i + 1)
+    pub fn class_of(&self, weapon_type: &str, ranged: bool) -> usize {
+        self.classes.iter().skip(1).position(|c| (ranged || !c.row.launcher()) && c.row.types.iter().any(|t| t == weapon_type)).map_or(0, |i| i + 1)
     }
 
     /// The classes' sheets besides [`Self::sheet`], each once: they join the action rules and the movesets.
@@ -220,6 +230,9 @@ pub struct CombatTuning {
     pub weapon_damage: bool,
     /// A creature's attack deals its record's own damage ([`mw_combat::modern::CREATURE_DAMAGE`]; `crate::defense`).
     pub creature_damage: bool,
+    /// Launchers play their own sheet and shoot ([`mw_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
+    /// off is finished.
+    pub ranged: bool,
     /// Creatures are hit on their own limbs instead of a capsule ([`mw_combat::modern::CREATURE_LIMBS`]; `crate::creature_fighters`).
     pub creature_limbs: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
@@ -246,6 +259,7 @@ impl Default for CombatTuning {
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
             creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
+            ranged: mw_combat::ranged::ENABLED.default_value(),
             creature_limbs: mw_combat::modern::CREATURE_LIMBS.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
@@ -321,7 +335,7 @@ pub fn read_tunables(
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
-    data: Option<ResMut<CombatData>>,
+    (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -351,8 +365,15 @@ pub fn read_tunables(
             data.lean_rate = rate;
         }
     }
+    if let Some(mut lock) = lock {
+        let mut to = *lock;
+        to.params.view_back = read(&sf_combat::lock::VIEW_BACK);
+        to.step_inset = read(&sf_combat::lock::STEP_INSET_M);
+        lock.set_if_neq(to);
+    }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
+    next.ranged = switch(&mw_combat::ranged::ENABLED);
     next.creature_limbs = switch(&mw_combat::modern::CREATURE_LIMBS);
     if next != *tuning {
         *tuning = next;
@@ -539,6 +560,16 @@ pub fn strike_keys(clips: &PlayerClips, slot: &str) -> Option<mw_combat::windows
         .ok()
 }
 
+/// The keys of a launcher's draw and loose slots off their baked clips (C8b). `None`: a clip is missing or lacks them.
+pub fn shot_keys(clips: &PlayerClips, draw: &str, loose: &str) -> Option<mw_combat::windows::ShotKeys> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_RELEASE};
+    let clip = |s: &str| clips.slots.iter().find(|c| c.slot == s).map(|c| &c.clip);
+    let (draw, loose) = (clip(draw)?, clip(loose)?);
+    let charge = draw.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let release = loose.events.iter().find(|e| e.name == ATTACK_RELEASE)?.time;
+    Some(mw_combat::windows::ShotKeys { min_attack: charge.time, max_attack: charge.end?, release, loose_len: loose.duration })
+}
+
 /// Compiles the sword sheet against `clips`' lengths, its Morrowind swings cooked from their clips' keys
 /// ([`strike_keys`], `mw_combat::windows::cook_sheet`; warnings and errors logged).
 pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
@@ -553,7 +584,7 @@ pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams
 /// [`load_sheet_with`] for the sheet `text`.
 fn compile_sheet(text: &str, clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    let mut def = match mw_combat::parse_sheet(text) {
+    let mut def = match clips.files.sheet(text) {
         Ok(def) => def,
         Err(e) => {
             warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);
@@ -561,7 +592,8 @@ fn compile_sheet(text: &str, clips: &PlayerClips, p: &mw_combat::windows::Window
         }
     };
     let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), p);
-    info!("combat: sheet {} cooks {cooked:?} from the clips' text keys", def.id);
+    let shots = mw_combat::windows::cook_shot(&mut def, &|draw, loose| shot_keys(clips, draw, loose), p);
+    info!("combat: sheet {} cooks {cooked:?} and shots {shots:?} from the clips' text keys", def.id);
     match sf_combat::compile(&def, &len) {
         Ok(sheet) => {
             for w in &sheet.warnings {
@@ -638,7 +670,7 @@ pub(crate) fn load_npc_tactics(app: &mut App, sheet: &CompiledSheet, text: &str)
 }
 
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
-pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
+pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<SfCombatPlugin<ModernRules>>() {
         app.add_plugins(SfCombatPlugin::<ModernRules>::default());
     }
@@ -649,8 +681,9 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<SfLockOnPlugin<Physics>>() {
         app.add_plugins(SfLockOnPlugin::<Physics>::default());
     }
-    // Projectiles in flight (C8a): what flies is launched by its owner (`mw_rpg_bevy::cast::bolts`).
-    if !app.is_plugin_added::<sf_combat_bevy::projectile::SfProjectilePlugin<Physics>>() {
+    // Projectiles in flight (C8a): what flies is launched by its owner (`mw_rpg_bevy::cast::bolts`,
+    // `mw_rpg_bevy::shot`). A run over another ground probe has added its own before.
+    if !app.world().contains_resource::<sf_combat_bevy::projectile::Projectiles>() {
         app.add_plugins(sf_combat_bevy::projectile::SfProjectilePlugin::<Physics>::default());
     }
     if !app.is_plugin_added::<LockMarkerPlugin>() {
@@ -694,6 +727,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     crate::vitals::add(app);
     crate::takeover::add(app);
     crate::npc_fighters::add(app);
+    crate::shot_aim::add::<Physics>(app);
     app.insert_resource(combat)
         .insert_resource(SheetClips(clips.clone()))
         .init_resource::<CombatTuning>()
@@ -704,7 +738,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .init_resource::<BladeFits>()
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
-        .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast).chain().before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast, withhold_shot).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
     app.add_systems(Update, toggle_gizmos);
@@ -742,9 +776,13 @@ pub struct HeldPoints(pub std::sync::Arc<ReadPoints>);
 /// [`HeldPoints`]' reader: an item's model vertices in its mount's frame.
 pub type ReadPoints = dyn Fn(&sf_character::HeldItem) -> Option<Vec<bevy_math::Vec3>> + Send + Sync;
 
-/// Fitted blades by item model (each model read once).
+/// Fitted blades by sheet, item and model (each read once per sheet, whose segment they are fitted from), and the sheet
+/// each combatant's blade was last fitted from.
 #[derive(Resource, Default)]
-pub struct BladeFits(std::collections::HashMap<String, Option<WeaponShape>>);
+pub struct BladeFits {
+    fits: std::collections::HashMap<(sf_action::MovesetKey, String), WeaponShape>,
+    worn: std::collections::HashMap<Entity, sf_action::MovesetKey>,
+}
 
 /// The blade a combatant swings for what it holds: its sheet's segment refitted to the main-hand
 /// item's reach (`sf_combat::WeaponShape::fit`), the sheet's own when it holds none or no fit.
@@ -756,35 +794,41 @@ pub fn held_blade(sheet: WeaponShape, held: &[sf_character::HeldItem], points: i
 
 /// BG-136: each combatant's blade follows the weapon its character shows (`HeldProps`, on the
 /// combatant or on its avatar child): the main-hand item's model refitted from the sheet's
-/// segment once per model ([`BladeFits`]); one log line per fit.
+/// segment once per model ([`BladeFits`]); one log line per fit. A new sheet refits it too: [`arm`] puts the
+/// sheet's own blade back, and the props may have changed long before (BG-397).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn fit_blades(
     points: Option<Res<HeldPoints>>,
     data: Res<CombatData>,
     mut fits: ResMut<BladeFits>,
-    held: Query<(Entity, &sf_character_bevy::HeldProps, Option<&ChildOf>), Changed<sf_character_bevy::HeldProps>>,
+    held: Query<(Entity, Ref<sf_character_bevy::HeldProps>, Option<&ChildOf>)>,
     mut combatants: Query<&mut Combatant>,
 ) {
     let Some(points) = points else { return };
+    let BladeFits { fits, worn } = &mut *fits;
+    worn.retain(|&e, _| combatants.contains(e));
     for (entity, props, parent) in &held {
         let owner = if combatants.contains(entity) { entity } else if let Some(p) = parent.filter(|p| combatants.contains(p.parent())) { p.parent() } else { continue };
         let Ok(mut c) = combatants.get_mut(owner) else { continue };
-        let Some(sheet) = data.movesets.sheets.get(&c.fighter.moveset).map(|s| s.weapon) else { continue };
+        let moveset = c.fighter.moveset;
+        if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
+            continue;
+        }
+        let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
+        worn.insert(owner, moveset);
         let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
         let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
-        let weapon = match main {
-            Some(item) => *fits.0.entry(format!("{}|{}", item.item, item.model)).or_insert_with(|| {
+        let weapon = main.map_or(sheet, |item| {
+            *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
                 let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
                 if let Some(id) = fitted {
                     info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
                 } else {
                     info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
                 }
-                Some(w)
-            }),
-            None => None,
-        }
-        .unwrap_or(sheet);
+                w
+            })
+        });
         if c.fighter.weapon != weapon {
             c.fighter.weapon = weapon;
         }
@@ -813,6 +857,7 @@ fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::
 fn arm(
     mut commands: Commands,
     combat: Res<PlayerCombat>,
+    tuning: Res<CombatTuning>,
     records: Option<Res<crate::defense::DefenseRecords>>,
     dressed: crate::npc_fighters::Dressed,
     mut bodies: Query<(Entity, &mut ActionCharacter, Option<&mut Combatant>, Option<&Stance>, Option<&mut Wielded>), With<PlayerBody>>,
@@ -820,7 +865,7 @@ fn arm(
     for (entity, mut character, combatant, stance, mut wielded) in &mut bodies {
         let weapon = records.as_ref().and_then(|r| crate::defense::held_weapon(r.db(), dressed.of(entity)?.1));
         let now = Wielded {
-            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type))),
+            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type)), tuning.ranged),
             weapon: weapon.map(|w| sf_records::RecordId::new(&w.id)),
         };
         let busy = wielded.as_ref().and_then(|w| combat.classes.get(w.class)).is_some_and(|c| {
@@ -888,6 +933,27 @@ pub struct QuickItem {
 pub fn withhold_item(mut bodies: Query<(&Stance, Option<&QuickItem>, &mut Combatant), With<PlayerBody>>) {
     for (stance, quick, mut combatant) in &mut bodies {
         withhold(&mut combatant, ActionClass::Item, !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_)));
+    }
+}
+
+/// The ammunition record the held launcher would shoot now. The inventory host keeps it before every combat gate and spends
+/// the piece as the shot leaves; `None` or absent: the draw is withheld.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadiedShot {
+    pub ammo: Option<sf_records::RecordId>,
+}
+
+/// Fixed tick, before the combat gate: a launcher without a [`ReadiedShot`] is not drawn. While the weapon is not drawn the
+/// attacks are the stance's ([`set_stance`]). A draw under way goes on: only a start asks the gate.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn withhold_shot(combat: Res<PlayerCombat>, mut bodies: Query<(&Stance, &Wielded, Option<&ReadiedShot>, &mut Combatant), With<PlayerBody>>) {
+    for (stance, wielded, readied, mut combatant) in &mut bodies {
+        if *stance != Stance::Drawn {
+            continue;
+        }
+        let empty = readied.is_none_or(|r| r.ammo.is_none()) && combat.classes.get(wielded.class).is_some_and(ArmedClass::shoots);
+        withhold(&mut combatant, ActionClass::Light, empty);
+        withhold(&mut combatant, ActionClass::Heavy, empty);
     }
 }
 

@@ -16,7 +16,10 @@ doctest = false
 glam = { workspace = true, features = ["serde"] }
 postcard.workspace = true
 serde.workspace = true
+# `links`: a class's link envelope from the move rules and the context probe's thresholds.
+sf_action.workspace = true
 sf_bake.workspace = true
+sf_controller.workspace = true
 sf_coords.workspace = true
 sf_nav.workspace = true
 sf_tunables.workspace = true
