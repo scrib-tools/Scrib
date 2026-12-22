@@ -4,7 +4,7 @@ use sf_mods::{IssueKind, Severity};
 use sf_records::RecordId;
 use sf_tunables::presets::{PresetRecord, TunableRecord};
 use sf_vfs::MemSource;
-use tes3::esp::{Header, Light, LightData, Static, TES3Object};
+use tes3::esp::{Header, Light, LightData, Plugin, Static, TES3Object};
 
 use super::*;
 

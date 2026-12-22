@@ -48,7 +48,7 @@ use sf_mods::{
 };
 use sf_records::{RecordDb, SourceId};
 use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
-use tes3::esp::{FileType, Plugin};
+use tes3::esp::FileType;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";

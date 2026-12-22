@@ -257,7 +257,7 @@ pub fn emission_keys(system: &ParticleSystem, end: f32) -> Vec<(f32, f32)> {
         // The period holding animation time 0, then on to `end`.
         let first = ((timing.phase - timing.start) / period).floor();
         let cycles = (end - to_time(0.0, first)) * timing.frequency / period;
-        if !(cycles <= MAX_CYCLES) {
+        if cycles.is_nan() || cycles > MAX_CYCLES {
             return vec![(0.0, 1.0)]; // too fast to tell apart from a steady stream, or times that are no numbers
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // at most MAX_CYCLES
