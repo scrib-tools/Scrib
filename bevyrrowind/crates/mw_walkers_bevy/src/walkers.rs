@@ -443,7 +443,7 @@ pub fn add_held(app: &mut App) {
             (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give, crate::body_lost::empty_hands).chain().before(PhysicsSystems::Carry),
         )
         // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
-        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step))
+        .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step).after(sf_action_bevy::ActionSystems::Move))
         // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
         .add_systems(
             FixedUpdate,

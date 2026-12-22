@@ -26,7 +26,7 @@ use crate::vitals::CombatSheet;
 use crate::vitals::testing::{HEALTH, add_stats, pool_of, sheet};
 
 /// The walker's sheet: health, magicka, fatigue (three light hits of `DEFAULT_ATTACK` 10 kill it).
-const NPC_POOLS: [f32; 3] = [25.0, 0.0, 100.0];
+pub(crate) const NPC_POOLS: [f32; 3] = [25.0, 0.0, 100.0];
 
 /// Hits and deaths, per fixed tick.
 #[derive(Resource, Default)]
@@ -766,7 +766,7 @@ fn shoot_the_peaceful(mut app: App, player: Entity, npc: Entity) {
 }
 
 /// `by`'s shot of `damage` reaches `defender`'s chest on the next combat step.
-fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
+pub(crate) fn land_shot(app: &mut App, by: Entity, defender: Entity, damage: f32) {
     use sf_combat_bevy::{CombatData, LandShot};
     let files = PlayerFiles::from_base();
     let bow = sf_combat::compile(&files.sheet(&files.movesets["bow"]).unwrap(), &|_| Some(1.4)).unwrap();

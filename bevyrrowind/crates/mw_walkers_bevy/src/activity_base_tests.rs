@@ -249,3 +249,25 @@ fn the_shipped_standing_round_stands_at_its_spot() {
     assert!(pose_of(&app, cup).pos.delta_f32(was.pos).length() < 0.05, "the drink is back");
     assert!(chair_at(&app, chair).pos.delta_f32(chair_was.pos).length() < 1e-3, "the chair is not touched");
 }
+
+/// A body lent for a navmesh link leaves the activity as it is; a fight that keeps the lent body ends it.
+#[test]
+fn an_activity_survives_a_loan_and_ends_when_a_fight_keeps_the_body() {
+    let (mut app, _, npc, _) = tavern_with(LOITER, super::super::slot_use_tests::asset("other"), Vec3::new(-0.5, 0.0, 1.5));
+    let id = run_activity(&mut app, NPC, "t.idle");
+    let rests = |app: &App| doing(app, npc).is_some_and(|d| !d.starts_with("enter"));
+    assert!(until(&mut app, 30, rests), "{:?}", doing(&app, npc));
+    let was = doing(&app, npc);
+    lend(&mut app, npc);
+    until(&mut app, 2, |_| false);
+    assert_eq!((doing(&app, npc), results(&app)), (was.clone(), vec![]), "on a lent body");
+    give_back(&mut app, npc);
+    until(&mut app, 2, |_| false);
+    assert_eq!((doing(&app, npc), results(&app)), (was, vec![]), "itself again");
+
+    lend(&mut app, npc);
+    app.world_mut().entity_mut(npc).remove::<LentBody>();
+    until(&mut app, 1, |_| false);
+    assert_eq!((results(&app), on_stack(&app, NPC, id)), (vec![Ok(Outcome::Preempted)], true));
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+}

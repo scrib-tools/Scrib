@@ -21,6 +21,7 @@
 //!   limp ragdoll (`Dead`). Either way the corpse loses its action components but keeps `ActionDriven` (`attach`
 //!   doesn't filter `Dead`), and gets a `CorpseShape` (its feet and capsule at death) so the focus ray finds it to
 //!   search (`mw_rpg_bevy::body_loot`).
+//!   One killed in the middle of a mantle or vault falls clear of it first.
 //! - **The dressed character** ([`Dressed`]): a combatant's own `Character` (a promoted NPC) or its avatar child's
 //!   (the player, the dummies), the one lookup of the sheet link, armour, poise outfit, hit materials and feed.
 //!
@@ -77,6 +78,14 @@ pub struct NpcFighter {
 /// A promoted fighter that died at this action tick: buried the tick after ([`bury`]).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dying(pub u32);
+
+/// Died in the middle of a mantle or vault: buried once it fell clear of what it was crossing, not inside it.
+#[derive(Component, Clone, Copy, Debug)]
+struct Falls;
+
+/// Ticks after which a body that finds no ground ([`Falls`]) is buried where it is.
+// tunables: const (a way out for a body that left the world, not a feel value)
+const FALL_TICKS: u32 = 180;
 
 /// A shot struck this walker: it becomes a fighter on the next tick, so the hit can land.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -270,10 +279,13 @@ fn demote(
 }
 
 /// A promoted fighter's death (combat's own or its sheet's) marks it [`Dying`].
-fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: MessageReader<CombatantDied>, fighters: Query<(), (With<NpcFighter>, Without<Dying>)>) {
+fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: MessageReader<CombatantDied>, fighters: Query<&ActionBody, (With<NpcFighter>, Without<Dying>)>) {
     for died in deaths.read() {
-        if fighters.contains(died.who) {
+        if let Ok(body) = fighters.get(died.who) {
             commands.entity(died.who).try_insert(Dying(tick.0.0));
+            if body.traversing() {
+                commands.entity(died.who).try_insert(Falls);
+            }
         }
     }
 }
@@ -282,7 +294,10 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 pub(crate) type ActionSet = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, LentBody);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, (Dying, Falls), Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, LentBody);
+
+/// Fighters [`bury`] reads.
+type ToBury = (Entity, &'static Dying, &'static ActionBody, &'static ActionCharacter, Option<&'static Downed>, Has<Falls>);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").
@@ -291,11 +306,11 @@ fn bury(
     mut commands: Commands,
     tick: Res<ActionTick>,
     tuning: Option<Res<CombatTuning>>,
-    dying: Query<(Entity, &Dying, &ActionBody, &ActionCharacter, Option<&Downed>)>,
+    dying: Query<ToBury>,
     mut kills: MessageWriter<Kill>,
 ) {
     let per_mv = tuning.map_or_else(|| mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(), |t| t.knockdown_impulse_per_mv);
-    for (root, &Dying(at), body, character, downed) in &dying {
+    for (root, &Dying(at), body, character, downed, falls) in &dying {
         if tick.0.0 <= at {
             continue;
         }
@@ -305,6 +320,9 @@ fn bury(
             // The physics layer has the death (its fall, then the frozen corpse): no limp ragdoll on top.
             commands.entity(root).insert((Dead, shape)).remove::<Corpse>();
             info!("combat: {root} died, its body the physics layer's");
+            continue;
+        }
+        if falls && (body.traversing() || body.loco.grounded.is_none()) && tick.0.0.wrapping_sub(at) < FALL_TICKS {
             continue;
         }
         let feet = body.loco.position;

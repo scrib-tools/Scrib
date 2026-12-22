@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use bevy_app::App;
-use bevy_math::Vec3;
+use bevy_math::{Vec2, Vec3};
 use sf_action::{RootPath, SlotInfo, SlotTable};
 use sf_action_bevy::ActionRules;
 use sf_ai_bevy::link_cross::{LINK_WALKERS, LinkQueue};
 use sf_anim::RootPose;
-use sf_controller_bevy::{MoveIntent, SfControllerPlugin};
+use sf_controller_bevy::{MoveIntent, MoverParams, SfControllerPlugin};
 use sf_coords::WorldPos;
 use sf_stats_bevy::sf_stats::ActorKey;
 use sf_nav::{AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, LinkRules, MAX_CLASSES, NavBackend, QueryFilter, TileInput, TileKey, TraverseEnvelope};
@@ -19,11 +19,14 @@ use sf_console_bevy::sf_tunables_bevy::{Tunables, sf_tunables::SetBy};
 use sf_world::{Location, WorldspaceId};
 
 use super::*;
-use crate::tests_npc::{armed_on, frames, tap_f, walker};
+use crate::tests_npc::{Log, NPC_POOLS, armed_on, frames, land_shot, tap_f, walker};
+use crate::vitals::testing::{HEALTH, pool_of};
 
 const LEVEL: &str = r#"(name: "yard", description: "a ledge", cameras: [(name: "a", eye: (0.0, 5.0, 9.0), target: (0.0, 0.0, 0.0))],
     spawns: [(name: "start", at: (20.0, 0.0, 22.0))],
     objects: [(name: "floor", shape: Ground(size: (80.0, 80.0))), (name: "ledge", shape: Box(size: (8.0, 1.0, 8.0)), at: (12.0, 0.0, 12.0))])"#;
+/// The way up without moves: a ramp to the ledge's far side.
+const RAMP: &str = r#", (name: "ramp", shape: Ramp(width: 3.0, rise: 1.0, angle: 25.0), at: (14.0, 0.0, 17.0723))"#;
 const GROUND: AreaId = AreaId(1);
 const TOP: Vec3 = Vec3::new(12.0, 1.0, 12.0);
 
@@ -38,10 +41,11 @@ impl RootPath for Track {
     }
 }
 
-fn ledge() -> RecastBackend {
+/// With the ramp, paths keep a hand off the walls: a body that turns at the ledge's corner touching it sticks there.
+fn ledge(ramp: bool) -> RecastBackend {
     let envelope = TraverseEnvelope { mantle: (0.54, 2.25), vault: (0.0, 0.0), vault_depth: 0.0, vault_room: 0.0, max_drop: 0.0, max_jump_gap: 0.0, jump_rise: 0.0 };
     let links = LinkRules { envelope, spacing_m: 1.0, dedupe_m: 0.5, max_per_tile: 64, area: GROUND };
-    let class = AgentClass { id: AgentClassId(0), radius: 0.3, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links };
+    let class = AgentClass { id: AgentClassId(0), radius: if ramp { 0.45 } else { 0.3 }, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links };
     let cfg = BuildConfig { class, cell_size: 0.15, cell_height: 0.1, tile_cells: 160 };
     let areas = AreaTable::new(vec![AreaDef { id: GROUND, name: "ground".into(), cost: [1.0; MAX_CLASSES], flags: PolyFlags::WALK }]).unwrap();
     let mut input = TileInput { tile_x: 0, tile_z: 0, verts: Vec::new(), tris: Vec::new(), tri_areas: Vec::new(), volumes: Vec::new() };
@@ -58,6 +62,10 @@ fn ledge() -> RecastBackend {
     for i in 0..4 {
         quad([low[i], high[i], high[(i + 1) % 4], low[(i + 1) % 4]], AreaId::NULL);
     }
+    if ramp {
+        let (near, far) = (16.0, 18.1445);
+        quad([Vec3::new(12.5, 1.0, near), Vec3::new(12.5, 0.0, far), Vec3::new(15.5, 0.0, far), Vec3::new(15.5, 1.0, near)], GROUND);
+    }
     let mut nav = RecastBackend::new(RecastConfig::new(vec![cfg.clone()])).unwrap();
     let blob = nav.build_tile(&input, &cfg, &areas).unwrap();
     nav.add_tile(TileKey { ws: WorldspaceId::new("test"), class: AgentClassId(0), region: 0, x: 0, z: 0 }, &blob).unwrap();
@@ -65,9 +73,14 @@ fn ledge() -> RecastBackend {
 }
 
 fn yard(on: bool) -> (App, Entity) {
-    let (mut app, player) = armed_on(LEVEL, |app| {
+    yard_with(on, false)
+}
+
+fn yard_with(on: bool, ramp: bool) -> (App, Entity) {
+    let level = if ramp { format!("{}{RAMP}])", LEVEL.strip_suffix("])").unwrap()) } else { LEVEL.to_owned() };
+    let (mut app, player) = armed_on(&level, |app| {
         app.add_plugins((sf_anim_bevy::SfAnimPlugin, SfControllerPlugin::<crate::tests::Statics>::default(), NavPlugin, NavQueryPlugin, NavCorridorPlugin))
-            .insert_resource(NavMeshes(Box::new(ledge())));
+            .insert_resource(NavMeshes(Box::new(ledge(ramp))));
     });
     let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
     let mut slots = SlotTable::new().with("loco.move", SlotInfo::looping()).with("air.fall", SlotInfo::looping()).with("air.jump", SlotInfo::once(0.3)).with("air.land.normal", SlotInfo::once(0.25)).with("air.land.hard", SlotInfo::once(0.5));
@@ -166,4 +179,101 @@ fn a_fight_that_starts_on_the_ledge_keeps_the_body() {
     assert!(w.resource::<LinkQueue>().0.is_empty());
     let y = feet(&app, e).y;
     assert!(y.abs() < 0.1 || (y - 1.0).abs() < 0.1, "{y}");
+}
+
+/// Whether `p` stands clear on the ledge, or on the ground clear of its walls.
+fn stands_clear(p: Vec3) -> bool {
+    let beyond = Vec2::new((8.0 - p.x).max(p.x - 16.0), (8.0 - p.z).max(p.z - 16.0)).max_element();
+    let body = MoverParams::default().radius - 0.03;
+    (p.y - 1.0).abs() < 0.1 && beyond < body || p.y.abs() < 0.1 && beyond > body
+}
+
+/// A walker `after` ticks into its mantle on a lent body, and one behind it that waits for the ledge.
+fn mid_mantle(after: usize) -> (App, Entity, [Entity; 2]) {
+    let (mut app, player) = yard(true);
+    let who = [11.8, 12.2].map(|z| climber(&mut app, player, z, person()));
+    let first = |app: &App| who.iter().position(|&e| app.world().get::<ActionCharacter>(e).is_some_and(|c| c.output.warp.is_some()));
+    let i = (0..60 * 15).find_map(|_| {
+        app.update();
+        first(&app)
+    });
+    let i = i.expect("one mantles");
+    frames(&mut app, after);
+    let w = app.world();
+    assert!(w.get::<LentBody>(who[i]).is_some() && w.get::<ActionCharacter>(who[i]).unwrap().output.warp.is_some(), "{after}: still in its mantle");
+    (app, player, [who[i], who[1 - i]])
+}
+
+fn arrives(app: &mut App, e: Entity) {
+    let there = (0..60 * 30).any(|_| {
+        app.update();
+        let w = app.world();
+        w.get::<NavCorridor>(e).unwrap().is_arrived() && w.get::<Mover>(e).is_some()
+    });
+    assert!(there && (feet(app, e).y - 1.0).abs() < 0.1, "{:?}", feet(app, e));
+}
+
+#[test]
+fn a_walker_struck_in_its_mantle_is_handed_back_in_the_clear_and_climbs_again() {
+    for after in [1, 10, 20, 30] {
+        let (mut app, player, [e, other]) = mid_mantle(after);
+        land_shot(&mut app, player, e, 9.0);
+        frames(&mut app, 3);
+        let w = app.world();
+        assert!(w.resource::<Log>().hits.iter().any(|(_, h)| h.defender == e), "{after}: struck");
+        assert!(w.get::<LentBody>(e).is_some() && w.get::<ActionCharacter>(e).unwrap().output.warp.is_none(), "{after}: the blow ends the mantle");
+        let back = (0..60 * 5).any(|_| {
+            app.update();
+            app.world().get::<LentBody>(e).is_none()
+        });
+        let w = app.world();
+        assert!(back && w.get::<Mover>(e).is_some() && w.get::<ActionBody>(e).is_none() && w.get::<NpcFighter>(e).is_none(), "{after}: a walker again");
+        assert!(w.get::<Crossing>(e).is_none() && !w.resource::<LinkQueue>().0.holds(e), "{after}: its claim is gone");
+        assert!(stands_clear(feet(&app, e)), "{after}: {:?}", feet(&app, e));
+        assert!(pool_of(&app, e, HEALTH).0 < NPC_POOLS[0], "{after}: still hurt");
+        arrives(&mut app, e);
+        arrives(&mut app, other);
+        assert!(app.world().resource::<LinkQueue>().0.is_empty());
+    }
+}
+
+#[test]
+fn a_walker_killed_in_its_mantle_is_a_corpse_and_the_ledge_is_free() {
+    for after in [1, 10, 20, 30] {
+        let (mut app, player, [e, other]) = mid_mantle(after);
+        land_shot(&mut app, player, e, 99.0);
+        assert!((0..60).any(|_| {
+            app.update();
+            app.world().get::<Dead>(e).is_some()
+        }));
+        frames(&mut app, 3);
+        let w = app.world();
+        assert!(w.get::<Mover>(e).is_none() && w.get::<ActionBody>(e).is_none() && w.get::<NpcFighter>(e).is_none(), "{after}: a corpse");
+        assert!(w.get::<LentBody>(e).is_none() && w.get::<Crossing>(e).is_none() && !w.resource::<LinkQueue>().0.holds(e), "{after}: nothing of the loan");
+        let lies = WorldPos::ORIGIN.delta_f32(w.get::<crate::CorpseShape>(e).unwrap().feet);
+        assert!(stands_clear(lies), "{after}: {lies:?}");
+        arrives(&mut app, other);
+        let w = app.world();
+        assert!(w.resource::<LinkQueue>().0.is_empty() && w.get::<Mover>(e).is_none() && w.get::<Dead>(e).is_some());
+    }
+}
+
+#[test]
+fn a_walker_without_moves_goes_round_by_the_ramp_and_a_person_takes_the_ledge() {
+    let (mut app, player) = yard_with(true, true);
+    let [climbs, walks] = [(9.6, person()), (10.4, LinkLimits::NONE)].map(|(z, limits)| climber(&mut app, player, z, limits));
+    let (mut lent, mut on_ramp) = ([false; 2], [false; 2]);
+    let there = (0..60 * 40).any(|_| {
+        app.update();
+        let w = app.world();
+        for (i, e) in [climbs, walks].into_iter().enumerate() {
+            let p = feet(&app, e);
+            lent[i] |= w.get::<LentBody>(e).is_some();
+            on_ramp[i] |= p.z > 16.2 && (0.2..0.9).contains(&p.y);
+        }
+        [climbs, walks].iter().all(|&e| w.get::<NavCorridor>(e).unwrap().is_arrived() && w.get::<Mover>(e).is_some())
+    });
+    let at = [climbs, walks].map(|e| feet(&app, e));
+    assert!(there && at.iter().all(|p| (p.y - 1.0).abs() < 0.1), "{at:?}");
+    assert_eq!((lent, on_ramp), ([true, false], [false, true]));
 }
