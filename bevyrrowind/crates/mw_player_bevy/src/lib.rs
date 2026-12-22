@@ -698,7 +698,7 @@ fn apply_mode(
         (true, None) => {
             let Some(here) = settled.and_then(|_| positions.location(cam)) else { return };
             let mut look = Look::from_dir(global.forward().as_vec3());
-            // Feet at the eye: the body drops onto whatever is below.
+            // Feet at the eye, the body drops onto whatever is below; from high up, just over it ([`drop_in`]).
             let mut feet = here.pos;
             if start.worldspace.as_ref() == Some(&here.worldspace) {
                 // Wait for the collision under the eye before looking for the floor.
@@ -714,6 +714,12 @@ fn apply_mode(
                 } else {
                     warn!("player: no arrival marker or floor under the camera; spawning at the eye");
                 }
+            } else if start.worldspace.is_none() {
+                // The ground under a camera high in the air may still be streaming in.
+                if collision.loading(&here.worldspace, here.pos, 2.0) {
+                    return;
+                }
+                feet = drop_in(physics.world(&here.worldspace), here.pos);
             }
             let body = spawn_body(&mut commands, &visual, &keymap.0, (feet, look.yaw), parent.parent(), characters.is_some());
             let mut camera = PlayerCamera::new(body);
@@ -1347,6 +1353,17 @@ fn ray_capsule(dir: Vec3, lo: Vec3, hi: Vec3, r: f32) -> Option<f32> {
         }
     }
     best
+}
+
+/// The highest a body starts over the ground when it drops in under the camera, metres: no fall that hurts.
+// tunables: const (a safe start, below any fall that costs health)
+const DROP_IN_M: f32 = 2.0;
+
+/// Where a body drops in under the camera's `eye`: there, or [`DROP_IN_M`] over the ground when the eye is higher
+/// (a view of a town from the air; the fall killed the player, BG-371). No ground in reach: the eye.
+fn drop_in(world: Option<&PhysicsWorld>, eye: WorldPos) -> WorldPos {
+    let ground = world.and_then(|w| w.probe(Layer::STATIC | Layer::TERRAIN).cast(&ProbeQuery::ray(eye, Vec3::NEG_Y, FLOOR_SEARCH_M)));
+    ground.filter(|(_, hit)| hit.distance > DROP_IN_M).map_or(eye, |(_, hit)| hit.point.offset(Vec3::Y * DROP_IN_M))
 }
 
 /// How far down [`floor_below`] looks, meters.

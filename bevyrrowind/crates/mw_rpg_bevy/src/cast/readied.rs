@@ -8,7 +8,7 @@
 //! - **Refused early**: a cast that would be refused now (no magicka, silenced, recharging) withholds the move, and
 //!   the press says why. The fixed step still plans it again at the release: this is only what the player sees.
 //! - **Cast** ([`cast_on_cue`]): what is readied at the move's start is what leaves the hand at its release, as a
-//!   [`CastRequest`]; the touch target is the fighter in front ([`touch_target`]).
+//!   [`CastRequest`]; the touch target is the living character in front, fighting or not ([`touch_target`]).
 //! - **Heard**: the first effect's cast sound (`MGEF` `CSND`), else its school's (`<school> cast`).
 
 use bevy_app::prelude::*;
@@ -20,12 +20,13 @@ use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_player_bevy::combat::{NextSpell, ReadiedCast};
-use mw_player_bevy::vitals::CombatSheet;
+use mw_walkers_bevy::physics::Dead;
 use sf_action::{ActionClass, TagId};
 use sf_action_bevy::{ActionBody, PlayerAction};
 use sf_audio_bevy::{PlaySound, SoundAt};
-use sf_combat_bevy::{CastCue, CastMoment, Combatant};
+use sf_combat_bevy::{CastCue, CastMoment};
 use sf_controller::forward;
+use sf_controller_bevy::Mover;
 use sf_effects_bevy::sf_effects::{CastFailReason, CastPlan, CastQuery, EffectEvent, EffectOp, Range, SourceDef};
 use sf_effects_bevy::{EffectClock, EffectCommand, EffectIndex, EffectMessage, EffectRulesRes, EffectTableRes, Effects, SourceTableRes};
 use sf_records::RecordId;
@@ -127,7 +128,7 @@ pub fn next_source<'a>(known: &'a [RecordId], current: Option<&RecordId>, offere
     known[from..].iter().chain(&known[..from]).find(|id| offered(id))
 }
 
-/// The fighter a touch spell lands on: the nearest within `reach` metres of `feet` and `half_angle_deg` of `yaw`'s
+/// The character a touch spell lands on: the nearest within `reach` metres of `feet` and `half_angle_deg` of `yaw`'s
 /// forward, height counted in the distance.
 #[must_use]
 pub fn touch_target<T>(feet: Vec3, yaw: f32, settings: &CastSettings, bodies: impl IntoIterator<Item = (T, Vec3)>) -> Option<T> {
@@ -229,7 +230,7 @@ fn cast_on_cue(
     mut cues: MessageReader<CastCue>,
     settings: Res<CastSettings>,
     players: Query<&ActionBody, With<PlayerBody>>,
-    others: Query<(&CombatSheet, &Combatant, &ActionBody), Without<PlayerBody>>,
+    others: Query<(&Stats, Option<&Mover>, Option<&ActionBody>), (Without<PlayerBody>, Without<Dead>)>,
     sources: Option<Res<SourceTableRes>>,
     fx: Option<Res<MwEffectsRes>>,
     mut readied: ResMut<Readied>,
@@ -250,8 +251,12 @@ fn cast_on_cue(
             CastMoment::Release => {
                 let Some(source) = readied.casting.take() else { continue };
                 let feet = body.loco.position;
-                let near = others.iter().filter(|(_, c, _)| c.fighter.vitals.health.cur > 0.0);
-                let target = touch_target(Vec3::ZERO, body.loco.motion.yaw, &settings, near.map(|(s, _, b)| (s.owner, feet.delta_f32(b.loco.position))));
+                // Anyone alive with stats: a walker minding its own business has a mover, a fighter an action body.
+                let near = others.iter().filter_map(|(s, mover, fighter)| {
+                    let at = fighter.map(|b| b.loco.position).or_else(|| mover.map(|m| m.loco.position))?;
+                    Some((s.owner, feet.delta_f32(at)))
+                });
+                let target = touch_target(Vec3::ZERO, body.loco.motion.yaw, &settings, near);
                 if let Some(cue) = sources.as_ref().zip(fx.as_ref()).and_then(|(s, fx)| cast_sound(s.0.get(&source)?, fx)) {
                     sounds.write(PlaySound { cue, at: SoundAt::Listener });
                 }

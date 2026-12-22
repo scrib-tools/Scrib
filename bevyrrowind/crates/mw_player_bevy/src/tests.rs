@@ -230,6 +230,18 @@ fn focus_ray_takes_the_nearest_hit_and_an_actor_in_front_wins() {
     assert_eq!(focus_ray(physics.world(&ws), WorldPos::ORIGIN, Vec3::NEG_Z, 5.0, |_| None, &[npc]), None);
 }
 
+/// BG-371: a view high over a town starts the player just over the ground, not in a fall that kills.
+#[test]
+fn a_high_camera_drops_the_player_in_near_the_ground() {
+    let ws = WorldspaceId::new("test");
+    let (physics, _) = boxes(&[(Vec3::new(0.0, -0.15, 0.0), Vec3::new(5.0, 0.15, 5.0), Layer::STATIC)]);
+    let world = physics.world(&ws);
+    let height = |eye: Vec3| WorldPos::ORIGIN.delta_f32(drop_in(world, pos(eye))).y;
+    assert!((height(Vec3::new(0.0, 60.0, 0.0)) - DROP_IN_M).abs() < 1e-3);
+    assert!((height(Vec3::new(0.0, 1.5, 0.0)) - 1.5).abs() < 1e-3, "near the ground it starts at the eye");
+    assert!((height(Vec3::new(50.0, 60.0, 0.0)) - 60.0).abs() < 1e-3, "no ground: the eye");
+}
+
 #[test]
 fn interior_floor_is_under_the_roof() {
     let ws = WorldspaceId::new("test");

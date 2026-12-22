@@ -272,6 +272,41 @@ fn the_readied_spell_is_cast_at_the_moves_release() {
     assert_eq!(ready(&app), (Some(RecordId::new(HEAL_SPELL)), None), "no magicka: readied, but no move");
 }
 
+/// The cast press's touch lands on whoever stands in front, minding their own business (a `Mover`, no fighter), and
+/// on nobody behind the caster.
+#[test]
+fn the_readied_touch_spell_lands_on_a_bystander_in_front() {
+    use mw_game_core::player::PlayerBody;
+    use sf_combat_bevy::{CastCue, CastMoment};
+    use sf_controller::{Locomotion, MoverParams, forward};
+    use sf_coords::WorldPos;
+
+    let mut app = app();
+    let hero = player(&mut app);
+    let start = Locomotion::new(WorldPos::ORIGIN, 0.0);
+    let body = app.world_mut().spawn((PlayerBody, sf_action_bevy::ActionBody::new(start, MoverParams::default(), WorldPos::ORIGIN))).id();
+    let ahead = WorldPos::ORIGIN.offset(forward(0.0) * 1.2);
+    let rat = app.world_mut().spawn(Character::record("CREA", RecordId::new("rat"))).id();
+    app.update();
+    let forget: Vec<EffectOp> = app.world().get::<Effects>(hero).unwrap().book.known().iter().map(|id| EffectOp::Forget { source: id.clone() }).collect();
+    app.world_mut().write_message(EffectCommand::new(HERO, forget));
+    for _ in 0..3 {
+        app.update();
+    }
+    learn(&mut app, HARM_SPELL);
+    let behind = WorldPos::ORIGIN.offset(forward(0.0) * -1.2);
+    for (at, lands) in [(behind, false), (ahead, true)] {
+        app.world_mut().entity_mut(rat).insert(sf_controller_bevy::Mover::new(at, 0.0, MoverParams::default(), WorldPos::ORIGIN));
+        for moment in [CastMoment::Start, CastMoment::Release] {
+            app.world_mut().write_message(CastCue { who: body, at: moment });
+            for _ in 0..3 {
+                app.update();
+            }
+        }
+        assert_eq!(app.world().get::<Effects>(rat).unwrap().active.sources().is_empty(), !lands, "at {:?}", at.to_f64());
+    }
+}
+
 /// A harmful touch spell is an attack to its target, blamed on the caster; a helpful one is not.
 #[test]
 fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
