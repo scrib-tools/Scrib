@@ -4,10 +4,12 @@
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use sf_action_bevy::PlayerControls;
+use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
 use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
+use crate::death::alive;
 use crate::items::{Belongings, Items};
 use crate::{Player, controls};
 
@@ -25,7 +27,7 @@ struct OpenItems;
 pub(crate) fn add(app: &mut App) {
     app.add_input_context::<ScreenKeys>()
         .add_systems(Startup, bind)
-        .add_systems(Update, (choose, toggle, fill).chain().before(ScreenSystems::Spawn))
+        .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn))
         .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>));
 }
 

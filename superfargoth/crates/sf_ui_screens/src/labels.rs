@@ -108,10 +108,11 @@ pub struct ScreenLabels {
     pub no: String,
     /// `pause-confirm-main-menu`: the question before returning to the main menu.
     pub confirm_main_menu: String,
-    /// `death-title`, `death-load-recent`, `death-choose-save`: the death screen's heading and
+    /// `death-title`, `death-load-recent`, `death-respawn`, `death-choose-save`: the death screen's heading and
     /// entries (its Main menu is `pause-main-menu`).
     pub death_title: String,
     pub death_load_recent: String,
+    pub death_respawn: String,
     pub death_choose_save: String,
     /// `main-confirm-quit`: the main menu's question before quitting (answers `saveload-yes`,
     /// `pause-no`).
@@ -215,6 +216,7 @@ impl Default for ScreenLabels {
             confirm_main_menu: s("Return to the main menu? Unsaved progress will be lost."),
             death_title: s("You have died"),
             death_load_recent: s("Load the most recent save"),
+            death_respawn: s("Come back"),
             death_choose_save: s("Choose a save"),
             main_confirm_quit: s("Quit the game?"),
             keybinds: s("Key bindings"),

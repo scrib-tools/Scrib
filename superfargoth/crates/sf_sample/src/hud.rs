@@ -18,6 +18,7 @@ impl Plugin for HudPlugin {
         app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, UiCssPlugin, EnemyBarsPlugin)).add_systems(Startup, open);
         crate::list::add(app);
         crate::talk::add_window(app);
+        crate::death::add_screen(app);
     }
 }
 

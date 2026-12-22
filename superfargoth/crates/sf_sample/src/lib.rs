@@ -6,6 +6,7 @@
 
 mod content;
 mod controls;
+mod death;
 mod doors;
 mod fight;
 mod foes;
@@ -13,6 +14,7 @@ mod hud;
 mod items;
 mod list;
 mod people;
+mod player;
 mod talk;
 mod tunables;
 mod usable;
@@ -22,17 +24,15 @@ use std::sync::Mutex;
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
-use sf_action::{ActionState, CharacterId, PlayerId, RuleKey};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, PlayerControls, PlayerInput, SfActionPlugin};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
 use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
-use sf_combat_bevy::{CombatData, Combatant};
-use sf_controller::{CollisionMesh, Locomotion, SurfaceId};
+use sf_combat_bevy::Combatant;
+use sf_controller::{CollisionMesh, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::InteractionSettings;
-use sf_level::{Level, Spawn};
+use sf_level::Level;
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsPlugin, PhysicsSystems};
+use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
@@ -45,20 +45,14 @@ pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER
 pub use hud::HudPlugin;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use people::{People, Person, Standing};
+pub use player::Player;
 pub use talk::{Lines, Story, StorySave};
 pub use tunables::{Feel, TUNABLES};
 pub use view::ViewPlugin;
 
-/// The spawn the character starts at.
-const START: &str = "start"; // content: code (the level format's word for the player's spawn)
-
 /// The level being played.
 #[derive(Resource)]
 pub struct ActiveLevel(pub Level);
-
-/// The player's character.
-#[derive(Component)]
-pub struct Player;
 
 /// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
 pub struct SamplePlugin(Mutex<Option<Parts>>);
@@ -71,9 +65,7 @@ impl SamplePlugin {
     /// The controls, the level, what people say or how one fights names something that isn't there; the message names it.
     pub fn new(mut content: Content) -> Result<Self, String> {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
-        if content.level.spawn(START).is_none() {
-            return Err(format!("level {}: no spawn named `{START}`", content.level.name));
-        }
+        player::start(&content.level)?;
         let people = people::people(&content.records);
         let fights = Fights::read(&content.moves, &content.records)?;
         items::check(&content.level, &content.items, &people, fights.creatures())?;
@@ -112,7 +104,7 @@ impl Plugin for SamplePlugin {
             .insert_resource(keymap)
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
-            .add_systems(Startup, (collide, spawn_player, people::stand, fight::place).chain())
+            .add_systems(Startup, (collide, player::enter, people::stand, fight::place).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
     }
 }
@@ -131,50 +123,6 @@ fn collide(level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut physics: 
         let body = physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
         usables.set_body(i, body);
     }
-}
-
-#[allow(clippy::too_many_arguments)] // system parameters
-fn spawn_player(
-    mut commands: Commands,
-    level: Res<ActiveLevel>,
-    feel: Res<Feel>,
-    controls: Res<UiKeymap>,
-    settings: Res<InteractionSettings>,
-    cast: Res<fight::Cast>,
-    combat: Res<CombatData>,
-    mut focus: ResMut<PhysicsFocus>,
-) {
-    let Some(&Spawn { at, yaw, .. }) = level.0.spawn(START) else { return };
-    let start = WorldPos::from_f64(at.as_dvec3());
-    focus.0 = Some(start);
-    // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.
-    let yaw = yaw.to_radians() + std::f32::consts::PI;
-    let (params, mover) = feel.params();
-    let mut state = ActionState::new(RuleKey::of("loco")); // content: code (the framework's base move)
-    let armed = fight::arm(&cast, &combat, CharacterId(1), &mut state, (feel.radius, feel.height));
-    let body = commands
-        .spawn((
-            Player,
-            Name::new("player"),
-            ActionCharacter::new(CharacterId(1), state, params),
-            ActionBody::new(Locomotion::new(start, yaw), mover, WorldPos::ORIGIN),
-            PlayerInput::new(PlayerId::new(1).expect("one is a player")),
-            PlayerControls,
-            usable::user(&settings),
-            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
-            Visibility::default(),
-        ))
-        .with_child((Figure, Transform::default(), Visibility::default()))
-        .id();
-    if let Some((combatant, blade)) = armed {
-        commands.entity(body).insert((combatant, foes::seen(feel.height)));
-        fight::blade(&mut commands, body, blade);
-    }
-    controls::bind(&mut commands, &controls, &feel, body);
-    let mut camera = PlayerCamera::new(body);
-    camera.params.orbit.distance.normal = feel.distance;
-    camera.set_look(sf_camera::Look::new(yaw, 0.0));
-    commands.spawn((camera, Transform::from_translation(at)));
 }
 
 /// A changed tunable reaches the characters and the camera at once.

@@ -154,7 +154,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
         .add_systems(FixedUpdate, put_down.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(
             Update,
-            (take, lay.run_if(resource_changed::<WorldOverlay>), carry.run_if(resource_changed::<Belongings>)).chain().after(ActivationSystems::Default),
+            (take, lay.run_if(resource_changed::<WorldOverlay>), carry.run_if(resource_changed::<Belongings>.or_else(any_match_filter::<Added<Player>>))).chain().after(ActivationSystems::Default),
         );
 }
 
@@ -288,7 +288,7 @@ fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pose: WorldTra
     Some(physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC)))
 }
 
-/// The held item rides on the character at its record's offset.
+/// The held item rides on the character, whichever body they have, at its record's offset.
 fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
     let item = has.held().and_then(|s| items.0.get(&s.item));
     let look = item.map(Look::of);

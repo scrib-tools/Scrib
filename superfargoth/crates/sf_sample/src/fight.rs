@@ -2,7 +2,7 @@
 //! with `senses` attacks (`foes.rs`). Both
 //! it and the player fight on the engine's combat (`sf_combat_bevy`): what they can do is a moveset sheet (`combat/*.ron`), how
 //! long it lasts `animation/slots.ron`, and since there are no clips, where the weapon and the body go meanwhile
-//! `animation/weapon.ron` and `animation/body.ron`.
+//! `animation/weapon.ron` and `animation/body.ron`. Who has no health left, or fell out of the level, is dead ([`fall`]).
 
 use std::collections::BTreeMap;
 
@@ -16,15 +16,20 @@ use sf_combat::lint::{SheetWarning, TelegraphFloors, telegraph};
 use sf_combat::npc::Tactics;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, PoiseSpec, Side, SocketSource, SocketTracks, Tier, Vitals, WeaponShape};
 use sf_combat_bevy::npc::TacticsBook;
-use sf_combat_bevy::{CombatData, CombatSystems, Combatant, SfCombatPlugin, StandardCombat};
+use sf_ai_bevy::AiHostilities;
+use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied, SfCombatPlugin, StandardCombat};
+use sf_death_bevy::SfDeathPlugin;
 use sf_controller::{Locomotion, MoverParams};
 use sf_ids::ActorKey;
 use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::{HudBar, HudView, ScreenSystems};
 use sf_coords::WorldPos;
 use sf_level::Material;
-use sf_physics_bevy::CharacterCapsule;
+use sf_interaction_bevy::InteractionUser;
+use sf_physics_bevy::{CharacterCapsule, Physics};
 use sf_records::{RecordDb, RecordId};
+use sf_world::PlacementId;
+use sf_world_bevy::ActiveWorldspace;
 
 use crate::items::{self, Held};
 use crate::{ActiveLevel, Feel, Player, foes};
@@ -204,7 +209,7 @@ impl Fights {
     /// Needs the engine's action plugin.
     pub(crate) fn add(self, app: &mut App) {
         foes::add(app, self.book);
-        app.add_plugins(SfCombatPlugin::<StandardCombat>::default())
+        app.add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfDeathPlugin))
             .init_resource::<StandardCombat>()
             .insert_resource(self.rules)
             .insert_resource(self.data)
@@ -243,17 +248,37 @@ pub struct Figure;
 pub(crate) fn arm(cast: &Cast, data: &CombatData, id: CharacterId, state: &mut ActionState, size: (f32, f32)) -> Option<(Combatant, Blade)> {
     let sheet = data.movesets.sheets.get(&MovesetKey::of(&cast.player.moveset))?;
     state.mode.moveset = Some(sheet.key);
-    Some((combatant(id, &cast.player, sheet, size, false), Blade(sheet.weapon)))
+    let mut combatant = combatant(id, &cast.player, sheet, size, false);
+    // The click that chose to come back is no swing.
+    combatant.withheld = SWINGS;
+    Some((combatant, Blade(sheet.weapon)))
 }
 
 pub(crate) fn blade(commands: &mut Commands, body: Entity, blade: Blade) {
     commands.entity(body).with_child((blade, Transform::default(), Visibility::Hidden));
 }
 
-/// The creatures the level places.
-pub(crate) fn place(mut commands: Commands, level: Res<ActiveLevel>, cast: Res<Cast>, data: Res<CombatData>, feel: Res<Feel>) {
+/// The line of the level that places a creature.
+#[derive(Component)]
+pub(crate) struct Placed(PlacementId);
+
+/// The level's creatures at their places, whole; those that are dead lie where they fell.
+#[allow(clippy::too_many_arguments)] // system parameters
+pub(crate) fn place(
+    mut commands: Commands,
+    level: Res<ActiveLevel>,
+    cast: Res<Cast>,
+    data: Res<CombatData>,
+    feel: Res<Feel>,
+    mut book: ResMut<AiHostilities>,
+    there: Query<(Entity, &Placed, &Combatant)>,
+) {
+    let (dead, living): (Vec<_>, Vec<_>) = there.iter().partition(|(.., c)| c.fighter.dead());
+    for (entity, ..) in living {
+        commands.entity(entity).despawn();
+    }
     for ((id, placement, at), n) in items::placed(&level.0).zip(FIRST..) {
-        let Some(creature) = cast.creatures.get(&id) else { continue };
+        let Some(creature) = cast.creatures.get(&id).filter(|_| dead.iter().all(|(_, line, _)| line.0 != placement)) else { continue };
         let Some(sheet) = data.movesets.sheets.get(&MovesetKey::of(&creature.fight.moveset)) else { continue };
         // Level yaw 0 faces -z; the mover's 0 faces +z.
         let yaw = at.rotation.to_euler(EulerRot::YXZ).0 + std::f32::consts::PI;
@@ -264,6 +289,7 @@ pub(crate) fn place(mut commands: Commands, level: Res<ActiveLevel>, cast: Res<C
         let body = commands
             .spawn((
                 Name::new(id.to_string()),
+                Placed(placement),
                 creature.clone(),
                 ActionCharacter::new(CharacterId(n), state, params),
                 ActionBody::new(Locomotion::new(at.pos, yaw), mover, WorldPos::ORIGIN),
@@ -275,6 +301,7 @@ pub(crate) fn place(mut commands: Commands, level: Res<ActiveLevel>, cast: Res<C
             .with_child((Figure, Transform::default(), Visibility::default()))
             .id();
         blade(&mut commands, body, Blade(sheet.weapon));
+        foes::calm(&mut book, ActorKey(placement.0));
         foes::wake(&mut commands, body, ActorKey(placement.0), creature, (at.pos, yaw));
     }
 }
@@ -310,12 +337,29 @@ fn show_health(players: Query<&Combatant, With<Player>>, strings: Res<UiLocalize
 /// Who has not fallen yet.
 type Standing = Without<PhysicsHeld>;
 
-/// Who is dead lies where it stood and is in nobody's way.
-fn fall(mut commands: Commands, bodies: Query<(Entity, &Combatant, &ActionBody), Standing>) {
-    for (entity, combatant, body) in &bodies {
-        if combatant.fighter.dead() && body.loco.grounded.is_some() {
+/// Who is dead uses nothing, lies where it stood and is in nobody's way. So is who fell out of the level (the engine's kill
+/// height: that far below its lowest part).
+fn fall(
+    mut commands: Commands,
+    active: Res<ActiveWorldspace>,
+    physics: Res<Physics>,
+    mut bodies: Query<(Entity, &mut Combatant, &ActionBody), Standing>,
+    mut deaths: MessageWriter<CombatantDied>,
+) {
+    let bottom = active.0.as_ref().and_then(|ws| physics.world(ws)?.kill_height());
+    for (entity, mut combatant, body) in &mut bodies {
+        let out = bottom.is_some_and(|b| body.loco.position.to_f64().y < b);
+        if out && !combatant.fighter.dead() {
+            combatant.fighter.vitals.health.cur = 0.0;
+            deaths.write(CombatantDied { who: entity, killer: None });
+        }
+        if !combatant.fighter.dead() {
+            continue;
+        }
+        foes::sleep(&mut commands, entity);
+        commands.entity(entity).remove::<InteractionUser>();
+        if out || body.loco.grounded.is_some() {
             commands.entity(entity).insert(PhysicsHeld).remove::<CharacterCapsule>();
-            foes::sleep(&mut commands, entity);
         }
     }
 }
@@ -327,12 +371,12 @@ fn pose(data: &CombatData, tracks: &SocketTracks, fighter: &Combatant, character
     Some(Transform::from_translation(at.translation).with_rotation(at.rotation))
 }
 
-/// The weapon follows its path while one swings, and so does the item in the hand; at rest the item is where it is held.
+/// The weapon follows its path while one swings, and so does the item in the hand; at rest the item is where it is held, and the dead hold none.
 fn wield(
     data: Res<CombatData>,
     fighters: Query<(&Combatant, &ActionCharacter)>,
     mut blades: Query<(&ChildOf, &Blade, &mut Transform, &mut Visibility)>,
-    mut held: Query<(&ChildOf, &Held, &mut Transform), Without<Blade>>,
+    mut held: Query<(&ChildOf, &Held, &mut Transform, &mut Visibility), Without<Blade>>,
 ) {
     let swing = |body: Entity| fighters.get(body).ok().and_then(|(fighter, c)| Some((pose(&data, &data.sockets, fighter, c)?, fighter.fighter.weapon)));
     let middle = |(at, w): (Transform, WeaponShape)| at * Transform::from_translation(w.a.midpoint(w.b));
@@ -343,7 +387,9 @@ fn wield(
             *at = middle(now);
         }
     }
-    for (body, rest, mut at) in &mut held {
+    for (body, rest, mut at, mut seen) in &mut held {
+        let dead = fighters.get(body.parent()).is_ok_and(|(f, _)| f.fighter.dead());
+        seen.set_if_neq(if dead { Visibility::Hidden } else { Visibility::Inherited });
         at.set_if_neq(swing(body.parent()).map_or(Transform::from_translation(rest.0), middle));
     }
 }

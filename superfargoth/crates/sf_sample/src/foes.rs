@@ -68,6 +68,11 @@ pub(crate) fn wake(commands: &mut Commands, body: Entity, key: ActorKey, creatur
     }
 }
 
+/// It minds nobody any more.
+pub(crate) fn calm(book: &mut AiHostilities, key: ActorKey) {
+    let _ = book.remove(key);
+}
+
 /// The dead notice nobody, and nobody looks for them. (`NpcEngage` goes with the fight, after the engine has seen it dead.)
 pub(crate) fn sleep(commands: &mut Commands, body: Entity) {
     commands.entity(body).remove::<(AiActor, AiObserver, AiAwareness, AiCombat, Post, Perceivable)>();

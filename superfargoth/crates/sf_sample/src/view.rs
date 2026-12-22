@@ -10,6 +10,7 @@ use sf_level::{MeshData, Shape};
 use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
+use sf_ui::Layer;
 use sf_ui_bevy::ScreenStackRes;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
@@ -34,7 +35,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
     }
 }
 
@@ -162,10 +163,10 @@ fn figure(commands: &mut Commands, body: Entity, (h, r): (f32, f32), look: MeshM
     });
 }
 
-/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen makes the game wait.
+/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen has a choice to click.
 fn hold_cursor(stack: Res<ScreenStackRes>, mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
     for (window, mut cursor) in &mut windows {
-        let hold = window.focused && !stack.0.pauses_game();
+        let hold = window.focused && stack.0.top(Layer::Menu).is_none();
         if cursor.visible == hold {
             cursor.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
             cursor.visible = !hold;

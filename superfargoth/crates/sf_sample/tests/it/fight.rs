@@ -35,14 +35,18 @@ impl Run {
         self.mouse(true);
         self.frames(3);
         self.mouse(false);
-        let player = self.player;
         let mut seen = false;
         for _ in 0..60 {
             self.frames(1);
-            let world = self.app.world_mut();
-            seen |= world.query_filtered::<(&ChildOf, &Visibility), With<Blade>>().iter(world).any(|(of, v)| of.parent() == player && *v != Visibility::Hidden);
+            seen |= self.blade_seen();
         }
         seen
+    }
+
+    /// Whether the player's weapon is seen: they swing.
+    pub(super) fn blade_seen(&mut self) -> bool {
+        let (player, world) = (self.player, self.app.world_mut());
+        world.query_filtered::<(&ChildOf, &Visibility), With<Blade>>().iter(world).any(|(of, v)| of.parent() == player && *v != Visibility::Hidden)
     }
 
     /// How far a creature's drawn body leans, as the height of its own up.
