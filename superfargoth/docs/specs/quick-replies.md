@@ -63,9 +63,9 @@ A `BarkLine` asks for replies when either its winning rule has `Response.replies
 when it has none, a `Best` query on `Named("replies.<line concept>")` (e.g. `replies.bark.greet`) with the line's
 speaker and player picks a rule whose `replies` is the set. The second form lets a pack attach replies to lines it does
 not own (Morrowind greetings are compiled INFOs) with plain rules: criteria on speaker class, disposition, crime; a
-`cooldown` (scope `Speaker`, the pair) keeps the same NPC from asking every pass. The attach rule is fired into memory
-when its offer opens (selection is pure, so without that fire its `cooldown` and `once` would never count). One
-mechanism, mod-patchable by id.
+`cooldown` (scope `Speaker`, the pair) keeps an NPC the player has answered from asking every pass. The attach rule is fired into
+memory with the pick (BG-129): an offer that ran out, was walked away from or was cancelled costs nothing and comes back
+with the next greeting, held only by `dialogue.replies.gap_s`. One mechanism, mod-patchable by id.
 
 `BarkLine` gains `replies: Option<RecordId>`, filled by the queue from the pick (the attach query runs in the reply host,
 not in the queue, so the queue's budget is unchanged).
@@ -174,7 +174,7 @@ need AI cues (AI28 `WeaponDrawn`, AI50) and are added with those rows.
 ## Tests
 
 - **Exact (sf_rpg):** an offer per slot in rank order, capped at `max`; attach query used only when the bark rule has no
-  set, and fired (its cooldown holds the next greeting); refused when a session is open, during the gap, beyond
+  set, and fired with the pick (its cooldown holds the greeting after an answer, not after an ignored offer); refused when a session is open, during the gap, beyond
   `leave_m`, or under an equal/higher offer; a higher-urgency offer cancels
   the lower; pick fires memory and cues `then` with `event.reply`; `talk.open` asks the host to open a session, no cue;
   timeout on `at_tick` and not before = ignored cue; walking past range = ignored; each cancel reason ends without a
@@ -195,7 +195,7 @@ Does ignoring or walking away feel natural?
 
 | ID | Deliverable + test | Crates / files | Depends |
 |---|---|---|---|
-| DQ-39a | `BarkLine.replies`; `sf_rpg::replies` (`ReplyOffers` offer/pick/expire/cancel, attach query, `ReplyResolved`, outcome cues, `talk.open`, attach rule fired on open); `event.reply` pre-interned; tunables. Exact tests above | `sf_rpg` (`barks/mod.rs`, new `replies.rs`) | DQ-25a, DQ-31b |
+| DQ-39a | `BarkLine.replies`; `sf_rpg::replies` (`ReplyOffers` offer/pick/expire/cancel, attach query, `ReplyResolved`, outcome cues, `talk.open`, attach rule fired with the pick); `event.reply` pre-interned; tunables. Exact tests above | `sf_rpg` (`barks/mod.rs`, new `replies.rs`) | DQ-25a, DQ-31b |
 | DQ-39b | Reply panel view-model. Unit tests above | `sf_rpg_ui` (new `replies.rs`) | DQ-39a |
 | DQ-39c | Morrowind host: `MwRules::compile` takes the pack `RuleDef`s, load `replies.ron` (rules, labels, effects), `quick_replies` input context, run offers on the bark tick, keymap actions, pick commands, effects, `talk.open`, leave range, cancels. Headless real-install tests above | `mw_rpg` (`rules.rs`), `mw_controls_bevy` (context + actions), `mw_rpg_bevy` (new `dialogue/replies.rs`), `bevyrrowind/base/dialogue/replies.ron` | DQ-39a, DQ-25b |
 | DQ-39d | HUD widget (rows, bar, confirmation) + `talk-lab` level (if not built yet) + DJ-15 registered | `sf_ui_screens` (new file), `mw_rpg_bevy`, level files | DQ-39b, DQ-39c |
@@ -205,7 +205,7 @@ Does ignoring or walking away feel natural?
 
 Checked against `sf_rpg` and `mw_*` code and the sources. Fixed: (1) gamepad face buttons are all bound on foot
 (`mw_controls_bevy/src/lib.rs:186-193`), so replies use the D-pad in a live-only `quick_replies` context; (2) the attach
-rule was selected but never fired, so its cooldown would never count: fired on open; (3) `event.reply` was no
+rule was selected but never fired, so its cooldown would never count: fired on open (since BG-129 with the pick); (3) `event.reply` was no
 pre-interned key, so the framework emitter could not fill it: added; (4) walking away used the conversation's 6 m
 `leave_range_m`, which would ignore at once a greeting made from 8 m: own `dialogue.replies.leave_m`, and no offer
 beyond it; (5) no Morrowind fact says an NPC offers services: merchant set dropped; (6) `MwRules::compile` builds the DB

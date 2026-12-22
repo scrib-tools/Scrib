@@ -31,8 +31,9 @@ bevy_text = { version = "0.20", default-features = false }
 parley = { version = "0.11", default-features = false, features = ["std"] }
 bevy_ui.workspace = true
 bevy_ui_widgets.workspace = true
-# The window's arrival: the keyboard layout is read then (`device::read_key_names`).
+# The window's arrival: the keyboard layout is read then (`device::read_key_names`); its mode and size (`display`).
 bevy_window.workspace = true
+log.workspace = true
 sf_mods.workspace = true
 # Cue ids of the `ui.feel` rows.
 sf_records.workspace = true

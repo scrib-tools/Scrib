@@ -1843,6 +1843,10 @@ fn host_dialogue(
     {
         rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
     }
+    // The Persuasion odds follow the sheet as the option rows do (BG-130).
+    if *active.talk.session.state() != SessionState::Ended {
+        rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
+    }
     if window.view.is_closed() {
         stack.0.close("dialogue");
     }
