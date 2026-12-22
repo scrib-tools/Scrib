@@ -1,0 +1,248 @@
+//! Target spells in flight (superfargoth combat-delivery.md "C8a, first slice"): the target entries of a cast leave as one
+//! bolt, fly on [`sf_combat_bevy::projectile`] and land on the character it hits.
+//!
+//! - **Launch** ([`Launcher::launch`], from [`super::deliver_casts`]): from [`HEIGHT_FRAC`] of the caster's height above its
+//!   feet, along the view of its command. The delivery waits in [`BoltsInFlight`] under the flight's token.
+//! - **How it flies**: the `sf.combat.projectile` record named after the first entry's effect, else [`DEFAULT_BOLT`]; read at
+//!   every launch, from the live records in a dev build. A record without a speed takes Morrowind's
+//!   ([`mw_effects::bolt_speed_units`]).
+//! - **Who can be hit** ([`offer_targets`]): every action body (the framework's), and here every living walker with stats, each only in
+//!   the active worldspace.
+//! - **Land** ([`land`]): every flight ends once with its token, so the entry always goes; the character hit gets the entries
+//!   on the next fixed tick (`Delivery::inflict`). A wall, a miss or a clear lands nothing.
+//! - **Clear** ([`clear_on_travel`]): a door, a trip or a load (all arrive as `TravelArrived`, also in the same worldspace) and
+//!   another active worldspace end every flight.
+//!
+//! Not yet: the bolt's look, light and sound, area bursts, `OpenMW`'s refusal under water, leading a moving target.
+
+use std::collections::BTreeMap;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_log::info;
+use bevy_math::Vec3;
+use mw_boot_bevy::hot_reload::LiveRecords;
+use mw_game_core::player::{HOST_KEY, PlayerBody};
+use mw_walkers_bevy::physics::Dead;
+use mw_walkers_bevy::walkers::ActorSpace;
+use sf_action::CharacterId;
+use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_combat::HurtShape;
+use sf_combat::projectile::{End, Launch, ProjectileSpec};
+use sf_combat_bevy::CombatSystems;
+use sf_combat_bevy::projectile::{BodyTarget, ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTargets, Projectiles, prev_feet};
+use sf_controller::forward;
+use sf_controller_bevy::Mover;
+use sf_effects_bevy::sf_effects::Delivery;
+use sf_effects_bevy::{EffectCommand, SourceTableRes};
+use sf_records::{RecordDb, RecordId};
+use sf_stats_bevy::Stats;
+use sf_stats_bevy::sf_stats::StatOwner;
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_world::WorldspaceId;
+use sf_world_bevy::{ActiveWorldspace, TravelArrived};
+
+use crate::effects::{MwEffectGmstRes, MwEffectsRes};
+use crate::stats::MwStats;
+
+/// The `sf.combat.projectile` record a bolt flies as when its first effect has none of its own (`base/records/projectiles.ron`):
+/// the one name the code asks for, so the file must keep it.
+pub const DEFAULT_BOLT: &str = "spell_bolt";
+
+/// Marks the ids folded from an `ActorKey`: action characters count up from
+/// small numbers (`mw_player_bevy::npc_fighters::NPC_FIGHTER_IDS`, 2^32) and never get here.
+// tunables: const (id layout)
+const WALKER_ID_BIT: u64 = 1 << 63;
+
+pub const HEIGHT_FRAC: Def<f32> = def!(float "magic.bolt.height_frac" = 0.75)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Where a target spell leaves its caster: share of the body's height above the feet")
+    .source(Source::Reference("OpenMW ca5e2576 components/misc/constants.hpp:46 TorsoHeight, projectilemanager.cpp:353"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The bolts' tunables (the game catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT_FRAC];
+
+/// The live values of [`TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct BoltSettings {
+    pub height_frac: f32,
+}
+
+impl Default for BoltSettings {
+    fn default() -> Self {
+        Self { height_frac: HEIGHT_FRAC.default_value() }
+    }
+}
+
+/// What every bolt in the air lands, by its flight's token (host state; not saved: a load clears the flights).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct BoltsInFlight {
+    next: u64,
+    by_token: BTreeMap<u64, Delivery>,
+}
+
+impl BoltsInFlight {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.by_token.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.by_token.is_empty()
+    }
+}
+
+/// Registers the bolts (on the effects layer: [`super::add`] calls it). They fly where `SfProjectilePlugin` runs.
+pub(super) fn add(app: &mut App) {
+    app.init_resource::<BoltSettings>()
+        .init_resource::<BoltsInFlight>()
+        .init_resource::<ProjectileTargets>()
+        .register_tunables(TUNABLES)
+        .add_message::<LaunchProjectile>()
+        .add_message::<ClearProjectiles>()
+        .add_message::<ProjectileEnded>()
+        .add_message::<TravelArrived>()
+        .add_systems(FixedUpdate, clear_on_travel.before(CombatSystems::Launch))
+        .add_systems(FixedUpdate, offer_targets.in_set(CombatSystems::Targets))
+        .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
+    let _ = app.add_tunable(&HEIGHT_FRAC).bind_resource(|s: &mut BoltSettings, v| s.height_frac = v);
+}
+
+/// The record a bolt of `effect` flies as (module docs).
+fn spec<'a>(db: &'a RecordDb, effect: &str) -> Option<&'a ProjectileSpec> {
+    db.get(&RecordId::new(effect)).or_else(|| db.get(&RecordId::new(DEFAULT_BOLT)))
+}
+
+/// Whose stats an entity in the world stands for: the player's body has none of its own.
+fn owner_of(stats: Option<&Stats>, player: bool) -> Option<StatOwner> {
+    if player { Some(StatOwner::Player(HOST_KEY)) } else { stats.map(|s| s.owner) }
+}
+
+/// Sends bolts off (module docs, "Launch").
+#[derive(SystemParam)]
+pub struct Launcher<'w, 's> {
+    settings: Res<'w, BoltSettings>,
+    /// There where `SfProjectilePlugin` runs: without it nothing would ever end a flight.
+    projectiles: Option<Res<'w, Projectiles>>,
+    live: Option<Res<'w, LiveRecords>>,
+    stats: Option<Res<'w, MwStats>>,
+    sources: Option<Res<'w, SourceTableRes>>,
+    fx: Option<Res<'w, MwEffectsRes>>,
+    gmst: Option<Res<'w, MwEffectGmstRes>>,
+    casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Has<PlayerBody>)>,
+    bolts: ResMut<'w, BoltsInFlight>,
+    out: MessageWriter<'w, LaunchProjectile>,
+}
+
+impl Launcher<'_, '_> {
+    /// Launches `d`'s entries; the reason when they cannot fly.
+    pub fn launch(&mut self, d: &Delivery) -> Result<(), &'static str> {
+        if self.projectiles.is_none() {
+            return Err("no projectiles in this run");
+        }
+        let first = d.entries.first().ok_or("no target entries")?;
+        let (character, body, ..) =
+            self.casters.iter().find(|(_, _, stats, player)| owner_of(*stats, *player) == Some(d.caster)).ok_or("the caster has no body to cast from")?;
+        let db = self.live.as_ref().map(|l| &l.0).or_else(|| self.stats.as_ref().map(|s| &s.db)).ok_or("no records")?;
+        let spec = spec(db, first.effect.as_str()).ok_or("no record says how it flies")?.clone();
+        let speed = spec.own_speed_at(1.0).or_else(|| {
+            let (fx, gmst) = (self.fx.as_ref()?, self.gmst.as_ref()?);
+            let all = self.sources.as_ref().and_then(|s| s.0.get(&d.source.record)).map_or(&d.entries, |s| &s.effects);
+            Some(mw_world::convert::meters(mw_effects::bolt_speed_units(&fx.0, all, &gmst.0)))
+        });
+        let speed = speed.filter(|v| *v > 0.0).ok_or("its speed is 0")?;
+        let view = character.command.view;
+        let (sin, cos) = view.pitch.sin_cos();
+        let token = self.bolts.next;
+        self.bolts.next += 1;
+        self.bolts.by_token.insert(token, d.clone());
+        info!("cast: {} flies at {speed:.1} m/s", d.source.record);
+        self.out.write(LaunchProjectile(Launch {
+            token,
+            owner: character.id,
+            spec,
+            from: body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac)),
+            vel: (forward(view.yaw) * cos + Vec3::Y * sin) * speed,
+        }));
+        Ok(())
+    }
+}
+
+/// A walker's id among the targets: its key folded to 63 bits, stable through a flight.
+#[allow(clippy::cast_possible_truncation, reason = "both halves are folded in")]
+fn walker_id(owner: StatOwner) -> Option<CharacterId> {
+    match owner {
+        StatOwner::Actor(key) => Some(CharacterId(((key.0 >> 64) as u64 ^ key.0 as u64) | WALKER_ID_BIT)),
+        StatOwner::Player(_) => None,
+    }
+}
+
+/// Who else can be hit this tick, and which action bodies are not here (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn offer_targets(
+    active: Option<Res<ActiveWorldspace>>,
+    walkers: Query<(Entity, &Mover, &Stats, Option<&ActorSpace>), (Without<Dead>, Without<ActionBody>)>,
+    bodies: Query<(Entity, Option<&ActorSpace>, Has<Dead>), With<ActionBody>>,
+    mut targets: ResMut<ProjectileTargets>,
+) {
+    let active = active.as_ref().and_then(|a| a.0.as_ref());
+    // Whoever has no worldspace of its own stands in the active one.
+    let here = |space: Option<&ActorSpace>| space.is_none_or(|s| active.is_none_or(|a| s.0 == *a));
+    targets.skip.extend(bodies.iter().filter(|(_, space, dead)| *dead || !here(*space)).map(|(e, ..)| e));
+    targets.extra.extend(walkers.iter().filter(|(.., space)| here(*space)).filter_map(|(entity, mover, stats, _)| {
+        let feet = mover.loco.position;
+        Some(BodyTarget {
+            entity,
+            id: walker_id(stats.owner)?,
+            feet,
+            prev_feet: prev_feet(feet, mover.poses()),
+            yaw: mover.loco.motion.yaw,
+            hurt: HurtShape::from_capsule(mover.params.radius, mover.params.height),
+        })
+    }));
+}
+
+/// A flight that ended lands its entries on the character it hit, if any; its token goes either way.
+fn land(
+    mut ended: MessageReader<ProjectileEnded>,
+    mut bolts: ResMut<BoltsInFlight>,
+    who: Query<(Option<&Stats>, Has<PlayerBody>)>,
+    mut commands: MessageWriter<EffectCommand>,
+) {
+    for end in ended.read() {
+        // Not a spell's: whoever launched it answers for it.
+        let Some(d) = bolts.by_token.remove(&end.ended.token) else { continue };
+        let hit = end.hit.filter(|_| matches!(end.ended.end, End::Character(_)));
+        let target = hit.and_then(|e| who.get(e).ok()).and_then(|(stats, player)| owner_of(stats, player));
+        info!("cast: {} ends: {:?}, lands on {target:?}", d.source.record, end.ended.end);
+        if let Some(target) = target {
+            commands.write(EffectCommand::new(target, vec![d.inflict()]));
+        }
+    }
+}
+
+/// Another place, or the same one loaded again: every flight ends (module docs, "Clear"). `TravelArrived` is written in
+/// `Update`; messages are kept until a fixed tick has run, and the reader takes each once.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn clear_on_travel(
+    mut arrived: MessageReader<TravelArrived>,
+    active: Option<Res<ActiveWorldspace>>,
+    mut was: Local<Option<WorldspaceId>>,
+    mut out: MessageWriter<ClearProjectiles>,
+) {
+    let now = active.as_ref().and_then(|a| a.0.as_ref());
+    let moved = was.as_ref() != now;
+    if moved {
+        *was = now.cloned();
+    }
+    if arrived.read().count() > 0 || moved {
+        out.write(ClearProjectiles);
+    }
+}

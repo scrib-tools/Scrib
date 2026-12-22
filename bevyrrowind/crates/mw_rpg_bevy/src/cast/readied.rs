@@ -2,7 +2,7 @@
 //! refusals, the cast itself at the clip's release, and what the player reads and hears.
 //!
 //! - **Readied** ([`keep_ready`]): the book's own selected source (saved with it); without one, the first the player
-//!   can cast from here. A spell of target entries alone waits for projectiles and is not offered ([`leaves_as`]).
+//!   can cast ([`leaves_as`]).
 //!   The next-spell key goes round the book in its order. How the spell leaves the hand (its first entry's range, as
 //!   `OpenMW`'s `CharacterController::updateWeaponState`) names the cast move: `ReadiedCast`.
 //! - **Refused early**: a cast that would be refused now (no magicka, silenced, recharging) withholds the move, and
@@ -107,11 +107,11 @@ pub(super) fn add(app: &mut App) {
     app.add_systems(Update, ((keep_ready, cast_on_cue).chain().before(super::apply_cast_requests), (tell_refused, tell_failed, name_mark).after(keep_ready)));
 }
 
-/// How a source leaves the hand, as the cast moves' `variant` names it: its first entry's range. `None`: not from
-/// here (nothing to cast, or target entries alone, which need a projectile).
+/// How a source leaves the hand, as the cast moves' `variant` names it: its first entry's range. `None`: nothing to
+/// cast.
 #[must_use]
 pub fn leaves_as(def: &SourceDef) -> Option<&'static str> {
-    if !def.is_castable() || def.effects.iter().all(|e| e.range == Range::Target) {
+    if !def.is_castable() {
         return None;
     }
     Some(match def.effects.first()?.range {

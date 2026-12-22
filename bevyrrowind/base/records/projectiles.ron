@@ -1,0 +1,13 @@
+// How projectiles fly (builtin mod `mw`; superfargoth combat-delivery.md "C8a, first slice"). A dev build reads a saved file
+// at the next launch; what is in the air keeps the values it left with.
+//
+// A spell's bolt takes the record named after its first target effect (its key in lower case: `firedamage`, `soultrap`,
+// `drainattribute`), else `spell_bolt`. One effect of its own: `define(kind: "sf.combat.projectile", id: "firedamage", value: (...))`.
+//
+// Fields: `radius` m; `speed` (at strength 0, at 1) m/s, a spell always at 1, left out: Morrowind's own rule
+// (`fTargetSpellMaxSpeed` x the mean speed of the spell's effects); `gravity_scale` 1 = falls like a stone, left out: flies
+// straight; `drag` 1/m; `life_s` in the air before it is gone; `owner_grace_s` during which it passes through its caster.
+// Every value here is a Guess until the owner has looked.
+[
+  define(kind: "sf.combat.projectile", id: "spell_bolt", value: (radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)),
+]

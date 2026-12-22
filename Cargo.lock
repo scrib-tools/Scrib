@@ -5887,6 +5887,7 @@ dependencies = [
  "sf_ai",
  "sf_base",
  "sf_calendar",
+ "sf_combat",
  "sf_crime",
  "sf_emitters",
  "sf_interaction",

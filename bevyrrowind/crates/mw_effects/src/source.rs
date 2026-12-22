@@ -123,13 +123,15 @@ pub enum MapNote {
 pub struct MwEffectGmst {
     /// `fEffectCostMult`.
     pub effect_cost_mult: f32,
+    /// `fTargetSpellMaxSpeed`: how fast a bolt of effect speed 1 flies, units a second.
+    pub target_spell_max_speed: f32,
 }
 
 impl MwEffectGmst {
     /// Morrowind.esm's values.
     #[must_use]
     pub fn vanilla() -> Self {
-        Self { effect_cost_mult: 0.5 }
+        Self { effect_cost_mult: 0.5, target_spell_max_speed: 1000.0 }
     }
 
     /// The values of `db`, and the names that fell back to vanilla.
@@ -137,12 +139,28 @@ impl MwEffectGmst {
     pub fn from_db(db: &RecordDb) -> (Self, Vec<String>) {
         let mut g = Self::vanilla();
         let mut missing = Vec::new();
-        match db.get::<GameSetting>(&RecordId::new("fEffectCostMult")).map(|s| &s.value) {
-            Some(GameSettingValue::Float(v)) => g.effect_cost_mult = *v,
-            _ => missing.push("fEffectCostMult".to_owned()),
+        for (name, slot) in [("fEffectCostMult", &mut g.effect_cost_mult), ("fTargetSpellMaxSpeed", &mut g.target_spell_max_speed)] {
+            match db.get::<GameSetting>(&RecordId::new(name)).map(|s| &s.value) {
+                Some(GameSettingValue::Float(v)) => *slot = *v,
+                _ => missing.push(name.to_owned()),
+            }
         }
         (g, missing)
     }
+}
+
+/// How fast the bolt of a source with `effects` flies, units a second: `fTargetSpellMaxSpeed` times the mean MGEF speed of
+/// all its entries, those that do not fly included (`OpenMW` `ca5e2576` `apps/openmw/mwworld/projectilemanager.cpp:66-79`
+/// `getMagicBoltSpeed`, `:137-170` `getMagicBoltData`). Left out: the factor of an NPC caster's race weight, as with
+/// `OpenMW`'s normalised race speed.
+#[must_use]
+#[allow(clippy::cast_precision_loss, reason = "at most MAX_EFFECTS_PER_SOURCE entries")]
+pub fn bolt_speed_units(fx: &MwEffects, effects: &[EffectEntry], g: &MwEffectGmst) -> f32 {
+    if effects.is_empty() {
+        return 0.0;
+    }
+    let sum: f32 = effects.iter().filter_map(|e| fx.info_by_key(&e.effect)).map(|i| i.presentation.speed).sum();
+    g.target_spell_max_speed * sum / effects.len() as f32
 }
 
 fn range_of(range: EffectRange) -> Range {

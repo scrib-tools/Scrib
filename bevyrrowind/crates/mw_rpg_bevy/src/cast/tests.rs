@@ -21,9 +21,9 @@ use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
 use super::CastRequest;
 use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, TOUCH_SPELL};
 
-const HERO: StatOwner = StatOwner::Player(HOST_KEY);
+pub(super) const HERO: StatOwner = StatOwner::Player(HOST_KEY);
 
-fn app() -> App {
+pub(super) fn app() -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
@@ -36,7 +36,7 @@ fn app() -> App {
     app
 }
 
-fn player(app: &mut App) -> Entity {
+pub(super) fn player(app: &mut App) -> Entity {
     app.world_mut()
         .query_filtered::<Entity, With<PlayerCharacter>>()
         .single(app.world())
@@ -44,14 +44,14 @@ fn player(app: &mut App) -> Entity {
 }
 
 /// `(modified or max, current)` of `key` on `e`.
-fn stat(app: &App, e: Entity, key: &str) -> (f32, f32) {
+pub(super) fn stat(app: &App, e: Entity, key: &str) -> (f32, f32) {
     let table = &app.world().resource::<StatTableRes>().0;
     let idx = table.find(key).unwrap();
     let v = app.world().get::<Stats>(e).unwrap().view(table);
     (v.modified(idx), v.current(idx))
 }
 
-fn learn(app: &mut App, spell: &str) {
+pub(super) fn learn(app: &mut App, spell: &str) {
     let op = EffectOp::Learn {
         source: RecordId::new(spell),
     };

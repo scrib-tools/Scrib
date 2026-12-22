@@ -47,7 +47,8 @@ pub const MAX_LIVE: Def<u32> = def!(count "combat.delivery.projectile.max_live" 
 pub struct ProjectileSpec {
     /// Radius of the flying sphere, m.
     pub radius: f32,
-    /// Launch speed at strength 0 and 1, m/s.
+    /// Launch speed at strength 0 and 1, m/s. Left out (zero): the host's own rule gives it ([`Self::own_speed_at`]).
+    #[serde(default)]
     pub speed: (f32, f32),
     /// Share of gravity that pulls it down (0: flies straight).
     #[serde(default)]
@@ -66,6 +67,12 @@ impl ProjectileSpec {
     #[must_use]
     pub fn speed_at(&self, strength: f32) -> f32 {
         self.speed.0 + (self.speed.1 - self.speed.0) * strength.clamp(0.0, 1.0)
+    }
+
+    /// [`Self::speed_at`] when the record names a speed, `None` when it leaves it to the host.
+    #[must_use]
+    pub fn own_speed_at(&self, strength: f32) -> Option<f32> {
+        (self.speed != (0.0, 0.0)).then(|| self.speed_at(strength))
     }
 }
 
