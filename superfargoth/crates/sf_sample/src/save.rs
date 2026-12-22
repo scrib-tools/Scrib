@@ -1,5 +1,5 @@
 //! Saving and loading, the engine's (`sf_save_bevy`): one key writes a quicksave, one loads the newest. The engine's sections hold
-//! what lies where, what people remember and what they said; [`State`] is the rest. A load replaces all of it: the
+//! what lies where, what people remember and what they said, and the jobs; [`State`] is the rest. A load replaces all of it: the
 //! player and every creature get a fresh body, as after a death.
 
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ use sf_combat_bevy::Combatant;
 use sf_coords::WorldPos;
 use sf_interaction_bevy::{InteractionTick, UseApproved};
 use sf_rpg::rules::DialogueTick;
-use sf_rpg::{CharacterRpg, WorldRpg};
+use sf_rpg::{CharacterRpg, PlayerKey};
 use sf_save_bevy::sf_save::{SaveReason, SectionKey};
 use sf_save_bevy::{
     Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, read, sections,
@@ -28,8 +28,10 @@ use crate::fight::{self, Placed, Returned};
 use crate::items::Belongings;
 use crate::player::{self, Entrance};
 use crate::talk::{Story, StorySave};
-use crate::{Player, controls};
+use crate::{Player, controls, jobs};
 
+/// Whose saved job is the player's.
+const PLAYER: PlayerKey = PlayerKey(1);
 /// The layout of [`State`]: a changed one needs the next number and a step (`SaveSection::typed_step`).
 const VERSION: u32 = 1; // tunables: const (format version)
 
@@ -69,12 +71,16 @@ pub(crate) fn add(app: &mut App, root: PathBuf, level: &str) {
                 overlay.set_changed();
             },
         ))
-        .add_save_section(sections::rpg(read(|s: &Story| WorldRpg { topics: s.topics.clone(), ..default() }), |w, v| w.resource_mut::<Story>().topics = v.topics))
+        .add_save_section(sections::rpg(read(|s: &Story| s.world.clone()), |w, v| w.resource_mut::<Story>().world = v))
+        .add_save_section(sections::quests(
+            |w| Some(BTreeMap::from([(PLAYER, w.resource::<Story>().followed.clone())])),
+            |w, mut all| w.resource_mut::<Story>().followed = all.remove(&PLAYER).unwrap_or_default(),
+        ))
         .add_save_section(sections::dialogue(
             |w| Some(w.resource::<Story>().save(now(w)).memory),
             |w, memory| {
                 let tick = now(w);
-                w.resource_mut::<Story>().memory = Story::load(StorySave { topics: default(), memory }, tick).memory;
+                w.resource_mut::<Story>().memory = Story::load(StorySave { memory, ..default() }, tick).memory;
             },
         ))
         .add_save_section(
@@ -123,6 +129,7 @@ fn enter(In((at, yaw, health)): In<(WorldPos, f32, f32)>, mut entrance: Entrance
 
 /// No window stays open, and no choice made in the old game reaches the loaded one.
 fn reset(world: &mut World) {
+    jobs::no_news(world);
     if let Some(mut stack) = world.get_resource_mut::<ScreenStackRes>() {
         stack.0.clear(Layer::Menu);
     }

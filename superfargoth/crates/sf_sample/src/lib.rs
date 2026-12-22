@@ -12,6 +12,7 @@ mod fight;
 mod foes;
 mod hud;
 mod items;
+mod jobs;
 mod list;
 mod people;
 mod player;
@@ -41,10 +42,12 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 use fight::Fights;
+use talk::Known;
 
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
 pub use hud::HudPlugin;
+pub use jobs::Jobs;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use people::{People, Person, Standing};
 pub use player::Player;
@@ -63,19 +66,21 @@ pub struct SamplePlugin {
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Fights);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights);
 
 impl SamplePlugin {
     /// # Errors
-    /// The controls, the level, what people say or how one fights names something that isn't there; the message names it.
+    /// The controls, the level, what people say or what a job asks for or how one fights names something that isn't there; the message names it.
     pub fn new(mut content: Content) -> Result<Self, String> {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
         player::start(&content.level)?;
         let people = people::people(&content.records);
         let fights = Fights::read(&content.moves, &content.records)?;
         items::check(&content.level, &content.items, &people, fights.creatures())?;
-        let lines = Lines::read(&content.records, &content.items, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, fights))), saves: None })
+        let jobs = Jobs::read(&content.records, &content.strings)?;
+        let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
+        let lines = Lines::read(&content.records, &known, &content.strings)?;
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights))), saves: None })
     }
 
     /// Saves go below `folder`; without one the game saves nothing.
@@ -88,7 +93,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, fights) = taken.expect("a plugin builds once");
+        let (content, keymap, people, lines, jobs, fights) = taken.expect("a plugin builds once");
         app.add_plugins((
             TunablesPlugin,
             EnhancedInputPlugin,
@@ -101,6 +106,7 @@ impl Plugin for SamplePlugin {
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
+        jobs::add(app, jobs);
         doors::add(app);
         fights.add(app);
         if let Some(folder) = &self.saves {

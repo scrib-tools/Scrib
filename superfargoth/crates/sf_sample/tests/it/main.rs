@@ -7,6 +7,7 @@ mod death;
 mod door;
 mod fight;
 mod items;
+mod job;
 mod save;
 mod start;
 mod talk;

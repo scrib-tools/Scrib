@@ -38,7 +38,7 @@ pub struct Content {
     pub controls: BTreeMap<String, toml::Table>,
     /// What the moves are made from (`combat/`, `tactics/`, `animation/`).
     pub moves: MoveFiles,
-    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say, the creatures and how the player fights are read from it.
+    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say, the jobs, the creatures and how the player fights are read from it.
     pub records: RecordDb,
     /// The kinds of item (`records/items.ron`).
     pub items: Items,
@@ -65,6 +65,7 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
         db.register_serde::<PlayerFight>(PLAYER_KIND).expect("no other adapter registers the player kind");
         db.register_serde::<RuleDef>(RULE_RECORD).expect("no other adapter registers the dialogue rules");
+        sf_rpg::tracked::register_kinds(db).expect("no other adapter registers the quests' steps");
         sf_ui::register_kinds(db).expect("no other adapter registers the UI kinds");
     }
 }

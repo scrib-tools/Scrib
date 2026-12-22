@@ -23,7 +23,7 @@ Sky and sun: `sf_sky_bevy`. Files: `sf_mods` over `sf_vfs` and `sf_records`. Spe
 `sf_ui` keymap. Objects to use: `sf_interaction_bevy` (focus, verbs, activation, `Light`, swing doors), indexed from the
 level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui_css`. Items: `sf_rpg`'s
 `CharacterRpg` (inventory; the hand is an equipment slot), `sf_world`'s `PlacementOverlay` (what was taken, what lies where),
-`sf_ui_screens`' `SheetScreen` for the list. No new system.
+`sf_ui_screens`' `SheetScreen` for the list. Jobs: `sf_rpg`'s quests, `sf_ui_screens`' quest line. No new system.
 
 ## Where it lives (decided by the agents, owner to confirm)
 
@@ -108,15 +108,33 @@ Saving (decided by the agents, owner to confirm):
 - A save belongs to its level. `placed` things are keyed by their record and how-manieth they are of it: other lines may come, go and
   move; reordering two of the same kind swaps what a save knows of them.
 
+A job (decided by the agents, owner to confirm):
+
+- A job is the engine's quest: its steps an `sf.quest.steps` record, how far it is in `WorldRpg`, its line on the HUD
+  `QuestLinePlugin`. Who gives it, what moves it on and what it pays are dialogue rules; so one file, `jobs.ron`, holds all of it.
+- Added to the engine: the dialogue effect `Stage` (a line could change no quest). The rest was there: `quest.<job>.stage`,
+  `world.dead.<creature>`.
+- **Done before it was asked for counts.** `world.dead` is how many lie dead, whenever that was, as in Morrowind (OpenMW
+  `mwdialogue/filter.cpp`, `Function_Dead`: `countDeaths`). The WoW server AzerothCore counts a kill only for quests one already has
+  (`PlayerQuest.cpp` `KilledMonsterCredit`): its creatures come back, these do not, so the job would be lost for good. It is
+  counted from the bodies, which a save has; nothing new is saved for it.
+- **What was put down is to be fetched again:** a step may go back, as AzerothCore's `ItemRemovedQuestCheck` does. It is a rule, not code.
+- Rules under `quest.next` are said by nobody and fire once they hold, asked again after a death or a change in what one has,
+  did or was told. Each has to leave the stage it asks for, else the start is refused: it would fire for ever.
+- Declined, it is offered again at the next talk. The reward and the last stage are one answer, so it is paid once.
+- The line shows the one job followed (the engine's pick: the newest one open); there is no screen of all jobs.
+- A new person, Ben, gives it: Ann stays the example of plain talk.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
+| `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
 | `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
@@ -126,7 +144,7 @@ Saving (decided by the agents, owner to confirm):
 | `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, person, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -139,7 +157,7 @@ One more box, lamp, door, item, person, creature, moveset, topic, choice, kind o
    6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
-9. **A small job** with a reward.
+9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
 10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
 11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
 12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
@@ -185,4 +203,7 @@ Found only in the game part, so every new game writes it again. Most useful firs
     (here `src/fight.rs` `place`).
 16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs:698`,
     `:735`, `:483`; here `src/save.rs`), and the user's data folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs`).
-17. **Lamps and doors in a save:** `Lights` and `Doors` cannot be set from outside (`sf_interaction_bevy/src/light.rs:77`, `door.rs:82`).
+17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1194`,
+    `quest_track.rs:51` `tell_hud`; here `src/jobs.rs`), and rules that move a quest on by themselves (here `Host::go_on`; the other
+    game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
+18. **Lamps and doors in a save:** `Lights` and `Doors` cannot be set from outside (`sf_interaction_bevy/src/light.rs:77`, `door.rs:82`).

@@ -29,7 +29,7 @@ fn yard(more: &[(&str, &str)]) -> Content {
 }
 
 impl Run {
-    fn at_home(folder: &Path, content: Content) -> Self {
+    pub(super) fn at_home(folder: &Path, content: Content) -> Self {
         let mut run = Self::saving(content, Some(folder));
         run.app.world_mut().resource_mut::<SaveConfig>().background = false;
         run.frames(30);
@@ -37,7 +37,7 @@ impl Run {
     }
 
     /// Presses `key`; what the player is told.
-    fn told(&mut self, key: KeyCode) -> String {
+    pub(super) fn told(&mut self, key: KeyCode) -> String {
         self.app.insert_resource(Toasts::default());
         self.tap(key);
         let told: Vec<_> = self.app.world().resource::<Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();

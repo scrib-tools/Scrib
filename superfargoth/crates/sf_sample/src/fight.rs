@@ -259,9 +259,9 @@ pub(crate) fn blade(commands: &mut Commands, body: Entity, blade: Blade) {
     commands.entity(body).with_child((blade, Transform::default(), Visibility::Hidden));
 }
 
-/// The line of the level that places a creature.
+/// The line of the level that places a creature, and which one that is.
 #[derive(Component)]
-pub(crate) struct Placed(pub PlacementId);
+pub(crate) struct Placed(pub PlacementId, pub RecordId);
 
 /// A load's dead, by their line: where each lies and its yaw. [`place`] takes them.
 #[derive(Resource, Default)]
@@ -304,7 +304,7 @@ pub(crate) fn place(
         let body = commands
             .spawn((
                 Name::new(id.to_string()),
-                Placed(placement),
+                Placed(placement, id.clone()),
                 creature.clone(),
                 ActionCharacter::new(CharacterId(n), state, params),
                 ActionBody::new(Locomotion::new(pos, yaw), mover, WorldPos::ORIGIN),
