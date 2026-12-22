@@ -31,7 +31,7 @@ use bevy_math::Vec3;
 use sf_action::{LockRequest, TICK_HZ, TargetId};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, LockAim, PlayerControls, PlayerInput, SoftAim};
 pub use sf_camera::{BreakReason, LockParams, LockTimers, SoftAimParams};
-use sf_camera::Candidate;
+use sf_camera::{Candidate, acquire};
 pub use sf_camera_bevy::{LockOn, Lockable};
 use sf_camera_bevy::PlayerCamera;
 use sf_combat::{LockEvent, LockInput, SoftAimInput, soft_aim_axis, soft_aim_wanted, update_lock, update_soft_aim};
@@ -143,12 +143,13 @@ fn update_locks<G: GroundProbe + Resource>(
     #[allow(clippy::cast_precision_loss)]
     let dt = 1.0 / TICK_HZ as f32;
     let probe = ground.as_deref().map(|g| g as &dyn GroundProbe);
-    let targets: Vec<(Entity, TargetId, WorldPos)> = characters
+    // The last value: it fights somebody (or has no combat side to say so).
+    let targets: Vec<(Entity, TargetId, WorldPos, bool)> = characters
         .iter()
         .filter_map(|(e, c, body, lockable, combatant, ..)| {
             let lockable = lockable?;
             (!combatant.is_some_and(|k| k.fighter.dead()))
-                .then(|| (e, TargetId(c.id.0), body.loco.position.offset(Vec3::Y * lockable.aim_height)))
+                .then(|| (e, TargetId(c.id.0), body.loco.position.offset(Vec3::Y * lockable.aim_height), combatant.is_none_or(|k| k.fighter.hostile)))
         })
         .collect();
     let mut candidates = Vec::with_capacity(targets.len());
@@ -163,11 +164,19 @@ fn update_locks<G: GroundProbe + Resource>(
             // Held without a press: only the target's own line of sight matters.
             let all = c.state.lock.is_none() || request != LockRequest::None;
             candidates.clear();
-            candidates.extend(targets.iter().filter(|t| t.0 != e).map(|&(_, id, pos)| Candidate {
+            candidates.extend(targets.iter().filter(|t| t.0 != e).map(|&(_, id, pos, _)| Candidate {
                 id,
                 pos,
                 los: (all || c.state.lock == Some(id)) && line_of_sight(probe, eye, pos, config.los_radius),
             }));
+            // A press picks among those who fight; a bystander only when none of them is in view.
+            if c.state.lock.is_none() && request == LockRequest::Toggle {
+                let fights = |c: &Candidate<TargetId>| targets.iter().any(|t| t.1 == c.id && t.3);
+                let foes: Vec<_> = candidates.iter().filter(|c| fights(c)).copied().collect();
+                if acquire(eye, c.command.view.yaw, &foes, &config.params).is_some() {
+                    candidates = foes;
+                }
+            }
             let input = LockInput {
                 request,
                 origin: eye,
@@ -192,7 +201,8 @@ fn update_locks<G: GroundProbe + Resource>(
             if soft_aim_wanted(&k.fight, &c.state, p) && c.state.lock.is_none() {
                 // Line of sight only for the few in reach (the cone is checked by the pick).
                 candidates.clear();
-                candidates.extend(targets.iter().filter(|t| t.0 != e).filter_map(|&(_, id, pos)| {
+                // Never a bystander: a swing at a foe must not bend to somebody who only stands there.
+                candidates.extend(targets.iter().filter(|t| t.0 != e && t.3).filter_map(|&(_, id, pos, _)| {
                     let d = eye.delta_f32(pos);
                     (Vec3::new(d.x, 0.0, d.z).length() <= p.reach).then(|| Candidate { id, pos, los: line_of_sight(probe, eye, pos, config.los_radius) })
                 }));

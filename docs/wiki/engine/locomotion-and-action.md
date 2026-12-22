@@ -92,7 +92,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   the nearest body within `seek` and `cone`). The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
-  (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
+  (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`: every character with `Lockable` (the game's `npc_fighters.rs` gives it to each promoted fighter), one who fights before a bystander, the cone from the camera's distance (`combat.lock.view_back`); soft aim `sf_combat/src/aim.rs:61`, never a bystander; Morrowind sheets
   `bevyrrowind/base/combat/movesets/sword_1h.ron` (windows live on the slot: moves share a slot only with the
   same timing there, else the sheet is a load error, `sf_combat/src/sheet.rs` `merge_slots`, BG-121), player glue
   `mw_player_bevy/src/combat.rs`. Morrowind
