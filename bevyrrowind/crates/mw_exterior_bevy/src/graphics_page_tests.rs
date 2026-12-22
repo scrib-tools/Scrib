@@ -10,7 +10,7 @@ use sf_ui_bevy::UiSettingsStore;
 use sf_ui_screens::{OptionsChange, OptionsEvent, OptionsScreen};
 
 use super::*;
-use crate::pause_menu::tests::{app_with, frames, open, tap};
+use crate::pause_menu::tests::{app_with, frames, open, pick_entry, tap};
 use crate::pause_menu::OPTIONS;
 use crate::quality_presets::{self as qp, Quality, TEXTURE_MAX_SIZE};
 
@@ -56,13 +56,10 @@ fn book(app: &App) -> PresetBook {
     app.world().resource::<Presets>().0.clone()
 }
 
-/// Esc, Options (Resume, Rest, Save, Load, Options): the options screen's entity.
+/// Esc, Options: the options screen's entity.
 fn open_options(app: &mut App) -> Entity {
     tap(app, KeyCode::Escape);
-    for _ in 0..4 {
-        tap(app, KeyCode::ArrowDown);
-    }
-    tap(app, KeyCode::Enter);
+    pick_entry(app, sf_ui_screens::PauseChoice::Options);
     assert!(open(app, OPTIONS));
     let mut q = app.world_mut().query_filtered::<Entity, With<OptionsScreen>>();
     q.single(app.world()).expect("options screen")

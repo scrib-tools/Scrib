@@ -1,13 +1,13 @@
 //! The character window's host (ui-adapter.md U-P7): the player's sheet as `sf_ui_screens::sheet_screen` rows. Which
 //! stats, in which sections: `sf.stats.section` records (`records/character_sheet.ron`); names: the stat table's GMSTs.
-//! Opened and closed by the rebindable `character` action, opened by the pause menu ([`CharacterOpen`]); the world pauses.
+//! Opened by the pause menu ([`CharacterOpen`]); the `character` action, which has no default input, opens and closes it
+//! once the player binds it. The world pauses.
 //! It opens only on a living game: a player sheet exists, no menu or message box is open (the main menu and the creation
 //! screen are menus) and no loading screen covers the world.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::{Action, ActionEvents};
-use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_log::warn;
 use mw_controls_bevy::CharacterAction;
 use mw_game_core::player::HOST_KEY;
@@ -63,13 +63,11 @@ fn toggle(
     mut asks: MessageReader<CharacterOpen>,
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
-    keys: Option<Res<ButtonInput<KeyCode>>>,
     index: Option<Res<StatIndex>>,
     loading: Query<(), With<LoadingScreen>>,
 ) {
     let asked = asks.read().count() > 0;
-    let dev_ring = keys.is_some_and(|k| crate::dialogue::dev_ring_pressed(&k));
-    let pressed = !dev_ring && actions.iter().any(|e| e.contains(ActionEvents::START));
+    let pressed = actions.iter().any(|e| e.contains(ActionEvents::START));
     let free = stack.0.top(Layer::Menu).is_none() && stack.0.top(Layer::Modal).is_none() && loading.is_empty();
     if pressed && stack.0.is_open(CHARACTER) {
         stack.0.close(CHARACTER);

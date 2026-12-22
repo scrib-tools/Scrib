@@ -102,7 +102,7 @@ pub enum Control {
     UseSecondary,
     ToggleView,
     Inventory,
-    /// Open / close the character window.
+    /// Open / close the character window. Unbound until the player binds it.
     Character,
     /// Light attack (`ActionClass::Light`); only with the weapon drawn (sheathed it does nothing).
     Attack,
@@ -209,9 +209,8 @@ impl Control {
             Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),
             Control::ToggleView => button(&["key:Tab", "pad:DPadUp"]),
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
-            // U: no other use in play, and not a menu key, so it closes the window too. A pad has no button left: the
-            // pause menu lists the window.
-            Control::Character => button(&["key:KeyU"]),
+            // No default: a new key is the owner's decision. The pause menu opens the window; the player can bind one.
+            Control::Character => button(&[]),
             // Left mouse; the right bumper (souls-likes' R1 light attack).
             Control::Attack => button(&["mouse:Left", "pad:RightTrigger"]),
             // R: the right mouse went to the guard (C2b). Elden Ring PC puts heavy on Shift + left,
@@ -968,6 +967,23 @@ mod tests {
         assert!(pressed.list_toggle && pressed.commit_press);
         assert!(pressed.use_btn.pressed);
         assert!(release(&mut app, KeyCode::KeyE).use_btn.released, "Use got a toggle condition");
+    }
+
+    /// The character window has a row to bind and no default input; what the player binds survives the profile.
+    #[test]
+    fn the_character_window_is_unbound_until_the_player_binds_it() {
+        use sf_ui::Device::{Gamepad, Kbm};
+        let id = Control::Character.id();
+        let mut keymap = keymap();
+        assert_eq!(keymap.bound_all(&id).count(), 0, "no device");
+        assert!(keymap.rows(None).iter().any(|r| r.action == id && !r.conflicted && !r.modified));
+        keymap.set(&id, Kbm, &["key:KeyP"]).expect("bind a key");
+        keymap.set(&id, Gamepad, &["pad:Mode"]).expect("bind a pad button");
+        let mut again = super::keymap();
+        assert!(again.load_tables(&keymap.to_tables()).is_empty());
+        assert_eq!(again.bound_all(&id).collect::<Vec<_>>(), ["key:KeyP", "pad:Mode"]);
+        again.reset(&id, None);
+        assert_eq!(again.bound_all(&id).count(), 0, "reset unbinds it again");
     }
 
     /// Every keybinds row (gameplay and UI actions) has a display name in the builtin strings.

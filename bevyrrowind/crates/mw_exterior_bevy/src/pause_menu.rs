@@ -496,6 +496,15 @@ pub(crate) mod tests {
         frames(app, 3);
     }
 
+    /// In a menu that just opened (the first entry has the focus): down to `choice`, wherever the menu lists it, and Enter.
+    pub(crate) fn pick_entry(app: &mut App, choice: PauseChoice) {
+        let place = app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("the open menu").model.choices().iter().position(|c| *c == choice);
+        for _ in 0..place.unwrap_or_else(|| panic!("the menu has no {choice:?}")) {
+            tap(app, KeyCode::ArrowDown);
+        }
+        tap(app, KeyCode::Enter);
+    }
+
     pub(crate) fn open(app: &App, id: &str) -> bool {
         app.world().resource::<ScreenStackRes>().0.is_open(id)
     }
@@ -598,8 +607,7 @@ pub(crate) mod tests {
 
         tap(&mut app, KeyCode::Escape);
         assert_eq!(listed(&mut app)[..2], [PauseChoice::Resume, PauseChoice::LevelUp]);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::LevelUp);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert!(open(&app, LEVEL_UP), "the level-up screen opens");
         assert_eq!(roots(&mut app, LEVEL_UP), 1);
@@ -637,8 +645,7 @@ pub(crate) mod tests {
             mw_rpg_bevy::character_sheet::add(app);
         });
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Character);
         assert!(!open(&app, PAUSE) && open(&app, CHARACTER));
         assert_eq!(roots(&mut app, CHARACTER), 1);
         assert!(paused(&app));
@@ -651,9 +658,7 @@ pub(crate) mod tests {
         let mut app = app_with(mw_rpg_bevy::rest::add);
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE));
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Rest);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert_eq!(roots(&mut app, PAUSE), 0);
         assert!(open(&app, mw_rpg_bevy::rest::REST), "the rest screen opens");
@@ -672,11 +677,7 @@ pub(crate) mod tests {
     fn options_opens_on_top_and_quit_exits_after_yes() {
         let mut app = app();
         tap(&mut app, KeyCode::Escape);
-        // Resume -> Character -> Rest / Wait -> Save -> Load -> Options.
-        for _ in 0..5 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS) && open(&app, PAUSE), "options on top of the menu");
         assert_eq!(roots(&mut app, OPTIONS), 1);
         assert!(paused(&app));
@@ -747,11 +748,8 @@ pub(crate) mod tests {
         every.insert(1, PauseChoice::Character);
         assert_eq!(screen(&mut app).model.choices(), every);
 
-        // Resume -> Character -> Rest -> Save -> Load -> Options -> Main menu: it asks, No focused; No stays in game.
-        for _ in 0..6 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        // Main menu asks, No focused; No stays in game.
+        pick_entry(&mut app, PauseChoice::MainMenu);
         assert_eq!(screen(&mut app).asking(), Some(PauseChoice::MainMenu));
         tap(&mut app, KeyCode::Enter);
         assert_eq!(screen(&mut app).asking(), None);
@@ -794,10 +792,7 @@ pub(crate) mod tests {
         assert_eq!(master_volume(&app), Some(1.0), "the default");
 
         tap(&mut app, KeyCode::Escape);
-        for _ in 0..5 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS));
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
@@ -939,10 +934,7 @@ pub(crate) mod tests {
 
         // Esc -> Save: the screen on top of the menu, nothing saved yet.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Save);
         assert!(open(&app, SAVELOAD) && open(&app, PAUSE) && paused(&app));
         let (_, model) = saveload(&mut app);
         assert_eq!(model.mode, SaveLoadMode::Save);
@@ -985,11 +977,7 @@ pub(crate) mod tests {
 
         // Esc -> Load -> Delete: the file is gone and the list is empty.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Load);
         assert_eq!(saveload(&mut app).1.entries.len(), 1);
         choose(&mut app, SaveLoadChoice::Delete("000001-manual.sfsave".into()));
         frames(&mut app, 2);

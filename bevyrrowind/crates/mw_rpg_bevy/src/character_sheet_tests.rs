@@ -88,44 +88,56 @@ fn press(app: &mut bevy_app::App, keys: &[KeyCode]) {
     }
 }
 
+/// The key the tests bind the window to (it has none of its own).
+const BOUND: KeyCode = KeyCode::KeyP;
+
+/// Binds [`BOUND`] as the key bindings screen does.
+fn bind(app: &mut bevy_app::App) {
+    let id = mw_controls_bevy::Control::Character.id();
+    app.world_mut().resource_mut::<UiKeymap>().0.set(&id, sf_ui::Device::Kbm, &["key:KeyP"]).unwrap();
+    (0..2).for_each(|_| app.update());
+}
+
 fn open(app: &bevy_app::App) -> bool {
     app.world().resource::<ScreenStackRes>().0.is_open(super::CHARACTER)
 }
 
 #[test]
-fn the_key_opens_and_closes_the_window_and_an_open_one_follows_the_sheet() {
+fn a_key_the_player_binds_opens_and_closes_the_window_and_an_open_one_follows_the_sheet() {
     let mut app = playing();
-    press(&mut app, &[KeyCode::ShiftLeft, KeyCode::KeyU]);
-    assert!(!open(&app), "Shift+U is the dev ring's");
     press(&mut app, &[KeyCode::KeyU]);
+    assert!(!open(&app), "no default key");
+    bind(&mut app);
+    press(&mut app, &[BOUND]);
     assert!(open(&app));
     let level = |app: &mut bevy_app::App| app.world_mut().query::<&SheetScreen>().single(app.world()).unwrap().model.columns[0][0].rows[0].progress;
     assert_eq!(level(&mut app), Some(0.0));
     fill_tally(&mut app);
     assert_eq!(level(&mut app), Some(1.0), "while it is open");
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(!open(&app));
 }
 
 #[test]
 fn nothing_opens_over_a_menu_a_loading_screen_or_without_a_character() {
     let mut app = playing();
+    bind(&mut app);
     let registry = app.world().resource::<sf_ui_bevy::UiRegistryRes>().0.clone();
     app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, mw_controls_bevy::KEYBINDS_SCREEN).unwrap();
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(!open(&app), "a menu is open, as the main menu and the creation screen are");
     app.world_mut().resource_mut::<ScreenStackRes>().0.close(mw_controls_bevy::KEYBINDS_SCREEN);
     let loading = app.world_mut().spawn(LoadingScreen::new(LoadingModel { image: None, progress: None, hint: String::new() })).id();
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(!open(&app), "the world is still loading");
     app.world_mut().despawn(loading);
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(open(&app), "the same press opens it in a free moment");
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(!open(&app));
     let player = app.world_mut().query_filtered::<bevy::prelude::Entity, With<PlayerCharacter>>().single(app.world()).unwrap();
     app.world_mut().despawn(player);
-    press(&mut app, &[KeyCode::KeyU]);
+    press(&mut app, &[BOUND]);
     assert!(!open(&app), "no character");
 }
 
