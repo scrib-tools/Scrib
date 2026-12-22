@@ -168,7 +168,7 @@ fn refresh(
 }
 
 /// A Fluent text with its values, else the key.
-fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+pub(crate) fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
     let mut fluent = FluentArgs::new();
     for (k, v) in args {
         fluent.set(*k, v.clone());
@@ -177,7 +177,7 @@ fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) 
 }
 
 /// A number for a text, to a tenth.
-fn number(v: f32) -> FluentValue<'static> {
+pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
 }
 

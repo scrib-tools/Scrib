@@ -5286,6 +5286,8 @@ version = "0.1.0"
 dependencies = [
  "mw_effects",
  "mw_stats",
+ "serde",
+ "sf_records",
  "tes3",
 ]
 
@@ -5936,6 +5938,7 @@ dependencies = [
  "dirs",
  "mw_ai",
  "mw_base",
+ "mw_crafting",
  "mw_install",
  "mw_records",
  "mw_rpg",
@@ -6155,6 +6158,7 @@ dependencies = [
  "mw_base",
  "mw_boot_bevy",
  "mw_controls_bevy",
+ "mw_crafting",
  "mw_crime",
  "mw_effects",
  "mw_game_core",

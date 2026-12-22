@@ -4,3 +4,4 @@
 //! So far [`alchemy`] (slice A1). Spellmaking, enchanting and recharge follow in modules of their own.
 
 pub mod alchemy;
+pub mod brewing;

@@ -1599,6 +1599,68 @@ mod tests {
         db.get::<tes3::esp::Alchemy>(id).map(|p| format!("meshes/{}", p.mesh.replace('\\', "/")))
     }
 
+    /// Brewed by the game's own host, not only stored: the name, the effects and the count come back in a new process.
+    #[test]
+    fn a_brewed_potion_survives_save_and_load() {
+        use mw_game_core::player::HOST_KEY;
+        use mw_rpg_bevy::alchemy::{self, AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession};
+        use mw_rpg_bevy::effects::test_records;
+        use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+        use sf_stats_bevy::{StatCommand, StatTableRes};
+        use tes3::esp::{Alchemy, Apparatus, ApparatusData, EffectId, Ingredient, IngredientData, MagicEffect, MagicEffectData};
+        let root = temp_root("brewed");
+        let mut db = test_records::db(&[]);
+        {
+            let db = Arc::get_mut(&mut db).unwrap();
+            let src = db.add_source("brewing", &[]);
+            let heal = MagicEffectData { base_cost: 5.0, speed: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("restorehealth"), MagicEffect { effect_id: EffectId::RestoreHealth, data: heal, ..Default::default() }).unwrap();
+            for id in ["leaf", "root"] {
+                let none = EffectId::None;
+                let data = IngredientData { effects: [EffectId::RestoreHealth, none, none, none], weight: 0.2, ..Default::default() };
+                db.define(src, RecordId::new(id), Ingredient { id: id.into(), data, ..Default::default() }).unwrap();
+            }
+            let data = ApparatusData { quality: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("mortar"), Apparatus { id: "mortar".into(), data, ..Default::default() }).unwrap();
+        }
+        let start = |root: PathBuf| {
+            let mut app = drop_app(root, &db);
+            if !app.world().contains_resource::<StatTableRes>() {
+                mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            }
+            alchemy::add(&mut app);
+            app.add_plugins(bevy_time::TimePlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+            app.update();
+            app
+        };
+        let mut app = start(root.clone());
+        let table = app.world().resource::<StatTableRes>().0.clone();
+        let ops = ["alchemy", "intelligence", "luck"].map(|k| StatOp::SetBase { stat: table.find(k).unwrap(), value: 100.0 });
+        app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops.to_vec()));
+        let stacks = ["mortar", "leaf", "root"].map(|i| app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(i), 2, sf_rpg::Attrs::new()).unwrap());
+        app.update();
+        app.update();
+        app.world_mut().write_message(AlchemyOpen { player: PlayerId::HOST });
+        app.update();
+        let steps = [AlchemyRequest::Fill(stacks[1]), AlchemyRequest::Fill(stacks[2]), AlchemyRequest::Name("Mine".into()), AlchemyRequest::Count(2), AlchemyRequest::Brew];
+        for step in steps {
+            app.world_mut().write_message(step);
+            app.update();
+        }
+        let note = app.world().resource::<AlchemySession>().open.as_ref().and_then(|b| b.note.clone());
+        let Some(AlchemyEvent::Brewed { made: 2, potion: Some(id), .. }) = note else { panic!("{note:?}") };
+        let record = |app: &App| app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<Alchemy>(&id).cloned();
+        let before = (record(&app), count(&app).bag);
+        assert_eq!(before.0.as_ref().map(|p| (p.name.as_str(), p.effects.len())), Some(("Mine", 1)));
+        let file = save_file(&mut app);
+
+        let mut app = start(root.clone());
+        assert_eq!(record(&app), None);
+        load_file(&mut app, file);
+        assert_eq!((record(&app), count(&app).bag), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {

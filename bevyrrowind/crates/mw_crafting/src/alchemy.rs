@@ -11,6 +11,7 @@
 
 use mw_effects::{MwEffectInfo, MwEffects, flag};
 use mw_stats::MwGmst;
+use serde::{Deserialize, Serialize};
 use tes3::esp::{Alchemy, AlchemyData, ApparatusType, AttributeId2, Effect, EffectId2, EffectRange, Ingredient, SkillId2};
 
 /// The ingredient slots of a brew (`setAlchemist`: `mIngredients.resize(4)`).
@@ -216,7 +217,8 @@ pub fn revealed(index: usize, alchemy: f32, wort: f32) -> bool {
 }
 
 /// How a potion looks: its model and picture, as content paths.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Look {
     pub mesh: String,
     pub icon: String,

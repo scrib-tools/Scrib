@@ -8,6 +8,8 @@
 //!   rolls; a draw above the chance has no effect ([`IngredientFizzled`], `sNotifyMessage50`). The sound is `Swallow`.
 //!   There is no Alchemy experience from eating: `OpenMW` has no such path either.
 //!
+//! - **Brew** (`crate::alchemy`): Use on an alchemy tool opens the brewing session, while it is switched on.
+//!
 //! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
 //!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
@@ -68,8 +70,9 @@ use mw_game_core::player::PlayerAvatar;
 use sf_character_bevy::{Character, CharacterSystems};
 use mw_rpg::{MwEquipRules, MwSlot};
 use sf_rpg::Loadout;
-use tes3::esp::{Alchemy, Book, Ingredient};
+use tes3::esp::{Alchemy, Apparatus, Book, Ingredient};
 
+use crate::alchemy::{AlchemyDoor, AlchemyOpen};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
@@ -130,6 +133,7 @@ pub fn add(app: &mut App) {
         .add_message::<ItemUsed>()
         .add_message::<IngredientFizzled>()
         .add_message::<ReadOpen>()
+        .add_message::<AlchemyOpen>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
         .add_systems(
@@ -198,6 +202,7 @@ pub fn apply_item_use(
     mut used: MessageWriter<ItemUsed>,
     mut fizzled: MessageWriter<IngredientFizzled>,
     mut reads: MessageWriter<ReadOpen>,
+    mut door: AlchemyDoor,
     stats: Option<Res<MwStats>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut screens: Query<&mut InventoryScreen>,
@@ -272,6 +277,11 @@ pub fn apply_item_use(
         if records.0.get::<Book>(&item).is_some() {
             answer(request, InventoryOutcome::Used);
             reads.write(ReadOpen { item, from: ReadFrom::Bag });
+            continue;
+        }
+        if door.enabled() && records.0.get::<Apparatus>(&item).is_some() {
+            let outcome = door.open(request.player);
+            answer(request, outcome);
             continue;
         }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {

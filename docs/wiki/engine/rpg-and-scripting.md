@@ -134,6 +134,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
 
+**Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`; no screen yet): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
+opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
+`mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a
+roll must not be seeded by the tick alone. Skill gain lands when the tick runs again.
+
 **Records made in play** (`mw_rpg_bevy/src/created.rs`; no player-visible maker yet): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`.
 
 ## Bevy features used

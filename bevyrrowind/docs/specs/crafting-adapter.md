@@ -78,6 +78,15 @@ and are as below. The shown chance is the true share of the 100 rolls (`floor(f)
 `clamp(f, 0, 100)`. An effect without an MGEF record or base cost is left out where OpenMW throws. The look comes from
 the potion's name, weight, value and effects; the list of looks is the caller's (content).
 
+**As built (A2, host only, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/alchemy.rs`:
+Use on any tool in the bag writes `AlchemyOpen` (refused while an actor is hostile to the player), `AlchemyRequest` (`Fill`,
+`Clear`, `Name`, `Count`, `Brew`, `Close`) changes `AlchemySession`, `Brewer::plan` says what it would make, `AlchemyEvent` is the
+answer. **No screen yet**, so it is off: `alchemy.enabled`; the bag's "Mix" verb names that switch (`VerbRow::needs`).
+Looks and sounds: `base/records/brewing.ron` (`mw.brewing`). Choices: nothing in common is refused, uses nothing up and is
+told before a missing name; the suggested name is the first effect the brewer can tell, else a neutral word, so it gives no
+hidden effect away; a typed name stays when the ingredients change. The rolls count the tries as well as the tick, because
+an open screen stops the tick. The session types of crafting.md (`CraftSession`, `CraftRules`) are deferred.
+
 Layout: 4 ingredient slots (a second ingredient of one record is rejected, `alchemy.cpp` 469-471), 4 tool slots by type
 MortarPestle 0, Alembic 1, Calcinator 2, Retort 3 (`loadappa.hpp` 28-34; only Mortar required, `getReadyStatus` 528-543),
 `batch` on ingredients, name required (suggested = first effect's string, 597-604). Tools auto-fill with the best

@@ -363,6 +363,7 @@ inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
 inventory-verb-read = Read
+inventory-verb-mix = Mix
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -567,3 +568,29 @@ service-spells-done = You learned { $entry } for { $price }.
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+
+# Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
+alchemy-title = Brew a potion
+alchemy-ingredients = Your ingredients
+alchemy-no-ingredients = You carry no other ingredients.
+alchemy-slot-empty = Empty
+alchemy-count = × { $count }
+alchemy-potion = Potion
+alchemy-no-effects = Choose ingredients that have an effect in common.
+alchemy-too-weak = You are not skilled enough for these.
+alchemy-effect-hidden = ?
+alchemy-chance = Chance: { $chance }%
+alchemy-name = Name
+alchemy-name-unknown = Unknown potion
+alchemy-amount = Brew { $count } of { $most }
+alchemy-brew = Brew
+alchemy-close = Close
+alchemy-made = Made { $made } of { $tried }.
+alchemy-made-none = The brew failed. The ingredients are used up.
+alchemy-no-mortar = You need a mortar and pestle.
+alchemy-too-few = Choose at least two ingredients.
+alchemy-no-name = Give the potion a name.
+alchemy-nothing-in-common = These ingredients have no effect in common.
+alchemy-full = All four places are taken.
+alchemy-impossible = This cannot be brewed.
+alchemy-refuse-combat = You can't brew while enemies are fighting you

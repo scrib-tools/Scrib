@@ -135,6 +135,7 @@ pub fn base_record_db() -> RecordDb {
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
+    mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     let source = db.add_source(BUILTIN, &[]);
@@ -557,6 +558,8 @@ impl ContentAdapter for MwAdapter {
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
+        // How potions made in play look and sound (`mw.brewing`; any mod may patch it, crafting-adapter.md "Alchemy").
+        mw_crafting::brewing::register_kind(db).expect("brewing kind registers once");
         // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).
         register_hit_feel_kind(db).expect("hit feel kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).

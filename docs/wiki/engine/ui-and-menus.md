@@ -89,7 +89,7 @@ Fluent `death-*`. Spec `player-death.md`.
 quiet cells (`GridPane::spawn_quiet`: icon, count above 1, one marker, no name) and one focus frame moved to the focused cell.
 Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`InventoryGridStyle::quiet`).
 
-- **Data** (`sf_ui_inventory/src/records.rs`): `inv.tab`, `inv.sort`, `inv.category` (rank, verbs, headline stat), `inv.stat` ->
+- **Data** (`sf_ui_inventory/src/records.rs`): `inv.tab`, `inv.sort`, `inv.category` (rank, verbs, headline stat; a verb with `needs` shows only while that on/off tunable is on), `inv.stat` ->
   `InventoryData`. Defaults `base/framework/records/inventory.ron`, Morrowind's rows `bevyrrowind/base/records/inventory.ron`
   (tab labels are GMST ids). A saved file reaches an open screen (`reload_data`).
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
