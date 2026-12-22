@@ -166,6 +166,21 @@ fn a_ledge_above_a_walkers_reach_is_walked_around() {
     }
 }
 
+/// Links allowed while a path is asked for, or walked, without them.
+#[test]
+fn a_new_filter_drops_the_path_asked_for_under_the_old_one() {
+    for walked in [false, true] {
+        let (mut app, e, _) = shelf(false);
+        let ready = |n: &NavCorridor| if walked { n.corridor().is_some() } else { n.pending.is_some() };
+        assert!((0..60).any(|_| {
+            app.update();
+            ready(nav(&app, e))
+        }));
+        nav_mut(&mut app, e).set_filter(filter().with_links());
+        assert!(arrive(&mut app, e).1, "walked {walked}: it takes the link");
+    }
+}
+
 #[test]
 fn a_new_goal_waits_for_the_crossing_and_a_dropped_tile_is_told() {
     let (mut app, e, tiles) = shelf(true);

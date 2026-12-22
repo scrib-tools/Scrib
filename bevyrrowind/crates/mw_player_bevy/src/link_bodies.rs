@@ -72,11 +72,7 @@ pub(crate) fn opt_in(settings: Res<LinkCrossSettings>, moveset: Moveset, mut wal
             continue;
         }
         let filter = nav.filter.clone();
-        nav.filter = if may { filter.with_links() } else { filter.excluding(PolyFlags::LINK) };
-        if nav.at_link().is_none() {
-            // The path under way was asked for by the other rule.
-            nav.corridor = None;
-        }
+        nav.set_filter(if may { filter.with_links() } else { filter.excluding(PolyFlags::LINK) });
     }
 }
 

@@ -332,6 +332,20 @@ impl NavCorridor {
         self.follower.set_corridor_corners(&[], true);
     }
 
+    /// Other rules for the ways it may take: a path found or asked for under the old ones is asked for again. One it
+    /// waits at a link of is kept until the answer.
+    pub fn set_filter(&mut self, filter: QueryFilter) {
+        if self.filter == filter {
+            return;
+        }
+        self.filter = filter;
+        self.pending = None;
+        self.failed = None;
+        if self.waits.is_none() {
+            self.corridor = None;
+        }
+    }
+
     /// Clears the active goal and stops following.
     pub fn clear_goal(&mut self) {
         self.goal = None;

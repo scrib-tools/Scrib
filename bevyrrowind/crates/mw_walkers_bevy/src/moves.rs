@@ -107,7 +107,9 @@ fn refresh(content: Option<Res<WalkerContent>>, source: MoveSource, mut walkers:
     let Some(content) = content else { return };
     for (character, body, mut nav) in &mut walkers {
         if let Character::Record { id, .. } = character {
-            nav.filter.links.limits = Some(source.limits(&content.db, id, body));
+            let mut filter = nav.filter.clone();
+            filter.links.limits = Some(source.limits(&content.db, id, body));
+            nav.set_filter(filter);
         }
     }
 }
