@@ -147,9 +147,10 @@ impl Scan<'_> {
             if !self.open(o, o, y0 + c.max_climb + fine, top + c.height) {
                 return vec![Err(No::Blocked)];
             }
-            // Thin with a lower far floor: a vault, as the player's probe classes it.
+            // Thin with a lower far floor: a vault, as the player's probe classes it. Seen from the
+            // top: from below, a hollow box taller than the body shows the floor inside it.
             let far = steps(l + cs, l + e.vault_depth, 0.5 * cs)
-                .find(|&d| self.level(at(d), y0).is_none_or(|l| l < top - c.max_climb));
+                .find(|&d| self.level(at(d), top).is_none_or(|l| l < top - c.max_climb));
             let ((lo, hi), land, y, kind) = match far {
                 Some(_) => (e.vault, at(l + e.vault_room), y0, Kind::Vault),
                 None => (e.mantle, at(l + r + cs), top, Kind::Mantle),
