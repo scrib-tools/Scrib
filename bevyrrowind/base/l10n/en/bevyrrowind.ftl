@@ -368,6 +368,7 @@ leave-went-unsaved = Your game was not saved when you left.
 ## Death screen (sf_ui_screens death_screen.rs).
 death-title = You have died
 death-load-recent = Load the most recent save
+death-respawn = Come back
 death-choose-save = Choose a save
 
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the

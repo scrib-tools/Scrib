@@ -109,6 +109,7 @@ stock_words!(ScreenLabels {
     confirm_main_menu: "pause-confirm-main-menu",
     death_title: "death-title",
     death_load_recent: "death-load-recent",
+    death_respawn: "death-respawn",
     death_choose_save: "death-choose-save",
     main_confirm_quit: "main-confirm-quit",
     keybinds: "options-keybinds",

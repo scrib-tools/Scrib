@@ -5,6 +5,8 @@
   define(kind: "ui.screen", id: "items", value: (layer: Menu, pause: WhileOpen, implementation: Template("items"))),
   // A conversation; the game waits here too.
   define(kind: "ui.screen", id: "dialogue", value: (layer: Menu, pause: WhileOpen, implementation: Template("dialogue"))),
+  // After a death; the game goes on behind it.
+  define(kind: "ui.screen", id: "death", value: (layer: Menu, implementation: Template("death"))),
   // `modern` is the engine's default theme id.
   define(kind: "ui.theme", id: "modern", value: (name: "theme-modern", stylesheet: "ui/theme.css")),
 ]

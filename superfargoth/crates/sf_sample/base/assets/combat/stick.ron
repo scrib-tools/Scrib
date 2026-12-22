@@ -1,0 +1,27 @@
+// What the player can do in a fight (fields: superfargoth/crates/sf_combat/src/sheet.rs `SheetDef`, `MoveDef`, `HitDef`). One
+// more way to fight is one more file here, named by its `id` in records/creatures.ron. Times in seconds from a move's start.
+(
+    id: "stick",
+    rig: "none",
+    // Held at `at` of animation/weapon.ron: from there to its tip along its own forward, and how thick.
+    weapon: (socket: "hand", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.9)), radius: 0.06),
+    moves: {
+        // Press again while it swings: the next one comes from the other side.
+        "left": (
+            category: Attack, classes: [Light], from: [Any], rank: 10,
+            slots: ["stick.left"],
+            windows: [Turn(360.0, 0.0, 0.18), NoTurn(0.18, 0.32), Accept([Light], 0.1, End), Cancel([Light], 0.38, End), Cancel([Move], 0.45, End)],
+            hits: [(window: (0.18, 0.32), mv: 1.0, kind: "swing", tier: Small)],
+            next: { Light: "right" },
+        ),
+        "right": (
+            category: Attack, classes: [Light],
+            slots: ["stick.right"],
+            windows: [Turn(360.0, 0.0, 0.18), NoTurn(0.18, 0.32), Accept([Light], 0.1, End), Cancel([Light], 0.38, End), Cancel([Move], 0.45, End)],
+            hits: [(window: (0.18, 0.32), mv: 1.0, kind: "swing", tier: Small)],
+            next: { Light: "left" },
+        ),
+    },
+    // What one does when hit (as in post.ron).
+    reactions: { (Small, Front): (slot: "stick.hit"), (Death, Front): (slot: "stick.death") },
+)
