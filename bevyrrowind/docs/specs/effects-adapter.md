@@ -280,7 +280,22 @@ is selectable only in code), MWScript `Cast` (A4), the cast input (A5b).
 2026-12-22, headless tests (`mw_rpg_bevy::worn::tests`), not run in game. `mw_effects/src/enchant.rs` maps every ENCH type
 with trigger, cost and full charge; `mw_rpg_bevy/src/worn.rs` makes constant ones act on the player while worn. The
 item key is the loadout's `StackId`. `magic.worn.enabled` is off until tried (decided by the agents, owner to confirm).
-Left: cast on use, on strike, charge, breaking Invisibility, NPCs (no `Loadout` while alive).
+Left: on strike, breaking Invisibility, NPCs (no `Loadout` while alive).
+
+## As built (A6, items cast by hand)
+
+2026-12-22, headless tests (`mw_rpg_bevy::cast::items_tests`), not run in game. `mw_rpg_bevy/src/cast/items.rs`: `PickItem` or
+the next-spell key puts a cast-on-use item or a scroll in the spell's place, the cast move's release sends
+`ItemCastRequest` -> `EffectOp::UseItem`, and `ItemUsed` takes the charge (`mw.charge`, off one piece) or the scroll and
+trains Enchant (`UseMagicItem` 1). Cost: `mw_effects::cast_charge`, both rule sets. Refill: `fMagicItemRechargePerSecond`
+per second of play, read off the game clock (one game minute at a time), so rest and waiting count. OpenMW does the same
+each frame (`engine.cpp` 296) and for skipped hours / time scale (`worldimp.cpp` 802-814). A dropped item keeps its charge
+(`mw.loose` v2; v1 blobs still load).
+
+Decided by the agents, owner to confirm: `magic.items.enabled` off until tried; the cast move plays (OpenMW casts items
+at once); the key passes over items not worn, so it never swaps rings; the choice is not saved, a load goes back to the
+book's spell (stack ids mean nothing in another bag). Left: the magic window's rows, items in containers and on the ground
+refilling (OpenMW refills loaded ones), breaking Invisibility, a failure sound.
 
 ## Open questions (owner)
 

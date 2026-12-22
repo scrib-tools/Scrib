@@ -34,3 +34,10 @@ fn the_four_types_map_with_cost_and_charge() {
         assert_eq!((e.source.cost, e.max_charge), (Some(3.0), 40.0));
     }
 }
+
+#[test]
+fn a_use_costs_less_with_the_enchant_skill_never_below_one() {
+    for (cost, skill, want) in [(20.0, 10.0, 20.0), (20.0, 5.0, 21.0), (20.0, 60.0, 10.0), (3.0, 40.0, 2.0), (20.0, 110.0, 1.0), (0.0, 10.0, 1.0)] {
+        assert_eq!(cast_charge(cost, skill), want, "{cost} at {skill}");
+    }
+}

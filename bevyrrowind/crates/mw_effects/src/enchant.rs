@@ -1,11 +1,12 @@
 //! ENCH records as effect sources (effects-adapter.md "Records -> `SourceDef`", slice A6): all four types mapped with
-//! their cost and charge, and which enchantment an item carries. Only a constant effect does something yet (the host's
-//! `mw_rpg_bevy::worn`); casting an item, strikes and spending charge come with the next rows.
+//! their cost and charge, what a use costs and how fast charge comes back, and which enchantment an item carries. The host
+//! runs constant ones (`mw_rpg_bevy::worn`) and those cast by hand (`mw_rpg_bevy::cast::items`); strikes come later.
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`: `apps/openmw/mwmechanics/spellutil.cpp`
 //! (`calcEffectCost` 42-79 and `getTotalCost` 23-39 with `EffectCostMethod::GameEnchantment`: as a spell's, but a
 //! magnitude of 0 stays 0; `getEffectiveEnchantmentCastCost` 107-116: the record's cost, or the total with `Autocalc`;
-//! `getEnchantmentCharge` 118-150) and `apps/openmw/mwmechanics/activespells.cpp` (`addEffects` 49-55: a constant
+//! `getEnchantmentCharge` 118-150; `getEffectiveEnchantmentCastCost` 96-105: [`cast_charge`]),
+//! `apps/openmw/mwmechanics/recharge.cpp` `rechargeItem` 23-37 ([`recharge_per_second`]) and `apps/openmw/mwmechanics/activespells.cpp` (`addEffects` 49-55: a constant
 //! effect takes its self entries only).
 
 use std::collections::BTreeMap;
@@ -156,4 +157,20 @@ pub fn item_enchantment(db: &RecordDb, item: &RecordId) -> Option<RecordId> {
         .or_else(|| db.get::<Clothing>(item).map(|i| &i.enchanting))
         .or_else(|| db.get::<Book>(item).map(|i| &i.enchanting))?;
     (!id.is_empty()).then(|| RecordId::new(id))
+}
+
+/// The charge a use takes from an item, by its user's Enchant skill: 1 % less per point above 10, whole, at least 1.
+#[must_use]
+pub fn cast_charge(cost: f32, enchant: f32) -> f32 {
+    (cost - cost / 100.0 * (enchant - 10.0)).max(1.0).trunc()
+}
+
+/// `fMagicItemRechargePerSecond`: the charge an item gets back per real second of play (`OpenMW`'s default without it,
+/// `apps/opencs/model/world/defaultgmsts.cpp` 1757).
+#[must_use]
+pub fn recharge_per_second(db: &RecordDb) -> f32 {
+    match db.get::<GameSetting>(&RecordId::new("fMagicItemRechargePerSecond")).map(|s| &s.value) {
+        Some(GameSettingValue::Float(v)) => *v,
+        _ => 0.05,
+    }
 }

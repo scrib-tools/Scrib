@@ -87,6 +87,8 @@ pub const ATTR_RESTOCK: &str = "mw.restock";
 /// Item attr holding an item's current health (condition, or uses left for tools); absent means
 /// full health (`OpenMW`'s cell-ref charge `-1`).
 pub const ATTR_HEALTH: &str = "mw.health";
+/// The enchantment charge left (`Float`); absent = full.
+pub const ATTR_CHARGE: &str = "mw.charge";
 /// `Miscellaneous::isGold`: the gold piles, never bought or sold.
 pub const GOLD_IDS: [&str; 5] = ["gold_001", "gold_005", "gold_010", "gold_025", "gold_100"];
 
