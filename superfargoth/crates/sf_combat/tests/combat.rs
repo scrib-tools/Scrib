@@ -167,6 +167,8 @@ struct World {
     tick: Tick,
     /// The active difficulty row (C28).
     difficulty: Option<sf_combat::difficulty::DifficultyRow>,
+    /// How fast fighters lean toward a lower or higher target, rad/s (0: never).
+    lean_rate: f32,
     /// Every combat event with its tick, but whiffs.
     log: Vec<(Tick, CombatEvent)>,
     /// Every whiff (diagnostics) with its tick.
@@ -187,7 +189,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new(), whiffs: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, lean_rate: 0.0, log: Vec::new(), whiffs: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -294,7 +296,7 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), trace: false };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), lean_rate: self.lean_rate, trace: false };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
@@ -854,6 +856,56 @@ fn limbs_take_the_hit_the_capsule_would_misjudge() {
     // broad phase alone rejects it.
     let [(_, CombatEvent::Whiff { reason: WhiffReason::Gap { gap, shape: None }, .. })] = w.whiffs[..] else { panic!("{:?}", w.whiffs) };
     assert!(gap > 0.0 && gap < 0.01, "{gap}");
+}
+
+/// A body larger than its rig is hit where the grown body stands: the torso the blade misses at 1.6 m by 5 cm at the rig's
+/// own size is 15 cm thicker at twice it.
+#[test]
+fn a_body_larger_than_its_rig_is_hit_at_its_own_size() {
+    for (scale, lands) in [(1.0, 0), (2.0, 1), (0.5, 0)] {
+        let mut w = World::duel(1.6);
+        w.sockets = Box::new(limbed_sockets(false));
+        w.actors[1].fighter.hurt.rig_scale = scale;
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+        assert_eq!(w.landings().len(), lands, "scale {scale}: {:?} {:?}", w.log, w.whiffs);
+    }
+}
+
+/// A target far below the blade's height is met by leaning down to it, only by a moveset that leans, and only while it can.
+#[test]
+fn a_swing_leans_down_to_a_low_target() {
+    let low = HurtShape::from_capsule(0.25, 0.5);
+    let swing = |lean: Option<sf_combat::LeanDef>, rate: f32, hurt: Option<HurtShape>| {
+        let mut sheet = sheet();
+        sheet.lean = lean;
+        let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
+        w.spawn(Vec3::ZERO, 0.0);
+        w.spawn(Vec3::new(0.0, 0.0, 1.3), std::f32::consts::PI);
+        w.settle();
+        w.lean_rate = rate;
+        w.actors[0].soft_aim = true;
+        if let Some(h) = hurt {
+            w.actors[1].fighter.hurt = h;
+        }
+        w.press(ActionClass::Light);
+        let mut most = 0.0f32;
+        for _ in 0..200 {
+            w.idle();
+            most = most.max(w.actors[0].fight.lean.now);
+        }
+        (w.landings().len(), most, w.actors[0].fight.lean.now)
+    };
+    let def = Some(sf_combat::LeanDef { pivot: 0.68, down: 45.0, up: 25.0 });
+    let (hits, most, end) = swing(def, 8.0, Some(low));
+    assert!(hits == 1 && most > 0.3 && end.abs() < 1e-6, "{hits} {most} {end}");
+    for (def, rate, hurt) in [(None, 8.0, Some(low)), (def, 0.0, Some(low))] {
+        let (hits, most, _) = swing(def, rate, hurt);
+        assert!(hits == 0 && most.abs() < 1e-6, "{hits} {most}");
+    }
+    // A body of the same size on the same ground: no lean at all.
+    let (hits, most, _) = swing(def, 8.0, None);
+    assert!(hits == 1 && most.abs() < 1e-4, "{hits} {most}");
 }
 
 /// S2: a fighter's hurt joints come from its playing slot's baked track at the move's clock, else the rig's rest

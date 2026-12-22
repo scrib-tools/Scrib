@@ -317,6 +317,7 @@ pub fn read_tunables(
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
+    data: Option<ResMut<CombatData>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -340,6 +341,12 @@ pub fn read_tunables(
     let mut next = *tuning;
     next.read_tunables(read);
     let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
+    if let Some(mut data) = data {
+        let rate = if switch(&sf_combat::lean::ENABLED) { read(&sf_combat::lean::RATE).to_radians() } else { 0.0 };
+        if data.lean_rate.to_bits() != rate.to_bits() {
+            data.lean_rate = rate;
+        }
+    }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     if next != *tuning {
@@ -597,17 +604,22 @@ pub fn sockets(clips: &PlayerClips, sheet: &CompiledSheet) -> SocketTracks {
 /// or no ragdoll.
 #[must_use]
 pub fn hurt_limbs(clips: &PlayerClips) -> Option<sf_combat::HurtSet> {
-    let (skeleton, ragdoll) = (clips.skeleton.as_deref()?, clips.ragdoll.as_deref()?);
+    Some(rig_limbs(clips.skeleton.as_deref()?, clips.ragdoll.as_deref()?, clips.rest.as_deref()))
+}
+
+/// Any rig's per-limb hurt shapes ([`hurt_limbs`]), a creature's too: `rest` is the clip whose first frame it stands in.
+#[must_use]
+pub fn rig_limbs(skeleton: &sf_anim::Skeleton, ragdoll: &sf_physics_bevy::sf_ragdoll::RagdollDef, rest: Option<&sf_anim::Clip>) -> sf_combat::HurtSet {
     let shapes = sf_physics_bevy::sf_ragdoll::ShapeSet::from_ragdoll(ragdoll, skeleton);
     let all: Vec<usize> = (0..skeleton.len()).collect();
-    let rest: Vec<sf_anim::Trs> = match clips.rest.as_deref() {
+    let rest: Vec<sf_anim::Trs> = match rest {
         Some(clip) => sf_anim::sample_joint_tracks(skeleton, clip, &all, 1.0).frame(0).to_vec(),
         None => skeleton.rest_model().iter().map(|m| {
             let (scale, rotation, translation) = m.to_scale_rotation_translation();
             sf_anim::Trs { translation, rotation, scale }
         }).collect(),
     };
-    Some(sf_combat::HurtSet::from_capsules(shapes.capsules(), ragdoll.regions.clone(), &rest))
+    sf_combat::HurtSet::from_capsules(shapes.capsules(), ragdoll.regions.clone(), &rest)
 }
 
 /// Adds `sheet`'s NPC tactics table (the file's `text`, [`mw_combat::SWORD_1H_TACTICS_PATH`] as the VFS serves it) to the
