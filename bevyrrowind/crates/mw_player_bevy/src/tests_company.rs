@@ -339,7 +339,7 @@ impl Scene {
         panic!("{id:?} never got into its fight");
     }
 
-    /// `id`, a fighter beside the player's drawn weapon, is frightened of it and runs until it is safe, however long the
+    /// `id`, a fighter beside the player's drawn weapon, is asked to flee from the player (as a blow asks a timid person) and runs until it is safe, however long the
     /// player stands where they are. How far off it got, m.
     fn frighten(&mut self, id: PlacementId) -> f32 {
         let e = self.one(id);
@@ -487,7 +487,7 @@ fn an_escort_leads_on_with_a_weapon_drawn() {
     assert!(left < 1.5 && !served, "there and done: {left} m, served {served}");
 }
 
-/// `AI37`: who is afraid runs from a drawn weapon although it follows whoever holds it, and follows again once it is
+/// `AI37`: who has a flight from the player (a blow asks for one) runs although it follows them, and follows again once it is
 /// safe. As a walker again it does not go back to where it ran from.
 #[test]
 fn a_timid_follower_runs_from_the_drawn_weapon_and_then_follows_again() {

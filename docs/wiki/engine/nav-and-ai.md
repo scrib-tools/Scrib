@@ -85,7 +85,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   Near a drawn weapon a follower is a fighter like everybody (so it can be struck): with no fight of its own `drive_directives` goes on
   serving its `Follow` or `Escort` (`in_company`), the corridor reads its feet from `sf_nav_bevy::NavBody`, and `AiWalks` has
   `sf_ai_bevy/src/fighter.rs` `walk_fighters` steer the fighter by its `MoveIntent` (`NpcSteer`, `NpcLook`). A fight takes over at once,
-  and so does a flight (`AiFlight`): it runs from the weapon, and once that is over `drive_directives` takes the flight off and the company goes on from
+  and so does a flight (`AiFlight`: a timid one that is struck; a weapon merely drawn frightens nobody): it runs, and once that is over `drive_directives` takes the flight off and the company goes on from
   there (an escort waits there until who it leads comes).
   Through a load door (`follow_doors.rs`; both kinds of body, `AiBody`): `StartTravel.party` (true for doors and paid trips) has the living followers within
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
