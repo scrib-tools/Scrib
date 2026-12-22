@@ -7,7 +7,7 @@
 //!
 //! Stood in for: the player's body (a bare one, put in as the world is built and swapped at a load, as `mw_player_bevy`
 //! does), the fight that kills it (its death is said; `mw_player_bevy` has the fights), the walk to the door (the travel is
-//! asked for), the time (50 ms a frame) and the fade's seconds (none). Left out: the
+//! asked for), the time (50 ms a frame) and the fade's seconds (none, but in the test of a fade cut short). Left out: the
 //! render world, models (the index holds none; `sf_world_bevy`'s long life has them), people with bodies, and the
 //! dialogue host that empties `Rpg`'s queues each frame (its test app does not fit on this one).
 
@@ -302,4 +302,24 @@ fn long_life_of_games_deaths_and_menus_holds_nothing_back() {
     println!("playing: {}\nat the main menu: {}", playing.summary(), menu.summary());
     assert_eq!(playing.grown(), [""; 0], "in the game");
     assert_eq!(menu.grown(), [""; 0], "at the main menu");
+}
+
+/// The full-window nodes over everything else: the fade's black.
+fn blacks(w: &mut World) -> usize {
+    w.query::<&GlobalZIndex>().iter(w).filter(|z| z.0 == i32::MAX).count()
+}
+
+/// Back to the main menu while a load fades out: the black goes with the world, and no later world has it either.
+#[test]
+fn leaving_during_a_fade_leaves_no_black_screen() {
+    let roots = Roots::new();
+    let mut life = Life::new(&roots.path("fade"));
+    life.begin(NEW_GAME);
+    life.save();
+    life.world().write_message(LoadRequest::latest(None));
+    life.until("fading out", |w| blacks(w) == 1);
+    life.leave();
+    assert_eq!(blacks(life.world()), 0, "the main menu is under the fade's black");
+    life.begin(CONTINUE);
+    assert_eq!(blacks(life.world()), 0, "the next world is under the fade's black");
 }
