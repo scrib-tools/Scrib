@@ -52,6 +52,7 @@ pub mod feel;
 pub mod lock;
 pub mod marker;
 pub mod npc;
+pub mod npc_shot;
 pub mod projectile;
 pub mod settings;
 pub mod strike;
@@ -70,6 +71,8 @@ mod tests_lock;
 mod tests_marker;
 #[cfg(test)]
 mod tests_npc;
+#[cfg(test)]
+mod tests_npc_shot;
 #[cfg(test)]
 mod tests_projectile;
 #[cfg(test)]

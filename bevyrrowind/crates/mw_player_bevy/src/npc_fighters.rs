@@ -50,6 +50,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use crate::avatar::PlayerFeed;
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::dummy::KnockdownPrimed;
+use crate::fighter_arms::Arms;
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
@@ -149,7 +150,7 @@ type Walkers = (
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
-fn promote(
+pub(crate) fn promote(
     mut commands: Commands,
     (combat, tuning, table): (Option<Res<PlayerCombat>>, Option<Res<CombatTuning>>, Option<Res<StatTableRes>>),
     mut ids: ResMut<NpcFighterIds>,
@@ -254,7 +255,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms)>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -272,7 +273,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

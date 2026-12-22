@@ -388,6 +388,10 @@ pub struct Spawn {
     pub at: Vec3,
     #[serde(default)]
     pub yaw: f32,
+    /// Items (host item id, count) the character the host puts here fights with, the one in its hand first, then what that
+    /// shoots. Empty: whatever the host gives it.
+    #[serde(default)]
+    pub carries: Vec<(String, u32)>,
 }
 
 /// One primitive.
@@ -655,6 +659,9 @@ impl Level {
         }
         out.extend(self.land.iter().flat_map(Land::problems).map(|p| format!("land: {p}")));
         self.draw_problems(&mut out);
+        for s in self.spawns.iter().filter(|s| s.carries.iter().any(|(item, count)| item.trim().is_empty() || *count == 0)) {
+            out.push(format!("spawn {:?}: empty carries item or zero count", s.name));
+        }
         out
     }
 

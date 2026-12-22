@@ -288,7 +288,7 @@ fn insert_material(e: &mut EntityCommands<'_>, material: &bevy_asset::Handle<Sta
 type Piece<'a> = (Option<&'a Mesh3d>, Option<&'a MeshMaterial3d<StandardMaterial>>, Option<&'a SkinnedMesh>, Option<&'a Aabb>, Has<crate::HeldLightSlot>, &'a Transform);
 
 /// The character's held items on the arms' own joints: one copy per prop, moved with its mount,
-/// in the prop's present material.
+/// in the prop's present material, hidden while the prop itself is.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // a system's parameters
 pub(crate) fn sync_arms_props(
     mut commands: Commands,
@@ -299,6 +299,7 @@ pub(crate) fn sync_arms_props(
     children: Query<&Children>,
     pieces: Query<Piece<'_>>,
     copies: Query<(Option<&ViewCopyMaterial>, Option<&MeshMaterial3d<StandardMaterial>>)>,
+    shown: Query<&Visibility>,
     view_model: Option<Res<ViewModelMaterials>>,
 ) {
     let view_model = view_model.is_some();
@@ -314,8 +315,12 @@ pub(crate) fn sync_arms_props(
                 let name = animator.asset.skeleton.name(usize::from(joints.get(on).ok()?.joint));
                 body.binding.find(&body.animation.skeleton, name)
             };
+            let visible = shown.get(prop.entity).copied().unwrap_or_default();
             if let Some(i) = old.iter().position(|p| p.source == prop.entity) {
                 let mut copy = old.swap_remove(i);
+                if shown.get(copy.entity).is_ok_and(|v| *v != visible) {
+                    commands.entity(copy.entity).try_insert(visible);
+                }
                 if copy.on != on
                     && let Some(joint) = joint()
                 {
@@ -334,7 +339,7 @@ pub(crate) fn sync_arms_props(
                 continue;
             }
             let (Some(joint), Ok(root)) = (joint(), pieces.get(prop.entity)) else { continue };
-            next.push(copy_prop(&mut commands, (prop.entity, *root.5), on, joint, &view.layers, &children, &pieces, view_model));
+            next.push(copy_prop(&mut commands, (prop.entity, *root.5, visible), on, joint, &view.layers, &children, &pieces, view_model));
         }
         for gone in old {
             commands.entity(gone.entity).try_despawn();
@@ -347,7 +352,7 @@ pub(crate) fn sync_arms_props(
 #[allow(clippy::too_many_arguments)]
 fn copy_prop(
     commands: &mut Commands,
-    (source, at): (Entity, Transform),
+    (source, at, visible): (Entity, Transform, Visibility),
     on: Entity,
     joint: Entity,
     layers: &RenderLayers,
@@ -355,7 +360,7 @@ fn copy_prop(
     pieces: &Query<Piece<'_>>,
     view_model: bool,
 ) -> ArmsProp {
-    let entity = commands.spawn((Name::new("held in view"), at, Visibility::Inherited, ChildOf(joint))).id();
+    let entity = commands.spawn((Name::new("held in view"), at, visible, ChildOf(joint))).id();
     let own: Vec<Entity> = children.get(source).map(|c| c.iter().collect()).unwrap_or_default();
     let mut parts: Vec<(Entity, Entity)> = Vec::new();
     for &piece in &own {

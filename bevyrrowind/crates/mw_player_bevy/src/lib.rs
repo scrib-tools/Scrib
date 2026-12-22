@@ -64,6 +64,7 @@ pub mod hit_tint;
 pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
+pub mod fighter_arms;
 pub mod npc_fighters;
 pub mod player_view;
 pub mod poise;
@@ -240,6 +241,9 @@ pub struct PlayerFiles {
     pub movesets: std::collections::BTreeMap<String, String>,
     /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
     pub tactics: String,
+    /// How an NPC fights with the sheets of [`Self::movesets`], by the sheet's name
+    /// ([`mw_combat::weapon_classes::tactics_path`]); those without a file are not here.
+    pub class_tactics: std::collections::BTreeMap<String, String>,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
     /// [`sf_action::SEAT_RULES_PATH`].
     pub rules: [String; 3],
@@ -306,13 +310,24 @@ impl PlayerFiles {
             let kept = sound(path, &rules[i], &with);
             rules[i] = kept;
         }
+        let table = |t: &str| sf_combat::npc::Tactics::from_ron(t).map(drop).map_err(|e| e.to_string());
+        let class_tactics = movesets
+            .keys()
+            .filter_map(|name| {
+                let path = mw_combat::weapon_classes::tactics_path(name);
+                let kept = match shipped.class_tactics.get(name) {
+                    Some(ours) => sound(&path, ours, &table),
+                    None => text(&path).ok()?,
+                };
+                Some((name.clone(), kept))
+            })
+            .collect();
         Self {
             classes,
             movesets,
+            class_tactics,
             sword_1h: sound(mw_combat::SWORD_1H_PATH, &shipped.sword_1h, &sheet),
-            tactics: sound(mw_combat::SWORD_1H_TACTICS_PATH, &shipped.tactics, &|t| {
-                sf_combat::npc::Tactics::from_ron(t).map(drop).map_err(|e| e.to_string())
-            }),
+            tactics: sound(mw_combat::SWORD_1H_TACTICS_PATH, &shipped.tactics, &table),
             rules,
             first_person: sound(mw_graphs::first_person::FIRST_PERSON_PATH, &shipped.first_person, &|t| {
                 mw_graphs::first_person::FirstPersonBody::parse(t).map(drop)
@@ -354,9 +369,11 @@ impl PlayerFiles {
     pub fn from_base() -> Self {
         let classes = mw_combat::weapon_classes::WeaponClasses::shipped();
         let own = classes.rows().filter(|r| mw_combat::weapon_classes::sheet_path(&r.sheet) != mw_combat::SWORD_1H_PATH);
+        let movesets: std::collections::BTreeMap<_, _> = own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect();
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            movesets: own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect(),
+            class_tactics: movesets.keys().filter_map(|name| Some((name.clone(), mw_combat::shipped_tactics(name)?))).collect(),
+            movesets,
             classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],

@@ -3,11 +3,19 @@
 //! turned: [`crate::flight_look`].
 //!
 //! - A record without a model, or a model that does not load: a thin stick.
+//! - **The hand** ([`LeftHand`]): a thrown weapon is not shown in the hand from its release until the throw's move has ended; then
+//!   the next piece of the stack is. The first-person arms' copy follows (`sf_character_bevy::view_arms`).
 
 use bevy_app::prelude::*;
 use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
+use bevy_camera::visibility::Visibility;
 use mw_boot_bevy::hot_reload::LiveRecords;
+use sf_action::RuleKey;
+use sf_action_bevy::ActionCharacter;
+use sf_character::{Hand, Readiness};
+use sf_character_bevy::{CharacterReadiness, CharacterSystems, HeldProps};
+use sf_records::RecordId;
 
 use crate::flight_look::{Drawing, NewLooks, StandIn, Warned};
 use crate::inventory::ItemRecords;
@@ -21,10 +29,44 @@ const STICK: StandIn = StandIn::Stick { length: 0.75, thick: 0.02, color: Linear
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowLook;
 
+/// On a body whose weapon just left its hand: `item` is not shown there while the move `by` runs.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct LeftHand {
+    pub item: RecordId,
+    pub by: RuleKey,
+}
+
 /// Registers the look ([`crate::shot::add`] calls it).
 pub(crate) fn add(app: &mut App) {
     crate::flight_look::add(app);
-    app.add_systems(FixedUpdate, draw_arrows.in_set(NewLooks));
+    app.add_systems(FixedUpdate, draw_arrows.in_set(NewLooks)).add_systems(Update, empty_hands.after(CharacterSystems));
+}
+
+/// Hides what left the hand and shows it again (module docs, "The hand"). Put away meanwhile, its mount's own rule stands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn empty_hands(
+    mut commands: Commands,
+    bodies: Query<(Entity, &LeftHand, &ActionCharacter, Option<&Children>)>,
+    held: Query<(&HeldProps, Option<&CharacterReadiness>)>,
+    mut shown: Query<&mut Visibility>,
+) {
+    for (body, left, character, children) in &bodies {
+        let over = character.state.mov != left.by;
+        if over {
+            commands.entity(body).remove::<LeftHand>();
+        }
+        let to = if over { Visibility::Inherited } else { Visibility::Hidden };
+        for (props, readiness) in std::iter::once(body).chain(children.into_iter().flatten().copied()).filter_map(|e| held.get(e).ok()) {
+            if over && readiness.is_none_or(|r| r.0 != Readiness::Drawn) {
+                continue;
+            }
+            for prop in props.props.iter().filter(|p| p.item.hand == Hand::Main && p.item.item == left.item) {
+                if let Ok(mut v) = shown.get_mut(prop.entity) {
+                    v.set_if_neq(to);
+                }
+            }
+        }
+    }
 }
 
 /// One look for each arrow in the air (module docs).

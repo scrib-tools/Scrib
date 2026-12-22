@@ -22,6 +22,8 @@ fn without_a_mod_the_vfs_serves_the_shipped_files() {
     let shipped = PlayerFiles::from_base();
     assert_eq!((&files.sword_1h, &files.tactics, &files.rules), (&shipped.sword_1h, &shipped.tactics, &shipped.rules));
     assert!(!files.creature_sheet.is_empty(), "the creature template is served");
+    assert_eq!(files.class_tactics, shipped.class_tactics);
+    assert!(files.class_tactics.contains_key("bow") && files.class_tactics.keys().all(|k| files.movesets.contains_key(k)));
     assert_eq!((&files.creature_sheet, &files.creature_tactics), (&shipped.creature_sheet, &shipped.creature_tactics));
 }
 
@@ -51,7 +53,7 @@ fn a_mod_layer_changes_the_sword_tactics() {
     let files = PlayerFiles::from_vfs(&vfs);
     let sheet = sf_combat::load(&files.sword_1h, &|_: &str| Some(1.0)).unwrap();
     let mut app = bevy_app::App::new();
-    crate::combat::load_npc_tactics(&mut app, &sheet, &files.tactics);
+    crate::combat::load_npc_tactics(&mut app, &sheet, mw_combat::SWORD_1H_TACTICS_PATH, &files.tactics);
     let book = app.world().resource::<sf_combat_bevy::npc::TacticsBook>();
     assert_eq!(book.tables.get(&sheet.key).map(|t| t.tactics.skill), Some(Some(0.9)));
 }
@@ -84,12 +86,14 @@ fn a_mods_broken_files_fall_back_one_by_one() {
             .with(mw_combat::SWORD_1H_PATH, "cut o")
             .with(mw_combat::CREATURE_SHEET_PATH, "")
             .with(mw_graphs::first_person::FIRST_PERSON_PATH, "(")
+            .with(mw_combat::weapon_classes::tactics_path("bow").as_str(), "(")
             .with(mw_combat::SWORD_1H_TACTICS_PATH, good.clone()),
     );
     let files = PlayerFiles::from_vfs(&vfs);
     assert_eq!(files.rules, shipped.rules);
     assert_eq!((&files.sword_1h, &files.creature_sheet, &files.first_person), (&shipped.sword_1h, &shipped.creature_sheet, &shipped.first_person));
     assert_eq!(files.tactics, good, "the mod's good file stays");
+    assert_eq!(files.class_tactics, shipped.class_tactics, "a weapon class's broken tactics fall back too");
     assert!(rules_with(&files, &[], None).rules.get(RuleKey::of("loco")).is_some());
 }
 

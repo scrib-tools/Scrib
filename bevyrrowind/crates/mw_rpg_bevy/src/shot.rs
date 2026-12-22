@@ -1,11 +1,16 @@
-//! The player's arrows (superfargoth combat-delivery.md "Ranged sheet"): from the equipped ammunition over the flight to the
-//! hit. The bow's sheet draws and lets go (`sf_combat_bevy::ShotReleased`); this module does the rest.
+//! Shots, the player's and the NPC fighters' (superfargoth combat-delivery.md "Ranged sheet", "Ranged fighters (C8e)"): from the
+//! ammunition over the flight to the hit. The launcher's sheet draws and lets go (`sf_combat_bevy::ShotReleased`); this module does the rest.
 //!
 //! - **Switch**: `mw.combat.ranged.enabled` ([`mw_combat::ranged::ENABLED`]), read where the weapon's class is chosen
 //!   (`mw_player_bevy::combat`). A draw or a flight under way when it goes off is finished here.
 //! - **Ammunition** ([`ready`]): the piece in the ammunition slot, when its type is one the held weapon's class shoots
 //!   (`combat/weapon_classes.ron` `ammo`), is the player's [`ReadiedShot`]; without one the draw is withheld and the press says
 //!   why ([`refuse`]). One piece leaves the stack as the shot does, never earlier.
+//! - **Thrown**: a class with `own_ammo` shoots the weapon in the main hand itself, from that very stack. It is offered only while it
+//!   is the weapon the draw began with ([`Wielded`]): one swapped in meanwhile is not thrown by the old draw. The last piece of
+//!   the stack leaves the hand bare, whatever else the inventory holds of it; the default class plays once the throw has ended.
+//! - **Fighters**: an NPC's ammunition is its [`Quiver`], never the player's pack, and the other way round. [`write_launchers`] keeps its
+//!   `Launcher` (how its full shot flies), which its brain draws and aims by, while both switches, launcher and ammunition are there.
 //! - **Launch** ([`loose`]): from `mw.combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
 //!   the shooter and the arrow; at the command's aim ([`mw_player_bevy::shot_aim`]), else along its view ([`sf_combat::shot_direction`]). How it flies: the
 //!   `sf.combat.projectile` record named after the ammunition, else after its type. What it is worth is fixed here
@@ -26,29 +31,34 @@ use bevy_math::Vec3;
 use mw_actors::equip::gmst;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_combat::ranged;
-use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
-use mw_player_bevy::combat::{ArmedClass, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
+use mw_combat::weapon_classes::WeaponClass;
+use mw_game_core::player::PlayerBody;
+use mw_player_bevy::combat::{ArmedClass, CombatTuning, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
 use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_stats};
+use mw_player_bevy::fighter_arms::{self, Quiver};
 use mw_player_bevy::npc_fighters::StruckByShot;
 use mw_player_bevy::shot_aim::ShotAimSettings;
+use mw_player_bevy::vitals::CombatSheet;
 use mw_rpg::MwSlot;
 use mw_walkers_bevy::physics::Dead;
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_combat::lead::Ballistics;
 use sf_combat::projectile::{End, Launch, ProjectileSpec};
 use sf_combat::{Shot, shot};
+use sf_combat_bevy::npc_shot::Launcher;
 use sf_combat_bevy::projectile::{ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTokens, Projectiles};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, LandShot, ShotReleased};
 use sf_controller::forward;
 use sf_records::RecordId;
-use sf_stats_bevy::Stats;
+use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::Toasts;
 use tes3::esp::Weapon;
 
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
-use crate::stats::MwStats;
+use crate::shot_look::LeftHand;
 
 /// The live values of `mw.combat.ranged.promote_wait_s`, `mw.combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -121,7 +131,7 @@ pub(crate) fn add(app: &mut App) {
         .add_message::<LaunchProjectile>()
         .add_message::<ProjectileEnded>()
         .add_message::<ClearProjectiles>()
-        .add_systems(FixedUpdate, ready.before(withhold_shot).before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (ready, write_launchers).chain().before(withhold_shot).before(ActionSystems::Command))
         .add_systems(FixedUpdate, deliver.after(ActionSystems::Command).before(CombatSystems::Step))
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
@@ -135,24 +145,37 @@ fn launcher<'a>(combat: Option<&'a PlayerCombat>, wielded: &Wielded) -> Option<&
     combat?.classes.get(wielded.class).filter(|c| c.shoots())
 }
 
-/// The record in the ammunition slot.
-fn equipped<'a>(rpg: &Rpg, records: &'a ItemRecords) -> Option<(RecordId, &'a Weapon)> {
+/// Where `class` takes its ammunition from.
+fn supply(class: &WeaponClass) -> MwSlot {
+    if class.own_ammo { MwSlot::CarriedRight } else { MwSlot::Ammunition }
+}
+
+/// The record in `slot`.
+fn equipped<'a>(rpg: &Rpg, records: &'a ItemRecords, slot: MwSlot) -> Option<(RecordId, &'a Weapon)> {
     let loadout = &rpg.state.pc.loadout;
-    let item = &loadout.inventory().get(loadout.slot(MwSlot::Ammunition.id())?)?.item;
+    let item = &loadout.inventory().get(loadout.slot(slot.id())?)?.item;
     Some((item.clone(), records.0.get::<Weapon>(item)?))
 }
 
-/// Keeps the player's [`ReadiedShot`] (module docs, "Ammunition").
+/// The shooters [`ready`] serves; only an NPC has a [`Quiver`].
+type Holders = (Entity, &'static Wielded, Option<&'static mut ReadiedShot>, Has<PlayerBody>, Option<&'static Quiver>);
+
+/// Keeps every shooter's [`ReadiedShot`] (module docs, "Ammunition").
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn ready(
     mut commands: Commands,
     (combat, rpg, records): (Option<Res<PlayerCombat>>, Option<Res<Rpg>>, Res<ItemRecords>),
-    mut bodies: Query<(Entity, &Wielded, Option<&mut ReadiedShot>), With<PlayerBody>>,
+    mut bodies: Query<Holders>,
 ) {
-    for (body, wielded, readied) in &mut bodies {
-        let ammo = launcher(combat.as_deref(), wielded).zip(rpg.as_ref()).and_then(|(class, rpg)| {
-            let (id, ammo) = equipped(rpg, &records)?;
-            class.row.ammo.iter().any(|t| t == type_word(ammo.data.weapon_type)).then_some(id)
+    for (body, wielded, readied, player, quiver) in &mut bodies {
+        let ammo = launcher(combat.as_deref(), wielded).and_then(|class| {
+            if !player {
+                return fighter_arms::supply(&records.0, &class.row, wielded.weapon.as_ref(), quiver).cloned();
+            }
+            let rpg = rpg.as_ref()?;
+            let (id, ammo) = equipped(rpg, &records, supply(&class.row))?;
+            let fits = if class.row.own_ammo { wielded.weapon.as_ref() == Some(&id) } else { class.row.ammo.iter().any(|t| t == type_word(ammo.data.weapon_type)) };
+            fits.then_some(id)
         });
         let next = ReadiedShot { ammo };
         match readied {
@@ -162,7 +185,53 @@ fn ready(
     }
 }
 
-/// A press of an attack that has nothing to shoot says why.
+/// Keeps each NPC fighter's [`Launcher`] (module docs, "Fighters"): from the ammunition and settings of now.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn write_launchers(
+    mut commands: Commands,
+    (combat, tuning, aim): (Option<Res<PlayerCombat>>, Option<Res<CombatTuning>>, Res<ShotAimSettings>),
+    flights: Flights,
+    mut bodies: Query<(Entity, &Wielded, Option<&ReadiedShot>, &ActionBody, Option<&mut Launcher>), Without<PlayerBody>>,
+) {
+    let on = tuning.is_some_and(|t| t.npcs_shoot());
+    for (body, wielded, readied, stands, written) in &mut bodies {
+        let next = launcher(combat.as_deref(), wielded).filter(|_| on).and_then(|class| {
+            let (spec, speed) = flights.of(&class.row, readied?.ammo.as_ref()?, 1.0).ok()?;
+            Some(Launcher { flight: Ballistics::of(&spec, speed), muzzle_m: aim.muzzle_m(stands) })
+        });
+        match (next, written) {
+            (Some(next), Some(mut l)) => _ = l.set_if_neq(next),
+            (Some(next), None) => _ = commands.entity(body).insert(next),
+            (None, Some(_)) => _ = commands.entity(body).remove::<Launcher>(),
+            (None, None) => {}
+        }
+    }
+}
+
+/// How ammunition flies.
+#[derive(SystemParam)]
+struct Flights<'w> {
+    settings: Res<'w, ShotSettings>,
+    records: Res<'w, ItemRecords>,
+    live: Option<Res<'w, LiveRecords>>,
+}
+
+impl Flights<'_> {
+    /// `ammo` shot by `class`, drawn to `strength`: its record with the drop of now, and its speed, m/s; the reason when there is none.
+    fn of(&self, class: &WeaponClass, ammo: &RecordId, strength: f32) -> Result<(ProjectileSpec, f32), &'static str> {
+        let db = self.live.as_ref().map_or(&self.records.0, |l| &l.0);
+        let arrow = self.records.0.get::<Weapon>(ammo).ok_or("no record of its ammunition")?;
+        let spec = db.get::<ProjectileSpec>(ammo).or_else(|| db.get(&RecordId::new(type_word(arrow.data.weapon_type)))).ok_or("no record says how it flies")?;
+        let units = || ranged::speed_units(ranged::speed_gmsts(class.own_ammo).map(|(name, default)| gmst(db, name, default)), strength);
+        let speed = spec.own_speed_at(strength).unwrap_or_else(|| mw_world::convert::meters(units()));
+        if speed <= 0.0 {
+            return Err("its speed is 0");
+        }
+        Ok((ProjectileSpec { gravity_scale: spec.gravity_scale * self.settings.gravity_mult, ..spec.clone() }, speed))
+    }
+}
+
+/// A press of an attack that has nothing to shoot says why. A thrown weapon has no words: the hand is empty, or changing.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refuse(
     (combat, rpg, records): (Option<Res<PlayerCombat>>, Option<Res<Rpg>>, Res<ItemRecords>),
@@ -173,79 +242,98 @@ fn refuse(
     let (Some(rpg), Some(mut toasts)) = (rpg, toasts) else { return };
     for (character, stance, wielded, readied) in &bodies {
         let pressed = [ActionClass::Light, ActionClass::Heavy].iter().any(|c| character.command.pressed(*c));
-        if pressed && *stance == Stance::Drawn && readied.ammo.is_none() && launcher(combat.as_deref(), wielded).is_some() {
-            let key = if equipped(&rpg, &records).is_some() { "shot-wrong-ammo" } else { "shot-no-ammo" };
+        if pressed && *stance == Stance::Drawn && readied.ammo.is_none() && launcher(combat.as_deref(), wielded).is_some_and(|c| !c.row.own_ammo) {
+            let key = if equipped(&rpg, &records, MwSlot::Ammunition).is_some() { "shot-wrong-ammo" } else { "shot-no-ammo" };
             toasts.push(crate::level_up::tr(localizer.as_deref().map(|l| &l.0), key, &[]));
         }
     }
 }
 
+/// Whose shot it is.
+type Shooter = (
+    &'static ActionCharacter,
+    &'static ActionBody,
+    &'static Combatant,
+    &'static Wielded,
+    &'static ReadiedShot,
+    Option<&'static CombatSheet>,
+    Has<PlayerBody>,
+);
+
 /// What a shot is made of.
 #[derive(SystemParam)]
 struct Making<'w, 's> {
-    settings: Res<'w, ShotSettings>,
+    flights: Flights<'w>,
     aim: Res<'w, ShotAimSettings>,
-    records: Res<'w, ItemRecords>,
-    live: Option<Res<'w, LiveRecords>>,
+    combat: Option<Res<'w, PlayerCombat>>,
     defense: Option<Res<'w, DefenseRecords>>,
     rules: Option<Res<'w, ModernRules>>,
     data: Option<Res<'w, CombatData>>,
-    stats: Option<Res<'w, MwStats>>,
-    sheets: Query<'w, 's, (&'static PlayerCharacter, &'static Stats)>,
-    shooters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, &'static Combatant, &'static Wielded, &'static ReadiedShot), With<PlayerBody>>,
+    stats: Option<Res<'w, StatTableRes>>,
+    index: Option<Res<'w, StatIndex>>,
+    sheets: Query<'w, 's, &'static Stats>,
+    shooters: Query<'w, 's, Shooter>,
 }
 
 impl Making<'_, '_> {
-    /// The flight and what it lands, its token still 0; the reason when there is none.
-    fn shot(&self, r: &ShotReleased) -> Result<(Launch, Flying), &'static str> {
-        let (character, body, combatant, wielded, readied) = self.shooters.get(r.who).map_err(|_| "its shooter is no player")?;
+    fn is_player(&self, who: Entity) -> bool {
+        self.shooters.get(who).is_ok_and(|s| s.6)
+    }
+
+    /// The flight and what it lands, its token still 0, and the class that shot it; the reason when there is none.
+    fn shot(&self, r: &ShotReleased) -> Result<(Launch, Flying, &WeaponClass), &'static str> {
+        let (character, body, combatant, wielded, readied, link, player) = self.shooters.get(r.who).map_err(|_| "its shooter holds nothing")?;
         let ammo = readied.ammo.as_ref().ok_or("no ammunition left")?;
-        let db = self.live.as_ref().map_or(&self.records.0, |l| &l.0);
-        let weapon = |id: &RecordId| self.records.0.get::<Weapon>(id);
+        let class = &launcher(self.combat.as_deref(), wielded).ok_or("no launcher in hand")?.row;
+        let (spec, speed) = self.flights.of(class, ammo, r.strength)?;
+        let weapon = |id: &RecordId| self.flights.records.0.get::<Weapon>(id);
         let bow = wielded.weapon.as_ref().and_then(weapon).ok_or("no launcher in hand")?;
         let arrow = weapon(ammo).ok_or("no record of its ammunition")?;
-        let spec = db.get::<ProjectileSpec>(ammo).or_else(|| db.get(&RecordId::new(type_word(arrow.data.weapon_type)))).ok_or("no record says how it flies")?;
-        let units = || ranged::speed_units(ranged::SPEED_GMSTS.map(|(name, default)| gmst(db, name, default)), r.strength);
-        let speed = spec.own_speed_at(r.strength).unwrap_or_else(|| mw_world::convert::meters(units()));
-        if speed <= 0.0 {
-            return Err("its speed is 0");
-        }
         let (Some(defense), Some(rules), Some(data)) = (&self.defense, &self.rules, &self.data) else { return Err("no combat rules in this run") };
-        let sheet = self.sheets.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s).zip(self.stats.as_ref().map(|s| &s.table.table));
+        let sheet = link.zip(self.index.as_ref()).and_then(|(l, i)| self.sheets.get(i.get(l.owner)?).ok()).zip(self.stats.as_ref().map(|t| &*t.0));
         let params = &rules.0.params;
         let power = ranged::power(&attack_stats(defense, bow, sheet, params), &weapon_stats(arrow), r.strength, params);
-        let shot = Shot::of(&data.movesets, &combatant.fighter, true, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
+        let shot = Shot::of(&data.movesets, &combatant.fighter, player, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
         let command = &character.command;
         let (sin, cos) = command.view.pitch.sin_cos();
         let from = self.aim.muzzle(body);
-        let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.settings.min_point_m);
-        let spec = ProjectileSpec { gravity_scale: spec.gravity_scale * self.settings.gravity_mult, ..spec.clone() };
+        let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.flights.settings.min_point_m);
         let launch = Launch { token: 0, owner: character.id, spec, from, vel: dir * speed, burst_m: 0.0 };
-        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }))
+        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }, class))
     }
 }
 
-/// Launches what the player let go and spends the piece (module docs, "Launch").
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// Launches what a shooter let go and spends the piece (module docs, "Launch").
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn loose(
+    mut commands: Commands,
     mut released: MessageReader<ShotReleased>,
     making: Making,
     projectiles: Option<Res<Projectiles>>,
-    rpg: Option<ResMut<Rpg>>,
+    mut rpg: Option<ResMut<Rpg>>,
+    mut quivers: Query<&mut Quiver, Without<PlayerBody>>,
     mut tokens: ResMut<ProjectileTokens>,
     mut shots: ResMut<ShotsInFlight>,
     mut out: MessageWriter<LaunchProjectile>,
 ) {
-    let (Some(_), Some(mut rpg)) = (projectiles, rpg) else {
+    if projectiles.is_none() {
         released.clear();
         return;
-    };
+    }
     for r in released.read() {
-        let made = making.shot(r).and_then(|made| {
-            let loadout = &mut rpg.state.pc.loadout;
-            let stack = loadout.slot(MwSlot::Ammunition.id()).ok_or("nothing in the ammunition slot")?;
-            loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
-            Ok(made)
+        let made = making.shot(r).and_then(|(launch, flying, class)| {
+            if making.is_player(r.who) {
+                let loadout = &mut rpg.as_mut().ok_or("the player carries nothing in this run")?.state.pc.loadout;
+                let stack = loadout.slot(supply(class).id()).ok_or("nothing in its ammunition's slot")?;
+                loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
+            } else {
+                let mut quiver = quivers.get_mut(r.who).map_err(|_| "it carries no ammunition")?;
+                quiver.left = quiver.left.saturating_sub(1);
+            }
+            if class.own_ammo {
+                commands.entity(r.who).insert(LeftHand { item: flying.ammo.clone(), by: r.mov });
+            }
+            Ok((launch, flying))
         });
         match made {
             Ok((launch, flying)) => {
