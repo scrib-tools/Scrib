@@ -321,6 +321,7 @@ mod tests {
                 direction: Default::default(),
                 side: sf_combat::Side::Front,
                 defender_state: DefenderState { guarded: true, ..DefenderState::default() },
+                attack: None,
             };
             for n in 1..=20 {
                 let o = rules.resolve_contact(&c, &a, &d);

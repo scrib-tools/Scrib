@@ -147,6 +147,9 @@ pub struct FightState {
     /// An item-use move before its sip (C32).
     #[serde(default)]
     pub using: Option<crate::UseRun>,
+    /// The draw move playing, and how long it has been held (move time).
+    #[serde(default)]
+    pub draw: Option<(RuleKey, sf_action::ClockTime)>,
 }
 
 impl FightState {

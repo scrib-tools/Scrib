@@ -67,6 +67,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
   (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+- **Draw and shots** (C8b, core only: no game sheet draws and nothing launches yet): a sheet move with `draw` lasts while its button is
+  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; `sf_combat/src/sheet.rs`
+  `DrawSpec`); a `source: Shot` row sends `ShotReleased`, the host launches, `LandShot` lands `sf_combat::Shot` (`sf_combat/src/shot.rs`,
+  `step.rs` `land`). Shared moves: a sheet's `include` (`SheetDef::resolve`; the game's readers do not call it yet).
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`

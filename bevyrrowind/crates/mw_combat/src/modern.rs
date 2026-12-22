@@ -371,7 +371,8 @@ impl CombatRules for ModernRules {
             _ => (attacker.offense.attack, swing),
         };
         let guarded = c.defender_state.guarded;
-        let mut total = base * c.mv * c.strength;
+        // A shot brings its own damage, its strength counted in.
+        let mut total = c.attack.unwrap_or(base * c.strength) * c.mv;
         if defend.is_none() {
             // `StandardRules`' flat absorb, in its order (no stats = exactly its numbers).
             total *= 1.0 - defender.defense.absorb.clamp(0.0, 1.0);
@@ -453,6 +454,7 @@ mod tests {
             direction: Vec3::Z,
             side: Side::Front,
             defender_state: DefenderState { guarded, ..DefenderState::default() },
+            attack: None,
         }
     }
 
@@ -520,6 +522,15 @@ mod tests {
         assert!(out.damage[0].0 == PHYSICAL && close(out.damage[0].1, 1.08));
         let out = r.resolve_contact(&contact("thrust", DamageSplit::single(PHYSICAL), false), &a, &d);
         assert!(close(out.defender.health, -1.35) && close(out.defender.poise, -24.0), "{out:?}");
+    }
+
+    /// A shot's own 9 x mv 1.5 replaces the held weapon's numbers and the strength: 13.5 x (1 - 0.4) x resist normal 0.5 = 4.05.
+    #[test]
+    fn a_shot_deals_the_damage_it_left_with() {
+        let (a, d) = fighters();
+        let shot = Contact { attack: Some(9.0), ..contact("slash", DamageSplit::single(PHYSICAL), false) };
+        let out = rules(sword(), false).resolve_contact(&shot, &a, &d);
+        assert!(close(out.defender.health, -4.05), "{out:?}");
     }
 
     /// 3.6 split 0.75 physical / 0.25 fire: physical 2.7 x 0.6 x 0.5 = 0.81, fire 0.9 x (1 - 0.25) = 0.675

@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{ActionClass, ClassSet};
-use crate::ids::{MovesetKey, RuleKey, SlotKey, TagId};
+use crate::ids::{ClockTime, MovesetKey, RuleKey, SlotKey, TagId};
 use crate::time_warp::TimeWarp;
 use crate::windows::SlotSource;
 
@@ -229,6 +229,7 @@ pub enum Phase {
 /// Entry predicates: fixed vocabulary, all must pass (empty lists pass).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools, reason = "independent start conditions, authored by name")]
 pub struct Entry {
     /// Request classes that start it; empty = automatic (or forced in framework categories).
     pub classes: Vec<ActionClass>,
@@ -269,6 +270,8 @@ pub struct Entry {
     /// tick: the move starts, or [`crate::EventKind::SeatRefused`] goes out once and it never retries
     /// while the same slot stays sensed.
     pub offered: bool,
+    /// Starts only as another move's exit ([`Exit`]), never by itself (a bow's loose after its draw); takes no request classes.
+    pub by_exit: bool,
 }
 
 /// A move a rule may start from ([`Entry::from`]). Not `From`, which would shadow the std trait.
@@ -316,6 +319,9 @@ pub enum ExitOn {
     /// An [`Owner::Physics`] move's exit: the physics layer handed the body back this tick
     /// ([`crate::Sense::handed_back`]). Not on its first tick.
     HandBack,
+    /// A [`MoveRule::hold`] move's exit: none of its classes is held any more, `after` or later into the
+    /// move (a bow drawn far enough). Let go sooner, the move only lapses. Not on its first tick.
+    Released { after: ClockTime },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -393,6 +399,10 @@ pub struct MoveRule {
     /// Sim owner: the stick steers during the move. `false` stops the character (hard landing).
     #[serde(default = "yes")]
     pub steer: bool,
+    /// Lasts while one of its request classes is held, whatever they are ([`CompiledRule::holds`]: a guard's
+    /// always do), and starts only while one is: a press let go before it could start is dropped.
+    #[serde(default)]
+    pub hold: bool,
     /// Ticks before this rule may start again.
     #[serde(default)]
     pub redo_ticks: u16,
@@ -480,10 +490,10 @@ impl CompiledRule {
     }
 
     /// A hold move (guard, action.md "Category default windows"): every request class is a hold
-    /// class ([`ClassSet::HOLD`]). It lasts while one of them is held and lapses on release; its
-    /// chain's last slot may loop (the held pose).
+    /// class ([`ClassSet::HOLD`]), or the rule says so ([`MoveRule::hold`]). It lasts while one of them is
+    /// held and lapses on release; its chain's last slot may loop (the held pose).
     pub fn holds(&self) -> bool {
-        !self.classes.is_empty() && self.classes.intersection(ClassSet::HOLD) == self.classes
+        self.rule.hold || !self.classes.is_empty() && self.classes.intersection(ClassSet::HOLD) == self.classes
     }
 }
 
@@ -496,7 +506,7 @@ impl CompiledRule {
     /// committed, `None` once a `Cancel(Move)` window is open (the stick may walk out, so the
     /// body no longer holds the view) or the chain has ended. An unrestricted move (loops, no
     /// gating windows) cancels `Move` from its start, so it never limits.
-    pub fn look_at(&self, slots: &dyn SlotSource, t: crate::ClockTime) -> Option<LookRule> {
+    pub fn look_at(&self, slots: &dyn SlotSource, t: ClockTime) -> Option<LookRule> {
         let look = self.rule.look?;
         let g = crate::windows::gates(self, slots, t);
         (!g.ended && !g.cancel.contains(ActionClass::Move)).then_some(look)
@@ -600,6 +610,15 @@ impl RuleSetBuilder {
             }
             if r.owner != Owner::Physics && hand_back {
                 errors.push(err(origin, r, "exit on HandBack needs a Physics owner".into()));
+            }
+            if r.hold && r.entry.classes.is_empty() {
+                errors.push(err(origin, r, "hold needs request classes (what is held)".into()));
+            }
+            if !r.hold && r.exits.iter().any(|e| matches!(e.on, ExitOn::Released { .. })) {
+                errors.push(err(origin, r, "exit on Released needs a hold move".into()));
+            }
+            if r.entry.by_exit && !r.entry.classes.is_empty() {
+                errors.push(err(origin, r, "by_exit takes no request classes (another move's exit starts it)".into()));
             }
             if let Some(m) = crate::approach::validate(r) {
                 errors.push(err(origin, r, m.into()));

@@ -136,11 +136,25 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
 ## Ranged sheet (C8b)
 
 First step built (S1, 2026-12-22): the game picks a sheet per held weapon type from a data file (`combat-adapter.md` "Weapon
-classes as data"); bows still play the sword sheet. Draw, hold, loose and aim below are not built.
+classes as data"); bows still play the sword sheet.
 
-- **Draw / charge** on the move (a `Heavy`-like hold, combat.md C3b): `MoveSpec.draw: Option<Draw { min_s, full_s, release:
-  Hit(n) }>`; holding `Light` past `min_s` nocks, releasing fires with `strength = clamp((held − min_s) / (full_s − min_s))`
-  (speed and damage scale); released before `min_s`: no shot, ammo kept (Skyrim, ER). `Guard` or `Dodge` cancels the draw.
+**Built, the core (S2, first half, 2026-12-22; decided by the agents, owner to confirm):** Bevy-free, exact headless tests on a made-up sheet; no
+game sheet draws yet and nothing launches a shot.
+- `MoveDef.draw: (min, full, floor, loose)`: the move lasts while its button is held (`sf_action` `MoveRule.hold`, any class, not only Guard); let go at
+  `min` or later it exits (`ExitOn::Released`) into the move `loose`, which nothing else starts (`Entry.by_exit`). Strength
+  `floor + (1 - floor) x (held - min) / (full - min)`; `min == full` (a crossbow) is always 1. A press let go before the move could start is dropped.
+- A hit row with `source: Shot` is not swept: as its window opens, `CombatEvent::ShotReleased` (message `sf_combat_bevy::ShotReleased`) tells the host to
+  launch. A stagger, a dodge or death before that: no event, no stamina paid.
+- `sf_combat::Shot` is what a flight carries (shooter as it let go, row, strength, damage, blame); the message `LandShot` lands it on the next combat
+  step: side and guard arc from the flight's direction, hit-stop on the victim alone, dead or gone shooters still credited. `Contact.attack` holds the
+  shot's own damage with the strength counted in. A shooter whose entity is gone gets no `HitLanded` message (the damage still lands).
+- `SheetDef.include: [(sheet, moves, reactions)]` takes named moves from another sheet, so rolls, the drink and casts are written once.
+
+**Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
+for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).
+Gravity and floor come from a secondary source, a Skyrim reimplementation (github.com/Ggargur/skyforge/pull/128); no statement by the developers was found.
+
+- **Draw / charge**: as built above; released before `min`: no shot, ammo kept. `Dodge` or sheathing cancels the draw. `Guard` does not: it will aim (S4).
 - **Muzzle**: the release socket's baked track at the release tick (deterministic, like blades), never the evaluated pose.
 - **Aim**: the core reads one aim direction from the command: `Command.aim: Option<WorldPos>` (new input field, C8b), the
   point to hit; direction = point − muzzle; `None` = `view`. The profile (`sf_action_bevy` / `sf_camera_bevy`, never
@@ -148,7 +162,7 @@ classes as data"); bows still play the sword sheet. Draw, hold, loose and aim be
   - **third person, locked**: the lock target's core shape, led by the lead solver (C8e) × `aim.lock_lead_frac`;
   - **third person, over the shoulder** (aim held or drawing unlocked): shoulder camera + reticle; the point is a camera
     trace (`ProbeQuery::ray` from the camera through the reticle, `aim.trace_max_m`), so the muzzle shoots at what the
-    reticle covers (camera-to-focus, as Lyra); a point closer than `aim.min_point_m` falls back to the camera direction;
+    reticle covers (camera-to-focus; Lyra differs: its trace starts on the camera ray at the weapon's depth and does not go from muzzle to hit point, secondary source github.com/readyplayerme/Lyra-Sample `LyraGameplayAbility_RangedWeapon.cpp`); a point closer than `aim.min_point_m` falls back to the camera direction;
   - **first person**: the same camera trace from the crosshair.
 - **Moving while drawing** (owner Q3): `MoveSpec.move_scale` multiplies locomotion while the upper-body move runs (bows and
   small spells `draw.walk_scale`; big spells 0 = rooted); below 1 the gait caps at walk (no run, no sprint), the rule
@@ -344,7 +358,7 @@ already share. So: our own Bevy-free module in `sf_combat`, on existing query an
 | Delivery × effect | Skyrim CK: delivery Self / Contact / Aimed / Target Actor / Target Location; projectile types Missile, Lobber, Beam, Flame, Cone, Arrow [CK]; ER, DD2 the same split [M] | match (`Sweep/Cone` touch, `Projectile`, `Beam`, `Area` at impact, point or self; effects separate) |
 | Projectile movement | UE `UProjectileMovementComponent`: speed, gravity scale, bounce, homing, sub-stepped sweeps of its collider [Epic] | match (one exact segment per fixed tick); homing behind (open) |
 | Ability carries the effect | UE GAS: ability spawns a projectile holding a `GameplayEffectSpec`, applied on hit [Epic] | match (`Delivery` payload, `Inflict` on landing) |
-| Camera-to-focus aim | UE Lyra ranged weapons trace from the camera, fire from the muzzle [M] | match (over-shoulder, 1P) |
+| Camera-to-focus aim | UE Lyra ranged weapons trace along the camera ray from the weapon's depth, not from muzzle to hit point (readyplayerme/Lyra-Sample, secondary) | match (over-shoulder, 1P) |
 | Stuck arrows | Skyrim: arrows stick in actors and world, recoverable [M] | match (bone anchors, caps; recovery adapter's) |
 | Cast over locomotion, interrupt | ER, Skyrim: upper-body casts, slowed; DD2: stagger breaks the chant [M] | match (owner Q3; cast armour) |
 | Morrowind reference | OpenMW `apps/openmw/mwworld/projectilemanager.cpp`: magic bolts and fired/thrown projectiles, speeds from GMSTs (`fProjectileMinSpeed`/`MaxSpeed`, `fThrownWeapon*`, `fTargetSpellMaxSpeed`) [M] | match for the classic mapping (adapter, cite file + commit at C8a; effects.md pins `ca5e2576`) |
