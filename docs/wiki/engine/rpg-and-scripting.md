@@ -107,7 +107,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   services, equip slots. `mw_stats`: stat table from attributes and SKIL, GMST, sheet init, `openmw_rules`, faction
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
-  over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal.
+  over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal
+  (day headings: calendar date and day count, `Rpg::day_heading`, `dialogue/words.rs`).
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).

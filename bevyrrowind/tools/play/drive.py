@@ -238,6 +238,7 @@ def route(goal):
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
     end, stuck = time.time() + seconds, 0
+    until(lambda: route(goal)[1], min(15, seconds / 2))  # after a ride or a door the navmesh comes a little later
     while time.time() < end and stuck < 4:
         if flat_dist(feet(), goal) <= near:
             return True
@@ -265,3 +266,38 @@ def walk(goal, near=1.2, seconds=120, run=True):
                 break
         stuck = 0 if moved else stuck + 1
     return flat_dist(feet(), goal) <= near
+
+
+# --- people and doors -----------------------------------------------------------------------------------------------
+def nearest(name):
+    """(distance, position) of the nearest thing of that name around the player."""
+    me = feet()
+    found = [(math.dist(me, p), p) for p in map(place, named(name)) if p]
+    return min(found, default=None)
+
+
+def go_to(name, near=1.8, seconds=180):
+    """Walks up to somebody, also when they move, and looks at their face."""
+    end = time.time() + seconds
+    while time.time() < end:
+        n = until(lambda: nearest(name), 20)
+        if not n:
+            return False
+        if n[0] <= near + .6:
+            look([n[1][0], n[1][1] + 1.5, n[1][2]])
+            return True
+        walk(n[1], near, min(20, end - time.time()))
+    return False
+
+
+def through(door, behind, seconds=300):
+    """Walks to a door, opens it with E, and waits until the player stands on its other side."""
+    if not walk(door, 1.4, seconds):
+        return False
+    for up in (0, .6, -.6):
+        look([door[0], door[1] + up, door[2]])
+        key('KeyE', .5)
+        if until(lambda: in_world() and math.dist(feet(), behind) < 6, 25):
+            time.sleep(1)
+            return True
+    return False

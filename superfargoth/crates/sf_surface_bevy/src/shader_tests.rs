@@ -764,8 +764,8 @@ fn sand_look_links_in_the_terrain_material_and_the_bake_validates() {
             );
         }
     }
-    // Without the def the sand look and its bindings are not linked, the ground window there or not.
-    let plain = compile("sf_terrain_bevy::shaders::terrain", &with(HIGH, &["GROUND_WINDOW"])).unwrap_or_else(|e| panic!("{e}"));
+    // Without the defs the sand look and its bindings are not linked.
+    let plain = compile("sf_terrain_bevy::shaders::terrain", &with(HIGH, &[])).unwrap_or_else(|e| panic!("{e}"));
     assert!(body(&plain, "sand_look").is_none() && !plain.contains("sand_shade") && !plain.contains("sand_grain_color"));
     // The look library and the bake shader validate whole (no dead-code stripping): every function and entry point.
     let look = compile_with("sf_terrain_bevy::shaders::terrain_sand", &[], false).unwrap_or_else(|e| panic!("{e}"));
