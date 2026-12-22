@@ -24,7 +24,7 @@ bevy_render.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_coords.workspace = true
-sf_fx.workspace = true
+sf_fx = { workspace = true, features = ["bevy"] }
 sf_records.workspace = true
 sf_render_order_bevy.workspace = true
 sf_tunables_bevy.workspace = true

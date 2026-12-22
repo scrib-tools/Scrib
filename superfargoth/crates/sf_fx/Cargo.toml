@@ -10,8 +10,16 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+default = []
+# `FxRequest`, the message gameplay asks with, without `sf_fx_bevy` and bevy_hanabi behind it (the `sf_ids` pattern).
+bevy = ["dep:bevy_ecs", "dep:glam", "dep:sf_coords"]
+
 [dependencies]
+bevy_ecs = { workspace = true, features = ["std"], optional = true }
+glam = { workspace = true, optional = true }
 serde.workspace = true
+sf_coords = { workspace = true, optional = true }
 sf_records.workspace = true
 sf_tunables.workspace = true
 

@@ -24,7 +24,7 @@ use sf_world_bevy::{WorldspaceId, WorldspaceRoot, to_grid, world_grid};
 
 use crate::effects::Variant;
 use crate::pool::Births;
-use crate::{FxKey, FxLibrary, FxPlace, FxPlugin, FxStats, PlayFx, StopFx};
+use crate::{FxKey, FxLibrary, FxPlace, FxPlugin, FxRequest, FxStats, PlayFx};
 
 const SIZE: UVec2 = UVec2::new(240, 160);
 /// The eye, far from the world's origin, looking along -Z. The picture is 12 m by 8 m in the plane 10 m before it.
@@ -173,7 +173,11 @@ impl Stage {
     }
 
     fn play(&mut self, id: &str, at: FxPlace, key: Option<u64>) {
-        self.app.world_mut().write_message(PlayFx { key: key.map(FxKey), ..PlayFx::new(RecordId::new(id), at) });
+        self.app.world_mut().write_message(FxRequest::Play(PlayFx { key: key.map(FxKey), ..PlayFx::new(RecordId::new(id), at) }));
+    }
+
+    fn stop(&mut self, key: u64) {
+        self.app.world_mut().write_message(FxRequest::Stop(FxKey(key)));
     }
 
     fn run(&mut self, frames: usize) {
@@ -381,9 +385,37 @@ fn reload_applies_and_switch_off_clears() {
     stage.tune("fx.enabled", "true");
     stage.play("fire", FxPlace::World(there(0.0, 0.0)), Some(9));
     stage.wait(5);
-    stage.app.world_mut().write_message(StopFx(FxKey(9)));
+    stage.stop(9);
     stage.run(40);
     assert_eq!(stage.stats().running, 0);
+}
+
+/// Within one frame too: a stop ends what came before it, not what comes after.
+#[test]
+fn requests_of_one_frame_keep_their_order() {
+    let mut stage = Stage::new(vec![("red".to_owned(), card(Spawn::Rate(30.0), RED, 0.2)), ("green".to_owned(), card(Spawn::Rate(30.0), GREEN, 0.2))]);
+    let here = FxPlace::World(there(0.0, 0.0));
+    stage.play("red", here, Some(1));
+    stage.wait(3);
+    stage.stop(1);
+    stage.play("green", here, Some(1));
+    stage.play("green", here, Some(2));
+    stage.stop(2);
+    stage.run(30);
+    stage.wait(3);
+    assert_eq!(stage.stats().running, 1, "the one asked for after its stop: {:?}", stage.stats());
+    // The shader may still be compiling: it simulates before it can be seen.
+    let (begin, mut shot) = (Instant::now(), [0; 3]);
+    while shot == [0; 3] && begin.elapsed() < Duration::from_secs(60) {
+        stage.run(5);
+        shot = stage.shoot().at(0.0, 0.0, 3);
+    }
+    eprintln!("seen after {:?}", begin.elapsed());
+    assert!(shot[1] > 60 && shot[0] == 0, "{shot:?}");
+    stage.play("red", here, Some(1));
+    stage.stop(1);
+    stage.run(30);
+    assert_eq!(stage.stats().running, 0, "played, then stopped: nothing is left");
 }
 
 /// Over budget the far ones give way, and the ones that wait cost no more than the budget allows.

@@ -26,7 +26,7 @@ use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
 use crate::effects::{Numbers, Variant};
 use crate::ready::Compiling;
-use crate::{FxKey, FxLibrary, FxPlace, FxSettings, PlayFx, StopFx};
+use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
 /// How high over the ground particles are, for the wind: nobody asks the ground.
 const OVER_GROUND_M: f32 = 2.0; // tunables: const (physics: the wind's profile at a man's height)
@@ -365,8 +365,7 @@ pub(crate) struct Around<'w, 's> {
 pub(crate) fn take(
     mut commands: Commands,
     around: Around,
-    mut plays: MessageReader<PlayFx>,
-    mut stops: MessageReader<StopFx>,
+    mut requests: MessageReader<FxRequest>,
     mut pool: ResMut<Pool>,
     mut assets: ResMut<Assets<EffectAsset>>,
 ) {
@@ -377,8 +376,7 @@ pub(crate) fn take(
     let home = eye.as_ref().and_then(|eye| around.roots.iter().find(|(_, r)| r.id == eye.worldspace));
     let (Some(eye), Some((root, world)), true) = (eye, home, settings.enabled) else {
         pool.clear(&mut commands);
-        plays.clear();
-        stops.clear();
+        requests.clear();
         return;
     };
     if pool.root != Some(root) {
@@ -434,7 +432,14 @@ pub(crate) fn take(
         pool.runs.extend(left);
     }
 
-    for play in plays.read() {
+    for request in requests.read() {
+        let play = match request {
+            FxRequest::Play(play) => play,
+            FxRequest::Stop(key) => {
+                pool.stop(*key);
+                continue;
+            }
+        };
         let Some(effect) = around.library.0.get(&play.effect).cloned() else {
             pool.say(format!("there is no {} {}", sf_fx::KIND, play.effect.as_str()));
             continue;
@@ -452,9 +457,6 @@ pub(crate) fn take(
         }
         pool.plays += 1;
         pool.start(pool.plays, &Arc::new(play.clone()), &effect, 0..effect.emitters.len(), place, server);
-    }
-    for stop in stops.read() {
-        pool.stop(stop.0);
     }
     // Stopped before it had anything to show.
     pool.runs.retain(|r| !(r.stopped && r.entity.is_none()));
