@@ -189,7 +189,9 @@ so no weapon (below).
   every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands and an NPC
   that holds only its record's own loadout keep 10. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
   (`min + (max - min) x Contact::luck`, one even roll per swing, as OpenMW's AI strength: `aicombat.cpp` 673, `creature.cpp` 315) by the
-  row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**.
+  row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**. Our blows have no dice, so a
+  creature's is worth its damage times the original's hit chance (`getHitChance`: combat skill, Agility and Luck against the
+  victim's Agility, Luck and Sanctuary, both rested): `mw.combat.creature_damage.hit_roll`, 1 = all of it, 0 = full damage (BG-433).
 
 ## Hit feel (C29)
 
