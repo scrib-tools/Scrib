@@ -142,13 +142,10 @@ pub fn traverse_envelope(
         r.rule.launch == Some(Launch::JumpHeight) && r.rule.entry.states.contains(&Phase::Grounded)
     });
     if jumps {
-        let rise = body.jump_height * body.normal.jump_scale;
-        // Up and down again: v = sqrt(2 g h), t = 2 v / g.
-        let airborne = 2.0 * (2.0 * rise / mover.gravity).sqrt();
-        let reach = body.gaits.run.forward * body.normal.speed_scale * airborne;
+        let jump = body.running_jump(mover.gravity);
         // It leaves and lands with the whole foot circle on the ground.
-        e.max_jump_gap = ((reach - 2.0 * body.radius) * kept(&LINK_JUMP_MARGIN)).max(0.0);
-        e.jump_rise = rise;
+        e.max_jump_gap = ((jump.reach - 2.0 * body.radius) * kept(&LINK_JUMP_MARGIN)).max(0.0);
+        e.jump_rise = jump.rise;
     }
     e
 }

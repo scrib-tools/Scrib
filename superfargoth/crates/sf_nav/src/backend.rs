@@ -375,6 +375,13 @@ pub trait NavBackend: Send + Sync {
         None
     }
 
+    /// Where the link of a path's polygon starts and lands ([`Self::poly_link`]'s ends in the
+    /// world).
+    fn link_ends(&self, poly: PolyRef) -> Option<(Location, Location)> {
+        let _ = poly;
+        None
+    }
+
     /// Decodes a tile blob from [`NavBackend::build_tile`] without making it resident (bake side:
     /// door polygons and the coarse graph's border nodes, nav.md "Bake").
     fn read_tile_blob(&self, blob: &[u8]) -> Result<BlobTile, NavError> {

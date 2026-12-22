@@ -453,7 +453,7 @@ fn debug_tris(
 }
 
 /// A tile's off-mesh connection as the link it was baked from (its kind is the user id).
-fn baked_link(c: &detour::OffMeshConnection) -> Option<BakedLink> {
+pub(crate) fn baked_link(c: &detour::OffMeshConnection) -> Option<BakedLink> {
     let kind = TraverseKind::from_code(u8::try_from(c.user_id).ok()?)?;
     let end = |i: usize| Vec3::new(c.pos[i], c.pos[i + 1], c.pos[i + 2]);
     Some(BakedLink::new(kind, end(0), end(3)))
@@ -493,6 +493,13 @@ impl NavBackend for RecastBackend {
     fn poly_link(&self, poly: PolyRef) -> Option<BakedLink> {
         let (m, r) = self.resolve(poly)?;
         m.nav.off_mesh_connection_by_ref(r).and_then(baked_link)
+    }
+
+    fn link_ends(&self, poly: PolyRef) -> Option<(Location, Location)> {
+        let (m, _) = self.resolve(poly)?;
+        let l = self.poly_link(poly)?;
+        let at = |p: Vec3| m.world(&m.key.ws, p.to_array());
+        Some((at(l.a), at(l.b)))
     }
 
     /// Decodes the DNAV bytes (navmesh-rs `MeshTile::parse`, which validates every index). Edge

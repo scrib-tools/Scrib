@@ -170,6 +170,29 @@ fn only_a_query_that_opts_in_routes_over_a_link() {
 }
 
 #[test]
+fn a_query_pays_for_links_by_kind_and_for_single_ones() {
+    let b = load_row(&ledge(1.0), &linked(), 1);
+    let (low, high) = (loc(1.0, 0.0, 4.0), loc(7.0, 1.0, 4.0));
+    let run = |costs: sf_nav::LinkCosts| {
+        let mut f = filter().with_links();
+        f.links = costs;
+        let r = b.find_path_now(PathQuery::new(H, low.clone(), Goal::Point(high.clone()), f)).unwrap();
+        let id = r.polys.iter().find_map(|&p| b.poly_link(p)).map(|l| l.id);
+        (r.cost, id)
+    };
+    let free = sf_nav::LinkCosts::default();
+    let (cost, first) = run(free.clone());
+    let (dear, same) = run(free.clone().with_kind(Kind::Mantle, 7.0));
+    assert!((dear - cost - 7.0).abs() < 1e-3 && same == first, "{cost} {dear}");
+    assert_eq!(run(free.clone().with_kind(Kind::Drop, 7.0)), (cost, first), "another kind");
+    assert_eq!(run(free.clone().with_kind(Kind::Mantle, f32::INFINITY)).1, None);
+    let mut barred = free;
+    barred.links.push((first.unwrap(), f32::INFINITY));
+    let (_, other) = run(barred);
+    assert!(other.is_some() && other != first, "the ledge has another link");
+}
+
+#[test]
 fn vault_limits_hold_to_a_centimetre_or_two() {
     let c = only(Kind::Vault);
     for (h, depth, vaults) in [

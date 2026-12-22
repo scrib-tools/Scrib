@@ -15,7 +15,8 @@
 //!   self-owned) from the start, one polygon per budget unit, until the first polygon whose
 //!   centroid is `min_dist` from the threat: the cheapest such polygon. Exhausted: the farthest.
 //!
-//! Path cost is the string-pulled path's length per segment times that segment's area cost.
+//! Path cost is the string-pulled path's length per segment times that segment's area cost, plus
+//! what the filter adds for each link.
 
 use glam::Vec3;
 use navmesh_rs::detour::{
@@ -443,7 +444,12 @@ impl Ctx<'_> {
                 .poly_area(r)
                 .map_or(f32::INFINITY, |a| self.filter.area_cost(AreaId(a)))
         };
-        let cost = pts
+        let link = |r: &detour::PolyRef| {
+            let l = self.m.nav.off_mesh_connection_by_ref(*r).and_then(crate::baked_link)?;
+            Some(self.filter.links.cost(l.kind, || l.id))
+        };
+        let links: f32 = polys.iter().filter_map(link).sum();
+        let cost = links + pts
             .windows(2)
             .map(|w| {
                 let r = if w[0].r#ref == 0 {
@@ -453,7 +459,7 @@ impl Ctx<'_> {
                 };
                 Vec3::from_array(w[0].pos).distance(Vec3::from_array(w[1].pos)) * area(r)
             })
-            .sum();
+            .sum::<f32>();
         let ws = &self.m.key.ws;
         Ok(PathResult {
             status,
