@@ -131,7 +131,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   (CB-5, CB-5b, CB-7 wait). `docs/roadmaps/combat.md`.
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
-- [ ] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22, "an important part"): spells and hits first, then splashes.
+- [ ] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): spells and hits first, then splashes.
   Declared in the root manifest, not wired yet. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call.
@@ -194,8 +194,8 @@ owner picks it; new visible work here waits for the 8-check cap.
 
 ### Water and shore
 
-**Picked by the owner 2026-12-22: finish this slice.** Order (decided by the agents, owner to confirm): swimming (3.6), water volumes, water
-hitting things, river to ocean seam, shore. MWSE-water-volumes is one of the references. New visible work still waits for the 8-check cap.
+**Picked by the owner 2026-12-22: finish this slice.** Order: water volumes, water hitting things, river to ocean
+seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the references. New visible work still waits for the 8-check cap.
 
 - [~] **Swash shore port**: on `fix/swash-port`; after the merge: broken arrivals, river inside the square (BG-346, BG-349, BG-350), BG-325 meek
   sea, following square, analytic tiers, cost. Test scenes only until finished. `superfargoth/docs/specs/shore-sim.md`.
@@ -204,7 +204,8 @@ hitting things, river to ocean seam, shore. MWSE-water-volumes is one of the ref
 - [~] Water polish, underwater (U1-U4), water types (FL-1..FL-7): `superfargoth/docs/specs/water-underwater.md`, `water-bodies.md`.
 - [ ] **Water hitting things** WH-1..WH-4 (splashes, shore spray, wave sounds, wet rock; TIDAL 07 as method only, it has no licence). Full rows.
 - [ ] **Water volumes** V1-V5: `superfargoth/docs/specs/water-volumes.md`; two owner decisions open.
-- [ ] 3.6 **Swimming and underwater**: WA-16 re-check; SW-1..SW-13 in `superfargoth/docs/specs/swimming.md`.
+- [~] 3.6 **Swimming and underwater**: SW-1..SW-13 built (dive, rise, breath, drowning, climbing out). Left: WA-18, the owner's look, which also
+  shows whether the swim clips play (BG-27). `superfargoth/docs/specs/swimming.md`.
 - [~] 3.7 **Buoyancy**: BY-1..9 built, WA-17 waits. `superfargoth/docs/specs/buoyancy.md`.
 - [~] **Living water on the original map** (the Odai first) and generated rivers: `specs/water-adapter.md`,
   `superfargoth/docs/specs/water-river-flow.md`.
@@ -243,12 +244,14 @@ the game:
 
 - [ ] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
   Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
-  seed same bytes, bake time. The looks go on the sitting list.
+  seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files.
 
 - [ ] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
-  data; then a level to walk in, rivers, roads and settlements from `scrib-worldgen`, the generated trees. `superfargoth/docs/specs/worldgen.md`.
+  data. **Stops** (owner 2026-12-22) after rocks and forests are placed and a level to walk in opens (reuse the `world:<folder>` scene cell). Later: rivers,
+  roads, settlements. `superfargoth/docs/specs/worldgen.md`.
 - [ ] BW-3 to BW-8 **Forests to the horizon** (`claude/lane-forest`): the far forest drawn in the landscape shader first, then impostors, near trees,
-  shadows, streaming, one test level. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.
+  shadows, streaming, one test level. **Stops** (owner 2026-12-22) after the shader forest in its test level and the flat tree images at middle
+  distance, on the impostors of `sf_lod_bevy` with the BW-2b fill fixes. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.
 - [p] WG-R1 **Our own trees and rocks in place of Morrowind's** (owner 2026-12-22): once the owner likes what the generators make. A text file in
   `bevyrrowind/` says which generated species or rock class stands for which of the game's models; the original models stay a player's choice.
 - [p] The enlarged Morrowind map, and BW-9, BW-10 (the forest tiers in the game).

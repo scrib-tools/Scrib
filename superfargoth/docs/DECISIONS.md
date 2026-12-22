@@ -2387,3 +2387,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   and rocks replace Morrowind's, which are too few and too plain.
 - 2026-12-22 (owner) Four things join the plan: GPU particles on `bevy_hanabi` (no longer parked), selecting objects through the console with an outline,
   all tunables in one easy-to-edit place, and finishing the water slice (MWSE-water-volumes among the references). ROADMAP CHAIN-2b, HOUSE-4, HOUSE-5, section 6.
+- 2026-12-22 (owner) The background lanes stop at: trees, the first three species from text files; world, a level to walk in; forest, flat tree images at
+  middle distance. GPU particles go to the first lane that is free. The shore is the last part of the water slice.
