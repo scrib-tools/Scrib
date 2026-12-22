@@ -30,6 +30,7 @@ pub mod item_use;
 pub mod level_up;
 pub mod place;
 pub mod player_options;
+pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;

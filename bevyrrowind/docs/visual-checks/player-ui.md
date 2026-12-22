@@ -448,6 +448,18 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   Voice INFOs filter on it; `global_scripts` runs `Main` in the game). Not proven headless: the audio presenter playing the file.
 - Status: FAIL 2026-12-01 (owner): Q1 yes (greetings play in fitting voices); Q2 no (Theft seen / Fight starts give only the kit toast, no line; log shows every bark cued on one actor and no audio cue, BG-134); Q3 not judgeable (nothing plays). Source: rpg-adapter.md "Voice barks" (DQ-25).
 
+### DJ-17: The followed quest: journal button and HUD line (ROADMAP 2.4, 2026-12-22)
+- Kind: real place, `cargo dev view "Seyda Neen" --set quests.hud.tracked_line=always`. The line is off in the game; console:
+  `quests.hud.tracked_line always`, `on_change` or `off`, live.
+- Do: talk to Fargoth outside the Census office (E), "ring", answer; Goodbye. The line stands top right: "Fargoth's Ring" and its
+  journal entry, cut after 3 lines, highlighted for 4 s. J: open the quest, the button under the list says "Stop tracking"; press
+  it, then "Track this quest" (mouse, arrow keys or pad). Try `on_change`: the line comes for 4 s after a change, then fades.
+- Questions (yes/no): 1. Is the line readable and out of the way? 2. Is a whole journal entry, cut, good enough as the step?
+  3. Always on, or only after a change? (which one) 4. Is it right that the game picks the next quest itself until you stop?
+- Proof: `sf_ui_screens` `tests_quests` (5), `mw_rpg_bevy` `quest_track` (5), synthetic quests. Not proven headless: the theme's
+  font and look, and this walk through real data.
+- Status: awaiting owner. Source: quests.md "Tracked quest".
+
 ## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
 
 ### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)
