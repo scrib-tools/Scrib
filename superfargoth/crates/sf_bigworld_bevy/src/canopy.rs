@@ -5,24 +5,19 @@
 //! goes to the cover texture as partial writes. The shader parameters are rewritten every frame. Switched off, nothing
 //! runs and what was measured is kept.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
-use bevy_camera::{Camera, MainPassResolutionOverride, Projection};
+use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
-use bevy_render::camera::ExtractedCamera;
 use bevy_render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor, TextureViewDimension,
 };
-use bevy_render::sync_world::MainEntity;
-use bevy_render::{Render, RenderApp, RenderSystems};
 use bevy_shader::load_shader_library;
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_transform::TransformSystems;
-use bevy_transform::components::GlobalTransform;
 use sf_bigworld::{
     CanopyCell, CanopyPyramid, CanopySpecies, CanopyTile, ClipSettings, CoverClipmap, CrownTexture, InstanceSource,
     ViewScale, tunables,
@@ -33,6 +28,7 @@ use sf_terrain_bevy::{
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::slots::canopy_slots;
+use crate::view::{self, MainPassHeights, ViewData};
 
 /// The forest to draw: the game inserts it, with the same source its near trees come from. Replacing it measures
 /// everything again.
@@ -152,14 +148,13 @@ impl Plugin for CanopyPlugin {
         load_shader_library!(app, "shaders/canopy_math.wesl");
         load_shader_library!(app, "shaders/canopy.wesl");
         register(app);
-        let heights = MainPassHeights::default();
+        view::add(app);
         app.init_resource::<CanopySettings>()
             .init_resource::<ForestDensity>()
             .init_resource::<CanopyStats>()
             .init_resource::<CanopyLayer>()
             .init_resource::<TerrainOrigin>()
             .init_resource::<ClipmapWrites>()
-            .insert_resource(heights.clone())
             .add_systems(
                 PostUpdate,
                 update
@@ -168,11 +163,6 @@ impl Plugin for CanopyPlugin {
                     .after(TerrainSystems::Origin)
                     .before(TerrainSystems::Update),
             );
-        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app
-                .insert_resource(heights)
-                .add_systems(Render, report_heights.in_set(RenderSystems::PrepareResources));
-        }
     }
 }
 
@@ -197,21 +187,6 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::CANOPY_HOTSPOT_DEG).bind_resource(|s: &mut S, v| s.hotspot_deg = v);
     let _ = app.add_tunable(&tunables::CANOPY_ROUGHNESS).bind_resource(|s: &mut S, v| s.roughness = v);
     let _ = app.add_tunable(&tunables::CANOPY_TINT).bind_resource(|s: &mut S, v| s.tint = v);
-}
-
-/// Height in pixels each camera's main pass really draws at, reported by the render world: an upscaler's render
-/// resolution (`MainPassResolutionOverride`) exists only there. Only cameras that have one are listed.
-#[derive(Resource, Clone, Default)]
-struct MainPassHeights(Arc<Mutex<HashMap<Entity, u32>>>);
-
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn report_heights(
-    views: Query<(&MainEntity, &MainPassResolutionOverride), With<ExtractedCamera>>,
-    report: Res<MainPassHeights>,
-) {
-    let mut heights = report.0.lock().unwrap_or_else(PoisonError::into_inner);
-    heights.clear();
-    heights.extend(views.iter().map(|(main, size)| (main.id(), size.0.y)));
 }
 
 /// The clipmap with its textures and the tiles being measured, for one forest and one shape.
@@ -328,8 +303,6 @@ fn crown_image() -> Image {
 // tunables: const (quantisation: always rounded to the safe side)
 const START_STEP_M: f32 = 64.0;
 
-type ViewData = (Entity, &'static Camera, &'static Projection, &'static GlobalTransform);
-
 /// See the module docs.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn update(
@@ -377,10 +350,7 @@ fn update(
         complete: f.clip.is_complete(),
     });
 
-    let reported = heights.0.lock().unwrap_or_else(PoisonError::into_inner).get(&entity).copied();
-    let Some(px) = reported.or_else(|| camera.physical_viewport_size().map(|s| s.y)).filter(|px| *px > 0) else { return };
-    #[allow(clippy::cast_precision_loss, reason = "a screen height")]
-    let view = ViewScale::new(px as f32, lens.fov);
+    let Some(view) = heights.scale(entity, camera, lens) else { return };
     layer.set_if_neq(CanopyLayer {
         enabled: true,
         cover: Some(f.cover.clone()),

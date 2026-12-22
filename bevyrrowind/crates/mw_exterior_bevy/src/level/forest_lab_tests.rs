@@ -82,6 +82,7 @@ fn the_level_plants_a_far_forest_that_follows_the_density_tunable() {
     let count = |app: &App| {
         let forest = app.world().resource::<CanopyForest>();
         assert_eq!(forest.species.len(), 2);
+        assert!((forest.source.max_scale() - 1.3).abs() < 1e-6, "the level's own largest tree");
         let mut out = Vec::new();
         forest.source.tile(TileKey::containing(3000.0, 3000.0, TILE_M), TILE_M, &mut out);
         out.len()
@@ -100,12 +101,12 @@ fn the_level_plants_a_far_forest_that_follows_the_density_tunable() {
 }
 
 #[test]
-fn the_scene_turns_the_far_forest_on_and_the_panel_binds() {
+fn the_scene_turns_the_forest_on_and_the_panel_binds() {
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = &scenes[scenes.find("name: \"level-forest\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
-    assert!(scene.contains("level: \"forest-lab\"") && scene.contains("\"bigworld.canopy.enabled=true\"") && scene.contains("\"BW-far\""));
-    assert!(!tunables::CANOPY_ENABLED.default_value(), "off in the game");
+    assert!(scene.contains("level: \"forest-lab\"") && scene.contains("\"bigworld.canopy.enabled=true\"") && scene.contains("\"bigworld.mesh.enabled=true\"") && scene.contains("\"BW-far\""));
+    assert!(!tunables::CANOPY_ENABLED.default_value() && !tunables::MESH_ENABLED.default_value(), "off in the game");
     let kit = Kit::parse(&mw_base::GAME.text("levels/forest-lab.kit.ron")).expect("the kit parses");
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     for name in kit.tunables() {
@@ -158,6 +159,22 @@ fn the_cameras_stand_over_the_ground_and_see_far_woods() {
             _ => {}
         }
     }
+}
+
+/// `wood` stands among trees tall enough to be meshes, with some of both species right in front.
+#[test]
+fn the_wood_camera_stands_among_near_trees() {
+    let (level, land) = (level(), land());
+    let camera = level.cameras.iter().find(|c| c.name == "wood").expect("the camera");
+    let ahead = (camera.target - camera.eye).xz().normalize().as_dvec2();
+    let mut seen = [0; 2];
+    for (p, t) in trees(&land, 1.0, camera.eye.xz().as_dvec2()) {
+        let to = p - camera.eye.xz().as_dvec2();
+        if to.length() < 80.0 && to.normalize().dot(ahead) > 0.87 {
+            seen[usize::from(t.species)] += 1;
+        }
+    }
+    assert!(seen.iter().all(|n| *n > 5), "{seen:?}");
 }
 
 /// A coarse tile's bounds hold the hills between its samples.

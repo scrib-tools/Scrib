@@ -1,6 +1,6 @@
 //! Tier band tests (spec big-world-rendering.md "Tiers"): tunables golden, view scale, switch distances, fades.
 
-use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, DENSITY_SCALE, FADE_BAND, MESH_SWITCH_PX, TILE_M, TUNABLES};
+use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, DENSITY_SCALE, FADE_BAND, MESH_SWITCH_PX, MESH_UPDATE_M, STAND_IN_TRUNK_WIDTH, TILE_M, TUNABLES};
 use crate::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 
 // tunables: const (test fixture: the High preset's internal render height)
@@ -55,15 +55,18 @@ fn tunables_golden() {
         (&CANOPY_HOTSPOT_DEG, "bigworld.canopy.hotspot_deg", 12.0, (0.5, 60.0)),
         (&CANOPY_ROUGHNESS, "bigworld.canopy.roughness", 0.95, (0.1, 1.0)),
         (&CANOPY_TINT, "bigworld.canopy.tint", 0.25, (0.0, 1.0)),
+        (&MESH_UPDATE_M, "bigworld.mesh.update_m", 1.0, (0.0, 16.0)),
+        (&STAND_IN_TRUNK_WIDTH, "bigworld.stand_in.trunk_width", 0.06, (0.0, 0.5)),
     ];
     for (def, name, default, bounds) in table {
         assert_eq!(def.name(), name);
         assert_eq!(def.default_value(), default, "{name}");
         assert_eq!(def.bounds(), Some(bounds), "{name}");
     }
-    // The rest are a switch and four counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`), `bigworld.canopy.texels`
-    // (`tests_canopy_clip.rs`), and what a frame and the worker threads take on (`sf_bigworld_bevy`).
-    assert_eq!(TUNABLES.len(), table.len() + 5);
+    // The rest are two switches, a colour and six counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`),
+    // `bigworld.canopy.texels` (`tests_canopy_clip.rs`), the near trees' (`sf_bigworld_bevy`), and what a frame and the
+    // worker threads take on (`sf_bigworld_bevy`).
+    assert_eq!(TUNABLES.len(), table.len() + 9);
     let mut names: Vec<_> = TUNABLES.iter().map(|d| d.name()).collect();
     names.sort_unstable();
     names.dedup();

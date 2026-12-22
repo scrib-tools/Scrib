@@ -368,7 +368,12 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
 | `bigworld.impostor.max_instances` | 250 000 | 1 k-2 M | count | Guess (stand at High + headroom) | Restart |
-| `bigworld.mesh.max_instances` | 4 096 | 256-64 k | count | Guess | Restart |
+| `bigworld.mesh.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.mesh.max_instances` | 16 384 | 256-65 536 | count | Guess (all species together; 220/ha at 1440 lines is ~7 k, so 4 096 was too few) | Live |
+| `bigworld.mesh.update_m` | 1 | 0-16 | m | Guess | Live |
+| `bigworld.trees.tiles_in_flight` | 16 | 1-256 | count | Guess | Live |
+| `bigworld.stand_in.trunk_width` | 0.06 | 0-0.5 | ratio | Guess | Live |
+| `bigworld.stand_in.trunk_albedo` | 0.09, 0.06, 0.04 | 0-1 | ratio | Guess | Live |
 | `bigworld.impostor.atlas_px` | 1024 | 256-4096 | px | Industry: Fortnite 2048², 12×12 | Restart (rebake) |
 | `bigworld.impostor.frames` | 12 | 4-16 | count | Industry: Fortnite 12×12 | Restart (rebake) |
 | `bigworld.shadow.impostors` | false | bool | - | Ledger 2026-11-26 (BW-2b: masked cards in the cascades 1.24 ms); `true` is the owner's A/B arm | Live |
@@ -468,11 +473,18 @@ slices append their detail there and keep a few lines here.
   species). One system before the terrain's: follow the camera, measure tiles on the async pool, upload what changed as
   partial writes (`Rgba16Float`, two layers a level), rewrite the slots. All `bigworld.*` tunables are registered; the 16
   it reads are bound to `CanopySettings`. Off by default; off keeps what was measured. The change-over uses the main
-  pass's real height (an upscaler's too, reported by the render world). Nothing inserts a `CanopyForest` in the game yet.
+  pass's real height (an upscaler's too, reported by the render world). Only a level with a `scatter` inserts a `CanopyForest`.
 - **BW-8, first run in a whole app** (`sf_bigworld_bevy/src/tests_gpu.rs`, ignored: needs an adapter; run on a software
   device): no render error, the canopy is in the main pass and the prepass, no holes, a wood on level ground shows its
   trees' mean colour within 1 % and a clearing its own. At 3 km a clearing's edge is as soft as the cells there
   (128 m). Not covered: hills, the lift's outline, light, a real GPU, any ms.
+- **T0 from the CPU, `NearTreesPlugin`** (`sf_bigworld_bevy/src/near.rs`, `tiles.rs`, `upload.rs`; 2026-12-22): the tiles
+  around the camera come from the `CanopyForest` on the async pool (`TreeTiles<T>`, what is kept of a tile is the tier's
+  choice). After `mesh.update_m` of movement, an origin shift, a changed view, setting or tile, every tree at least
+  `mesh.switch_px` tall gets a slot in its species' `GpuBatchedMesh3d` (starts at 256 slots, doubles). `InstanceSource::max_scale`
+  sizes the ring. A tree is a stand-in (`sf_bigworld::stand_in`: 80-triangle crown from height, width, `rho` and albedo,
+  16-triangle trunk), one opaque `StandardMaterial`, casting into the sun's maps as it is. Missing: models, wind, shadow LOD, any
+  fade, a worldspace's render layer (batches are on layer 0; needed before a game with interiors uses it), any ms.
 <!-- /agent-summary -->
 
 ## Risks and open questions

@@ -1,6 +1,6 @@
 //! A level's trees (`scatter:` of its land, `sf_level::Scatter`) as the one tree source every tier draws from
-//! (`sf_bigworld::InstanceSource`): [`LevelTrees`]. Any level with a scatter gets the far forest's [`CanopyForest`] over it;
-//! nothing else inserts one, so the game has none.
+//! (`sf_bigworld::InstanceSource`): [`LevelTrees`]. Any level with a scatter gets a [`CanopyForest`] over it, for the near trees and
+//! the far forest; nothing else inserts one, so the game has none.
 
 use std::sync::Arc;
 
@@ -56,6 +56,10 @@ impl InstanceSource for LevelTrees {
             }
             Some(tree)
         }));
+    }
+
+    fn max_scale(&self) -> f32 {
+        self.grid.max_scale()
     }
 }
 

@@ -646,4 +646,4 @@ from two walls, facing them: the camera's wide framings are blocked), Back to th
 Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species, a 900 m clearing and
 bare tops above 425 m; cameras `ridge`, `clearing`, `skyline`, `wood`, `overview`. Any level with a `scatter` gets a `CanopyForest` over its
 own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
-off by default. The ground is bare up to about 2 km until the near tiers are built. Proof: `level/forest_lab_tests.rs`.
+off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m; from there to about 2 km the ground is bare until the middle tier is built. Proof: `level/forest_lab_tests.rs`.

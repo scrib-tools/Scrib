@@ -1,6 +1,6 @@
 [package]
 name = "sf_bigworld_bevy"
-description = "Bevy renderer for sf_bigworld: the far forest drawn by the terrain's own surface (CanopyPlugin), and the bench of the retained GPU instance batches the near trees will use"
+description = "Bevy renderer for sf_bigworld: the far forest drawn by the terrain's own surface (CanopyPlugin), the trees around the camera as GPU instance batches (NearTreesPlugin), and a bench of such batches"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,13 +18,21 @@ bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_image.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+# GpuBatchedMesh3d, StandardMaterial: the near trees.
+bevy_pbr.workspace = true
 # The render world reports an upscaler's resolution; the textures' formats and usages.
 bevy_render.workspace = true
 bevy_shader.workspace = true
 # Tiles are measured on AsyncComputeTaskPool.
 bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+log.workspace = true
 sf_bigworld.workspace = true
+# WorldPos: the origin the near trees' slots are placed from.
+sf_coords.workspace = true
+# DiagCounters: `bigworld/*`.
+sf_diag_bevy.workspace = true
 # CanopyLayer, ClipmapWrites, TerrainCamera, TerrainOrigin: what the plugin fills and follows.
 sf_terrain_bevy.workspace = true
 sf_tunables_bevy.workspace = true
@@ -37,10 +45,6 @@ bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 # Headless compute run of `src/shaders/canopy_math.wesl` against the CPU twin (tests/canopy_twin.rs).
 futures-lite.workspace = true
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
-# DiagCounters, FramePhasePlugin: main and render thread ms per frame.
-sf_diag_bevy.workspace = true
-# WorldPos: the floating origin of the canopy tests.
-sf_coords.workspace = true
 # WorldspaceId: the made-up ground of the canopy's GPU test.
 sf_world.workspace = true
 

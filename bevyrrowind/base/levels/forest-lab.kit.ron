@@ -6,6 +6,10 @@ Kit(
     ( name: "View", rows: [
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
     ]),
+    ( name: "Near trees", rows: [
+      Toggle( id: "mesh-on", label: "Near trees", tunable: "bigworld.mesh.enabled" ),
+      Slider( id: "mesh-switch", label: "Drawn while at least this tall", tunable: "bigworld.mesh.switch_px", min: 20, max: 400, step: 5, unit: "px" ),
+    ]),
     ( name: "Far forest", rows: [
       Toggle( id: "canopy-on", label: "Far forest", tunable: "bigworld.canopy.enabled" ),
       Slider( id: "density", label: "Trees (fills in again after a change)", tunable: "bigworld.density_scale", min: 0, max: 2, step: 0.1, unit: "x" ),
@@ -17,7 +21,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "BW-far", look_for: "cameras ridge, clearing, skyline, overview, about 20 s at each new place while it fills in; the first 2 km are bare until single trees are built", questions: [
+    ( id: "BW-far", look_for: "cameras ridge, clearing, skyline, overview, about 20 s at each new place while it fills in; between the single trees around you (about 200 m) and the far forest (about 2 km) the ground is still bare", questions: [
       "From the ridge and the overview: does it read as a forest, to the horizon?",
       "Skyline: is the raised outline of the wooded ridge acceptable?",
       "Clearing: does the forest stop cleanly at the round clearing and below the bare tops?",

@@ -17,6 +17,7 @@ mod hash;
 mod instance;
 mod ring;
 mod source;
+mod stand_in;
 mod tile;
 pub mod tunables;
 
@@ -27,6 +28,7 @@ pub use crowns::{CROWNS, CrownTexture, TEXELS_PER_CROWN};
 pub use instance::{Instance, PackedInstance, PackedTile, TileHeader};
 pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
 pub use source::{InstanceSource, SyntheticForest, Thinned};
+pub use stand_in::{StandInMesh, StandInShape, stand_in};
 pub use tile::TileKey;
 
 #[cfg(test)]
@@ -39,3 +41,5 @@ mod tests_canopy;
 mod tests_canopy_clip;
 #[cfg(test)]
 mod tests_ring;
+#[cfg(test)]
+mod tests_stand_in;

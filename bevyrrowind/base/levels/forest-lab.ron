@@ -2,7 +2,7 @@
 // woods. Places are (x east, z south), heights y, metres. One more hill range, species or clearing is one more line.
 //
 // The hills are waves: the longest gives the high ridges (tops at 540 to 560 m), the lowest valleys lie near 0. Woods up to
-// 425 m, bare above. Cameras keep 3 km and more of woods in front: nearer, single trees will stand (next slices).
+// 425 m, bare above. Cameras keep 3 km and more of woods in front; `wood` stands among the single trees.
 (
     name: "forest-lab",
     description: "32 km of made-up wooded hills: a high ridge to look from, a wooded skyline, a round clearing, bare tops",
