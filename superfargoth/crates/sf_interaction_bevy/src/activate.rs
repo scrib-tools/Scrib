@@ -22,7 +22,10 @@
 //! 5. **Gates** ([`ActivationSystems`], `Update`, after the script slot): [`ActivationSystems::Collect`]
 //!    gathers every unhandled `ActivationOutcome` (whoever wrote the `Activated`, so the pack's
 //!    direct writers pass the gates too) and every [`ScriptActivate`] into [`PendingUses`], sorted
-//!    by actor, then target, then verb. Gate systems from other crates run
+//!    by actor, then target, then verb. A game whose own rules answer some uses instead of the default
+//!    (its legacy scripts) takes them out in [`ActivationSystems::Handlers`], before the gates:
+//!    [`PendingUses::take_handled`]. Such a use gives no approval and no refusal; the handler may bring it
+//!    back later as a [`ScriptActivate`], which the gates then judge. Gate systems from other crates run
 //!    `.in_set(ActivationSystems::Gates)` and call [`PendingUse::refuse`] (through [`PendingUses::uses_mut`]) with a reason tag (the
 //!    first refusal wins; gates order among themselves with plain Bevy ordering).
 //! 6. **Default** ([`ActivationSystems::Default`]): each pending use becomes one [`UseApproved`]
@@ -144,6 +147,12 @@ impl PendingUses {
     pub fn uses_mut(&mut self) -> &mut [PendingUse] {
         &mut self.0
     }
+
+    /// For [`ActivationSystems::Handlers`]: takes out every use `handled` answers itself (`true`), so
+    /// it reaches neither the gates nor the default. Asked once per use, in order.
+    pub fn take_handled(&mut self, mut handled: impl FnMut(&PendingUse) -> bool) {
+        self.0.retain(|u| !handled(u));
+    }
 }
 
 /// The slot each of this fixed tick's accepted activations acts through, by (actor, target, verb):
@@ -200,6 +209,8 @@ pub struct UseRefused {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActivationSystems {
     Collect,
+    /// A game's own handlers take the uses they answer ([`PendingUses::take_handled`]).
+    Handlers,
     Gates,
     Default,
 }

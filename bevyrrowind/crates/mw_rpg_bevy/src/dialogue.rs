@@ -102,6 +102,9 @@ mod pin;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_uses;
+#[cfg(test)]
+mod script_uses_tests;
 mod services;
 pub mod service_list_screen;
 #[cfg(test)]
@@ -328,6 +331,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
+    pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
     crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
@@ -761,6 +766,7 @@ impl Rpg {
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
+            script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
             quests: sf_rpg::tracked::PlayerQuests::default(),
@@ -1279,6 +1285,8 @@ impl Rpg {
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
             ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
+            ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
+            ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1421,6 +1429,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     replies::add(app);
     checks::add(app);
     crime_hooks::add(app);
+    script_uses::add(app);
     talk_requests::add(app);
     look::add(app);
     words::add(app);

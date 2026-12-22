@@ -928,7 +928,7 @@ impl Plugin for InteractionPlugin {
             )
             .configure_sets(
                 Update,
-                (ActivationSystems::Collect, ActivationSystems::Gates, ActivationSystems::Default)
+                (ActivationSystems::Collect, ActivationSystems::Handlers, ActivationSystems::Gates, ActivationSystems::Default)
                     .chain()
                     .after(ScriptSlot::Update),
             )

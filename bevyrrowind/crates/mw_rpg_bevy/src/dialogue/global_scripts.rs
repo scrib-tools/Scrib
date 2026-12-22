@@ -31,6 +31,7 @@
 //!   fresh object instance (entering the region zeroed, or created parked by a write) starts with
 //!   the skipped chargen's locals of its base, then the locals the NPC dialogue store held for its
 //!   key (older saves, results before its first run), moved out of that store.
+//! - **Uses** (DQ-6): `OnActivate` and `Activate` of a placed object's script, [`super::script_uses`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -39,11 +40,11 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_time::Time;
-use mw_rpg::{GameView, NoSheets, ScriptHost, ScriptReports, Target, WorldEnv};
+use mw_rpg::{ActivationFlags, GameView, NoSheets, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
 use mw_script::ast::VarType;
 use mw_script::{
     FunctionTable, GlobalInstances, GlobalsSnapshot, Interpreter, LoadReport, LocalInstances, LocalKey, LocalsSnapshot,
-    ScriptSet,
+    ScriptSet, first_unbound,
 };
 use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
@@ -51,7 +52,10 @@ use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_world_bevy::WorldPosOf;
 use tes3::esp::{Script, StartScript};
 
-use super::local_scripts::{Declared, LocalScripts, ObjectLocals, PLAYER_HOLDER, RegionCell, ScriptRegion, track_script_region};
+use super::local_scripts::{
+    Declared, LocalScripts, ObjectLocals, PLAYER_HOLDER, RegionCell, ScriptRegion, UseClass, track_script_region,
+};
+use super::script_uses::ScriptUses;
 use super::{Character, CharacterPlacement, DialogueSheets, Rpg, ScreenStackRes, View, id, menu_open};
 
 /// The script `OpenMW` starts first at every new game, before the `SSCR` list.
@@ -231,6 +235,10 @@ pub struct GlobalScripts {
     moment: Moment,
     /// Where the loaded actors stand at the next tick, by placement.
     moved: HashMap<u128, (RegionCell, [f64; 3])>,
+    /// The uses the placements' scripts answer ([`super::script_uses`]); not saved.
+    uses: ActivationFlags,
+    /// Per script, its first call that does not run yet: such a script leaves its object's default use alone.
+    missing: HashMap<String, String>,
 }
 
 impl GlobalScripts {
@@ -241,6 +249,7 @@ impl GlobalScripts {
         let table = FunctionTable::vanilla();
         let mut set = ScriptSet::default();
         let mut declared = HashMap::new();
+        let mut missing = HashMap::new();
         {
             let view = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &NoSheets };
             let env = WorldEnv(&view);
@@ -249,6 +258,9 @@ impl GlobalScripts {
                 let locals = set.get(key.as_str()).map(|s| {
                     s.locals.iter().enumerate().map(|(slot, l)| (l.name.key.clone(), (slot, l.ty))).collect()
                 });
+                if let Some(call) = set.get(key.as_str()).and_then(|s| first_unbound(s, table)) {
+                    missing.insert(key.as_str().to_lowercase(), call);
+                }
                 declared.insert(key.as_str().to_lowercase(), locals.unwrap_or_default());
             }
         }
@@ -272,6 +284,8 @@ impl GlobalScripts {
             moment: Moment::default(),
             moved: HashMap::new(),
             player: None,
+            uses: ActivationFlags::default(),
+            missing,
         };
         scripts.publish(rpg, true);
         scripts.log_reports();
@@ -283,6 +297,8 @@ impl GlobalScripts {
     pub fn restart(&mut self, rpg: &mut Rpg) {
         self.instances = start_list(&self.set, rpg);
         self.locals.clear();
+        self.uses.clear();
+        rpg.script_uses = ScriptUses::default();
         self.load_reports.clear();
         self.local_load_reports.clear();
         rpg.script_locals.writes.clear();
@@ -340,6 +356,8 @@ impl GlobalScripts {
         }
         self.local_load_reports = local_reports;
         self.last_centre = None;
+        self.uses.clear();
+        rpg.script_uses = ScriptUses::default();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
         self.publish(rpg, true);
@@ -379,6 +397,12 @@ impl GlobalScripts {
     /// The local instances (DQ-5b1): the scripted references inside the script-active region.
     pub fn locals(&self) -> &LocalInstances {
         &self.locals.instances
+    }
+
+    /// The player used `placement`; `true`: its script answers, and the default must not run
+    /// ([`super::script_uses`]).
+    pub(super) fn press(&mut self, placement: u128, verb: UseVerb) -> bool {
+        self.uses.press(placement, verb)
     }
 
     /// The player's position (engine metres; `None`: unknown), what the next [`Self::tick`]'s
@@ -446,11 +470,21 @@ impl GlobalScripts {
                     .flatten()
                     .map(|s| s.item.as_str().to_owned()),
             };
-            let mut host = ScriptHost::new(game, &mut self.reports).with_ref_bases(&bases);
+            let missing = &self.missing;
+            let rule = |placement: u128| {
+                let Some((script, class)) = refs.use_of(placement) else { return UseRule::default() };
+                let blocked = missing.get(script).filter(|_| class != UseClass::Activator).map(String::as_str);
+                UseRule { blocked, always: class == UseClass::Holder }
+            };
+            let mut host =
+                ScriptHost::new(game, &mut self.reports).with_ref_bases(&bases).with_uses(&mut self.uses, &rule);
             locals.tick(&self.set, &self.interp, &mut self.instances, &mut host);
             self.instances.tick(&self.set, &self.interp, &mut host);
             host.into_ops()
         };
+        // A script that failed or left the region answers no more: its object gets its default use back.
+        let running = &self.locals.instances;
+        self.uses.retain(|placement| running.is_running(LocalKey::Placement(placement)));
         for op in ops {
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);

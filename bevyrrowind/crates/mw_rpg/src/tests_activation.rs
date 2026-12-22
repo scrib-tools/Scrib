@@ -1,0 +1,180 @@
+//! The use of a scripted object (`activation.rs`): made-up scripts on made-up placements, ticked as the game
+//! ticks them.
+
+use mw_script::ast::VarType;
+use mw_script::{
+    FunctionTable, GlobalInstances, Interpreter, LocalInstances, LocalKey, MemberLookup, ScriptSet, first_unbound,
+};
+use sf_records::RecordId;
+use sf_rpg::{ActorKey, CharacterRpg, ConversationCtx, PlayerId, WorldRpg};
+
+use crate::{
+    ActivationFlags, GameOp, GameView, GlobalNumber, MwWorld, ScriptHost, ScriptReport, ScriptReports, ScriptVar, Target,
+    UseRule,
+};
+
+/// The global `g_seen` (long), nothing else.
+struct TestWorld;
+
+impl MwWorld for TestWorld {
+    fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
+        (name.as_str() == "g_seen").then_some(GlobalNumber::Int(0))
+    }
+    fn var(&self, _: &ConversationCtx, _: &Target, _: &RecordId) -> Option<ScriptVar> {
+        None
+    }
+    fn item_count(&self, _: &ConversationCtx, _: &Target, _: &RecordId) -> u64 {
+        0
+    }
+}
+
+struct TestEnv;
+
+impl mw_script::Env for TestEnv {
+    fn global(&self, key: &str) -> Option<VarType> {
+        (key == "g_seen").then_some(VarType::Long)
+    }
+    fn object_exists(&self, _: &str) -> Option<bool> {
+        Some(true)
+    }
+    fn member(&self, _: &str, _: &str) -> MemberLookup {
+        MemberLookup::Unknown
+    }
+}
+
+/// The placement every script here sits on.
+const LEVER: u128 = 7;
+
+/// One script on [`LEVER`], its flags and reports.
+struct Lever {
+    set: ScriptSet,
+    locals: LocalInstances,
+    flags: ActivationFlags,
+    reports: ScriptReports,
+    missing: Option<String>,
+    always: bool,
+}
+
+impl Lever {
+    fn new(body: &str) -> Self {
+        let table = FunctionTable::vanilla();
+        let mut set = ScriptSet::default();
+        assert!(set.parse_insert("dq_lever", &format!("Begin dq_lever\n{body}\nEnd\n"), table, &TestEnv), "inert");
+        let mut locals = LocalInstances::default();
+        locals.insert(&set, LocalKey::Placement(LEVER), "dq_lever");
+        let missing = first_unbound(set.get("dq_lever").unwrap(), table);
+        Self { set, locals, flags: ActivationFlags::default(), reports: ScriptReports::default(), missing, always: false }
+    }
+
+    /// One tick's ops.
+    fn tick(&mut self) -> Vec<GameOp> {
+        let (world, player) = (WorldRpg::default(), CharacterRpg::default());
+        let ctx = ConversationCtx {
+            player: PlayerId::HOST,
+            speaker: ActorKey(0),
+            speaker_base: RecordId::new(""),
+            choice: None,
+        };
+        let view = GameView { ctx: &ctx, world: &world, player: &player, env: &TestWorld };
+        let rule = |_| UseRule { blocked: self.missing.as_deref(), always: self.always };
+        let mut interp = Interpreter::new(FunctionTable::vanilla());
+        interp.step_limit = 200;
+        let mut host = ScriptHost::new(view, &mut self.reports).with_uses(&mut self.flags, &rule);
+        self.locals.tick(&self.set, &interp, &mut GlobalInstances::default(), &mut host);
+        host.into_ops()
+    }
+}
+
+fn seen(value: f32) -> GameOp {
+    GameOp::SetGlobal { name: RecordId::new("g_seen"), value }
+}
+
+fn runs(verb: Option<u32>) -> GameOp {
+    GameOp::Activate { placement: LEVER, verb }
+}
+
+#[test]
+fn a_use_reads_one_once_and_the_default_waits_for_activate() {
+    let mut lever = Lever::new("set g_seen to OnActivate");
+    assert!(!lever.flags.press(LEVER, None), "before the script read OnActivate the default runs");
+    assert_eq!(lever.tick(), [seen(0.0)], "a use the default answered is not the script's");
+    assert!(lever.flags.press(LEVER, Some(3)), "now the script answers it");
+    assert_eq!(lever.tick(), [seen(1.0)]);
+    assert_eq!(lever.tick(), [seen(0.0)]);
+    assert!(lever.flags.press(LEVER, None), "the default stays away until Activate");
+}
+
+#[test]
+fn activate_runs_the_waiting_use_once_with_its_verb() {
+    let mut lever = Lever::new("if ( OnActivate == 1 )\nActivate\nendif\nif ( MenuMode )\nendif");
+    assert_eq!(lever.tick(), []);
+    assert!(lever.flags.press(LEVER, Some(3)));
+    assert_eq!(lever.tick(), [runs(Some(3))]);
+    assert_eq!(lever.tick(), [], "the use ran once");
+    assert!(lever.flags.press(LEVER, None), "read again: the next use is the script's too");
+    assert_eq!(lever.tick(), [runs(None)]);
+}
+
+#[test]
+fn activate_without_a_waiting_use_runs_only_what_holds_things() {
+    let mut lever = Lever::new("Activate");
+    assert_eq!(lever.tick(), [], "an ordinary object");
+    assert!(!lever.flags.press(LEVER, None), "Activate gave the default back");
+    lever.always = true;
+    assert_eq!(lever.tick(), [runs(None)], "a container or an actor");
+}
+
+#[test]
+fn a_script_with_a_missing_function_leaves_the_default_alone() {
+    let mut lever = Lever::new("set g_seen to OnActivate\nif ( GetButtonPressed == 1 )\nActivate\nendif");
+    for _ in 0..2 {
+        assert_eq!(lever.tick(), [seen(0.0)]);
+        assert!(!lever.flags.press(LEVER, None));
+    }
+    let kept = ScriptReport::UseKept { script: "dq_lever".into(), missing: "GetButtonPressed".into() };
+    let reports = lever.reports.drain();
+    assert_eq!(reports.iter().filter(|r| **r == kept).count(), 1, "{reports:?}");
+
+    let mut lever = Lever::new("Activate\nset g_seen to GetButtonPressed");
+    lever.always = true;
+    assert_eq!(lever.tick(), [seen(0.0)], "a container does not open by a half-working script");
+}
+
+/// The runaway's writes are gone, and once the host drops its flags the object is an ordinary one again.
+#[test]
+fn a_failed_script_gives_its_object_back() {
+    let mut lever = Lever::new("short n\nif ( OnActivate == 1 )\nActivate\nShowRestMenu\nwhile ( 1 )\nset n to 1\nendwhile\nendif");
+    assert_eq!(lever.tick(), []);
+    assert!(lever.flags.press(LEVER, None));
+    assert_eq!(lever.tick(), [], "rolled back");
+    let running = lever.locals.is_running(LocalKey::Placement(LEVER));
+    assert!(!running);
+    lever.flags.retain(|_| running);
+    assert!(!lever.flags.press(LEVER, None), "the default runs again");
+}
+
+#[test]
+fn a_bed_offers_the_rest_screen_once_per_use() {
+    let mut bed = Lever::new("if ( MenuMode == 1 )\nreturn\nendif\nif ( OnActivate == 1 )\nShowRestMenu\nendif");
+    assert_eq!(bed.tick(), []);
+    assert!(bed.flags.press(LEVER, None));
+    assert_eq!(bed.tick(), [GameOp::ShowRestMenu { bed: true }]);
+    assert_eq!(bed.tick(), []);
+}
+
+/// An item in an inventory is not used in the world, and another object's use is not this script's.
+#[test]
+fn a_carried_item_reads_no_use_and_a_named_object_is_unhandled() {
+    let mut lever = Lever::new("set g_seen to OnActivate\nActivate");
+    let stack = LocalKey::Stack { holder: 1, stack: 2 };
+    lever.locals.remove(LocalKey::Placement(LEVER));
+    lever.locals.insert(&lever.set, stack, "dq_lever");
+    lever.always = true;
+    assert_eq!(lever.tick(), [seen(0.0)]);
+    assert_eq!(lever.reports.drain(), []);
+
+    let mut lever = Lever::new("\"dq_door\"->Activate");
+    lever.missing = None;
+    assert_eq!(lever.tick(), []);
+    assert_eq!(lever.reports.drain(), [ScriptReport::Unhandled("Activate".into())]);
+}
