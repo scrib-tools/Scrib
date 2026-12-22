@@ -1,7 +1,8 @@
-// The octahedral view mapping of an impostor atlas: pure functions, no import
-// and no binding, plain WGSL, for every material that draws such an atlas
-// (`OctaShaderPlugin` alone loads it). Mirrors sf_lod::octa (encode, decode,
-// frame_dir, frame_basis, blend_frames) exactly. `mode`: 0 upper hemisphere,
+// The octahedral view mapping of an impostor atlas and its sampling: pure
+// functions, no import and no binding (textures are arguments), plain WGSL,
+// for every material that draws such an atlas (`OctaShaderPlugin` alone loads
+// it). Mirrors sf_lod::octa (encode, decode, frame_dir, frame_basis,
+// blend_frames) exactly. `mode`: 0 upper hemisphere,
 // 1 full sphere; `n`: frames per side.
 
 fn rotate_y(v: vec3<f32>, angle: f32) -> vec3<f32> {
@@ -91,5 +92,48 @@ fn blend_frames(mode: u32, n: u32, dm: vec3<f32>) -> FrameBlend {
         out.b = ij + vec2<u32>(0u, 1u);
         out.weights = vec3<f32>(1.0 - f.y, f.y - f.x, f.x);
     }
+    return out;
+}
+
+// One layer of `atlas_arrays`: `n` frames of `frame_px` texels per side.
+struct AtlasLayer {
+    n: u32,
+    frame_px: u32,
+    layer: u32,
+}
+
+struct ImpostorSample {
+    albedo: vec3<f32>,
+    alpha: f32,
+    // Model-space normal.
+    normal: vec3<f32>,
+}
+
+// Albedo + coverage and normal + depth of frame `i + j * n` at `uv` in it.
+fn sample_frame(albedo: texture_2d_array<f32>, normal_depth: texture_2d_array<f32>, atlas_sampler: sampler, at: AtlasLayer, frame: u32, uv: vec2<f32>) -> array<vec4<f32>, 2> {
+    let texel = 1.0 / f32(at.frame_px);
+    let inside = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
+    // Half a texel in from the frame edge, so filtering stays in the frame.
+    let local = clamp(uv, vec2<f32>(0.5 * texel), vec2<f32>(1.0 - 0.5 * texel));
+    let cell = vec2<f32>(f32(frame % at.n), f32(frame / at.n));
+    let atlas_uv = (cell + local) / f32(at.n);
+    var a = textureSample(albedo, atlas_sampler, atlas_uv, at.layer);
+    let nd = textureSample(normal_depth, atlas_sampler, atlas_uv, at.layer);
+    a.a = select(0.0, a.a, inside);
+    return array<vec4<f32>, 2>(a, nd);
+}
+
+// Three frames blended by `weights` and their coverage.
+fn sample_blend(albedo: texture_2d_array<f32>, normal_depth: texture_2d_array<f32>, atlas_sampler: sampler, at: AtlasLayer, uv0: vec2<f32>, uv1: vec2<f32>, uv2: vec2<f32>, weights: vec3<f32>, frames: vec3<u32>) -> ImpostorSample {
+    let s0 = sample_frame(albedo, normal_depth, atlas_sampler, at, frames.x, uv0);
+    let s1 = sample_frame(albedo, normal_depth, atlas_sampler, at, frames.y, uv1);
+    let s2 = sample_frame(albedo, normal_depth, atlas_sampler, at, frames.z, uv2);
+    let w = weights * vec3<f32>(s0[0].a, s1[0].a, s2[0].a);
+    let wsum = max(w.x + w.y + w.z, 1e-5);
+    var out: ImpostorSample;
+    out.alpha = dot(weights, vec3<f32>(s0[0].a, s1[0].a, s2[0].a));
+    out.albedo = (s0[0].rgb * w.x + s1[0].rgb * w.y + s2[0].rgb * w.z) / wsum;
+    let nrm = (s0[1].xyz * w.x + s1[1].xyz * w.y + s2[1].xyz * w.z) / wsum;
+    out.normal = normalize(nrm * 2.0 - 1.0);
     return out;
 }

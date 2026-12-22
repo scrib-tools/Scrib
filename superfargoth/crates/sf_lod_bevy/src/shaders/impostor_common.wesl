@@ -6,7 +6,7 @@
 // center (node space), @location(1) the corner in [-1, 1]², @location(2)
 // (radius × scale, yaw, atlas layer, 0).
 
-import super::octa::{blend_frames, frame_basis, frame_uv, rotate_y};
+import super::octa::{AtlasLayer, ImpostorSample, blend_frames, frame_basis, frame_uv, rotate_y, sample_blend};
 import bevy_pbr::render::{mesh_functions, mesh_view_bindings::view};
 
 struct ImpostorParams {
@@ -78,37 +78,7 @@ fn impostor_vertex(v: Vertex) -> Impostor {
     return out;
 }
 
-struct ImpostorSample {
-    albedo: vec3<f32>,
-    alpha: f32,
-    // Model-space normal.
-    normal: vec3<f32>,
-}
-
-fn sample_frame(frame: u32, uv: vec2<f32>, layer: u32) -> array<vec4<f32>, 2> {
-    let n = params.grid.x;
-    let texel = 1.0 / f32(params.grid.z);
-    let inside = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
-    // Half a texel in from the frame edge, so filtering stays in the frame.
-    let local = clamp(uv, vec2<f32>(0.5 * texel), vec2<f32>(1.0 - 0.5 * texel));
-    let cell = vec2<f32>(f32(frame % n), f32(frame / n));
-    let atlas_uv = (cell + local) / f32(n);
-    var a = textureSample(albedo_atlas, atlas_sampler, atlas_uv, layer);
-    let nd = textureSample(normal_depth_atlas, atlas_sampler, atlas_uv, layer);
-    a.a = select(0.0, a.a, inside);
-    return array<vec4<f32>, 2>(a, nd);
-}
-
 fn impostor_sample(uv0: vec2<f32>, uv1: vec2<f32>, uv2: vec2<f32>, weights: vec3<f32>, frames: vec3<u32>, layer: u32) -> ImpostorSample {
-    let s0 = sample_frame(frames.x, uv0, layer);
-    let s1 = sample_frame(frames.y, uv1, layer);
-    let s2 = sample_frame(frames.z, uv2, layer);
-    let w = weights * vec3<f32>(s0[0].a, s1[0].a, s2[0].a);
-    let wsum = max(w.x + w.y + w.z, 1e-5);
-    var out: ImpostorSample;
-    out.alpha = dot(weights, vec3<f32>(s0[0].a, s1[0].a, s2[0].a));
-    out.albedo = (s0[0].rgb * w.x + s1[0].rgb * w.y + s2[0].rgb * w.z) / wsum;
-    let nrm = (s0[1].xyz * w.x + s1[1].xyz * w.y + s2[1].xyz * w.z) / wsum;
-    out.normal = normalize(nrm * 2.0 - 1.0);
-    return out;
+    let at = AtlasLayer(params.grid.x, params.grid.z, layer);
+    return sample_blend(albedo_atlas, normal_depth_atlas, atlas_sampler, at, uv0, uv1, uv2, weights, frames);
 }

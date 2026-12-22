@@ -18,6 +18,21 @@ fn canopy_rank(seed: u32) -> f32 {
     return (f32(h) + 0.5) / 65536.0;
 }
 
+/// How far a tree's impostor has come in under its mesh at `d` metres, in sixteenths of its pixels less than all: -16 not at
+/// all, 0 whole. The mesh stands up to `mesh_end` and may lag the camera by `lag` metres, so the impostor is whole from
+/// `lag` before that end; it comes in over the last `band` (a share) before. `mesh_end` 0: no mesh, always whole.
+fn canopy_fade_in_level(d: f32, mesh_end: f32, band: f32, lag: f32) -> i32 {
+    let whole = max(mesh_end - lag, 0.0);
+    if d >= whole {
+        return 0;
+    }
+    let start = whole * (1.0 - band);
+    if d < start {
+        return -16;
+    }
+    return -i32(round(16.0 * (1.0 - saturate((d - start) / max(whole - start, 1e-3)))));
+}
+
 /// How much of clipmap level `level` a sample `spacing` metres wide wants: a level whose cells are finer than the
 /// sample would shimmer, so it fades out as the sample grows from its cell to twice that. The coarsest always counts.
 fn canopy_footprint_weight(level: u32, levels: u32, spacing: f32, finest_texel: f32) -> f32 {

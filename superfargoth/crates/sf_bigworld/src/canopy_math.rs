@@ -24,6 +24,24 @@ pub fn rank(seed: u16) -> f32 {
     (f32::from(h) + 0.5) / 65_536.0
 }
 
+/// How far a tree's impostor has come in under its mesh at `d` metres, in sixteenths of its pixels less than all: -16 not at
+/// all, 0 whole. The mesh stands up to `mesh_end` and may lag the camera by `lag` metres, so the impostor is whole from
+/// `lag` before that end; it comes in over the last `band` (a share) before. `mesh_end` 0: no mesh, always whole.
+#[must_use]
+pub fn fade_in_level(d: f32, mesh_end: f32, band: f32, lag: f32) -> i32 {
+    let whole = (mesh_end - lag).max(0.0);
+    if d >= whole {
+        return 0;
+    }
+    let start = whole * (1.0 - band);
+    if d < start {
+        return -16;
+    }
+    #[allow(clippy::cast_possible_truncation, reason = "0..=16")]
+    let missing = (16.0 * (1.0 - saturate((d - start) / (whole - start).max(1e-3)))).round_ties_even() as i32;
+    -missing
+}
+
 /// How much of clipmap level `level` a sample `spacing` metres wide wants: a level whose cells are finer than the
 /// sample would shimmer, so it fades out as the sample grows from its cell to twice that. The coarsest always counts.
 #[must_use]
@@ -125,6 +143,23 @@ mod tests {
             assert!((near + far - tau(0.6)).abs() < 1e-4, "keep {k}");
         }
         assert_eq!((keep(10.0, 1000.0, 2000.0), keep(9000.0, 1000.0, 2000.0)), (1.0, 0.0));
+    }
+
+    /// The impostor is whole before any mesh can be missing, only ever comes in with distance, and needs no mesh.
+    #[test]
+    fn an_impostor_is_whole_before_its_mesh_ends() {
+        for (end, band, lag) in [(120.0, 0.1, 1.0), (120.0, 0.0, 0.0), (10.0, 0.5, 16.0), (300.0, 0.5, 4.0)] {
+            let mut last = -16;
+            for d in 0..1200_u16 {
+                let d = 0.25 * f32::from(d);
+                let level = fade_in_level(d, end, band, lag);
+                assert!((last..=0).contains(&level) && (d < end - lag || level == 0), "{end} {band} {lag} at {d}: {level}");
+                assert!(d >= (end - lag) * (1.0 - band) || level == -16, "{end} {band} {lag} at {d}: {level}");
+                last = level;
+            }
+            assert_eq!(last, 0);
+        }
+        assert_eq!(fade_in_level(0.0, 0.0, 0.1, 1.0), 0);
     }
 
     /// Every seed has its own rank at an even step inside (0, 1), and seeds that are close, regular or share their low
