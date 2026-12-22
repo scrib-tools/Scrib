@@ -9,6 +9,8 @@
 //! Frame: metres, x and z on the ground plane, y up. This crate names no game format.
 
 mod bands;
+mod canopy;
+mod canopy_clip;
 mod hash;
 mod instance;
 mod ring;
@@ -17,6 +19,8 @@ mod tile;
 pub mod tunables;
 
 pub use bands::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
+pub use canopy::{CanopyCell, CanopyPyramid, CanopySpecies, CanopyTile};
+pub use canopy_clip::{ClipRect, ClipSettings, CoverClipmap};
 pub use instance::{Instance, PackedInstance, PackedTile, TileHeader};
 pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
 pub use source::{InstanceSource, SyntheticForest};
@@ -26,5 +30,9 @@ pub use tile::TileKey;
 mod tests;
 #[cfg(test)]
 mod tests_bands;
+#[cfg(test)]
+mod tests_canopy;
+#[cfg(test)]
+mod tests_canopy_clip;
 #[cfg(test)]
 mod tests_ring;

@@ -1,6 +1,6 @@
 //! Tier band tests (spec big-world-rendering.md "Tiers"): tunables golden, view scale, switch distances, fades.
 
-use crate::tunables::{AGGREGATE_SWITCH_PX, FADE_BAND, MESH_SWITCH_PX, TILE_M, TUNABLES};
+use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_SWITCH_PX, FADE_BAND, MESH_SWITCH_PX, TILE_M, TUNABLES};
 use crate::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 
 // tunables: const (test fixture: the High preset's internal render height)
@@ -44,18 +44,20 @@ fn tunables_golden() {
         (&MESH_SWITCH_PX, "bigworld.mesh.switch_px", 80.0, (20.0, 400.0)),
         (&AGGREGATE_SWITCH_PX, "bigworld.aggregate.switch_px", 3.0, (1.0, 16.0)),
         (&FADE_BAND, "bigworld.fade_band", 0.1, (0.0, 0.5)),
+        (&CANOPY_RADIUS_M, "bigworld.canopy.radius_m", 16_000.0, (2000.0, 64_000.0)),
+        (&CANOPY_TEXEL_M, "bigworld.canopy.texel_m", 32.0, (4.0, 256.0)),
     ];
     for (def, name, default, bounds) in table {
         assert_eq!(def.name(), name);
         assert_eq!(def.default_value(), default, "{name}");
         assert_eq!(def.bounds(), Some(bounds), "{name}");
     }
-    // The fifth def (`bigworld.ring.hysteresis_tiles`) is checked in `tests_ring.rs`.
-    assert_eq!(TUNABLES.len(), 5);
+    // The two counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`), `bigworld.canopy.texels` (`tests_canopy_clip.rs`).
+    assert_eq!(TUNABLES.len(), 8);
     let mut names: Vec<_> = TUNABLES.iter().map(|d| d.name()).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), 5, "names unique");
+    assert_eq!(names.len(), 8, "names unique");
     for (def, ..) in table {
         assert!(names.contains(&def.name()), "{} listed in TUNABLES", def.name());
     }

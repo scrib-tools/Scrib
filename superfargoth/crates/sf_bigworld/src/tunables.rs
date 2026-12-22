@@ -44,4 +44,37 @@ pub const HYSTERESIS_TILES: Def<u32> = def!(count "bigworld.ring.hysteresis_tile
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&TILE_M, &MESH_SWITCH_PX, &AGGREGATE_SWITCH_PX, &FADE_BAND, &HYSTERESIS_TILES];
+pub const CANOPY_RADIUS_M: Def<f32> = def!(float "bigworld.canopy.radius_m" = 16000.0)
+    .range(2000.0, 64000.0)
+    .unit(Unit::Meters)
+    .help("The far forest reaches this far from the camera; past it the ground is bare")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TEXEL_M: Def<f32> = def!(float "bigworld.canopy.texel_m" = 32.0)
+    .range(4.0, 256.0)
+    .unit(Unit::Meters)
+    .help("Size of the finest far forest cell; rounded so that a world tile holds a power of two of them")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TEXELS: Def<u32> = def!(count "bigworld.canopy.texels" = 128)
+    .range(32, 512)
+    .unit(Unit::Count)
+    .help("Cells along the edge of each far forest level (rounded up to a power of two); every further level is twice as wide")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &TILE_M,
+    &MESH_SWITCH_PX,
+    &AGGREGATE_SWITCH_PX,
+    &FADE_BAND,
+    &HYSTERESIS_TILES,
+    &CANOPY_RADIUS_M,
+    &CANOPY_TEXEL_M,
+    &CANOPY_TEXELS,
+];
