@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 A blow that leaves you with less than one health now kills you; before, you stood frozen, neither dead nor able to fight (BG-444). `m2.py fair` plays the first job without extra health.
 - 2026-12-23 Spell sellers teach: the spells you lack with effects and price, paid once, castable at once. People whose stats are computed know the spells their skills can cast.
 - 2026-12-23 Items made in play are kept in the save (`sf/records`); nothing makes one yet.
 - 2026-12-23 Options has a Display page: borderless or windowed, window size, vertical sync; mode and size go back after 15 s unless kept, and survive a restart (OP-2).
