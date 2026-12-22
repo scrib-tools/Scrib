@@ -253,16 +253,27 @@ pub struct PlayerFiles {
 }
 
 impl PlayerFiles {
-    /// The files as the VFS (a mod's layers over the base folders) serves them.
-    ///
-    /// # Errors
-    /// A file is missing or not UTF-8 (a broken package).
-    pub fn from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
+    /// The files as the VFS (a mod's layers over the base folders) serves them. One that is missing or cannot be read
+    /// is one log line with its path and its layer's name, and the shipped file in its place; the others stay the mod's.
+    #[must_use]
+    pub fn from_vfs(vfs: &sf_vfs::Vfs) -> Self {
+        let layer = |p: &sf_vfs::VfsPath| vfs.resolve(p).map_or_else(|| "no layer".to_owned(), |i| vfs.source(i).label().to_owned());
         let text = |path: &str| -> Result<String, String> {
             let p = sf_vfs::VfsPath::new(path).map_err(|e| format!("{path}: {e}"))?;
-            let bytes = vfs.read(&p).map_err(|e| format!("{path}: {e}"))?;
-            String::from_utf8(bytes).map(|t| t.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(t)).map_err(|e| format!("{path}: {e}"))
+            let bytes = vfs.read(&p).map_err(|e| format!("{path} ({}): {e}", layer(&p)))?;
+            let text = String::from_utf8(bytes).map_err(|e| format!("{path} ({}): {e}", layer(&p)))?;
+            Ok(text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text))
         };
+        // The VFS's text when `check` can read it, else the shipped one.
+        let sound = |path: &str, shipped: &str, check: &dyn Fn(&str) -> Result<(), String>| -> String {
+            let named = |e: String| format!("{path} ({}): {e}", sf_vfs::VfsPath::new(path).map_or_else(|_| "?".into(), |p| layer(&p)));
+            text(path).and_then(|t| check(&t).map(|()| t).map_err(named)).unwrap_or_else(|e| {
+                bevy_log::warn!("player files: {e}; the shipped file is used");
+                shipped.to_owned()
+            })
+        };
+        let sheet = |t: &str| mw_combat::parse_sheet(t).map(drop).map_err(|e| e.message);
+        let shipped = Self::from_base();
         let (classes, issues) = mw_combat::weapon_classes::WeaponClasses::or_shipped(text(mw_combat::weapon_classes::WEAPON_CLASSES_PATH));
         for i in issues {
             bevy_log::warn!("combat: {i}");
@@ -282,14 +293,33 @@ impl PlayerFiles {
                 Err(e) => bevy_log::warn!("combat: weapon class sheet {e}; the sword sheet plays"),
             }
         }
-        Ok(Self {
+        // Rules may name rules of another file, so each of the VFS's joins the set only if the whole still builds.
+        let mut rules = shipped.rules.clone();
+        for (i, path) in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH, sf_action::SEAT_RULES_PATH].into_iter().enumerate() {
+            let with = |t: &str| {
+                let mut set = RuleSetBuilder::new();
+                for (j, text) in rules.iter().enumerate() {
+                    set.add_ron(&Origin::Framework, if i == j { t } else { text });
+                }
+                set.build().map(drop).map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
+            };
+            let kept = sound(path, &rules[i], &with);
+            rules[i] = kept;
+        }
+        Self {
             classes,
             movesets,
-            sword_1h: text(mw_combat::SWORD_1H_PATH)?,
-            tactics: text(mw_combat::SWORD_1H_TACTICS_PATH)?,
-            rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
-            first_person: text(mw_graphs::first_person::FIRST_PERSON_PATH)?,
-            creature_sheet: text(mw_combat::CREATURE_SHEET_PATH)?,
+            sword_1h: sound(mw_combat::SWORD_1H_PATH, &shipped.sword_1h, &sheet),
+            tactics: sound(mw_combat::SWORD_1H_TACTICS_PATH, &shipped.tactics, &|t| {
+                sf_combat::npc::Tactics::from_ron(t).map(drop).map_err(|e| e.to_string())
+            }),
+            rules,
+            first_person: sound(mw_graphs::first_person::FIRST_PERSON_PATH, &shipped.first_person, &|t| {
+                mw_graphs::first_person::FirstPersonBody::parse(t).map(drop)
+            }),
+            creature_sheet: sound(mw_combat::CREATURE_SHEET_PATH, &shipped.creature_sheet, &|t| {
+                sf_combat::SheetDef::from_ron(t).map(drop).map_err(|e| e.to_string())
+            }),
             creature_tactics: vfs
                 .read_dir(mw_combat::CREATURE_TACTICS_DIR)
                 .into_iter()
@@ -297,9 +327,12 @@ impl PlayerFiles {
                     sf_vfs::DirEntry::File(p) if std::path::Path::new(p.file_name()).extension().is_some_and(|x| x.eq_ignore_ascii_case("ron")) => Some(p),
                     _ => None,
                 })
-                .filter_map(|p| Some((p.file_name().trim_end_matches(".ron").to_ascii_lowercase(), text(p.as_str()).ok()?)))
+                .filter_map(|p| {
+                    let t = text(p.as_str()).inspect_err(|e| bevy_log::warn!("creature tactics {e}; the default ones play")).ok()?;
+                    Some((p.file_name().trim_end_matches(".ron").to_ascii_lowercase(), t))
+                })
                 .collect(),
-        })
+        }
     }
 
     /// The sheet `text` with its includes filled in from these files.
@@ -469,7 +502,7 @@ pub fn rules_with(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&Compil
 /// `<sheet id>.<move>`, slots `<id>/<clip>`: no two rigs meet); `clips` carries the rigs' slot clips (root tracks).
 ///
 /// # Panics
-/// If the framework rule files do not parse.
+/// If the shipped rule files do not build (a broken package).
 #[must_use]
 pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&CompiledSheet>, rigs: &[CompiledSheet]) -> ActionRules {
     let mut slots = SlotTable::new()
@@ -499,18 +532,26 @@ pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&C
         let root: Arc<dyn RootPath + Send + Sync> = c.clip.clone();
         slots = slots.with_root(&c.slot, root);
     }
-    let mut rules = RuleSetBuilder::new();
     // `IN32c1`: sit and stand on a claimed slot (the interaction shell offers it, `mw_interaction_bevy`).
-    for text in &files.rules {
-        rules.add_ron(&Origin::Framework, text);
-    }
-    if let Some(sheet) = sheet {
+    let framework = |texts: &[String]| {
+        let mut set = RuleSetBuilder::new();
+        for text in texts {
+            set.add_ron(&Origin::Framework, text);
+        }
+        set
+    };
+    let mut rules = framework(&files.rules);
+    for sheet in sheet.into_iter().chain(rigs) {
         sheet.add_rules(&mut rules, &Origin::Mod("bevyrrowind".into()));
     }
-    for rig in rigs {
-        rig.add_rules(&mut rules, &Origin::Mod("bevyrrowind".into()));
-    }
-    ActionRules { rules: rules.build().expect("framework base and traversal rules parse"), slots: Box::new(slots) }
+    let rules = rules.build().unwrap_or_else(|errors| {
+        for e in errors {
+            bevy_log::error!("move rules: {e}");
+        }
+        bevy_log::error!("move rules: the shipped ones are used, without attacks");
+        framework(&PlayerFiles::from_base().rules).build().expect("the shipped move rules build")
+    });
+    ActionRules { rules, slots: Box::new(slots) }
 }
 
 /// The capsule mesh with a facing marker, drawn only when the app runs without dressed characters

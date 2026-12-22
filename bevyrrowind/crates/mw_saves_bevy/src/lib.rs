@@ -680,8 +680,8 @@ fn autosave_on_rest(
     }
 }
 
-/// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
-fn forget_rest(world: &mut World) {
+/// A rest still waiting for its cut, or just over, belongs to the world a load replaces or the main menu ends.
+pub fn forget_rest(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
         pending.0 = None;
     }
