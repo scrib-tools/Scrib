@@ -45,7 +45,7 @@ into it. Not here: carrying props or chair pull-out (IN9), workstation jobs (IN4
   its own polygons (`mw_bake/src/nav.rs` 24, `sf_nav_bake` `DoorVolume`), so corridors already run through a shut
   doorway. Door-state filtering (closed = cost, locked = filtered, NV10a) is **not built**: a locked swing door is
   still on the corridor. A moving leaf pauses while it overlaps a character capsule
-  (`mw_interaction_bevy/src/door_body.rs` `block_sweeps`).
+  (`sf_interaction_bevy/src/door_body.rs` `block_sweeps`).
 - **Directive matches** that a new `DirectiveKind` must extend: `sf_ai` `directive.rs` `name()`, `logical.rs` 154
   (tier-0 transitions); `mw_ai/src/policy.rs` 86 (`options`), 112 (`is_actual_package`); `mw_walkers_bevy`
   `script_ai.rs` 100 (`GetCurrentAIPackage`), `directive_drive.rs` 606 (`serve_routine`). `WindowAct`

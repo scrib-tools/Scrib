@@ -2,4 +2,6 @@
 # One line per verb of records/objects.ron; a verb without one shows its record's `label`.
 verb-relight = Turn on
 verb-snuff = Turn off
+verb-open = Open
+verb-close = Close
 theme-modern = Plain

@@ -2,7 +2,7 @@
 // `at` is the middle of an object's bottom, `yaw` in degrees (0 faces -z). One more box is one more line in `objects`.
 (
     name: "start",
-    description: "Ground, boxes to walk around and jump on, a ramp and stairs",
+    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall",
     hour: Some(10.0),
     cameras: [(name: "overview", eye: (12.0, 8.0, 14.0), target: (0.0, 1.0, 0.0))],
     // The character starts at `start`.
@@ -16,5 +16,9 @@
         (name: "stairs", shape: Stairs(width: 3.0, steps: 10, rise: 0.15, run: 0.3), at: (8.0, 0.0, -10.0), material: Blue),
         // `interact` names a kind of usable object (records/objects.ron). One more lamp is one more line like this.
         (name: "lamp", shape: Box(size: (0.4, 1.2, 0.4)), at: (-2.0, 0.0, 5.0), material: Yellow, interact: Some("sample/lamp")),
+        // A wall of two boxes, and the door in the gap between them. One more door is one more line like the third.
+        (name: "wall-left", shape: Box(size: (1.0, 2.2, 0.2)), at: (1.4, 0.0, 1.0), material: Grey),
+        (name: "wall-right", shape: Box(size: (1.0, 2.2, 0.2)), at: (3.6, 0.0, 1.0), material: Grey),
+        (name: "door", shape: Box(size: (1.2, 2.2, 0.1)), at: (2.5, 0.0, 1.0), material: Dark, interact: Some("sample/door")),
     ],
 )

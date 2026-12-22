@@ -202,9 +202,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
-  `DoorChanged` / `DoorMoved`. The game moves the kinematic body (`mw_interaction_bevy/src/door_body.rs:80`),
-  holds a step that would overlap a character (`door_body.rs:52`), and saves the rest state to the placement
-  overlay (`door.rs:248`, owner `door`).
+  `DoorChanged` / `DoorMoved`. With the `physics` feature `sf_interaction_bevy/src/door_body.rs` moves the
+  kinematic body (`move_bodies` `:192`), holds a step that would touch a character (`block_sweeps` `:160`; it sees
+  characters through their `CharacterCapsule`) and turns the visuals (`follow_pivots` `:246`). A host lists each resident
+  door in `DoorBodies` (`:84`: closed pose, and its own body or the streamed one) and puts a `DoorPivot` on what is
+  drawn. The game's `DoorHook` does that and saves the rest state to the placement overlay
+  (`mw_interaction_bevy/src/door.rs:314`, owner `door`).
 - **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
   rule `RestPlace` follows the player's cell (`mw_rpg_bevy/src/place.rs`): a `RESTING_IS_ILLEGAL` cell offers Wait only, a bed still sleeps.
 - **Rest hook.** An approved `VERB_SLEEP` (`sf_interaction/src/rest.rs:10`) use writes one `RestRequested`

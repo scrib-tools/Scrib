@@ -6,6 +6,7 @@
 
 mod content;
 mod controls;
+mod doors;
 mod hud;
 mod tunables;
 mod usable;
@@ -73,12 +74,14 @@ impl Plugin for SamplePlugin {
             SfCameraPlugin::<Physics>::default(),
         ));
         tunables::add(app);
+        usable::add(app, &content);
+        doors::add(app);
+        // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
         let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));
         for refused in sf_tunables::presets::apply_mod_values(&mut registry, records) {
             warn!("{refused}");
         }
-        usable::add(app, &content);
         app.insert_resource(UiLocalizer(content.strings)).insert_resource(UiRegistryRes(content.screens));
         app.insert_resource(ActiveWorldspace(Some(WorldspaceId::new(&content.level.name))))
             .insert_resource(ActiveLevel(content.level))
