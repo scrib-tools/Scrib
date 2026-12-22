@@ -280,6 +280,8 @@ is selectable only in code), MWScript `Cast` (A4), the cast input (A5b).
 2026-12-22, headless tests (`mw_rpg_bevy::worn::tests`), not run in game. `mw_effects/src/enchant.rs` maps every ENCH type
 with trigger, cost and full charge; `mw_rpg_bevy/src/worn.rs` makes constant ones act on the player while worn. The
 item key is the loadout's `StackId`. `magic.worn.enabled` is off until tried (decided by the agents, owner to confirm).
+The table follows records made in play, a load and a reloaded record file (`worn::follow_records`, called by `created`,
+which also builds the equip rules `PcEquip` again, else nothing made in play could be worn); a worn item keeps its running effect until it is put on again. Worn healing does not revive (stats.md "Operations").
 Left: on strike, breaking Invisibility, NPCs (no `Loadout` while alive).
 
 ## As built (A6, items cast by hand)

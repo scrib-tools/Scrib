@@ -125,8 +125,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
-  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`); strikes
-  and living NPCs' worn items do nothing yet.
+  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
+  in play too (`worn::follow_records`, called by `created.rs`); strikes and living NPCs' worn items do nothing yet.
+- **The dead stay dead**: an op with cause `Effect` never raises a depleted health pool (`sf_stats/src/ops.rs` `apply`).
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic

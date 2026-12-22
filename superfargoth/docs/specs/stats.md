@@ -144,6 +144,10 @@ pub fn tick(table: &StatTable, rules: &Rules, sheet: &mut Sheet, ctx: &TickCtx, 
 - `ApplyCtx { owner: StatOwner, cause: Cause /* carries the tick */, inputs: &Inputs }`; `Inputs` are external
   numbers the content's models need (carried weight, is-player, in combat), supplied by the caller. No clock, no RNG
   inside `sf_stats` (net rule 4); a model that needs randomness gets a seed in `Inputs` (hash of owner, tick).
+- **An effect brings nobody back**: ops with cause `Effect` never raise a depleted `Health` role pool (a heal running on or
+  landing on the dead, an absorb's caster side, a drain that ends, a fortified maximum); their other ops still run, so
+  timers, ends and requests go on. A revival (load, script, rules, debug) has another cause. `OpenMW` keeps a separate
+  death flag instead (`creaturestats.cpp` `setDynamic`, `resurrect`, `ca5e2576`) and also goes on updating the effects.
 - **Pure**: same (sheet, ops, ctx) gives the same sheet bytes. Tested with postcard round-trips.
 
 ### Events (`StatEvent`, data: net rule 8)

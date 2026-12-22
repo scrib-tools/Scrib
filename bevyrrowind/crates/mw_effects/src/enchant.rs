@@ -134,14 +134,15 @@ pub fn map_enchantment(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, e
 }
 
 /// Every ENCH record of `db` by id, and what the mapping changed. A table of its own, not rows of the `SourceTable`: an
-/// enchantment may share its id with a spell.
+/// enchantment may share its id with a spell. A source is named by the key: a record made in play has an empty `id` field.
 #[must_use]
 pub fn enchantments(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, db: &RecordDb) -> (BTreeMap<RecordId, MwEnchantment>, Vec<MapNote>) {
     let mut all = Vec::new();
     let table = db
         .iter::<Enchanting>()
         .map(|(id, e)| {
-            let (mapped, notes) = map_enchantment(fx, g, charge, e);
+            let (mut mapped, notes) = map_enchantment(fx, g, charge, e);
+            mapped.source.id = id.clone();
             all.extend(notes);
             (id.clone(), mapped)
         })

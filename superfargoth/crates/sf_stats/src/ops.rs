@@ -155,6 +155,10 @@ const MAX_DEPTH: u8 = 4;
 /// Runs `ops` in order on `sheet`, recomputes the caches and appends the events. Model calls
 /// see fresh caches. Returns how many ops were rejected (wrong stat kind, unknown index, refused
 /// level-up, model recursion too deep); a rejected op changes nothing.
+///
+/// Ops of [`CauseKind::Effect`] never raise a depleted [`Role::Health`] pool: a heal still running on the dead, one that
+/// lands on them, a drain that ends or a fortified maximum brings nobody back. Everything else they do still happens;
+/// a revival has another cause.
 pub fn apply(
     table: &StatTable,
     rules: &Rules,
@@ -167,17 +171,37 @@ pub fn apply(
     sheet.recompute(table, rules, ctx.inputs);
     let ready_before = rules.leveling.ready(&sheet.view(table));
     let mut run = Run { table, rules, inputs: ctx.inputs, owner: ctx.owner, cause: ctx.cause, out, rejected: 0 };
+    let health = table.role(Role::Health).filter(|_| ctx.cause.kind == CauseKind::Effect && !sheet.building);
+    let mut dead = health.and_then(|h| depleted(table, sheet, h));
     for op in ops {
         run.op(sheet, op, 0);
+        dead = health.and_then(|h| keep_dead(table, sheet, h, dead));
     }
-    sheet.recompute(table, rules, ctx.inputs);
-    sheet.refresh_derived(table, rules, ctx.inputs);
     let rejected = run.rejected;
+    sheet.recompute(table, rules, ctx.inputs);
+    // A plain modifier moves the pool only here, by its rebase.
+    health.and_then(|h| keep_dead(table, sheet, h, dead));
+    sheet.refresh_derived(table, rules, ctx.inputs);
     before.diff(table, sheet, ctx.owner, ctx.cause, out);
     if !ready_before && rules.leveling.ready(&sheet.view(table)) {
         out.push(StatEvent::LevelReady { owner: ctx.owner, cause: ctx.cause });
     }
     rejected
+}
+
+/// The current of `pool` while it is depleted.
+fn depleted(table: &StatTable, sheet: &Sheet, pool: StatIdx) -> Option<f32> {
+    let s = sheet.view(table);
+    s.is_depleted(pool).then(|| s.current(pool))
+}
+
+/// Takes back what an op gave `pool` while it was depleted at `dead`; its current if it is depleted now.
+fn keep_dead(table: &StatTable, sheet: &mut Sheet, pool: StatIdx, dead: Option<f32>) -> Option<f32> {
+    if let (Some(dead), Some(Slot::Pool(s))) = (dead, table.try_slot(pool)) {
+        let p = &mut sheet.pools[usize::from(s)];
+        p.current = p.current.min(dead);
+    }
+    depleted(table, sheet, pool)
 }
 
 /// One fixed tick: recomputes when the sheet or its inputs changed, then regeneration for a

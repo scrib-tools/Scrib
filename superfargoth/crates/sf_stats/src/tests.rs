@@ -657,6 +657,30 @@ fn a_shifting_modifier_does_not_shift_while_building() {
     assert!(!s.changed_since_init());
 }
 
+/// An effect never raises a depleted health pool, whatever its op; the rest of the call happens, and so does a revival.
+#[test]
+fn an_effect_brings_nobody_back() {
+    let (t, r, mut s) = setup();
+    let by = |s: &mut Sheet, kind: CauseKind, ops: &[StatOp]| {
+        let ctx = ApplyCtx { owner: OWNER, cause: cause(kind), inputs: &Inputs::default() };
+        assert_eq!(apply(&t, &r, s, ops, &ctx, &mut Vec::new()), 0);
+        (s.view(&t).current(HEALTH), s.view(&t).max(HEALTH))
+    };
+    let adjust = |pool: StatIdx, delta: f32| StatOp::PoolAdjust { pool, delta, below_zero: true, above_max: true };
+    let (effect, debug) = (CauseKind::Effect, CauseKind::Debug);
+    assert_eq!(by(&mut s, effect, &[adjust(HEALTH, -99.5)]).0, 0.5);
+    assert!(s.view(&t).is_depleted(HEALTH), "less than one is dead");
+    assert_eq!(by(&mut s, effect, &[adjust(HEALTH, 5.0), adjust(STAMINA, -10.0)]).0, 0.5, "a heal");
+    assert_eq!(s.view(&t).current(STAMINA), 70.0, "the rest of the call");
+    assert_eq!(by(&mut s, effect, &[shift(HEALTH, Layer::Temporary, 40.0, 1)]), (0.5, 140.0), "a fortified maximum");
+    assert_eq!(by(&mut s, effect, &[StatOp::RemoveSourceShift(src(1))]), (0.0, 100.0));
+    assert_eq!(by(&mut s, effect, &[adjust(HEALTH, -20.0), adjust(HEALTH, 20.0)]).0, -20.0, "a drain that ends");
+
+    assert_eq!(by(&mut s, debug, &[StatOp::PoolSetCurrent { pool: HEALTH, value: 30.0 }]).0, 30.0, "a revival");
+    assert_eq!(by(&mut s, effect, &[adjust(HEALTH, 5.0)]).0, 35.0, "alive again, it heals");
+    assert_eq!(by(&mut s, effect, &[adjust(HEALTH, -40.0), adjust(HEALTH, 40.0)]).0, -5.0, "dead halfway through a call");
+}
+
 /// `page.rs`: a section lists its named stats, then its group filtered by the companion counter, with each one's progress.
 #[test]
 fn a_sheet_section_filters_by_the_companion_and_reads_the_progress() {

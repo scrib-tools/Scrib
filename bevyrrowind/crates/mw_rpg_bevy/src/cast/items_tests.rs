@@ -79,7 +79,8 @@ fn rig(on: bool) -> Rig {
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .insert_resource(clock);
     crate::stats::add(&mut app, Some(db.clone()));
-    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db));
+    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db.clone()));
+    crate::created::add(&mut app, db);
     crate::item_use::add(&mut app);
     app.insert_resource(sf_world_bevy::WorldOverlay::default());
     app.init_resource::<ActivePlacements>().init_resource::<sf_world_bevy::PlacementSpawners>();
@@ -186,6 +187,60 @@ fn a_chosen_ring_is_worn_cast_spent_refused_and_refilled() {
     assert_eq!((r.charge(ring), r.item()), (Some(left + 6.0), Some(ring)));
     r.wait(24 * 60);
     assert_eq!((r.charge(ring), r.variant()), (None, Some(TagId::of("self"))), "full is no attribute, and it casts again");
+}
+
+/// While playing nothing is skipped: the clock goes on by itself, and each game minute gives its two seconds' worth.
+#[test]
+fn charge_comes_back_minute_by_minute_while_playing() {
+    let mut r = rig(true);
+    let ring = r.give(RING, 1);
+    r.pick(ring);
+    r.cast();
+    let spent = r.charge(ring).expect("spent");
+    let advance = |time: Res<Time<Fixed>>, mut clock: ResMut<GameClock>| clock.advance(time.delta());
+    r.app.add_systems(bevy_app::FixedUpdate, advance.in_set(sf_sky_bevy::SkySystems::Clock));
+    r.app.world_mut().resource_mut::<GameClock>().paused = false;
+    let mut seen = vec![spent];
+    // 10 s of play at 60 ticks a second, and a few ticks for the first minute's start.
+    for _ in 0..610 {
+        r.app.update();
+        let now = r.charge(ring).expect("not full yet");
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+    }
+    assert_eq!(seen.len(), 6, "once a game minute: {seen:?}");
+    for pair in seen.windows(2) {
+        assert!((pair[1] - pair[0] - 0.1).abs() < 1e-3, "2 s at 0.05 a second: {seen:?}");
+    }
+    r.app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
+    for _ in 0..240 {
+        r.app.update();
+    }
+    assert_eq!(r.charge(ring), seen.last().copied(), "nothing while the game is paused");
+}
+
+/// An enchantment made in play: its item is cast, costs its charge, and is gone with the game it was made in.
+#[test]
+fn a_ring_enchanted_in_play_is_cast_and_spent() {
+    let mut r = rig(true);
+    let (base, cost) = (r.strength(), r.cost());
+    let db = r.app.world().resource::<ItemRecords>().0.clone();
+    let mut magic = db.get::<Enchanting>(&RecordId::new(&format!("{RING}_e"))).unwrap().clone();
+    (magic.effects[0].min_magnitude, magic.effects[0].max_magnitude) = (13, 13);
+    let ench = crate::created::get_or_create(r.app.world_mut(), "ENCH", "enchantment", &magic).unwrap();
+    let item = Clothing { enchanting: ench.as_str().into(), ..db.get::<Clothing>(&RecordId::new(RING)).unwrap().clone() };
+    let item = crate::created::get_or_create(r.app.world_mut(), "CLOT", "ring", &item).unwrap();
+    let ring = r.give(item.as_str(), 1);
+    r.pick(ring);
+    assert!(r.bag().is_equipped(ring), "choosing puts it on");
+    r.cast();
+    assert_eq!((r.strength(), r.charge(ring)), (base + 13.0, Some(MAX - cost)));
+    r.wait(24 * 60);
+    assert_eq!(r.charge(ring), None, "it refills");
+    crate::created::replace(r.app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+    r.run();
+    assert_eq!((r.item(), r.variant()), (None, None), "another game's records");
 }
 
 #[test]
