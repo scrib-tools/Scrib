@@ -40,6 +40,8 @@ def stand(done, seconds, guard):
             ex('send_mouse_button', button='Right', duration_ms=3000)
             held = time.time() + 3.05
         time.sleep(.2)
+    if not find('You have died'):
+        print(console('ai.near 8'), flush=True)  # a foe that stopped: what it thinks (BG-435)
     return hits_by(FOE)[before:]
 
 
