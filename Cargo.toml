@@ -22,6 +22,8 @@ bevy_diagnostic = { version = "0.20", default-features = false }
 bevy_ecs = { version = "0.20", default-features = false }
 bevy_log = { version = "0.20", default-features = false }
 bevy_audio = { version = "0.20", default-features = false }
+# bevy_audio's own decoder crate, same version: sf_audio_bevy tries a sound file at load. Codecs come with bevy_audio's features.
+rodio = { version = "0.22", default-features = false }
 bevy_mesh = { version = "0.20", default-features = false }
 bevy_platform = { version = "0.20", default-features = false }
 bevy_reflect = { version = "0.20", default-features = false }

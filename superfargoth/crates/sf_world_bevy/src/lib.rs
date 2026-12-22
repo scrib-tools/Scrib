@@ -326,3 +326,6 @@ mod park_tests;
 // Queued spawns (IN38b3a): a placement waits for its model, then spawns into its loaded cell.
 #[cfg(test)]
 mod tests_pending;
+// A long life of borders, doors and loads: nothing the streaming holds grows (lane solid, row 1).
+#[cfg(test)]
+mod long_life_tests;

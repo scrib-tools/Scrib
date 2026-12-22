@@ -73,7 +73,8 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 - [ ] FB-7 **Nightly check** on the owner's laptop, about ten minutes (§6; owner 2026-12-21: yes): script, scheduler entry, history.
 - [~] 1.2 Bench gates at 16.7 ms (2026-12-21); left: the per-preset table (FB-6) and `flight`'s origin-shift spikes. `docs/ledger/perf.md`.
 - [~] 1.22 **CPU frame plan** (owner, confirmed 2026-12-20): next F4b one static vertex layout at bake, F5 fewer command buffers, F6
-  PostUpdate scans, F7 standing GPU (atmosphere LUT slicing, half-rate SSPR), F8 culling per view. Full row; `docs/ledger/perf.md`.
+  PostUpdate scans, F7 standing GPU (atmosphere LUT slicing, half-rate SSPR), F8 culling per view (the walk's largest main-thread cost, 2 ms
+  over its line: BG-451). Full row; `docs/ledger/perf.md`.
 - [~] 1.25 **CPU waste program**: switches CW-1..CW-17 built, on by default except the lamp cache; next CW-4 S3 (static lamp cache),
   CW-5 submit cost, CW-10. Full row; `docs/reviews/frame-waste-audit-2026-11-16.md`.
 - [~] 1.28 **Live feature switches**: next FS-L4..L8 (lamps, water, rain, particles), FS-C2 GPU ms per switch, FS-P preset coverage.
@@ -120,6 +121,7 @@ The player can: make a character, wake up in the world, save, quit, come back to
 The player can: get a quest, find the way with journal and map, solve it, get paid.
 
 - [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17).
+  Scripts answer a use and scripted beds offer sleep, merged 2026-12-23.
   `docs/roadmaps/dialogue-quests.md`.
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
@@ -143,6 +145,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
+  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Left: sticking arrows, crossbow and throwing, sound, archers.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger
@@ -184,7 +187,7 @@ Waits until milestone 4 of section 3 is done (2026-12-22); until then its builde
 - [~] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
   the list of what the engine lacks. No spec yet: one short spec first.
-  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Next: slice 4, an item.
+  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Items and a person to talk to merged 2026-12-23. Next: a creature to fight.
 
 ## 5. In the background: the whole of Morrowind
 
@@ -242,7 +245,8 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.3 **Physics follow-ups**: PH-11, PH-18 wait; slice 13. `specs/physics-fix-plan.md`.
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
-- [ ] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
+- [~] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
+  IN49a, what a use does as data, merged 2026-12-23. Next IN49b: the game's host and the test level `touch-lab` (BG-449 first).
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
 - [~] **Groundcover**: blades accepted and on; the rest of its build plan in `superfargoth/docs/specs/groundcover.md`.

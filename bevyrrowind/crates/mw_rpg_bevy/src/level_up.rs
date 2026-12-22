@@ -144,7 +144,7 @@ fn screens() -> UiRegistry {
     UiRegistry::build(&db).0
 }
 
-fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+pub(crate) fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
     let Some(l) = l.filter(|l| l.has(key)) else { return key.to_owned() };
     let mut fluent = FluentArgs::new();
     for (k, v) in args {

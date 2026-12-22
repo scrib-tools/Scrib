@@ -21,9 +21,10 @@
 //!   third-person movement, where the shoulder framing made the centre dot read as the body walking
 //!   diagonally). The focus ray still goes through the screen centre in both views (`OpenMW`
 //!   `World::getFocusObject`, see [`crate::Focus`]): in third person the use prompt names what Use
-//!   acts on. TODO: a reticle while aiming (bow, spell) in third person. Hidden while the lock-on marker is on
+//!   acts on. Aiming or drawing a bow it shows in third person too, inside the reticle's ring
+//!   ([`HudReticle`], from [`crate::aiming::PlayerAim`]: the ring closes in with the draw). Hidden while the lock-on marker is on
 //!   screen (`sf_combat_bevy::LockMarkerShown`): the marker is the same dot moved onto the target
-//!   (`crate::combat`).
+//!   (`crate::combat`); not while Guard aims past the lock.
 //! - **Use prompt**: from [`crate::Focus`] (the game's `OpenMW` focus ray; the action layer's own
 //!   focus, `sf_action::Prompt`, isn't fed by the game yet). The glyph is the Use binding's,
 //!   following rebinds and the device; a target with no verb (a creature, a fixed light) shows
@@ -36,17 +37,18 @@ use bevy_camera::visibility::Visibility;
 use bevy_transform::prelude::*;
 use mw_game_core::breath::Breath;
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
-use sf_camera::ViewChoice;
+use sf_camera::{AimStage, ViewChoice};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{HudBar, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
+use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
 
+use crate::aiming::PlayerAim;
 use crate::{Focus, FocusTarget, PlayerMode};
 
 /// The HUD's screen id (its `ui.screen` record is `mw_exterior_bevy::pause_menu`'s).
@@ -87,6 +89,7 @@ pub fn bar_values(table: &StatTable, stats: &Stats) -> Vec<(&'static str, f32, f
 /// the screens themselves come from `SfScreensPlugin` (`dialogue::add`).
 pub fn add(app: &mut App) {
     app.init_resource::<HudView>()
+        .init_resource::<HudReticle>()
         .add_systems(Startup, spawn_root)
         .add_systems(Update, (drive_hud.after(crate::FocusUpdate), show_hud).before(ScreenSystems::Sync));
 }
@@ -164,7 +167,7 @@ fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
 
 /// Player state → [`HudView`] (written only on a change, so the HUD resyncs only then). The bars
 /// read the local player's sheet ([`bar_values`]); without one there are none.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn drive_hud(
     (mode, breaths): (Res<PlayerMode>, Query<&Breath>),
     focus: Res<Focus>,
@@ -172,7 +175,8 @@ fn drive_hud(
     localizer: Option<Res<UiLocalizer>>,
     lock_shown: Option<Res<LockMarkerShown>>,
     cams: Query<(&GlobalTransform, &PlayerCamera)>,
-    mut view: ResMut<HudView>,
+    aim: Option<Res<PlayerAim>>,
+    (mut view, mut reticle): (ResMut<HudView>, ResMut<HudReticle>),
 ) {
     let localizer = localizer.as_deref();
     let sheet = players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s);
@@ -191,7 +195,10 @@ fn drive_hud(
     // Third person shows no centre dot (souls-likes: no reticle in free movement; the off-centre
     // shoulder framing makes a centre dot read as the body walking diagonally, WALK-1 2026-11-12).
     let first_person = cams.iter().next().is_none_or(|(_, c)| c.view() == ViewChoice::FirstPerson);
-    let want = HudView { bars, heading, crosshair: mode.body.is_some() && first_person && !locked, prompt };
+    let aim = aim.map(|a| *a).filter(|_| mode.body.is_some()).unwrap_or_default();
+    let dot = aim.stage == AimStage::Aim || ((first_person || aim.stage == AimStage::Draw) && !locked);
+    reticle.set_if_neq(HudReticle(aim.reticle()));
+    let want = HudView { bars, heading, crosshair: mode.body.is_some() && dot, prompt };
     view.set_if_neq(want);
 }
 
@@ -390,6 +397,25 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         app.world_mut().resource_mut::<PlayerMode>().on = false;
         frames(&mut app, 1);
         assert_eq!(hud_root(&mut app).1, Visibility::Hidden, "hidden on the free camera");
+    }
+
+    /// Third person: no ring and no dot, both while a bow is drawn or aimed; a lock keeps the dot on its target until Guard aims
+    /// past it. No player body, no ring.
+    #[test]
+    fn the_reticle_is_there_while_a_shot_is_drawn_or_aimed() {
+        let mut app = app();
+        let shown = |app: &mut App, aim: PlayerAim, marker: bool| {
+            app.insert_resource(aim).insert_resource(LockMarkerShown(marker));
+            app.world_mut().run_system_cached(drive_hud).unwrap();
+            (app.world().resource::<HudReticle>().0, app.world().resource::<HudView>().crosshair)
+        };
+        let aim = |stage, locked| PlayerAim { stage, drawn: 0.5, locked };
+        assert_eq!(shown(&mut app, PlayerAim::default(), false), (None, false));
+        assert_eq!(shown(&mut app, aim(AimStage::Draw, false), false), (Some(0.5), true));
+        assert_eq!(shown(&mut app, aim(AimStage::Draw, true), true), (Some(0.5), false));
+        assert_eq!(shown(&mut app, aim(AimStage::Aim, false), true), (Some(0.5), true));
+        app.world_mut().resource_mut::<PlayerMode>().body = None;
+        assert_eq!(shown(&mut app, aim(AimStage::Aim, false), false), (None, false));
     }
 
     /// `IN47d`: a lit carryable candle prompts `E Take Candle  Q Snuff`; an owned one holds Take on

@@ -304,6 +304,7 @@ SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewpor
 RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
+CB-26 | awaiting owner | [combat](visual-checks/combat.md) | The bow: arrow along its flight, held pose, where it lands, drink and casts beside it (scene level-archery, 2026-12-22)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
@@ -355,6 +356,7 @@ TV-1 | awaiting owner (2026-12-16) | [player-ui](visual-checks/player-ui.md) | B
 DJ-15 | PASS 2026-12-01 (UI readability -> ui-adapter U-P9) | [player-ui](visual-checks/player-ui.md) | Quick replies under a greeting: 2-3 timed replies, a pick answers, "I'd like a word." opens the window, ignore fades (scene level-talk-lab, DQ-39d)
 DJ-11 | FAIL 2026-12-01 (BG-129..131) | [player-ui](visual-checks/player-ui.md) | Checks and gated options: Arrille's Mercantile gate shows have/need, the Speechcraft check its odds, a failure stays locked until the skill rises, the skill interjection (scene level-talk-lab, DQ-42b)
 DJ-16 | FAIL 2026-12-01 (BG-132, BG-133) | [player-ui](visual-checks/player-ui.md) | Two NPCs talk to each other: turns with gaps, read close by and not from afar, walking up catches the end, a rumour teaches a topic (scene level-talk-lab, DQ-45c)
+DJ-17 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Followed quest: journal button, HUD line top right (off by default); `view "Seyda Neen" --set quests.hud.tracked_line=always`, Fargoth's ring (2026-12-22)
 DJ-7 | FAIL 2026-12-01 (voices PASS, barks BG-134) | [player-ui](visual-checks/player-ui.md) | Voice barks: each lab NPC greets in its Morrowind voice with a subtitle, `7` theft seen / `8` fight starts get the nearest NPC's line, no back-to-back repeat (scene level-talk-lab, DQ-25b)
 SV-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Quicksave / quickload; load sometimes spawns below the floor
 PP-1 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | F3 perf panel (CW-17, release build): numbers refresh, bound-by matches the feel, flipping a CW switch moves them (2026-11-16)

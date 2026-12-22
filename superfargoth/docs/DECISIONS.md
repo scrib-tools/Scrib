@@ -2435,3 +2435,13 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (decided by the agents, owner to confirm) Missing signs come from fonts the framework ships, never from system fonts (`ui.md` "Fallback fonts").
 - 2026-12-22 (decided by the agents, owner to confirm) Worn effects are compared with what is worn each tick, so no way of losing an item leaves its effect
   behind. An item cast plays the cast move; the next-spell key skips items that are not worn.
+- 2026-12-22 (decided by the agents, owner to confirm) What a data verb does is a record of its own (`sf.interact.outcome`), matched like a binding; the
+  framework runs states and noise, the host the rest (`interaction-outcomes.md`).
+- 2026-12-22 (decided by the agents, owner to confirm) A shot is a hit row of the move sheet; damage, poise, skill and traits are fixed at release. Guard aims
+  with a bow and does not cancel the draw (`combat-delivery.md`).
+- 2026-12-22 (decided by the agents, owner to confirm) Navmesh link limits are read from the move rule files at bake time, on the walkers' body, never set for
+  the navmesh; a world bake looks for links only with `ai.nav.link.enabled`, synthetic levels always.
+- 2026-12-22 (decided by the agents, owner to confirm) The sample places items and people with the level's `placed` lines, their shape is in the record only; its
+  dialogue is the engine's own rule format, its facts live in the dialogue memory.
+- 2026-12-22 (decided by the agents, owner to confirm) A script's waiting use runs once per `Activate`; OpenMW would repeat it.
+- 2026-12-23 (decided by the agents, owner to confirm) The navmesh keeps every slope the mover walks: its limit is `MoverParams::max_slope_deg`, no number of its own.

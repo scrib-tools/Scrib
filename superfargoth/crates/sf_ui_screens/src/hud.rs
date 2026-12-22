@@ -7,6 +7,10 @@
 //!
 //! Quiet marks ([`HudMarks`]): any system shows a short line in the top-right corner while a state lasts (a level-up
 //! ready); keyed by id, in id order, one muted text each (`.sf-hud-mark.<id>`).
+//!
+//! The reticle ([`HudReticle`]): a ring round the screen's centre while a shot is aimed or drawn. It closes in as the draw
+//! grows and at full draw it takes the accent's colour (`.sf-hud-reticle-ring.full`). `#sf-hud-reticle` is its box at no
+//! draw, so a theme sets its size there; how small it gets is [`ScreenColors::reticle_closed`].
 
 use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
@@ -101,6 +105,11 @@ pub struct HudView {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HudMarks(pub std::collections::BTreeMap<String, String>);
 
+/// The aiming reticle: the draw's share, 0 nothing drawn to 1 full; `None` hides it. Of its own, as it changes every frame of
+/// a draw and [`HudView`] is synced whole.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct HudReticle(pub Option<f32>);
+
 /// On the HUD screen's root (a `UiScreenRoot` on the HUD layer): builds and syncs the HUD.
 #[derive(Component, Clone, Copy, Debug, Default)]
 #[require(Node)]
@@ -116,6 +125,7 @@ pub struct HudParts {
     bars: KeyedChildren<String>,
     compass_heading: Entity,
     crosshair: Entity,
+    reticle: [Entity; 2],
     prompt: Entity,
     prompt_glyph: Entity,
     prompt_text: Entity,
@@ -174,6 +184,11 @@ impl HudParts {
 
     pub fn crosshair(&self) -> Entity {
         self.crosshair
+    }
+
+    /// The reticle's box and its ring.
+    pub fn reticle(&self) -> [Entity; 2] {
+        self.reticle
     }
 }
 
@@ -244,6 +259,7 @@ pub(crate) fn spawn_hud(
                 ChildOf(root),
             ))
             .id();
+        let reticle = spawn_reticle(&mut commands, root, &colors);
         let prompt = commands
             .spawn((
                 part("sf-hud-prompt"),
@@ -268,6 +284,7 @@ pub(crate) fn spawn_hud(
             bars: KeyedChildren::new(bars),
             compass_heading,
             crosshair,
+            reticle,
             prompt,
             prompt_glyph,
             prompt_text,
@@ -570,6 +587,62 @@ pub(crate) fn sync_hud_marks(mut commands: Commands, marks: Option<Res<HudMarks>
             }
         }
         hud.marks_shown = Some(marks.clone());
+    }
+}
+
+/// The reticle's box, centred in a full-screen row whatever size a theme gives it, and its ring.
+fn spawn_reticle(commands: &mut Commands, root: Entity, colors: &ScreenColors) -> [Entity; 2] {
+    let centred = Node { align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
+    let whole = Val::Percent(100.0);
+    let screen = commands
+        .spawn((
+            part("sf-hud-reticle-screen"),
+            Node { position_type: PositionType::Absolute, width: whole, height: whole, ..centred.clone() },
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .id();
+    let size = Val::Px(colors.reticle);
+    let area = commands
+        .spawn((part("sf-hud-reticle"), Node { width: size, height: size, display: Display::None, ..centred }, Pickable::IGNORE, ChildOf(screen)))
+        .id();
+    let ring = commands
+        .spawn((
+            part("sf-hud-reticle-ring"),
+            Node { width: whole, height: whole, border: UiRect::all(Val::Px(colors.reticle_line)), border_radius: BorderRadius::MAX, ..Node::default() },
+            BorderColor::all(colors.text),
+            Pickable::IGNORE,
+            ChildOf(area),
+        ))
+        .id();
+    [area, ring]
+}
+
+/// [`HudReticle`] → the ring's size and its `full` look, written only on a change.
+pub(crate) fn sync_reticle(
+    mut commands: Commands,
+    reticle: Option<Res<HudReticle>>,
+    colors: Res<ScreenColors>,
+    huds: Query<Ref<HudParts>>,
+    mut nodes: Query<&mut Node>,
+    mut last: Local<Option<HudReticle>>,
+) {
+    let now = reticle.map(|r| *r).unwrap_or_default();
+    let changed = last.replace(now) != Some(now);
+    let share = now.0.map(|s| s.clamp(0.0, 1.0));
+    for hud in huds.iter().filter(|h| changed || h.is_added()) {
+        let [area, ring] = hud.reticle;
+        if let Ok(mut node) = nodes.get_mut(area) {
+            show(&mut node, share.is_some());
+        }
+        let Some(share) = share else { continue };
+        if let Ok(mut node) = nodes.get_mut(ring) {
+            let size = Val::Percent(100.0 * (1.0 - share * (1.0 - colors.reticle_closed)));
+            (node.width, node.height) = (size, size);
+        }
+        let full = share >= 1.0;
+        let color = if full { colors.accent } else { colors.text };
+        commands.entity(ring).insert((classes("sf-hud-reticle-ring", &[("full", full)]), BorderColor::all(color)));
     }
 }
 

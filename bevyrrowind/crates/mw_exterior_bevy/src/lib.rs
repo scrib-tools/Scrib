@@ -40,6 +40,8 @@ mod player_view_options_tests;
 #[cfg(test)]
 mod come_back_tests;
 #[cfg(test)]
+mod long_life_tests;
+#[cfg(test)]
 mod npc_slots_reach_tests;
 mod shelter_casters;
 #[cfg(test)]

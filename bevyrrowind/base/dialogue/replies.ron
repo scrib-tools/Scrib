@@ -7,8 +7,9 @@
 // A reply's `effects` (sf_rpg DialogueEffect) are what picking it does beyond memory.
 (
     rules: [
-        // Attachers: which set a greeting offers. A guard asks every 2 minutes at most; anyone
-        // else only when they like the player well enough.
+        // Attachers: which set a greeting offers. A guard asks again 2 minutes after an
+        // answer, or `dialogue.replies.gap_s` after being ignored; anyone else only when they like the
+        // player well enough.
         (
             id: "replies.guard",
             concept: Named("replies.bark.greet"),

@@ -67,7 +67,7 @@ fn rules() -> ActionRules {
     ActionRules { rules: RuleSet::from_ron(&BASE_RULES).expect("base rules"), slots: Box::new(slots) }
 }
 
-fn app(fps: u32) -> App {
+pub(super) fn app(fps: u32) -> App {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((SfActionPlugin::<Statics>::default(), SfCameraPlugin::<Statics>::default()))
@@ -79,7 +79,7 @@ fn app(fps: u32) -> App {
 
 /// A character at a level spawn (spawn yaw: degrees, 0 = -z) and a player camera on it, looking
 /// the way the character faces.
-fn spawn_at(app: &mut App, spawn: &str) -> (Entity, Entity) {
+pub(super) fn spawn_at(app: &mut App, spawn: &str) -> (Entity, Entity) {
     let level = level();
     let s = level.spawn(spawn).unwrap_or_else(|| panic!("no spawn {spawn}"));
     let yaw = sf_camera::wrap_angle(s.yaw.to_radians() + PI);
@@ -96,30 +96,30 @@ fn spawn_body(app: &mut App, feet: Vec3, yaw: f32) -> (Entity, Entity) {
     (player, camera)
 }
 
-fn camera(app: &App, e: Entity) -> &PlayerCamera {
+pub(super) fn camera(app: &App, e: Entity) -> &PlayerCamera {
     app.world().get::<PlayerCamera>(e).expect("player camera")
 }
 
-fn camera_mut(app: &mut App, e: Entity) -> Mut<'_, PlayerCamera> {
+pub(super) fn camera_mut(app: &mut App, e: Entity) -> Mut<'_, PlayerCamera> {
     app.world_mut().get_mut::<PlayerCamera>(e).expect("player camera")
 }
 
-fn pose(app: &App, e: Entity) -> CameraPose {
+pub(super) fn pose(app: &App, e: Entity) -> CameraPose {
     *camera(app, e).pose().expect("a pose after the first frame")
 }
 
 /// The drawn body's root.
-fn root(app: &App, player: Entity) -> Vec3 {
+pub(super) fn root(app: &App, player: Entity) -> Vec3 {
     let body = app.world().get::<ActionBody>(player).unwrap();
     let t = app.world().get::<Transform>(player).unwrap();
     WorldPos::ORIGIN.delta_f32(body.frame_origin.offset(t.translation))
 }
 
-fn at(p: WorldPos) -> Vec3 {
+pub(super) fn at(p: WorldPos) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(p)
 }
 
-fn run(app: &mut App, frames: usize) {
+pub(super) fn run(app: &mut App, frames: usize) {
     for _ in 0..frames {
         app.update();
     }
@@ -131,7 +131,7 @@ fn full_arm() -> f32 {
     o.distance.normal.hypot(o.shoulder_offset)
 }
 
-fn eye_radius() -> f32 {
+pub(super) fn eye_radius() -> f32 {
     CollisionParams::default().radius
 }
 
@@ -305,7 +305,7 @@ fn zoom_eases_the_arm_within_its_limits() {
 }
 
 /// A lockable target entity at `feet`.
-fn spawn_target(app: &mut App, feet: Vec3) -> Entity {
+pub(super) fn spawn_target(app: &mut App, feet: Vec3) -> Entity {
     app.world_mut().spawn((Lockable::default(), Transform::from_translation(feet))).id()
 }
 
@@ -584,4 +584,36 @@ fn the_lens_is_the_setting_and_the_speed_layer_together() {
     }
     app.world_mut().entity_mut(camera).remove::<PlayerCamera>();
     assert!((fov(&app) - 90f32.to_radians()).abs() < 1e-6);
+}
+
+/// Aiming narrows the view from the field of view the player chose, and letting go is exactly that one again.
+#[cfg(feature = "projection")]
+#[test]
+fn aiming_narrows_from_the_chosen_field_of_view_and_comes_back_to_it() {
+    use bevy_camera::{PerspectiveProjection, Projection};
+    for setting in [70f32, 95.0] {
+        let mut app = App::new();
+        app.add_systems(bevy_app::Update, apply_fov);
+        let mut cam = PlayerCamera::new(Entity::PLACEHOLDER);
+        cam.settings.fov_world = setting;
+        let aim = AimParams { narrow: 0.2, ..AimParams::default() };
+        let camera = app.world_mut().spawn((cam, Projection::Perspective(PerspectiveProjection::default()))).id();
+        let mut hold = |stage: AimStage| {
+            let mut last = f32::NAN;
+            for _ in 0..240 {
+                app.world_mut().get_mut::<PlayerCamera>(camera).unwrap().aiming.update(stage, true, &aim, 1.0 / 60.0);
+                app.update();
+                let Some(Projection::Perspective(p)) = app.world().get::<Projection>(camera) else { panic!("a perspective") };
+                last = p.fov;
+            }
+            last
+        };
+        let chosen = setting.to_radians();
+        assert_eq!(hold(AimStage::Off).to_bits(), chosen.to_bits(), "{setting}");
+        for _ in 0..2 {
+            let narrow = hold(AimStage::Aim);
+            assert!(((narrow * 0.5).tan() / (chosen * 0.5).tan() - 0.8).abs() < 1e-5, "{setting}: {narrow}");
+            assert_eq!(hold(AimStage::Off).to_bits(), chosen.to_bits(), "{setting}");
+        }
+    }
 }

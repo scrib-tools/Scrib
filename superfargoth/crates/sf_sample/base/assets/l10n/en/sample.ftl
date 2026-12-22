@@ -4,4 +4,27 @@ verb-relight = Turn on
 verb-snuff = Turn off
 verb-open = Open
 verb-close = Close
+verb-take = Pick up
+put-down = Put down
+items-title = What you have
+items-about = Choose one to hold it, again to put it away
+items-none = Nothing yet
+item-stone = Stone
+item-plank = Plank
 theme-modern = Plain
+
+# What people say (records/people.ron): a line's `response` is its key here, a topic `x` is called `topic-x`.
+verb-talk = Talk to
+dialogue-goodbye = Goodbye
+person-ann = Ann
+topic-door = The door
+topic-stone = The stone
+ann-hello = Hello. I have not seen you before.
+ann-again = Hello again.
+ann-door = It opens both ways. Mind who stands behind it.
+ann-stone = There is a stone lying west of here. I could use it.
+ann-stone-done = It holds my papers down. Thank you.
+ann-give = Here is a stone for you.
+ann-later = Maybe later.
+ann-thanks = Just right. Take this plank for it.
+ann-fine = No hurry.

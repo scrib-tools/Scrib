@@ -44,7 +44,8 @@ screen and Continue.
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
-  `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
+  `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
+  player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
   locals/globals). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
@@ -108,11 +109,13 @@ saves). Every load sets them, also to none. While an unreadable blob is kept, bo
   `.bak` then takes its place.
 
 ## No game, no save
-Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished.
+Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished. A fade under way ends with the world, its black node too (`FadeTransition::reset`).
 
 ## The round-trip test
 `bevyrrowind/crates/mw_exterior_bevy/src/come_back_tests.rs`: leave, Continue in a fresh run, every registered section equal. A new section
 gets data in its `play`, or the test names it. The door fade is stood in for; the player's `arrive` is the real one.
+`long_life_tests.rs` beside it plays the same evening for 40 rounds of New game, death, menu and Continue; `sf_diag_bevy::Levels` names
+what grows (a saved part by its size).
 
 ## Known limits
 No load-side identity check or mod diff (save.md S3); no save during dialogue; host `PlayerKey` is

@@ -10,7 +10,7 @@ use tes3::esp::{Class, NpcFlags};
 
 use super::*;
 use crate::cast::CastRequest;
-use crate::effects::test_records::{AUTO_SPELL, CASTER, CASTER_CLASS, HEAL_SPELL, NPC_SPELL, RACE_POWER, add_caster};
+use crate::effects::test_records::{AUTO_SPELL, CASTER, CASTER_CLASS, HEAL_SPELL, NPC_SPELL, RACE_POWER, TARGET_SPELL, add_caster};
 
 /// The seller (100 gold, autocalc, of a race with a power; its record lists [`NPC_SPELL`] and gives it [`AUTO_SPELL`]) and the
 /// player with `gold`. The seller's book holds `book`, the player's nothing.
@@ -204,4 +204,21 @@ fn a_spell_is_refused_when_the_gold_is_short() {
     assert_eq!((refused(&events), gold(&app)), (vec![EntryRefusal::TooExpensive], 1));
     stat_tick(&mut app);
     assert_eq!(knows(&mut app, AUTO_SPELL), 0);
+}
+
+/// BG-450: a spell the game cannot cast yet is in the list with why, once, and costs nobody anything.
+#[test]
+fn a_spell_that_does_nothing_yet_is_shown_and_not_sold() {
+    let (mut app, dialogue) = seller(1000, &[TARGET_SPELL]);
+    app.insert_resource(words());
+    let screen = open_service(&mut app, dialogue, MwService::Spells);
+    let why = label("magic-not-yet");
+    assert_eq!(view(&mut app, screen).row(&row(TARGET_SPELL)).unwrap().reason, Some(RowReason::Refused(why.clone())));
+    let labels = app.world().resource::<ServiceLabels>();
+    assert_eq!(labels.text(&why.0), "Spells that fly at a target cannot be cast yet.");
+    assert!(!labels.text(&spell_effects_label(&id(TARGET_SPELL)).0).contains("cannot be cast"), "said once");
+    let events = buy_from(&mut app, screen, MwService::Spells, row(TARGET_SPELL));
+    assert_eq!((refused(&events), gold(&app)), (vec![EntryRefusal::Refused(why)], 1000));
+    stat_tick(&mut app);
+    assert_eq!(knows(&mut app, TARGET_SPELL), 0);
 }

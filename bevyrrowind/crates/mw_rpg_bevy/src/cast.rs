@@ -277,7 +277,7 @@ mod bolts_tests;
 #[cfg(test)]
 mod bolts_burst_tests;
 #[cfg(test)]
-mod bolt_look_tests;
+pub(crate) mod bolt_look_tests;
 #[cfg(test)]
 mod fx_tests;
 #[cfg(test)]

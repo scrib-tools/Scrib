@@ -582,6 +582,15 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn world(&mut self, target: &Target, read: WorldRead<'_>) -> Option<f64> {
         self.inner.world(target, read)
     }
+    fn on_activate(&mut self, target: &Target) -> Option<bool> {
+        self.inner.on_activate(target)
+    }
+    fn activate(&mut self, target: &Target) -> Option<()> {
+        self.inner.activate(target)
+    }
+    fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
+        self.inner.show_rest_menu(target)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }

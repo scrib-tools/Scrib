@@ -17,6 +17,8 @@
     // The player's sword (Morrowind.esm `iron longsword`), shown while drawn (F); the sparring dummy
     // holds it too, always drawn.
     player_held: ["iron longsword"],
+    // The quick item (`level/sparring_drinks.rs`).
+    player_items: [("p_restore_health_s", 5)],
     cameras: [
         (name: "behind", eye: (0.0, 2.2, 4.0), target: (0.0, 1.0, 0.0)),
         (name: "side", eye: (5.0, 1.6, 2.0), target: (0.0, 1.0, 2.0)),
