@@ -14,12 +14,19 @@
 use sf_action::{LockRequest, LockSide, TargetId};
 use sf_camera::{BreakReason, Candidate, LockParams, LockTimers, acquire, switch_target};
 use sf_coords::WorldPos;
-use sf_tunables::{Def, Net, Unit, def};
+use sf_tunables::{Def, Net, Source, Unit, def};
 
 pub const VIEW_BACK: Def<f32> = def!(float "combat.lock.view_back" = 3.2)
     .range(0.0, 8.0)
     .unit(Unit::Meters)
     .help("How far behind the character's eye the lock-on looks from: the third-person camera's distance")
+    .net(Net::Gameplay);
+
+pub const STEP_INSET_M: Def<f32> = def!(float "combat.step.reach_inset_m" = 0.25)
+    .range(0.0, 0.6)
+    .unit(Unit::Meters)
+    .help("A swing's step toward its target ends this far inside the reach measured from the blade in the hand")
+    .source(Source::Measured("BG-455: standing targets are hit from the measured reach less 0 to 0.25 m, dagger to longsword (mw_exterior_bevy bg454_where_each_blade_lands)"))
     .net(Net::Gameplay);
 
 /// What the shell senses for one character's lock this tick.
