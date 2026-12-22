@@ -1244,6 +1244,7 @@ mod context;
 mod avoid;
 mod based;
 mod current;
+mod edge;
 mod launch;
 mod steer;
 mod wading;

@@ -60,7 +60,9 @@ sf_map_bake.workspace = true
 sf_model.workspace = true
 # `texture_profiles`: a mod manifest's `[texture]` section picks its pack profile.
 sf_mods.workspace = true
-# `nav`: the navmesh adapter (nav.md "Bake"): sf_nav_bake steps on the Recast backend.
+# `nav`: the navmesh adapter (nav.md "Bake"): sf_nav_bake steps on the Recast backend; the links' limits come from the
+# move rules (`linked_classes`).
+sf_action.workspace = true
 sf_nav.workspace = true
 sf_nav_bake.workspace = true
 sf_nav_recast.workspace = true
@@ -89,8 +91,6 @@ tes3 = { workspace = true, features = ["esp"] }
 texpresso = "2"
 mw_vfs.workspace = true
 tempfile.workspace = true
-# The mantle grip end-to-end test plans its warps with the shipped rules.
-sf_action.workspace = true
 # `attack_windows_real_install`: attack text keys -> sheet windows (AN33).
 mw_combat.workspace = true
 sf_combat.workspace = true

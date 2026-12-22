@@ -19,8 +19,9 @@ pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
     explicit.or_else(mw_bake::default_cache_root).ok_or_else(|| "no local data directory; pass --cache".into())
 }
 
+/// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`).
 #[allow(clippy::too_many_lines)]
-pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
+pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables) -> Result {
     let started = Instant::now();
     let root = cache_root(cache)?;
     let (vfs, content, fingerprint, textures) = crate::mods::load_content(install, false)?;
@@ -74,7 +75,8 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     let report = baker.bake(&keys);
     let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths);
     // Navmeshes (nav.md "Bake"): after the collision cook and the terrain, which the tiles read.
-    let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths);
+    let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
+    let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths, nav_setup);
     // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
     let interact = mw_bake::interact::bake_interact(&mut baker, &db);
     // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
