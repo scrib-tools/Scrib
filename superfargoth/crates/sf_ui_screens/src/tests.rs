@@ -2583,6 +2583,10 @@ mod options_conditions;
 #[path = "tests_options_footer.rs"]
 mod options_footer;
 
+/// Staged options rows: Apply, Revert, the keep-or-revert countdown.
+#[path = "tests_options_apply.rs"]
+mod options_apply;
+
 /// A preset driver's choice (levels plus `custom`): steps cycle the levels and skip `custom`,
 /// wrapping; from `custom` right goes to the first level, left to the last; a choice of only
 /// `custom` doesn't step.
@@ -2595,6 +2599,7 @@ fn choice_steps_skip_the_derived_custom_level() {
         label: "Shadows".into(),
         kind: OptionKind::Choice(options.to_vec()),
         value: Text(value.into()),
+        in_force: None,
         enabled: true,
         description: None,
         disabled_reason: None,

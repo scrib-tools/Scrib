@@ -22,7 +22,7 @@ fn full() -> SettingDef {
         page: Some("graphics".into()),
         group: Some("upscaling".into()),
         apply: SettingApply::Confirm {
-            keep_seconds: Some(15),
+            keep_seconds: 15,
         },
         scope: SettingScope::Machine,
         enabled_if: vec![
@@ -101,7 +101,7 @@ value = { label = "set-calibrate", kind = "Action" }
   define(kind: "ui.setting", id: "m.up", value: (
     label: "set-up", description: Some("set-up-desc"), page: Some("graphics"), group: Some("upscaling"),
     kind: Float(default: 1.0, min: 0.5, max: 2.0, step: Some(0.25), log_scale: true),
-    apply: Confirm(keep_seconds: Some(15)), scope: Machine,
+    apply: Confirm(keep_seconds: 15), scope: Machine,
     enabled_if: [{ "setting": "m.upscaler", "is": ["dlss", "fsr"] }, { "trait": "dlss" }],
     visible_if: [{ "phase": "frontend" }],
     disabled_reason: Some("set-up-needs-dlss"), order: Some(-2), keywords: Some("set-up-keywords"),

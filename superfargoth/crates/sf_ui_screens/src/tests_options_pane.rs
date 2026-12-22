@@ -212,6 +212,7 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
         label: "Filler".into(),
         kind: OptionKind::Toggle,
         value: sf_ui::SettingValue::Bool(true),
+        in_force: None,
         enabled: true,
         description: None,
         disabled_reason: None,

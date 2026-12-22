@@ -129,6 +129,15 @@ pub struct ScreenLabels {
     /// its question (answers `saveload-yes`, `pause-no`).
     pub reset_page: String,
     pub confirm_reset_page: String,
+    /// `options-apply`, `options-revert`: the footer's buttons while a setting is staged.
+    pub apply: String,
+    pub revert: String,
+    /// `options-confirm-leave`: leaving with staged settings (answers `saveload-yes`, `pause-no`).
+    pub confirm_leave: String,
+    /// `options-confirm-keep` (`{seconds}` replaced by the countdown), `options-keep`: the
+    /// question after Apply and its yes (its no is `options-revert`).
+    pub confirm_keep: String,
+    pub keep: String,
 }
 
 impl Default for ScreenLabels {
@@ -213,6 +222,11 @@ impl Default for ScreenLabels {
             default: s("Default"),
             reset_page: s("Reset page"),
             confirm_reset_page: s("Reset the settings on this page to their defaults?"),
+            apply: s("Apply"),
+            revert: s("Revert"),
+            confirm_leave: s("You have changes that are not applied. Leave without them?"),
+            confirm_keep: s("Keep these settings? Reverting in {seconds} s"),
+            keep: s("Keep"),
         }
     }
 }

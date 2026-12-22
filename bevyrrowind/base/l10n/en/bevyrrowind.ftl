@@ -115,6 +115,12 @@ set-audio-movie-muted-desc = Silences the intro and other videos.
 ## The options screen's description pane (sf_ui_screens `ScreenLabels`; pause_menu.rs).
 options-restart = Applies after restart
 options-default = Default
+## Settings that wait for Apply: the footer's buttons, leaving without applying, the countdown after Apply.
+options-apply = Apply
+options-revert = Revert
+options-confirm-leave = You have changes that are not applied. Leave without them?
+options-confirm-keep = Keep these settings? Reverting in { $seconds } s
+options-keep = Keep
 
 ## The interface page: the intro videos choice (sf_ui `INTRO_VIDEOS_KEY`; options `-<id>`).
 set-page-interface = Interface

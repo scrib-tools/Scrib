@@ -39,9 +39,14 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   pickable (`sf_ui_bevy` PostUpdate: `despawn_closed_roots`, `order_screen_roots`, `hide_covered_roots`, before UI
   layout); closed roots despawn there (`UiSeenOpen`, opt-out `UiKeepWhenClosed`); handlers act only on the input target
   (`sf_ui_screens::on_target`). Windows have a fixed frame (`widgets::framed_window`, `OPTIONS_FRAME` 60% x 70%), the
-  rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Back. Rows honour
+  rows scroll; keybinds uses the same frame. Options footer: Key bindings, Reset page (asks first), Apply and Revert (while a row is staged), Back. Rows honour
   `enabled_if`/`visible_if`/`order`/`format`. Graphics > **Advanced** lists player-scope feature switches
   (`mw_exterior_bevy/src/advanced_page.rs`, [feature-switches](feature-switches.md)).
+- **Apply, keep or revert** (`sf_ui_screens/src/options/apply.rs`): a record with `apply = { Confirm = { keep_seconds = 15 } }` (15 without the
+  field, 0: no countdown) is staged until Apply, then on trial in the store (`SettingsStore::begin_trial/keep/revert/trial_left`,
+  `sf_ui/src/settings.rs`; counted down in real time by `sf_ui_bevy/src/settings.rs` `tick_setting_trial`). The files keep the old value until
+  Keep. A consumer only reads `SettingChanged` (apply and revert are both one). Run-time option lists: `options_from = "<id>"` in the
+  record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5". No shipped setting uses it yet.
 - **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its

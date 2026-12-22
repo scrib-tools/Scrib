@@ -160,6 +160,13 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     set(&mut labels.confirm_main_menu, "pause-confirm-main-menu");
     set(&mut labels.restart, "options-restart");
     set(&mut labels.default, "options-default");
+    set(&mut labels.apply, "options-apply");
+    set(&mut labels.revert, "options-revert");
+    set(&mut labels.confirm_leave, "options-confirm-leave");
+    set(&mut labels.keep, "options-keep");
+    if let Some(t) = localizer.0.template("options-confirm-keep", &["seconds"]) {
+        labels.confirm_keep = t;
+    }
     if let Some(t) = localizer.0.template("dialogue-interjection", &["skill", "text"]) {
         labels.interjection = t;
     }
