@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use bevy::app::FixedUpdate;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use mw_doors_bevy::DoorUser;
@@ -505,7 +506,7 @@ fn the_ladder_is_climbed_up_and_down_and_let_go() {
         .insert_resource(Floor)
         .init_resource::<Keys>()
         .add_systems(
-            bevy::app::FixedUpdate,
+            FixedUpdate,
             (|mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>| {
                 for mut c in &mut bodies {
                     // The player looks north, at the ladder; the stick is in world axes.
