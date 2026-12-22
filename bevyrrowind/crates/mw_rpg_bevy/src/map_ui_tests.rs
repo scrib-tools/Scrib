@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use bevy::camera::{ComputedCameraValues, RenderTargetInfo, Viewport};
 use bevy::image::{CompressedImageFormats, ImageLoader};
-use bevy::input::{ButtonState, keyboard::{Key, KeyCode, KeyboardInput}};
+use bevy::input::{ButtonState, gamepad::{Gamepad, GamepadButton}, keyboard::{Key, KeyCode, KeyboardInput}};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use mw_game_core::player::PlayerMode;
@@ -360,6 +361,69 @@ fn a_door_out_explores_only_where_the_player_comes_out() {
     let book = &app.world().resource::<MapBookRes>().0;
     let found: Vec<_> = map.places.iter().map(|id| book.place(id).unwrap().match_name.clone()).collect();
     assert_eq!(found, ["Ashfen"], "where they came out, and not by the cellar's numbers");
+}
+
+/// The map open on a pad, with a picture to be laid out on (a pin needs the map's size on screen).
+fn on_a_pad() -> (App, Entity) {
+    let mut app = playing(Some(unbaked()), None);
+    let physical_size = UVec2::new(1280, 720);
+    let target_info = Some(RenderTargetInfo { physical_size, scale_factor: 1.0 });
+    let viewport = Some(Viewport { physical_size, ..default() });
+    app.world_mut().spawn((Camera2d, Camera { computed: ComputedCameraValues { target_info, ..default() }, viewport, ..default() }));
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    stand(&mut app, mw_world::ids::exterior(), 120.0, -340.0);
+    press(&mut app, KeyCode::KeyM);
+    assert!(screen(&mut app).viewport().min_element() > 0.0, "laid out");
+    (app, pad)
+}
+
+/// Pressed and let go; then the fixed tick that does what was asked, and the frames that show it.
+fn tap(app: &mut App, pad: Entity, button: GamepadButton) {
+    for (down, value) in [(true, 1.0), (false, 0.0)] {
+        let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+        if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+        pad.analog_mut().set(button, value);
+        app.update();
+    }
+    app.world_mut().run_schedule(FixedUpdate);
+    (0..3).for_each(|_| app.update());
+}
+
+fn pins(app: &App) -> Vec<Vec2> {
+    app.world().resource::<MapRevealRes>().0.player(super::ME).map_or_else(Vec::new, |p| p.pins.pins().iter().map(|p| p.pos).collect())
+}
+
+#[test]
+fn a_pad_pins_the_middle_of_the_map_and_takes_it_away() {
+    let (mut app, pad) = on_a_pad();
+    tap(&mut app, pad, GamepadButton::South);
+    let here = Vec2::new(120.0, -340.0);
+    assert!(matches!(pins(&app)[..], [at] if at.distance(here) < 0.5), "where the map opened, on the player: {:?}", pins(&app));
+    assert_eq!(screen(&mut app).pins.iter().map(|p| p.1).collect::<Vec<_>>(), pins(&app), "and it is drawn");
+    // Another place, then back to the first.
+    tap(&mut app, pad, GamepadButton::DPadRight);
+    tap(&mut app, pad, GamepadButton::South);
+    assert!(matches!(pins(&app)[..], [_, at] if at.x > here.x + 1.0), "{:?}", pins(&app));
+    // Closed and opened again they are still there.
+    press(&mut app, KeyCode::KeyM);
+    press(&mut app, KeyCode::KeyM);
+    assert_eq!(screen(&mut app).pins.len(), 2);
+    // It opens on the player again, so on the first.
+    tap(&mut app, pad, GamepadButton::South);
+    assert!(matches!(pins(&app)[..], [at] if at.x > here.x + 1.0), "the first is gone: {:?}", pins(&app));
+}
+
+#[test]
+fn too_many_pins_says_so() {
+    let (mut app, pad) = on_a_pad();
+    app.world_mut().write_message(SetTunable::new("map.pins.max", "1", SetBy::Console));
+    app.update();
+    let toasts = |app: &mut App| app.world_mut().query::<&sf_ui_bevy::ToastView>().iter(app.world()).count();
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!((pins(&app).len(), toasts(&mut app)), (1, 0));
+    tap(&mut app, pad, GamepadButton::DPadRight);
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!((pins(&app).len(), toasts(&mut app)), (1, 1), "refused, with one line");
 }
 
 /// The subject has `|` and dots: it goes through the asset path, the baked source and the picture loader.

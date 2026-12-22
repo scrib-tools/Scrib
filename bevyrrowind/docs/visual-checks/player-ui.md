@@ -564,3 +564,11 @@ Passed (owner 2026-12-20: "impossible to sprint when overloaded. default speed w
 ### INV-W5: drag and drop in the Character view (`cargo dev scene level-inventory`, 12:00, default flags)
 Confirmed (owner 2026-12-16: "everything is perfect"). Press I, then T. Drag from the All list onto the body and onto a slot icon (lit slots, body glow); drag a worn piece off a slot icon and off the body back onto the list (weapon, shield, ring, torch); BG-313: opened with the weapon put away, it is in the hand with its stance, also in the Weapon slot's close-up (now further back); Insert, Stage: Background. Known defects, `docs/bugs.md`: none known (the torch is fixed; a list drag beside the body wears too, owner 2026-12-16).
 Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pairs of boots, a robe, a shield, a torch and three rings.
+
+### MAP-P1: pins on the map (`cargo dev view "Seyda Neen"`, 10:00, default flags)
+- Kind: in the real world (a test level has no map), awaiting owner (2026-12-22). Needs a baked map: `bevyrrowind bake --only-map` once.
+- Do: M. Right click somewhere, then right click the pin. Then move the map with the arrow keys and press Enter, or use a pad: left stick, A. Close and open the map; save, load, open it again.
+- Look for: a small red dot with a dark rim where you clicked, staying on its place when the map moves and zooms. Bottom right one line: the button and "Pin" or "Remove pin". The thin ring in the middle is there with keys or a pad only.
+- Reach: `sf_ui_screens` `a_right_press_pins_the_spot_and_again_removes_it`, `the_ring_is_there_only_without_a_mouse`; `mw_rpg_bevy` `a_pad_pins_the_middle_of_the_map_and_takes_it_away`; `mw_saves_bevy` `a_pin_survives_save_and_load`.
+- Questions: (1) Is a pin easy to see, and to tell from the arrow and the target? (2) Does removing one work where you expect it? (3) Is it clear with a pad that the ring is where the pin goes? (4) Is right click the button you want for it?
+- Not seen by the builder.

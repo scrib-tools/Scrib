@@ -131,7 +131,7 @@ pub use options::{
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
-pub use map_screen::{MapLabel, MapScreen, MapScreenParts, MapTiles};
+pub use map_screen::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -194,6 +194,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<DeathScreenEvent>()
             .add_message::<RestScreenEvent>()
             .add_message::<LevelUpScreenEvent>()
+            .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
             .add_message::<CraftScreenEvent>()
             .add_message::<SweetSpotEvent>()
@@ -215,6 +216,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
             .add_observer(map_screen::on_map_drag)
+            .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
@@ -330,7 +332,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, map_screen::sync_map_screen, chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, sweet_spot_screen::sync_sweet_spot),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sheet_screen::sync_sheet_screen, (map_screen::sync_map_screen, map_screen::sync_map_pins).chain(), chargen_screen::sync_chargen_screen, craft_screen::sync_craft_screen, sweet_spot_screen::sync_sweet_spot),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

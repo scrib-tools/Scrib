@@ -85,6 +85,8 @@ pub struct ScreenColors {
     pub worse: Color,
     /// Over the land of a map nobody explored yet; opaque.
     pub map_cover: Color,
+    /// A pin the player put on the map.
+    pub map_pin: Color,
     /// Outline of the focused part while focus is visible; `None` for a theme that shows focus
     /// itself (`:focus-visible`).
     pub focus_ring: Option<Color>,
@@ -111,6 +113,7 @@ impl Default for ScreenColors {
             better: Color::srgb(0.5, 0.84, 0.65),
             worse: Color::srgb(1.0, 0.58, 0.52),
             map_cover: Color::srgb(0.89, 0.82, 0.66),
+            map_pin: Color::srgb(0.69, 0.17, 0.13),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),
             font_size: 18.0,
         }

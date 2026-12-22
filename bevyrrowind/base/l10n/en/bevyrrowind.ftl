@@ -580,6 +580,9 @@ service-spells-empty = This person has nothing more to teach you.
 service-spells-done = You learned { $entry } for { $price }.
 
 # The map (mw_rpg_bevy::map_ui).
+map-pin = Pin
+map-unpin = Remove pin
+map-pins-full = No more pins fit on the map.
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
 

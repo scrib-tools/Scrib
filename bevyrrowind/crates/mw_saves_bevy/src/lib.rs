@@ -2835,6 +2835,30 @@ End
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn a_pin_survives_save_and_load() {
+        use sf_map::{MapCommand, NewPin, PinOp};
+        let root = temp_root("map-pin");
+        let mut app = map_app(root.clone());
+        app.update();
+        let pinned = |app: &App| app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).map_or_else(Vec::new, |p| p.pins.pins().to_vec());
+        let ask = |app: &mut App, op| {
+            app.world_mut().write_message(sf_map_bevy::MapCommandMsg(MapCommand::Pin(PlayerId::HOST, op)));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        let new = |pos| PinOp::Add(NewPin { layer: land(), pos, icon: RecordId::new("dot"), text: None, tracked: false });
+        ask(&mut app, new(MILL));
+        let saved = pinned(&app);
+        assert!(matches!(&saved[..], [p] if p.pos == MILL), "{saved:?}");
+        let file = save_file(&mut app);
+        // Taken away and another put elsewhere: the load brings back the saved one only.
+        ask(&mut app, PinOp::Remove(saved[0].id));
+        ask(&mut app, new(Vec2::splat(20.0)));
+        load_file(&mut app, file);
+        assert_eq!(pinned(&app), saved);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Saved with nothing explored, a file has no `sf/map`: the same as one from before the section.
     #[test]
     fn a_save_without_a_map_loads_an_empty_one() {

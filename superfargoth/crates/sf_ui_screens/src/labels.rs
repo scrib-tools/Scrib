@@ -54,6 +54,9 @@ pub struct ScreenLabels {
     /// `inv.category` records).
     pub verb_take_off: String,
     pub verb_sort: String,
+    /// `map-pin`, `map-unpin`
+    pub map_pin: String,
+    pub map_unpin: String,
     /// `inventory-verb-see-all`, `inventory-verb-clear-fit`, `inventory-fit-only`: "see all" on a slot of the Character view,
     /// taking its cut off the bag's list, and the chip's start ("Only what fits: Head - Show all").
     pub verb_see_all: String,
@@ -177,6 +180,8 @@ impl Default for ScreenLabels {
             money: s("Gold"),
             verb_take_off: s("Take off"),
             verb_sort: s("Sort"),
+            map_pin: s("Pin"),
+            map_unpin: s("Remove pin"),
             verb_see_all: s("See all"),
             verb_clear_fit: s("Show all"),
             fit_only: s("Only what fits"),
