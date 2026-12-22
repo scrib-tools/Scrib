@@ -520,19 +520,19 @@ pub struct RockPick<'a> {
 }
 
 /// The ground normal of (slope, downslope aspect) in degrees (aspect clockwise from north; x east, y north, z up).
-fn normal_of(slope_deg: f64, aspect_deg: f64) -> [f64; 3] {
+pub(crate) fn normal_of(slope_deg: f64, aspect_deg: f64) -> [f64; 3] {
     let (ss, cs) = slope_deg.to_radians().sin_cos();
     let (sa, ca) = aspect_deg.to_radians().sin_cos();
     [ss * sa, ss * ca, cs]
 }
 
-fn norm3(v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn norm3(v: [f64; 3]) -> [f64; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if l > 0.0 { v.map(|c| c / l) } else { [0.0, 0.0, 1.0] }
 }
 
 /// `up` tilted by `deg` towards the tangent direction at `turn` (a fraction of a turn).
-fn tilted(up: [f64; 3], deg: f64, turn: f64) -> [f64; 3] {
+pub(crate) fn tilted(up: [f64; 3], deg: f64, turn: f64) -> [f64; 3] {
     if deg <= 0.0 {
         return up;
     }

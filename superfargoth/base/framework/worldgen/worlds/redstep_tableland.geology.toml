@@ -1,0 +1,52 @@
+# Rock units of the Redstep Tableland (made up; format sf_worldgen::geology). Hardness and k: Guess; repose angles as
+# the usual rock face (60-75 deg) and scree (32-36 deg) ranges.
+shares = { sandstone = 0.5, mudstone = 0.5 }
+values = { unit_cell_m = 1100, unit_warp_m = 300 }
+
+[[unit]]
+name = "sandstone"
+hardness = 0.75
+k = 0.5
+layered = true
+bed_m = [4.0, 18.0]
+soft_bed_share = 0.35
+dip_deg = 1.0
+dip_mode = { fixed = { azimuth_deg = 40.0 } }
+repose_hard_deg = 72.0
+repose_soft_deg = 34.0
+outcrop = true
+
+[[unit]]
+name = "mudstone"
+hardness = 0.3
+k = 2.2
+layered = true
+bed_m = [1.0, 6.0]
+soft_bed_share = 0.7
+dip_deg = 1.0
+dip_mode = { fixed = { azimuth_deg = 40.0 } }
+repose_hard_deg = 48.0
+repose_soft_deg = 33.0
+outcrop = false
+
+[[unit]]
+name = "basalt"
+hardness = 0.9
+k = 0.35
+layered = true
+bed_m = [5.0, 15.0]
+soft_bed_share = 0.2
+dip_mode = "surface"
+repose_hard_deg = 74.0
+repose_soft_deg = 35.0
+outcrop = true
+
+[[unit]]
+name = "gravel"
+hardness = 0.1
+k = 3.5
+layered = false
+dip_mode = "surface"
+repose_hard_deg = 35.0
+repose_soft_deg = 32.0
+outcrop = false

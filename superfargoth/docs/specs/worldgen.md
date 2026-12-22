@@ -318,6 +318,44 @@ plateau) as a framework example, with no game data.
 **Later (not planned):** road re-routing, the Ghostfence ring, settlement growth along roads, the editor UI, the
 travel network at scale.
 
+## World from a sketch (WG-G1; as built 2026-12-22)
+
+`scrib-worldgen world <recipe.toml> [--seed N] [--out DIR] [--threads N] [--set group.name=v]..` (`sf_worldgen::world`):
+one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `regions.png/.json`, `geology/`, `climate/`,
+`recipe.toml`, `geology.toml`, `hillshade.png`, `world.json` (format, name, seed, start, blake3 per file, statistics) and
+`timings.json` (the only file that is not hashed). Shipped: `superfargoth/base/framework/worldgen/worlds/*.world.toml`.
+
+- **Words:** `[ground]`, `[[region]]` (polygon, blend, relief, erodibility, rock shares, climate shift, fault and cliff
+  knobs), `[coast]`, `[[ridge]]` (uplift), `[[trough]]`, `[[bed]]`, `[[scarp]]`, `[values]` over the declared `world.*`,
+  `cliffs.*`, `place.*`, `geology.*`, `climate.*`. One more landform use needs: a file.
+- **Ground** (decided by the agents, owner to confirm): the geology map is drawn first, so each rock unit's `k` steers the
+  erosion that later carries it. `lem` at 32 m with a 1 km margin: 4 steady rounds rescale each region's uplift to its
+  relief, then a young run (rough start, uplift / 0.8, stopped at that relief) for WG-S5 D3's reason; 8 steps on the
+  output grid; troughs, beds; then `apply_cliffs` and `place`. The coast is a function of the sketch, not of a grid.
+- **Trough:** `floor + wall (d / W)^b`, the ground cut to it, never raised; a floor under the sea is a fjord and base
+  level from the start. `b` = 2: the parabola [siim](https://github.com/ericdealgeomorph/siim) carves (`carve.py`
+  @8f5c4524, MIT, read 2026-12-22). The papers (Svensson 1959, Harbor 1992, Cordonnier 2023) were not reachable:
+  unverified. Simulated ice (IGM `glerosion.py` @0c206850: erosion ~ sliding speed squared) needs an ice-flow solver:
+  not for sketched valleys. Open: `wall_m` stays constant while the width narrows, so inner reaches are steeper; siim
+  keeps depth over width constant. That changes the look: after the owner's look.
+- **Bed:** a monotone height map, the usual terrace operator (libnoise `terrace.cpp` @9ce0737b, HighMap `canyonize.cpp`
+  @609d6f23, both read, not ported); riser 0.25 of a step as aerialsynth `world.rs` @2d1983ff. It never goes under
+  `sea + (1 - bed_flat)(h - sea)`, so heights keep their order beside the sea too. Limits: it multiplies slope by
+  1 / `bed_run`, so gentle ground gets a step, not a cliff; ground above a bed ends `bed_flat x cliff_m` lower.
+  Canonical route, not built: erodibility by height at each `lem` step (Landlab `lithology.py` @41cf1cd9, MIT) through
+  `GeologyMap::bed_at`; it breaks the linear relief calibration.
+- **Rocks and plants** (`world::scatter`; decided by the agents, owner to confirm): `species = "<file>"` in the recipe
+  runs the scatter v2 passes ([worldgen-scatter.md](worldgen-scatter.md)) on the folder's own products, prior 1; the file
+  is copied to `scatter_species.toml` (recipe or `--set` `scatter.*` values written in). `bake` reads `water.json`,
+  sites, roads, stamps when present, plus a caller's `Exclusion` (closure + digest). Same inputs: `scatter/` is read.
+  `scrib-worldgen world-scatter <dir>` runs it again on a finished folder. Reader: `WorldScatter::load(dir)`, `place`.
+- **Cliff map:** the fault pass marks its own faces alone (0.05 % of land); a sketch world marks all ground of
+  `world.cliff_deg` (50) or more. Rocks also read the slope themselves, so talus did not depend on it.
+- **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
+  Forest, by search); taiga, temperate forest, grassland: this repo's table, no outside source found.
+- **Hashes:** `world.json` names only files the bake owns; strangers in the folder do not count.
+- **Known gap:** the output has hollows without water (no `water.json` yet).
+
 ## Open questions
 
 WG-R1 proposed answers, now in the constraints and pipeline; WG-0 confirms them: determinism authority (CPU macro,
