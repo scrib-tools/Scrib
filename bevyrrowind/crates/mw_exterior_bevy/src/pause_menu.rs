@@ -111,6 +111,8 @@ pub fn add(app: &mut App) {
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
     // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::level_up::LevelUpAsk>();
+    // The character window's (`mw_rpg_bevy::character_sheet`).
+    app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
 }
 
 fn screens() -> UiRegistry {
@@ -129,6 +131,7 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
         model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
     }
@@ -148,6 +151,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
     set(&mut labels.pause_level_up, "pause-level-up");
+    set(&mut labels.pause_character, "pause-character");
     set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
@@ -209,7 +213,7 @@ fn host_pause_menu(
     mut exit: MessageWriter<AppExit>,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
-    mut open_level_up: MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
+    (mut open_level_up, mut open_character): (MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>, MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>),
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
@@ -237,6 +241,10 @@ fn host_pause_menu(
             PauseChoice::LevelUp => {
                 stack.0.close(PAUSE);
                 open_level_up.write(mw_rpg_bevy::level_up::LevelUpAsk(mw_rpg_bevy::level_up::OfferTrigger::Menu));
+            }
+            PauseChoice::Character => {
+                stack.0.close(PAUSE);
+                open_character.write(mw_rpg_bevy::character_sheet::CharacterOpen);
             }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);
@@ -488,6 +496,15 @@ pub(crate) mod tests {
         frames(app, 3);
     }
 
+    /// In a menu that just opened (the first entry has the focus): down to `choice`, wherever the menu lists it, and Enter.
+    pub(crate) fn pick_entry(app: &mut App, choice: PauseChoice) {
+        let place = app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("the open menu").model.choices().iter().position(|c| *c == choice);
+        for _ in 0..place.unwrap_or_else(|| panic!("the menu has no {choice:?}")) {
+            tap(app, KeyCode::ArrowDown);
+        }
+        tap(app, KeyCode::Enter);
+    }
+
     pub(crate) fn open(app: &App, id: &str) -> bool {
         app.world().resource::<ScreenStackRes>().0.is_open(id)
     }
@@ -528,7 +545,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -590,8 +607,7 @@ pub(crate) mod tests {
 
         tap(&mut app, KeyCode::Escape);
         assert_eq!(listed(&mut app)[..2], [PauseChoice::Resume, PauseChoice::LevelUp]);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::LevelUp);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert!(open(&app, LEVEL_UP), "the level-up screen opens");
         assert_eq!(roots(&mut app, LEVEL_UP), 1);
@@ -619,13 +635,30 @@ pub(crate) mod tests {
         assert!(!app.world().resource::<sf_ui_screens::HudMarks>().0.contains_key(LEVEL_UP), "the mark goes");
     }
 
+    /// U-P7: the pad's way in. The menu closes, the character window opens on made-up records and holds the clock; Back
+    /// gives the world back.
+    #[test]
+    fn the_pause_menu_character_entry_opens_the_character_window() {
+        use mw_rpg_bevy::character_sheet::CHARACTER;
+        let mut app = app_with(|app| {
+            mw_rpg_bevy::stats::add(app, Some(mw_rpg_bevy::effects::test_records::spell_db(&[])));
+            mw_rpg_bevy::character_sheet::add(app);
+        });
+        tap(&mut app, KeyCode::Escape);
+        pick_entry(&mut app, PauseChoice::Character);
+        assert!(!open(&app, PAUSE) && open(&app, CHARACTER));
+        assert_eq!(roots(&mut app, CHARACTER), 1);
+        assert!(paused(&app));
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, CHARACTER) && !paused(&app));
+    }
+
     #[test]
     fn the_pause_menu_rest_entry_opens_the_rest_screen() {
         let mut app = app_with(mw_rpg_bevy::rest::add);
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE));
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Rest);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert_eq!(roots(&mut app, PAUSE), 0);
         assert!(open(&app, mw_rpg_bevy::rest::REST), "the rest screen opens");
@@ -644,11 +677,7 @@ pub(crate) mod tests {
     fn options_opens_on_top_and_quit_exits_after_yes() {
         let mut app = app();
         tap(&mut app, KeyCode::Escape);
-        // Resume -> Rest / Wait -> Save -> Load -> Options.
-        for _ in 0..4 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS) && open(&app, PAUSE), "options on top of the menu");
         assert_eq!(roots(&mut app, OPTIONS), 1);
         assert!(paused(&app));
@@ -715,13 +744,12 @@ pub(crate) mod tests {
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE) && paused(&app));
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
-        assert_eq!(screen(&mut app).model.choices(), PauseChoice::ALL);
+        let mut every = PauseChoice::ALL.to_vec();
+        every.insert(1, PauseChoice::Character);
+        assert_eq!(screen(&mut app).model.choices(), every);
 
-        // Resume -> Rest -> Save -> Load -> Options -> Main menu: it asks, No focused; No stays in game.
-        for _ in 0..5 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        // Main menu asks, No focused; No stays in game.
+        pick_entry(&mut app, PauseChoice::MainMenu);
         assert_eq!(screen(&mut app).asking(), Some(PauseChoice::MainMenu));
         tap(&mut app, KeyCode::Enter);
         assert_eq!(screen(&mut app).asking(), None);
@@ -764,10 +792,7 @@ pub(crate) mod tests {
         assert_eq!(master_volume(&app), Some(1.0), "the default");
 
         tap(&mut app, KeyCode::Escape);
-        for _ in 0..4 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS));
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
@@ -909,9 +934,7 @@ pub(crate) mod tests {
 
         // Esc -> Save: the screen on top of the menu, nothing saved yet.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Save);
         assert!(open(&app, SAVELOAD) && open(&app, PAUSE) && paused(&app));
         let (_, model) = saveload(&mut app);
         assert_eq!(model.mode, SaveLoadMode::Save);
@@ -954,10 +977,7 @@ pub(crate) mod tests {
 
         // Esc -> Load -> Delete: the file is gone and the list is empty.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Load);
         assert_eq!(saveload(&mut app).1.entries.len(), 1);
         choose(&mut app, SaveLoadChoice::Delete("000001-manual.sfsave".into()));
         frames(&mut app, 2);

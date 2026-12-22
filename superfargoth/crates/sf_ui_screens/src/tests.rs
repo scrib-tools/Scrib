@@ -4299,3 +4299,7 @@ mod wear_drag;
 mod tests_chargen;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
+#[path = "tests_sheet.rs"]
+mod tests_sheet;
+#[path = "tests_map.rs"]
+mod tests_map;

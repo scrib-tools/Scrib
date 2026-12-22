@@ -190,6 +190,25 @@ fn a_tunable_override_reaches_the_running_system() {
     assert!(MapParams::default().reveal_radius_m < 220.0, "the default alone would not have reached it");
 }
 
+#[test]
+fn a_step_override_acts_on_the_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = app(dir.path());
+    let step = MapParams::default().reveal_step_m;
+    let last = |a: &App| a.world().resource::<MapRevealRes>().0.player(me()).unwrap().last_stamp.clone().unwrap().1;
+    let walk = |a: &mut App, x: f32| {
+        a.world_mut().resource_mut::<MapExplorers>().set(me(), ashfen(), v(x, 500.0));
+        tick(a);
+    };
+    walk(&mut a, 500.0);
+    walk(&mut a, 500.0 + step * 0.5);
+    assert_eq!(last(&a), v(500.0, 500.0), "under the step");
+    a.world_mut().write_message(SetTunable::new("map.reveal.step_m", (step * 0.25).to_string(), SetBy::Console));
+    a.update();
+    walk(&mut a, 500.0 + step * 0.4);
+    assert_eq!(last(&a), v(500.0 + step * 0.4, 500.0));
+}
+
 fn save_file(app: &mut App) -> PathBuf {
     app.world_mut().write_message(SaveRequest::quick());
     app.update();

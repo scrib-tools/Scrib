@@ -98,6 +98,15 @@ sf_item_pictures_bevy.workspace = true
 sf_picture_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
+# The map (`map_ui.rs`): the baked layer's index and tile paths, the marks, the camera's heading.
+bevy_asset.workspace = true
+sf_bake.workspace = true
+sf_camera_bevy.workspace = true
+sf_console_bevy.workspace = true
+sf_map.workspace = true
+sf_map_bake.workspace = true
+sf_map_bevy.workspace = true
+sf_model_bevy.workspace = true
 # `bevy`: `BarkCue`/`BarkLine`/`BarkCut` messages and the queue, memory and tick resources
 # (`dialogue::barks`, DQ-25b).
 sf_rpg = { workspace = true, features = ["bevy"] }
@@ -124,6 +133,9 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# A made-up baked map tile in a temporary store (`map_ui_tests.rs`).
+sf_texture.workspace = true
+tempfile.workspace = true
 # The edge cues' tunables, for the options rows' test.
 sf_camera.workspace = true
 # `combat.feel.*`: the rumble row of the options (`player_options.rs` tests).

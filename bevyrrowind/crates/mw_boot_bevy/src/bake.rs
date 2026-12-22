@@ -364,14 +364,15 @@ fn map_part(
 }
 
 /// `bevyrrowind bake --only-map`: the map alone. The profile's store (`cache`) is only read; the map goes into `map_out`
-/// (default: the same store, which only adds map products and leaves the profile manifest as it is).
+/// (default: the same store, whose profile manifest then lists the new map products, so the game finds them).
 pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Option<PathBuf>, map_png: Option<PathBuf>) -> Result {
     let root = cache_root(cache)?;
     let (vfs, content, _, _) = crate::mods::load_content(install, false)?;
     let db = Arc::new(content.db);
     let vfs = Arc::new(vfs);
     let read = Store::open(&root)?;
-    let manifest = read.load_manifest(&mw_bake::profile_name(install))?;
+    let profile = mw_bake::profile_name(install);
+    let mut manifest = read.load_manifest(&profile)?;
     let separate = map_out.is_some();
     let write_root = map_out.unwrap_or_else(|| root.clone());
     let write = Store::open(&write_root)?;
@@ -381,8 +382,12 @@ pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Opti
     let pictures = map_png.or_else(|| separate.then(|| write_root.join("pictures")));
     let map = map_part(&db, &read, &write, &manifest, inputs.clone(), pictures.as_deref());
     inputs.save()?;
-    if map.is_none() {
+    let Some(map) = map.filter(|m| !m.products.is_empty()) else {
         return Err("no map baked".into());
+    };
+    if !separate {
+        manifest.merge(&map);
+        write.save_manifest(&profile, &manifest)?;
     }
     Ok(())
 }

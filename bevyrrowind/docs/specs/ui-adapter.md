@@ -118,7 +118,10 @@ Framework: `superfargoth/docs/specs/menus.md` and `video.md`; research
 
 ### Map (MAP5)
 
-Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Not built.
+Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Built 2026-12-22: the plain screen with tiles, arrow and one target
+(`map_ui.rs`, wiki `engine/map.md`); places and their names are wired, cover and save not yet. Decided by the agents, owner to confirm: it opens
+centred on the player, 2 km wide; the arrow shows the camera's heading, as the compass; indoors it stays where the player went in;
+no map (test level, generated world) = a toast, no bake = the map opens and says what to run; Q / E and LB / RB zoom.
 
 - **Layer:** one `MapLayer` for the Vvardenfell exterior (bounds from the generated world; mod worldspaces later).
 - **Places:** every named exterior cell becomes a `MapPlace` (name and `match_name` = cell name, discover `Inside`
@@ -130,7 +133,7 @@ Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Not built.
 - **Reveal:** Classic: exploration only, reveal cell = one exterior cell, painted on entry, no compass. Modern:
   `map.reveal.radius_m` plus `RevealRecord`s from bought region maps and guides (owner Q3, 2026-11-25), compass on,
   places only (`QuestMarkers::None`).
-- **Scripts:** `ShowMap "prefix"` -> `Discover { NamePrefix }`, `FillMap` -> `Discover { All }` (labels, not fog;
+- **Scripts:** `ShowMap "prefix"` -> `Discover { NamePrefix }` (built: `map_ui.rs` `show_map`), `FillMap` -> `Discover { All }` (labels, not fog;
   OpenMW file + commit cited in MAP3c); `EnableMapMenu` -> the map screen availability flag (chargen).
 
 ## Books and scrolls: markup → rich text
@@ -275,6 +278,13 @@ icons and enemy health; **U-P9 in-world talk UI readable and pad-complete** (own
 "the UI is barely visible"): the quick-reply panel, subtitles, barks, exchange lines and check/odds rows get size,
 contrast, backing and placement from the theme (Modern), with gamepad glyphs and D-pad/face-button picks on every one
 (ui.md "Gamepad-complete everywhere"). Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
+
+## Character window (U-P7, built 2026-12-22)
+
+Full screen, quiet, world paused; three columns from records, one line about the focused row (decided by the agents, owner
+to confirm). The way in is the pause menu's Character entry; Escape or B closes. No default key on any device: a new key is
+the owner's decision. The action is in the key bindings screen, unbound, for a player who wants one. Not built: an entry from
+the inventory screen (its buttons are all taken), factions, bounty, a pad shortcut between windows.
 
 ## Inventory (Morrowind)
 

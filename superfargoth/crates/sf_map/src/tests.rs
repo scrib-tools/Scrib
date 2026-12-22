@@ -345,13 +345,6 @@ fn busy_one(env: &Env) -> MapReveal {
     r
 }
 
-fn players_equal(a: &MapReveal, b: &MapReveal) {
-    let strip = |pm: &PlayerMap| PlayerMap { last_stamp: None, ..pm.clone() };
-    let a: Vec<_> = a.players().map(|(i, m)| (i, strip(m))).collect();
-    let b: Vec<_> = b.players().map(|(i, m)| (i, strip(m))).collect();
-    assert_eq!(a, b);
-}
-
 #[test]
 fn the_save_round_trips_bit_identical() {
     let env = Env::new();
@@ -362,7 +355,7 @@ fn the_save_round_trips_bit_identical() {
     assert_eq!(back, save);
     let (loaded, report) = back.apply(&env.book).unwrap();
     assert_eq!(report, LoadReport::default());
-    players_equal(&loaded, &r);
+    assert_eq!(loaded, r, "the last place on a map too");
     assert_eq!(postcard::to_stdvec(&MapSave::capture(&loaded)).unwrap(), bytes);
     // Runs are compact: a disc is a few runs per row, one byte each at this size.
     let one = busy_one(&env);

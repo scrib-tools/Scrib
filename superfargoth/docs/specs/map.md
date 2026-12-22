@@ -130,8 +130,9 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
 - **Grid.** One `RevealGrid` per (player, layer), cells of `reveal_cell_m` aligned to `bounds_m`. A cell is revealed
   when its centre lies inside the shape (a disc: centre distance <= r); the fog draw softens edges, so cell size is
   a memory and save trade, not a look limit. 50 km at 64 m: 782 x 782 cells = 75 KiB in memory per layer per player.
-- **Exploration.** The plugin's fixed-tick system sends `Explore` for each player whose position moved more than
-  `map.reveal.step_m` since the last stamp (or changed layer); the core stamps a disc of `map.reveal.radius_m`.
+- **Exploration.** The game keeps who stands where in `MapExplorers` (nobody indoors). The plugin's fixed-tick system does nothing
+  until one of them moves, then sends `Explore`; the core ignores a move under `map.reveal.step_m` since the last stamp on
+  that layer, else stamps a disc of `map.reveal.radius_m`.
   Interiors stamp nothing until the local map. Teleports stamp at arrival.
 - **Region reveal.** `Apply(record)` ORs each shape into the grid and discovers the listed places; applying twice is
   a no-op (`applied` set). `Region(id)` reads the baked `map.regions` raster (u16 region index per reveal cell).
@@ -179,7 +180,7 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
 - **View-model** (`sf_map::view`, Bevy-free, the test surface): `MapView { layer, centre: Vec2, zoom: f32 }` ->
   visible tiles with screen rects (a missing tile shows its loaded parent, slippy-map standard), fog mask rect,
   labels after declutter (greedy by priority then id, screen-space bucket grid, `map.screen.label_gap_px`; only
-  discovered places, region names by zoom), pins, player and party markers, route polyline (guidance), cursor world
+  discovered places, region names by zoom; the screen gives each label the size its text was laid out with), pins, player and party markers, route polyline (guidance), cursor world
   position, hovered item. Zoom clamps to the pyramid plus `map.screen.max_magnify`.
 - **Screen** (`sf_ui_screens::MapScreen`, menu layer): clipped root, `MaterialNode<MapTileMaterial>` per visible
   tile (tile texture, fog mask `R8` texture uploaded when the grid's `revision` changes, fog look from the style:
@@ -233,7 +234,8 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
 - **Pins:** personal, saved with the player; a **beacon** (one per player, not saved) is shared with the party
   (Elden Ring beacon). Tracked pins are personal.
 - **Save section `sf/map` v1** (host): per player: per layer `{ origin, cell_m, w, h, runs }` (alternating
-  run lengths, varint), sorted place ids, applied record ids, pins, next pin id. Typical < 16 KiB. Load: a removed
+  run lengths, varint), sorted place ids, applied record ids, pins, next pin id, the last stamp (where a load indoors shows
+  the player). Typical < 16 KiB. Load: a removed
   place, record or layer is dropped with one log line; a changed grid (cell size, bounds) is resampled
   conservatively (a target cell is revealed when any overlapping source cell was). The map camera (last centre and
   zoom) is presentation, kept in the screen's per-machine state, not the save.

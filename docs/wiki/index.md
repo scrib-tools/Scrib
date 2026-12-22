@@ -54,6 +54,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Textures](engine/textures.md): BCn KTX2 cook, de-light, normal-map companions, tangents, runtime layer
 [Physics](engine/physics.md): rapier world, collision from NIF, item bodies, carry, Rapier ragdolls, Delirium takeovers
 [Interaction](engine/interaction.md): smart-object defs and bake, point index, claims, focus and verbs, activation pipeline, seats, swing doors, rest hook
+[World map](engine/map.md): the map screen, its marks and target seam, baked tiles, what is not wired yet
 [UI and menus](engine/ui-and-menus.md): UI kit, CSS theme, screen stack, main and pause menus, options, intro, dev console
 [Saves](engine/saves.md): save file format, atomic write, sections, quickload, save/load screens
 [RPG and scripting](engine/rpg-and-scripting.md): dialogue, journal, quests, stats, MWScript interpreter, parked Luau

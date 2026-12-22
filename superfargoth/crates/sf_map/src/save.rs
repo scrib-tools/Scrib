@@ -1,5 +1,5 @@
 //! Save section `sf/map` v1 (map.md "Co-op and saves"): per player the fog as run lengths, the place and
-//! record ids, the pins. The map camera is presentation and is not saved.
+//! record ids, the pins, the last place on a map. The map camera is presentation and is not saved.
 //!
 //! Serde types only; the provider wiring lives with the plugin. A section written by a newer version is
 //! refused. On load a removed layer, place or record is dropped (reported) and a grid of other geometry
@@ -43,6 +43,8 @@ pub struct SavedPlayer {
     pub applied: Vec<RecordId>,
     pub pins: Vec<MapPin>,
     pub next_pin_id: u32,
+    /// Where the player was last on a map (indoors: near where they went in).
+    pub last_stamp: Option<(MapLayerId, Vec2)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -148,6 +150,7 @@ impl MapSave {
                 applied: pm.applied.iter().cloned().collect(),
                 pins: pm.pins.pins().to_vec(),
                 next_pin_id: pm.pins.next_id(),
+                last_stamp: pm.last_stamp.clone(),
             })
             .collect();
         Self { version: SAVE_VERSION, players }
@@ -207,6 +210,7 @@ impl MapSave {
                 }
             }
             pm.pins = PinBook { pins, next_id: sp.next_pin_id };
+            pm.last_stamp = sp.last_stamp.filter(|(layer, _)| book.layer(layer).is_some());
             for place in book.always() {
                 if pm.places.insert(place.id.clone()) {
                     report.discovered.push(PlaceDiscovered {
