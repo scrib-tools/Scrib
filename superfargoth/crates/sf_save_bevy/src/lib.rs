@@ -20,6 +20,7 @@
 //! - [`Autosave`] fires on play time and on an [`AutosaveTrigger`] the game writes (a travel's arrival, the end of
 //!   a rest), each trigger behind its switch (`save.autosave.on_travel`, `save.autosave.on_rest`); quicksave/quickload are `SaveRequest::quick()` and
 //!   [`LoadRequest::latest`] with [`SaveReason::Quick`].
+//! - **Leaving** ([`leave`]): [`LeaveRequest`] writes an exit save and holds the exit until it is done.
 //! - Counters `save/snapshot_ms`, `save/encode_ms`, `save/write_ms`, `save/bytes/<owner>`,
 //!   `load/total_ms` when the app runs `SfDiagPlugin`.
 //!
@@ -27,6 +28,7 @@
 //! player; guest character files (S4) carry those sections' exact bytes.
 
 mod baseline;
+pub mod leave;
 mod section;
 pub mod sections;
 
@@ -46,6 +48,8 @@ mod tests_dialogue;
 mod tests_effects;
 #[cfg(test)]
 mod tests_formats;
+#[cfg(test)]
+mod tests_leave;
 #[cfg(test)]
 mod tests_services;
 
@@ -71,8 +75,9 @@ use sf_save::{
 };
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
+pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, abandon_session, leaving_saves};
 pub use section::{SaveSection, read, write};
-use sf_tunables::{AnyDef, Def, Source, def};
+use sf_tunables::{AnyDef, Def, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use section::{Decoded, Encoder, SectionIo};
 
@@ -88,8 +93,8 @@ pub struct SaveConfig {
     pub limits: Limits,
     /// Encode + write and read + decode on the IO task pool (default; the app needs Bevy's
     /// `TaskPoolPlugin`, part of `MinimalPlugins` and `DefaultPlugins`). `false` runs them inside
-    /// the frame (tools, deterministic tests). An exit save must see its [`SaveDone`] before the
-    /// app quits.
+    /// the frame (tools, deterministic tests). An app that quits holds the exit until its save is
+    /// done: [`LeaveRequest`].
     pub background: bool,
 }
 
@@ -98,7 +103,7 @@ impl Default for SaveConfig {
         Self {
             root: PathBuf::from("."),
             mode: SaveMode::Single,
-            rotation: RotationPolicy::default(),
+            rotation: RotationPolicy { auto: kept(AUTO_KEEP.default_value()), quick: kept(QUICK_KEEP.default_value()), ..RotationPolicy::default() },
             limits: Limits::default(),
             background: true,
         }
@@ -218,10 +223,13 @@ pub struct LoadTransition {
     pub begin: Option<TransitionHook>,
 }
 
-/// Autosave on play time (save.md open question 4: every 10 minutes by default) and on the game's
-/// [`AutosaveTrigger`]s.
+/// Saves nobody pressed a key for: on play time (`save.autosave.interval_min`) and on the game's
+/// [`AutosaveTrigger`]s (save.md "Autosave policy").
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct Autosave {
+    /// `false`: no automatic save at all, whatever the player's settings say (an app run for a test level). Saves the
+    /// player asks for still go through.
+    pub enabled: bool,
     /// `None` disables the timer (guest-left and exit saves are the game's requests).
     pub interval: Option<Duration>,
     /// Play time since the last autosave or load.
@@ -234,7 +242,7 @@ pub struct Autosave {
 
 impl Default for Autosave {
     fn default() -> Self {
-        Self { interval: Some(Duration::from_secs(600)), elapsed: Duration::ZERO, on_travel: ON_TRAVEL.default_value(), on_rest: ON_REST.default_value() }
+        Self { enabled: true, interval: minutes(INTERVAL_MIN.default_value()), elapsed: Duration::ZERO, on_travel: ON_TRAVEL.default_value(), on_rest: ON_REST.default_value() }
     }
 }
 
@@ -260,8 +268,35 @@ pub const ON_REST: Def<bool> = def!(bool "save.autosave.on_rest" = true)
     .help("Autosave when a rest or wait ends")
     .source(Source::Reference(SKYRIM_PREFS));
 
+/// `save.autosave.interval_min`: minutes of play between timed autosaves.
+pub const INTERVAL_MIN: Def<u32> = def!(count "save.autosave.interval_min" = 10)
+    .range(0, 120)
+    .help("Minutes of play between timed autosaves; any other save restarts the count; 0 = no timed autosaves")
+    .source(Source::Reference("OpenTTD src/table/settings/gui_settings.ini gui.autosave_interval (14.1): default 10 minutes, 0 = off"));
+/// `save.autosave.keep`: automatic saves kept per playthrough.
+pub const AUTO_KEEP: Def<u32> = def!(count "save.autosave.keep" = 3)
+    .range(1, 50)
+    .unit(Unit::Count)
+    .help("Autosaves kept per playthrough; the oldest goes when a new one is safely written")
+    .source(Source::Reference("Endless Sky source/Preferences.cpp previousSaveCount = 3, the automatic earlier saves it keeps (b947bd83)"));
+/// `save.quick.keep`: quicksaves kept per playthrough.
+pub const QUICK_KEEP: Def<u32> = def!(count "save.quick.keep" = 2)
+    .range(1, 50)
+    .unit(Unit::Count)
+    .help("Quicksaves kept per playthrough; two or more leave an earlier one when the newest is damaged")
+    .source(Source::Reference("OpenMW files/settings-default.cfg [Saves] max quicksaves = 1 (4e718b5); one more here, for a damaged newest one"));
+
+/// A timer of `min` minutes, none for 0.
+fn minutes(min: u32) -> Option<Duration> {
+    (min > 0).then(|| Duration::from_secs(u64::from(min) * 60))
+}
+
+fn kept(n: u32) -> usize {
+    usize::try_from(n).unwrap_or(usize::MAX)
+}
+
 /// This crate's tunables, for the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&ON_TRAVEL, &ON_REST];
+pub const TUNABLES: &[&dyn AnyDef] = &[&INTERVAL_MIN, &AUTO_KEEP, &QUICK_KEEP, &ON_TRAVEL, &ON_REST, &ON_EXIT, &EXIT_WAIT_S];
 
 /// Sections of the loaded save that no provider knows (a missing mod's), written back unchanged.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -481,6 +516,9 @@ pub enum LoadError {
     /// the chosen save's `.bak`) that verifies, for the UI to offer.
     #[error("{error} (an earlier save verifies: {})", fallback.display())]
     Corrupt { error: Box<LoadError>, fallback: PathBuf },
+    /// The player is leaving the game ([`LeaveRequest`]): its exit save comes first.
+    #[error("the game is being left")]
+    Leaving,
 }
 
 impl LoadError {
@@ -523,6 +561,9 @@ impl Plugin for SfSavePlugin {
             .add_message::<SaveDone>()
             .add_message::<LoadDone>()
             .add_message::<AutosaveTrigger>()
+            .add_message::<LeaveRequest>()
+            .add_message::<LeaveEvent>()
+            .init_resource::<SaveOnExit>()
             .init_resource::<SaveSections>()
             .init_resource::<SaveStorage>()
             .init_resource::<SaveSession>()
@@ -534,12 +575,17 @@ impl Plugin for SfSavePlugin {
             .init_resource::<sections::BlobVersions>()
             .init_resource::<LoadTransition>()
             .init_resource::<Runner>()
-            .add_systems(First, (tick_play_time, autosave_triggers).chain())
+            .add_systems(First, ((tick_play_time, autosave_triggers).chain(), leave::exit_app))
             .add_systems(FixedLast, count_tick)
             .add_systems(Last, drive.in_set(SaveSystems));
         app.register_tunables(TUNABLES);
+        let _bound = app.add_tunable(&INTERVAL_MIN).bind_resource(|a: &mut Autosave, v| a.interval = minutes(v));
+        let _bound = app.add_tunable(&AUTO_KEEP).bind_resource(|c: &mut SaveConfig, v| c.rotation.auto = kept(v));
+        let _bound = app.add_tunable(&QUICK_KEEP).bind_resource(|c: &mut SaveConfig, v| c.rotation.quick = kept(v));
         let _bound = app.add_tunable(&ON_TRAVEL).bind_resource(|a: &mut Autosave, v| a.on_travel = v);
         let _bound = app.add_tunable(&ON_REST).bind_resource(|a: &mut Autosave, v| a.on_rest = v);
+        let _bound = app.add_tunable(&ON_EXIT).bind_resource(|s: &mut SaveOnExit, v| s.on = v);
+        let _bound = app.add_tunable(&EXIT_WAIT_S).bind_resource(|s: &mut SaveOnExit, v| s.max_wait = Duration::from_secs_f32(v));
     }
 }
 
@@ -838,6 +884,8 @@ impl LoadJob {
 struct Saving {
     job: Job<Result<SaveOutcome, SaveError>>,
     reason: SaveReason,
+    /// The playthrough it belongs to.
+    world_id: u128,
     snapshot: Duration,
     by_family: BTreeMap<String, Duration>,
 }
@@ -854,21 +902,33 @@ struct Runner {
     /// An autosave `can_save` refused, pending since this play time: re-asked every
     /// [`AUTOSAVE_RETRY`] until a save succeeds or a load is requested (C8).
     auto_retry: Option<Duration>,
+    /// A [`LeaveRequest`] waiting for its exit save.
+    leaving: Option<leave::Leaving>,
+    /// The last exit save failed and the player was told: the next leave goes whatever happens.
+    leave_failed: bool,
 }
 
 /// How often a refused autosave asks `can_save` again (play time). Bethesda games and The
 /// Witcher 3 postpone a pending autosave until it is safe rather than skip it.
 pub const AUTOSAVE_RETRY: Duration = Duration::from_secs(1);
 
-type Requests = SystemState<(MessageReader<'static, 'static, SaveRequest>, MessageReader<'static, 'static, LoadRequest>)>;
+type Requests = SystemState<(
+    MessageReader<'static, 'static, SaveRequest>,
+    MessageReader<'static, 'static, LoadRequest>,
+    MessageReader<'static, 'static, LeaveRequest>,
+)>;
 
 /// Polls jobs, applies a finished load, then starts the next load or save.
 fn drive(world: &mut World, requests: &mut Requests) {
-    let (mut saves, load) = match requests.get_mut(world) {
-        Ok((mut s, mut l)) => (s.read().cloned().collect::<Vec<_>>(), l.read().last().cloned()),
-        Err(_) => (Vec::new(), None),
+    let (mut saves, mut load, leave) = match requests.get_mut(world) {
+        Ok((mut s, mut l, mut q)) => (s.read().cloned().collect::<Vec<_>>(), l.read().last().cloned(), q.read().map(|r| r.0).collect::<Vec<_>>()),
+        Err(_) => (Vec::new(), None, Vec::new()),
     };
     let mut runner = world.remove_resource::<Runner>().unwrap_or_default();
+    leave::begin(world, &mut runner, leave.into_iter());
+    if runner.leaving.is_some() && load.take().is_some() {
+        report_load(world, Err(LoadError::Leaving));
+    }
     if load.is_some() {
         // A load replaces the world: saves queued before it would save the state being left.
         for _ in runner.saves.drain(..) {
@@ -882,7 +942,13 @@ fn drive(world: &mut World, requests: &mut Requests) {
         runner.auto_retry = Some(play_time);
         saves.push(SaveRequest::slot(SaveReason::Auto));
     }
+    // Nobody asked for an automatic save: none in a run without them, none of a world a load is about to replace.
+    let loading = runner.load.is_some() || runner.loading.is_some() || runner.ready.is_some();
+    let automatic = world.resource::<Autosave>().enabled && !loading;
     for req in saves {
+        if !automatic && matches!(req.reason, SaveReason::Auto | SaveReason::GuestLeft) {
+            continue;
+        }
         // One pending autosave is enough (the gate may hold it longer than the interval).
         if req.reason != SaveReason::Auto || !runner.saves.iter().any(|r| r.reason == SaveReason::Auto) {
             runner.saves.push_back(req);
@@ -900,7 +966,20 @@ fn drive(world: &mut World, requests: &mut Requests) {
             finish_save(world, &mut runner);
         }
     }
+    leave::finish(world, &mut runner);
     world.insert_resource(runner);
+}
+
+/// Why no `reason` save may be taken now: a held refusal, else the adapter's `can_save`.
+fn refusal(world: &World, reason: SaveReason) -> Option<String> {
+    let gate = world.resource::<SaveGate>();
+    gate.refusal().map(str::to_owned).or_else(|| gate.can_save.clone().and_then(|f| f(world, reason).err()))
+}
+
+/// A finished save: noted for a waiting leave, then told.
+fn answer(world: &mut World, runner: &mut Runner, reason: SaveReason, done: Result<SaveReport, SaveError>) {
+    leave::note(runner, reason, &done);
+    world.write_message(SaveDone(done));
 }
 
 fn start_save(world: &mut World, runner: &mut Runner) {
@@ -908,9 +987,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         return;
     }
     let Some(req) = runner.saves.pop_front() else { return };
-    let gate = world.resource::<SaveGate>();
-    let (refusal, can_save) = (gate.refusal().map(str::to_owned), gate.can_save.clone());
-    if let Some(why) = refusal.or_else(|| can_save.and_then(|f| f(world, req.reason).err())) {
+    if let Some(why) = refusal(world, req.reason) {
         if req.reason == SaveReason::Auto {
             // Pending, not dropped (C8): reported once, then re-asked every AUTOSAVE_RETRY.
             let first = runner.auto_retry.is_none();
@@ -920,7 +997,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
                 return;
             }
         }
-        world.write_message(SaveDone(Err(SaveError::Refused(why))));
+        answer(world, runner, req.reason, Err(SaveError::Refused(why)));
         return;
     }
     let t0 = Instant::now();
@@ -930,6 +1007,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
     }
     let mut sections = Vec::new();
     let mut by_family = BTreeMap::new();
+    let mut failed = None;
     {
         let providers = world.resource::<SaveSections>();
         for s in &providers.sections {
@@ -939,12 +1017,15 @@ fn start_save(world: &mut World, runner: &mut Runner) {
             match snap {
                 Ok(list) => sections.extend(list.into_iter().map(|(k, enc)| (k, s.spec.current(), s.flags, enc))),
                 Err(message) => {
-                    let section = s.spec.family().to_string();
-                    world.write_message(SaveDone(Err(SaveError::Snapshot { section, message })));
-                    return;
+                    failed = Some(SaveError::Snapshot { section: s.spec.family().to_string(), message });
+                    break;
                 }
             }
         }
+    }
+    if let Some(error) = failed {
+        answer(world, runner, req.reason, Err(error));
+        return;
     }
     let config = world.resource::<SaveConfig>().clone();
     let session = world.resource::<SaveSession>().clone();
@@ -965,7 +1046,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         target,
     };
     let snapshot = t0.elapsed();
-    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, snapshot, by_family });
+    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, world_id: session.world_id, snapshot, by_family });
 }
 
 fn build_meta(world: &World, reason: SaveReason) -> SaveMeta {
@@ -1008,13 +1089,16 @@ fn ms(d: Duration) -> f64 {
 fn finish_save(world: &mut World, runner: &mut Runner) {
     let Some(saving) = &mut runner.saving else { return };
     let Some(result) = saving.job.poll() else { return };
-    let Saving { reason, snapshot, by_family, .. } = runner.saving.take().expect("polled above");
+    let Saving { reason, world_id, snapshot, by_family, .. } = runner.saving.take().expect("polled above");
     let report = result.map(|o| {
         let mut session = world.resource_mut::<SaveSession>();
-        session.sequence = o.sequence;
-        session.last_save = Some(o.save_id);
-        session.last_path = Some(o.path.clone());
-        world.resource_mut::<Autosave>().elapsed = Duration::ZERO;
+        // Not into a new game's session, started while this was written.
+        if session.world_id == world_id {
+            session.sequence = o.sequence;
+            session.last_save = Some(o.save_id);
+            session.last_path = Some(o.path.clone());
+            world.resource_mut::<Autosave>().elapsed = Duration::ZERO;
+        }
         if let Some(c) = counters(world) {
             c.0.add_named("save/snapshot_ms", unit::MS, ms(snapshot));
             c.0.add_named("save/encode_ms", unit::MS, ms(o.encode));
@@ -1045,7 +1129,7 @@ fn finish_save(world: &mut World, runner: &mut Runner) {
         Ok(_) => runner.auto_retry = None,
         Err(e) => log::error!("sf_save_bevy: {e}"),
     }
-    world.write_message(SaveDone(report));
+    answer(world, runner, reason, report);
 }
 
 fn start_load(world: &mut World, req: LoadRequest) -> Job<Result<Loaded, LoadError>> {
@@ -1120,6 +1204,9 @@ fn apply(world: &mut World, loaded: Loaded) -> Result<LoadReport, LoadError> {
         return Err(e);
     }
     world.resource_mut::<SaveGate>().unblock(LOAD_FAILED);
+    if let Some(mut runner) = world.get_resource_mut::<Runner>() {
+        runner.leave_failed = false;
+    }
     let mut session = world.resource_mut::<SaveSession>();
     session.world_id = meta.world_id;
     session.last_save = Some(meta.save_id);
@@ -1127,6 +1214,10 @@ fn apply(world: &mut World, loaded: Loaded) -> Result<LoadReport, LoadError> {
     session.play_time = Duration::from_millis(meta.play_time_ms);
     session.last_path = Some(path.clone());
     world.resource_mut::<Autosave>().elapsed = Duration::ZERO;
+    // A trigger not read yet was about the world this load replaced.
+    if let Some(mut triggers) = world.get_resource_mut::<Messages<AutosaveTrigger>>() {
+        triggers.clear();
+    }
     let apply = t0.elapsed();
     if let Some(c) = counters(world) {
         c.0.add_named("load/total_ms", unit::MS, ms(prepare + apply));

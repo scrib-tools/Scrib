@@ -110,6 +110,8 @@ sf_render_order_bevy.workspace = true
 sf_rockgen.workspace = true
 sf_rockgen_bevy.workspace = true
 sf_save_bevy.workspace = true
+# The teardown ends a trip under way; already in the graph through `mw_rpg_bevy`.
+sf_travel_bevy.workspace = true
 sf_scene_bevy.workspace = true
 # The test scene kit: lab controls as `levels/<name>.kit.ron` rows (test-scene-kit.md).
 sf_scenekit_bevy.workspace = true

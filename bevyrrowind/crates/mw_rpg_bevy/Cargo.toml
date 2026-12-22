@@ -150,6 +150,8 @@ sf_texture.workspace = true
 tempfile.workspace = true
 # The edge cues' tunables, for the options rows' test.
 sf_camera.workspace = true
+# `save.*`: the automatic saves' rows of the options (`player_options.rs` tests).
+sf_save_bevy.workspace = true
 # The moved tests: the RPG state round trip and the installed game's records.
 mw_install.workspace = true
 mw_vfs.workspace = true

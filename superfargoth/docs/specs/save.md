@@ -150,6 +150,24 @@ the function each system already runs when a placement leaves R0 (physics.md "De
 
 Equal state gives equal bytes (ordered maps, no time outside `sf/meta`), so round trips compare bytes.
 
+### Save on quit
+
+(decided by the agents, owner to confirm, 2026-12-22) Leaving the game writes an `Exit` save (one kept) and waits for it.
+OpenMW does not: `StateManager::requestQuit` only sets a flag that ends the main loop (`apps/openmw/mwstate/statemanagerimp.cpp`,
+`apps/openmw/engine.cpp` at 4e718b50). Others do: Luanti saves players, metadata and map in `Server::~Server`
+(`src/server.cpp` at 5f02c089); Endless Sky saves after its main loop when the player is landed (`source/main.cpp` at b947bd83).
+A refused save leaves without one, a failed one keeps the player in the game once, and `save.exit_wait_s` bounds the wait.
+With the switch off, leaving still waits for a quick or manual save already asked for. The world's teardown drops everything
+else queued, loads included (`abandon_session`), so nothing saves an empty world or loads into the next one.
+Dev runs do not save on quit. Code: `sf_save_bevy/src/leave.rs`.
+
+### Autosave policy
+
+(decided by the agents, owner to confirm, 2026-12-22) A timed autosave every 10 minutes of play (`save.autosave.interval_min`,
+0 = off; OpenTTD's default), one on arriving through a door or a journey and one when a rest ends (as Skyrim). Kept: 3
+automatic saves (`save.autosave.keep`), 2 quicksaves (`save.quick.keep`); manual saves are never removed. None while dead,
+while a load runs, or in a dev run for a test level. The player sets the interval and the three switches under Gameplay.
+
 ## Loading
 
 Load is a **full replace**, never a merge into the running world:
@@ -327,7 +345,7 @@ and missing mods (dormant data kept until cleaned). Table: [archive](archive/sav
    keep Morrowind's "no saving with enemies nearby" rule (`can_save`), and should co-op guests be able to
    ask the host for a save?
 4. **Autosave**: default triggers and counts (here: 3 rotating autosaves, every 10 min of play, on rest,
-   on a guest leaving; door crossings too, as Bethesda does?).
+   on a guest leaving; door crossings too, as Bethesda does?). Built meanwhile: "Autosave policy".
 5. **Hosting a single-player world in co-op**: allow copying a single-player world into the co-op saves
    (its character becoming the host's), or co-op worlds only from a new game? (Related to net.md
    question 1.)
@@ -412,3 +430,6 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   delete removes the file and its `.bak`; a closed `SaveGate` refuses with a notice. Fields and the default name port
   OpenMW `savegamedialog.cpp`. No name field in `sf/meta` (v2 + a v1 decoder + request plumbing): a save is titled
   by `location_label`, which the game now fills (`SaveDisplay`). Test: `mw_exterior_bevy` pause_menu tests.
+- **Place title (2026-12-22)**: `location_label` is the player's cell as OpenMW's `mPlayerCellName` names it
+  (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
+  region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).

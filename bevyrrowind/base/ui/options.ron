@@ -26,4 +26,20 @@
     label: "set-edges-hidden", description: "set-edges-hidden-desc", page: "interface", group: "edges",
     kind: Float(default: 1.0, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
   )),
+  define(kind: "ui.setting", id: "save.autosave.interval_min", value: (
+    label: "set-autosave-interval", description: "set-autosave-interval-desc", page: "gameplay", group: "saves",
+    kind: Int(default: 10, min: 0, max: 60, step: 5),
+  )),
+  define(kind: "ui.setting", id: "save.autosave.on_travel", value: (
+    label: "set-autosave-travel", description: "set-autosave-travel-desc", page: "gameplay", group: "saves",
+    kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "save.autosave.on_rest", value: (
+    label: "set-autosave-rest", description: "set-autosave-rest-desc", page: "gameplay", group: "saves",
+    kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "save.on_exit", value: (
+    label: "set-autosave-exit", description: "set-autosave-exit-desc", page: "gameplay", group: "saves",
+    kind: Bool(default: true),
+  )),
 ]
