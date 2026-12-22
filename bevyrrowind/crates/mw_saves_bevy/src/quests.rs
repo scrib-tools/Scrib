@@ -13,11 +13,7 @@ pub(crate) fn section() -> SaveSection {
             let own = &w.get_resource::<Rpg>()?.quests;
             (!own.is_default()).then(|| BTreeMap::from([(HOST_KEY, own.clone())]))
         },
-        |w, mut v| {
-            if let Some(mut rpg) = w.get_resource_mut::<Rpg>() {
-                rpg.quests = v.remove(&HOST_KEY).unwrap_or_default();
-            }
-        },
+        |w, mut v| mw_rpg_bevy::quest_track::restore(w, v.remove(&HOST_KEY).unwrap_or_default()),
     )
 }
 

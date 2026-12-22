@@ -53,7 +53,7 @@ use sf_ui_bevy::{
 };
 use sf_ui_screens::{
     DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource, JournalUi,
-    JournalUiPlugin, ScreenSystems, SfScreensPlugin,
+    JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world_bevy::StreamCell;
@@ -1398,7 +1398,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     look::add(app);
     words::add(app);
     register_tunables(app);
-    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
+    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()

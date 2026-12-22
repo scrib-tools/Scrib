@@ -57,7 +57,7 @@ Checked 2026-11-26.
 | Quest state readable by dialogue conditions | CK `GetStage`, `GetQuestCompleted`, `GetIsAliasRef`; Valve facts (Ruskin GDC 2012) | quest facts (below) | **match** |
 | Several quest ids in one log entry | OpenMW quest book groups journal topics by quest name (`apps/openmw/mwgui/journalviewmodel.cpp:155-183`, 4e718b50) | `QuestDef.group` | **match** |
 | One tracked quest, objective tracker on HUD | Witcher 3, Cyberpunk (one tracked); Skyrim (several, toast on change) | `PlayerQuests.tracked`, `quests.track.max` (1), HUD `hud.quest` slot | **match** |
-| Auto-track new / next quest | Witcher 3, Cyberpunk (memory) | `quests.track.auto_new`, `auto_next` | **match** |
+| Auto-track new / next quest | not checked | always on, an untrack sticks ("As built") | own choice, owner to confirm |
 | Compass markers for tracked objectives | Skyrim, Witcher 3, Cyberpunk mappins | objective marker source into map.md MAP4 | **match** |
 | Marker points at the door when the target is in another space | Skyrim, Witcher 3 | `TargetPositions` may return a portal proxy; default none (no marker) | **gap**: needs travel/nav portal query |
 | No markers, directions in text; guidance instead | Morrowind; KCD2, Elden Ring (memory) | `quests.markers = None / Guidance` | **match** |
@@ -208,13 +208,17 @@ Over the flat store, before DQ-17's statuses and objectives.
   is the journal table (`mw_rpg/src/db.rs`): the `QSTN` name, case-folded; an empty or missing one is bookkeeping.
 - **Journal** (`sf_ui_screens/src/journal.rs`): the button under the list, while an unfinished listed quest is open: "Track
   this quest" or "Stop tracking" (`TrackAsked`); the followed quest's rows say "(tracked)", every row of that name. No
-  key: it is reached by mouse, Tab or the pad's directions. The HUD line is not built yet.
+  key: it is reached by mouse, the arrow keys or the pad's directions (Tab moves no focus in our menus).
+- **HUD line** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): name and step in an own node under the HUD root, slot
+  `hud.quest`, top right below two quiet marks, no clicks; `QuestLineStyle` places it once at spawn, a sheet or a layout may
+  move it. A step over `quests.hud.lines` ends in an ellipsis. `quests.hud.tracked_line`: `off`, `on_change` (shown for
+  `flash_s` after a change, then faded over `fade_s`), `always` (highlighted for `flash_s`). The time stands still while the
+  HUD is hidden or the world is paused, so a change made in a conversation is seen after it. The host (`quest_track.rs`
+  `tell_hud`) writes it only when it changed; a load (`restore`) and another language are no news. The game's base mod has it
+  `off` until the owner's look (DJ-17); no objective list before DQ-17.
 - **Automatic picks are not a setting** (decided by the agents, owner to confirm): with nothing followed the newest open
   quest is picked, a finished one hands over, and the player's one switch is the journal's stop button, which stays off.
-  `quests.track.auto_new`, `.auto_next` and `.max` are therefore not declared. Why: The Witcher 3 picks the next quest
-  itself and Cyberpunk 2077 tracks arriving ones and tracks the main quest again after an untrack; what players add mods
-  for is making an untrack stick (Nexus Mods cyberpunk2077/6328 "Untrack Quest Ultimate"; Nexus forum topic 13495185
-  "more control over how next quest is auto chosen"; both read as search excerpts 2026-12-22, the pages were not reachable).
+  `quests.track.auto_new`, `.auto_next` and `.max` are therefore not declared. No other game was checked for this.
 
 ## Markers (decision 7)
 
@@ -260,7 +264,7 @@ Prefix `quests.`; a game sets defaults by base-mod record, per preset where mark
 | `quests.markers.tracked_only` | true | bool | none | Reference(Witcher 3, Cyberpunk: tracked quest only) |
 | `quests.markers.max` | 8 | 1-64 | count | Guess |
 | `quests.track.max` | 1 | 1-8 | count | Reference(Witcher 3, Cyberpunk: one tracked quest) |
-| `quests.track.auto_new` | true | bool | none | Reference(Witcher 3, Cyberpunk auto-track, memory) |
+| `quests.track.auto_new` | true | bool | none | Guess (not declared, "As built") |
 | `quests.track.auto_next` | true | bool | none | Guess |
 | `quests.hud.tracked_line` (preset) | `Always` | Off/OnChange/Always | enum | Reference(Witcher 3 always; Skyrim on change) |
 | `quests.hud.lines` | 3 | 1-8 | lines | Guess (objective text clamp, ellipsis) |

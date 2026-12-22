@@ -118,6 +118,7 @@ player; a client builds only its own.
 - Journal: a "Quests" tab in Modern showing the filtered list and `QuestDetail` with a Track button; Classic keeps
   the book with its quest pages (as built, DJ-1) and no track action.
   As built 2026-12-22 on the book journal: the Track button and the "(tracked)" rows (quests.md "As built").
+  The HUD line below is built too, for one quest with its step instead of an objective list.
 - HUD: a `hud.quest` slot (top right, ui.md "Extension slots"; next to `hud.compass`, `sf_ui_screens/src/hud.rs:145`)
   showing each `TrackedLine`: quest name, objective lines clamped to `quests.hud.lines` with an ellipsis (Morrowind's
   implicit objective is a whole entry). Visibility by `quests.hud.tracked_line`: `Always`, `OnChange` (shown

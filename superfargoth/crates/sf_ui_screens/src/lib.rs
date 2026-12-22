@@ -74,6 +74,7 @@ pub mod loading;
 pub mod main_menu;
 pub mod options;
 pub mod pause_menu;
+pub mod quest_line;
 pub mod death_screen;
 pub mod rest_screen;
 pub mod level_up_screen;
@@ -128,6 +129,7 @@ pub use options::{
     OptionKind, OptionRow, OptionsChange, OptionsEvent, OptionsFocus, OptionsModel, OptionsPage,
     OptionsPart, OptionsParts, OptionsScreen,
 };
+pub use quest_line::{QuestLine, QuestLineParts, QuestLinePlugin, QuestLineSettings, QuestLineStyle, QuestLineView};
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
