@@ -454,7 +454,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | `sight_range_m` / `lose_sight_range_m` / `near_m` (Industry: UE SightRadius, LoseSightRadius) | 30 / 36 / 3 | 1-200 |
 | `keep_m` (Industry: UE AutoSuccessRangeFromLastSeenLocation, off by default there) | 5 | 0-50 |
 | `central_half_deg` / `peripheral_half_deg` / `peripheral_mul` | 30 / 80 / 0.35 | 0-180, 0-1 |
-| `partial_m` / `partial_gain` (BG-378; Guess, decided by the agents, owner to confirm) | 12 / 0.5 | 0-30, 0-1 |
+| `partial_m` / `partial_gain` (BG-378; Guess, decided by the agents, owner to confirm; a gain of 0 = off, no extra rays) | 12 / 0.5 | 0-30, 0-1 |
 | `rate` (full visibility at `near_m`) / `skip_gain` | 2.0 / 0.01 | 0.05-20, 0-1 |
 | band thresholds Curious / Suspicious / Searching; `band_hysteresis` | 0.1 / 0.35 / 0.65; 0.05 | 0-1, 0-0.3 |
 | `alert_hold_s` / `decay_delay_s`; decay Curious / Suspicious / Searching | 6 / 3; 0.10 / 0.05 / 0.02 | 0-60, 0-1 |
@@ -464,7 +464,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | `notify_speed_mps` / `notify_react_s` / `notify_confidence_mul` / `notify_max_hops` (hop rule reused by gossip, [ai-memory.md](ai-memory.md)) | 6 / 0.8 / 0.7 / 3 | 0.5-50, 0-5, 0-1, 0-8 |
 | `asleep_wake_m` / `groggy_s` | 12 / 4 | 0-100, 0-30 |
 | `distraction_ttl_s` / `alert_alertness` (gain mul from Suspicious up) / `groggy_alertness` (AI8a) | 10 / 1.5 / 0.5 | 0-60, 0-4, 0-1 |
-| `sought_alertness` (BG-378; Guess, decided by the agents, owner to confirm) | 2.0 | 1-5 |
+| `sought_alertness` (BG-378; Guess, decided by the agents, owner to confirm; 1 = no effect) | 2.0 | 1-5 |
 | `light_search_m` / `light_rays` / `dark_threshold` | 15 / 2 / 0.15 | 1-60, 0-4, 0-1 |
 | `react_step_m` / `react_retarget_m` / `react_hold_s` / `react_face_delay_s` (AI8h1, Guess: Curious turn, Suspicious step toward LKP) | 3 / 1.5 / 2 / 0.3 | 0-10, 0-10, 0-10, 0-2 |
 | `roof_sky_mul` (sky under a roof) / `light_falloff_exp` (k in `saturate(1 - (d/r)^k)²`; UE4/Frostbite window use 4) (AI8d1, Guess) | 0.25 / 2 | 0-1, 1-8 |

@@ -324,6 +324,10 @@ when it is stopped. (decided by the agents, owner to confirm):
 - *A witness who fights the offender* walks once the fight is over; an offender who runs from it is reported.
 - *Saves:* the open reports are saved, the walk is not: a load drops the saved directive and starts again; the timeout
   counts from the load, since `Report::born` is in ticks no save keeps.
+- *The switch:* `crime.report.walk`, off by default until the owner has looked. Off, a scaffold (`pursuit.rs`
+  `carry_reports`) delivers `crime.report.arrive_s` after the crime with nobody moving, unless the witness died; a
+  knocked-down one still reports. Flipped live, a walk ends and its report arrives by the clock, or the walk takes over.
+  Once the walk has passed: delete the scaffold, its tunable and the switch.
 - *A knocked-down witness* reports nothing. A witness under a script's or quest's order, or in company, stays.
 
 **Concern (LW-AI1, 2026-12-01).** The AI's sight climbs past Curious only toward a target someone has a concern about
@@ -399,6 +403,8 @@ The settle's `MoveTo(jail_place)` stays the framework's default move; a game wit
 | Tunable | Unit | Range | Default | Source |
 |---|---|---|---|---|
 | `crime.report.timeout_s` | s (sim) | 30-900 | 180 | Guess |
+| `crime.report.walk` | switch | | off | Decision (off until its look has passed) |
+| `crime.report.arrive_s` (scaffold, walk off) | s (sim) | 0-600 | 20 | Guess |
 | `crime.report.reach_m` / `replan_m` | m | 1-6 / 0.5-10 | 2 / 1.5 | Guess (as `crime.pursuit.*`) |
 | `crime.report.hurry` | ratio to its walk | 1-4 | 1.5 | Guess |
 | `crime.report.stuck_s` / `away_s` | s (sim) | 2-60 / 0-600 | 8 / 20 | Guess |

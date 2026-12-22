@@ -1,4 +1,4 @@
-//! Headless: a witness walks to a guard ([`crate::walk_report`]). Bodies are moved by hand; one tick is half a second.
+//! Headless: a witness walks to a guard ([`crate::walk_report`]), and the clock while that is switched off. Bodies are moved by hand; one tick is half a second.
 
 use bevy_app::{App, FixedUpdate};
 use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, HostileReason, ModernPolicy, PerceptTarget};
@@ -35,8 +35,20 @@ fn body(app: &mut App, key: ActorKey, x: f32, guard: bool) -> Entity {
     e
 }
 
-/// Witnesses at 10 m and 14 m, no guard; the crime they saw is filed.
+fn set(app: &mut App, name: &'static str, value: &'static str) {
+    app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    app.update();
+}
+
+/// Witnesses at 10 m and 14 m who walk, no guard; the crime they saw is filed.
 fn scene() -> (App, Entity, Entity) {
+    let (mut app, near, far) = unswitched();
+    set(&mut app, "crime.report.walk", "true");
+    (app, near, far)
+}
+
+/// [`scene`] at the default of `crime.report.walk`.
+fn unswitched() -> (App, Entity, Entity) {
     let mut app = app(0, 0);
     app.init_resource::<AiDirectives>().init_resource::<AiHostilities>();
     let (near, far) = (body(&mut app, NEAR, 10.0, false), body(&mut app, FAR, 14.0, false));
@@ -280,16 +292,12 @@ fn a_witness_who_fights_the_offender_tells_once_the_offender_is_gone() {
 fn the_tunables_reach_the_walk_and_switched_off_nobody_goes() {
     let (mut app, near, _) = scene();
     body(&mut app, GUARD, 0.0, true);
-    let set = |app: &mut App, name: &'static str, value: &'static str| {
-        app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
-        app.update();
-    };
     set(&mut app, "crime.report.hurry", "3");
     set(&mut app, "crime.report.stuck_s", "2");
     set(&mut app, "crime.report.replan_m", "5");
     set(&mut app, "crime.report.reach_m", "6");
     let s = *app.world().resource::<CrimeWalkSettings>();
-    assert_eq!(s, CrimeWalkSettings { reach_m: 6.0, hurry: 3.0, replan_m: 5.0, stuck_s: 2.0, away_s: 20.0 });
+    assert_eq!(s, CrimeWalkSettings { walk: true, reach_m: 6.0, hurry: 3.0, replan_m: 5.0, stuck_s: 2.0, away_s: 20.0 });
     run(&mut app, 2);
     assert_eq!(app.world().get::<AiHurry>(near), Some(&AiHurry(3.0)));
     set(&mut app, "crime.witness.enabled", "false");
@@ -299,4 +307,59 @@ fn the_tunables_reach_the_walk_and_switched_off_nobody_goes() {
     put(&mut app, near, 5.0);
     run(&mut app, 2);
     assert_eq!(ends(&mut app), [(1, ReportState::Delivered)], "6 m is close enough");
+}
+
+/// The default (`crime.report.walk` off): 20 s are 40 ticks.
+#[test]
+fn switched_off_the_report_arrives_by_the_clock_and_never_from_the_dead() {
+    let (mut app, _, far) = unswitched();
+    body(&mut app, GUARD, 0.0, true);
+    app.world_mut().entity_mut(far).insert(AiCannotReport);
+    run(&mut app, 38);
+    assert_eq!(ends(&mut app), [(2, ReportState::Cancelled(sf_crime::CancelCause::Dead))]);
+    assert!(open(&app, 1) && walk(&app, NEAR).is_empty() && guard_of(&app, NEAR).is_none(), "nobody moves");
+    run(&mut app, 4);
+    assert_eq!(ends(&mut app), [(1, ReportState::Delivered)]);
+    run(&mut app, 60);
+    assert_eq!(ends(&mut app), [], "once");
+}
+
+#[test]
+fn switched_off_in_mid_walk_the_witness_goes_home_and_the_report_arrives_once() {
+    let (mut app, near, far) = scene();
+    app.world_mut().entity_mut(far).insert(AiCannotReport);
+    body(&mut app, GUARD, 0.0, true);
+    run(&mut app, 4);
+    assert!(walk(&app, NEAR).len() == 1 && app.world().get::<AiHurry>(near).is_some());
+    let state = |app: &App| app.world().resource::<CrimeLaw>().report(ReportId(1)).map(|r| r.state);
+    assert_eq!(state(&app), Some(ReportState::Walking(GUARD)));
+    let _ = ends(&mut app);
+    set(&mut app, "crime.report.walk", "false");
+    run(&mut app, 1);
+    assert!(walk(&app, NEAR).is_empty() && app.world().get::<AiHurry>(near).is_none() && guard_of(&app, NEAR).is_none());
+    // Next to the guard: no longer how it arrives.
+    put(&mut app, near, 1.0);
+    run(&mut app, 30);
+    assert_eq!(ends(&mut app), [], "17.5 s");
+    run(&mut app, 60);
+    assert_eq!(ends(&mut app), [(1, ReportState::Delivered)]);
+}
+
+#[test]
+fn switched_on_while_the_clock_runs_the_walk_alone_delivers() {
+    let (mut app, near, far) = unswitched();
+    app.world_mut().entity_mut(far).insert(AiCannotReport);
+    body(&mut app, GUARD, 0.0, true);
+    run(&mut app, 30);
+    let _ = ends(&mut app);
+    set(&mut app, "crime.report.walk", "true");
+    for x in [10.0, 8.0, 6.0, 4.0] {
+        put(&mut app, near, x);
+        run(&mut app, 10);
+    }
+    assert_eq!(ends(&mut app), [], "35 s: the clock no longer counts");
+    assert_eq!(guard_of(&app, NEAR), Some(GUARD));
+    put(&mut app, near, 1.0);
+    run(&mut app, 60);
+    assert_eq!(ends(&mut app), [(1, ReportState::Delivered)]);
 }

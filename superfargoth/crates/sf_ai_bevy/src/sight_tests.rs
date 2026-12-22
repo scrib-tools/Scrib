@@ -241,10 +241,13 @@ fn a_body_behind_a_post_is_seen_by_its_shoulder_and_slower() {
 
 #[test]
 fn a_wall_hides_every_point_and_only_a_concerned_observer_near_by_tries_them() {
-    // (wall half-width, observer on watch, distance) -> rays cast.
-    for (half, watch, z, cast) in [(5.0, true, 8.0, 5), (5.0, false, 8.0, 2), (5.0, true, 14.0, 2), (0.1, true, 8.0, 3)] {
+    // (wall half-width, observer on watch, distance, gain of such a point) -> rays cast.
+    for (half, watch, z, gain, cast) in
+        [(5.0, true, 8.0, 0.5, 5), (5.0, false, 8.0, 0.5, 2), (5.0, true, 14.0, 0.5, 2), (0.1, true, 8.0, 0.5, 3), (0.1, true, 8.0, 0.0, 2)]
+    {
         let mut app = app(60.0);
         every_tick(&mut app, 60.0);
+        app.world_mut().resource_mut::<AiPerceptionSettings>().sight.partial_gain = gain;
         app.world_mut().resource_mut::<Walls>().0.push((Vec3::new(-half, 0.0, z - 0.6), Vec3::new(half, 3.0, z - 0.5)));
         let obs = observer(&mut app, 7, Vec3::ZERO);
         if !watch {
@@ -254,8 +257,8 @@ fn a_wall_hides_every_point_and_only_a_concerned_observer_near_by_tries_them() {
         app.world_mut().entity_mut(tgt).insert(POINTS);
         step(&mut app);
         step(&mut app);
-        assert_eq!(app.world().resource::<AiRays>().stats.cast, cast, "wall {half}, on watch {watch}, {z} m");
-        assert_eq!(level(&app, obs).is_some(), half < 1.0, "a wall hides, a post does not");
+        assert_eq!(app.world().resource::<AiRays>().stats.cast, cast, "wall {half}, on watch {watch}, {z} m, gain {gain}");
+        assert_eq!(level(&app, obs).is_some(), half < 1.0 && gain > 0.0, "a wall hides, a post does not");
     }
 }
 

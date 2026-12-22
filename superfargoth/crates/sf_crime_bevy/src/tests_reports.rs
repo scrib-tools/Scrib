@@ -317,6 +317,8 @@ fn a_stopped_reporter_files_nothing() {
 #[test]
 fn the_timeout_tunable_cancels_a_report_that_never_arrives() {
     let mut app = app(vec![(PASSER, 1.0)]);
+    // Nobody carries it: the clock is off, and the passer has no body to walk with.
+    app.world_mut().write_message(SetTunable::new("crime.report.walk", "true", SetBy::Console));
     app.world_mut().write_message(SetTunable::new(REPORT_TIMEOUT_S.name(), "30", SetBy::Console));
     app.update();
     steal_in(&mut app, "a");

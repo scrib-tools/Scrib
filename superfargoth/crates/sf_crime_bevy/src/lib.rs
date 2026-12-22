@@ -88,7 +88,7 @@ pub use reports::{
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
 };
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
-pub use walk_report::{CrimeReportWalks, CrimeSpace, CrimeWalkSettings, ReportExits, WALK_TUNABLES, walk_reports};
+pub use walk_report::{CrimeReportWalks, CrimeSpace, CrimeWalkSettings, ReportExits, WALK_TUNABLES, reports_walked, walk_reports};
 
 // --- Tunables ---------------------------------------------------------------------------------
 

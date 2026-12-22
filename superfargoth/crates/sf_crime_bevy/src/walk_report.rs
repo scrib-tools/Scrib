@@ -15,6 +15,9 @@
 //!   offender counts as setting out: the offender who runs from it is reported.
 //! - **Nobody there to see it** (the player left; the witness sleeps or streamed out): a walk already begun ends
 //!   `crime.report.away_s` later.
+//! - **The switch** `crime.report.walk` (off by default, until the walk has passed its look): off, nobody walks and
+//!   [`crate::pursuit::carry_reports`] delivers by the clock. Flipped off in mid-walk, the directive and the hurry leave the
+//!   witness on that tick; flipped on, the walk takes over every report not yet delivered.
 //! - The walk is an `Investigate` directive (source `Reaction`, origin [`ORIGIN`]) at `crime.report.hurry` times the
 //!   witness's walk ([`AiHurry`]); it leaves the stack with the walk. A load drops the saved ones and starts again from
 //!   the open reports, whose timeout counts from the load (`InteractionTick` is not saved).
@@ -46,10 +49,12 @@ use crate::reports::{CrimeLaw, ReportUpdate};
 /// The origin of a walk's directive.
 pub const ORIGIN: &str = "crime.report";
 
-const fn gp(d: Def<f32>) -> Def<f32> {
+const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
 }
 
+pub const WALK: Def<bool> = gp(def!(bool "crime.report.walk" = false)
+    .help("A witness walks to a guard to report a crime and can be stopped on the way; off: the report arrives by itself after crime.report.arrive_s"));
 pub const REACH_M: Def<f32> = gp(def!(float "crime.report.reach_m" = 2.0)
     .range(1.0, 6.0)
     .unit(Unit::Meters)
@@ -71,11 +76,13 @@ pub const AWAY_S: Def<f32> = gp(def!(float "crime.report.away_s" = 20.0)
     .help("Sim seconds a walk already begun takes to its end once the player left the place, so nobody can stop it"));
 
 /// The tunables of this module, bound by [`crate::CrimeHostPlugin`].
-pub const WALK_TUNABLES: &[&dyn AnyDef] = &[&REACH_M, &HURRY, &REPLAN_M, &STUCK_S, &AWAY_S];
+pub const WALK_TUNABLES: &[&dyn AnyDef] = &[&WALK, &REACH_M, &HURRY, &REPLAN_M, &STUCK_S, &AWAY_S];
 
 /// The values of [`WALK_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct CrimeWalkSettings {
+    /// The switch (module docs).
+    pub walk: bool,
     pub reach_m: f32,
     pub hurry: f32,
     pub replan_m: f32,
@@ -86,6 +93,7 @@ pub struct CrimeWalkSettings {
 impl Default for CrimeWalkSettings {
     fn default() -> Self {
         Self {
+            walk: WALK.default_value(),
             reach_m: REACH_M.default_value(),
             hurry: HURRY.default_value(),
             replan_m: REPLAN_M.default_value(),
@@ -101,11 +109,17 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<CrimeReportWalks>()
         .init_resource::<ReportExits>()
         .add_systems(FixedUpdate, walk_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports));
+    let _ = app.add_tunable(&WALK).bind_resource(|s: &mut S, v| s.walk = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut S, v| s.reach_m = v);
     let _ = app.add_tunable(&HURRY).bind_resource(|s: &mut S, v| s.hurry = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|s: &mut S, v| s.replan_m = v);
     let _ = app.add_tunable(&STUCK_S).bind_resource(|s: &mut S, v| s.stuck_s = v);
     let _ = app.add_tunable(&AWAY_S).bind_resource(|s: &mut S, v| s.away_s = v);
+}
+
+/// Whether witnesses walk their reports (`crime.report.walk`), else the clock carries them.
+pub fn reports_walked(s: Option<Res<CrimeWalkSettings>>) -> bool {
+    s.is_some_and(|s| s.walk)
 }
 
 /// The worldspace an actor stands in: the game mirrors its own on every witness and guard. Without it a witness cannot
@@ -224,7 +238,8 @@ impl WalkIn<'_, '_> {
         out
     }
 
-    /// The open reports somebody has to carry and the law would learn from: the others charge nothing (module docs).
+    /// The open reports somebody has to carry and the law would learn from: the others charge nothing (module docs). None
+    /// while switched off, which ends every walk.
     fn open(&self) -> Vec<&Report> {
         let worth = |r: &&Report| {
             let ledger = self.law.ledger(r.offender, &r.jurisdiction);
@@ -232,7 +247,7 @@ impl WalkIn<'_, '_> {
             r.recognition > told.unwrap_or(Recognition::Unknown) && !ledger.is_some_and(|l| l.is_pardoned(r.crime))
         };
         let carried = |r: &&Report| !r.state.is_settled() && r.target != ReportTarget::Guard(r.reporter);
-        self.law.reports().filter(|_| self.pursuit.enabled).filter(carried).filter(worth).collect()
+        self.law.reports().filter(|_| self.pursuit.enabled && self.settings.walk).filter(carried).filter(worth).collect()
     }
 
     /// The position of `goal` for a witness at `from`; `None`: gone, dead, asleep or in another worldspace.

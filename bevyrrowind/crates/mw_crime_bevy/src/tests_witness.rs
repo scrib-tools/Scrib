@@ -336,9 +336,16 @@ fn a_witness_tells_a_guard_who_is_awake_in_the_same_place() {
     assert!(matches!(told(None), sf_crime::ReportTarget::Post(_)), "nobody to walk to");
 }
 
+/// Switches the walk of a report.
+fn walk(app: &mut App, on: &'static str) {
+    app.world_mut().write_message(SetTunable::new("crime.report.walk", on, SetBy::Console));
+    app.update();
+}
+
 /// A thief watched by one citizen, 3 m off, in a shop whose door is 9 m off; a sleeping guard stands outside.
 fn shop() -> (App, Entity) {
     let (mut app, _) = field();
+    walk(&mut app, "true");
     let shop = mw_world::ids::interior("a shop");
     app.insert_resource(ActiveWorldspace(Some(shop.clone())));
     let end = |ws: &sf_world::WorldspaceId, x: f32| {
@@ -396,6 +403,40 @@ fn a_witness_killed_or_knocked_down_on_the_way_tells_nobody() {
         run(&mut app, 3);
         assert!(app.world().resource::<Seen>().committed.is_empty() && !walks(&app), "killed: {kill}");
     }
+}
+
+/// As before the walk: the word gets out after `crime.report.arrive_s`, though the witness was knocked down on the way.
+#[test]
+fn with_the_walk_switched_off_the_clock_brings_the_word_also_from_one_knocked_down() {
+    let (mut app, citizen) = shop();
+    walk(&mut app, "false");
+    app.world_mut().entity_mut(citizen).insert(mw_walkers_bevy::physics::KnockedDown::default());
+    run(&mut app, 60 * 15);
+    assert!(app.world().resource::<Seen>().committed.is_empty() && !walks(&app), "not yet, and nobody walks");
+    run(&mut app, 60 * 6);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "20 s after the theft");
+}
+
+/// The base mod's values (`records/tunables.ron`): what the owner has not looked at yet starts neutral in the game.
+#[test]
+fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
+    use sf_tunables_bevy::sf_tunables::presets;
+    let (mut app, _) = field();
+    let mut db = RecordDb::default();
+    db.register_serde::<presets::TunableRecord>(presets::TUNABLE_KIND).expect("the kind");
+    let src = db.add_source("mw", &[]);
+    let read = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/tunables.ron"), sf_records::RecordFormat::Ron);
+    assert!(read.expect("tunables.ron parses").errors.is_empty());
+    let values = sf_tunables_bevy::presets::mod_values(&db);
+    let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    // Refused: the names of plugins this app lacks.
+    let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+    assert!(!refused.iter().any(|r| r.contains(" ai.") || r.contains(" crime.")), "{refused:?}");
+    app.update();
+    let sight = app.world().resource::<sf_ai_bevy::AiPerceptionSettings>();
+    assert!((sight.awareness.sought_alertness - 1.0).abs() < 1e-6, "a wanted player is noticed like anybody");
+    assert!(sight.sight.partial_gain.abs() < 1e-6 && !sight.sight.tries_partial(true, 1.0), "a covered body stays unseen");
+    assert!(!app.world().resource::<sf_crime_bevy::CrimeWalkSettings>().walk);
 }
 
 /// A guard in the same shop is told instead of the street.

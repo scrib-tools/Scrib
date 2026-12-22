@@ -289,7 +289,7 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         (
             witness::mirror_space,
             witness::mirror_exits.run_if(resource_exists::<sf_nav_bevy::NavWorldGraph>).run_if(resource_exists::<ActiveWorldspace>),
-            witness::silence_downed,
+            witness::silence_downed.run_if(sf_crime_bevy::reports_walked),
         )
             .before(CrimeHostSystems::Assess),
     )

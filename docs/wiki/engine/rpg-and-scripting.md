@@ -199,10 +199,11 @@ NPCs and `LawEnforcer` on guards; `file_violence` files one assault per fight fr
 first) and a murder at `Dead`; `assess_offences` (`AiWitnesses` + `mw_assess`) writes `OffenceAssessed` and a `crime: assessed`
 line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit.rs`): `Fight` = an `AiHostilities` entry
 (`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive, `AiHurry` pace), in reach `Warn` or
-`ArrestRequest::Confront` (it notices whom its own law wants twice as fast: `seek_wanted` writes the AI's `AiSeeks`, BG-378); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
+`ArrestRequest::Confront` (it can notice whom its own law wants sooner: `seek_wanted` writes the AI's `AiSeeks`, BG-378; `ai.awareness.sought_alertness`, 1 in the game until its look); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
-arrests it and an open arrest is dismissed. A non-guard walks
-its report (`sf_crime_bevy/src/walk_report.rs`, BG-381): one witness per crime, to the nearest awake guard in its worldspace, else
+arrests it and an open arrest is dismissed. A non-guard's
+report arrives `crime.report.arrive_s` (20 s) after the crime unless it died, knocked down or not (scaffold, `pursuit.rs` `carry_reports`). With the
+switch `crime.report.walk` (off until its look; on in `level-ai`) it walks its report (`sf_crime_bevy/src/walk_report.rs`, BG-381): one witness per crime, to the nearest awake guard in its worldspace, else
 (indoors) to a door (`ReportExits`, from `NavWorldGraph` in `mirror_exits`); the next takes over when it is stopped; killed or
 `KnockedDown` = no report; fighting, `Held` or ordered by a script = later; the player gone = `crime.report.away_s`. Log:
 `crime: report N is ...`. An NPC of Alarm 100 mostly attacks a thief instead (`fFightStealing` x value, OpenMW's rule). Not applied: disposition, barks, flight.

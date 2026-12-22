@@ -11,7 +11,8 @@
 //!   mean nothing), else the word gets out from the place (`ReportTarget::Post`).
 //! - **The walk to the guard** is the framework's (`sf_crime_bevy::walk_report`). It gets everybody's worldspace
 //!   ([`mirror_space`]) and an interior's doors ([`mirror_exits`]: with no guard inside, a witness who reaches one gets the
-//!   word out); one knocked to the ground tells nobody ([`silence_downed`]). One `crime: report ...` line per step.
+//!   word out); one knocked to the ground tells nobody ([`silence_downed`]). Off until its look has passed
+//!   (`crime.report.walk`): then the report arrives by the clock, also from one who was knocked down. One `crime: report ...` line per step.
 //! - **Feedback** ([`tell_bounty`]): a toast when a crime reaches the law.
 //! - Not applied yet: disposition changes, the `thief` / `intruder` barks, flight. MM = `mechanicsmanagerimp.cpp`, `ca5e2576`.
 
