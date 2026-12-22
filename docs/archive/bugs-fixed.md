@@ -4,6 +4,7 @@ Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../
 
 ## 2026-12-22
 
+- BG-403 | fixed 2026-12-22 (this commit; `a_faction_joined_in_a_conversation_opens_its_topics_at_once`) | Join a guild while you already know one of its topics: the topic did not appear until you said goodbye and talked again. A result's sheet change lands on the next stat tick; the open talk rebuilds its topics and buttons after it. | `mw_rpg_bevy/src/dialogue.rs` `refresh_view`, `Talk::sheets_sent`
 - BG-385 | fixed 2026-12-22 (this commit; `the_avatar_and_the_talk_follow_the_choice`, `every_playable_person_has_a_whole_body`, seen from New Game) | After character creation the body, the first-person arms, the height and what people say stayed a Dark Elf man's. They follow `PlayerIdentity` now (`CharacterState::person`). The player has no voice lines of their own yet, so there was nothing to change there. | `mw_rpg_bevy/src/chargen.rs` `show_identity`
 - (review of a081cde9) | fixed 2026-12-22 (this commit; `only_a_running_game_saves`, seen in the game) | F5 on the main menu or the creation screen after leaving a game saved the old character over an emptied world, and two presses replaced both good quicksaves. | `mw_exterior_bevy/src/teardown.rs`
 - BG-383 | fixed 2026-12-22 (this commit; `tests_witness`, seen in Meldor's shop) | The robbed smith hit the player to death behind the arrest talk, and the talk stayed over the death screen. An open arrest calms everyone the crime made fight; a death closes every menu and dismisses the arrest.

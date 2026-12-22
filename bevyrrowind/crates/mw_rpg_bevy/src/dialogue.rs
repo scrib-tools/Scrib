@@ -100,6 +100,8 @@ pub mod replies;
 mod script_audio;
 mod services;
 pub mod service_list_screen;
+#[cfg(test)]
+mod sheet_change_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -301,6 +303,9 @@ pub struct Talk {
     pub lines_seen: usize,
     /// A `GoToJail` ran in this conversation: the jail is due once it closes ([`crime_hooks`]).
     pub jail_pending: bool,
+    /// The stat tick at which sheet changes were last sent while it is open (`send_stat_commands`): the
+    /// next tick applies them, and the lists built before are due again ([`Rpg::refresh_view`]).
+    pub sheets_sent: Option<u32>,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -1011,7 +1016,7 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false };
+        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false, sheets_sent: None };
         let mut view = DialogueView::new(name);
         view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
@@ -1095,9 +1100,14 @@ impl Rpg {
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
         view.apply_events(&events);
+        self.refresh_view(talk, view, sheets);
+    }
+
+    /// What the window offers, from the state now: the action buttons (a bribe's gold, ...), the topics and the
+    /// choices. After every step, and once a sheet change the step queued has landed (a joined faction, BG-403).
+    pub fn refresh_view(&mut self, talk: &Talk, view: &mut DialogueView, sheets: &dyn MwSheets) {
         // The next topic list and choices see the gold and bounty the step left (`OpenMW` `updateActorKnownTopics`).
-        self.write_arrest_globals(ctx.player, sheets);
-        // The action buttons follow the state the step left (a bribe's gold, ...).
+        self.write_arrest_globals(talk.session.ctx().player, sheets);
         self.refresh_actions(talk, view, sheets);
         let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
         let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
@@ -1731,9 +1741,13 @@ fn host_dialogue(
         requests.clear();
         return;
     };
-    let tick = tick.map_or(0, |t| u64::from(t.0));
+    let tick = tick.map_or(0, |t| t.0);
     let screen = active.screen;
     let Ok(mut window) = screens.get_mut(screen) else { return };
+    if active.talk.sheets_sent.is_some_and(|sent| sent != tick) {
+        active.talk.sheets_sent = None;
+        rpg.refresh_view(&active.talk, &mut window.view, &sheets);
+    }
     let now = options.tick.as_deref().copied().unwrap_or_default();
     let settings = options.settings.as_deref().copied().unwrap_or_default();
     for event in requests.read() {
@@ -1746,7 +1760,7 @@ fn host_dialogue(
                     warn!("dialogue: option {value} refused: {e}");
                 }
             }
-            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, tick),
+            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, u64::from(tick)),
         }
     }
     if let Some(mem) = options.mem.as_deref_mut()
@@ -1841,10 +1855,14 @@ pub(crate) fn close_dialogue(app: &mut App, dialogue: Entity, how: DialogueClose
 }
 
 /// Result scripts' sheet changes go to `sf_stats_bevy` as commands, applied on its next fixed
-/// tick (stats.md S7). Checked before taking, so `Rpg` isn't marked changed every frame.
-fn send_stat_commands(mut rpg: ResMut<Rpg>, mut commands: Commands) {
+/// tick (stats.md S7). Checked before taking, so `Rpg` isn't marked changed every frame. An open conversation
+/// rebuilds its lists after that tick ([`Talk::sheets_sent`]).
+fn send_stat_commands(mut rpg: ResMut<Rpg>, active: Option<ResMut<ActiveTalk>>, tick: Option<Res<StatTick>>, mut commands: Commands) {
     if rpg.stat_commands.is_empty() {
         return;
+    }
+    if let (Some(mut active), Some(tick)) = (active, tick) {
+        active.talk.sheets_sent = Some(tick.0);
     }
     for command in std::mem::take(&mut rpg.stat_commands) {
         commands.write_message(command);
