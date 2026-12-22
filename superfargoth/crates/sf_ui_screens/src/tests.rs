@@ -1721,6 +1721,7 @@ fn saves(mode: SaveLoadMode) -> SaveLoadModel {
         mode,
         entries: vec![SaveEntryView::new("000004-manual", 4, "Tower"), old, quick],
         can_delete: true,
+        pictures: true,
         new_name: "Save 8".into(),
     }
 }
@@ -1777,6 +1778,21 @@ fn saveload_shows_a_picture_when_it_comes() {
     assert_eq!(pictures(&ui, &ids[0]), [image]);
     assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
     assert_eq!(saveload(&ui, root).0.focus(), focus);
+}
+
+/// Without pictures a row starts with its text; the switch redraws an open list.
+#[test]
+fn saveload_keeps_no_room_for_pictures_it_does_not_show() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, SaveLoadModel { pictures: false, ..saves(SaveLoadMode::Save) });
+    let ids: Vec<String> = saves(SaveLoadMode::Save).entries.into_iter().map(|e| e.id).collect();
+    let parts_of = |ui: &Ui| ids.iter().map(|id| ui.world().get::<Children>(saveload(ui, root).1.row(&entry(id)).unwrap()).unwrap().len()).collect::<Vec<_>>();
+    assert_eq!(parts_of(&ui), [2; 3], "the text and the kind");
+    for (on, parts) in [(true, 3), (false, 2)] {
+        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model.pictures = on;
+        ui.frames(2);
+        assert_eq!(parts_of(&ui), [parts; 3]);
+    }
 }
 
 #[test]

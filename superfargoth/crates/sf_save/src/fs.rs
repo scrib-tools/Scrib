@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use thiserror::Error;
 
-use crate::container::{ContainerError, SaveFile};
+use crate::container::{ContainerError, Limits, SaveFile};
 
 /// A readable, seekable file (meta-only reads).
 pub trait ReadSeek: Read + Seek + Send {}
@@ -218,6 +218,14 @@ fn health(bytes: Vec<u8>) -> Result<Health, ContainerError> {
 /// no save a damaged one.
 pub fn verifies(fs: &dyn SaveFs, path: &Path) -> bool {
     read_retrying(fs, path).is_ok_and(|bytes| health(bytes).is_ok())
+}
+
+/// Something a load needs of the save file at `path` does not check out. Reads it all and changes nothing; a newer build's
+/// file is not damaged.
+/// Errors: it cannot be read now (another program holds it, it is gone), so nobody knows.
+pub fn is_damaged(fs: &dyn SaveFs, path: &Path, limits: &Limits) -> io::Result<bool> {
+    let read = SaveFile::open_with(read_retrying(fs, path)?, limits).and_then(|file| file.verify_needed());
+    Ok(read.is_err_and(|e| !e.is_newer()))
 }
 
 /// The file at `path` is worth a backup over what is at `bak`: it is whole, or it loads and the backup is not whole, or a

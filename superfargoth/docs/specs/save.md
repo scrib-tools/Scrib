@@ -461,6 +461,10 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
   region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).
 
+- **Damage in the list (2026-12-22)**: the list reads heads only, so each file is then read whole and checked on the IO
+  pool (`mw_saves_bevy/src/checks.rs`, `sf_save::is_damaged`: what a load needs, hashes and decompression; not the sections'
+  contents). One file at a time: a save being written shares the pool, and only one file is in memory. Never a write.
+
 ## As built (a damaged save never dead-ends, 2026-12-22)
 
 How it works: `docs/wiki/engine/saves.md` "A save that does not load". Choices (decided by the agents, owner to confirm):

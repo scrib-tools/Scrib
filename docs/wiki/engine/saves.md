@@ -40,7 +40,7 @@ screen and Continue.
   ([frame-and-views](frame-and-views.md#a-picture-of-the-view)); without a renderer there is no source. When no save `waits_for(id)` it gives up.
   A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
   IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
-  empty frame.
+  empty frame; switched off, the rows have no frame (`SaveLoadModel::pictures`).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
@@ -54,7 +54,9 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); damage behind the
+  head is marked later (`checks.rs`: whole files through `sf_save::is_damaged` on the IO pool, top row first, one at a time, a verdict
+  kept per path, `save_id` and file date while the screen is open; locked or newer: no mark); Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
@@ -95,7 +97,7 @@ back unchanged until the player has an identity again; the player is told once. 
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
-  went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
+  went past, `LoadError::NoneLoads` all of it; the player is told the newest one's name and how many more (`fell_back`). Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
   meta's `sequence` (unreadable: the file number), a save before its `.bak`, never the clock; between worlds the dates.
   A save's kind (`SlotEntry::reason`: the label, F9, rotation) is its meta's too: a manual save over a quicksave's row is
   manual, and F9 then loads that quicksave from its `.bak`.

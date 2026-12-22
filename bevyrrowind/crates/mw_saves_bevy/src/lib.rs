@@ -107,6 +107,7 @@ use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
+mod checks;
 pub mod death;
 pub mod menu;
 mod pictures;

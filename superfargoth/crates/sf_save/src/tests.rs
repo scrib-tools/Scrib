@@ -441,6 +441,37 @@ impl SaveFs for MemFs {
     }
 }
 
+/// Damaged is what a load cannot use, wherever it is broken; not a newer build's file, nor one nobody can read now.
+#[test]
+fn only_a_broken_file_is_damaged() {
+    let path = Path::new("/saves/w/000001-manual.sfsave");
+    let fs = MemFs::default();
+    let damaged = |bytes: Vec<u8>| {
+        fs.write_synced(path, &bytes).unwrap();
+        is_damaged(&fs, path, &Limits::default()).unwrap()
+    };
+    let good = sample(1);
+    let with = |at: usize, value: u8| {
+        let mut bytes = good.clone();
+        bytes[at] = value;
+        bytes
+    };
+    let file = SaveFile::open(good.clone()).unwrap();
+    let at = |section: usize| usize::try_from(file.preamble().area_start() + file.entries()[section].offset).unwrap();
+    let (needed, optional) = (at(1), good.len() - 1);
+    assert!(!damaged(good.clone()) && !damaged(with(optional, !good[optional])));
+    assert!(damaged(with(0, !good[0])) && damaged(with(needed, !good[needed])) && damaged(good[..optional].to_vec()));
+    assert!(!damaged(with(4, u8::MAX)), "a newer container");
+    let read = |held: usize| {
+        *fs.locked.lock().unwrap() = Some((path.to_owned(), held));
+        is_damaged(&fs, path, &Limits::default()).map_err(|e| e.kind())
+    };
+    fs.write_synced(path, &with(needed, !good[needed])).unwrap();
+    assert_eq!((read(2), read(100)), (Ok(true), Err(io::ErrorKind::ResourceBusy)));
+    fs.remove(path).unwrap();
+    assert_eq!(read(0), Err(io::ErrorKind::NotFound));
+}
+
 #[test]
 fn atomic_write_survives_a_failure_at_every_step() {
     let path = Path::new("/saves/w/000001-manual.sfsave");

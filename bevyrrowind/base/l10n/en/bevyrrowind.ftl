@@ -287,6 +287,10 @@ saves-name-unread = { $kind } { $n }
 saves-fell-back-damaged = Your newest save is damaged: { $name }. Loaded instead: { $instead }.
 saves-fell-back-newer = Your newest save was made by a newer version of the game: { $name }. Loaded instead: { $instead }.
 saves-fell-back-other = Your newest save can't be loaded: { $name }. Loaded instead: { $instead }.
+saves-fell-back-more = { $n ->
+    [one] One more save between them can't be loaded either.
+   *[other] { $n } more saves between them can't be loaded either.
+}
 saves-none = There is no save to load.
 saves-no-quick = There is no quicksave to load.
 saves-none-loads = None of your saves can be loaded. The newest is { $name }. Nothing was deleted.
