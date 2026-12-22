@@ -1053,6 +1053,7 @@ fn attach_sand_maps(
     sand_maps.wind_steps = settings.sand_wind_steps;
     let maps = sand_maps.ensure(&mut images);
     for (_, m) in materials.iter_mut() {
+        m.sand_look = true;
         m.sand_grain_color = maps.grain_color.clone();
         m.sand_grain_shape = maps.grain_shape.clone();
         m.sand_detail_color = maps.detail_color.clone();
@@ -1428,6 +1429,8 @@ fn setup_terrain(
     // inside the window).
     let maps = if sand_maps.created { sand_maps.handles.clone() } else { SandMapHandles::default() };
     let ground = TerrainMaterial {
+        // With the maps there, the look can be switched on without another call of `attach_sand_maps`.
+        sand_look: settings.sand_look != SandLook::Off || sand_maps.created,
         params: params.clone(),
         heights: heights.clone(),
         normals: normals.clone(),
