@@ -362,6 +362,20 @@ fn warnings(cal: &Calibration) -> Vec<String> {
         .collect()
 }
 
+/// Where a walk through the world of folder `dir` starts (`world.json` `start_m`: x east, y north, the guide's height,
+/// m); `None` when the recipe names no start or the folder has no `world.json`.
+///
+/// # Errors
+/// A `world.json` that does not read.
+pub fn start_m(dir: &Path) -> Result<Option<[f64; 3]>> {
+    let text = match std::fs::read_to_string(dir.join("world.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        t => t?,
+    };
+    let w: serde_json::Value = serde_json::from_str(&text)?;
+    Ok(serde_json::from_value(w["start_m"].clone())?)
+}
+
 /// One placed plant, guide frame (x east, y north, z up, m).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plant {
@@ -413,6 +427,20 @@ impl WorldScatter {
             return Err(Error::Invalid("scatter: the product names a species the file does not have".into()));
         }
         Ok(Self { won, folder })
+    }
+
+    /// The same product posed on the ground of filter values `prm` (a viewer that shows the world with others than the
+    /// folder's own: plants stand on the ground that is drawn).
+    #[must_use]
+    pub fn on_ground_of(mut self, prm: crate::filter::FilterParams) -> Self {
+        self.folder.tiles = self.folder.tiles.with_params(prm);
+        self
+    }
+
+    /// The water the passes kept clear of.
+    #[must_use]
+    pub fn water(&self) -> &WaterMask {
+        &self.folder.water
     }
 
     #[must_use]
@@ -467,6 +495,19 @@ impl WorldScatter {
         let cut = budget_cut_load(&self.won, prm);
         let plants = self.won.plants.iter().zip(cut.plants).filter(|(_, k)| *k).map(|(c, _)| self.plant(c)).collect();
         let rocks = self.won.rocks.iter().zip(cut.rocks).filter(|(_, k)| *k).filter_map(|(c, _)| self.rock(prm, c)).collect();
+        (plants, rocks)
+    }
+
+    /// [`WorldScatter::place`] with `prm.start_clear_m` of free ground round `start` (x, y): a crown or a block that
+    /// reaches into it is left out, whatever the bake put there.
+    #[must_use]
+    pub fn place_from(&self, prm: &Params, start: Option<[f64; 2]>) -> (Vec<Plant>, Vec<Rock>) {
+        let (mut plants, mut rocks) = self.place(prm);
+        if let Some(s) = start {
+            let free = |p: [f64; 3], r: f64| (p[0] - s[0]).hypot(p[1] - s[1]) >= r + prm.start_clear_m;
+            plants.retain(|p| free(p.pos, p.crown_m));
+            rocks.retain(|r| free(r.pos, r.size_m / 2.0));
+        }
         (plants, rocks)
     }
 }
