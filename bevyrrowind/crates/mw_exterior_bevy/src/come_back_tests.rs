@@ -249,7 +249,7 @@ fn play(app: &mut App) {
     w.get_resource_or_init::<sf_crime_bevy::ObjectLaws>().restore(vec![picked]);
 
     // `sf/character`, `sf/effects`: who, where, how, a skill used, a blow taken, a potion at work.
-    w.insert_resource(PlayerIdentity { name: "Ansel".into(), race: id(test_records::RACE), female: true, class: id("miller"), birthsign: Some(id(test_records::SIGN)) });
+    w.insert_resource(PlayerIdentity { name: "Ansel".into(), race: id(test_records::RACE), female: true, class: id("miller"), birthsign: Some(id(test_records::SIGN)), head: None, hair: None });
     w.resource_mut::<ActiveWorldspace>().0 = Some(valley());
     let (mut character, mut body) = w.query_filtered::<(&mut ActionCharacter, &mut ActionBody), With<PlayerBody>>().single_mut(w).unwrap();
     character.state.lock = Some(sf_action::TargetId(77));

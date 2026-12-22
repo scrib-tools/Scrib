@@ -128,8 +128,9 @@ pub const AI_RUNS_VERSION: u32 = 1;
 /// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
 /// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
-/// older save has none and loads as the `player` record.
-pub const PLAYER_EXT_VERSION: u32 = 3;
+/// older save has none and loads as the `player` record. v4: their head and hair; a v3 one has the first of
+/// their race and sex, as before.
+pub const PLAYER_EXT_VERSION: u32 = 4;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -224,6 +225,32 @@ struct PlayerExtV2 {
     view: ViewChoice,
 }
 
+/// [`PlayerExt`] at v3: nobody was asked for a head or hair.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV3 {
+    view: ViewChoice,
+    identity: Option<PlayerIdentityV3>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PlayerIdentityV3 {
+    name: String,
+    race: RecordId,
+    female: bool,
+    class: RecordId,
+    birthsign: Option<RecordId>,
+}
+
+impl From<PlayerExtV3> for PlayerExt {
+    fn from(old: PlayerExtV3) -> Self {
+        let identity = old.identity.map(|i| {
+            let PlayerIdentityV3 { name, race, female, class, birthsign } = i;
+            PlayerIdentity { name, race, female, class, birthsign, head: None, hair: None }
+        });
+        Self { view: old.view, identity }
+    }
+}
+
 /// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
 /// writes it back unchanged, so a build that can read it still finds the name, race and class.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -233,6 +260,7 @@ struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
     let decoded = match blob.version {
         ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: None }),
+        3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(PlayerExt::from),
         PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
@@ -1236,7 +1264,8 @@ mod tests {
     fn who_the_player_is_is_saved_and_an_older_save_has_nobody() {
         let root = temp_root("identity");
         let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
-        let who = PlayerIdentity { name: "Made Up".into(), female: true, ..PlayerIdentity::default() };
+        let look = |id: &str| Some(RecordId::new(id));
+        let who = PlayerIdentity { name: "Made Up".into(), female: true, head: look("long face"), hair: look("red braid"), ..PlayerIdentity::default() };
         let mut new = app(root.clone(), Rpg::new(db.clone()).unwrap());
         new.world_mut().insert_resource(who.clone());
         save(&mut new);
@@ -1258,6 +1287,18 @@ mod tests {
         done[0].0.as_ref().expect("the older file loads");
         assert_eq!(new.world().get_resource::<PlayerIdentity>(), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A save from before heads and hair were asked (v3) is still the same character, with neither.
+    #[test]
+    fn a_player_saved_before_heads_and_hair_loads_as_they_were() {
+        let id = |s: &str| RecordId::new(s);
+        let identity = PlayerIdentityV3 { name: "Made Up".into(), race: id("hill folk"), female: true, class: id("miller"), birthsign: Some(id("the kettle")) };
+        let bytes = sf_save_bevy::sf_save::encode(&PlayerExtV3 { view: ViewChoice::FirstPerson, identity: Some(identity) });
+        let loaded = decode_player_ext(&sections::VersionedBlob { version: 3, bytes }).expect("a v3 player loads");
+        assert_eq!(loaded.view, ViewChoice::FirstPerson);
+        let want = PlayerIdentity { name: "Made Up".into(), race: id("hill folk"), female: true, class: id("miller"), birthsign: Some(id("the kettle")), head: None, hair: None };
+        assert_eq!(loaded.identity, Some(want));
     }
 
     /// BG-388: a save whose player this build cannot read (a newer version, broken bytes) loads as nobody, and every save

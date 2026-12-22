@@ -3,7 +3,8 @@
 //!
 //! - **Open** ([`OpenChargen`]): the flow's defaults picked (in a running game: who the player is). The providers list
 //!   the playable races and classes, both sexes and every birthsign, by name; an option's text is its record's
-//!   description and what it gives.
+//!   description and what it gives. The heads and hairs are those of the race and sex picked, so they follow both; a
+//!   pick that no longer fits becomes the first that does. Their records have no names: they are numbered.
 //! - **Preview**: the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
 //! - **Confirm** → [`ChargenConfirmed`]. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
@@ -17,12 +18,12 @@ use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, StepKind, StepSource};
 use sf_stats_bevy::Stats;
-use sf_ui::{Localizer, UiRegistry};
+use sf_ui::{FluentArgs, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenTab, ScreenSystems};
 use tes3::esp::{Birthsign, Class, ClassFlags, GameSetting, GameSettingValue, Npc, NpcFlags, Race, RaceFlags, Spell};
 
-use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of};
+use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
 use crate::stats::MwStats;
 
 /// The creation screen's id.
@@ -61,6 +62,8 @@ pub struct ChargenHost {
     new_game: bool,
     /// Names suggested so far.
     suggested: usize,
+    /// The character the picks make, once there is one (a blank name does not matter).
+    character: Option<PlayerIdentity>,
 }
 
 impl ChargenHost {
@@ -69,6 +72,50 @@ impl ChargenHost {
     pub fn choices(&self) -> &ChargenChoices {
         &self.choices
     }
+
+    /// Who the living player's body shows while the screen is open over a running game.
+    #[must_use]
+    pub fn draft(&self) -> Option<&PlayerIdentity> {
+        self.character.as_ref().filter(|_| !self.new_game)
+    }
+
+    /// After a pick: the heads and hairs of the race and sex picked now, each step on one of them, and the character.
+    fn follow_picks(&mut self, db: &RecordDb, l: Option<&Localizer>) {
+        let pick = |provider| self.choices.of_host(&self.flow, provider).unwrap_or_default().to_owned();
+        let (race, female) = (RecordId::new(&pick("race")), pick("sex") == "female"); // content: code (the sex provider's two answers)
+        for (step, options) in self.flow.steps.iter().zip(&mut self.options) {
+            let Some(StepSource::Host(provider)) = &step.source else { continue };
+            let Some(look) = look_of(provider) else { continue };
+            *options = mw_actors::looks(db, &race, female, look).into_iter().enumerate().map(|(i, id)| (id.as_str().to_owned(), numbered(l, provider, i + 1))).collect();
+            let now = self.choices.get(&step.id).map(RecordId::new);
+            if options.iter().any(|(id, _)| Some(RecordId::new(id)) == now) {
+                continue;
+            }
+            match options.first() {
+                Some((first, _)) => self.choices.set(step.id.clone(), first.clone()),
+                None => {
+                    self.choices.0.remove(&step.id);
+                }
+            }
+        }
+        // A character without a name yet still has a sheet and a body to show.
+        let mut choices = self.choices.clone();
+        for id in self.choices.missing(&self.flow) {
+            if self.flow.steps.iter().any(|s| s.id == id && s.kind == StepKind::Text) {
+                choices.set(id, "-");
+            }
+        }
+        self.character = identity_of(db, &self.flow, &choices).ok();
+    }
+}
+
+/// The `n`th head or hair as the player reads it: its record has no name, and its id is no word for a player.
+fn numbered(l: Option<&Localizer>, provider: &str, n: usize) -> ChargenOptionView {
+    let key = format!("chargen-{provider}-option");
+    let mut args = FluentArgs::new();
+    args.set("n", n);
+    let name = l.filter(|l| l.has(&key)).map_or_else(|| format!("{key} {n}"), |l| l.format(&key, Some(&args)).into_owned());
+    ChargenOptionView { name, text: String::new() }
 }
 
 /// Registers the host (after `stats::add`; without stats or a flow nothing opens).
@@ -122,6 +169,8 @@ fn picks_of(flow: &ChargenFlow, identity: Option<&PlayerIdentity>) -> ChargenCho
             "sex" => if i.female { "female" } else { "male" }.to_owned(), // content: code (the sex provider's two answers)
             "class" => i.class.as_str().to_owned(),
             "birthsign" => i.birthsign.as_ref().map_or_else(String::new, |b| b.as_str().to_owned()),
+            "head" => i.head.as_ref().map_or_else(String::new, |h| h.as_str().to_owned()),
+            "hair" => i.hair.as_ref().map_or_else(String::new, |h| h.as_str().to_owned()),
             _ => continue,
         };
         choices.set(step.id.clone(), pick);
@@ -142,11 +191,10 @@ fn open(world: &mut World) {
     }
     let identity = world.get_resource::<PlayerIdentity>().filter(|_| !ask.new_game).cloned();
     let choices = picks_of(&flow, identity.as_ref());
-    let options = {
-        let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
-        flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect()
-    };
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0 };
+    let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
+    let options = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
+    let mut host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None };
+    host.follow_picks(&stats.db, l);
     let model = model(world, &stats, &host);
     world.spawn((UiScreenRoot(CHARGEN.into()), ChargenScreen::new(model), host));
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));
@@ -195,6 +243,7 @@ fn host(world: &mut World) {
                 }
             },
         }
+        host.follow_picks(&stats.db, world.get_resource::<UiLocalizer>().map(|l| &l.0));
         let model = model(world, &stats, &host);
         let mut root = world.entity_mut(event.screen);
         root.insert(host);
@@ -218,17 +267,8 @@ fn become_confirmed(mut confirmed: MessageReader<ChargenConfirmed>, mut commands
 /// The whole screen for the picks so far.
 fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScreenModel {
     let missing = host.choices.missing(&host.flow);
-    let identity = identity_of(&stats.db, &host.flow, &host.choices);
-    let ready = identity.is_ok();
-    // A character without a name yet still has a sheet to show.
-    let shown = identity.or_else(|_| {
-        let mut choices = host.choices.clone();
-        for step in host.flow.steps.iter().filter(|s| s.kind == StepKind::Text && missing.contains(&s.id.as_str())) {
-            choices.set(step.id.clone(), "-");
-        }
-        identity_of(&stats.db, &host.flow, &choices)
-    });
-    let sheet = shown.ok().and_then(|i| crate::stats::preview(world, &i).map(|(sheet, spells)| (i, sheet, spells)));
+    let ready = identity_of(&stats.db, &host.flow, &host.choices).is_ok();
+    let sheet = host.character.clone().and_then(|i| crate::stats::preview(world, &i).map(|(sheet, spells)| (i, sheet, spells)));
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let picked = |i: usize| {
         let pick = RecordId::new(host.choices.get(&host.flow.steps[i].id)?);
@@ -349,7 +389,8 @@ fn options_of(db: &RecordDb, l: Option<&Localizer>, source: Option<&StepSource>)
             // content: code (the sex provider's two answers)
             return ["female", "male"].map(|id| (id.to_owned(), ChargenOptionView { name: tr(l, &format!("chargen-sex-{id}")), text: String::new() })).to_vec();
         }
-        "name" => return Vec::new(),
+        // A name is typed; heads and hairs follow the race and sex picked (`follow_picks`).
+        "name" | "head" | "hair" => return Vec::new(),
         other => {
             warn!("chargen: no provider {other:?}");
             return Vec::new();
@@ -447,3 +488,6 @@ fn suggest(names: &[String], n: usize) -> Option<String> {
 #[cfg(test)]
 #[path = "chargen_screen_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "chargen_looks_tests.rs"]
+mod looks_tests;
