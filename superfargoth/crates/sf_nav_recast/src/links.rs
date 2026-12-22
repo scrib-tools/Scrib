@@ -24,11 +24,60 @@ use sf_nav::{
 /// Fine steps per cell when a lip is measured on the triangles.
 const LIP_STEPS: f32 = 16.0; // tunables: const (measuring precision, not a limit)
 
+/// Heightfield cells along a side of a [`Ground`] bucket.
+const BUCKET_CELLS: f32 = 4.0; // tunables: const (lookup layout, changes no result)
+
+/// The walkable triangles over a square, bucketed so a height sample tests only those near it.
+struct Ground {
+    tris: Vec<[Vec3; 3]>,
+    min: Vec2,
+    bucket: f32,
+    side: usize,
+    buckets: Vec<Vec<u32>>,
+}
+
+impl Ground {
+    fn new(tris: Vec<[Vec3; 3]>, min: Vec2, size: f32, bucket: f32) -> Self {
+        let side = (size / bucket).ceil().max(1.0) as usize;
+        let mut buckets = vec![Vec::new(); side * side];
+        for (i, t) in tris.iter().enumerate() {
+            let p = t.map(|v| Vec2::new(v.x, v.z));
+            // 1 cm: more than `exact` forgives at a triangle's rim.
+            let lo = p[0].min(p[1]).min(p[2]) - min - 0.01;
+            let hi = p[0].max(p[1]).max(p[2]) - min + 0.01;
+            if hi.min_element() < 0.0 || lo.max_element() >= size {
+                continue;
+            }
+            // A float below zero casts to 0.
+            let at = |v: f32| ((v / bucket) as usize).min(side - 1);
+            for z in at(lo.y)..=at(hi.y) {
+                for x in at(lo.x)..=at(hi.x) {
+                    buckets[x + z * side].push(i as u32);
+                }
+            }
+        }
+        Self {
+            tris,
+            min,
+            bucket,
+            side,
+            buckets,
+        }
+    }
+
+    /// The triangles that can lie over `p`.
+    fn near(&self, p: Vec2) -> impl Iterator<Item = &[Vec3; 3]> {
+        let q = (p - self.min) / self.bucket;
+        let inside = q.min_element() >= 0.0 && q.max_element() < self.side as f32;
+        let b = inside.then(|| &self.buckets[q.x as usize + q.y as usize * self.side]);
+        b.into_iter().flatten().map(|&i| &self.tris[i as usize])
+    }
+}
+
 struct Scan<'a> {
     cfg: &'a BuildConfig,
     hf: Heightfield,
-    /// Walkable triangles only.
-    ground: Vec<[Vec3; 3]>,
+    ground: Ground,
 }
 
 impl Scan<'_> {
@@ -65,7 +114,7 @@ impl Scan<'_> {
                 .then(|| t[0].y + s * (t[1].y - t[0].y) + r * (t[2].y - t[0].y))
                 .filter(|h| (h - y).abs() <= tol)
         };
-        let all = self.ground.iter().filter_map(hit);
+        let all = self.ground.near(p).filter_map(hit);
         all.min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs()).then(a.total_cmp(b)))
     }
 
@@ -149,8 +198,13 @@ impl Scan<'_> {
             }
             // Thin with a lower far floor: a vault, as the player's probe classes it. Seen from the
             // top: from below, a hollow box taller than the body shows the floor inside it.
-            let far = steps(l + cs, l + e.vault_depth, 0.5 * cs)
-                .find(|&d| self.level(at(d), top).is_none_or(|l| l < top - c.max_climb));
+            let far = steps(l + cs, l + e.vault_depth + cs, 0.5 * cs)
+                .find(|&d| self.level(at(d), top).is_none_or(|l| l < top - c.max_climb))
+                // The voxels found it, the triangles measure how deep it is.
+                .and_then(|_| {
+                    steps(l, l + e.vault_depth, cs / LIP_STEPS)
+                        .find(|&d| self.exact(at(d), top, c.max_climb).is_none())
+                });
             let ((lo, hi), land, y, kind) = match far {
                 Some(_) => (e.vault, at(l + e.vault_room), y0, Kind::Vault),
                 None => (e.mantle, at(l + r + cs), top, Kind::Mantle),
@@ -266,6 +320,8 @@ pub(crate) fn generate(
     let ground = ground
         .filter(|[a, b, c]| (*b - *a).cross(*c - *a).normalize_or_zero().y >= cos)
         .collect();
+    let bucket = BUCKET_CELLS * cs;
+    let ground = Ground::new(ground, Vec2::new(x0, z0), side, bucket);
     let scan = Scan { cfg, hf, ground };
     let vertex = |v: u16| {
         let v = &mesh.verts[usize::from(v) * 3..];

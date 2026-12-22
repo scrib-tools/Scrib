@@ -369,6 +369,10 @@ impl Ctx<'_> {
             .and_then(|st| {
                 let partial = st.has_detail(Status::PARTIAL_RESULT)
                     || st.has_detail(Status::BUFFER_TOO_SMALL);
+                // A partial path ends on ground, never halfway over a link.
+                while partial && corridor.len() > 1 && self.is_link(corridor[corridor.len() - 1]) {
+                    corridor.pop();
+                }
                 let end_pos = match corridor.last() {
                     Some(&last) if partial => aq
                         .closest_point_on_poly(last, &end.pos)
@@ -384,6 +388,10 @@ impl Ctx<'_> {
             });
         *q = Some(aq.detach());
         r
+    }
+
+    fn is_link(&self, r: detour::PolyRef) -> bool {
+        self.m.nav.off_mesh_connection_by_ref(r).is_some()
     }
 
     /// String-pulls `corridor` from the start to `end_pos` and prices it.
@@ -413,11 +421,16 @@ impl Ctx<'_> {
         let mut polys = corridor.to_vec();
         let mut status = status;
         if let Some((at, radius)) = near {
+            let ends: Vec<[f32; 3]> = pts.iter().map(|p| p.pos).collect();
             if let Some(seg) = trim(&mut pts, at, radius) {
-                // The cut lies in the polygon its segment starts in.
+                // The cut lies in the polygon its segment starts in; a link is crossed to its end.
                 let cut_poly = pts[seg].r#ref;
+                let over = pts.len() > seg + 1 && self.is_link(cut_poly);
+                if over {
+                    pts[seg + 1].pos = ends[seg + 1];
+                }
                 if let Some(i) = polys.iter().position(|&p| p == cut_poly) {
-                    polys.truncate(i + 1);
+                    polys.truncate(i + 1 + usize::from(over));
                 }
                 status = PathStatus::Complete;
             } else {
@@ -513,6 +526,9 @@ fn away_slice(
             budget.charge(1);
             *spent += 1;
             let r = dij.results()[before].0;
+            if q.nav().off_mesh_connection_by_ref(r).is_some() {
+                continue;
+            }
             let c = centroid(q, r);
             let d = Vec3::from_array(c).distance(from);
             if d >= min_dist {
