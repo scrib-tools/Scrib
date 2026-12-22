@@ -1,0 +1,17 @@
+{
+  "PlayerKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "PlayerQuests": {
+    "STRUCT": [
+      {
+        "tracked": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "off": "BOOL"
+      }
+    ]
+  }
+}

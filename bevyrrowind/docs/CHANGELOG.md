@@ -2,6 +2,10 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Spell sellers no longer take gold for a spell that does nothing yet: it stays in their list, greyed, with why (BG-450).
+- 2026-12-23 Leaving for the main menu while a load or a rest fades no longer leaves the screen black. Long tests of the streaming (200 rounds) and of a session (40 rounds of new game, save, trip, rest, death, menu, Continue) find nothing left behind.
+- 2026-12-23 A sound file nobody can decode is one log line with its mod's name, not the end of the game; missing sounds no longer silence the game after 64 of them; a bad music track is skipped.
+- 2026-12-23 A text file can say what using an object does: needs, states, noise, and names for the game to carry out (IN49a, no visible change yet).
 - 2026-12-23 A blow that leaves you with less than one health now kills you; before, you stood frozen, neither dead nor able to fight (BG-444). `m2.py fair` plays the first job without extra health.
 - 2026-12-23 Spell sellers teach: the spells you lack with effects and price, paid once, castable at once. People whose stats are computed know the spells their skills can cast.
 - 2026-12-23 Items made in play are kept in the save (`sf/records`); nothing makes one yet.

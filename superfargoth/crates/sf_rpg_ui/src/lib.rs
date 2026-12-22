@@ -35,6 +35,8 @@
 //! - [`ServiceListView`]: priced rows (training, travel...) with disabled rows and their
 //!   reasons, confirmation for lasting effects, `BuyEntry` requests.
 //!
+//! The followed quest on the HUD ([`tracked_line`], quests.md): when its line shows.
+//!
 //! Crime record ([`crime_record`], crime.md fairness, LW17): each jurisdiction's bounty and
 //! the crimes behind it ([`BountyRow`], [`CrimeRow`]) for the stats screen and the journal.
 //!
@@ -52,6 +54,7 @@ mod screen;
 mod search;
 mod seen;
 mod service_list;
+pub mod tracked_line;
 mod trade;
 
 #[cfg(test)]
@@ -88,7 +91,15 @@ pub use option_rows::{
 pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
 
 /// Every tunable this crate declares: the game catalog lists it, the dialogue host registers it.
-pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&UNLIKELY_BELOW, &LIKELY_FROM, &CONFIRM_S];
+pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &UNLIKELY_BELOW,
+    &LIKELY_FROM,
+    &CONFIRM_S,
+    &tracked_line::TRACKED_LINE,
+    &tracked_line::LINES,
+    &tracked_line::FLASH_S,
+    &tracked_line::FADE_S,
+];
 pub use rows::{
     Alphabet, LetterTab, QuestRow, TopicIndexRow, letter_tabs, quest_rows, topic_rows,
 };
