@@ -182,11 +182,12 @@ impl TerrainTiles for LevelTiles {
         }
         let tile = HeightTile { coord: c, heights };
         let mut bounds = BlockBounds::of(&tile);
+        let margin = self.margin + self.land.sag(f64::from(c.spacing())) as f32;
         for v in &mut bounds.min {
-            *v -= self.margin;
+            *v -= margin;
         }
         for v in &mut bounds.max {
-            *v += self.margin;
+            *v += margin;
         }
         Some(Ok(TileProduct { coord: c, heights: EncodedHeights::F32(tile.heights), bounds, layers: None, tint: None }))
     }

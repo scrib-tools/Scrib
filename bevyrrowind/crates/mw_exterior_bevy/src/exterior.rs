@@ -803,6 +803,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(TerrainPlugin { settings: TerrainSettings { layer_cap, select_gate, gpu_fill, cliff, ..TerrainSettings::default() } })
         .insert_resource(TerrainWorld::new(terrain))
         .insert_resource(TerrainDebug { lod_colors: options.terrain_lod, wireframe: options.wireframe, no_far_shadows: perf.off.has(Part::FarShadows), ..TerrainDebug::default() });
+    // The far forest (`bigworld.canopy.enabled`, off): draws nothing without a `CanopyForest`, which only a level with a
+    // `scatter` inserts (`level/scatter.rs`).
+    app.add_plugins(sf_bigworld_bevy::CanopyPlugin);
+    // The single trees in front of it, from the same forest (`bigworld.mesh.enabled`, off). Lamp shadows leave them out:
+    // their batches have no list of bounds, so a lamp's cached maps would be drawn again for every one.
+    app.add_plugins(sf_bigworld_bevy::NearTreesPlugin).register_required_components::<sf_bigworld_bevy::NearTreeBatch, sf_world_bevy::NotLampShadowCaster>();
 
     // Before `Start` takes the worldspace: where an interior start puts the player (`player.rs`).
     let player_start = mw_player_bevy::PlayerStart::of(&options.world, &options.worldspace);
@@ -826,6 +832,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             PostUpdate,
             sync_origin
                 .run_if(in_state(WorldAlive))
+                .in_set(TerrainSystems::Origin)
                 .after(TransformSystems::Propagate)
                 .before(TerrainSystems::Update)
                 .before(sf_sky_bevy::SkySystems::Origin)

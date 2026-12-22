@@ -131,13 +131,52 @@ High preset: DLSS Q internal `H` = 960, fov_y = 60° (`sf_camera/src/comfort.rs:
 |---|---|---|---|---|
 | T0 mesh | height ≥ `mesh.switch_px` (80 px) | 0 → ~125 m | cooked LOD chain (meshopt), geometry leaves where the model has them (alpha-card leaves are tested once, fill rule 5), wind | casts through a shadow LOD of its chain, in its own slot range (fill rule 4); wind only inside T0 |
 | T1 impostor | crown width ≥ `aggregate.switch_px` (3 px) | ~125 m → ~2.2 km | octahedral impostor, one card per tree on a trimmed hull, 12×12 frames, depth + normal, 3-frame blend, dither fade; flat card depth (no `frag_depth`) | the card casts nothing; inside the cascade range (~500 m) an opaque proxy casts for it (fill rules 1, 2); none past it |
-| T2 aggregate | below that | ~2.2 km → horizon | per-tile canopy proxy (opaque, baked), quadtree levels by pixel error | receives the terrain far shadow map; casts nothing |
+| T2 aggregate | below that | ~2.2 km → horizon | the forest drawn by the terrain itself ("T2 in the terrain"); the baked canopy proxy is parked | canopy darkening in the shader; casts nothing |
 
 Rules:
 - Neighbouring tiers overlap in a dithered crossfade band (`fade_band`). Inside the band an instance is written to both
   tiers, with its fade in the slot's `tag`. That is the same no-hole rule as the far field's lead bands.
-- T2 tiles keep the far field's `VisibilityRange` lead bands, so a coarser level is drawn fully before a finer one
-  fades out.
+- T2 takes over the share of trees T1 drops, over the same band (below).
+
+### T2 in the terrain (BW-7, BW-8; decided by the agents 2026-12-22, owner to confirm)
+
+**Choice:** past the impostors the terrain shader draws the forest. Tree cover, height and colour per cell come from the
+same `InstanceSource` as the trees; a bumpy crown texture is thresholded by the cover. No mesh bake. The baked proxy
+stays parked: it comes back only if the owner rejects the skyline or the low-flight parallax with the impostor tail on.
+
+| | Terrain shader (chosen) | Baked canopy proxy |
+|---|---|---|
+| GPU | no number for our card; Aurelia's canopy model 0.06 ms without shadows, 0.4-0.9 ms with a shadow march (1080p, RTX 5080) [R1] | our estimate 0.15-0.2 ms (`Guess`) |
+| Bake, bytes | no bake; clipmap of constant size | ~5 s, ~250 MB (`Guess`); Meridian 23-54 s, 296 MiB [M4] |
+| Skyline | weak: raised stand outline (terrain quads are 32-64 m wide at 1.5-6 km), no single crowns | better, down to its triangle size |
+| Parallax in the canopy | none | real |
+| Change-over to T1 | same cover data; texture and brightness can differ | brightness and colour mismatches too [M4] |
+| Shimmer | cover filters linearly; the crown texture fades out by crown pixels | binary voxels speckled [M5] |
+
+**Precedents.** The owner's quote was not found; its author's published statements on Chlorophyll describe per-tile voxel
+proxies instead [M1], so it is not cited as Chlorophyll. Read as code: SmartImposter's globe mode adds the trees it
+drops as canopy colour in the terrain shader and keeps 1/4^k of the impostors far out [S1, S2]; Aurelia does the same
+with a measured canopy model, closer to its reference past 2.5-4.5 km than drawing every tree [R1, R2]. Seen only as
+search snippets, not read: Serious Sam 4 (forest splatted into the terrain past the impostors), Bruneton & Neyret 2012.
+
+**Rules.**
+1. *Cover by view angle* [R3]: `x = tau · sqrt(1 + (rho · tan θ)²)`, `tau = -ln(1 - cover)`, `rho` = side / top crown
+   area of the species, θ from the ground normal; drawn cover = `1 - exp(-x · (1 - keep))`, `keep` = the share T1 still draws.
+2. *Threshold:* the crown height texture has uniformly distributed values, so `h > 1 - C` covers exactly `C`. The mask
+   and its normal fade to plain `C` and the ground normal as a crown shrinks from 2 px to 1 px (a mipped height thresholds wrong).
+3. *Darkening* [R1]: the lit crown share falls with `exp(-k · tau / sun_up)`, weakened towards the hotspot. Flat
+   factors were 10-24 levels too dark, none 16-39 too bright [R2].
+4. *Lift:* the surface rises by the stand height times cover and band, the same function in the main pass and the prepass.
+   Heights read by physics, water, blending and the shadow march never include it.
+5. *Change-over:* trees leave by a stable random rank, `keep(d)`, from `aggregate.switch_px` (3 px) to
+   `aggregate.end_px` (1.5 px): Aurelia saw a smooth band where the model took over too early [R1].
+6. *Impostor tail* (only after a look): past the ramp T1 keeps about 1/4^k of the trees, for single crowns on ridges.
+
+Sources, opened 2026-12-22: SmartImposter @a38419b (S1 `src/globe/forest.rs`, S2 `shaders/globe.rchit:1157`),
+Aurelia-Forest-WebGPU @2cbe731 (R1 `canopy-study/REPORT.md`, R2 `RESULTS-canopy.md`, R3
+`harness/src/techniques/canopy_go.wgsl`), zye04/Meridian @bce7ee9, no licence file, so read and never ported (M1
+`docs/reference/chlorophyll/new-material-2026-12-02.md`, M4 `docs/history/decisions.md:8640`, M5
+`docs/history/designs/2026-11-21-chlorophyll-baseline.md:96`).
 
 ### Fill rules: where the alpha test and the cascades are paid (BW-2b; owner 2026-11-26)
 
@@ -198,8 +237,7 @@ any other; no pass of our own.
 4. **Bevy draws.** `materialize`, then the stock per-view preprocess (frustum, hi-Z), then multi-draw indirect: one batch
    per (species, tier) and material, plus the shadow batches on the shadow-only layer. Camera, cascades and lamp faces
    all come for free.
-5. **T2** canopy tiles are ordinary `Mesh3d` entities with `VisibilityRange`, a few hundred at most (count in "Cost
-   model").
+5. **T2** is part of the terrain draw: a cover clipmap around the camera, filled on tasks from the `InstanceSource`.
 
 **Capacity** per batch is the tier's budget. When a tier would overflow, distant instances are thinned by a stable hash
 (the scatter's budget rule). They fade out; they never go missing in a hole. Overflow is counted
@@ -213,7 +251,7 @@ any other; no pass of our own.
     ~85 px frames, enough for an 80 px tree), albedo+alpha and normal+depth in BC7, ~2.8 MB with mips;
   - crown radius, height, pivot, and an average colour for T2.
 - Atlases live in one texture array per worldspace.
-- **T2 canopy proxy** per tile and quadtree level:
+- **T2 canopy proxy** per tile and quadtree level (parked, see "T2 in the terrain"):
   1. rasterise the tile's crowns (from the `InstanceSource`, the same instances) into a coverage voxel grid at the
      level's error;
   2. remesh it (`meshopt` voxel remesh), then simplify to the far field's one-pixel error budget at the level's nearest
@@ -326,10 +364,16 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.ring.hysteresis_tiles` | 1 | 0-4 | count | Guess | Live |
 | `bigworld.mesh.switch_px` | 80 | 20-400 | px | Industry: screen-size LOD, UE/Fortnite | Live |
 | `bigworld.aggregate.switch_px` | 3 | 1-16 | px | Industry: Chlorophyll tile proxies past ~1 km, SmartImposter ~3 km | Live |
+| `bigworld.aggregate.end_px` | 1.5 | 0.25-16 | px | Guess | Live |
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
 | `bigworld.impostor.max_instances` | 250 000 | 1 k-2 M | count | Guess (stand at High + headroom) | Restart |
-| `bigworld.mesh.max_instances` | 4 096 | 256-64 k | count | Guess | Restart |
+| `bigworld.mesh.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.mesh.max_instances` | 16 384 | 256-65 536 | count | Guess (all species together; 220/ha at 1440 lines is ~7 k, so 4 096 was too few) | Live |
+| `bigworld.mesh.update_m` | 1 | 0-16 | m | Guess | Live |
+| `bigworld.trees.tiles_in_flight` | 16 | 1-256 | count | Guess | Live |
+| `bigworld.stand_in.trunk_width` | 0.06 | 0-0.5 | ratio | Guess | Live |
+| `bigworld.stand_in.trunk_albedo` | 0.09, 0.06, 0.04 | 0-1 | ratio | Guess | Live |
 | `bigworld.impostor.atlas_px` | 1024 | 256-4096 | px | Industry: Fortnite 2048², 12×12 | Restart (rebake) |
 | `bigworld.impostor.frames` | 12 | 4-16 | count | Industry: Fortnite 12×12 | Restart (rebake) |
 | `bigworld.shadow.impostors` | false | bool | - | Ledger 2026-11-26 (BW-2b: masked cards in the cascades 1.24 ms); `true` is the owner's A/B arm | Live |
@@ -338,6 +382,19 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.shadow.mesh_range_m` | 500 | 0-2000 | m | Reference: cascade reach today (~504 m, far-field.md) | Live |
 | `bigworld.wind.min_px` | 40 | 0-400 | px | Industry: UE `DefaultAnimationMinScreenSize` 0.1 | Live |
 | `bigworld.aggregate.error_px` | 1.0 | 0.5-8 | px | Reference: far-field one-pixel budget | Restart (rebake) |
+| `bigworld.canopy.radius_m` | 16 000 | 2 000-64 000 | m | Guess | Live |
+| `bigworld.canopy.texel_m` | 32 | 4-256 | m | Guess | Live |
+| `bigworld.canopy.texels` | 128 | 32-512 | count | Guess | Live |
+| `bigworld.canopy.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.canopy.blend_texels` | 8 | 0-64 | texels | Guess | Live |
+| `bigworld.canopy.tiles_per_frame` | 16 | 1-256 | count | Guess | Live |
+| `bigworld.canopy.tiles_in_flight` | 32 | 1-512 | count | Guess | Live |
+| `bigworld.canopy.lift` | 1 | 0-2 | ratio | Guess | Live |
+| `bigworld.canopy.shade` | 0.5 | 0-2 | ratio | Guess | Live |
+| `bigworld.canopy.shade_floor` | 0.35 | 0-1 | ratio | Guess | Live |
+| `bigworld.canopy.hotspot_deg` | 12 | 0.5-60 | deg | Guess | Live |
+| `bigworld.canopy.roughness` | 0.95 | 0.1-1 | ratio | Guess | Live |
+| `bigworld.canopy.tint` | 0.25 | 0-1 | ratio | Guess | Live |
 | `bigworld.upload.tiles_per_frame` | 4 | 1-64 | count | Guess | Live |
 
 Not tunables (`const`): the 16 B instance layout, the 64 B slot (vendored), the quantisation steps, and workgroup sizes.
@@ -365,8 +422,8 @@ is the owner's (visual checks `BW-`). Build slices wait for the owner's go (road
 | BW-5 | T0 mesh tier: LOD chain levels as ranges, geometry leaves or leaves masked once (fill rules 3, 5), crossfade with T1, wind in vertex and prepass | `sf_bigworld_bevy` | slot-span test per level; owner look `BW-near` (example scene, walk-in) |
 | BW-5b | Shadow ranges on the shadow-only layer: the T0 shadow LOD and the T1 opaque proxy inside `shadow.mesh_range_m` (fill rules 2, 4) | `sf_bigworld_bevy` | slot-span test (every instance inside the range is in exactly one shadow range, none in a camera view); ms per preset; owner look `BW-shadow` (proxy on / off / card shadows A/B) |
 | BW-6 | Tile streaming on tasks: generate, upload, evict, overflow thinning | `sf_bigworld_bevy` | headless: flight at 60 m/s over a synthetic world, no frame over 1.5× median from uploads, `tile_gen_ms` printed |
-| BW-7 | T2 canopy bake: voxel coverage, remesh, simplify to the error, prefiltered vertex attributes | `sf_bigworld` (feature `bake`) | bake time and bytes per tile printed (measurement); error-bound test vs the input coverage |
-| BW-8 | T2 runtime: canopy tile entities, lead-band crossfade with T1, far shadow map via `FarShadowExt` | `sf_bigworld_bevy` (+ `sf_lod_bevy` read-only) | no-hole test (coarser drawn before finer fades); owner look `BW-far` (example flight) |
+| BW-7 | T2 cover: canopy cells from the `InstanceSource` (cover, height, colour), clipmap planner and fill on tasks | `sf_bigworld`, `sf_bigworld_bevy` | the cells recover the crown area of the near trees; the clipmap equals a direct measurement after any flight; ms per tile printed |
+| BW-8 | T2 in the terrain shader: hook in the terrain material (compiled out when off), view-angle cover, threshold, darkening, lift | `sf_bigworld_bevy`, small hook in `sf_terrain_bevy` | every variant links and validates; WGSL maths against the CPU function; off = the same shader as before; owner look `BW-far` |
 | BW-9 | Adapter: `InstanceSource` over `sf_worldgen::scatter` for flagged species; trunk colliders from `NearInstances`; register in the game for generated worlds | NEW `mw_bigworld_bevy`; one plugin line in the game app and one filter in the worldgen adapter (meta + world10x OK) | headless: same instances as the scatter for a tile; owner look `BW-x10s` |
 | BW-10 | Perf suite on x10s (`perf suite`, one run per arm: bigworld on / off, High and Low) | none | ms per preset into `docs/ledger/bigworld.md` and `perf.md` |
 
@@ -404,10 +461,45 @@ slices append their detail there and keep a few lines here.
   a main-pass descriptor of a view with a depth prepass; `impostor.wesl` drops its alpha test and range dither
   under `DEPTH_EQUAL_MAIN`. Switch `far.impostor.depth_equal` (default on, live). Counter
   `far/impostors/no_prepass` (expected 0). No ms measured.
+- **BW-7, the Bevy-free half** (`canopy.rs`, `canopy_clip.rs`): `CanopyTile` / `CanopyPyramid` measure a tile from the
+  `InstanceSource`; `CoverClipmap` places the levels, names the next tile, takes tiles in any order and lists the changed
+  rectangles. A cell is measured or empty, never stale. A move looks only at the strips that entered (0.2 ms a tile of
+  movement at the default shape, was 1.4).
+- **BW-8, hook and shader** (`sf_terrain_bevy/src/canopy.rs`, `sf_bigworld_bevy/src/shaders/`): `CanopyLayer` (off)
+  switches the def `CANOPY` of the ground's pipelines; `canopy_lift` in every pass, `canopy_surface` in the main pass.
+  `canopy_math.wesl` has the numbers of rules 1-5, its CPU twin is `sf_bigworld::canopy_math` (checked on a device).
+  `CrownTexture` is made in code, its heights ranked per mip. Slots: the constants at the top of `canopy.wesl`.
+- **BW-8, `CanopyPlugin`** (`sf_bigworld_bevy/src/canopy.rs`, `slots.rs`): the game inserts `CanopyForest` (source and
+  species). One system before the terrain's: follow the camera, measure tiles on the async pool, upload what changed as
+  partial writes (`Rgba16Float`, two layers a level), rewrite the slots. All `bigworld.*` tunables are registered; the 16
+  it reads are bound to `CanopySettings`. Off by default; off keeps what was measured. The change-over uses the main
+  pass's real height (an upscaler's too, reported by the render world). Only a level with a `scatter` inserts a `CanopyForest`.
+- **BW-8, first run in a whole app** (`sf_bigworld_bevy/src/tests_gpu.rs`, ignored: needs an adapter; run on a software
+  device): no render error, the canopy is in the main pass and the prepass, no holes, a wood on level ground shows its
+  trees' mean colour within 1 % and a clearing its own. At 3 km a clearing's edge is as soft as the cells there
+  (128 m). Not covered: hills, the lift's outline, light, a real GPU, any ms.
+- **T0 from the CPU, `NearTreesPlugin`** (`sf_bigworld_bevy/src/near.rs`, `tiles.rs`, `upload.rs`; 2026-12-22): the tiles
+  around the camera come from the `CanopyForest` on the async pool (`TreeTiles<T>`, what is kept of a tile is the tier's
+  choice). After `mesh.update_m` of movement, an origin shift, a changed view, setting or tile, every tree at least
+  `mesh.switch_px` tall gets a slot in its species' `GpuBatchedMesh3d` (starts at 256 slots, doubles). `InstanceSource::max_scale`
+  sizes the ring. A tree is a stand-in (`sf_bigworld::stand_in`: 80-triangle crown from height, width, `rho` and albedo,
+  16-triangle trunk), one opaque `StandardMaterial`, casting into the sun's maps as it is. Missing: models, wind, shadow LOD, any
+  fade, a worldspace's render layer (batches are on layer 0; needed before a game with interiors uses it), any ms.
 <!-- /agent-summary -->
 
 ## Risks and open questions
 
+- **T1 reaches farther than this spec says, and not with a slot per tree** (code study 2026-12-22, estimates, nothing run:
+  [tree-impostors-2026-12-22.md](../research/tree-impostors-2026-12-22.md)). The far forest is complete at `aggregate.end_px`, so impostors must run to about
+  4.4 km at High, not 2.2 km: about 2.4 M resident trees at 400/ha. As 64 B slots that is 155 MB, all rewritten at every
+  origin shift. Adopted for BW-4 (decided by the agents, owner to confirm): one slot per cluster of 128 cards, trees as 16 B
+  instances in a storage buffer. The T1 ranges, slot memory and `impostor.max_instances` above are not corrected yet.
+- **BW-3 notes** (code study 2026-12-22, nothing run). BW-3 stays open: it is built only if CPU-filled slots cannot hold the
+  tree count.
+  - One workgroup per job of 64 instances, not per tile (a stand tile holds about 2600 trees). `atomicAdd` per range; then a tail pass switches off the slots between this frame's and last frame's count. No readback needed for correctness.
+  - Record in `GpuInstanceBatchSystems::Publish`; make bind groups in `PrepareBindGroups`, keyed on the slot buffer's id. Visual and shadow ranges need separate batches (layers and `NotShadowCaster` are per entity). Shadow batches: `WorldspaceLayers::shadow_only()` plus `NotLampShadowCaster`. Never `NoCpuCulling` or `Mesh3d` on a batch.
+  - Dither: level `L = round(16 * (1 - mesh))`, the mesh tier takes `+L`, the impostor `L - 16`, so the two add up exactly.
+  - Traps: slots lost to an overflow race flicker, so size ranges for the worst case; the output fits only the game view; one bind group per species splits the batches, so use texture arrays.
 - **Slot path ceiling: the path holds, the content did not** (BW-2, BW-2b, 2026-11-26). The stop rule tripped on
   `stand` (14.96 ms with focus). BW-2b shows why: with no alpha test and nothing cast into the cascades the same
   254 k slots cost 1.84 ms (model 1.75); bookkeeping is 0.83-1.25 ms (model 0.55). The standalone indirect pass

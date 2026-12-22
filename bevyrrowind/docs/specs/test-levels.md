@@ -640,3 +640,10 @@ the player in the middle, a stocked pack (`player_items`) and three items on the
 (I, pad Y). Panel rows: Add 1,000 items (one of each of the first 1,000 named item records, round-robin across classes), Fill
 past capacity (20 of each of the 10 heaviest records; no capacity until INV7), Move to a tight corner (spawn `corner`, 0.7 m
 from two walls, facing them: the camera's wide framings are blocked), Back to the middle; readout of stacks and weight.
+
+## Forest lab (BW-8, 2026-12-22; awaiting owner, BW-far)
+
+Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species, a 900 m clearing and
+bare tops above 425 m; cameras `ridge`, `clearing`, `skyline`, `wood`, `overview`. Any level with a `scatter` gets a `CanopyForest` over its
+own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
+off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m; from there to about 2 km the ground is bare until the middle tier is built. Proof: `level/forest_lab_tests.rs`.

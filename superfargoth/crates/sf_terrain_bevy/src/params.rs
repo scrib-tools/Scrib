@@ -46,7 +46,9 @@ pub const P_GROUND_PREV: usize = P_GROUND_AXES + 1;
 pub const P_GROUND_PREV_AXES: usize = P_GROUND_PREV + 1;
 /// Ground window's sand look (`shore-sim.md` C4): (sea level world Y m, film time s, sand look on 0/1, -).
 pub const P_GROUND_SAND: usize = P_GROUND_PREV_AXES + 1;
-pub const SLOTS: usize = P_GROUND_SAND + 1;
+/// The far forest's parameters, copied from [`crate::CanopyLayer::slots`] (read under the def `CANOPY`).
+pub const P_CANOPY: usize = P_GROUND_SAND + 1;
+pub const SLOTS: usize = P_CANOPY + crate::CANOPY_SLOTS;
 
 /// Bits of a layer's flag word (`P_LAYERS + 2n`, `.z`; `common.wesl` `layer_triplanar`, `layer_plain`).
 /// The layer has triplanar side projections (`LayerInfo::triplanar`).

@@ -186,7 +186,7 @@ fn forest(density_per_ha: f32, relief_m: f32) -> SyntheticForest {
     }
 }
 
-fn fill(src: &SyntheticForest, key: TileKey) -> Vec<Instance> {
+fn fill(src: &dyn InstanceSource, key: TileKey) -> Vec<Instance> {
     let mut out = Vec::new();
     src.tile(key, TILE_M, &mut out);
     out
@@ -246,4 +246,17 @@ fn synthetic_forest_degenerate_inputs() {
     assert!(flat.iter().all(|t| t.pos[1] == 0.0));
     let hilly = fill(&forest(80.0, 30.0), key);
     assert!(hilly.iter().any(|t| t.pos[1] != 0.0));
+}
+
+#[test]
+fn a_thinned_source_keeps_a_part_of_what_a_denser_one_keeps() {
+    let full = fill(&forest(30.0, 80.0), TileKey::new(-3, 5));
+    let part = |keep: f32| fill(&crate::Thinned { source: forest(30.0, 80.0), keep }, TileKey::new(-3, 5));
+    assert_eq!(part(1.0), full);
+    assert!(part(0.0).is_empty());
+    let (few, many) = (part(0.25), part(0.5));
+    assert!(few.iter().all(|t| many.contains(t)) && many.iter().all(|t| full.contains(t)), "nested, nothing moves");
+    #[allow(clippy::cast_precision_loss)]
+    let share = many.len() as f32 / full.len() as f32;
+    assert!((share - 0.5).abs() < 0.1, "{share}");
 }

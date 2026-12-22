@@ -6,7 +6,7 @@
 use glam::{DVec2, DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::{Material, MeshData};
+use crate::{Material, MeshData, Scatter};
 
 /// The ground falls away from a rock's rim by this share of its height, so the rim is buried on a slope too.
 const RIM: f64 = 0.35; // tunables: const (maths: the shape of a half-buried stone)
@@ -26,6 +26,9 @@ pub struct Land {
     /// Its size; no ground beyond.
     pub size: DVec2,
     pub height: f64,
+    /// Rolling hills: the plain is `height` plus these, before the shapes.
+    #[serde(default)]
+    pub waves: Vec<Wave>,
     /// Uneven ground: (how much up and down, how wide the bumps are).
     #[serde(default)]
     pub rough: Option<(f64, f64)>,
@@ -47,9 +50,33 @@ pub struct Land {
     pub rock_layer: Option<String>,
     #[serde(default)]
     pub rocks: Vec<Rock>,
+    /// Trees over the land (see [`Scatter`]); none: bare.
+    #[serde(default)]
+    pub scatter: Option<Scatter>,
     /// The water the host runs over this land until it rests; none: dry.
     #[serde(default)]
     pub water: Option<LandWater>,
+}
+
+/// One set of parallel ridges and valleys.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    /// Height of a crest over the plain, and depth of a trough under it.
+    pub up: f64,
+    /// From crest to crest.
+    pub length: f64,
+    /// The way across the ridges, degrees from +x towards +z.
+    pub toward: f64,
+    /// Where in the wave world (0, 0) lies, degrees; 90 is a crest.
+    #[serde(default)]
+    pub phase: f64,
+}
+
+impl Wave {
+    fn height(&self, p: DVec2) -> f64 {
+        self.up * (std::f64::consts::TAU / self.length * p.dot(DVec2::from_angle(self.toward.to_radians())) + self.phase.to_radians()).sin()
+    }
 }
 
 /// One change to the land. `bank` is the slope of the sides (0.5 = 1 m up per 2 m); the bottom is rounded into it.
@@ -226,10 +253,26 @@ impl Land {
         (self.at - self.size * 0.5, self.at + self.size * 0.5)
     }
 
+    /// The plain with its waves, before any shape.
+    fn plain(&self, p: DVec2) -> f64 {
+        self.height + self.waves.iter().map(|w| w.height(p)).sum::<f64>()
+    }
+
+    /// How far the waves can leave a flat triangle between samples `spacing` metres apart: their curvature over half the
+    /// diagonal, at most crest to trough. 0 without waves; the shapes' and rocks' own share is not in it.
+    #[must_use]
+    pub fn sag(&self, spacing: f64) -> f64 {
+        let bend = |w: &Wave| {
+            let turn = std::f64::consts::TAU / w.length * spacing;
+            w.up.abs() * (turn * turn / 4.0).min(2.0)
+        };
+        self.waves.iter().map(bend).sum()
+    }
+
     /// The land without its rocks; goes on beyond the plain's edge.
     #[must_use]
     pub fn height(&self, p: DVec2) -> f64 {
-        let h = self.shapes.iter().fold(self.height, |h, s| s.apply(h, p).0);
+        let h = self.shapes.iter().fold(self.plain(p), |h, s| s.apply(h, p).0);
         // Two sizes of bump, the second half as high and wide, turned so their grids never line up.
         self.rough.map_or(h, |(up, wide)| h + up * (noise(p / wide) + 0.5 * noise(DVec2::new(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / (0.5 * wide))) / 1.5)
     }
@@ -249,7 +292,7 @@ impl Land {
         if !(p.cmpge(lo).all() && p.cmple(hi).all()) {
             return None;
         }
-        let mut h = self.height;
+        let mut h = self.plain(p);
         let mut layer = self.ground_layer.as_deref();
         for s in &self.shapes {
             let (next, changed) = s.apply(h, p);
@@ -348,6 +391,8 @@ impl Land {
         if self.rough.is_some_and(|(up, wide)| !(up.is_finite() && positive(wide))) {
             out.push("rough needs a finite height and a width > 0".into());
         }
+        out.extend(self.waves.iter().filter(|w| !(w.up.is_finite() && positive(w.length) && w.toward.is_finite() && w.phase.is_finite())).map(|w| format!("{w:?}: needs finite numbers and a length > 0")));
+        out.extend(self.scatter.iter().flat_map(Scatter::problems));
         out.extend(self.rocks.iter().filter(|r| !(r.at.is_finite() && r.yaw.is_finite() && positive(r.up) && positive(r.half.x) && positive(r.half.y))).map(|r| format!("{r:?}: needs a finite place, sizes > 0")));
         for (name, layer) in [("ground_layer", &self.ground_layer), ("rock_layer", &self.rock_layer)] {
             if layer.as_deref().is_some_and(|l| l.trim().is_empty()) {

@@ -1,28 +1,52 @@
 [package]
 name = "sf_bigworld_bevy"
-description = "Bevy renderer for sf_bigworld: trees and dense scatter drawn from retained GPU instance batches, never as entities (BW-2: the slot-path ceiling bench only)"
+description = "Bevy renderer for sf_bigworld: the far forest drawn by the terrain's own surface (CanopyPlugin), the trees around the camera as GPU instance batches (NearTreesPlugin), and a bench of such batches"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# Thin renderer over the Bevy-free core `sf_bigworld` (spec `docs/specs/big-world-rendering.md`). BW-2 ships no
-# plugin: the library is empty and the one target is the ceiling bench `forest_ceiling`. The renderer's own
-# dependencies arrive with the GPU producer (BW-3).
+# Thin renderer over the Bevy-free core `sf_bigworld` (spec `docs/specs/big-world-rendering.md`). `CanopyPlugin` fills the
+# terrain's canopy layer (BW-8); the GPU producer of the near tiers arrives with BW-3.
 [lib]
 doctest = false
 
 [dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+# GpuBatchedMesh3d, StandardMaterial: the near trees.
+bevy_pbr.workspace = true
+# The render world reports an upscaler's resolution; the textures' formats and usages.
+bevy_render.workspace = true
+bevy_shader.workspace = true
+# Tiles are measured on AsyncComputeTaskPool.
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+log.workspace = true
+sf_bigworld.workspace = true
+# WorldPos: the origin the near trees' slots are placed from.
+sf_coords.workspace = true
+# DiagCounters: `bigworld/*`.
+sf_diag_bevy.workspace = true
+# CanopyLayer, ClipmapWrites, TerrainCamera, TerrainOrigin: what the plugin fills and follows.
+sf_terrain_bevy.workspace = true
+sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6): the same umbrella features as every framework example, so the crate stays
 # in group [1] of `tools/bevy_variants.sh`.
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
-# SyntheticForest, TileKey, Bands: the bench's instances and tier distances.
-sf_bigworld.workspace = true
-# DiagCounters, FramePhasePlugin: main and render thread ms per frame.
-sf_diag_bevy.workspace = true
+# Headless compute run of `src/shaders/canopy_math.wesl` against the CPU twin (tests/canopy_twin.rs).
+futures-lite.workspace = true
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+# WorldspaceId: the made-up ground of the canopy's GPU test.
+sf_world.workspace = true
 
 [lints]
 workspace = true
