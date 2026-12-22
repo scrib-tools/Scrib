@@ -1499,6 +1499,16 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU", "IN-60"],
         ),
+        // ---- Touch lab (levels/touch-lab.ron, IN49b; what each object does: records/touch.ron) ----
+        (
+            name: "level-touch-lab",
+            level: "touch-lab",
+            hour: 12.0,
+            description: "Touch lab (IN49b): a bell, a supply crate, a basin, a cookpot and a shrine in a row; the player uses each through its prompt, and each does what its record says; noon, clear",
+            look_for: "each object shows its name and its action when aimed at; after a use a message says what happened; a refused use says why",
+            flags: ["--weather", "clear"],
+            checks: ["IN-TOUCH"],
+        ),
         // ---- Pose lab (levels/pose-lab.ron; controls levels/pose-lab.kit.ron) ----
         (
             name: "level-pose-lab",

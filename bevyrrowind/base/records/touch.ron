@@ -1,0 +1,63 @@
+// The touch lab's objects (test level `touch-lab`, scene `level-touch-lab`; IN49b): what each does when used, all of it
+// here. No binding names these defs, so no object of the real game has them; the level's objects ask for them by id
+// (`interact: Some("touch/bell")`). One more object: a def and its outcomes here, an object in
+// `levels/touch-lab.ron`, its name `object-touch-<id>` and its texts `touch-...` in `l10n/en/bevyrrowind.ftl`.
+// A dev build takes a saved change while it runs.
+[
+  define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
+  define(kind: "sf.interact.verb", id: "unpack", value: (label: "Unpack", priority: 1)),
+  define(kind: "sf.interact.verb", id: "drink", value: (label: "Drink", priority: 1)),
+  define(kind: "sf.interact.verb", id: "fill", value: (label: "Fill a bottle", priority: 0)),
+  define(kind: "sf.interact.verb", id: "cook", value: (label: "Cook", priority: 1)),
+  define(kind: "sf.interact.verb", id: "pray", value: (label: "Pray", priority: 1)),
+
+  // A bell: not offered while it still rings.
+  define(kind: "sf.interact.def", id: "touch/bell", value: (verbs: {
+    "ring": Some((requires: Some((none: ["ringing"])))),
+  })),
+  define(kind: "sf.interact.outcome", id: "touch/bell_ring", value: (
+    verb: "ring", def: Some("touch/bell"),
+    adds: { "ringing": Secs(4.0) },
+    noise: Some((reach_m: 40.0)),
+    sound: Some("Item Armor Heavy Down"), say: Some("touch-bell-rung"),
+  )),
+
+  // A crate of supplies for the basin and the cookpot. It never runs out: the lab can be tried again.
+  define(kind: "sf.interact.def", id: "touch/supplies", value: (verbs: { "unpack": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/supplies_unpack", value: (
+    verb: "unpack", def: Some("touch/supplies"),
+    gives: { "misc_com_bottle_01": 1, "ingred_scrib_jelly_01": 1, "ingred_bonemeal_01": 1 },
+    sound: Some("Item Misc Up"), say: Some("touch-supplies-taken"),
+  )),
+
+  // A basin with two uses. Filling needs a bottle: without one the use is refused (the game's own words for any price
+  // the player cannot pay; a record has no text of its own for that).
+  define(kind: "sf.interact.def", id: "touch/basin", value: (verbs: { "drink": Some(()), "fill": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/basin_drink", value: (
+    verb: "drink", def: Some("touch/basin"),
+    stats: { "fatigue": 50.0 },
+    sound: Some("Drink"), say: Some("touch-basin-drunk"),
+  )),
+  define(kind: "sf.interact.outcome", id: "touch/basin_fill", value: (
+    verb: "fill", def: Some("touch/basin"),
+    takes: { "misc_com_bottle_01": 1 }, gives: { "p_restore_health_b": 1 },
+    sound: Some("Item Potion Down"), say: Some("touch-basin-filled"),
+  )),
+
+  // A cookpot: two ingredients make a potion.
+  define(kind: "sf.interact.def", id: "touch/cookpot", value: (verbs: { "cook": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/cookpot_cook", value: (
+    verb: "cook", def: Some("touch/cookpot"),
+    takes: { "ingred_scrib_jelly_01": 1, "ingred_bonemeal_01": 1 }, gives: { "p_restore_health_s": 1 },
+    sound: Some("Item Apparatus Down"), say: Some("touch-cookpot-cooked"),
+  )),
+
+  // A shrine that blesses once a minute: a use too early is offered, and refused with the reason.
+  define(kind: "sf.interact.def", id: "touch/shrine", value: (verbs: { "pray": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/shrine_pray", value: (
+    verb: "pray", def: Some("touch/shrine"),
+    needs: [(tags: (none: ["blessed"]), say: "touch-shrine-blessed")],
+    adds: { "blessed": Secs(60.0) },
+    stats: { "magicka": 20.0 }, say: Some("touch-shrine-prayed"),
+  )),
+]

@@ -90,8 +90,10 @@ A chain of links ends after a tunable number of steps.
 - **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
   toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
   and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
-- **Not yet**: `effect`, `clip`, `opens` (one logged issue per record), the test level `touch-lab`, a
-  headless test from the key press to the exchange.
+- **Not yet**: `effect`, `clip`, `opens` (one logged issue per record).
+- **Test level `touch-lab`**: five objects, all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
+  exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
+  the game's general one is told.
 - A timed state saved and loaded has the time left at its last change, not at the unload: the unload's blob is not
   written, because a discarded world unloads too.
 - A script's use skips the gates: unpaid, the player gives and gets nothing, but the object's states change.

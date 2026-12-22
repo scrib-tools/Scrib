@@ -320,6 +320,12 @@ hud-use-throw = Throw
 hud-use-put-down = Put down
 hud-use-pick = Pick lock
 hud-use-probe = Disarm trap
+hud-use-ring = Ring
+hud-use-unpack = Unpack
+hud-use-drink = Drink
+hud-use-fill-a-bottle = Fill a bottle
+hud-use-cook = Cook
+hud-use-pray = Pray
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).
@@ -344,6 +350,19 @@ pause-confirm-quit-saves = Quit the game? Your game is saved first.
 use-refused-locked = It is locked.
 use-refused-trap = A trap went off.
 use-refused-unpaid = You do not have what this needs.
+## The touch lab's objects (records/touch.ron): a name is `object-` and the def's id.
+object-touch-bell = Bell
+object-touch-supplies = Supply crate
+object-touch-basin = Basin
+object-touch-cookpot = Cookpot
+object-touch-shrine = Shrine
+touch-bell-rung = The bell rings out.
+touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
+touch-basin-drunk = Cool water. You feel less tired.
+touch-basin-filled = You fill the bottle.
+touch-cookpot-cooked = The brew thickens into a potion.
+touch-shrine-prayed = You feel blessed.
+touch-shrine-blessed = You are still blessed. Come back later.
 
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...

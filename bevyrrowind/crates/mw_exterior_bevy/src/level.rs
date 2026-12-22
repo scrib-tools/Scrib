@@ -60,6 +60,8 @@ pub mod street_life;
 #[cfg(test)]
 mod aim_tests;
 #[cfg(test)]
+mod touch_lab_tests;
+#[cfg(test)]
 mod live;
 #[cfg(test)]
 mod turns_tests;

@@ -1,0 +1,278 @@
+//! IN49b: the touch lab as the player meets it. The shipped level, records and texts, the bodies `level::spawn` makes, the
+//! game's focus ray and prompt, a tap of the interact button (CONTRIBUTING "A check is proven reachable first"). No install is
+//! needed: the items the records name are made up here under the real ids.
+
+use std::time::Duration;
+
+use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, PlayerBody, PlayerCharacter};
+use mw_interaction_bevy::FurnitureDefs;
+use mw_player_bevy::Focus;
+use mw_rpg_bevy::dialogue::Rpg;
+use mw_rpg_bevy::effects::test_records::spell_db;
+use mw_rpg_bevy::inventory::ItemRecords;
+use mw_rpg_bevy::stats::MwStats;
+use sf_audio_bevy::{AudioCues, PlaySound};
+use sf_interaction_bevy::OutcomeRequested;
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_script_bevy::ScriptsPlugin;
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_stats_bevy::{StatCommand, Stats};
+use sf_tunables_bevy::TunablesPlugin;
+use sf_ui_bevy::{Toasts, UiLocalizer};
+use tes3::esp::{Alchemy, Ingredient, MiscItem};
+
+use super::aim_tests::{look, stand};
+use super::*;
+
+const BOTTLE: &str = "misc_com_bottle_01";
+const JELLY: &str = "ingred_scrib_jelly_01";
+const BONEMEAL: &str = "ingred_bonemeal_01";
+const FILLED: &str = "p_restore_health_b";
+const COOKED: &str = "p_restore_health_s";
+/// The sounds `touch.ron` names.
+const SOUNDS: [&str; 5] = ["Item Armor Heavy Down", "Item Misc Up", "Drink", "Item Potion Down", "Item Apparatus Down"];
+
+#[derive(Resource, Default)]
+struct Heard(Vec<RecordId>);
+
+fn hear(mut heard: ResMut<Heard>, mut sounds: MessageReader<PlaySound>) {
+    heard.0.extend(sounds.read().map(|s| s.cue.clone()));
+}
+
+/// The outcomes asked of the game, by record.
+#[derive(Resource, Default)]
+struct Uses(Vec<RecordId>);
+
+fn uses(mut uses: ResMut<Uses>, mut asked: MessageReader<OutcomeRequested>) {
+    uses.0.extend(asked.read().map(|o| o.outcome.clone()));
+}
+
+fn shipped() -> Level {
+    Level::parse(&mw_base::GAME.text("levels/touch-lab.ron")).expect("touch-lab.ron parses")
+}
+
+fn records() -> RecordDb {
+    let mut db = RecordDb::new();
+    sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).expect("interaction kinds");
+    let source = db.add_source("base", &[]);
+    for file in ["records/interaction.ron", "records/touch.ron"] {
+        let done = apply_record_file(&mut db, source, &mw_base::GAME.text(file), RecordFormat::Ron).expect(file);
+        assert!(done.errors.is_empty(), "{file}: {:?}", done.errors);
+    }
+    db
+}
+
+fn items() -> Arc<RecordDb> {
+    let mut db = Arc::into_inner(spell_db(&[])).expect("nobody else holds it");
+    let source = db.add_source("made_up", &[]);
+    db.define(source, RecordId::new(BOTTLE), MiscItem { id: BOTTLE.into(), ..MiscItem::default() }).expect("a bottle");
+    for id in [JELLY, BONEMEAL] {
+        db.define(source, RecordId::new(id), Ingredient { id: id.into(), ..Ingredient::default() }).expect("an ingredient");
+    }
+    for id in [FILLED, COOKED] {
+        db.define(source, RecordId::new(id), Alchemy { id: id.into(), ..Alchemy::default() }).expect("a potion");
+    }
+    Arc::new(db)
+}
+
+/// The player at the lab's start with an empty bag.
+fn lab() -> App {
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(Time::<Fixed>::from_hz(60.0))
+        .init_resource::<Toasts>()
+        .init_resource::<Heard>()
+        .init_resource::<Uses>()
+        .add_systems(Last, (hear, uses));
+    let db = items();
+    mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db));
+    let en: sf_ui::LanguageIdentifier = "en".parse().expect("a locale");
+    let words = sf_ui::L10nSource { mod_id: "bevyrrowind".into(), locale: en.clone(), path: "l10n/en/bevyrrowind.ftl".into(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl") };
+    let (localizer, issues) = sf_ui::Localizer::build(std::slice::from_ref(&en), &[words], false);
+    assert!(issues.is_empty(), "{issues:?}");
+    app.insert_resource(UiLocalizer(localizer));
+    let mut cues = AudioCues::default();
+    for sound in SOUNDS {
+        let group = cues.0.default_group.clone();
+        cues.0.insert(RecordId::new(sound), group);
+    }
+    app.insert_resource(cues);
+
+    let level = shipped();
+    mw_interaction_bevy::add_with_defs(&mut app, FurnitureDefs::default());
+    mw_rpg_bevy::use_outcome::add(&mut app);
+    sf_level_bevy::points::add(&mut app, &level);
+    stand(&mut app, level);
+    mw_interaction_bevy::data::insert_records(&mut app, &records());
+    app.world_mut().spawn(PlayerBody);
+    frames(&mut app, 6);
+    app
+}
+
+fn frames(app: &mut App, n: usize) {
+    (0..n).for_each(|_| app.update());
+}
+
+/// Walks up to object `name` and looks at it from a standing man's eyes, 1.5 m before its middle.
+fn face(app: &mut App, name: &str) {
+    let level = app.world().resource::<ActiveLevel>().0.level.clone();
+    let object = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).expect("in the level");
+    let height = match object.shape {
+        Shape::Box { size } => size.y,
+        Shape::Cylinder { height, .. } => height,
+        _ => panic!("{name}: a box or a cylinder"),
+    };
+    look(app, object.at + Vec3::new(0.0, 1.7, 1.5), object.at + Vec3::Y * (height - 0.1));
+    frames(app, 4);
+}
+
+/// The prompt: what the interact key does, on what, and what the second key does.
+fn prompt(app: &App) -> Option<(String, String, Option<String>)> {
+    let t = app.world().resource::<Focus>().target.as_ref()?;
+    Some((t.verb.as_deref()?.to_owned(), t.name.clone(), t.extras.secondary.as_deref().map(str::to_owned)))
+}
+
+fn offers(verb: &str, name: &str, second: Option<&str>) -> Option<(String, String, Option<String>)> {
+    Some((verb.into(), name.into(), second.map(str::to_owned)))
+}
+
+/// A tap of the interact key (`second`: of the second action's) and the frames its answer takes.
+fn tap(app: &mut App, second: bool) {
+    for edges in [ButtonEdges { down: true, pressed: true, released: false }, ButtonEdges { down: false, pressed: false, released: true }] {
+        let mut buttons = InteractButtons::default();
+        *(if second { &mut buttons.secondary } else { &mut buttons.use_btn }) = edges;
+        app.insert_resource(buttons);
+        app.update();
+    }
+    app.insert_resource(InteractButtons::default());
+    frames(app, 6);
+}
+
+fn bag(app: &App) -> [u64; 5] {
+    let loadout = &app.world().resource::<Rpg>().state.pc.loadout;
+    [BOTTLE, JELLY, BONEMEAL, FILLED, COOKED].map(|i| loadout.count(&RecordId::new(i)))
+}
+
+/// The toasts and sounds so far, taken.
+fn noticed(app: &mut App) -> (Vec<String>, Vec<String>) {
+    let toasts = std::mem::take(&mut *app.world_mut().resource_mut::<Toasts>());
+    let told = toasts.queue().visible().iter().map(|t| t.text.clone()).collect();
+    let heard = std::mem::take(&mut app.world_mut().resource_mut::<Heard>().0);
+    (told, heard.iter().map(|c| c.as_str().to_owned()).collect())
+}
+
+fn notice(text: &str, sound: Option<&str>) -> (Vec<String>, Vec<String>) {
+    (vec![text.to_owned()], sound.iter().map(|s| RecordId::new(s).as_str().to_owned()).collect())
+}
+
+fn pool(app: &mut App, name: &str) -> f32 {
+    let stats = app.world().resource::<MwStats>().clone();
+    let table = &stats.table.table;
+    let sheet = app.world_mut().query_filtered::<&Stats, With<PlayerCharacter>>().single(app.world()).expect("a sheet");
+    sheet.sheet.view(table).current(table.find(name).expect("a pool"))
+}
+
+fn drain(app: &mut App, name: &str, by: f32) {
+    let pool = app.world().resource::<MwStats>().table.table.find(name).expect("a pool");
+    let op = StatOp::PoolAdjust { pool, delta: -by, below_zero: false, above_max: false };
+    app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, vec![op]));
+    frames(app, 3);
+}
+
+#[test]
+fn the_labs_records_and_texts_have_no_issue() {
+    let app = lab();
+    let data = app.world().resource::<sf_interaction_bevy::InteractionData>();
+    assert!(data.issues().is_empty(), "{:?}", data.issues());
+    let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
+    assert_eq!(kit.checks.len(), 1);
+    let words = &app.world().resource::<UiLocalizer>().0;
+    for p in sf_level_bevy::points::points(&shipped()) {
+        assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);
+    }
+}
+
+#[test]
+fn the_bell_rings_and_is_not_offered_until_it_is_still() {
+    let mut app = lab();
+    face(&mut app, "bell");
+    assert_eq!(prompt(&app), offers("Ring", "Bell", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("The bell rings out.", Some("Item Armor Heavy Down")));
+    assert_eq!(app.world().resource::<Uses>().0, [RecordId::new("touch/bell_ring")]);
+    assert_eq!(prompt(&app), None, "it still rings");
+    tap(&mut app, false);
+    assert!(noticed(&mut app).0.is_empty(), "nothing to press");
+    frames(&mut app, 5 * 60);
+    assert_eq!(prompt(&app), offers("Ring", "Bell", None), "still again");
+}
+
+#[test]
+fn the_crate_the_basin_and_the_cookpot_trade() {
+    let mut app = lab();
+    face(&mut app, "basin");
+    assert_eq!(prompt(&app), offers("Drink", "Basin", Some("Fill a bottle")));
+    tap(&mut app, true);
+    assert_eq!(noticed(&mut app), notice("You do not have what this needs.", None), "no bottle");
+    face(&mut app, "cookpot");
+    assert_eq!(prompt(&app), offers("Cook", "Cookpot", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You do not have what this needs.", None), "no ingredients");
+    assert_eq!(bag(&app), [0; 5]);
+
+    face(&mut app, "supply crate");
+    assert_eq!(prompt(&app), offers("Unpack", "Supply crate", None));
+    tap(&mut app, false);
+    assert_eq!(bag(&app), [1, 1, 1, 0, 0]);
+    assert_eq!(noticed(&mut app), notice("You take a bottle, scrib jelly and bonemeal.", Some("Item Misc Up")));
+
+    face(&mut app, "basin");
+    tap(&mut app, true);
+    assert_eq!(bag(&app), [0, 1, 1, 1, 0], "the bottle is filled");
+    assert_eq!(noticed(&mut app), notice("You fill the bottle.", Some("Item Potion Down")));
+
+    face(&mut app, "cookpot");
+    tap(&mut app, false);
+    assert_eq!(bag(&app), [0, 0, 0, 1, 1]);
+    assert_eq!(noticed(&mut app), notice("The brew thickens into a potion.", Some("Item Apparatus Down")));
+}
+
+#[test]
+fn a_drink_from_the_basin_restores_fatigue() {
+    let mut app = lab();
+    drain(&mut app, "fatigue", 80.0);
+    face(&mut app, "basin");
+    let before = pool(&mut app, "fatigue");
+    tap(&mut app, false);
+    let gained = pool(&mut app, "fatigue") - before;
+    assert!((45.0..60.0).contains(&gained), "{gained}");
+    assert_eq!(noticed(&mut app), notice("Cool water. You feel less tired.", Some("Drink")));
+}
+
+#[test]
+fn the_shrine_says_why_it_does_not_bless_twice() {
+    let mut app = lab();
+    face(&mut app, "shrine");
+    assert_eq!(prompt(&app), offers("Pray", "Shrine", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You feel blessed.", None));
+    assert_eq!(prompt(&app), offers("Pray", "Shrine", None), "offered all the same");
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You are still blessed. Come back later.", None));
+}
+
+/// The ids `touch.ron` names are the real game's. Only where there is an install.
+#[test]
+fn the_items_and_sounds_exist_in_the_install() {
+    let Some(game) = mw_testkit::game() else { return };
+    let items = ItemRecords(game.db.clone());
+    for id in [BOTTLE, JELLY, BONEMEAL, FILLED, COOKED] {
+        assert!(items.kind(&RecordId::new(id)).is_some(), "no item {id}");
+    }
+    for id in SOUNDS {
+        assert!(game.db.get::<tes3::esp::Sound>(&RecordId::new(id)).is_some(), "no sound {id}");
+    }
+}

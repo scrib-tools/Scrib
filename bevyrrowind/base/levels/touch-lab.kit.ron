@@ -1,0 +1,13 @@
+// The touch lab's questions (scene `level-touch-lab`; test-scene-kit.md, test-levels.md "Touch lab"), on the panel
+// (Insert, pad L3+R3). No controls: the objects are used with the game's own keys.
+Kit(
+  title: "Touch lab",
+  sections: [],
+  checks: [
+    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key", questions: [
+      "Does each of the five objects show its name and what you can do with it when you aim at it?",
+      "Is it clear after each use what happened (the message, the sound, the items in your bag)?",
+      "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice)?",
+    ]),
+  ],
+)
