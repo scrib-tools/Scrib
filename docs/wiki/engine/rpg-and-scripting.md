@@ -19,8 +19,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   messages in, every cue with `event.choice = 0` as OpenMW's `say`; the walkers' Hello asks as a `bark.greet` cue
   answered that tick), facts from its own view, then per line the subtitle toast, the INFO result script as the
   speaker and `BarkLine`/`BarkCut` out; `mw_audio_bevy::voices` (dev) turns idle chatter and `SayVoice` into cues and
-  plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). No AI flee/combat or crime witness
-  emitter exists yet (AI30, LW9a): they write `BarkCue`.
+  plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). A crime's witnesses cue
+  through `sf_crime_bevy/src/say.rs`; nobody flees yet, so nobody sends a combat flight cue (AI37).
   Exchanges (DQ-45a, `sf_rpg::exchange`, spec dialogue-exchanges.md): a `ChatCue { a, b, concept }` starts a two-NPC
   chain of `chat.*` queries through `then` (`Listener` swaps roles), paced on the host from `LineTiming`; each line holds
   its speaker in the `BarkQueue` (`hold`; an urgent bark cuts it, `BarkTick.cut_held`, then `ExchangeRunner::cancel`).
@@ -204,7 +204,9 @@ line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit
 `ArrestRequest::Confront`; a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
 arrests it and an open arrest is dismissed. A non-guard's report
-arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). Not applied: disposition, barks, flight.
+arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). A witness whose `Response::say` names a
+concept cues it at `Reaction` with `event.offence` (`sf_crime_bevy/src/say.rs`; Morrowind's are `bark.thief`, `bark.intruder`, the
+ids its Voice topics compile to). Not applied: disposition, flight.
 
 The crime record (LW17, `sf_rpg_ui::crime_record`) turns a `PlayerLaw` and the game's bounty per jurisdiction into
 `BountyRow`s and per-crime `CrimeRow`s (offence, item, place, reporters, charged/held/paid) for the stats screen and the

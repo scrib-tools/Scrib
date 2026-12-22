@@ -126,7 +126,8 @@ Runs at sight, on the offence tick.
 3. `canReportCrime(actor)` (MM 1204-1225): not the player, an NPC, alive, not in combat **with the victim**, not
    knocked down, not a follower.
 4. A candidate **saw** it iff `(actor == victim && victimAware)`, or `(type == Murder && actor != victim)` (hearing
-   suffices), or `LOS && awarenessCheck` (`WitnessQuery`, answered by MA5). A theft or pickpocket witness says `thief`.
+   suffices), or `LOS && awarenessCheck` (`WitnessQuery`, answered by MA5). A theft or pickpocket witness says `thief`
+   (sent as its concept `bark.thief`; trespass `bark.intruder`).
 5. If anyone saw: `reportCrime`. Else for `Assault` with a victim: a `guard` victim not pursuing reports with an
    empty faction; otherwise `startCombat(victim, player)` (no bounty). Returns `crimeSeen`.
 

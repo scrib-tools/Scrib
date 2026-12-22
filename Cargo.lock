@@ -5308,6 +5308,7 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_time",
+ "bevy_transform",
  "glam 0.33.12",
  "mw_ai",
  "mw_base",

@@ -325,6 +325,8 @@ change of `CrimeView::current` (the game fills it from its `at`, with the bounti
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
+- **Words** (as built 2026-12-22): each witness whose `Response::say` names a concept sends one `BarkCue` at `Reaction`
+  (`sf_crime_bevy::say`), `event.offence` = the kind. The bark queue's gaps and dedupe keep a crowd from speaking at once.
 - **Arrest** is a host-owned `ArrestSession { player, guard, jurisdiction, bounty }`, opened when a guard at `Arrest`,
   `Pursue` or an expired `Warn` reaches the player, or when the player surrenders; the dialogue is the screen. Options
   are `ArrestOption { id, kind, available }` records the jurisdiction lists (decision 13; KCD2): `Pay` (the fine,

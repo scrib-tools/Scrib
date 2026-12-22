@@ -105,9 +105,10 @@ impl Default for CrimePursuitSettings {
     }
 }
 
-/// Adds the systems and binds [`PURSUIT_TUNABLES`]; without the AI's combat and sight only the reports move.
+/// Adds the systems (the witnesses' words too, [`crate::say`]) and binds [`PURSUIT_TUNABLES`]; without the AI's combat and sight only the reports move.
 pub(crate) fn add(app: &mut App) {
     type P = CrimePursuitSettings;
+    crate::say::add(app);
     app.init_resource::<P>()
         .init_resource::<CrimePursuits>()
         .add_systems(

@@ -3,7 +3,7 @@
 //! lock and trap state, the activation gate, lock requests, takes and the stolen ledgers); slice
 //! `LW7`: its `sf/crime` save ([`save`]); slice `LW9a`: reports, delivery and bounty ([`reports`]);
 //! slice `LW-AI1`: who concerns every observer ([`concern`]); slice `LW14a`: warnings and arrests
-//! ([`arrest`]); slice `LW5d`: the daily bounty decay ([`decay`]); slice `LW15a`: jail sentences
+//! ([`arrest`]), witnesses that speak ([`say`]); slice `LW5d`: the daily bounty decay ([`decay`]); slice `LW15a`: jail sentences
 //! ([`jail`]).
 //!
 //! - [`TUNABLES`]: the `crime.stealth.*` tunables, one per [`StandardDetectionConfig`] field, live
@@ -37,6 +37,7 @@ pub mod jail;
 pub mod pursuit;
 pub mod reports;
 pub mod save;
+pub mod say;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -82,6 +83,7 @@ pub use reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, LawCommand, LawEffect, OffenceAssessed, OffenceCommitted,
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
 };
+pub use say::say_reactions;
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
 
 // --- Tunables ---------------------------------------------------------------------------------

@@ -34,10 +34,11 @@ use sf_records::RecordId;
 
 use crate::MwCrimeGmst;
 
-/// The witness bark for a theft or pickpocket (MM 1180-1182).
-pub const BARK_THIEF: &str = "thief";
+/// The witness bark for a theft or pickpocket (MM 1180-1182): the concept the Voice topic `thief` compiles to
+/// (`mw_rpg::VOICE_CONCEPTS`), not the topic's own id.
+pub const BARK_THIEF: &str = "bark.thief";
 /// The reporter bark for trespass (MM 1321-1322).
-pub const BARK_INTRUDER: &str = "intruder";
+pub const BARK_INTRUDER: &str = "bark.intruder";
 
 /// A witness `Alarm` from which it reports, and a guard pursues (MM 1316, 1406).
 // tunables: const (Morrowind content rule ported from OpenMW: the AI setting's full scale)
