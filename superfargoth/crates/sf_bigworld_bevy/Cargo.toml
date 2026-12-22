@@ -17,10 +17,15 @@ bevy_asset.workspace = true
 bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_image.workspace = true
+# NotShadowCaster: the impostor cards cast nothing.
+bevy_light.workspace = true
+# AlphaMode, OpaqueRendererMethod of the impostor material.
+bevy_material.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_mesh.workspace = true
 # GpuBatchedMesh3d, StandardMaterial: the near trees.
 bevy_pbr.workspace = true
+bevy_reflect = { workspace = true, features = ["std"] }
 # The render world reports an upscaler's resolution; the textures' formats and usages.
 bevy_render.workspace = true
 bevy_shader.workspace = true
@@ -29,6 +34,10 @@ bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 log.workspace = true
 sf_bigworld.workspace = true
+# The impostor atlas: its capture and view mapping (Bevy-free), its texture arrays, shader library and the depth-equal
+# main pass.
+sf_lod.workspace = true
+sf_lod_bevy.workspace = true
 # WorldPos: the origin the near trees' slots are placed from.
 sf_coords.workspace = true
 # DiagCounters: `bigworld/*`.
@@ -44,6 +53,9 @@ workspace-hack.workspace = true
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 # Headless compute run of `src/shaders/canopy_math.wesl` against the CPU twin (tests/canopy_twin.rs).
 futures-lite.workspace = true
+# Shader compile checks without a GPU, as sf_lod_bevy's.
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
 # WorldspaceId: the made-up ground of the canopy's GPU test.
 sf_world.workspace = true

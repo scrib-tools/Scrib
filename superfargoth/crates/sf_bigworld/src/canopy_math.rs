@@ -9,6 +9,39 @@ pub fn keep(d: f32, start: f32, end: f32) -> f32 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
+/// A tree's place in the order trees leave in, inside (0, 1), from its [`crate::Instance::seed`]: it is drawn by the
+/// instanced tiers while `rank(seed) < keep(d, start, end)`, and by the ground after that. The far forest draws the share
+/// `1 - keep` of a stand without knowing its trees, so ranks must be spread evenly whatever the size, species or place of
+/// a tree: the mix is one-to-one, every seed has a rank of its own at an even step.
+#[must_use]
+pub fn rank(seed: u16) -> f32 {
+    // tunables: const (a hash: these numbers and shifts are as good as many others; changing one reorders every forest)
+    const MIX: [u16; 2] = [0x88b5, 0xdb2d];
+    let mut h = seed;
+    h = (h ^ (h >> 8)).wrapping_mul(MIX[0]);
+    h = (h ^ (h >> 7)).wrapping_mul(MIX[1]);
+    h ^= h >> 9;
+    (f32::from(h) + 0.5) / 65_536.0
+}
+
+/// How far a tree's impostor has come in under its mesh at `d` metres, in sixteenths of its pixels less than all: -16 not at
+/// all, 0 whole. The mesh stands up to `mesh_end` and may lag the camera by `lag` metres, so the impostor is whole from
+/// `lag` before that end; it comes in over the last `band` (a share) before. `mesh_end` 0: no mesh, always whole.
+#[must_use]
+pub fn fade_in_level(d: f32, mesh_end: f32, band: f32, lag: f32) -> i32 {
+    let whole = (mesh_end - lag).max(0.0);
+    if d >= whole {
+        return 0;
+    }
+    let start = whole * (1.0 - band);
+    if d < start {
+        return -16;
+    }
+    #[allow(clippy::cast_possible_truncation, reason = "0..=16")]
+    let missing = (16.0 * (1.0 - saturate((d - start) / (whole - start).max(1e-3)))).round_ties_even() as i32;
+    -missing
+}
+
 /// How much of clipmap level `level` a sample `spacing` metres wide wants: a level whose cells are finer than the
 /// sample would shimmer, so it fades out as the sample grows from its cell to twice that. The coarsest always counts.
 #[must_use]
@@ -110,6 +143,66 @@ mod tests {
             assert!((near + far - tau(0.6)).abs() < 1e-4, "keep {k}");
         }
         assert_eq!((keep(10.0, 1000.0, 2000.0), keep(9000.0, 1000.0, 2000.0)), (1.0, 0.0));
+    }
+
+    /// The impostor is whole before any mesh can be missing, only ever comes in with distance, and needs no mesh.
+    #[test]
+    fn an_impostor_is_whole_before_its_mesh_ends() {
+        for (end, band, lag) in [(120.0, 0.1, 1.0), (120.0, 0.0, 0.0), (10.0, 0.5, 16.0), (300.0, 0.5, 4.0)] {
+            let mut last = -16;
+            for d in 0..1200_u16 {
+                let d = 0.25 * f32::from(d);
+                let level = fade_in_level(d, end, band, lag);
+                assert!((last..=0).contains(&level) && (d < end - lag || level == 0), "{end} {band} {lag} at {d}: {level}");
+                assert!(d >= (end - lag) * (1.0 - band) || level == -16, "{end} {band} {lag} at {d}: {level}");
+                last = level;
+            }
+            assert_eq!(last, 0);
+        }
+        assert_eq!(fade_in_level(0.0, 0.0, 0.1, 1.0), 0);
+    }
+
+    /// Every seed has its own rank at an even step inside (0, 1), and seeds that are close, regular or share their low
+    /// or high bits thin out as evenly as random ones.
+    #[test]
+    fn ranks_are_even_for_any_family_of_seeds() {
+        let mut all: Vec<f32> = (0..=u16::MAX).map(rank).collect();
+        all.sort_by(f32::total_cmp);
+        assert!(all.iter().zip(0..=u16::MAX).all(|(r, i)| *r == (f32::from(i) + 0.5) / 65_536.0));
+        assert!(all[0] > keep(9000.0, 1000.0, 2000.0) && all[65_535] < keep(10.0, 1000.0, 2000.0));
+        for (step, first) in [(1_u16, 0_u16), (1, 40_000), (2, 1), (16, 3), (64, 0), (255, 9), (256, 77)] {
+            let count = 256_u16;
+            for share in [0.1, 0.25, 0.5, 0.75, 0.9] {
+                let kept = (0..count).filter(|i| rank(first.wrapping_add(i.wrapping_mul(step))) < share).count();
+                #[allow(clippy::cast_precision_loss, reason = "a few hundred")]
+                let off = kept as f32 / f32::from(count) - share;
+                // Four standard deviations of 256 random trees.
+                assert!(off.abs() < 4.0 * (share * (1.0 - share) / f32::from(count)).sqrt(), "step {step}: {share} {off}");
+            }
+        }
+    }
+
+    /// The trees with `rank < keep` are the share of the crown area the far forest leaves out, in a real stand and for
+    /// each species on its own; a tree that has left does not come back farther out.
+    #[test]
+    fn the_trees_that_stay_and_the_ground_add_up() {
+        use crate::{InstanceSource, SyntheticForest, TileKey};
+        let wood = SyntheticForest { seed: 5, density_per_ha: 400.0, species_count: 2, scale: [0.7, 1.3], relief_m: 0.0, relief_wavelength_m: 0.0 };
+        let mut trees = Vec::new();
+        for x in 0..8 {
+            wood.tile(TileKey::new(x, -3), 256.0, &mut trees);
+        }
+        for species in 0..2 {
+            let area = |share: f32| -> f32 {
+                trees.iter().filter(|t| t.species == species && rank(t.seed) < share).map(|t| t.scale * t.scale).sum()
+            };
+            let mut last = 1.0;
+            for d in [1000.0, 1200.0, 1400.0, 1500.0, 1700.0, 1900.0, 2000.0] {
+                let k = keep(d, 1000.0, 2000.0);
+                assert!((area(k) / area(1.0) - k).abs() < 0.02 && k <= last, "species {species} at {d} m: {k}");
+                last = k;
+            }
+        }
     }
 
     /// Shadows only darken, not below the floor, less with the sun behind the eye.

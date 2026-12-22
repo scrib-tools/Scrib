@@ -8,7 +8,8 @@
 // depth, never a `frag_depth` (that one is for shadow views only).
 
 import super::impostor_common;
-import super::impostor_common::{params, rotate_y};
+import super::impostor_common::params;
+import super::octa::rotate_y;
 import bevy_pbr::render::{view_transformations::position_world_to_clip, mesh_view_bindings::view};
 @if(MOTION_VECTOR_PREPASS)
 import bevy_pbr::prepass::bindings::previous_view_uniforms;

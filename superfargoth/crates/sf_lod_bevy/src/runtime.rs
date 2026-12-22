@@ -14,20 +14,19 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bevy_asset::{AssetServer, Assets, Handle, RecursiveDependencyLoadState, RenderAssetUsages};
+use bevy_asset::{AssetServer, Assets, Handle, RecursiveDependencyLoadState};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{NoAutoAabb, RenderLayers, Visibility, VisibilityRange};
 use bevy_camera::Camera;
 use bevy_color::{Color, LinearRgba};
 use bevy_ecs::prelude::*;
-use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy_image::Image;
 use bevy_light::NotShadowCaster;
 use bevy_math::{IVec3, UVec4, Vec3, Vec4};
 use bevy_mesh::{Mesh, Mesh3d};
 use bevy_material::OpaqueRendererMethod;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_platform::time::Instant;
-use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension};
 use bevy_transform::components::{GlobalTransform, Transform};
 use big_space::prelude::Stationary;
 use sf_coords::WorldPos;
@@ -39,6 +38,7 @@ use sf_model_bevy::baked_path;
 use sf_world::{GateSource, Level, SelectGate, WorldspaceId};
 use sf_world_bevy::{CellProxies, ProxySpawnCx, Streaming, WorldspaceRegistry, to_grid};
 
+use crate::atlas::atlas_arrays;
 use crate::assets::{FarDirectoryAsset, FarNodeAsset, ImpostorAtlasAsset, ProxySurface};
 use crate::materials::{
     BlendProxyMaterial, FarShadowExt, ImpostorMaterial, ImpostorParams, LightSpriteMaterial, ProxyMaterial, SpriteParams, blend_proxy_look,
@@ -597,19 +597,9 @@ pub(crate) fn build_impostor_arrays(
         };
         let s = first.settings;
         let same: Vec<(&str, &sf_lod::ImpostorAtlas)> = loaded.iter().copied().filter(|(_, a)| a.settings == s).collect();
-        let px = s.atlas_px();
-        let mips = first.mip_levels;
-        let mut albedo = Vec::new();
-        let mut normal_depth = Vec::new();
-        let mut layers = HashMap::new();
-        for (i, (model, atlas)) in same.iter().enumerate() {
-            albedo.extend_from_slice(&atlas.albedo);
-            normal_depth.extend_from_slice(&atlas.normal_depth);
-            layers.insert((*model).to_owned(), u32::try_from(i).unwrap_or(u32::MAX));
-        }
-        let n = same.len();
-        let albedo = images.add(atlas_array(px, mips, n, TextureFormat::Rgba8UnormSrgb, albedo));
-        let normal_depth = images.add(atlas_array(px, mips, n, TextureFormat::Rgba8Unorm, normal_depth));
+        let layers = (0..).zip(&same).map(|(i, (model, _))| ((*model).to_owned(), i)).collect();
+        let atlases: Vec<&sf_lod::ImpostorAtlas> = same.iter().map(|(_, a)| *a).collect();
+        let [albedo, normal_depth] = atlas_arrays(&atlases, None).map(|image| images.add(image));
         let materials = [0usize, 1, 2].map(|i| {
             let tint = if debug.level_tint { Vec4::from((Vec3::from_array(LEVEL_TINT[i]), 0.5)) } else { Vec4::new(1.0, 1.0, 1.0, 0.5) };
             materials.add(ImpostorMaterial {
@@ -622,24 +612,6 @@ pub(crate) fn build_impostor_arrays(
         });
         w.impostors = Some(ImpostorSet { materials, layers });
     }
-}
-
-fn atlas_array(px: u32, mips: u32, layers: usize, format: TextureFormat, data: Vec<u8>) -> Image {
-    let extent = Extent3d { width: px, height: px, depth_or_array_layers: u32::try_from(layers.max(1)).unwrap_or(1) };
-    let mut image = Image::new_uninit(extent, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
-    image.texture_descriptor.mip_level_count = mips;
-    image.data = Some(data);
-    image.texture_view_descriptor =
-        Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..TextureViewDescriptor::default() });
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::ClampToEdge,
-        address_mode_v: ImageAddressMode::ClampToEdge,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        ..ImageSamplerDescriptor::default()
-    });
-    image
 }
 
 /// Spawns the parts of loaded L2/L3 nodes and reveals them.

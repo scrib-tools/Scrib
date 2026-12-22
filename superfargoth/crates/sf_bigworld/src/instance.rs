@@ -48,7 +48,8 @@ pub struct Instance {
     pub up: [f32; 3],
     /// Species index (meaning is the source's).
     pub species: u16,
-    /// Per-instance random bits for the shaders (tint, wind phase).
+    /// Per-instance random bits for the shaders (tint, wind phase) and for the order trees leave in with distance
+    /// ([`crate::canopy_math::rank`]): stable, and spread over all 16 bits.
     pub seed: u16,
     /// Per-instance flags (meaning is the source's).
     pub flags: u16,

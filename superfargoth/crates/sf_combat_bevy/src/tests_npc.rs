@@ -149,3 +149,17 @@ fn a_standing_fighter_turns_to_a_target_outside_its_arc() {
     let hits = &app.world().resource::<Log>().0;
     assert!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), "it never attacked: {:?}", intent(&app, npc));
 }
+
+/// BG-428: engaged with nobody, a fighter turns on the spot to what it was told to look at behind it.
+#[test]
+fn a_fighter_engaged_with_nobody_turns_to_its_look() {
+    let mut app = fight_app(TABLE);
+    let npc = spawn(&mut app, NPC, Vec3::ZERO, 0.0);
+    let at = WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, -3.0));
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: None }, crate::npc::NpcLook(at)));
+    for _ in 0..240 {
+        app.update();
+    }
+    let yaw = app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw;
+    assert!(yaw.cos() < -0.9, "still {} degrees", yaw.to_degrees());
+}

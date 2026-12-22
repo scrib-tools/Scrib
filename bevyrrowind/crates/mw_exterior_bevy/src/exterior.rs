@@ -809,6 +809,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // The single trees in front of it, from the same forest (`bigworld.mesh.enabled`, off). Lamp shadows leave them out:
     // their batches have no list of bounds, so a lamp's cached maps would be drawn again for every one.
     app.add_plugins(sf_bigworld_bevy::NearTreesPlugin).register_required_components::<sf_bigworld_bevy::NearTreeBatch, sf_world_bevy::NotLampShadowCaster>();
+    // The trees between the two as cards, from the same forest (`bigworld.impostor.enabled`, off). They cast no shadow.
+    app.add_plugins(sf_bigworld_bevy::TreeImpostorsPlugin);
 
     // Before `Start` takes the worldspace: where an interior start puts the player (`player.rs`).
     let player_start = mw_player_bevy::PlayerStart::of(&options.world, &options.worldspace);
@@ -851,7 +853,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     };
     mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
     // Particle effects from files (particles.md), `fx.enabled` off until the owner passed them.
-    app.add_plugins(mw_fx_bevy::GameFxPlugin(options.actors.clone()));
+    app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.

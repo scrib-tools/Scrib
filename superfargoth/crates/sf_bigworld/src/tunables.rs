@@ -66,6 +66,66 @@ pub const STAND_IN_TRUNK_ALBEDO: Def<[f32; 3]> = def!(float3 "bigworld.stand_in.
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_ENABLED: Def<bool> = def!(bool "bigworld.impostor.enabled" = false)
+    .help("Trees too small on screen for a mesh are drawn as cards that show a picture of the tree taken from the nearest directions; off removes the pictures and all their work")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_FRAMES: Def<u32> = def!(count "bigworld.impostor.frames" = 16)
+    .range(4, 24)
+    .unit(Unit::Count)
+    .help("Directions a tree's picture is taken from, along each side of a square; more make a tree change less from one to the next and cost memory. A change takes all pictures again")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_FRAME_PX: Def<u32> = def!(count "bigworld.impostor.frame_px" = 64)
+    .range(16, 128)
+    .unit(Unit::Texels)
+    .help("Size of the picture of a tree from one direction, rounded up to a power of two; below bigworld.mesh.switch_px the nearest cards are blurred. A change takes all pictures again")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_ALPHA_CUTOFF: Def<f32> = def!(float "bigworld.impostor.alpha_cutoff" = 0.5)
+    .range(0.05, 0.95)
+    .unit(Unit::Ratio)
+    .help("A pixel of a tree's card is drawn where the tree covers at least this share of it; lower makes small far crowns fuller")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_DEPTH_EQUAL: Def<bool> = def!(bool "bigworld.impostor.depth_equal" = true)
+    .help("A card's cut-out is decided once, in the depth prepass, and the main pass shades only what that kept; off decides it again in the main pass")
+    .source(Source::Industry("UE r.EarlyZPassOnlyMaterialMasking"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_MAX_CLUSTERS: Def<u32> = def!(count "bigworld.impostor.max_clusters" = 20_480)
+    .range(32, 131_072)
+    .unit(Unit::Count)
+    .help("Room on the graphics card for trees drawn as cards, in groups of 128 trees (2 KB each); past it the farthest ones are left out (counter bigworld/overflow/t1). A change fills them in again")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_CLUSTERS_PER_FRAME: Def<u32> = def!(count "bigworld.impostor.clusters_per_frame" = 512)
+    .range(1, 8192)
+    .unit(Unit::Count)
+    .help("Groups of 128 trees drawn as cards that are sent to the graphics card per frame at most (2 KB each); more fills a new place sooner and costs more of a frame")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_UPDATE_M: Def<f32> = def!(float "bigworld.impostor.update_m" = 16.0)
+    .range(0.0, 128.0)
+    .unit(Unit::Meters)
+    .help("How far the camera moves before the groups of trees drawn as cards are chosen again. Groups are kept this much longer, so no tree is missing; more costs a few more cards, less costs main thread time while moving")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const AGGREGATE_SWITCH_PX: Def<f32> = def!(float "bigworld.aggregate.switch_px" = 3.0)
     .range(1.0, 16.0)
     .unit(Unit::Pixels)
@@ -217,6 +277,14 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TREES_IN_FLIGHT,
     &STAND_IN_TRUNK_WIDTH,
     &STAND_IN_TRUNK_ALBEDO,
+    &IMPOSTOR_ENABLED,
+    &IMPOSTOR_FRAMES,
+    &IMPOSTOR_FRAME_PX,
+    &IMPOSTOR_ALPHA_CUTOFF,
+    &IMPOSTOR_DEPTH_EQUAL,
+    &IMPOSTOR_MAX_CLUSTERS,
+    &IMPOSTOR_CLUSTERS_PER_FRAME,
+    &IMPOSTOR_UPDATE_M,
     &AGGREGATE_SWITCH_PX,
     &AGGREGATE_END_PX,
     &DENSITY_SCALE,

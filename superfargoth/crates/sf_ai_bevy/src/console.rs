@@ -8,9 +8,15 @@ use sf_ai::{ActorKey, CpuTier, TRACE_LEN};
 use sf_console_bevy::ConsoleAppExt;
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage};
+
 use crate::alloc::CPU_TIER_CHOICES;
+use crate::body::{AiBody, loco};
+use crate::combat::AiCombat;
+use crate::perception::{AiAwareness, Perceivable, PerceivablePose};
+use crate::sight::AiPerceptClock;
 use crate::{
-    AiAllocSettings, AiAllocStats, AiBodilessStats, AiDecideStats, AiLibrary, AiLinkStats, AiLogical, AiLogicalStats, AiSelected, AiTraces, DEFAULT_TRACE_LINES, actor_hex, directives_text,
+    AiAllocSettings, AiAllocStats, AiBodilessStats, AiDecideStats, AiLibrary, AiLinkStats, AiLogical, AiLogicalStats, AiActor, AiSelected, AiTraces, DEFAULT_TRACE_LINES, actor_hex, directives_text,
     parse_actor, trace_text,
 };
 
@@ -90,6 +96,59 @@ pub(crate) fn register(app: &mut App) {
         },
     );
     register_summaries(app);
+    register_near(app);
+}
+
+/// `ai.near`.
+fn register_near(app: &mut App) {
+    app.add_console_command(
+        CommandSpec::new("ai.near")
+            .help("Every actor within some metres of a player: what it has noticed, and whom and how it fights")
+            // tunables: const (a debug command's default argument)
+            .param(Param::new("metres", ArgKind::Float { min: 0.0, max: 1000.0 }).optional()),
+        |inv| {
+            // tunables: const (a debug command's default argument)
+            let within = inv.args.float("metres").unwrap_or(10.0);
+            for line in near_lines(inv.ctx, within) {
+                inv.log.info(&line);
+            }
+            Ok(())
+        },
+    );
+}
+
+/// The `ai.near` lines, nearest first: name, key, distance, each awareness entry, the fight and combat's last intent.
+#[allow(clippy::cast_precision_loss)] // ticks of one session, printed to a tenth of a second
+pub(crate) fn near_lines(world: &mut World, within_m: f64) -> Vec<String> {
+    let mut perceivable = world.query_filtered::<(Option<&PerceivablePose>, Option<AiBody>), With<Perceivable>>();
+    let players: Vec<_> = perceivable.iter(world).filter_map(|(pose, body)| pose.map(|p| p.feet).or_else(|| body.map(|b| loco(b).position))).collect();
+    let tick = world.get_resource::<AiPerceptClock>().map(AiPerceptClock::clock);
+    let mut rows: Vec<(f64, String)> = Vec::new();
+    let mut actors = world.query::<(Entity, Option<&Name>, &AiActor, AiBody, Option<&AiAwareness>, Option<&AiCombat>, Option<&NpcEngage>, Option<&FighterIntent>)>();
+    for (entity, name, actor, body, meter, fight, engage, intent) in actors.iter(world) {
+        let feet = loco(body).position;
+        let Some(dist) = players.iter().map(|p| f64::from(feet.delta_f32(*p).length())).min_by(f64::total_cmp).filter(|d| *d <= within_m) else { continue };
+        let noticed: Vec<String> = meter
+            .into_iter()
+            .flat_map(|m| m.0.entries())
+            .map(|a| {
+                let ago = |t: u64| tick.map_or(0.0, |c| f64::from(c.tick_s) * c.tick.saturating_sub(t) as f64);
+                let contact = a.last_contact.map_or_else(|| "never".to_owned(), |t| format!("{:.1} s ago", ago(t)));
+                format!("{:?} {:?} {:.2}, contact {contact}", a.target, a.band, a.level)
+            })
+            .collect();
+        let who = name.map_or_else(|| entity.to_string(), ToString::to_string);
+        let noticed = if noticed.is_empty() { "nothing".to_owned() } else { noticed.join("; ") };
+        let fight = fight.map_or_else(|| "none".to_owned(), |f| format!("{:?}", f.method));
+        let engaged = engage.map_or_else(|| "no".to_owned(), |e| format!("{:?}", e.target));
+        let intent = intent.and_then(|i| i.0.as_ref()).map_or_else(|| "none".to_owned(), |i| format!("{i:?}"));
+        rows.push((dist, format!("{who} {}: {dist:.2} m; noticed {noticed}; fight {fight}; engaged {engaged}; intent {intent}", actor_hex(actor.0))));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if rows.is_empty() {
+        return vec![format!("no actor within {within_m} m of a player")];
+    }
+    rows.into_iter().map(|r| r.1).collect()
 }
 
 /// `ai.tiers` and `ai.stats`.
@@ -229,7 +288,7 @@ fn clicked_actor(world: &World) -> Result<ActorKey, String> {
         .and_then(|s| s.0)
         .ok_or(NO_ACTOR)?;
     world
-        .get::<crate::AiActor>(entity)
+        .get::<AiActor>(entity)
         .map(|a| a.0)
         .ok_or_else(|| format!("entity {entity} is not an AI actor (no AiActor component)"))
 }

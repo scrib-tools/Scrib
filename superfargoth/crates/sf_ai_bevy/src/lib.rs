@@ -106,7 +106,7 @@ pub use gizmos::AiGizmoVar;
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
 pub use combat::{AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
-pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, FIGHTER_TUNABLES};
+pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiWary, FIGHTER_TUNABLES};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,

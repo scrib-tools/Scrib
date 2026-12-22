@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod effects;
 mod land;
 #[cfg(test)]
 mod land_tests;
@@ -35,6 +36,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use effects::EffectStands;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -78,6 +80,9 @@ pub struct Level {
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
+    /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
+    #[serde(default)]
+    pub effects: Option<EffectStands>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -400,6 +405,9 @@ pub struct Object {
     /// Whether it gets a static collider.
     #[serde(default = "yes")]
     pub collide: bool,
+    /// What its static collider is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
+    #[serde(default)]
+    pub surface: Option<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
     /// collider (boxes only).
     #[serde(default)]
@@ -419,6 +427,13 @@ fn yes() -> bool {
 }
 
 impl Object {
+    /// What is wrong with `surface`.
+    fn surface_problems(&self) -> impl Iterator<Item = &'static str> {
+        let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
+        let nowhere = self.surface.is_some() && (!self.collide || self.dynamic.is_some());
+        [(empty, "empty surface"), (nowhere, "a surface needs a static collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+    }
+
     pub fn rotation(&self) -> Quat {
         Quat::from_rotation_y(self.yaw.to_radians())
     }
@@ -585,6 +600,7 @@ impl Level {
             if let Some(p) = o.shape.problem() {
                 out.push(format!("object {label}: {p}"));
             }
+            out.extend(o.surface_problems().map(|p| format!("object {label}: {p}")));
             if let Some(mass) = o.dynamic {
                 if !matches!(o.shape, Shape::Box { .. }) {
                     out.push(format!("object {label}: only boxes can be dynamic"));
@@ -617,9 +633,8 @@ impl Level {
                 out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
             }
         }
-        if let Some(p) = self.lights.as_ref().and_then(LightRig::problem) {
-            out.push(p);
-        }
+        out.extend(self.lights.as_ref().and_then(LightRig::problem));
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }

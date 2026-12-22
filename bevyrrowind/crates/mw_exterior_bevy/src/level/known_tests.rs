@@ -63,6 +63,7 @@ fn range() -> Range {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<WorldspaceRegistry>()
         .init_resource::<Physics>()
+        .init_resource::<sf_controller_bevy::Surfaces>()
         .init_resource::<Ends>()
         // As `exterior::run` starts a level.
         .insert_resource(ActiveWorldspace(Some(ws.clone())));

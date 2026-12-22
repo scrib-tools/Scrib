@@ -295,6 +295,37 @@ fn a_walker_makes_way_for_a_door_somebody_else_opens() {
     assert!(side(&app, e) >= LEAF_M, "still {} m from the plane", side(&app, e));
 }
 
+/// BG-408, BG-428: a fighter (no `Mover`, combat moves it) in the arc is steered out of it, and let go once the leaf rests.
+#[test]
+fn a_fighter_is_steered_out_of_a_swinging_leafs_arc_and_let_go() {
+    use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
+    let mut app = app();
+    let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(0.0, 0.0, -0.6)), KEY, 11);
+    let m = app.world().get::<Mover>(e).unwrap();
+    let body = sf_action_bevy::ActionBody::new(m.loco.clone(), m.params, m.frame_origin);
+    let idle = sf_action::ActionState::new(sf_action::RuleKey::of("loco"));
+    let fighter = sf_action_bevy::ActionCharacter::new(sf_action::CharacterId(1), idle, sf_action::CharacterParams::default());
+    app.world_mut().entity_mut(e).remove::<Mover>().insert((AiActor(ActorKey(KEY)), body, fighter));
+    app.world_mut().write_message(ActivateCommand {
+        user: UserKey::Actor(ActorKey(77)),
+        actor: Handle(77),
+        target: DOOR,
+        verb: Some(VERB_OPEN),
+        slot: None,
+        priority: 1,
+        tags: Default::default(),
+    });
+    let mut steered = None;
+    for _ in 0..2 * HZ {
+        app.update();
+        steered = steered.or(app.world().get::<NpcSteer>(e).copied());
+    }
+    let to = steered.expect("never steered out").to;
+    assert!(-home().offset(DOOR_AT).delta_f32(to).z >= LEAF_M, "steered to {to:?}, inside the arc");
+    assert!(!door_state(&app).is_moving(), "no body here holds the leaf");
+    assert!(app.world().get::<NpcSteer>(e).is_none() && app.world().get::<NpcEngage>(e).is_none(), "let go");
+}
+
 /// A creature without hands or weapons opens no doors.
 #[test]
 fn an_animal_never_opens_a_door() {
