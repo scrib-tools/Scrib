@@ -10,9 +10,10 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::player::PlayerBody;
+use mw_player_bevy::combat::ReadiedCast;
 use mw_walkers_bevy::physics::Dead;
 use mw_walkers_bevy::walkers::ActorSpace;
-use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
+use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, TagId};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_character_bevy::Character;
 use sf_combat::projectile::{Launch, PROJECTILE_KIND, ProjectileSpec};
@@ -24,11 +25,15 @@ use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::EffectOp;
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_records::{RecordDb, RecordFormat, RecordId};
+use sf_rpg::PlayerId;
 use sf_stats_bevy::StatSystems;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::{Location, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, TravelArrived};
 
-use super::bolts::{BoltsInFlight, DEFAULT_BOLT};
+use super::CastRequest;
+use super::bolts::{BoltSettings, BoltsInFlight, DEFAULT_BOLT};
+use super::readied::Readied;
 use super::tests::{HERO, app, learn, player, stat};
 use crate::effects::test_records::{MIXED_SPELL, TARGET_SPELL};
 
@@ -65,11 +70,21 @@ fn space(name: &str) -> WorldspaceId {
     WorldspaceId::new(name)
 }
 
+/// The switch, as the console sets it (`magic.bolt.enabled`).
+fn switch(app: &mut App, on: bool) {
+    if !app.is_plugin_added::<TunablesPlugin>() {
+        app.add_plugins(TunablesPlugin);
+    }
+    app.world_mut().write_message(SetTunable::new("magic.bolt.enabled", on.to_string(), SetBy::Console));
+    app.update();
+}
+
 impl Rig {
     /// The player at the origin facing +Z with `spell` alone in the book, and a rat minding its own business (a mover,
     /// no fighter) at `rat`.
     fn new(spell: &str, rat: Vec3) -> Self {
         let mut app = app();
+        switch(&mut app, true);
         app.add_plugins(SfProjectilePlugin::<Wall>::default()).init_resource::<Wall>().insert_resource(ActiveWorldspace(Some(space("here"))));
         // The game's order of the layers (`mw_player_bevy::vitals`): a cycle with the bolts' systems would panic here.
         app.configure_sets(FixedUpdate, (StatSystems::Apply.before(CombatSystems::Stats), StatSystems::Combat.after(CombatSystems::Step)));
@@ -288,6 +303,55 @@ fn another_launchers_flight_lands_no_spell() {
     assert_eq!((in_the_air(&rig), rig.on(rig.rat)), ((1, 1), 0), "the other one ended on the rat");
     rig.ticks(A_WHOLE_FLIGHT);
     assert_eq!((in_the_air(&rig), rig.on(rig.rat)), ((0, 0), 1));
+}
+
+/// What the cast press would start.
+fn ready(rig: &Rig) -> Option<TagId> {
+    rig.app.world().get::<ReadiedCast>(rig.body).unwrap().variant
+}
+
+/// As the game ships it: the spell is not offered, and one cast past the hand (the console) is paid and dropped.
+#[test]
+fn off_by_default_a_target_spell_is_neither_offered_nor_flies() {
+    assert!(!BoltSettings::default().enabled);
+    let mut rig = Rig::ahead(TARGET_SPELL);
+    switch(&mut rig.app, false);
+    rig.ticks(2);
+    assert_eq!((ready(&rig), &rig.app.world().resource::<Readied>().source), (None, &None));
+    rig.cast();
+    let magicka = stat(&rig.app, rig.hero, "magicka").1;
+    rig.app.world_mut().write_message(CastRequest { player: PlayerId::HOST, source: RecordId::new(TARGET_SPELL), target: None });
+    rig.ticks(3);
+    assert_eq!((stat(&rig.app, rig.hero, "magicka").1, rig.flying()), (magicka - 5.0, 0));
+    rig.ticks(A_WHOLE_FLIGHT);
+    assert_eq!((rig.on(rig.rat), rig.on(rig.hero)), (0, 0));
+}
+
+/// Flipped live, each way, with a bolt in the air: it flies on and lands, its token goes, and the next one is not offered.
+#[test]
+fn the_switch_flips_live_and_leaks_no_token() {
+    let mut rig = Rig::ahead(TARGET_SPELL);
+    assert_eq!(ready(&rig), Some(TagId::of("target")));
+    rig.cast();
+    switch(&mut rig.app, false);
+    rig.ticks(1);
+    assert_eq!((rig.flying(), ready(&rig)), (1, None));
+    rig.ticks(A_WHOLE_FLIGHT);
+    assert_eq!((rig.flying(), rig.on(rig.rat)), (0, 1));
+    switch(&mut rig.app, true);
+    rig.ticks(1);
+    assert_eq!(ready(&rig), Some(TagId::of("target")));
+    rig.cast();
+    assert_eq!(rig.flying(), 1);
+
+    // Off between the start of the move and its release: nothing leaves the hand.
+    let mut rig = Rig::ahead(TARGET_SPELL);
+    rig.app.world_mut().write_message(CastCue { who: rig.body, at: CastMoment::Start });
+    rig.ticks(1);
+    switch(&mut rig.app, false);
+    rig.app.world_mut().write_message(CastCue { who: rig.body, at: CastMoment::Release });
+    rig.ticks(3);
+    assert_eq!(rig.flying(), 0);
 }
 
 /// The records as a dev build has them after `text` was saved.

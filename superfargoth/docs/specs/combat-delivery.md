@@ -71,7 +71,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
-### C8a, first slice (2026-12-22, by the agents, owner to confirm): built and wired into the game, no look yet
+### C8a, first slice (2026-12-22, by the agents, owner to confirm): built and wired into the game, switched off, no look yet
 
 **Built:** `sf_combat/src/projectile.rs` (`ProjectileSpec`, `ProjectileSet::{launch, step, clear}`, `Target`, `Ended`, `entry`). As built, against the plan below:
 - The caller hands over a list of `Target`s and the world as a closure; a peaceful character (a mover, no `Combatant`) is a target like any other.
@@ -87,6 +87,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - A target's last feet come from its body's tick poses (`prev_feet`), which a teleport resets: no feet kept in the shell, no teleport threshold.
 - A clear also ends the launches of the same tick. Any open i-frame lets a projectile through (`HitMask::NONE`: it has no hit row flags).
 - `combat.delivery.projectile.max_live` (256, 16-1024, guess), registered and bound by the plugin.
+- Every launcher takes its token from `ProjectileTokens` (one count for all) and keeps its own store by token, so an arrow never lands a spell.
 
 **Built, the game's wiring:** `mw_rpg_bevy/src/cast/bolts.rs`; `mw_player_bevy/src/combat.rs` adds the plugin on `Physics`. Headless tests only, not yet seen in
 the running game. All of it (decided by the agents, owner to confirm):
@@ -98,7 +99,9 @@ the running game. All of it (decided by the agents, owner to confirm):
 - Targets besides the action bodies: living walkers (`Mover` + `Stats`), id = `ActorKey` folded to 63 bits plus the top bit; whoever's `ActorSpace` is not the
   active worldspace is left out.
 - `TravelArrived` (doors, trips, loads) and another `ActiveWorldspace` clear every flight. Flights are not saved.
-- `readied::leaves_as` offers target spells.
+- **Switch** `magic.bolt.enabled` (live, **off** until the owner has passed look and cost). Off, as before this slice: `readied::leaves_as` does not offer a
+  spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
+  flies on and lands, so no token is left behind.
 
 **Not built:** the bolt's look, light and sound (a flight is invisible: the log says `cast: ... flies at` and `cast: ... ends:`), area bursts (C8c: only the character
 hit gets the entries), the refusal under water, leading a moving target. No `light` in the spec until something draws it. The plan:

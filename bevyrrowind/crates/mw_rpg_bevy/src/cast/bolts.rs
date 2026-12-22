@@ -1,6 +1,9 @@
 //! Target spells in flight (superfargoth combat-delivery.md "C8a, first slice"): the target entries of a cast leave as one
 //! bolt, fly on [`sf_combat_bevy::projectile`] and land on the character it hits.
 //!
+//! - **Switch**: `magic.bolt.enabled`, off in the game until the owner has passed it. Off, a spell of target entries alone is
+//!   not offered ([`super::readied::leaves_as`]) and what is launched all the same is logged and dropped. What is in the air
+//!   when it goes off flies on and lands.
 //! - **Launch** ([`Launcher::launch`], from [`super::deliver_casts`]): from [`HEIGHT_FRAC`] of the caster's height above its
 //!   feet, along the view of its command. The delivery waits in [`BoltsInFlight`] under the flight's token.
 //! - **How it flies**: the `sf.combat.projectile` record named after the first entry's effect, else [`DEFAULT_BOLT`]; read at
@@ -56,6 +59,13 @@ pub const DEFAULT_BOLT: &str = "spell_bolt";
 // tunables: const (id layout)
 const WALKER_ID_BIT: u64 = 1 << 63;
 
+pub const ENABLED: Def<bool> = def!(bool "magic.bolt.enabled" = false)
+    .help("Target spells fly as a bolt; off: they are not offered, and a launch is dropped")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 pub const HEIGHT_FRAC: Def<f32> = def!(float "magic.bolt.height_frac" = 0.75)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
@@ -66,17 +76,18 @@ pub const HEIGHT_FRAC: Def<f32> = def!(float "magic.bolt.height_frac" = 0.75)
     .lifetime(Lifetime::Live);
 
 /// The bolts' tunables (the game catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT_FRAC];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &HEIGHT_FRAC];
 
 /// The live values of [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct BoltSettings {
+    pub enabled: bool,
     pub height_frac: f32,
 }
 
 impl Default for BoltSettings {
     fn default() -> Self {
-        Self { height_frac: HEIGHT_FRAC.default_value() }
+        Self { enabled: ENABLED.default_value(), height_frac: HEIGHT_FRAC.default_value() }
     }
 }
 
@@ -112,6 +123,7 @@ pub(super) fn add(app: &mut App) {
         .add_systems(FixedUpdate, clear_on_travel.before(CombatSystems::Launch))
         .add_systems(FixedUpdate, offer_targets.in_set(CombatSystems::Targets))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
+    let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut BoltSettings, v| s.enabled = v);
     let _ = app.add_tunable(&HEIGHT_FRAC).bind_resource(|s: &mut BoltSettings, v| s.height_frac = v);
 }
 
@@ -145,6 +157,9 @@ pub struct Launcher<'w, 's> {
 impl Launcher<'_, '_> {
     /// Launches `d`'s entries; the reason when they cannot fly.
     pub fn launch(&mut self, d: &Delivery) -> Result<(), &'static str> {
+        if !self.settings.enabled {
+            return Err("magic.bolt.enabled is off");
+        }
         if self.projectiles.is_none() {
             return Err("no projectiles in this run");
         }

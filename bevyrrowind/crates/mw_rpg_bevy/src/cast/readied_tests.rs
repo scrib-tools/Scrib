@@ -12,12 +12,16 @@ fn def(class: SourceClass, ranges: &[Range]) -> SourceDef {
 #[test]
 fn the_first_entry_says_how_a_spell_leaves_the_hand() {
     use Range::{OnSelf, Target, Touch};
-    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Touch, OnSelf])), Some("touch"));
-    assert_eq!(leaves_as(&def(SourceClass::Power, &[OnSelf])), Some("self"));
-    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target, OnSelf])), Some("target"), "the first entry names it");
-    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target])), Some("target"), "a bolt alone");
-    assert_eq!(leaves_as(&def(SourceClass::Innate, &[OnSelf])), None, "an ability is not cast");
-    assert_eq!(leaves_as(&def(SourceClass::Cast, &[])), None);
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Touch, OnSelf]), true), Some("touch"));
+    assert_eq!(leaves_as(&def(SourceClass::Power, &[OnSelf]), true), Some("self"));
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target, OnSelf]), true), Some("target"), "the first entry names it");
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target]), true), Some("target"), "a bolt alone");
+    assert_eq!(leaves_as(&def(SourceClass::Innate, &[OnSelf]), true), None, "an ability is not cast");
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[]), true), None);
+    // Without bolts only what is target entries alone is not offered.
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target, Target]), false), None);
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Target, OnSelf]), false), Some("target"));
+    assert_eq!(leaves_as(&def(SourceClass::Cast, &[Touch]), false), Some("touch"));
 }
 
 #[test]
