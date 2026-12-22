@@ -133,6 +133,7 @@ pub fn base_record_db() -> RecordDb {
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
+    sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
@@ -553,6 +554,8 @@ impl ContentAdapter for MwAdapter {
         register_map_kinds(db).expect("map kinds register once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
+        // What a quest asks for, by stage (`sf.quest.steps`; any mod may add or patch them, quests.md "Steps").
+        sf_rpg::tracked::register_kinds(db).expect("quest steps kind registers once");
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
         // The magic window's groups (`sf.effects.book_section`; any mod may add or patch them, ui-adapter.md U-P6).
         sf_effects::page::register_kinds(db).expect("book section kind registers once");

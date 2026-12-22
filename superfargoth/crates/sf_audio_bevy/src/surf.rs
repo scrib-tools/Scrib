@@ -296,7 +296,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(TimePlugin)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
-            .add_plugins(crate::SfAudioPlugin { bank: sf_audio::SoundBank::default(), playback: false })
+            .add_plugins(crate::SfAudioPlugin { bank: sf_audio::SoundBank::default(), playback: false, vfs: None })
             .add_plugins(SurfAudioPlugin { playback: false });
         app
     }

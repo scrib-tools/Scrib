@@ -172,7 +172,7 @@ effects.
 | **A1** table + first slice | `mw_effects`: MGEF table, magnitude stats in the stat table, A1 archetypes, SPEL/ALCH mapping | mapping and ops tests; real-install sweep |
 | **A2** potions | inventory use → `Inflict`, stack, consume; HUD icon list | drinking a Restore Health potion heals over its duration |
 | **A3** abilities + book init | race/birthsign/class spells, `Learn`/`Forget`, Permanent layer; stats S8 round trip | fortified attribute equal after a save round trip |
-| **A3b** autocalc spells | `autoCalcPlayerSpells` (`F_PCStart`, after the birthsign): built 2026-12-22, `mw_effects/src/autocalc.rs`, `MwStats::skill_spells`; the dev start's `player` record (every skill 5) gets none, a chargen mage 8. Open: `autoCalcNpcSpells` (autocalc NPCs, before race powers), with the first reader of an NPC's spells | spell picks against hand-computed OpenMW results |
+| **A3b** autocalc spells | `autoCalcPlayerSpells` (`F_PCStart`, after the birthsign): built 2026-12-22, `mw_effects/src/autocalc.rs`, `MwStats::skill_spells`; the dev start's `player` record (every skill 5) gets none, a chargen mage 8. `autoCalcNpcSpells` (autocalc NPCs, before race powers): built 2026-12-22, `auto_npc_spells`, `MwStats::actor_spells`, once when the NPC gets its sheet; OpenMW's "cheapest of any school" quirk kept, so an NPC may know more than the school limits' sum. An NPC whose effects were saved before this keeps its old book | spell picks against hand-computed OpenMW results |
 | **A4** MWScript | the table above `live` | interp tests per function |
 | **A5a** casting rules + host (built) | `OpenMwEffectRules` + `MwModernEffectRules`, `CastRequest`, self/touch casts, powers, console `cast` | chance formulas; power recharge |
 | **A5b** cast input | cast action + selected spell (`mw_player_bevy`), HUD spell slot and fail messages, first-person spell hand (FP-3) | headless input → `CastRequest` |
@@ -274,6 +274,28 @@ player's outcomes; `console_cast` behind the dev console's `cast <spell>` (`mw_d
 touch at the click-selected actor). Not built: fatigue loss per cast (`fFatigueSpellBase`/`Mult`, 0 in vanilla per the
 OpenMW source), god mode, `Spellcast_Success` skill use, failure sound and message boxes, the rule-set choice (classic
 is selectable only in code), MWScript `Cast` (A4), the cast input (A5b).
+
+## As built (A6, worn items)
+
+2026-12-22, headless tests (`mw_rpg_bevy::worn::tests`), not run in game. `mw_effects/src/enchant.rs` maps every ENCH type
+with trigger, cost and full charge; `mw_rpg_bevy/src/worn.rs` makes constant ones act on the player while worn. The
+item key is the loadout's `StackId`. `magic.worn.enabled` is off until tried (decided by the agents, owner to confirm).
+Left: on strike, breaking Invisibility, NPCs (no `Loadout` while alive).
+
+## As built (A6, items cast by hand)
+
+2026-12-22, headless tests (`mw_rpg_bevy::cast::items_tests`), not run in game. `mw_rpg_bevy/src/cast/items.rs`: `PickItem` or
+the next-spell key puts a cast-on-use item or a scroll in the spell's place, the cast move's release sends
+`ItemCastRequest` -> `EffectOp::UseItem`, and `ItemUsed` takes the charge (`mw.charge`, off one piece) or the scroll and
+trains Enchant (`UseMagicItem` 1). Cost: `mw_effects::cast_charge`, both rule sets. Refill: `fMagicItemRechargePerSecond`
+per second of play, read off the game clock (one game minute at a time), so rest and waiting count. OpenMW does the same
+each frame (`engine.cpp` 296) and for skipped hours / time scale (`worldimp.cpp` 802-814). A dropped item keeps its charge
+(`mw.loose` v2; v1 blobs still load).
+
+Decided by the agents, owner to confirm: `magic.items.enabled` off until tried; the cast move plays (OpenMW casts items
+at once); the key passes over items not worn, so it never swaps rings; the choice is not saved, a load goes back to the
+book's spell (stack ids mean nothing in another bag). Left: the magic window's rows, items in containers and on the ground
+refilling (OpenMW refills loaded ones), breaking Invisibility, a failure sound.
 
 ## Open questions (owner)
 

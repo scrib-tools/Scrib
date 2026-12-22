@@ -211,7 +211,7 @@ fn run_replies(
         let rules = &rpg.content.dialogue.rules;
         let facts = MwFacts::new(rules, &v);
         for line in &lines {
-            match offers.offer(line, &replies, &rules.db, &facts, &mut mem, now) {
+            match offers.offer(line, &replies, &rules.db, &facts, &mem, now) {
                 Ok(opened) => {
                     if let Some(replaced) = opened.replaced {
                         out.write(replaced);

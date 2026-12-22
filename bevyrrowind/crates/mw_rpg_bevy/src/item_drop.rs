@@ -18,7 +18,7 @@ use bevy_log::{info, warn};
 use bevy_math::{Quat, Vec3};
 use mw_game_core::player::PlayerBody;
 use mw_interaction::LooseItem;
-use mw_rpg::ATTR_HEALTH;
+use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH};
 use sf_action_bevy::ActionBody;
 use sf_controller::{GroundProbe, ProbeQuery, forward};
 use sf_coords::{WorldPos, WorldTransform};
@@ -31,7 +31,7 @@ use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, Inventory
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
-use crate::breakable::{place_loose, spawn_live};
+use crate::breakable::{charge_left, place_loose, spawn_live};
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 
@@ -255,7 +255,8 @@ pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &Wo
         Some(_) => return None,
         None => None,
     };
-    if held.attrs.iter().any(|(k, _)| *k != key) {
+    let charge = charge_left(&held.attrs);
+    if held.attrs.iter().any(|(k, _)| *k != key && !(charge.is_some() && k.as_str() == ATTR_CHARGE)) {
         warn!("drop {}: it has a property a loose item cannot carry, kept", held.item);
         return None;
     }
@@ -263,7 +264,7 @@ pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &Wo
     let had = u32::try_from(world.resource::<Rpg>().state.pc.loadout.count(&held.item)).unwrap_or(u32::MAX);
     let placement = {
         let mut overlay = overlay.write().unwrap_or_else(PoisonError::into_inner);
-        let placement = place_loose(&mut overlay, &db, worldspace, &held.item, &LooseItem { count, owned: false, health }, at)?;
+        let placement = place_loose(&mut overlay, &db, worldspace, &held.item, &LooseItem { count, owned: false, health, charge }, at)?;
         if let Err(e) = world.resource_mut::<Rpg>().state.pc.loadout.take(stack, count) {
             warn!("drop {}: {e:?}", held.item);
             overlay.remove(placement.id);

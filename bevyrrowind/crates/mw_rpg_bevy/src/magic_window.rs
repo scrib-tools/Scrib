@@ -9,11 +9,12 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
 use mw_effects::{MwEffects, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, arrange};
-use sf_effects_bevy::sf_effects::{ArgRef, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef};
+use sf_effects_bevy::sf_effects::{ArgRef, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
 use sf_stats_bevy::sf_stats::StatOwner;
@@ -112,35 +113,49 @@ fn pick(
 }
 
 /// The content's sources, built effects and effect labels.
-type Tables<'w> = (Option<Res<'w, SourceTableRes>>, Option<Res<'w, EffectTableRes>>, Option<Res<'w, MwEffectsRes>>);
+/// What a spell is described from ([`Page`]): this window's rows and a seller's (`dialogue/service_list_screen.rs`).
+#[derive(SystemParam)]
+pub(crate) struct SpellTexts<'w> {
+    stats: Option<Res<'w, MwStats>>,
+    live: Option<Res<'w, mw_boot_bevy::hot_reload::LiveRecords>>,
+    sources: Option<Res<'w, SourceTableRes>>,
+    defs: Option<Res<'w, EffectTableRes>>,
+    fx: Option<Res<'w, MwEffectsRes>>,
+    bolts: Option<Res<'w, BoltSettings>>,
+    localizer: Option<Res<'w, UiLocalizer>>,
+}
+
+impl SpellTexts<'_> {
+    /// `None` in a run without magic.
+    pub(crate) fn page(&self) -> Option<Page<'_>> {
+        let stats = self.stats.as_deref()?;
+        Some(Page {
+            db: self.live.as_ref().map_or(&*stats.db, |l| &*l.0),
+            l: self.localizer.as_deref().map(|l| &l.0),
+            stats,
+            sources: &self.sources.as_ref()?.0,
+            fx: &self.fx.as_ref()?.0,
+            defs: &self.defs.as_ref()?.0,
+            bolts: self.bolts.as_ref().is_some_and(|b| b.enabled),
+        })
+    }
+}
 
 /// The open window follows the book, the sheet, the readied spell and the records.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value)] // system parameters
 fn refresh(
-    stats: Res<MwStats>,
-    live: Option<Res<mw_boot_bevy::hot_reload::LiveRecords>>,
+    texts: SpellTexts,
     index: Option<Res<EffectIndex>>,
     books: Query<&Effects>,
     plans: Plans,
-    (sources, defs, fx): Tables,
     readied: Res<Readied>,
-    bolts: Res<BoltSettings>,
-    localizer: Option<Res<UiLocalizer>>,
     mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
 ) {
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == MAGIC) {
         let Some(book) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| books.get(e).ok()) else { continue };
-        let (Some(sources), Some(defs), Some(fx)) = (&sources, &defs, &fx) else { continue };
-        let page = Page {
-            db: live.as_ref().map_or(&*stats.db, |l| &*l.0),
-            l: localizer.as_deref().map(|l| &l.0),
-            stats: &stats,
-            fx: &fx.0,
-            defs: &defs.0,
-            bolts: bolts.enabled,
-        };
-        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), &sources.0);
-        let row = |id: &RecordId| sources.0.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id)));
+        let Some(page) = texts.page() else { continue };
+        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources);
+        let row = |id: &RecordId| page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id)));
         let model = page.model(&sections, row);
         if screen.model != model {
             let first = screen.model == SheetScreenModel::default();
@@ -171,11 +186,23 @@ fn not_offered(def: &SourceDef) -> &'static str {
     if def.effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
+/// Nothing `def` does is built.
+fn nothing(def: &SourceDef, defs: &EffectTable) -> bool {
+    def.effects.iter().all(|e| defs.get(&e.effect).is_none())
+}
+
+/// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
+/// (`dialogue/services.rs`).
+pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+    if leaves_as(def, bolts).is_none() { Some(not_offered(def)) } else { nothing(def, defs).then_some("magic-no-effect") }
+}
+
 /// What the rows are read against.
-struct Page<'a> {
+pub(crate) struct Page<'a> {
     db: &'a RecordDb,
     l: Option<&'a Localizer>,
     stats: &'a MwStats,
+    sources: &'a SourceTable,
     fx: &'a MwEffects,
     defs: &'a EffectTable,
     bolts: bool,
@@ -212,18 +239,24 @@ impl Page<'_> {
         } else {
             say(self.l, "magic-cost", &[cost_shown])
         };
-        let nothing = def.effects.iter().all(|e| self.defs.get(&e.effect).is_none());
-        let why = if leaves_as(def, self.bolts).is_none() {
-            Some(not_offered(def))
-        } else if nothing {
-            Some("magic-no-effect")
-        } else if let Some(CastPlan::Refused(reason)) = plan {
-            Some(reason_key(reason))
-        } else {
-            None
+        let refused = match plan {
+            Some(CastPlan::Refused(reason)) => Some(reason_key(reason)),
+            _ => None,
         };
-        let lines = why.map(|key| say(self.l, key, &[])).into_iter().chain(def.effects.iter().map(|e| self.effect(e, nothing)));
-        SheetRow { name, value, detail: lines.collect::<Vec<_>>().join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        let why = idle(def, self.defs, self.bolts).or(refused);
+        SheetRow { name, value, detail: self.lines(def, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+    }
+
+    /// `why` it is quiet, then a line per effect.
+    fn lines(&self, def: &SourceDef, why: Option<&str>) -> Vec<String> {
+        let nothing = nothing(def, self.defs);
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(def.effects.iter().map(|e| self.effect(e, nothing))).collect()
+    }
+
+    /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
+    /// row says that itself).
+    pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
+        self.sources.get(spell).map(|def| self.lines(def, None).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already

@@ -1,5 +1,5 @@
 //! The service list screen over the dialogue (slice A3, services.md "Screens"): the stock
-//! `sf_ui_screens` [`ServiceListScreen`] on a list service [`Rpg`] opened (training, travel, repair), as `trade_screen.rs` opens the trade screen.
+//! `sf_ui_screens` [`ServiceListScreen`] on a list service [`Rpg`] opened (training, travel, spells, repair), as `trade_screen.rs` opens the trade screen.
 //!
 //! - **Open**: a `ServiceOpened` event of shape `List` for the conversation's speaker pushes
 //!   [`SERVICE_SCREEN`] over the dialogue (both Menu screens). Its rows are the host's open list
@@ -24,7 +24,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_rpg::MwService;
+use mw_rpg::{MwService, spell_effects_label};
 use sf_records::RecordId;
 use sf_rpg::service::{
     EntryDetail, EntryState, LabelRef, ServiceEntry, ServiceEventKind, ServiceKind, ServiceShape,
@@ -38,12 +38,14 @@ use sf_ui_screens::{
     DialogueScreen, ListTexts, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
     ServiceScreenEvent,
 };
+use tes3::esp::Spell;
 
 use super::persuasion::gmst_text;
 use super::services::{ServiceEventMessage, label_fallback, relist_services, send_service_events};
 use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue, id};
 use crate::inventory::GOLD;
 use crate::inventory_ui::item_info;
+use crate::magic_window::{Page, SpellTexts};
 
 /// The service list screen's id (`SCREENS` in `dialogue.rs`).
 pub const SERVICE_SCREEN: &str = "service";
@@ -127,14 +129,23 @@ fn list_texts(kind: &ServiceKind) -> ListTexts {
     let key = |k: &str| Some(LabelRef(id(k)));
     match MwService::from_kind(kind) {
         Some(MwService::Repair) => ListTexts { empty: key("service-repair-empty"), bought: key("service-repair-done") },
+        Some(MwService::Spells) => ListTexts { empty: key("service-spells-empty"), bought: key("service-spells-done") },
         _ => ListTexts::default(),
     }
 }
 
 /// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): an item's
 /// name, the place `provider`'s destination lands at, the UI string (Fluent) or the GMST of that key,
-/// else the key. A row's own id has its label too: a row that is gone is still named in "bought".
-fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, l10n: Option<&UiLocalizer>, provider: ActorKey, entries: &[ServiceEntry]) {
+/// else the key. A spell's row: its name, and what it does as the magic window says it (`spells`). A row's own id has its
+/// label too: a row that is gone is still named in "bought".
+fn add_texts(
+    labels: &mut ServiceLabels,
+    rpg: &Rpg,
+    l10n: Option<&UiLocalizer>,
+    spells: Option<&Page>,
+    provider: ActorKey,
+    entries: &[ServiceEntry],
+) {
     let text = |key: &RecordId| {
         rpg.travel_place(provider, key)
             .map(str::to_owned)
@@ -144,7 +155,14 @@ fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, l10n: Option<&UiLocalizer>, 
     for e in entries {
         let label = match &e.detail {
             EntryDetail::Item { .. } => item_info(&rpg.content.records, &e.label.0).name,
-            _ => text(&e.label.0),
+            _ => match rpg.content.records.get::<Spell>(&e.id.0) {
+                Some(spell) if e.detail == EntryDetail::Text(spell_effects_label(&e.id.0)) => {
+                    let about = spells.and_then(|s| s.about(&e.id.0)).unwrap_or_default();
+                    labels.texts.insert(spell_effects_label(&e.id.0).0, about);
+                    if spell.name.is_empty() { e.id.0.to_string() } else { spell.name.clone() }
+                }
+                _ => text(&e.label.0),
+            },
         };
         if let EntryDetail::Stat { stat, .. } = &e.detail {
             labels.texts.insert(stat.clone(), label.clone());
@@ -185,7 +203,9 @@ fn list_events(
     mut screens: Query<(&mut ServiceListScreen, &OpenServiceList)>,
     mut labels: Option<ResMut<ServiceLabels>>,
     l10n: Option<Res<UiLocalizer>>,
+    spells: SpellTexts,
 ) {
+    let spells = spells.page();
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
         match &event.kind {
             ServiceEventKind::ServiceOpened {
@@ -223,7 +243,7 @@ fn list_events(
                         }
                     }
                     if let Some(list) = rpg.service_list(PlayerId::HOST, event.provider) {
-                        add_texts(labels, &rpg, l10n.as_deref(), event.provider, &list.entries);
+                        add_texts(labels, &rpg, l10n.as_deref(), spells.as_ref(), event.provider, &list.entries);
                     }
                 }
                 commands.spawn((
@@ -242,7 +262,7 @@ fn list_events(
                 if let (ServiceEventKind::EntriesListed { entries, .. }, Some(labels)) =
                     (kind, labels.as_deref_mut())
                 {
-                    add_texts(labels, &rpg, l10n.as_deref(), event.provider, entries);
+                    add_texts(labels, &rpg, l10n.as_deref(), spells.as_ref(), event.provider, entries);
                 }
                 for (mut screen, open) in &mut screens {
                     if open.provider == event.provider {
@@ -298,10 +318,12 @@ mod tests {
 
     use super::super::services::{OpenList, advance_sky, sync_clock};
     use super::super::{PERSUASION_ACTION, View, add_ui_router, end_closed_talk, registry, send_stat_commands};
+    use super::super::services::teach_spells;
     use super::*;
     use crate::stats::MwStats;
 
     mod repair;
+    mod spells;
 
     const TRAINER: ActorKey = ActorKey(5);
     const LONG_BLADE: usize = 5;
@@ -457,6 +479,7 @@ mod tests {
                     host_dialogue,
                     end_closed_talk,
                     send_stat_commands,
+                    teach_spells,
                     relist_services,
                     send_service_events,
                     advance_sky,
@@ -487,6 +510,9 @@ mod tests {
             .0
             .push(&registry(), "dialogue")
             .unwrap();
+        if services.contains(ServiceFlags::OFFERS_SPELLS) {
+            crate::effects::add(&mut app, &db);
+        }
         app.finish();
         (app, screen)
     }
