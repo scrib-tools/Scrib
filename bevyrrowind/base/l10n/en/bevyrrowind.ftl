@@ -265,6 +265,7 @@ saves-fell-back-damaged = Your newest save is damaged: { $name }. Loaded instead
 saves-fell-back-newer = Your newest save was made by a newer version of the game: { $name }. Loaded instead: { $instead }.
 saves-fell-back-other = Your newest save can't be loaded: { $name }. Loaded instead: { $instead }.
 saves-none = There is no save to load.
+saves-no-quick = There is no quicksave to load.
 saves-none-loads = None of your saves can be loaded. The newest is { $name }. Nothing was deleted.
 saves-no-quick-loads = Your quicksaves can't be loaded. Choose another save from the menu.
 saves-load-instead = This save is damaged. Load { $instead } instead?

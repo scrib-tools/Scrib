@@ -34,7 +34,7 @@ pub use container::{
     CONTAINER_VERSION, Codec, ContainerError, FileKind, Limits, MAGIC, PREAMBLE_LEN, Preamble, SaveFile, SaveWriter,
     SectionFlags, TocEntry, WriteError, meta_key, read_meta,
 };
-pub use fs::{ReadSeek, SaveFs, StdFs, WriteFileError, Written, verifies, with_suffix, write_atomic};
+pub use fs::{ReadSeek, SaveFs, StdFs, WriteFileError, Written, read_retrying, verifies, with_suffix, write_atomic};
 pub use key::{KeyError, MAX_NAME_LEN, MAX_OWNER_LEN, SectionKey};
 pub use meta::{META_VERSION, MetaError, ModRef, PartyMember, SaveMeta, SaveReason};
 pub use registry::{Family, MigrateError, Registry, RegistryError, SectionSpec, StepFn};

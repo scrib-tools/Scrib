@@ -766,6 +766,75 @@ fn a_good_backup_stands_in_for_its_damaged_save() {
     assert!(matches!(verified(&mut a, LoadSource::Path(first.path)), Err(LoadError::Corrupt { fallback, .. }) if fallback == bak));
 }
 
+/// The first of three is loaded and saved over: the newest of its world from then on.
+#[test]
+fn an_overwrite_after_loading_an_older_save_is_the_newest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let saves: Vec<_> = (0..3).map(|_| save(&mut a, SaveRequest::slot(SaveReason::Manual))).collect();
+    load(&mut a, LoadRequest::path(&saves[0].path)).unwrap();
+    let over = save(&mut a, SaveRequest::to_path(&saves[0].path));
+    assert_eq!(over.sequence, 4);
+    assert_eq!(load(&mut a, LoadRequest::latest(None)).unwrap().meta.save_id, over.save_id);
+    // A new one after loading an older one again is numbered past it.
+    load(&mut a, LoadRequest::path(&saves[1].path)).unwrap();
+    assert_eq!(save(&mut a, SaveRequest::slot(SaveReason::Manual)).sequence, 5);
+}
+
+/// The real files, whose next reads fail as if another program held them.
+struct Locked(std::sync::Mutex<usize>);
+
+impl SaveFs for Locked {
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let mut left = self.0.lock().unwrap();
+        if *left > 0 {
+            *left -= 1;
+            return Err(std::io::ErrorKind::ResourceBusy.into());
+        }
+        StdFs.read(path)
+    }
+    fn write_synced(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        StdFs.write_synced(path, bytes)
+    }
+    fn open(&self, path: &Path) -> std::io::Result<Box<dyn sf_save::ReadSeek>> {
+        StdFs.open(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        StdFs.rename(from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> std::io::Result<()> {
+        StdFs.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        StdFs.remove(path)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        StdFs.exists(path)
+    }
+    fn create_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+        StdFs.create_dir_all(dir)
+    }
+    fn list(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+        StdFs.list(dir)
+    }
+    fn list_dirs(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+        StdFs.list_dirs(dir)
+    }
+}
+
+/// A save another program holds for a moment loads; one it keeps is refused, but not called damaged.
+#[test]
+fn a_locked_save_is_waited_for_and_not_called_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let saved = save(&mut a, SaveRequest::quick());
+    a.insert_resource(SaveStorage(Arc::new(Locked(2.into()))));
+    assert_eq!(load(&mut a, LoadRequest::path(&saved.path)).unwrap().path, saved.path);
+    a.insert_resource(SaveStorage(Arc::new(Locked(usize::MAX.into()))));
+    let refused = load(&mut a, LoadRequest::path(&saved.path)).unwrap_err();
+    assert!(matches!(refused, LoadError::Read(_)) && !refused.is_damage(), "{refused:?}");
+}
+
 /// Re-writes a save with extra sections (as another build or a removed mod would have).
 pub(crate) fn with_extra(path: &Path, extra: &[(SectionKey, u32, SectionFlags, Vec<u8>)]) -> PathBuf {
     let f = SaveFile::open(std::fs::read(path).unwrap()).unwrap();

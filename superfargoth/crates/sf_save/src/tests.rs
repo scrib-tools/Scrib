@@ -27,7 +27,11 @@ fn meta(seq: u64, reason: SaveReason) -> SaveMeta {
 
 /// A file with a raw section, a compressible one and an optional one.
 fn sample(seq: u64) -> Vec<u8> {
-    let mut w = SaveWriter::new(FileKind::World, &meta(seq, SaveReason::Manual));
+    sample_of(seq, SaveReason::Manual)
+}
+
+fn sample_of(seq: u64, reason: SaveReason) -> Vec<u8> {
+    let mut w = SaveWriter::new(FileKind::World, &meta(seq, reason));
     w.add(key("sf/rpg"), 1, SectionFlags::NONE, &encode(&(1u32, "quest".to_owned()))).unwrap();
     let big: Vec<u32> = (0..2000).map(|i| i % 17).collect();
     w.add(key("sf/overlay"), 2, SectionFlags::NONE, &encode(&big)).unwrap();
@@ -286,6 +290,8 @@ struct MemFs {
     /// A path whose contents are recorded after every mutating call.
     watched: Mutex<Option<PathBuf>>,
     seen: Mutex<Vec<Option<Vec<u8>>>>,
+    /// Another program holds this path: its next n reads fail.
+    locked: Mutex<Option<(PathBuf, usize)>>,
 }
 
 impl MemFs {
@@ -331,6 +337,10 @@ impl SaveFs for MemFs {
     }
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let mut b = self.get(path).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        if let Some((_, left)) = self.locked.lock().unwrap().as_mut().filter(|(p, left)| p == path && *left > 0) {
+            *left -= 1;
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
         match self.fault() {
             Some(Fault::ReadBack) => return Err(injected()),
             Some(Fault::Corrupt) => b[0] ^= 1,
@@ -449,6 +459,23 @@ fn overwriting_a_damaged_save_keeps_its_good_backup() {
     }
 }
 
+/// Another program holds the old save: for a moment it is waited for and backed up, for good the overwrite is refused.
+#[test]
+fn overwriting_a_locked_save_keeps_a_backup_or_refuses() {
+    let path = Path::new("/s/000001-manual.sfsave");
+    let bak = with_suffix(path, "bak");
+    let fs = MemFs::default();
+    write_atomic(&fs, path, &sample(1), true).unwrap();
+    *fs.locked.lock().unwrap() = Some((path.to_owned(), 2));
+    assert_eq!(write_atomic(&fs, path, &sample(2), true).unwrap().backup, Some(bak.clone()));
+    assert_eq!((fs.get(path), fs.get(&bak)), (Some(sample(2)), Some(sample(1))));
+    *fs.locked.lock().unwrap() = Some((path.to_owned(), usize::MAX));
+    let refused = write_atomic(&fs, path, &sample(3), true);
+    assert!(matches!(&refused, Err(WriteFileError::Backup(p, _)) if p == path), "{refused:?}");
+    assert_eq!((fs.get(path), fs.get(&bak)), (Some(sample(2)), Some(sample(1))));
+    assert_eq!(fs.names(), ["000001-manual.sfsave", "000001-manual.sfsave.bak"], "no temp file");
+}
+
 #[test]
 fn std_fs_writes_atomically_on_disk() {
     let dir = tempfile::tempdir().unwrap();
@@ -513,17 +540,84 @@ fn slots_rotate_automatic_saves_only() {
 /// Two damaged quicksaves on top of the last good one: the next ones never push it out, and nothing damaged is deleted.
 #[test]
 fn rotation_counts_only_saves_that_verify() {
+    let quick = |n| sample_of(n, SaveReason::Quick);
     let fs = MemFs::default();
     let slots = SlotDir::at(PathBuf::from("/w"));
-    fs.write_synced(&slots.path_of(1, SaveReason::Quick), &sample(1)).unwrap();
-    let mut flipped = sample(2);
+    fs.write_synced(&slots.path_of(1, SaveReason::Quick), &quick(1)).unwrap();
+    let mut flipped = quick(2);
     *flipped.last_mut().unwrap() ^= 1;
     fs.write_synced(&slots.path_of(2, SaveReason::Quick), &flipped).unwrap();
     fs.write_synced(&slots.path_of(3, SaveReason::Quick), b"garbage").unwrap();
-    assert!(slots.write(&fs, 4, SaveReason::Quick, &sample(4)).unwrap().rotated.is_empty(), "the good one of two kept");
-    let w = slots.write(&fs, 5, SaveReason::Quick, &sample(5)).unwrap();
+    assert!(slots.write(&fs, 4, SaveReason::Quick, &quick(4)).unwrap().rotated.is_empty(), "the good one of two kept");
+    let w = slots.write(&fs, 5, SaveReason::Quick, &quick(5)).unwrap();
     assert_eq!(w.rotated, [slots.path_of(1, SaveReason::Quick)]);
     assert_eq!(slots.list(&fs).iter().map(|e| e.sequence).collect::<Vec<_>>(), [2, 3, 4, 5]);
+}
+
+/// A save file of number `seq` and `reason`, dated `wall_clock`.
+fn dated(seq: u64, reason: SaveReason, wall_clock: i64) -> Vec<u8> {
+    SaveWriter::new(FileKind::World, &SaveMeta { wall_clock, ..meta(seq, reason) }).finish()
+}
+
+/// A manual save written over an automatic save's row keeps that file name; the automatic saves after it leave it alone.
+#[test]
+fn rotation_never_deletes_a_manual_save_written_over_an_automatic_one() {
+    let fs = MemFs::default();
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    let row = slots.path_of(1, SaveReason::Auto);
+    slots.write(&fs, 1, SaveReason::Auto, &dated(1, SaveReason::Auto, 1)).unwrap();
+    write_atomic(&fs, &row, &dated(2, SaveReason::Manual, 2), true).unwrap();
+    let mut rotated = Vec::new();
+    for n in 3..=6 {
+        rotated.extend(slots.write(&fs, n, SaveReason::Auto, &dated(n, SaveReason::Auto, 1)).unwrap().rotated);
+    }
+    assert_eq!(rotated, [slots.path_of(3, SaveReason::Auto)], "three automatic saves are kept");
+    assert_eq!(fs.get(&row), Some(dated(2, SaveReason::Manual, 2)));
+}
+
+/// A date no clock has reached.
+const FUTURE: i64 = 1 << 40;
+
+/// The clock was ahead and got set back: inside a world the save number says what is newest.
+#[test]
+fn a_clock_set_back_does_not_make_an_older_save_the_newest() {
+    let fs = MemFs::default();
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    let quick = SaveReason::Quick;
+    let path = |n| slots.path_of(n, quick);
+    fs.write_synced(&path(1), &dated(1, quick, FUTURE)).unwrap();
+    fs.write_synced(&path(2), &dated(2, quick, 1000)).unwrap();
+    assert_eq!(slots.latest(&fs, Some(quick)).unwrap().path, path(2));
+    // The first is overwritten: the newest now, and its future-dated backup the oldest.
+    write_atomic(&fs, &path(1), &dated(3, quick, 1001), true).unwrap();
+    let order = || newest_first(&fs, [slots.clone()]).into_iter().map(|e| e.path).collect::<Vec<_>>();
+    let bak = with_suffix(&path(1), "bak");
+    assert_eq!(order(), [path(1), path(2), bak.clone()]);
+    assert_eq!(slots.next_sequence(&fs), 4, "past the overwritten save's number, not only the file names'");
+    // Even unreadable it comes before its own backup.
+    fs.write_synced(&path(1), b"garbage").unwrap();
+    assert_eq!(order(), [path(2), path(1), bak]);
+}
+
+/// Between worlds only dates tell; one that cannot be right does not decide.
+#[test]
+fn between_worlds_a_wrong_date_does_not_decide() {
+    let newest = |a: &[i64], b: &[i64]| {
+        let fs = MemFs::default();
+        let dirs = [SlotDir::at(PathBuf::from("/a")), SlotDir::at(PathBuf::from("/b"))];
+        for (dir, dates) in dirs.iter().zip([a, b]) {
+            for (n, date) in (1..).zip(dates) {
+                fs.write_synced(&dir.path_of(n, SaveReason::Quick), &dated(n, SaveReason::Quick, *date)).unwrap();
+            }
+        }
+        let first = newest_first(&fs, dirs).remove(0);
+        (first.path.parent().unwrap().to_string_lossy().into_owned(), first.sequence)
+    };
+    assert_eq!(newest(&[10, 20], &[15]), ("/a".into(), 2));
+    assert_eq!(newest(&[10, 20], &[30]), ("/b".into(), 1));
+    assert_eq!(newest(&[FUTURE, 20], &[30]), ("/b".into(), 1), "ahead for one save");
+    assert_eq!(newest(&[20, 5], &[10]), ("/a".into(), 2), "fell back for one save");
+    assert_eq!(newest(&[FUTURE, FUTURE + 2], &[FUTURE + 1]), ("/a".into(), 2), "every date is ahead of the clock now");
 }
 
 #[test]

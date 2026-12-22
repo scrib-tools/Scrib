@@ -719,7 +719,8 @@ fn started<A: InputAction>(actions: &Query<&ActionEvents, With<Action<A>>>) -> b
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn notices(
     mut saved: MessageReader<SaveDone>,
-    mut loaded: MessageReader<LoadDone>,
+    (mut asked, mut loaded): (MessageReader<LoadRequest>, MessageReader<LoadDone>),
+    mut quick: Local<bool>,
     unread: Option<Res<UnreadPlayer>>,
     localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
     calendar: Option<Res<sf_calendar::CalendarView>>,
@@ -738,6 +739,9 @@ fn notices(
             Err(e) => notice(toasts.as_deref_mut(), &format!("Save failed: {e}")),
         }
     }
+    if let Some(LoadRequest(source)) = asked.read().last() {
+        *quick = matches!(source, LoadSource::Latest(Some(SaveReason::Quick)) | LoadSource::Newest(Some(SaveReason::Quick)));
+    }
     for done in loaded.read() {
         match &done.0 {
             Ok(r) => {
@@ -749,7 +753,7 @@ fn notices(
                     notice(toasts.as_deref_mut(), &text);
                 }
             }
-            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), e)),
+            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), e, *quick)),
         }
     }
 }
@@ -848,6 +852,35 @@ mod tests {
         let told: Vec<_> = app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();
         assert!(told.iter().any(|t| t == "saves-fell-back-damaged"), "{told:?}");
         assert!(newest.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What is missing is what was asked for: no quicksave though a manual save is there, and no save at all though every
+    /// damaged one is a quicksave.
+    #[test]
+    fn a_failed_load_names_what_was_asked_for() {
+        let root = temp_root("asked");
+        let mut app = bare_app(root.clone());
+        app.init_resource::<GameClock>().init_resource::<sf_ui_bevy::Toasts>().add_systems(Update, notices);
+        save(&mut app);
+        let quick = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        let manual = quick.with_file_name("000001-manual.sfsave");
+        let mut told = |source: LoadSource| {
+            app.insert_resource(sf_ui_bevy::Toasts::default());
+            app.world_mut().write_message(LoadRequest(source));
+            app.update();
+            app.update();
+            let toasts = app.world().resource::<sf_ui_bevy::Toasts>();
+            toasts.queue().visible().iter().map(|t| t.text.clone()).collect::<Vec<_>>()
+        };
+        let quicksave = Some(SaveReason::Quick);
+        std::fs::write(&quick, b"not a save").unwrap();
+        assert_eq!(told(LoadSource::Latest(quicksave)), ["saves-no-quick-loads"]);
+        assert_eq!(told(LoadSource::Latest(None)), ["saves-none-loads"]);
+        std::fs::rename(&quick, &manual).unwrap();
+        assert_eq!(told(LoadSource::Latest(quicksave)), ["saves-no-quick"]);
+        std::fs::remove_file(&manual).unwrap();
+        assert_eq!(told(LoadSource::Latest(None)), ["saves-none"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

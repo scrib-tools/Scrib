@@ -71,7 +71,7 @@ use sf_diag_bevy::sf_diag::unit;
 pub use sf_save;
 use sf_save::{
     ContainerError, FileKind, Limits, MigrateError, ModRef, PartyMember, Registry, RotationPolicy, SaveFile, SaveFs, SaveMeta,
-    SaveMode, SaveReason, SaveWriter, SectionFlags, SectionKey, SlotDir, StdFs, TocEntry, list_worlds, newest_first, write_atomic,
+    SaveMode, SaveReason, SaveWriter, SectionFlags, SectionKey, SlotDir, StdFs, TocEntry, list_worlds, newest_first, read_retrying, write_atomic,
 };
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
@@ -569,10 +569,10 @@ impl LoadError {
         matches!(self, Self::Apply { .. })
     }
 
-    /// The file is damaged or unreadable.
+    /// The file is damaged. One that could not be read (locked by another program, gone) is not: nobody knows.
     pub fn is_damage(&self) -> bool {
         match self {
-            Self::Read(_) | Self::Corrupt { .. } => true,
+            Self::Corrupt { .. } => true,
             Self::Container(e) => !e.is_newer(),
             _ => false,
         }
@@ -748,10 +748,12 @@ impl SaveJob {
     fn run(self) -> Result<SaveOutcome, SaveError> {
         let SaveJob { fs, mut meta, last_sequence, sections, dormant, target } = self;
         let t0 = Instant::now();
-        meta.sequence = match &target {
-            Resolved::Slot(slot) => slot.next_sequence(&*fs).max(last_sequence + 1),
-            Resolved::Path(_) => last_sequence + 1,
+        // An overwrite too: after loading an older save the session's own count is behind the folder's.
+        let folder = match &target {
+            Resolved::Slot(slot) => slot.clone(),
+            Resolved::Path(path) => SlotDir::at(path.parent().unwrap_or(std::path::Path::new("")).to_owned()),
         };
+        meta.sequence = folder.next_sequence(&*fs).max(last_sequence + 1);
         let mut writer = SaveWriter::new(FileKind::World, &meta);
         let live: BTreeSet<SectionKey> = sections.iter().map(|(k, ..)| k.clone()).collect();
         for (key, version, flags, encode) in sections {
@@ -898,7 +900,7 @@ impl LoadJob {
 
     /// Reads, verifies and decodes one file.
     fn load(&self, path: PathBuf, t0: Instant) -> Result<Loaded, LoadError> {
-        let bytes = self.fs.read(&path).map_err(|e| LoadError::Read(format!("{}: {e}", path.display())))?;
+        let bytes = read_retrying(&*self.fs, &path).map_err(|e| LoadError::Read(format!("{}: {e}", path.display())))?;
         let file = SaveFile::open_with(bytes, &self.limits)?;
         if file.kind() != FileKind::World {
             return Err(LoadError::NotAWorld(path.display().to_string()));

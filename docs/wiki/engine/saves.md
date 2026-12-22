@@ -10,8 +10,9 @@ screen and Continue.
   LZ4 when it helps, blake3-hashed (`container.rs:300` `SaveWriter`, `:410` `SaveFile`). `sf/meta` first and raw so a
   list reads a few KiB (`read_meta` `:512`). `Registry` (`registry.rs:149`): current/oldest versions, stepwise
   `v -> v+1` migrations; newer versions refused by name.
-- **Write**: `write_atomic` (`fs.rs:218`): temp, fsync, read-back verify, optional `.bak` (only of a file that verifies: a damaged save never replaces its good `.bak`), rename. Slots: `SlotDir`
-  (`slots.rs:88`), `<n>-<reason>.sfsave`, automatic saves rotate. CLI `sf_save info|verify|dump`.
+- **Write**: `write_atomic` (`fs.rs:224`): temp, fsync, read-back verify, optional `.bak` (only of a file that verifies: a damaged save never replaces its good `.bak`), rename;
+  a file another program holds is retried for 150 ms (`retrying`), an old save that stays unreadable is not overwritten. Slots: `SlotDir`
+  (`slots.rs:126`), `<n>-<reason>.sfsave`, automatic saves rotate. CLI `sf_save info|verify|dump`.
 - **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:392`) -> `SaveGate` (`:176`; transient blockers wait;
   `refuse(reason)`, the player is dead, answers every save at once while held; a refused autosave retries every
   `AUTOSAVE_RETRY` 1 s) -> snapshot at frame end after `FixedUpdate` -> encode and write on the IO pool -> `SaveDone`.
@@ -21,7 +22,8 @@ screen and Continue.
   written back byte for byte.
 - **Autosave** (`Autosave` `:229`): `save.autosave.interval_min` of play (10; 0 = off; any save restarts it) and the game's
   `AutosaveTrigger` (`Travel`, `Rest`; `save.autosave.on_travel` / `on_rest`, on). Kept per playthrough:
-  `save.autosave.keep` 3, `save.quick.keep` 2; only a new save of the same kind removes older ones, never a manual save.
+  `save.autosave.keep` 3, `save.quick.keep` 2; only a new save of the same kind (the meta's, not the file
+  name's) removes older ones, never a manual save.
   Dropped while a load runs. `Autosave::enabled` false (`view`/`scene` runs, `leave.rs`): no automatic save, F5 and the
   menu still save, so a test level becomes Continue's save only if somebody saves there. Interval, triggers and
   `save.on_exit` are rows of the Gameplay options (`base/ui/options.ron`).
@@ -80,10 +82,12 @@ back unchanged until the player has an identity again; the player is told once. 
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
-  went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`), by the meta's clock, for an
-  unreadable meta by the file's date. `is_damage` / `is_newer`: a newer build's file is refused, not called damaged.
+  went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
+  meta's `sequence` (unreadable: the file number), a save before its `.bak`, never the clock; between worlds the dates.
+  `is_damage` / `is_newer`: a newer build's file, or one that could not be read, is refused, not called damaged.
 - `VerifyRequest` -> `VerifyDone`: the same read without applying. Continue asks before `Loading` (`main_menu.rs`
-  `continue_checked`); the Load screen asks for every choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
+  `continue_checked`; any other choice drops the answer, `ContinuePending`); the Load screen asks for every
+  choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
   shows `SaveLoadScreen::offer` with the nearest good save (`LoadError::Corrupt.fallback`). Words: Fluent `saves-*`.
 - Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it, and its good
   `.bak` then takes its place.

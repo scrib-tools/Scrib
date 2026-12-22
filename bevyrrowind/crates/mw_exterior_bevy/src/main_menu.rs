@@ -92,7 +92,7 @@ pub fn add(app: &mut App, open: bool) {
     registry.0.extend_screens(&screens());
     // Load's screen and its choices (the save menu and `pause_menu` register them too).
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
-    app.add_message::<VerifyRequest>().add_message::<VerifyDone>();
+    app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
     // The backdrop: candidates (the app may insert its own first), a failed video's fall-through
     // after the players run (`VideoPlugin`, added by the app), and the cover fit before UI layout.
@@ -123,18 +123,23 @@ fn any_save(storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> bool 
 /// Continue's search: the newest save that loads.
 const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
 
+/// Continue was the player's last choice and its check has not answered yet: any other choice takes it back.
+#[derive(Resource, Default)]
+struct ContinuePending(bool);
+
 /// Continue's check is done (`host_main_menu` asked): the world builds at the save it found, or the menu stays; either way
-/// the player is told what does not load.
+/// the player is told what does not load. Nothing when the player chose something else meanwhile.
 fn continue_checked(
     mut commands: Commands,
     mut done: MessageReader<VerifyDone>,
+    mut pending: ResMut<ContinuePending>,
     mut stack: ResMut<ScreenStackRes>,
     mut phase: ResMut<NextState<AppPhase>>,
     (localizer, calendar): (Option<Res<UiLocalizer>>, Option<Res<sf_calendar::CalendarView>>),
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
     for done in done.read().filter(|d| d.source == CONTINUE_FROM) {
-        if !matches!(*phase, NextState::Unchanged) {
+        if !std::mem::take(&mut pending.0) || !matches!(*phase, NextState::Unchanged) {
             continue;
         }
         let (l, cal) = (localizer.as_ref().map(|l| &l.0), calendar.as_deref());
@@ -146,7 +151,7 @@ fn continue_checked(
             }
             Err(e) => {
                 warn!("main menu: nothing to continue: {e}");
-                Some(mw_saves_bevy::menu::load_failed(l, cal, e))
+                Some(mw_saves_bevy::menu::load_failed(l, cal, e, false))
             }
         };
         if let (Some(toasts), Some(told)) = (toasts.as_mut(), told) {
@@ -448,7 +453,7 @@ fn host_main_menu(
     registry: Res<UiRegistryRes>,
     store: Option<Res<UiSettingsStore>>,
     localizer: Option<Res<UiLocalizer>>,
-    mut verify: MessageWriter<VerifyRequest>,
+    (mut verify, mut pending): (MessageWriter<VerifyRequest>, ResMut<ContinuePending>),
     mut phase: ResMut<NextState<AppPhase>>,
     stats: Option<Res<MwStats>>,
     mut open_chargen: MessageWriter<OpenChargen>,
@@ -456,6 +461,7 @@ fn host_main_menu(
     mut exit: MessageWriter<AppExit>,
 ) {
     for event in choices.read() {
+        pending.0 = event.id == CONTINUE;
         match event.id.as_str() {
             CONTINUE => {
                 verify.write(VerifyRequest(CONTINUE_FROM));
@@ -843,6 +849,52 @@ pub(crate) mod tests {
         assert!(open(&app, MAIN_MENU) && app.world().resource::<Requests>().0.is_empty());
         assert!(toasts(&app).iter().any(|t| t.starts_with("None of your saves")), "{:?}", toasts(&app));
         assert!(quick.is_file() && manual.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Continue still reads the saves when the player chooses something else: its late answer starts nothing under the
+    /// screen that is open now, and Continue asked again works.
+    #[test]
+    fn a_late_continue_answer_does_nothing_over_another_screen() {
+        #[derive(Resource, Default)]
+        struct Answers(usize);
+        let root = temp_root("late");
+        let (_, manual) = earlier_run(&root);
+        for (other, screen) in [(NEW_GAME, chargen_screen::CHARGEN), (LOAD, SAVELOAD), (OPTIONS, OPTIONS_SCREEN)] {
+            let mut app = release_with(&root, |app| {
+                let mut db = std::sync::Arc::into_inner(mw_rpg_bevy::effects::test_records::db(&[])).expect("the only handle");
+                let src = db.add_source("test", &[]);
+                sf_rpg::chargen::register_kinds(&mut db).expect("the flow kind");
+                let flow = sf_records::RecordId::new(mw_rpg_bevy::chargen::NEW_GAME_FLOW);
+                db.define(src, flow, sf_rpg::chargen::ChargenFlow::default()).expect("a flow");
+                mw_rpg_bevy::stats::add(app, Some(std::sync::Arc::new(db)));
+                chargen_screen::add(app);
+                app.init_resource::<Answers>()
+                    .add_systems(First, |mut done: MessageReader<VerifyDone>, mut answers: ResMut<Answers>| answers.0 += done.read().count());
+            });
+            app.world_mut().resource_mut::<SaveConfig>().background = true;
+            // Continue's read starts at the end of this frame; the other choice comes before its answer.
+            choose(&mut app, CONTINUE);
+            frames(&mut app, 1);
+            choose(&mut app, other);
+            for _ in 0..2_000 {
+                frames(&mut app, 1);
+                if app.world().resource::<Answers>().0 > 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(app.world().resource::<Answers>().0, 1, "{other}: Continue was answered");
+            frames(&mut app, 3);
+            assert_eq!(phase(&app), AppPhase::Frontend, "{other}: nothing loads");
+            assert!(open(&app, screen) && open(&app, MAIN_MENU), "{other}: its screen stays");
+            assert!(app.world().resource::<Requests>().0.is_empty());
+
+            app.world_mut().resource_mut::<SaveConfig>().background = false;
+            choose(&mut app, CONTINUE);
+            frames(&mut app, 4);
+            assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&manual), "{other}: asked again");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

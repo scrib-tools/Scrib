@@ -41,7 +41,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
-use sf_save_bevy::sf_save::{SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, read_meta, verifies, with_suffix};
+use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, read_meta, verifies, with_suffix};
 use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
@@ -183,8 +183,14 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
             view.subtitle = subtitle(l, cal, meta);
         }
         Err(why) => {
-            view.damaged = !why.is_newer();
-            view.title = tr(l, if view.damaged { "saves-damaged" } else { "saves-newer" }, &[]);
+            // Not read now (another program holds it): called by its number, not damaged.
+            let unread = matches!(why, ContainerError::Io(_));
+            view.damaged = !unread && !why.is_newer();
+            view.title = match (unread, view.damaged) {
+                (true, _) => tr(l, "saves-untitled", &[("n", FluentValue::from(e.sequence))]),
+                (_, true) => tr(l, "saves-damaged", &[]),
+                (_, false) => tr(l, "saves-newer", &[]),
+            };
             view.subtitle = file_name(&e.path);
             warn!("saves: {}: {why}", e.path.display());
         }
@@ -216,13 +222,12 @@ pub fn fell_back(l: Option<&Localizer>, cal: Option<&CalendarView>, passed: &[Pa
     Some(tr(l, &why_key("saves-fell-back", &first.error), &[("name", name.into()), ("instead", instead.into())]))
 }
 
-/// A load that did not happen, in plain words.
-pub fn load_failed(l: Option<&Localizer>, cal: Option<&CalendarView>, e: &LoadError) -> String {
+/// A load that did not happen, in plain words; `quick`: a quicksave was asked for.
+pub fn load_failed(l: Option<&Localizer>, cal: Option<&CalendarView>, e: &LoadError, quick: bool) -> String {
     let cal = cal.unwrap_or_else(|| default_calendar());
     match e {
-        LoadError::NotFound => tr(l, "saves-none", &[]),
+        LoadError::NotFound => tr(l, if quick { "saves-no-quick" } else { "saves-none" }, &[]),
         LoadError::NoneLoads { passed } => {
-            let quick = passed.iter().all(|p| p.reason == SaveReason::Quick);
             let name = passed.first().map_or_else(String::new, |p| name_of(l, cal, p.meta.as_ref(), p.reason, p.sequence));
             tr(l, if quick { "saves-no-quick-loads" } else { "saves-none-loads" }, &[("name", name.into())])
         }
@@ -504,7 +509,7 @@ fn checked(
                 check.offered = Some((id.clone(), fallback.clone()));
                 screen.offer(id, tr(l, "saves-load-instead", &[("instead", instead.into())]));
             }
-            Err(e) => crate::notice(toasts.as_deref_mut(), &load_failed(l, folder.calendar.as_deref(), e)),
+            Err(e) => crate::notice(toasts.as_deref_mut(), &load_failed(l, folder.calendar.as_deref(), e, false)),
         }
     }
 }

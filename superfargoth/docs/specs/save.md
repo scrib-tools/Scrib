@@ -365,13 +365,18 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   only from 128 B and when smaller, a declared ratio past 255:1 refused before allocating; decoding is
   strict (trailing bytes refused), so an unbumped shape change fails by name. Read-back opens the temp
   file as a `SaveFile` and checks every section hash before the rename (cross-review C9). The `.bak` is a
-  copy, so the save's name is never empty; the rename retries Windows sharing violations; listing restores
+  copy, so the save's name is never empty; the rename, the backup and every load wait up to 150 ms for a file another
+  program holds, and an old save that stays unreadable is not overwritten (`WriteFileError::Backup`); listing restores
   an orphaned `.bak` (C4). `Latest` skips saves that fail verification; a corrupt explicit path returns
   `LoadError::Corrupt` naming the newest earlier verified save or the `.bak` (C5).
 - **Registry** keys specs by owner (or any) and **family** (name before the first `/`: `character`,
   `script`); gaps in steps are refused. **Rotation**: `Auto` + `GuestLeft` keep 3, `Quick` 2, `Exit` 1,
-  `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); nothing rotates unless the directory
-  sync succeeded.
+  `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); the kind is the meta's, not the file name's, so a
+  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded.
+- **Newest**: inside a world the highest `sequence` (an unreadable save: its file number, never below its own `.bak`), so a
+  clock set back cannot bring an old save forward. Every write, an overwrite too, takes the folder's next number. Dates only
+  compare worlds, each raised to those before it in its world; one the clock has not reached yet decides only between
+  saves that have no better date.
 - **Plugin**: one exclusive system in `Last` (a tick boundary) polls jobs, applies a finished load, then
   starts one load or save. Providers are `SaveSection`s (`value`, `family`, `raw_family` for the script
   runtime's postcard bytes); `get` clones on the main thread, encode/decode run in the job. Load: all
@@ -443,9 +448,11 @@ How it works: `docs/wiki/engine/saves.md` "A save that does not load". Choices (
 - Continue, quickload and "most recent save" go past anything that does not load, a newer build's file too, and name the
   newest one passed over. A save picked by hand is never replaced without a yes; Cancel has the focus.
 - Quickload falls back among quicksaves only: with none good it says so, rather than drop the running game for an autosave.
+  "No save" and "no quicksave" are told apart by what was asked for.
 - The offer for a damaged save is the nearest earlier good save of the same playthrough (its own `.bak` counts), else the
   nearest later one. Continue looks through every playthrough.
 - The front end's Load lists every playthrough, also after leaving a game.
 - A newer build's automatic save still counts and rotates as a good one: rotation checks the container, not versions.
 - An overwrite copies the old file to `.bak` only if it verifies, so a damaged save never replaces its good backup. A newer
   build's file, which this one cannot judge, is copied only when there is no `.bak` yet.
+- A save that cannot be read (locked, gone) is refused with the reason, not called damaged: no other save is offered for it.
