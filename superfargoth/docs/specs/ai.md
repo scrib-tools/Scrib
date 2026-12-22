@@ -339,6 +339,13 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
   `visibility = clamp(1 - concealment / 100, 0, 1)` from `DetectionRules::concealment` (crime.md), fed `VisibilityFactors
   { light, stance, speed_mps, size, noise_mul, disguise, modifiers: [(StatId, f32)] }`; `alertness` higher from
   Suspicious up, lower while groggy.
+- **Partial cover (BG-378, 2026-12-22):** chest and head both blocked used to be "sees nothing", so a thin post hid a
+  whole body. A target may carry `AiSightPoints` (up to 4 points: height, offset across the line of sight; a humanoid's
+  two shoulders, hip, knee). A concerned observer within `partial_m` tries them in order after the head; one clear =
+  in sight at `partial_gain` of the gain (`LosOutcome::Partial`, cached like the rest). A wall still hides everything,
+  and an unconcerned observer never casts more than 2 rays.
+  Source: The Dark Mod's `CanSee` tries the target's eyes, shoulders and feet (the comment on it in
+  `game/ai/AI.cpp`, stgatilov/darkmod_src trunk).
 - **Noise gain**: heard iff `path_distance(at → listener)` plus `closed_door_m` per closed door ≤ `loudness_m ×
   hearing_mul × weather_mask`. A revealing noise raises the source's entry by `noise_gain × (1 - d / reach)`, capped at
   `noise_cap` (hearing alone never alerts), LKP = `at` with `noise_confidence`; a non-revealing one fills `Distraction`
@@ -422,7 +429,7 @@ stand up, merchants rarely, scholars never), Modern; Classic keeps Morrowind's F
 
 Tier 2 sight, staggered by `hash(ActorKey)` over `sight_period_s` (damage, noise or notify force a check next tick):
 **grid prefilter** (same space or an open portal) → **cone and range** → skip below `skip_gain` → **rays**: chest,
-then head only if blocked (≤ 2). Sight, light and concern-discovery rays (world-reactions step 4) share one queue
+then head only if blocked (≤ 2), then for a concerned observer within `partial_m` up to 4 `AiSightPoints`. Sight, light and concern-discovery rays (world-reactions step 4) share one queue
 capped at `max_rays_per_tick` (UE `MaxTracesPerTick`), oldest first, overflow next tick; batched on workers, applied
 in `ActorKey` order; cached `sight_cache_s` unless a side moves > `cache_move_m`. Hearing: grid by straight-line
 reach, then `path_distance`.
@@ -443,6 +450,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | `sight_range_m` / `lose_sight_range_m` / `near_m` (Industry: UE SightRadius, LoseSightRadius) | 30 / 36 / 3 | 1-200 |
 | `keep_m` (Industry: UE AutoSuccessRangeFromLastSeenLocation, off by default there) | 5 | 0-50 |
 | `central_half_deg` / `peripheral_half_deg` / `peripheral_mul` | 30 / 80 / 0.35 | 0-180, 0-1 |
+| `partial_m` / `partial_gain` (BG-378; Guess, decided by the agents, owner to confirm) | 12 / 0.5 | 0-30, 0-1 |
 | `rate` (full visibility at `near_m`) / `skip_gain` | 2.0 / 0.01 | 0.05-20, 0-1 |
 | band thresholds Curious / Suspicious / Searching; `band_hysteresis` | 0.1 / 0.35 / 0.65; 0.05 | 0-1, 0-0.3 |
 | `alert_hold_s` / `decay_delay_s`; decay Curious / Suspicious / Searching | 6 / 3; 0.10 / 0.05 / 0.02 | 0-60, 0-1 |

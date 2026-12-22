@@ -171,8 +171,8 @@ pub use search::{
     OP_SEARCH, SearchGoal, SearchParamError, SearchPatternConfig, SearchState, register_search_operator, search_seed,
 };
 pub use sight::{
-    LineOfSight, LosOutcome, LosRay, RayKind, RayQueue, RayQueueFull, RayRequest, RayResult, RaySubject, RayTickStats,
-    SightBudget, SightCache, SightCheck, SightTimer, actor_hash, apply_darkness, due, seconds_to_ticks, sight_gain,
+    LineOfSight, LosOutcome, LosRay, PARTIAL_POINTS, RayKind, RayQueue, RayQueueFull, RayRequest, RayResult, RaySubject,
+    RayTickStats, SightBudget, SightCache, SightCheck, SightPoint, SightTimer, actor_hash, apply_darkness, due, seconds_to_ticks, sight_gain,
     sight_rate, stagger_phase,
 };
 pub use slot_use::{

@@ -11,13 +11,14 @@ use bevy::time::{Fixed, Time};
 use bevy_app::FixedUpdate;
 use glam::{DVec3, Vec3};
 use sf_ai::{
-    AwarenessBand, PerceptClock, PerceptTarget, PerceptionProfile, PerceptionStates, SightCheck, resolve,
+    AwarenessBand, PerceptClock, PerceptTarget, PerceptionProfile, PerceptionStates, SightCheck, SightPoint, resolve,
     sight_gain,
 };
 use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery, SurfaceId};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, PlayerKey};
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
 use super::*;
 
@@ -193,6 +194,71 @@ fn chest_and_head_blocked_sees_nothing() {
     assert_eq!(level(&app, obs), None);
 }
 
+/// The other points of a [`target`] body.
+const POINTS: AiSightPoints = AiSightPoints([
+    Some(SightPoint { up_m: 1.4, side_m: 0.25 }),
+    Some(SightPoint { up_m: 1.4, side_m: -0.25 }),
+    Some(SightPoint { up_m: 0.9, side_m: 0.0 }),
+    None,
+]);
+
+/// A post just in front of a body at `z`: chest, head and hip covered, the shoulders not.
+fn post(app: &mut App, z: f32) {
+    app.world_mut().resource_mut::<Walls>().0.push((Vec3::new(-0.1, 0.0, z - 0.6), Vec3::new(0.1, 3.0, z - 0.5)));
+}
+
+/// Seconds until an observer facing a body behind a post at `z` is Alerted to it, up to 10.
+fn alerted_behind_a_post(z: f32, set: &[(&'static str, &'static str)]) -> Option<f32> {
+    let mut app = app(60.0);
+    app.add_plugins(TunablesPlugin);
+    for (name, value) in set {
+        app.world_mut().write_message(SetTunable::new(*name, *value, SetBy::Console));
+    }
+    app.update();
+    post(&mut app, z);
+    let obs = observer(&mut app, 7, Vec3::ZERO);
+    let tgt = target(&mut app, Vec3::new(0.0, 0.0, z));
+    app.world_mut().entity_mut(tgt).insert(POINTS);
+    (1..600u16).find(|_| {
+        step(&mut app);
+        band(&app, obs) == AwarenessBand::Alerted
+    })
+    .map(|t| f32::from(t) / 60.0)
+}
+
+/// BG-378: a guard looked at a wanted player through a railing and saw nothing.
+#[test]
+fn a_body_behind_a_post_is_seen_by_its_shoulder_and_slower() {
+    for z in [3.0, 5.0, 8.0] {
+        let t = alerted_behind_a_post(z, &[]).expect("a shoulder shows");
+        println!("behind a post at {z} m, lit: alerted after {t:.2} s");
+        assert_eq!(alerted_behind_a_post(z, &[("ai.perception.partial_m", "0")]), None, "off: never");
+        assert_eq!(alerted_behind_a_post(z, &[("ai.perception.partial_gain", "0")]), None, "off: never");
+        let full = alerted_behind_a_post(z, &[("ai.perception.partial_gain", "1")]).expect("a shoulder shows");
+        assert!(full < t, "{full} s with a full gain, {t} s with half");
+    }
+}
+
+#[test]
+fn a_wall_hides_every_point_and_only_a_concerned_observer_near_by_tries_them() {
+    // (wall half-width, observer on watch, distance) -> rays cast.
+    for (half, watch, z, cast) in [(5.0, true, 8.0, 5), (5.0, false, 8.0, 2), (5.0, true, 14.0, 2), (0.1, true, 8.0, 3)] {
+        let mut app = app(60.0);
+        every_tick(&mut app, 60.0);
+        app.world_mut().resource_mut::<Walls>().0.push((Vec3::new(-half, 0.0, z - 0.6), Vec3::new(half, 3.0, z - 0.5)));
+        let obs = observer(&mut app, 7, Vec3::ZERO);
+        if !watch {
+            app.world_mut().entity_mut(obs).remove::<AiWatchful>();
+        }
+        let tgt = target(&mut app, Vec3::new(0.0, 0.0, z));
+        app.world_mut().entity_mut(tgt).insert(POINTS);
+        step(&mut app);
+        step(&mut app);
+        assert_eq!(app.world().resource::<AiRays>().stats.cast, cast, "wall {half}, on watch {watch}, {z} m");
+        assert_eq!(level(&app, obs).is_some(), half < 1.0, "a wall hides, a post does not");
+    }
+}
+
 #[test]
 fn ray_cap_defers_the_25th_request_to_the_next_tick() {
     let mut app = app(60.0);
@@ -290,7 +356,7 @@ fn tunable_defaults_match_the_core_defaults() {
             p::SEARCHING, p::BAND_HYSTERESIS, p::ALERT_HOLD_S, p::DECAY_DELAY_S, p::DECAY_CURIOUS,
             p::DECAY_SUSPICIOUS, p::DECAY_SEARCHING, p::NOISE_GAIN, p::NOISE_CAP, p::NOISE_CONFIDENCE,
             p::ASLEEP_WAKE_M, p::GROGGY_S, p::DISTRACTION_TTL_S, p::ALERT_ALERTNESS, p::GROGGY_ALERTNESS,
-            p::NOTIFY_SPEED_MPS, p::NOTIFY_REACT_S, p::NOTIFY_CONFIDENCE_MUL,
+            p::NOTIFY_SPEED_MPS, p::NOTIFY_REACT_S, p::NOTIFY_CONFIDENCE_MUL, p::PARTIAL_M, p::PARTIAL_GAIN,
         ]
         .map(|d| d.default_value()),
         [
@@ -300,7 +366,7 @@ fn tunable_defaults_match_the_core_defaults() {
             a.searching, a.band_hysteresis, a.alert_hold_s, a.decay_delay_s, a.decay_curious, a.decay_suspicious,
             a.decay_searching, a.noise_gain, a.noise_cap, a.noise_confidence, a.asleep_wake_m, a.groggy_s,
             a.distraction_ttl_s, a.alert_alertness, a.groggy_alertness, a.notify_speed_mps, a.notify_react_s,
-            a.notify_confidence_mul,
+            a.notify_confidence_mul, v.partial_m, v.partial_gain,
         ]
     );
     let react = settings.react;

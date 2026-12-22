@@ -21,7 +21,8 @@
 //!    lose-sight range), skips itself, computes `sight_gain` (visibility: crime's
 //!    [`AiDetectionRules`] over light, [`AiVisibilityFactors`], speed and facing, `LW4b1`, in
 //!    [`crate::detection`]), then reads the [`AiSightCache`] or queues a sight request
-//!    (chest, head if blocked) on the shared [`AiRays`] queue.
+//!    (chest, head if blocked; for a concerned observer within `partial_m` then the target's [`AiSightPoints`], seen
+//!    at `partial_gain`) on the shared [`AiRays`] queue.
 //! 5. `cast_rays`: [`RayQueue::process`] with what `max_rays_per_tick` leaves after the light
 //!    rays, against the app's ground probe `G` (statics, props, terrain: the occluders; characters
 //!    never block), through [`ProbeLos`].
@@ -57,7 +58,7 @@ use crate::detection::{AiDetectionRules, AiVisibilityFactors, check_visibility};
 use crate::light::{AiLightExposure, LightScratch, sample_light};
 use crate::perception::{
     AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings,
-    AiPerceptionStateDefs, AiPerceptionStates, AiSightTimer, Perceivable, PerceivablePose, add_perception_tunables,
+    AiPerceptionStateDefs, AiPerceptionStates, AiSightPoints, AiSightTimer, Perceivable, PerceivablePose, add_perception_tunables,
 };
 
 /// The light a target without a sample (no [`crate::AiLightInputs`]) shows the detection rules:
@@ -163,6 +164,7 @@ struct TargetSnap {
     factors: VisibilityFactors,
     /// It carries [`AiConcerning`] (`MA4g`).
     concerning: bool,
+    points: Option<AiSightPoints>,
 }
 
 /// A queued sight check waiting for its ray: the gain it integrates (summed if a later check
@@ -402,6 +404,7 @@ fn queue_sight(
         Option<&AiLightExposure>,
         Option<&AiVisibilityFactors>,
         Has<AiConcerning>,
+        Option<&AiSightPoints>,
     )>,
     mut observers: Query<
         (
@@ -430,7 +433,7 @@ fn queue_sight(
     // Grid prefilter: every target bucketed by XZ cell, sorted (cell, target) for a stable order.
     snaps.clear();
     let rules = &*rules.0;
-    for (entity, p, mover, action, pose, light, look, concerning) in &targets {
+    for (entity, p, mover, action, pose, light, look, concerning, points) in &targets {
         // A promoted fighter is seen at its action body (AI15c).
         let from_mover = mover.map(|m| &m.loco).or(action.map(|a| &a.loco)).map(|l| (l.position, l.motion.velocity));
         let Some((feet, velocity)) = from_mover.or(pose.map(|q| (q.feet, q.velocity))) else { continue };
@@ -445,6 +448,7 @@ fn queue_sight(
             light: light.map(|l| l.0),
             factors: look.copied().unwrap_or_default().factors(),
             concerning,
+            points: points.copied(),
         });
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
@@ -497,12 +501,12 @@ fn queue_sight(
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
                     let concerned = concerned(watchful, t.concerning, hostile.is_some_and(|h| h.get(t.target).is_some()));
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
-                        if outcome.visible() {
+                        if let Some(share) = outcome.gain_share(s.sight.partial_gain) {
                             hits.push(SightHit {
                                 observer: actor.0,
                                 entity,
                                 target: t.target,
-                                gain,
+                                gain: gain * share,
                                 pos: t.feet,
                                 velocity: t.velocity,
                                 concerned,
@@ -510,7 +514,10 @@ fn queue_sight(
                         }
                         continue;
                     }
-                    let req = RayRequest::sight(actor.0, t.target, eye, t.chest, t.head);
+                    let mut req = RayRequest::sight(actor.0, t.target, eye, t.chest, t.head);
+                    if let Some(points) = t.points.filter(|_| s.sight.tries_partial(concerned, eye.delta_f32(t.chest).length())) {
+                        req.partial = points.0.map(|p| p.map(|p| p.at(t.feet, eye)));
+                    }
                     if rays.queue.push(req, tick).is_err() {
                         rays.refused += 1;
                         continue;
@@ -548,12 +555,12 @@ fn cast_rays<G: GroundProbe + Resource>(
             cache.0.prune(clock.clock(), &settings.budget);
             let _ = cache.0.insert(r.owner, target, p.eye, p.chest, clock.tick, r.outcome);
         }
-        if r.outcome.visible() {
+        if let Some(share) = r.outcome.gain_share(settings.sight.partial_gain) {
             hits.push(SightHit {
                 observer: r.owner,
                 entity: p.observer,
                 target,
-                gain: p.gain,
+                gain: p.gain * share,
                 pos: p.feet,
                 velocity: p.velocity,
                 concerned: p.concerned,

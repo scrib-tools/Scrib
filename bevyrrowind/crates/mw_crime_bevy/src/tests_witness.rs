@@ -7,7 +7,7 @@ use sf_ai_bevy::{
     AiActor, AiCombatConfig, AiConcernPlugin, AiConcerning, AiDamaged, AiDirectives, AiHostilities, AiObserver, AiPerceptClock, AiSightPlugin,
     Perceivable,
 };
-use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
+use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery, SurfaceId};
 use sf_controller_bevy::Mover;
 use sf_crime::CrimeEffect;
 use sf_ids::PlayerKey;
@@ -26,6 +26,21 @@ struct Open;
 impl GroundProbe for Open {
     fn probe(&self, _: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
         out.fill(None);
+    }
+}
+
+/// A railing's post at the player's back, between it and the guard: a ray that ends within 5 cm of the middle of the
+/// body is blocked.
+#[derive(Resource, Default)]
+struct Post;
+
+impl GroundProbe for Post {
+    fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+        for (q, o) in queries.iter().zip(out) {
+            let end = q.origin.offset(q.dir * q.max);
+            let blocked = WorldPos::ORIGIN.delta_f32(end).x.abs() < 0.05;
+            *o = blocked.then(|| GroundHit::new(end, -q.dir, q.max, SurfaceId::DEFAULT));
+        }
     }
 }
 
@@ -80,18 +95,23 @@ fn person(app: &mut App, key: ActorKey, z: f32, guard: bool) -> Entity {
 
 /// The game's crime wiring, the player's body and the AI's sight and combat.
 fn field() -> (App, Entity) {
+    field_with::<Open>()
+}
+
+/// [`field`] with `G` in the way of sight.
+fn field_with<G: GroundProbe + Resource + Default>() -> (App, Entity) {
     let mut app = tests::app(Arc::new(RecordDb::default()));
     app.insert_resource(ActiveWorldspace(Some(mw_world::ids::exterior())))
-        .init_resource::<Open>()
+        .init_resource::<G>()
         .init_resource::<Seen>()
         .init_resource::<AiDirectives>()
-        .add_plugins((AiSightPlugin::<Open>::default(), AiConcernPlugin::<Open>::default()))
-        .add_systems(FixedUpdate, assess_offences::<Open>.in_set(CrimeHostSystems::Assess).run_if(sf_crime_bevy::witnesses_on))
+        .add_plugins((AiSightPlugin::<G>::default(), AiConcernPlugin::<G>::default()))
+        .add_systems(FixedUpdate, assess_offences::<G>.in_set(CrimeHostSystems::Assess).run_if(sf_crime_bevy::witnesses_on))
         .add_systems(FixedUpdate, bounty_stat.after(bounty::sync_bounties).before(CrimeHostSystems::Reports))
         .add_systems(FixedUpdate, gather.after(CrimeHostSystems::Tags));
     let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
     let target = PerceptTarget::Player(PlayerKey(1));
-    let me = app.world_mut().spawn((PlayerBody, Perceivable { target, chest_m: 1.2, head_m: 1.6 }, mover)).id();
+    let me = app.world_mut().spawn((PlayerBody, Perceivable { target, chest_m: 1.2, head_m: 1.6 }, mw_walkers_bevy::sight::sight_points(1.75), mover)).id();
     (app, me)
 }
 
@@ -195,6 +215,41 @@ fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted()
     app.world_mut().write_message(ArrestRequest::Choose { player: PlayerId::HOST, option: RecordId::new(mw_crime::ARREST_RESIST) });
     run(&mut app, 3);
     assert!(app.world().resource::<AiHostilities>().hostile(GUARD, PerceptTarget::Player(PlayerKey(1))), "resisted: it fights");
+}
+
+/// Walks a guard, who starts 8 m off, up to a player with a bounty; seconds until the chase starts and whether it
+/// confronted the player. The guard is put in reach once it chases.
+fn a_guard_finds_the_wanted_player<G: GroundProbe + Resource + Default>(set: Option<(&'static str, &'static str)>, light: Option<f32>) -> Option<f32> {
+    let (mut app, _) = field_with::<G>();
+    if let Some((name, value)) = set {
+        app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    }
+    if let Some(sky) = light {
+        app.insert_resource(sf_ai_bevy::AiLightInputs { sky, interior: true, sources: Vec::new() });
+    }
+    app.update();
+    app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, law(), 60));
+    let guard = person(&mut app, GUARD, -8.0, true);
+    let ticks = (1..1200u16).find(|_| {
+        run(&mut app, 1);
+        app.world().resource::<CrimePursuits>().chasing(GUARD).is_some()
+    })?;
+    assert!(app.world().resource::<Seen>().confronts.is_empty(), "8 m is out of reach");
+    let near = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, -1.5));
+    app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = near;
+    run(&mut app, 10);
+    assert_eq!(app.world().resource::<Seen>().confronts, [GUARD], "in reach it arrests");
+    Some(f32::from(ticks) / 60.0)
+}
+
+/// BG-378: a guard looked at a wanted player at a railing and never came.
+#[test]
+fn a_guard_sees_a_wanted_player_behind_a_post_and_comes_to_arrest() {
+    let after = a_guard_finds_the_wanted_player::<Post>(None, None).expect("a shoulder shows");
+    let open = a_guard_finds_the_wanted_player::<Open>(None, None).expect("nothing in the way");
+    println!("wanted, 8 m, lit: chased after {open:.2} s in the open, {after:.2} s behind a post");
+    assert!(open < after);
+    assert_eq!(a_guard_finds_the_wanted_player::<Post>(Some(("ai.perception.partial_m", "0")), None), None, "before");
 }
 
 /// BG-383: the victim went on hitting the player behind the arrest talk, to the death.
