@@ -21,6 +21,8 @@ use sf_anim::{Curve, CurveValue, Interpolation, SourceCurve, SourceTrack};
 
 /// Minimum sampling rate of Euler rotation tracks (Hz).
 pub const EULER_RATE: f32 = 60.0;
+/// Samples between two keys at most: a damaged file can place its keys years apart.
+const MAX_GAP_STEPS: f32 = 65_536.0; // tunables: const (a memory guard, 18 minutes at EULER_RATE)
 /// Keys closer than this to a cut or to each other merge (seconds).
 const EPSILON: f32 = 1e-4;
 /// A translation snap: a segment at most [`SNAP_DURATION`] long (seconds)
@@ -121,7 +123,7 @@ fn eval<T: Interpolate>(keys: &[(f32, T, T, T)], t: f32) -> (T, T) {
     if t >= last.0 {
         return (last.1, last.1 * 0.0);
     }
-    let i = keys.partition_point(|k| k.0 <= t);
+    let i = keys.partition_point(|k| k.0 <= t).clamp(1, keys.len() - 1);
     let ((t0, p0, _, m0), (t1, p1, m1, _)) = (keys[i - 1], keys[i]);
     let span = t1 - t0;
     if span <= 0.0 {
@@ -140,10 +142,11 @@ fn hermite<T: Interpolate, U: CurveValue>(curve: &NifCurve<T>, a: f32, b: f32, f
     // Drop zero-length segments: sf_anim needs strictly increasing times.
     let mut keys: Vec<(f32, T, T, T)> = Vec::with_capacity(curve.keys().len());
     for key in curve.keys() {
-        match keys.last_mut() {
-            Some(last) if key.0 - last.0 <= EPSILON => *last = key,
-            _ => keys.push(key),
+        // A loop, for a damaged file whose keys go back in time.
+        while keys.last().is_some_and(|last| key.0 - last.0 <= EPSILON) {
+            keys.pop();
         }
+        keys.push(key);
     }
     let mut times = Vec::new();
     let mut values = Vec::new();
@@ -186,7 +189,7 @@ fn rotation(track: &RotationTrack, a: f32, b: f32) -> Curve<Quat> {
             let mut last = a;
             for t in keyed {
                 // Fill gaps so the composed rotation is sampled densely enough.
-                let steps = ((t - last) * EULER_RATE).ceil().max(1.0);
+                let steps = ((t - last) * EULER_RATE).ceil().clamp(1.0, MAX_GAP_STEPS);
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small positive count
                 for k in 1..steps as u32 {
                     #[allow(clippy::cast_precision_loss)]
