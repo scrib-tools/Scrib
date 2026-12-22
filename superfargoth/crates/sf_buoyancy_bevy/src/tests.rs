@@ -355,6 +355,7 @@ fn dropped_crate_enters_the_water_once() {
     let expected = (2.0 * f64::from(g) * drop).sqrt() as f32;
     println!("entry: speed {:.3} m/s, expected {expected:.3} (COM drop {drop:.3} m; nominal 2 m: {:.3}), point {:?}, mass {:.1}", m.speed, (2.0 * g * 2.0).sqrt(), m.point.to_f64(), m.mass);
     assert!((m.speed - expected).abs() <= 0.05 * expected, "impact speed {} vs {expected}", m.speed);
+    assert!((m.fall - m.speed).abs() < 1e-6, "calm water: its own speed is the speed against it");
     assert_eq!((m.entity, m.body), (e, id));
     let p = m.point.to_f64();
     assert!(p.y.abs() < 1e-4 && p.x.hypot(p.z) < 0.01, "on the surface under the crate: {p:?}");

@@ -5613,6 +5613,7 @@ dependencies = [
  "sf_coords",
  "sf_effects_bevy",
  "sf_emitters",
+ "sf_fx",
  "sf_physics_bevy",
  "sf_records",
  "sf_sky_bevy",

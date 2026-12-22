@@ -338,7 +338,7 @@ fn walk_asset() -> Arc<AnimAsset> {
 
 /// The lake app with animation and a 75 kg biped whose feet are `drop` m over the water, killed the
 /// way the game kills (`mw_walkers_bevy` `kill`: the death clip, then the crumpling death ragdoll).
-fn corpse_app(drop: f32) -> (App, Entity) {
+pub(crate) fn corpse_app(drop: f32) -> (App, Entity) {
     let ws = exterior();
     let mut app = App::new();
     app.add_plugins((TimePlugin, PhysicsPlugin::default(), SfAnimPlugin))

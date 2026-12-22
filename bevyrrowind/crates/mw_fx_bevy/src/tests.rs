@@ -190,3 +190,17 @@ fn every_effect_a_shipped_hit_names_is_shipped() {
         assert!(effect.ends(), "{}: {vfx} never ends", row.as_str());
     }
 }
+
+/// As for the spells: no splash names an effect that is not there, or one that would never end.
+#[test]
+fn every_effect_a_shipped_splash_names_is_shipped() {
+    use sf_fx_bevy::sf_fx::{NOTHING, WaterFx};
+    let db = base_record_db();
+    assert!(WaterFx::of(&db).is_some_and(|fx| !fx.splash.is_empty()));
+    for (id, water) in db.iter::<WaterFx>() {
+        for step in water.splash.iter().filter(|s| s.effect.as_str() != NOTHING) {
+            let effect = db.get::<EffectDef>(&step.effect).unwrap_or_else(|| panic!("{}: no effect {}", id.as_str(), step.effect.as_str()));
+            assert!(effect.ends(), "{}: {} never ends", id.as_str(), step.effect.as_str());
+        }
+    }
+}

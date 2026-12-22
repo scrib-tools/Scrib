@@ -87,6 +87,7 @@ pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])
     ("mw_environment_bevy::worldgen_water", crate::worldgen_water::TUNABLES),
     ("sf_controller::swim", crate::swim::SPEED_TUNABLES),
     ("sf_action::swim", crate::swim::STROKE_TUNABLES),
+    ("mw_environment_bevy::water_fx", crate::water_fx::TUNABLES),
 ];
 /// The water surfaces' material: the exterior's catalog warm-up precaches it (pipeline-warmup.md W4b1).
 pub use sf_water_bevy::WaterMaterial;

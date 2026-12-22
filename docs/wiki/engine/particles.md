@@ -3,7 +3,7 @@
 ## What it does
 
 A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
-only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells and weapon hits on bodies ask for effects; hits on the world and splashes do not yet.
+only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells, weapon hits on bodies and falls into water ask for effects; hits on the world do not yet.
 
 ## How it works
 
@@ -45,6 +45,17 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
 - **Guarded**: the type of the defender's held weapon (`long_blade_1h`, `bow`); bare hands: the body's.
 - No body is wood or stone: `hit_wood` serves light armour and wooden weapons, `hit_stone` nobody yet.
 
+### Splashes
+
+`WaterFxPlugin` (`bevyrrowind/crates/mw_environment_bevy/src/water_fx.rs`) asks once per fall into water, at the surface, upward, only while `fx.enabled` is on.
+Which effect and how large: the record `sf.fx.water` `default` (`base/records/water_fx.ron`), by the energy ½mv² of the fall: the
+highest step reached, its size the fourth root of energy over `from_j` (`WaterFx::splash`, `superfargoth/crates/sf_fx/src/water.rs`).
+
+- **Things, corpses**: from `EnteredWater`, the first bone or body fast enough, with the mass of the whole `Floater`; again only
+  after `mw.water_fx.again_after_s` (1 s) wholly out of the water. A wave over a thing at rest: nothing (`EnteredWater::fall`).
+- **People** (`ActionBody`, awake `Mover`): the tick the feet go under after one in the air, at that tick's falling speed. Mass: 75 kg by
+  the capsule's volume against a person's. Wading, swimming, flying, a teleport, walking on water: nothing.
+
 ## Bevy features used
 
 `bevy_hanabi` 0.20 (compute and render), shared with the falls' spray ([water bodies](water-bodies.md)).
@@ -62,6 +73,8 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
   plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
 - Hits: a skeleton or a metal construct bleeds (creatures carry no material). A swing at a wall or a tree shows nothing: it tests bodies
   only, and no static knows its surface. An NPC that holds its record's own weapon guards as with bare hands.
+- Splashes: a puddle splashes like the sea. Somebody who dies in the water and falls over makes none, nor does a knocked-down or a
+  Delirium body (no floater). The shore and the falls have their own spray.
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs
