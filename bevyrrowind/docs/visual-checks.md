@@ -270,6 +270,7 @@ SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: 
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
 MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over grey boxes, not Morrowind/OpenMW) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
+OP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Display page: windowed, size, 15 s back by itself, kept over a restart, vsync; the game itself, Options > Display (2026-12-22)
 LK-1 | owner: issues (submenus overlap) | [player-ui](visual-checks/player-ui.md) | Look pass L1: OpenMW frames on windows, boxes, framed buttons
 LK-2 | owner: issues (Continue style) | [player-ui](visual-checks/player-ui.md) | Look pass L2: title menu as OpenMW image buttons, version text
 FG-12 | confirmed 2026-11-23 (cost pending): A1-A3 per-pixel sun visibility (LSO, AS, bloom now off; earlier: AS blocky, LSO dark disc, bloom shimmering) | [weather-sky](visual-checks/weather-sky.md) | Sun glow shows through terrain (low sun behind a ridge, 2026-11-22)
@@ -349,10 +350,12 @@ DJ-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Talk
 DJ-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Dialogue action buttons, Persuasion submenu modal (written 2026-11-08, untested)
 PUI-SV3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Trade screen over the dialogue: Barter with Arrille, stage, haggle, accept, cancel (TR2)
 PUI-SV4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Training list over the dialogue: top 3 skills, prices, refusals, buy +1 and 2 h pass, Back (A3)
+PUI-SV5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Spell list over the dialogue: names, effects, prices, buy one, it leaves the list and is in the magic window (A5)
 TV-1 | awaiting owner (2026-12-16) | [player-ui](visual-checks/player-ui.md) | Buy a trip from the strider driver in Seyda Neen: list with prices, fade, Vivec, gold and hours; then the boat (A4)
 DJ-15 | PASS 2026-12-01 (UI readability -> ui-adapter U-P9) | [player-ui](visual-checks/player-ui.md) | Quick replies under a greeting: 2-3 timed replies, a pick answers, "I'd like a word." opens the window, ignore fades (scene level-talk-lab, DQ-39d)
 DJ-11 | FAIL 2026-12-01 (BG-129..131) | [player-ui](visual-checks/player-ui.md) | Checks and gated options: Arrille's Mercantile gate shows have/need, the Speechcraft check its odds, a failure stays locked until the skill rises, the skill interjection (scene level-talk-lab, DQ-42b)
 DJ-16 | FAIL 2026-12-01 (BG-132, BG-133) | [player-ui](visual-checks/player-ui.md) | Two NPCs talk to each other: turns with gaps, read close by and not from afar, walking up catches the end, a rumour teaches a topic (scene level-talk-lab, DQ-45c)
+DJ-17 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Followed quest: journal button, HUD line top right (off by default); `view "Seyda Neen" --set quests.hud.tracked_line=always`, Fargoth's ring (2026-12-22)
 DJ-7 | FAIL 2026-12-01 (voices PASS, barks BG-134) | [player-ui](visual-checks/player-ui.md) | Voice barks: each lab NPC greets in its Morrowind voice with a subtitle, `7` theft seen / `8` fight starts get the nearest NPC's line, no back-to-back repeat (scene level-talk-lab, DQ-25b)
 SV-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Quicksave / quickload; load sometimes spawns below the floor
 PP-1 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | F3 perf panel (CW-17, release build): numbers refresh, bound-by matches the feel, flipping a CW switch moves them (2026-11-16)

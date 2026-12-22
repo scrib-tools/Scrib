@@ -1,0 +1,178 @@
+//! Records made in play (crafting.md "Created records", CR2): an item, spell or enchantment that no content file
+//! holds. They live in the save's own list ([`RecordOverlay`], section `sf/records`) and are read like any other
+//! record, through a small layer over the shared content ([`RecordDb::over`]).
+//!
+//! - **Make one:** [`get_or_create`]. The same value again is the same record, so equal items stack. Only records
+//!   made in play are reused, never the content's (`OpenMW` `apps/openmw/mwmechanics/alchemy.cpp`
+//!   `Alchemy::getRecord`, 4e718b5), so making something can't mint a quest item.
+//! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
+//!   (`mw_player_bevy::set_focus_records`) or [`LiveRecords`]: [`publish`] replaces all four. The layer is built
+//!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
+//!   `Arc` from the start does not see them.
+//! - **Change detection:** only [`Rpg`] counts as changed. The content did not change, so nothing that builds a
+//!   table from [`ItemRecords`] or [`LiveRecords`] builds it again.
+//! - **Load and new game:** the save section calls [`replace`] with the save's list, empty when the save has none.
+//!   A new game is the baseline's load.
+//! - A record's own `id` field is stored empty: the id is not known before the record is stored, and it would make
+//!   every value differ. The record id is the only id.
+
+use std::sync::Arc;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use mw_boot_bevy::hot_reload::LiveRecords;
+use serde::Serialize;
+use sf_records::{RecordDb, RecordId, SourceId, Value};
+use sf_save_bevy::sections::{RecordOverlay, SavedValue, Skipped};
+
+use crate::dialogue::Rpg;
+use crate::inventory::ItemRecords;
+
+/// The records made in this game, and the content they lie over.
+#[derive(Resource)]
+pub struct CreatedRecords {
+    /// The content as the game started with it.
+    base: Arc<RecordDb>,
+    /// The content after a record file was saved (dev builds): [`LiveRecords`] without the layer.
+    live: Option<Arc<RecordDb>>,
+    overlay: RecordOverlay,
+}
+
+impl CreatedRecords {
+    #[must_use]
+    pub fn new(base: Arc<RecordDb>) -> Self {
+        Self { base, live: None, overlay: RecordOverlay::default() }
+    }
+
+    /// What the save holds.
+    #[must_use]
+    pub fn overlay(&self) -> &RecordOverlay {
+        &self.overlay
+    }
+
+    /// `base` with the created records over it (`base` itself while there are none), and those it can't take.
+    fn over(&self, base: &Arc<RecordDb>) -> (Arc<RecordDb>, Vec<Skipped>) {
+        if self.overlay.created.is_empty() && self.overlay.patches.is_empty() {
+            return (base.clone(), Vec::new());
+        }
+        let mut db = RecordDb::over(base.clone());
+        let content: Vec<SourceId> = (0u32..).zip(base.sources()).map(|(n, _)| SourceId(n)).collect();
+        let source = db.add_source("save", &content);
+        let skipped = self.overlay.apply(&mut db, source);
+        (Arc::new(db), skipped)
+    }
+}
+
+/// Why [`get_or_create`] made no record; nothing changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CreateError {
+    /// The game runs without records.
+    NoRecords,
+    /// The value can't be stored, or does not come back as the same record of that kind.
+    Value(String),
+}
+
+impl std::fmt::Display for CreateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoRecords => f.write_str("no records are loaded"),
+            Self::Value(e) => write!(f, "the record can't be stored: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for CreateError {}
+
+/// After the loaded records are known (`inventory::add`).
+pub(crate) fn add(app: &mut App, db: Arc<RecordDb>) {
+    app.insert_resource(CreatedRecords::new(db)).add_systems(Update, follow_reload.run_if(resource_exists_and_changed::<LiveRecords>));
+}
+
+/// The id of the record of `kind` (its tag: `ALCH`) made in play that equals `value`, made now if there is none. It can
+/// go into a bag at once: everybody who must see it does when this returns. `stem` names it in the id:
+/// `save:<stem>.<n>`.
+pub fn get_or_create<T: Serialize>(world: &mut World, kind: &str, stem: &str, value: &T) -> Result<RecordId, CreateError> {
+    let value = stored(value)?;
+    let mut created = world.get_resource_mut::<CreatedRecords>().ok_or(CreateError::NoRecords)?;
+    if let Some(id) = created.overlay.find(kind, &value) {
+        return Ok(id.clone());
+    }
+    let base = created.base.clone();
+    let in_content = |id: &RecordId| base.kind_names().iter().any(|k| matches!(base.history_of(k, id), Ok(Some(_))));
+    let id = created.overlay.create_saved(kind, stem, value.clone(), in_content);
+    let (db, skipped) = created.over(&base);
+    let wrong = match (skipped.into_iter().find(|s| s.id == id), db.value_of(kind, &id)) {
+        (Some(s), _) => Some(s.error),
+        (None, Ok(Some(back))) if SavedValue::from(&back) == value => None,
+        (None, back) => Some(format!("it reads back as {back:?}")),
+    };
+    if let Some(e) = wrong {
+        created.overlay.created.pop();
+        return Err(CreateError::Value(e));
+    }
+    show(world, db);
+    info!("created {id} ({kind})");
+    Ok(id)
+}
+
+/// `value` as the save keeps it, its own `id` field emptied (module docs).
+fn stored<T: Serialize>(value: &T) -> Result<SavedValue, CreateError> {
+    let value = Value::from_serialize(value).map_err(|e| CreateError::Value(e.to_string()))?;
+    let mut value = SavedValue::from(&value);
+    if let SavedValue::Struct(fields) = &mut value {
+        for (_, v) in fields.iter_mut().filter(|(name, _)| name == "id") {
+            if let SavedValue::String(id) = v {
+                id.clear();
+            }
+        }
+    }
+    Ok(value)
+}
+
+/// The created records are `overlay`'s from now on, and no others: a load, a new game.
+pub fn replace(world: &mut World, overlay: RecordOverlay) {
+    let Some(mut created) = world.get_resource_mut::<CreatedRecords>() else {
+        if !overlay.created.is_empty() {
+            warn!("{} created records in the save, and no records here to put them over", overlay.created.len());
+        }
+        return;
+    };
+    created.overlay = overlay;
+    publish(world);
+}
+
+/// Everybody reads the created records as they are now. An entry the content can't take any more (a kind or a field
+/// is gone) is logged and kept for the next save.
+pub fn publish(world: &mut World) {
+    let Some(created) = world.get_resource::<CreatedRecords>() else { return };
+    let (db, skipped) = created.over(&created.base);
+    for s in &skipped {
+        warn!("created record {} ({}) left out: {}", s.id, s.kind, s.error);
+    }
+    show(world, db);
+}
+
+/// Hands `db` (the content with the created records) to all who must see them (module docs).
+fn show(world: &mut World, db: Arc<RecordDb>) {
+    if let Some(live) = world.get_resource::<CreatedRecords>().and_then(|c| c.live.as_ref().map(|l| c.over(l).0))
+        && let Some(mut records) = world.get_resource_mut::<LiveRecords>()
+    {
+        records.bypass_change_detection().0 = live;
+    }
+    if let Some(mut records) = world.get_resource_mut::<ItemRecords>() {
+        records.bypass_change_detection().0 = db.clone();
+    }
+    if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
+        rpg.set_records(db.clone());
+    }
+    mw_player_bevy::set_focus_records(world, db);
+}
+
+/// A saved record file put new content in [`LiveRecords`] (dev builds): the created records go over it too.
+fn follow_reload(world: &mut World) {
+    let Some(live) = world.get_resource::<LiveRecords>().map(|l| l.0.clone()) else { return };
+    let Some(mut created) = world.get_resource_mut::<CreatedRecords>() else { return };
+    created.live = Some(live);
+    publish(world);
+}

@@ -53,5 +53,10 @@ tes3 = { workspace = true, features = ["esp"] }
 mw_base.workspace = true
 workspace-hack.workspace = true
 
+[dev-dependencies]
+# Real text layout of the theme's font (`ui_theme.rs`).
+bevy = { workspace = true, features = ["ui"] }
+sf_base.workspace = true
+
 [lints]
 workspace = true

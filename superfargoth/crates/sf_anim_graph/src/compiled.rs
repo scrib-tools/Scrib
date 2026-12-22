@@ -540,6 +540,11 @@ pub enum Op {
     HitReact(HitReactOp),
     /// Verlet secondary-motion chains (`crate::secondary`).
     SpringBones(SpringBonesOp),
+    /// The host's trunk bend (`UpdateInputs::aim_pitch`).
+    AimPitch {
+        joints: Vec<(u16, f32)>,
+        counter: Vec<(u16, f32)>,
+    },
 }
 
 /// A `HitReact` op (`crate::secondary::hit_react`).
@@ -682,7 +687,7 @@ pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format: raised with every change of a type in it (`format_tests.rs` fails otherwise).
-pub const GRAPH_FORMAT: u32 = 22;
+pub const GRAPH_FORMAT: u32 = 23;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]

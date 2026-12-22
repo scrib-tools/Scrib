@@ -37,8 +37,8 @@ bevy_asset = { workspace = true, optional = true }
 bevy_camera = { workspace = true, optional = true }
 # Opaque3d / prepass / deferred phase types (feature `views`).
 bevy_core_pipeline = { workspace = true, optional = true }
-# Resource, Component, systems, MessageWriter.
-bevy_ecs = { workspace = true, features = ["std"] }
+# Resource, Component, systems, MessageWriter; the type registry (component names in `levels`).
+bevy_ecs = { workspace = true, features = ["std", "bevy_reflect"] }
 # DiagnosticsStore: sampled into counters every frame.
 bevy_diagnostic = { workspace = true, features = ["std"] }
 # Instant of diagnostic measurements; HashMap.

@@ -5210,6 +5210,7 @@ dependencies = [
 name = "mw_boot_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",
@@ -5223,6 +5224,7 @@ dependencies = [
  "mw_script",
  "mw_world",
  "sf_bake",
+ "sf_base",
  "sf_map",
  "sf_map_bake",
  "sf_model",
@@ -6039,6 +6041,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_death_bevy",
+ "sf_diag_bevy",
  "sf_fx",
  "sf_interaction_bevy",
  "sf_level",
@@ -8568,15 +8571,19 @@ dependencies = [
  "bevy_reflect",
  "bevy_time",
  "bevy_transform",
+ "rodio",
  "sf_audio",
  "sf_coords",
+ "sf_diag_bevy",
  "sf_physics_bevy",
  "sf_records",
  "sf_ui",
  "sf_ui_bevy",
+ "sf_vfs",
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
+ "thiserror 2.0.21",
  "workspace-hack",
 ]
 
@@ -10402,6 +10409,7 @@ dependencies = [
  "bevy_ui",
  "bevy_ui_widgets",
  "bevy_window",
+ "log",
  "parley",
  "semver",
  "sf_mods",
