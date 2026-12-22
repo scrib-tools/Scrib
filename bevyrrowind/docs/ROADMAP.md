@@ -11,9 +11,10 @@ owner's eyes (`visual-checks.md`). Bugs live in [`docs/bugs.md`](../../docs/bugs
 Legend: `[x]` done, `[~]` started, `[ ]` not started, `[p]` parked (needs the owner's go to resume).
 How things work: `docs/wiki/index.md`; what was tried: `docs/ledger/`.
 
-**Order.** Sections 1 to 4 are the work, 1 first; 2 and 3 run side by side, because the chain is only done at the frame target.
-Section 5 goes on in the background. Section 6 is started work that is not next: it moves when the owner picks a row. Stop starting
-visible work while more than 8 checks wait.
+**Order.** The game comes first: section 3, one milestone at a time. Red CI, crashes and lost data (section 1) go before it; frame rate
+(section 2) runs beside it, because a milestone is only done at the frame target. Section 4 waits until milestone 4. World generation runs
+beside the game in its own repo (section 7, WG-T1), never before it. Section 5 goes on in the background. Section 6 is started work that is
+not next: it moves when the owner picks a row. Stop starting visible work while more than 8 checks wait.
 
 ## Owner decisions in force
 
@@ -86,47 +87,84 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 - [ ] 1.23 **Lamp shadows by perceptual value** (owner 2026-11-16: "no brainer"): ceiling first, then budget by visible contribution,
   then cached static casters. Full row.
 
-## 3. The player chain
+## 3. The game, by what a player lives through
 
-The list with today's state per step: [`specs/player-chain.md`](specs/player-chain.md). In the order the chain breaks:
+Six milestones, one at a time, valid anywhere in the world, never a place. Proof of one: a scripted player plays it through in the real
+game, without the console, and the frame rate is measured on that playthrough; the owner's look comes at the sitting. What breaks in a
+playthrough goes before new features. State per step: [`specs/player-chain.md`](specs/player-chain.md).
+
+- [ ] GAME-1 **Start here**: play milestones 1 and 2 through in one go, list what breaks in play order, fix that list first.
+
+### 1. A life starts
+
+The player can: make a character, wake up in the world, save, quit, come back to the same world.
 
 - [~] CHAIN-1 **Character creation** (steps 2, 3; rules, quick start and the screen built 2026-12-22, seen from New Game; the body, arms, height and dialogue follow the choice; a start weapon by class; next: choosing head and hair): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
   owner's design first.** Stats side built (`specs/stats-adapter.md`).
 - [~] 2.1e **Walk input** (step 4): built and run in the game 2026-12-22: Caps Lock, held by default, toggle in the keybinds screen; a light stick walks by itself.
   Left: a look in the running game (WALK-0 can be judged with it).
+- [~] 2.5 **Saves** (step 20): exit save, thumbnails, place label, autosave policy, corrupt fallback; then one "leave, come back" pass with
+  every saved part. Wiki `saves.md`, `superfargoth/docs/specs/save.md`.
+- [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
+- [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
+
+### 2. A job from start to finish
+
+The player can: get a quest, find the way with journal and map, solve it, get paid.
+
+- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
+  `docs/roadmaps/dialogue-quests.md`.
+- [ ] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
+  `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
+- [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
+- [~] 2.3 **Text**: Morrowind markup parser, MessageBox formatting. `superfargoth/docs/specs/ui-text.md`.
+
+### 3. Danger
+
+The player can: win or lose a fight with sword, bow or spell; die, reload, try again.
+
+- [~] 3.5 **Melee** (steps 9, 10): swing feel (CB-1r failed), guard loop, C2c backstep and knockdown, equip screen, moveset by weapon
+  (CB-5, CB-5b, CB-7 wait). `docs/roadmaps/combat.md`.
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call.
-- [ ] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
-- [ ] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
-  `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
-- [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
-- [ ] CHAIN-6 **Gamepad parity** (step 19): zoom, ready weapon, cast, map, journal, rest; every screen by pad (BG-46). After CHAIN-2 and CHAIN-5.
-- [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Next: repair, spell
-  merchants, spellmaking, enchanting, alchemy; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
-- [~] 2.5 **Saves** (step 20): exit save, thumbnails, place label, autosave policy, corrupt fallback; then one "leave, come back" pass with
-  every saved part. Wiki `saves.md`, `superfargoth/docs/specs/save.md`.
-- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
-  `docs/roadmaps/dialogue-quests.md`.
-- [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
-  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
-- [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
-- [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
+
+### 4. Getting stronger
+
+The player can: loot, sell, buy gear, train, level up, and feel it in the next fight.
+
+- [ ] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects, reading books and scrolls.
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
-- [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
-- [~] 2.3 **Text**: Morrowind markup parser, MessageBox formatting. `superfargoth/docs/specs/ui-text.md`.
+- [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Next: repair, spell
+  merchants, spellmaking, enchanting, alchemy; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
+- [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
+
+### 5. Your own way
+
+The player can: do the same job by fighting, sneaking, stealing, talking or magic, and the world reacts.
+
+- [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
+  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
+- Also here: NPC reactions (3.10 in section 5), persuasion and dialogue gates (2.4), spells outside a fight (CHAIN-2).
+
+### 6. One evening of play
+
+The player can: two hours without a crash, a dead end or the console, 60 fps on High.
+
+- [ ] CHAIN-6 **Gamepad parity** (step 19): zoom, ready weapon, cast, map, journal, rest; every screen by pad (BG-46). After CHAIN-2 and CHAIN-5.
 - [~] 2.6 **Sound**: AU-3..5 wait; left: UI sounds, voice line of sight and barks, modern beds.
-- [~] 3.5 **Melee** (steps 9, 10): swing feel (CB-1r failed), guard loop, C2c backstep and knockdown, equip screen, moveset by weapon
-  (CB-5, CB-5b, CB-7 wait). `docs/roadmaps/combat.md`.
 - [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; next FP-2c, FP-3.
   `superfargoth/docs/specs/first-person.md`.
 - [~] 3.4c **Locomotion rebuild** (step 4; waits on clips): gait set A3 built (WALK-0, LOCO-2 wait); then starts, stops, pivots, turns.
   Full row; wiki `locomotion-and-action.md`.
+- Also here: 1.1 stability, 1.37 bugs (section 1) and the frame budget (section 2).
 
 ## 4. The engine sample
+
+Waits until milestone 4 of section 3 is done (2026-12-22); until then its builder helps the game. Its first slice, already begun, is finished.
 
 - [ ] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
@@ -191,9 +229,14 @@ owner picks it; new visible work here waits for the 8-check cap.
 
 ## 7. Parked
 
-Parked by the owner until the chain is done (2026-12-21): world generation, co-op, ray tracing, ships.
+Parked by the owner until the chain is done (2026-12-21): co-op, ray tracing, ships. World generation is open again since 2026-12-22, beside
+the game:
 
-- [p] **World generation**, with rocks, landforms, climate, sites, scatter: full rows; `superfargoth/docs/specs/worldgen.md`, `rockgen.md`.
+- [ ] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
+  Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
+  seed same bytes, bake time. The looks go on the sitting list.
+
+- [p] The rest of **world generation**, after trees, with rocks, landforms, climate, sites, scatter: full rows; `superfargoth/docs/specs/worldgen.md`, `rockgen.md`.
 - [p] **Co-op** N1-N8 (`superfargoth/docs/specs/net.md`). Net-ready rules in CONTRIBUTING still hold.
 - [p] **Ray tracing**, the Ultra tier: exterior, Solari sunset patch, `--rt` streamed view, DL-2, DL-4.
 - [p] **Ships** on the open sea, storm sea included.
