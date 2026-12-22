@@ -318,7 +318,7 @@ plateau) as a framework example, with no game data.
 **Later (not planned):** road re-routing, the Ghostfence ring, settlement growth along roads, the editor UI, the
 travel network at scale.
 
-## World from a sketch (WG-G1; part A as built 2026-12-22, part B open)
+## World from a sketch (WG-G1; as built 2026-12-22)
 
 `scrib-worldgen world <recipe.toml> [--seed N] [--out DIR] [--threads N] [--set group.name=v]..` (`sf_worldgen::world`):
 one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `regions.png/.json`, `geology/`, `climate/`,
@@ -335,11 +335,16 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
 - **Trough:** `floor + wall (d / W)^b`, the ground cut to it; a floor under the sea is a fjord and base level from the
   start. `b` 2 after Svensson 1959 (U: seen in a search summary only; it also gives 1.54 for Fiordland's glacial valleys).
 - **Bed:** a monotone height map: a cliff under the bed's top, flat ground on it (mesas, steps). Own form, no source.
-- **Part B, not built:** species files, rocks and forest in the same command, their density / clumping / exclusion tests,
-  and a per-stage cache. Port `mw_worldgen::flora` `with_rules`, `calibration`, `winners`, `product_inputs`,
-  `scatter_cached` without its learned slots: prior 1, `RockGround` over `GeologyGrid`, `WaterMask::new` when `water.json`
-  exists else `::sea`, clearings as the exclusion closure. Name the species file in the recipe, copy it to
-  `scatter_species.toml` in the folder, and add `scatter/` to `world::file_hashes`.
+- **Rocks and plants** (`world::scatter`; decided by the agents, owner to confirm): `species = "<file>"` in the recipe
+  runs the scatter v2 passes ([worldgen-scatter.md](worldgen-scatter.md)) on the folder's own products, prior 1; the file
+  is copied to `scatter_species.toml` (recipe or `--set` `scatter.*` values written in). `bake` reads `water.json`,
+  sites, roads, stamps when present, plus a caller's `Exclusion` (closure + digest). Same inputs: `scatter/` is read.
+  `scrib-worldgen world-scatter <dir>` runs it again on a finished folder. Reader: `WorldScatter::load(dir)`, `place`.
+- **Cliff map:** the fault pass marks its own faces alone (0.05 % of land); a sketch world marks all ground of
+  `world.cliff_deg` (50) or more. Rocks also read the slope themselves, so talus did not depend on it.
+- **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
+  Forest, by search); taiga, temperate forest, grassland: this repo's table, no outside source found.
+- **Hashes:** `world.json` names only files the bake owns; strangers in the folder do not count.
 - **Known gap:** the output has hollows without water (no `water.json` yet).
 
 ## Open questions

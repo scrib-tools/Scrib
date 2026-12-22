@@ -554,7 +554,11 @@ impl CandidateRules<'_> {
     /// The fields at `(x, y)`, the water distance refined by the exact inland water for a shore species (only an
     /// answer nearer than the fields' own and the hat's far end can change it).
     fn sample(&self, fields: &dyn Fields, sp: &SpeciesRow, x: f64, y: f64) -> FieldSample {
-        let mut f = fields.sample(x, y);
+        self.refined(fields.sample(x, y), sp, x, y)
+    }
+
+    /// [`Self::sample`] from the fields' own sample there (one sample serves every species of a point).
+    fn refined(&self, mut f: FieldSample, sp: &SpeciesRow, x: f64, y: f64) -> FieldSample {
         if let Some(h) = sp.hats.water_distance_m
             && let Some(d) = self.water.distance_within_m(x, y, f.water_distance_m.min(h.e_max))
         {
@@ -578,9 +582,10 @@ impl CandidateRules<'_> {
     /// 1 with one canopy species).
     fn canopy_share(&self, fields: &dyn Fields, s: usize, x: f64, y: f64, su: f64) -> f64 {
         let mut sum = 0.0;
+        let at = fields.sample(x, y);
         for (c, sp) in self.file.species.iter().enumerate() {
             if sp.layer == Layer::Canopy {
-                sum += if c == s { su } else { self.suitability[c].at(&self.sample(fields, sp, x, y)) };
+                sum += if c == s { su } else { self.suitability[c].at(&self.refined(at, sp, x, y)) };
             }
         }
         if sum > 0.0 { su / sum } else { 0.0 }
@@ -590,12 +595,13 @@ impl CandidateRules<'_> {
     /// density `D` there, `p_s` the region prior clamped to `[0, region_prior_max]`), and each species' `w_s` in
     /// `per_species` (indexed like the file's species, 0 off the canopy; spec "Design" 4, the class census).
     pub fn canopy_weight(&self, fields: &dyn Fields, x: f64, y: f64, d: f64, per_species: &mut [f64]) -> f64 {
+        let at = fields.sample(x, y);
         let pmax = self.file.values.region_prior_max;
         let mut su_sum = 0.0;
         for (s, sp) in self.file.species.iter().enumerate() {
             per_species[s] = 0.0;
             if sp.layer == Layer::Canopy {
-                let su = self.suitability[s].at(&self.sample(fields, sp, x, y));
+                let su = self.suitability[s].at(&self.refined(at, sp, x, y));
                 per_species[s] = su;
                 su_sum += su;
             }
