@@ -107,7 +107,7 @@ fn a_walker_struck_by_the_player_runs_and_walks_home_after() {
     // What a hit does to a timid person (`sf_ai_bevy::flight` tests): it knows who, and asks to flee.
     raise(&mut app, e, AwarenessBand::Alerted);
     let actor = app.world().get::<AiActor>(e).unwrap().0;
-    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET) });
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET), at: None });
     let (mut farthest, mut fastest, mut searched) = (0.0_f32, 0.0_f32, false);
     for _ in 0..30 * HZ {
         app.update();
@@ -143,7 +143,7 @@ fn a_fighter_that_becomes_a_walker_on_the_run_still_goes_home() {
     (cfg.flee_m, cfg.rally_m, cfg.rally_s) = (10.0, 8.0, 2.0);
     raise(&mut app, e, AwarenessBand::Alerted);
     let actor = app.world().get::<AiActor>(e).unwrap().0;
-    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET) });
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET), at: None });
     run(&mut app, 2);
     let changed_at = app.world().get::<Mover>(e).unwrap().loco.position;
     assert!(planar(changed_at, home()) > 1.0, "on the run");

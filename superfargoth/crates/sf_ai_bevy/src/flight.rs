@@ -187,7 +187,7 @@ pub fn start_flights(
     for r in requests.read() {
         let Ok((meter, body, flight)) = actors.get_mut(r.victim) else { continue };
         let Some(from) = r.from else { continue };
-        let Some(threat_at) = meter.0.get(from).map(|a| a.last_seen.pos) else { continue };
+        let Some(threat_at) = meter.0.get(from).map(|a| a.last_seen.pos).or(r.at) else { continue };
         if book.hostile(r.actor, from) {
             let _ = book.entry(r.actor).drop_target(from);
         }
@@ -253,7 +253,8 @@ pub fn run_flights(
             pos.delta_f32(flight.threat_at).length() > cfg.rally_m && since(stood.max(seen.map_or(0, |s| s.0))) >= cfg.rally_s
         });
         // At its heels, with somewhere to run: no clock ends that. A stand that lasts is a corner.
-        let chased = flight.stood.is_none_or(|stood| since(stood) < cfg.rally_s)
+        let chased = flight.planned.is_some()
+            && flight.stood.is_none_or(|stood| since(stood) < cfg.rally_s)
             && pos.delta_f32(flight.threat_at).length() <= cfg.rally_m
             && seen.is_some_and(|(t, _)| since(t) < cfg.rally_s);
         if safe || (since(flight.struck) >= cfg.give_up_s && !chased) || !cfg.enabled {

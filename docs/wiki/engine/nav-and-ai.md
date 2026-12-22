@@ -161,7 +161,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   last blow unless the threat is still at its heels (known within `rally_m`) and it has somewhere to run: the meter forgets the threat and the host walks it home. Walkers: `Phase::Flee` in `mw_walkers_bevy/src/reaction.rs` (runs at `ai.morale.hurry` x walk to `AiFlight::refuge`, stands facing the threat, then
   Return). A promoted fighter (anyone near a drawn weapon): `engage_fighters` (`sf_ai_bevy/src/fighter.rs`) engages it with nobody and steers it (`NpcSteer`) from point to point
   of `AiFlight::way`, `NpcLook` at the threat once it stands; far from the weapon it is demoted and the walker finishes the flight and goes to `AiFlight::home`. Not saved.
-  **Not yet:** crime's `Reaction::Flee`; creatures.
+  Who else asks for one: a crime's witness or victim (`sf_crime_bevy/src/pursuit.rs` `apply_reactions` asks `AttackAnswers` before a `Fight`; the law always fights), and without
+  a temperament (creatures, Classic) the record's Flee and health (`mw_walkers_bevy/src/flee_rating.rs`, OpenMW's rating >= 100). Fliers and swimmers have no corridor: they fight on.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky

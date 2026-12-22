@@ -96,7 +96,7 @@ fn a_fleer_asks_to_flee_and_a_freezer_cowers_neither_turns_hostile() {
     hit(&mut app, clerk, player, 0.3);
     step(&mut app);
     assert!(book(&app).is_empty(), "no hostility: {:?}", book(&app));
-    assert_eq!(flee_requests(&app), [AiFleeRequest { victim: scholar, actor: ActorKey(1), from: Some(PLAYER) }]);
+    assert_eq!(flee_requests(&app), [AiFleeRequest { victim: scholar, actor: ActorKey(1), from: Some(PLAYER), at: None }]);
     // Both still know who hit them.
     for e in [scholar, clerk] {
         assert_eq!(app.world().get::<AiAwareness>(e).unwrap().0.band(PLAYER), AwarenessBand::Alerted);

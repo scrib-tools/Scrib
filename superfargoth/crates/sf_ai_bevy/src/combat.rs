@@ -230,12 +230,14 @@ impl AiHostilities {
 
 /// A victim chose to get away from a hit (its temperament answered Flee), or the host has its own reason to run:
 /// [`crate::flight`] starts from it.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct AiFleeRequest {
     pub victim: Entity,
     pub actor: ActorKey,
     /// Who hit it, when known.
     pub from: Option<PerceptTarget>,
+    /// Where the threat was, for an actor that has not placed it itself (its own awareness counts first).
+    pub at: Option<WorldPos>,
 }
 
 /// An actor's fight while the combat drive wins (module docs); the host's movement reads it.
@@ -290,38 +292,49 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&CHASE_REPLAN_M).bind_resource(|c: &mut C, v| c.0.chase_replan_m = v);
 }
 
+/// How an actor answers violence, for a host with its own reason to ask (a witnessed crime): what [`answer_hits`] does.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct AttackAnswers<'w> {
+    feeds: Res<'w, AiConcernFeeds>,
+    rules: Res<'w, AiConcernRules>,
+    relations: Res<'w, AiRelations>,
+}
+
+impl AttackAnswers<'_> {
+    /// `None`: the rules have no row for an attack.
+    #[must_use]
+    pub fn of(&self, actor: ActorKey) -> Option<AttackAnswer> {
+        let attacked = self.feeds.table.kind(ATTACKED_KIND)?;
+        Some(answer_attack(&self.rules.0, attacked, self.relations.0.temperament(actor)))
+    }
+}
+
 /// This tick's hits, answered by each victim's temperament (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub fn answer_hits(
     cfg: Res<AiCombatConfig>,
     clock: Res<AiPerceptClock>,
-    feeds: Res<AiConcernFeeds>,
-    rules: Res<AiConcernRules>,
-    relations: Res<AiRelations>,
+    answers: AttackAnswers,
     mut damaged: MessageReader<AiDamaged>,
     victims: Query<&AiActor, With<AiAwareness>>,
     sources: Query<(Option<&Perceivable>, Option<&AiActor>)>,
     mut book: ResMut<AiHostilities>,
     mut flee: MessageWriter<AiFleeRequest>,
 ) {
-    let Some(attacked) = feeds.table.kind(ATTACKED_KIND) else {
-        damaged.clear();
-        return;
-    };
     let now = clock.clock();
     for d in damaged.read() {
         let Ok(actor) = victims.get(d.victim) else { continue };
         let from = d.by.filter(|&by| by != d.victim).and_then(|by| sources.get(by).ok()).and_then(|(p, a)| source_target(p, a));
-        match answer_attack(&rules.0, attacked, relations.0.temperament(actor.0)) {
-            AttackAnswer::FightBack => {
+        match answers.of(actor.0) {
+            Some(AttackAnswer::FightBack) => {
                 if let Some(from) = from {
                     book.entry(actor.0).hit(from, d.harm, now, &cfg.0);
                 }
             }
-            AttackAnswer::Flee => {
-                flee.write(AiFleeRequest { victim: d.victim, actor: actor.0, from });
+            Some(AttackAnswer::Flee) => {
+                flee.write(AiFleeRequest { victim: d.victim, actor: actor.0, from, at: None });
             }
-            AttackAnswer::Cower => {}
+            Some(AttackAnswer::Cower) | None => {}
         }
     }
 }

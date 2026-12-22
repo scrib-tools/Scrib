@@ -157,6 +157,8 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   a load leaves nothing that would turn them into a fighter. It ends farther than `rally_m` and unseen for `rally_s` while
   standing, or `give_up_s` after the last blow, and the actor walks home. On in the game like `crime.witness.enabled`, whose
   gap it closes: without it a struck scholar just stands (decided by the agents, owner to confirm).
+- **Who starts one** (as built): a hit and a witnessed crime ask the same temperament answer (`AttackAnswers`), so whoever
+  would run from a blow runs from a crime too; the host may write `AiFleeRequest` for its own reason (a record's rating).
 - **Chased and cornered** (as built; decided by the agents, owner to confirm): `give_up_s` never ends a flight while the
   threat is known within `rally_m` and there is somewhere to run; whoever stood for `rally_s` with the threat that near is
   cornered and the clock ends it. A way that passes the threat nearer than `clear_m` is not taken (a dead end with the
