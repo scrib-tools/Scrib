@@ -153,7 +153,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-100).
   A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
   starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
-  (combat moves them, not `MoveIntent`) do not step aside yet.
+  (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
@@ -266,7 +266,7 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
-per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats` and `ai.gizmos` work in game on `AiActor` entities.
+per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats`, `ai.gizmos` and `ai.near [metres]` (what each actor nearby has noticed, whom and how it fights) work in game on `AiActor` entities.
 `ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why
 (directive source, origin, `until HH:MM` / `for N min`), tier colour, path line (`sf_ai_bevy/src/labels.rs` text and
 selection, `labels_draw.rs` drawing + `pick_in_view`; Morrowind names `mw_walkers_bevy/src/labels.rs`: nearest seat,
