@@ -1,0 +1,33 @@
+// A blow on bone: pale splinters and a little pale dust, no blood.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "hit_bone", value: (
+    max_distance_m: 40.0,
+    emitters: [
+      (
+        spawn: Burst(12),
+        shape: Cone(radius: 0.03, angle_deg: 75.0),
+        speed: (1.0, 3.5),
+        life_s: (0.4, 0.8),
+        gravity: 1.0,
+        drag: 0.8,
+        size_m: [(0.0, 0.014), (0.8, 0.014), (1.0, 0.0)],
+        color: [(0.0, (0.78, 0.72, 0.6, 1.0)), (1.0, (0.78, 0.72, 0.6, 0.8))],
+        facing: Velocity, stretch_s: 0.006,
+        capacity: 64,
+      ),
+      (
+        spawn: Burst(6),
+        shape: Sphere(radius: 0.04),
+        speed: (0.2, 0.6),
+        life_s: (0.3, 0.7),
+        gravity: -0.02,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.04), (1.0, 0.18)],
+        color: [(0.0, (0.75, 0.71, 0.62, 0.3)), (1.0, (0.75, 0.71, 0.62, 0.0))],
+        capacity: 64,
+      ),
+    ],
+  )),
+]

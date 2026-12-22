@@ -40,10 +40,12 @@ Tint: the magic effect's colour. The first entry of the spell speaks for cast, t
 defender, hit feel on or off. The effect is the `vfx` of the matching `sf.combat.hit_feel` row (`base/records/hit_feel.ron`; by weapon
 weight, tier, material); an id that is no effect is warned of at load and asks for nothing.
 
-- **Bodies**: `flesh` (also clothing, every creature), `light_armor`, `medium_armor`, `heavy_armor`: one worn slot picked per hit, the
+- **People**: `flesh` (also clothing), `light_armor`, `medium_armor`, `heavy_armor`: one worn slot picked per hit, the
   one the sound uses (`StruckMaterial`, `superfargoth/crates/sf_combat_bevy/src/feel.rs`).
+- **Creatures**: the record's blood type, 0 = `flesh`, n = `blood_<n>` (`blood_material`): 1 bone, 2 metal, 3-7 bleed. It changes only
+  the effect. A levelled list counts as the creature drawn for it.
 - **Guarded**: the type of the defender's held weapon (`long_blade_1h`, `bow`); bare hands: the body's.
-- No body is wood or stone: `hit_wood` serves light armour and wooden weapons, `hit_stone` nobody yet.
+- `hit_wood` serves light armour and wooden weapons, `hit_stone` nobody yet.
 
 ### Splashes
 
@@ -72,7 +74,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
 - Spells: only the player casts so far. In first person `cast`
   plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
-- Hits: a skeleton or a metal construct bleeds (creatures carry no material). A swing at a wall or a tree shows nothing: it tests bodies
+- Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`. A swing at a wall or a tree shows nothing: it tests bodies
   only, and no static knows its surface. An NPC that holds its record's own weapon guards as with bare hands.
 - Splashes: a puddle splashes like the sea. Somebody who dies in the water and falls over makes none, nor does a knocked-down or a
   Delirium body (no floater). The shore and the falls have their own.

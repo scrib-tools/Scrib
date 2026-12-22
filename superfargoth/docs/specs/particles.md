@@ -1,7 +1,7 @@
 # Particle effects from text files (CHAIN-2b)
 
 Design 2026-12-22; slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
-`sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only; clients play it from events.
+`sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only.
 
 ## Reuse check
 - **bevy_hanabi**: kept (owner). Its RON loader (`H/asset.rs:1105`) takes any registered modifier, but expressions are numbered
@@ -71,7 +71,7 @@ Kinds in `sf_fx`; no own record = id `default`.
   (`character.cpp:1590`, roll `spellcasting.cpp:343`). (D) Struck body: burst and hit; OpenMW: hit alone without an area
   (`:51`). Hit: `Applied.class` cast, power, item.
 - **`sf.combat.hit_feel`** (built, `mw_player_bevy/src/hit_feel.rs`): row per class, tier, material; `vfx` = effect id. From
-  `HitLanded`, hit feel on or off. Guard: its weapon's type.
+  `HitLanded`, feel on or off. Guard: its weapon's type; creature: blood type.
 - **`sf.fx.surface`**, id = surface name: `hit`. Not built: swings test bodies only (no static sweep), and
   every static is `SurfaceId::DEFAULT` (needs a table in the collision bake).
 - **`sf.fx.water`** (built, `mw_environment_bevy/src/water_fx.rs`), id `default`: `splash: [(from_j, effect)]`, `max_size`; ½mv², highest
