@@ -1,5 +1,5 @@
-//! The Morrowind UI theme (ROADMAP 2.2 U3): a `ui.theme` record plus its stylesheet, served by
-//! the builtin mod's VFS layer like any mod's content (hard rule 3), restyling the stock
+//! The Morrowind UI theme (ROADMAP 2.2 U3): a `ui.theme` record (`base/records/ui_themes.ron`)
+//! plus its stylesheet, served by the builtin mod's VFS layer like any mod's content (hard rule 3), restyling the stock
 //! `sf_ui_screens` screens through `sf_ui_css` with no code in them.
 //!
 //! - **Palette**: Morrowind.ini `[FontColor]` (`color_normal`, `color_link`, `color_answer`, ...)
@@ -16,30 +16,22 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use bevy_app::{App, Startup};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use mw_install::MorrowindIni;
-use sf_ui::ThemeId;
-use sf_ui_bevy::UiSettings;
-use sf_ui_css::{UiCssPlugin, UiCssSourcePlugin};
+use sf_records::RecordDb;
+use sf_ui::UiRegistry;
+use sf_ui_bevy::UiRegistryRes;
+use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin, UiCssSystems};
+use sf_ui_screens::ThemePlugin;
 use sf_vfs::{MemSource, Vfs};
 
-/// The theme's id (`theme-morrowind` root class).
-pub const THEME_ID: &str = "morrowind";
-/// Its stylesheet's VFS path.
+/// The game theme's stylesheet, as its record in `base/records/ui_themes.ron` names it.
 pub const STYLESHEET: &str = "ui/themes/morrowind/theme.css";
 /// The font, beside the sheet.
 const FONT: &str = "ui/themes/morrowind/MysticCards.ttf";
 const FONT_LICENSE: &str = "ui/themes/morrowind/MysticCardsFontLicense.txt";
-
-/// The `ui.theme` record (applied with the game's screen records).
-pub const THEME_RECORD: &str = r#"
-[[define]]
-kind = "ui.theme"
-id = "morrowind"
-value = { name = "theme-morrowind", stylesheet = "ui/themes/morrowind/theme.css", fonts = { body = ["Mystic Cards"] } }
-"#;
 
 /// Vanilla Morrowind.ini `[FontColor]` (GOTY install), the fallback for each missing key.
 pub const VANILLA_COLORS: &[(&str, [u8; 3])] = &[
@@ -128,26 +120,41 @@ pub fn add_source(app: &mut App, vfs: Arc<Vfs>) {
     app.add_plugins(UiCssSourcePlugin::new(sf_vfs::bevy::asset_source(vfs)));
 }
 
-/// After `SfUiPlugin`: styling on, Morrowind theme selected.
-pub fn add(app: &mut App) {
+/// After `SfUiPlugin` and the game's registry: styling on, with the themes and presets of `db` (every loaded mod's, the later
+/// wins), the style sheets of the mods and the player's theme (`ui.theme.active`; the game's own is an `sf.tunable` record).
+///
+/// `ThemeDef::fonts` reaches nothing: books and notes measure their pages with `RichTextTheme`, whose font is not the
+/// theme's today, so setting it would change every page of the default look.
+pub fn add(app: &mut App, db: &RecordDb) {
     if !app.world().contains_resource::<sf_ui_css::UiCssRootDir>() {
         warn!("ui theme off: no CSS content source (ui_theme::add_source before DefaultPlugins)");
         return;
     }
-    app.add_plugins(UiCssPlugin);
-    let mut settings = app.world().get_resource::<UiSettings>().cloned().unwrap_or_default();
-    settings.theme = ThemeId::from(THEME_ID);
-    app.insert_resource(settings);
-    app.add_systems(Startup, no_focus_ring);
+    app.add_plugins((UiCssPlugin, ThemePlugin));
+    app.world_mut().resource_mut::<UiCssSheets>().mods = crate::mods::ui_sheets();
+    app.world_mut().resource_mut::<UiRegistryRes>().0.set_looks(looks(db));
+    app.add_systems(Update, live_looks.before(UiCssSystems));
 }
 
-/// The sheet shows focus Morrowind's way (`.sf-button:focus-visible` takes the "over" colour),
-/// so the framework's fallback outline goes.
-fn no_focus_ring(colors: Option<ResMut<sf_ui_screens::ScreenColors>>) {
-    if let Some(mut colors) = colors {
-        colors.focus_ring = None;
+/// The looks (`ui.theme`, `ui.preset`) of `db`; what is wrong with them is said here, once.
+fn looks(db: &RecordDb) -> UiRegistry {
+    let (looks, conflicts) = UiRegistry::build(db);
+    for conflict in conflicts {
+        warn!("ui looks: {conflict}");
+    }
+    looks
+}
+
+/// The looks again after a saved record file (dev builds).
+fn live_looks(live: Option<Res<crate::hot_reload::LiveRecords>>, mut registry: ResMut<UiRegistryRes>) {
+    if let Some(live) = live.filter(DetectChanges::is_changed) {
+        registry.0.set_looks(looks(&live.0));
     }
 }
+
+#[cfg(test)]
+#[path = "ui_theme_mod_tests.rs"]
+mod mod_tests;
 
 #[cfg(test)]
 mod tests {
@@ -244,7 +251,7 @@ mod tests {
             .init_resource::<ManualTextureViews>()
             .init_resource::<bevy::input_focus::InputFocus>()
             .init_resource::<bevy::input_focus::InputFocusVisible>()
-            .insert_resource(sf_ui_css::UiCssSheets { framework: vec![STYLESHEET.to_owned()], ..Default::default() });
+            .insert_resource(UiCssSheets { framework: vec![STYLESHEET.to_owned()], ..Default::default() });
         app.finish();
         let label = app.world_mut().spawn((Text::new(line.clone()), Node::default())).id();
         app.world_mut().spawn((sf_ui_bevy::UiScreenRoot("menu".into()), Node::default())).add_child(label);

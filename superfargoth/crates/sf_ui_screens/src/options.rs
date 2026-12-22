@@ -716,7 +716,7 @@ impl OptionsModel {
 }
 
 /// `move_speed` / `move-speed` / `ui.move_speed` as "Move speed".
-fn readable(id: &str) -> String {
+pub(crate) fn readable(id: &str) -> String {
     let id = id.rsplit('.').next().unwrap_or(id);
     let spaced = id.replace(['_', '-'], " ");
     let mut chars = spaced.chars();

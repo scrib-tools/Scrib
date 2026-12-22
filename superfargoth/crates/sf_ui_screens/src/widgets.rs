@@ -85,9 +85,10 @@ pub struct ScreenColors {
     pub worse: Color,
     /// Over the land of a map nobody explored yet; opaque.
     pub map_cover: Color,
-    /// Outline of the focused part while focus is visible; `None` for a theme that shows focus
-    /// itself (`:focus-visible`).
+    /// Outline of the focused part while focus is visible; `None`: never.
     pub focus_ring: Option<Color>,
+    /// The theme in force shows focus itself (`:focus-visible`), so there is no outline ([`crate::ThemePlugin`] keeps it).
+    pub theme_shows_focus: bool,
     pub font_size: f32,
     /// The HUD's aiming reticle: its size with nothing drawn, its line (px), and its size at full draw as a share of the first.
     pub reticle: f32,
@@ -116,6 +117,7 @@ impl Default for ScreenColors {
             worse: Color::srgb(1.0, 0.58, 0.52),
             map_cover: Color::srgb(0.89, 0.82, 0.66),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),
+            theme_shows_focus: false,
             font_size: 18.0,
             reticle: 48.0,
             reticle_line: 2.0,
@@ -549,7 +551,7 @@ pub(crate) fn sync_bars(
 
 /// The fallback focus ring: an outline on the focused part while focus is visible (pad or key
 /// navigation, never after the mouse: `InputFocusVisible`). Themes restyle `:focus-visible`;
-/// [`ScreenColors::focus_ring`] `None` turns the outline off for a theme that does.
+/// [`ScreenColors::theme_shows_focus`] turns the outline off for a theme that does.
 pub(crate) fn focus_ring(
     mut commands: Commands,
     focus: Res<InputFocus>,
@@ -558,7 +560,7 @@ pub(crate) fn focus_ring(
     parts: Query<(), With<UiPart>>,
     mut ringed: Local<Option<Entity>>,
 ) {
-    let shown = colors.focus_ring.is_some() && visible.is_some_and(|v| v.0);
+    let shown = colors.focus_ring.is_some() && !colors.theme_shows_focus && visible.is_some_and(|v| v.0);
     let now = focus
         .get()
         .filter(|e| shown && parts.contains(*e));

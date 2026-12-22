@@ -83,7 +83,7 @@ Binds the mod contract ([full text](archive/ui-history.md#r2b-bevy_flair-licence
   and picking's `Hovered` (required component, `sf_ui_css`), so themes style `:hover`, `:active` (the widget's
   `Pressed`) and `:focus-visible` (`InputFocusVisible`: on for pad and arrow-key navigation, off once the mouse
   is used, `sf_ui_bevy` device/nav). The code focus ring (`ScreenColors::focus_ring`) follows the same rule;
-  a theme that shows focus itself sets it to `None`.
+  a theme that shows focus itself says so (`shows_focus`) and has none.
 
 ## Stack decision
 
@@ -326,6 +326,21 @@ What the code does where it differs from the sketches above. Details, tests and 
   `audio_volume_key`/`audio_muted_key`; audio.md "Volume mixer"). A record with a built-in's id retunes it.
 - **Not done yet**: `UiSettings` isn't fed from `ui.setting` values; Lua (parked). (The game app now calls
   `insert_from_profile`; U6 added PlayStation/Switch glyph names.)
+
+### Themes from mods
+
+As built 2026-12-22 (decided by the agents, owner to confirm). A mod adds a theme with a record and a sheet, no code:
+
+```ron
+define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "ui/dusk/theme.css", based_on: "the_games_theme"))
+```
+
+- `based_on`: the base's sheets first, then this one's, all in layer `theme`; high contrast sheets after all of them. The root
+  class is the picked theme's only (`theme-dusk`).
+- `shows_focus`: the sheet lights the focused part, so no framework ring; not said: as the base, else the ring.
+- `ui.theme.active` holds the pick, live. The game names its own with an `sf.tunable` record. An unknown id shows the game's own,
+  stays stored and is offered as "(not installed)".
+- A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.
 
 ### Fallback fonts (BG-427, 2026-12-22)
 

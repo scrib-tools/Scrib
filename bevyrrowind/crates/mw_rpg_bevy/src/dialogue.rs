@@ -1340,10 +1340,8 @@ pub(crate) fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("UI record kinds register");
     let base = db.add_source("bevyrrowind", &[]);
-    for (records, what) in [(SCREENS, "game screens"), (mw_boot_bevy::ui_theme::THEME_RECORD, "UI theme")] {
-        let outcome = apply_record_file(&mut db, base, records, RecordFormat::Toml).expect(what);
-        assert!(outcome.errors.is_empty(), "{what}: {:?}", outcome.errors);
-    }
+    let outcome = apply_record_file(&mut db, base, SCREENS, RecordFormat::Toml).expect("game screens");
+    assert!(outcome.errors.is_empty(), "game screens: {:?}", outcome.errors);
     UiRegistry::build(&db).0
 }
 
@@ -1408,7 +1406,7 @@ pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vfs: Option<&sf_vfs::Vfs>) {
     let Some(db) = db else { return };
     let hz = app.world().get_resource::<bevy_time::Time<bevy_time::Fixed>>().map_or(DEFAULT_TICK_HZ, barks::fixed_hz);
-    let mut rpg = match Rpg::new_with(db, hz, &pack_texts(vfs)) {
+    let mut rpg = match Rpg::new_with(Arc::clone(&db), hz, &pack_texts(vfs)) {
         Ok(r) => r,
         Err(e) => {
             warn!("dialogue off: {e}");
@@ -1480,8 +1478,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     pin::add(app);
     walk_away::add(app);
     crate::quest_track::add(app);
-    // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
-    mw_boot_bevy::ui_theme::add(app);
+    // The player's theme over the stock screens (records and sheets: the builtin mod's and every other mod's).
+    mw_boot_bevy::ui_theme::add(app, &db);
 }
 
 /// An actor's key: its placement id (stable across cell loads, what saves address), else the

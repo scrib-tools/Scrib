@@ -21,8 +21,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
-- **Morrowind theme**: `mw_boot_bevy/src/ui_theme.rs:121` `add` selects `theme-morrowind`; sheet =
-  `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`:88`, `:106`).
+- **Themes**: `ui.theme` records of every loaded mod (the game's: `bevyrrowind/base/records/ui_themes.ron`), taken by `mw_boot_bevy/src/ui_theme.rs` `add`
+  (`UiRegistry::set_looks`; again after a saved record file in dev builds). `based_on` puts the base's sheets first in the same layer
+  (`UiRegistry::theme_chain`); an unknown base or a circle is left out and warned once. The pick is `ui.theme.active`
+  (Options, Interface): `sf_ui_screens/src/theme.rs` `ThemePlugin` writes `UiSettings::theme`, offers the choices (`options_from: "ui.themes"`) and
+  turns the framework's focus ring off for a theme with `shows_focus`. An id nobody defines shows the game's own (`sf.tunable` record) and stays
+  stored. A mod's `[ui] styles` sheets come from `mw_boot_bevy::mods::ui_sheets`. `ThemeDef::fonts`, `icons`, `sounds`, `presets` have no reader.
+- **The game's sheet**: `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`ui_theme.rs` `tokens`) and the packed frames (`FRAMES_IMPORT`).
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.

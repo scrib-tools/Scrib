@@ -57,6 +57,9 @@ workspace-hack.workspace = true
 # Real text layout of the theme's font (`ui_theme.rs`).
 bevy = { workspace = true, features = ["ui"] }
 sf_base.workspace = true
+# A made-up mod with a theme, picked (`ui_theme_mod_tests.rs`).
+sf_tunables_bevy.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

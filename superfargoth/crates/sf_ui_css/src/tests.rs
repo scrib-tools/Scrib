@@ -247,3 +247,28 @@ fn a_themes_font_borrows_missing_signs_from_the_fallback_folder() {
     assert!(run_until(&mut app, |app| styled(app) && drawn(app) == (2, 0)), "{:?}", drawn(&app));
     assert_eq!(app.world().resource::<sf_ui_bevy::FallbackFonts>().0.len(), 1);
 }
+
+/// A theme on top of another changes what it says, is on the root by its class, and leaves nothing behind when it goes.
+#[test]
+fn a_theme_over_its_base_restyles_live_and_leaves_nothing() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("plain.css"), "#target { left: 10px; }");
+    content.insert_asset_text(Path::new("warm.css"), ".theme-warm #target { left: 20px; top: 5px; }");
+    let mut app = app(&content);
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_look_kinds(&mut db).unwrap();
+    let source = db.add_source("zoo", &[]);
+    let rows = r#"[define(kind: "ui.theme", id: "plain", value: (name: "a", stylesheet: "plain.css")),
+        define(kind: "ui.theme", id: "warm", value: (name: "b", stylesheet: "warm.css", based_on: "plain"))]"#;
+    sf_records::apply_record_file(&mut db, source, rows, sf_records::RecordFormat::Ron).unwrap();
+    app.insert_resource(sf_ui_bevy::UiRegistryRes(sf_ui::UiRegistry::build(&db).0));
+    spawn_screen(&mut app);
+    for (theme, want) in [("plain", (Val::Px(10.0), Val::Auto)), ("warm", (Val::Px(20.0), Val::Px(5.0))), ("plain", (Val::Px(10.0), Val::Auto))] {
+        app.world_mut().resource_mut::<sf_ui_bevy::UiSettings>().theme = theme.into();
+        let seen = |app: &mut App| {
+            let mut q = app.world_mut().query::<(&Name, &Node)>();
+            q.iter(app.world()).find(|(n, _)| n.as_str() == "target").map(|(_, n)| (n.left, n.top))
+        };
+        assert!(run_until(&mut app, |app| seen(app) == Some(want)), "{theme}: {:?}", seen(&mut app));
+    }
+}

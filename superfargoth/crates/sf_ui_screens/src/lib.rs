@@ -85,6 +85,7 @@ pub mod map_screen;
 pub mod sheet_screen;
 pub mod slide;
 pub mod sweet_spot_screen;
+pub mod theme;
 pub mod trade;
 pub mod wear;
 mod wear_drag;
@@ -150,6 +151,7 @@ pub use trade::{
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
 pub use sweet_spot_screen::{SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotParts, SweetSpotScreen};
+pub use theme::ThemePlugin;
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
 pub use wear_drag::BodyAsk;
 pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};

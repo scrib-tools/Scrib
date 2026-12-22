@@ -930,14 +930,11 @@ pub(crate) mod tests {
         app_with_first(
             |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
             |app| {
-                let mut db = RecordDb::new();
-                sf_ui::register_kinds(&mut db).expect("UI kinds");
-                let base = db.add_source("base", &[]);
-                sf_records::apply_record_file(&mut db, base, mw_boot_bevy::ui_theme::THEME_RECORD, sf_records::RecordFormat::Toml).expect("theme");
-                app.world_mut().resource_mut::<UiRegistryRes>().0.extend_themes(&UiRegistry::build(&db).0);
+                let db = std::sync::Arc::new(mw_mods::base_record_db());
                 // The cascade reads the windows' messages.
                 app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
-                mw_boot_bevy::ui_theme::add(app);
+                mw_boot_bevy::ui_theme::add(app, &db);
+                crate::quality_presets::reapply_mod_records(app, Some(db));
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
                 if look != "classic" {

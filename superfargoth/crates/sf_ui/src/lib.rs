@@ -59,6 +59,7 @@ mod registry;
 mod rich_text;
 mod settings;
 mod stack;
+mod theme;
 mod view_model;
 mod virtual_list;
 
@@ -78,6 +79,8 @@ mod tests_mods;
 mod tests_notify;
 #[cfg(test)]
 mod tests_text;
+#[cfg(test)]
+mod tests_theme;
 #[cfg(test)]
 mod tests_settings_v2;
 #[cfg(test)]
@@ -117,7 +120,7 @@ pub use paginate::{
 };
 pub use presets::{CUSTOM_LEVEL, PresetError, apply_level, derived_level, sync_driver};
 pub use rebind::{CAPTURE_TIMEOUT, CaptureFrame, RebindEvent, Rebinder};
-pub use records::{Covers, Layer, register_kinds};
+pub use records::{Covers, Layer, register_kinds, register_look_kinds};
 pub use registry::{Def, Severity, UiConflict, UiRegistry};
 pub use rich_text::{
     Align, Block, ImageRef, Inline, OBJECT_REPLACEMENT, Paragraph, Rgba8, RichDoc, RunStyle,
@@ -128,5 +131,6 @@ pub use settings::{
     audio_volume_key,
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};
+pub use theme::{THEME_ACTIVE, THEME_TUNABLES, THEMES};
 pub use view_model::{UiValue, ViewModel};
 pub use virtual_list::{ListFrame, RowBinding, VirtualList};

@@ -118,7 +118,7 @@ impl Plugin for UiCssPlugin {
             .init_resource::<UiRegistryRes>()
             .add_systems(
                 Update,
-                (compose_root, (attribute_errors, style_roots, apply_classes))
+                (compose_root, attribute_errors, (style_roots, apply_classes))
                     .chain()
                     .in_set(UiCssSystems),
             );
@@ -205,6 +205,9 @@ pub struct UiCssState {
     root_classes: Vec<String>,
     /// Root classes changed since `apply_classes` last ran.
     roots_dirty: bool,
+    /// Root classes changed with the sheet: they go on once it is reloaded. A rule that stops matching before that leaves its
+    /// values on the nodes (flair resets them on a reload, from what still matches).
+    roots_wait: bool,
     input: &'static str,
 }
 
@@ -242,12 +245,16 @@ fn composition(
     } else {
         classes.push(format!("preset-{}", settings.preset.as_str()));
     }
-    if let Some(theme) = registry.0.theme(settings.theme.as_str()) {
+    // The themes it is based on first, then itself; the high contrast sheets after all of them.
+    let chain = registry.0.theme_chain(settings.theme.as_str());
+    for theme in &chain {
         c.theme(Some(theme.owner.as_str()), theme.def.stylesheet.clone());
-        if settings.high_contrast
-            && let Some(path) = theme.def.variants.get(HIGH_CONTRAST_VARIANT)
-        {
-            c.theme(Some(theme.owner.as_str()), path.clone());
+    }
+    if settings.high_contrast {
+        for theme in &chain {
+            if let Some(path) = theme.def.variants.get(HIGH_CONTRAST_VARIANT) {
+                c.theme(Some(theme.owner.as_str()), path.clone());
+            }
         }
     }
     classes.push(format!("theme-{}", settings.theme.as_str()));
@@ -292,15 +299,16 @@ fn compose_root(
     }
     let (composition, classes) = composition(&sheets, &settings, &registry);
     let composed = composition.compose(CONTENT_SOURCE);
+    let same = state.composed.as_ref().is_some_and(|c| c.css == composed.css);
     if state.root_classes != classes {
         state.root_classes = classes;
-        state.roots_dirty = true;
+        if first || same && !state.roots_wait {
+            state.roots_dirty = true;
+        } else {
+            state.roots_wait = true;
+        }
     }
-    if state
-        .composed
-        .as_ref()
-        .is_some_and(|c| c.css == composed.css)
-    {
+    if same {
         return;
     }
     dir.0
@@ -366,9 +374,10 @@ fn take_fallback_fonts(
 fn attribute_errors(
     mut failed: MessageReader<AssetLoadFailedEvent<StyleSheet>>,
     mut events: MessageReader<AssetEvent<StyleSheet>>,
-    state: Res<UiCssState>,
+    mut state: ResMut<UiCssState>,
     mut report: ResMut<UiCssReport>,
 ) {
+    let state = &mut *state;
     let Some(composed) = &state.composed else {
         failed.clear();
         events.clear();
@@ -381,6 +390,10 @@ fn attribute_errors(
         else {
             continue;
         };
+        if state.roots_wait && state.root.as_ref().is_some_and(|h| h.id() == *id) {
+            state.roots_wait = false;
+            state.roots_dirty = true;
+        }
         if let Some((path, _)) = state.probes.iter().find(|(_, h)| h.id() == *id) {
             let before = report.issues.len();
             report.issues.retain(|i| i.path != *path);
