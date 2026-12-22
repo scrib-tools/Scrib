@@ -32,6 +32,8 @@
 //!   weapon wear, contents risk), the `Bashed` event and its `bash_seed`.
 //! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
 //!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
+//! - [`outcome`]: what a use does, as data (`sf.interact.outcome`): `Outcome` (needs, states, noise, the names the
+//!   host carries out), `Outcomes::resolve` over the bindings' matching.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
 //! - [`life`]: activity model 2: bases, riders, goals, weighted moves, state on things, the runner (`Wanted` / `Report`).
 //! - [`params`]: the core's tunables as plain fields (`interact.*`, bound by `sf_interaction_bevy`).
@@ -57,6 +59,7 @@ pub mod mannerism;
 pub mod noise;
 pub mod npc;
 pub mod object_use;
+pub mod outcome;
 pub mod params;
 pub mod performer;
 pub mod prompt;
@@ -97,6 +100,7 @@ pub use light::{
     VERB_RELIGHT, VERB_SNUFF,
 };
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
+pub use outcome::{HostEffects, Need, NoiseMade, Outcome, Outcomes};
 pub use params::InteractParams;
 pub use prompt::{Commit, CommitRules, PromptSlots, distinct_verbs, list_rows, list_too_long, prompt_slots};
 pub use rest::{VERB_LIE, VERB_SLEEP};
@@ -142,6 +146,8 @@ mod tests_measure;
 mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
+#[cfg(test)]
+mod tests_outcome;
 #[cfg(test)]
 mod tests_performer;
 #[cfg(test)]
