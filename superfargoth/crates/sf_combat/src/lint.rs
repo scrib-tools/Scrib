@@ -62,7 +62,7 @@ impl TelegraphFloors {
 pub enum SheetWarning {
     /// The move's windup is shorter than its floor.
     TelegraphBelowFloor { tactics: String, mov: String, startup_s: f32, floor_s: f32 },
-    /// A row names a move the sheet does not have (the picker never picks it).
+    /// A row or its chain names a move the sheet does not have (the picker never picks it).
     MoveMissing { tactics: String, mov: String },
 }
 
@@ -82,6 +82,9 @@ impl fmt::Display for SheetWarning {
 pub fn telegraph(id: &str, tactics: &Tactics, sheet: &CompiledSheet, floors: &TelegraphFloors) -> Vec<SheetWarning> {
     let mut out = Vec::new();
     for row in &tactics.rows {
+        for (mov, ..) in row.chain.iter().filter(|(mov, ..)| !sheet.moves.moves.contains_key(&sheet.rule_key(mov))) {
+            out.push(SheetWarning::MoveMissing { tactics: id.to_owned(), mov: mov.clone() });
+        }
         let Some(spec) = sheet.moves.moves.get(&sheet.rule_key(&row.mov)) else {
             out.push(SheetWarning::MoveMissing { tactics: id.to_owned(), mov: row.mov.clone() });
             continue;

@@ -67,9 +67,17 @@ impl PackTexts {
     /// The three files as one pack, replies first.
     pub fn pack(&self) -> Result<(crate::replies::PackReplies, DialoguePack), String> {
         let replies = crate::replies::PackReplies::parse(&self.replies).map_err(|e| format!("{REPLIES_PATH}: {e}"))?;
+        // A record file may leave a rule's `id` out; these files have nobody to fill it in.
+        let file = |path: &str, text: &str| {
+            let pack = DialoguePack::parse(text).map_err(|e| format!("{path}: {e}"))?;
+            match pack.rules.iter().find(|r| r.id.as_str().is_empty()) {
+                Some(rule) => Err(format!("{path}: a rule about {:?} has no `id`", rule.concept)),
+                None => Ok(pack),
+            }
+        };
         let mut pack = replies.to_pack();
-        pack.extend(DialoguePack::parse(&self.checks).map_err(|e| format!("{CHECKS_PATH}: {e}"))?);
-        pack.extend(DialoguePack::parse(&self.chat).map_err(|e| format!("{CHAT_PATH}: {e}"))?);
+        pack.extend(file(CHECKS_PATH, &self.checks)?);
+        pack.extend(file(CHAT_PATH, &self.chat)?);
         Ok((replies, pack))
     }
 }

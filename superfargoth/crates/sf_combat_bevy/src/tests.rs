@@ -13,10 +13,7 @@ use sf_action::{
 };
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, ActionTick, SfActionPlugin};
 use sf_anim::{SocketTrack, Trs};
-use sf_combat::{
-    CombatRules, CompiledSheet, Contact, Defense, Fighter, HurtShape, Offense, Outcome, Pool, PoolDelta, RegenState, StandardRules, Swing,
-    SwingPlan, Tier, Vitals,
-};
+use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, Tier, Vitals};
 use sf_controller::{GroundHit, GroundProbe, HeightSurface, Locomotion, MoverParams, ProbeQuery, TerrainProbe};
 use sf_coords::WorldPos;
 
@@ -137,28 +134,6 @@ impl GroundProbe for Flat {
     }
 }
 
-/// The modern rules as a resource.
-#[derive(Resource, Default)]
-struct Rules(StandardRules);
-
-impl CombatRules for Rules {
-    fn begin_swing(&self, swing: &Swing) -> SwingPlan {
-        self.0.begin_swing(swing)
-    }
-    fn resolve_contact(&self, contact: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
-        self.0.resolve_contact(contact, attacker, defender)
-    }
-    fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
-        self.0.can_start(who, class)
-    }
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
-        self.0.cost(who, base, strength)
-    }
-    fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
-        self.0.regen(who, state)
-    }
-}
-
 pub(crate) const ATTACKER: CharacterId = CharacterId(1);
 pub(crate) const DUMMY: CharacterId = CharacterId(2);
 
@@ -204,13 +179,13 @@ pub(crate) fn app() -> App {
     let mut data = CombatData { sockets: sockets(), ..CombatData::default() };
     data.movesets.insert(sheet.clone());
     let mut app = App::new();
-    app.add_plugins((TimePlugin, SfActionPlugin::<Flat>::default(), SfCombatPlugin::<Rules>::default()))
+    app.add_plugins((TimePlugin, SfActionPlugin::<Flat>::default(), SfCombatPlugin::<StandardCombat>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Flat(TerrainProbe(Plane)))
         .insert_resource(ActionRules { rules: rules.build().expect("rules build"), slots: Box::new(slots) })
         .insert_resource(data)
         .insert_resource(Sheet(sheet))
-        .init_resource::<Rules>()
+        .init_resource::<StandardCombat>()
         .init_resource::<Log>()
         .add_systems(FixedUpdate, script.in_set(ActionSystems::Command))
         .add_systems(FixedUpdate, log.in_set(CombatSystems::Apply));
@@ -558,4 +533,10 @@ fn a_whiff_reads_as_one_line() {
         whiff_line("player", "sword_1h.heavy1", 0, "partner", WhiffReason::OutOfReach { dist: 2.31, reach: 1.85 }),
         "combat whiff: player sword_1h.heavy1 hit 0 missed partner: out of reach (2.31 m away, the blade reaches 1.85 m)"
     );
+}
+
+#[test]
+fn a_swing_reads_as_one_line() {
+    let b = Begun { who: CharacterId(1), mov: RuleKey(7), foe: CharacterId(2), dist_m: 1.237, off_deg: 12.4, locked: true };
+    assert_eq!(b.line("player", "sword_1h.light1", "partner"), "combat swing: player sword_1h.light1 at partner, 1.24 m away, 12 degrees off, locked on");
 }
