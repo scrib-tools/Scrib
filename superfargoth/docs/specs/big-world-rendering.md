@@ -367,15 +367,17 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.aggregate.end_px` | 1.5 | 0.25-16 | px | Guess | Live |
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
-| `bigworld.impostor.max_instances` | 250 000 | 1 k-2 M | count | Guess (stand at High + headroom) | Restart |
 | `bigworld.mesh.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
 | `bigworld.mesh.max_instances` | 16 384 | 256-65 536 | count | Guess (all species together; 220/ha at 1440 lines is ~7 k, so 4 096 was too few) | Live |
 | `bigworld.mesh.update_m` | 1 | 0-16 | m | Guess | Live |
 | `bigworld.trees.tiles_in_flight` | 16 | 1-256 | count | Guess | Live |
 | `bigworld.stand_in.trunk_width` | 0.06 | 0-0.5 | ratio | Guess | Live |
 | `bigworld.stand_in.trunk_albedo` | 0.09, 0.06, 0.04 | 0-1 | ratio | Guess | Live |
-| `bigworld.impostor.atlas_px` | 1024 | 256-4096 | px | Industry: Fortnite 2048², 12×12 | Restart (rebake) |
-| `bigworld.impostor.frames` | 12 | 4-16 | count | Industry: Fortnite 12×12 | Restart (rebake) |
+| `bigworld.impostor.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.impostor.frame_px` | 64 | 16-128 | px | Guess (texel-aligned to the last mip read) | Live (pictures again) |
+| `bigworld.impostor.alpha_cutoff` | 0.5 | 0.05-0.95 | ratio | Guess | Live |
+| `bigworld.impostor.depth_equal` | true | bool | - | Industry: UE `r.EarlyZPassOnlyMaterialMasking` | Live |
+| `bigworld.impostor.frames` | 16 | 4-24 | count | Guess (Fortnite 12×12; 16 × 64 px = 1024²) | Live (pictures again) |
 | `bigworld.shadow.impostors` | false | bool | - | Ledger 2026-11-26 (BW-2b: masked cards in the cascades 1.24 ms); `true` is the owner's A/B arm | Live |
 | `bigworld.shadow.proxy` | true | bool | - | Owner(2026-11-26), BW1 | Live |
 | `bigworld.shadow.mesh_lod_bias` | 1 | 0-4 | levels | Guess (HZD: one fixed shadow LOD per cascade) | Live |
@@ -488,8 +490,14 @@ slices append their detail there and keep a few lines here.
 - **T1, the parts it shares (first step of BW-4; 2026-12-22):** `canopy_math::rank(seed)` and its shader twin `canopy_rank`: a
   tree is drawn by the instanced tiers while `rank < keep(d)`, the ground draws the rest; ranks are one-to-one with the 16-bit
   seed, so a source must spread its seeds. `sf_lod_bevy`: `OctaShaderPlugin` (`octa.wesl`, the view mapping without bindings) and
-  `atlas_arrays` (`atlas.rs`), both usable without the far field. Not built: the capture per species, the material, its
-  tunables, the block of trees. Nothing draws T1 yet.
+  `atlas_arrays` (`atlas.rs`), both usable without the far field.
+- **T1, pictures and material (S2 of BW-4; 2026-12-22):** `TreeImpostorsPlugin` (`impostor.rs`; `bigworld.impostor.enabled`, off,
+  and not added in the game yet) pictures each species from T0's stand-in on a worker thread and keeps one
+  `TreeImpostorMaterial` for all. A slot is a cluster of 128 cards (tag = block << 12 | cluster); its trees are 16-byte
+  instances in a storage buffer (`blocks.rs`: header, then the tile's trees by rank). The vertex shader thins by rank and
+  brings a card in under its mesh, whole `mesh.update_m` before the mesh ends. Cut-out in the camera prepass only, main pass
+  depth-equal, no shadow. Seen by a device test only: one fixed block against T0's meshes. Missing: the tiles around the
+  camera that fill the blocks (S3), weather and terrain shadow past the cascades on the cards, any look, any ms.
 <!-- /agent-summary -->
 
 ## Risks and open questions

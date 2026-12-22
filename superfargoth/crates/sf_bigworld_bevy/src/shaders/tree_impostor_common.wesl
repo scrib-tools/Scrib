@@ -115,6 +115,7 @@ fn card_sample(in: Card) -> ImpostorSample {
 
 // Copied from `bevy_pbr::render::pbr_functions` (`DITHER_THRESHOLD_MAP`, `visibility_range_dither`), which compiles only for
 // meshes with a `VisibilityRange`: 4x4 ordered dither, https://en.wikipedia.org/wiki/Ordered_dithering#Threshold_map
+// tunables: const (the 4x4 Bayer matrix)
 const DITHER_THRESHOLD_MAP: vec4<u32> = vec4<u32>(0x0a020800u, 0x060e040cu, 0x09010b03u, 0x050d070fu);
 
 // Whether this pixel of the card is not there: still the mesh's (`level`), or not the tree.
