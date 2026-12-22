@@ -42,6 +42,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Example mod: `mw_mods/data/examples/interact_example.ron` (not loaded). Over the real install (`tests_reach.rs`,
   IN48e/f): the example validates with zero issues, and a temp mod file gives a Tradehouse static "Read" through a
   dev rebuild, deleted -> gone.
+- **What a use does, from data (IN49a).** An `sf.interact.outcome` record (`sf_interaction/src/outcome.rs`) answers a verb on
+  the objects it matches: `needs` refuse the use in the gates (text key: `InteractionData::reason_text`), else its states
+  go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
+  `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
+  own default still runs. No game reads the message yet (IN49b). Spec: `interaction-outcomes.md`.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
