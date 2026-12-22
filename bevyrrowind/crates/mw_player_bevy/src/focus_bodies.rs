@@ -6,15 +6,14 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use sf_physics::BodyId;
-use sf_script::Handle as ScriptHandle;
 use sf_ui_bevy::UiLocalizer;
-use sf_world::WorldspaceId;
+use sf_world::{PlacementId, WorldspaceId};
 
 /// One such body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FocusBody {
     /// The placement id its def is indexed under.
-    pub handle: ScriptHandle,
+    pub placement: PlacementId,
     /// The def's record id: what the prompt calls its record, and where its name's text key comes from ([`name_key`]).
     pub record: String,
     /// Its name where the locale has none.
@@ -35,10 +34,10 @@ impl FocusBodies {
         self.0.get(worldspace)?.get(&body)
     }
 
-    /// The body listed for `handle`.
+    /// The body listed for `placement`.
     #[must_use]
-    pub fn by_handle(&self, worldspace: &WorldspaceId, handle: ScriptHandle) -> Option<&FocusBody> {
-        self.0.get(worldspace)?.values().find(|b| b.handle == handle)
+    pub fn of(&self, worldspace: &WorldspaceId, placement: PlacementId) -> Option<&FocusBody> {
+        self.0.get(worldspace)?.values().find(|b| b.placement == placement)
     }
 
     /// The level is gone, its bodies with it.

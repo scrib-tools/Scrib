@@ -1300,7 +1300,7 @@ fn update_focus(
     // keeps placement -> body).
     let owner = |body: BodyId| {
         if let Some(b) = listed.get(&here.worldspace, body) {
-            return Some(b.handle);
+            return Some(ScriptHandle(b.placement.0));
         }
         let s = streaming.as_deref()?;
         placements
@@ -1314,7 +1314,7 @@ fn update_focus(
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
-    if let Some(b) = listed.by_handle(&here.worldspace, handle) {
+    if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
         let name = focus_bodies::name(b, localizer.as_deref());
         focus.target = Some(FocusTarget { handle, record: b.record.clone(), name, verb: None, distance, extras: PromptExtras::default() });
         return;

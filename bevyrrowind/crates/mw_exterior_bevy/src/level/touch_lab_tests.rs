@@ -1,4 +1,4 @@
-//! IN49b: the touch lab as the player meets it. The shipped level, records and texts, the bodies `level::spawn` makes, the
+//! `IN49b`: the touch lab as the player meets it. The shipped level, records and texts, the bodies `level::spawn` makes, the
 //! game's focus ray and prompt, a tap of the interact button (CONTRIBUTING "A check is proven reachable first"). No install is
 //! needed: the items the records name are made up here under the real ids.
 
@@ -135,6 +135,7 @@ fn prompt(app: &App) -> Option<(String, String, Option<String>)> {
     Some((t.verb.as_deref()?.to_owned(), t.name.clone(), t.extras.secondary.as_deref().map(str::to_owned)))
 }
 
+#[allow(clippy::unnecessary_wraps)] // as `prompt` gives it
 fn offers(verb: &str, name: &str, second: Option<&str>) -> Option<(String, String, Option<String>)> {
     Some((verb.into(), name.into(), second.map(str::to_owned)))
 }

@@ -27,13 +27,12 @@ use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, Material, Shape};
-use sf_physics::{BodyDesc, BodyKind, Layer, MeshShape, ShapeRef};
+use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_world::{IndexParams, IndexReader, MemoryIndex, Placement, WorldIndex, WorldspaceId, build_directory, build_pages};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_app_bevy::WorldAlive;
 use sf_app_bevy::bevy_state::prelude::{OnEnter, OnExit};
-use sf_script_bevy::sf_script::Handle as ScriptHandle;
 use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
@@ -420,10 +419,6 @@ fn spawn(
     // What the player can aim at: each hook object's body, under the placement its def is indexed at (BG-240).
     aims.clear();
     let points = sf_level_bevy::points::points(level);
-    let aim = |i: usize, name: &str| {
-        let p = points.iter().find(|p| p.index == i)?;
-        Some(FocusBody { handle: ScriptHandle(p.placement.0), record: p.def.as_str().to_owned(), fallback: name.to_owned() })
-    };
     for (i, object) in level.objects.iter().enumerate() {
         let mut data = object.mesh();
         triangles += data.indices.len() / 3;
@@ -454,9 +449,7 @@ fn spawn(
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
-            if let Some(aim) = aim(i, &name) {
-                aims.insert(ws, id, aim);
-            }
+            list_aim(&mut aims, ws, id, points.iter().find(|p| p.index == i), &name);
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -481,9 +474,7 @@ fn spawn(
             if let Some(shape) = MeshShape::new(&mesh) {
                 let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
                 let id = physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
-                if let Some(aim) = aim(i, &name) {
-                    aims.insert(ws, id, aim);
-                }
+                list_aim(&mut aims, ws, id, points.iter().find(|p| p.index == i), &name);
                 bodies += 1;
             }
         }
@@ -525,6 +516,13 @@ fn spawn(
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+/// The body `id` of a hook object (`point`) is one the player can aim at.
+fn list_aim(aims: &mut FocusBodies, ws: &WorldspaceId, id: BodyId, point: Option<&sf_level_bevy::points::Point>, name: &str) {
+    if let Some(p) = point {
+        aims.insert(ws, id, FocusBody { placement: p.placement, record: p.def.as_str().to_owned(), fallback: name.to_owned() });
+    }
 }
 
 /// The level's `player_held` items are the player's equipment (each new avatar; CB-3): its
