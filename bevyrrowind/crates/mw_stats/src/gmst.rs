@@ -122,6 +122,13 @@ gmsts! {
     fall_distance_mult: "fFallDistanceMult" = 0.07,
     fall_acro_base: "fFallAcroBase" = 0.25,
     fall_acro_mult: "fFallAcroMult" = 0.01,
+    // Alchemy (`mw_crafting::alchemy`). Vanilla values from `OpenMW`'s
+    // `apps/opencs/model/world/defaultgmsts.cpp` (commit ca5e2576).
+    alchemy_mod: "iAlchemyMod" = 2.0,
+    potion_strength_mult: "fPotionStrengthMult" = 0.5,
+    potion_t1_mag_mult: "fPotionT1MagMult" = 1.5,
+    potion_t1_dur_mult: "fPotionT1DurMult" = 0.5,
+    wort_chance_value: "fWortChanceValue" = 15.0,
 }
 
 /// One GMST as a number (`None` when absent or a string).

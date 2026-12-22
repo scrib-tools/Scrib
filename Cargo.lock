@@ -5281,6 +5281,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crafting"
+version = "0.1.0"
+dependencies = [
+ "mw_effects",
+ "mw_stats",
+ "tes3",
+]
+
+[[package]]
 name = "mw_crime"
 version = "0.1.0"
 dependencies = [

@@ -1,6 +1,6 @@
 # Crafting adapter: Morrowind alchemy, enchanting, soul gems, recharge and spellmaking on `sf_crafting`
 
-Status: spec written 2026-11-10; nothing built. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
+Status: spec written 2026-11-10; the alchemy rules (A1) are built, nothing in the game uses them yet. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
 (`CraftSession`, `CraftRules`, created records). Also [effects-adapter.md](effects-adapter.md) (`SourceDef`,
 `mw_effects::{effect_cost, spell_cost}`, `MwEffectGmst`), [services-adapter.md](services-adapter.md) (offers
 `mw.spellmaking` 0x08000 and `mw.enchanting` 0x10000 are `Custom` there and are filled here; `BarterTerms`,
@@ -70,6 +70,13 @@ charge unless Autocalc, then `round(total, GameEnchantment) x iMagicItemCharge{O
 `spellcreationdialog.cpp` 727); the NPC purse gets the same amount (`enchanting.cpp` 412-414; dialog 659-661).
 
 ### Alchemy (`mw.alchemy`)
+
+**As built (A1, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_crafting/src/alchemy.rs`,
+plain functions without `sf_crafting`: `shared_effects`, `fits`, `Tools::offer`, `apply_tools`, `factor`, `potion`,
+`brew_one`, `chance`, `most`, `revealed`, `potion_record`, `look_of`. The tool table and the reveal rule were read again
+and are as below. The shown chance is the true share of the 100 rolls (`floor(f) + 1`, 100 % from 99), not
+`clamp(f, 0, 100)`. An effect without an MGEF record or base cost is left out where OpenMW throws. The look comes from
+the potion's name, weight, value and effects; the list of looks is the caller's (content).
 
 Layout: 4 ingredient slots (a second ingredient of one record is rejected, `alchemy.cpp` 469-471), 4 tool slots by type
 MortarPestle 0, Alembic 1, Calcinator 2, Retort 3 (`loadappa.hpp` 28-34; only Mortar required, `getReadyStatus` 528-543),
@@ -222,9 +229,9 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 
 | GMST | Use | Expected |
 |---|---|---|
-| `iAlchemyMod`, `fPotionStrengthMult` | potion value / `GamePotion` mult, strength | 2, 0.5 (U) |
-| `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (U) |
-| `fWortChanceValue` | reveal step | 15 (U) |
+| `iAlchemyMod`, `fPotionStrengthMult` | potion value / `GamePotion` mult, strength | 2, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
+| `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
+| `fWortChanceValue` | reveal step | 15 (`defaultgmsts.cpp`, ca5e2576) |
 | `fEffectCostMult` | effect cost (in `MwEffectGmst`) | 0.5 |
 | `fSpellMakingValueMult` | spellmaking price | 3 (U) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |

@@ -1,0 +1,21 @@
+[package]
+name = "mw_crafting"
+description = "Morrowind's crafting rules, Bevy-free: alchemy (shared effects, tools, chance, the potion's record); crafting-adapter.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[dependencies]
+# The MGEF table: base costs, flags, which effects take a skill or an attribute.
+mw_effects.workspace = true
+# The game settings (`MwGmst`).
+mw_stats.workspace = true
+tes3 = { workspace = true, features = ["esp"] }
+
+[lints]
+workspace = true

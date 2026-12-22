@@ -128,6 +128,16 @@ SOFTWARE.
 - Ported into: `bevyrrowind/crates/mw_effects/src/source.rs` (`map_ingredient`, `ingredient_chance`; the game; behaviour
   and f32 arithmetic in OpenMW's order, one difference in the docs: a 0/0 in `y` is 0).
 
+## OpenMW (alchemy)
+
+- Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
+  `apps/openmw/mwmechanics/alchemy.cpp` (`toKey`, `listEffects`, `applyTools`, `updateEffects`, `addPotion`,
+  `getAlchemyFactor`, `countPotionsToBrew`, `addIngredient`, `knownEffect`, `createSingle`) and
+  `components/esm3/loadingr.cpp` (arguments an effect does not take are cleared).
+- Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_crafting/src/alchemy.rs` (the game; Rust, f32 arithmetic in OpenMW's order, the
+  differences in the file's header).
+
 ## OpenMW (weather ambient by time of day)
 
 - Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
