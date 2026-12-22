@@ -100,7 +100,7 @@ fn effects_attach_beside_stats_and_a_fortify_lands_and_expires() {
 
 // Adapter A3: start spells (effects-adapter.md "Tests", [`super::test_records::spell_db`]).
 
-use super::test_records::{
+use super::test_records::{AUTO_SPELL, CASTER, 
     NPC, NPC_ABILITY, NPC_SPELL, POOL_ABILITY, RACE_ABILITY, RACE_POWER, SIGN, SIGN_ABILITY,
 };
 use crate::chargen::PlayerIdentity;
@@ -214,6 +214,26 @@ fn an_npc_learns_its_race_powers_then_its_record_spells_on_spawn() {
     assert_eq!(innate(&app, npc), ids(&[RACE_ABILITY, NPC_ABILITY]));
     assert_eq!(stat(&app, npc, "strength"), (40.0, 45.0, 45.0, 0.0));
     assert_eq!(stat(&app, npc, "resistfire").2, 50.0);
+}
+
+/// An autocalc caster: what its skills can cast, then its race's power, then its record's own spell.
+#[test]
+fn an_autocalc_npc_knows_the_spells_its_skills_can_cast() {
+    let mut db = sf_records::RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    super::test_records::add_caster(&mut db, src);
+    let mut app = App::new();
+    app.add_plugins(TimePlugin)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(Time::<Fixed>::from_hz(60.0));
+    crate::stats::add(&mut app, Some(std::sync::Arc::new(db)));
+    app.update();
+    let npc = app.world_mut().spawn(Character::record("NPC_", RecordId::new(CASTER))).id();
+    app.update();
+    let fx = app.world().get::<Effects>(npc).expect("effects attached");
+    assert_eq!(fx.book.known(), ids(&[AUTO_SPELL, RACE_POWER, NPC_SPELL]));
+    assert_eq!(innate(&app, npc), ids(&[]), "a known spell starts nothing");
 }
 
 #[test]

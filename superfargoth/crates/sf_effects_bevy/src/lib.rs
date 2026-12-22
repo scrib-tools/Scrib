@@ -13,7 +13,8 @@
 //! `StatSystems::Apply`, so the stat ops land on the sheets in the same tick):
 //! 1. [`EffectSystems::Commands`]: every [`EffectCommand`] written since the last tick runs in
 //!    write order through `sf_effects::apply_book` on its target (casts, item uses, script and
-//!    book ops). A command for an owner without [`Effects`] is dropped with a warning.
+//!    book ops). A command for an owner without [`Effects`] is dropped with a warning. Before them, [`WornSources`]
+//!    (what the character wears, kept by the content) is compared with its running constant instances ([`wear`]).
 //! 2. [`EffectSystems::Tick`]: `sf_effects::tick` on every set with timed effects (rates,
 //!    expiries), in owner order so the output never depends on query iteration; then the
 //!    commands' and the tick's requests go out as [`EffectRequestMessage`]s.
@@ -42,7 +43,7 @@ use bevy_time::Time;
 pub use sf_effects;
 use sf_effects::{
     ActiveSet, ActorRef, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
-    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, SourceTable, SpellBook,
+    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, SourceRef, SourceTable, SpellBook, WornSource,
 };
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick, Stats};
@@ -126,6 +127,16 @@ impl Effects {
         )
     }
 }
+
+/// The constant sources of what a character wears. The content keeps it equal to the worn items, on the entity with
+/// [`Effects`] and before [`EffectSystems::Commands`]; the effects follow ([`wear`]). Empty: none, and running ones end.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[require(WornStarted)]
+pub struct WornSources(pub Vec<WornSource>);
+
+/// `sf_effects::worn_ops`' memory; forgotten when the character's [`Effects`] are replaced (a load, a new character).
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct WornStarted(Vec<SourceRef>);
 
 /// The tables a restore reads.
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +226,7 @@ impl Plugin for SfEffectsPlugin {
             .add_message::<EffectRequestMessage>()
             .add_observer(index_insert)
             .add_observer(index_discard)
+            .add_observer(forget_worn)
             .configure_sets(
                 FixedUpdate,
                 (
@@ -226,7 +238,7 @@ impl Plugin for SfEffectsPlugin {
                     .chain()
                     .before(StatSystems::Apply),
             )
-            .add_systems(FixedUpdate, run_commands.in_set(EffectSystems::Commands))
+            .add_systems(FixedUpdate, (wear, run_commands).chain().in_set(EffectSystems::Commands))
             .add_systems(
                 FixedUpdate,
                 (tick_sets, publish_requests)
@@ -265,6 +277,26 @@ fn index_discard(
     };
     if index.0.get(&fx.owner) == Some(&replace.entity) {
         index.0.remove(&fx.owner);
+    }
+}
+
+fn forget_worn(insert: On<Insert<Effects>>, mut started: Query<&mut WornStarted>) {
+    if let Ok(mut started) = started.get_mut(insert.entity) {
+        started.0.clear();
+    }
+}
+
+/// Starts and ends constant sources so they equal [`WornSources`] (`sf_effects::worn_ops`), as this tick's commands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn wear(tables: Tables, mut worn: Query<(&Effects, &WornSources, &mut WornStarted)>, mut out: MessageWriter<EffectCommand>) {
+    if tables.defs.is_none() || tables.stats.is_none() {
+        return;
+    }
+    for (fx, worn, mut started) in &mut worn {
+        let ops = sf_effects::worn_ops(&fx.active, &worn.0, &mut started.0, fx.owner, tables.tick.0);
+        if !ops.is_empty() {
+            out.write(EffectCommand::new(fx.owner, ops));
+        }
     }
 }
 
