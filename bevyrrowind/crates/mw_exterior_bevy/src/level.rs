@@ -63,6 +63,9 @@ mod aim_tests;
 #[cfg(test)]
 mod touch_lab_tests;
 #[cfg(test)]
+#[path = "level/throw_tests.rs"]
+mod throw_tests;
+#[cfg(test)]
 mod live;
 #[cfg(test)]
 mod turns_tests;

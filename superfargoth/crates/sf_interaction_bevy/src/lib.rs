@@ -75,7 +75,8 @@
 //!   `shrink_s`, despawned. Never saved, never gameplay.
 //! - Impacts (`IN4b`, `physics` feature, `impact` module docs): a gated physics contact
 //!   (`interact.impact.*`) is a [`PropDamage`] of kind `impact` on each registered side it touches.
-//!   Its culprit (`IN4c`) is the user who threw either body, while it flies (`impact::Thrown`).
+//!   Its culprit (`IN4c`) is the user who threw either body, while it flies (`impact::Thrown`). A body that hits a
+//!   character is a `CharacterStruck` for the host (`IN36`).
 //! - Noise (`IN18b`, [`noise`] module docs): the tick's door toggles, breaks and (`physics`) contacts
 //!   thinned by the core's `NoiseMerge` into [`InteractionNoise`] in [`NoiseSystems::Emit`]; door
 //!   and break reaches scale by the material's ratio in [`InteractionMaterials`].
@@ -171,6 +172,8 @@ mod tests_focus;
 mod tests_furniture;
 #[cfg(all(test, feature = "physics"))]
 mod tests_impact;
+#[cfg(all(test, feature = "physics"))]
+mod tests_strike;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
@@ -228,7 +231,7 @@ pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
 pub use forget::forget_world;
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
-pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};
+pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
 pub use noise::{InteractionMaterials, InteractionNoise, NOISE_BREAK, NOISE_DOOR, NoiseInbox, NoiseSystems, source_key};
 #[cfg(feature = "physics")]
@@ -474,6 +477,25 @@ pub const IMPACT_DAMAGE_PER_NS: Def<f32> = gp(def!(float "interact.impact.damage
     .range(0.0, 10.0)
     .unit(Unit::Ratio)
     .help("Impact damage per N·s of impulse past the dead zone (Source physdamagescale; IN4a)"));
+pub const IMPACT_HURTS_PEOPLE: Def<bool> = def!(bool "interact.impact.hurts_people" = false)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("A thrown or falling body costs the character it hits health, blamed on its thrower (IN36)");
+pub const IMPACT_BODY_SPEED_MIN_MPS: Def<f32> = gp(def!(float "interact.impact.body_speed_min_mps" = 4.0)
+    .range(1.0, 15.0)
+    .help("Speed along the hit under which a body does not hurt a character, m/s (IN36)"));
+pub const IMPACT_BODY_IMPULSE_MIN_NS: Def<f32> = gp(def!(float "interact.impact.body_impulse_min_ns" = 2.0)
+    .range(0.0, 50.0)
+    .help("Momentum up to which a body does not hurt a character, N·s (IN36)"));
+pub const IMPACT_BODY_DAMAGE_PER_NS: Def<f32> = gp(def!(float "interact.impact.body_damage_per_ns" = 1.0)
+    .range(0.0, 10.0)
+    .unit(Unit::Ratio)
+    .help("Damage to a character per N·s of a body's momentum past the dead zone (IN36)"));
+pub const IMPACT_BODY_DAMAGE_MAX: Def<f32> = gp(def!(float "interact.impact.body_damage_max" = 20.0)
+    .range(0.0, 200.0)
+    .help("Most one hit of a body costs a character, health points (IN36)"));
 pub const NOISE_MIN_SPEED_MPS: Def<f32> = gp(def!(float "interact.noise.min_speed_mps" = 1.0)
     .range(0.0, 5.0)
     .help("Impact speed under which a contact makes no noise, m/s (IN18a)"));
@@ -688,6 +710,11 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_SPEED_MIN_MPS,
     &IMPACT_IMPULSE_MIN_NS,
     &IMPACT_DAMAGE_PER_NS,
+    &IMPACT_HURTS_PEOPLE,
+    &IMPACT_BODY_SPEED_MIN_MPS,
+    &IMPACT_BODY_IMPULSE_MIN_NS,
+    &IMPACT_BODY_DAMAGE_PER_NS,
+    &IMPACT_BODY_DAMAGE_MAX,
     &NOISE_MIN_SPEED_MPS,
     &NOISE_REF_SPEED_MPS,
     &NOISE_SPEED_MUL_MAX,
@@ -1040,6 +1067,11 @@ fn bind_rules(app: &mut App) {
     bind!(app, IMPACT_SPEED_MIN_MPS, |p, v| p.impact_speed_min_mps = v);
     bind!(app, IMPACT_IMPULSE_MIN_NS, |p, v| p.impact_impulse_min_ns = v);
     bind!(app, IMPACT_DAMAGE_PER_NS, |p, v| p.impact_damage_per_ns = v);
+    bind!(app, IMPACT_HURTS_PEOPLE, |p, v| p.impact_hurts_people = v);
+    bind!(app, IMPACT_BODY_SPEED_MIN_MPS, |p, v| p.impact_body_speed_min_mps = v);
+    bind!(app, IMPACT_BODY_IMPULSE_MIN_NS, |p, v| p.impact_body_impulse_min_ns = v);
+    bind!(app, IMPACT_BODY_DAMAGE_PER_NS, |p, v| p.impact_body_damage_per_ns = v);
+    bind!(app, IMPACT_BODY_DAMAGE_MAX, |p, v| p.impact_body_damage_max = v);
     bind!(app, NOISE_MIN_SPEED_MPS, |p, v| p.noise_min_speed_mps = v);
     bind!(app, NOISE_REF_SPEED_MPS, |p, v| p.noise_ref_speed_mps = v);
     bind!(app, NOISE_SPEED_MUL_MAX, |p, v| p.noise_speed_mul_max = v);

@@ -105,6 +105,16 @@ pub struct InteractParams {
     pub impact_impulse_min_ns: f32,
     /// Impact damage per N·s of impulse past the dead zone, ratio (range 0-10).
     pub impact_damage_per_ns: f32,
+    /// Whether a thrown or falling body costs the character it hits health (`IN36`).
+    pub impact_hurts_people: bool,
+    /// Speed along the hit below which a body does not hurt a character, m/s (range 1-15, `IN36`).
+    pub impact_body_speed_min_mps: f32,
+    /// Momentum up to which a body does not hurt a character, N·s (range 0-50, `IN36`).
+    pub impact_body_impulse_min_ns: f32,
+    /// Damage to a character per N·s past that, ratio (range 0-10, `IN36`).
+    pub impact_body_damage_per_ns: f32,
+    /// Most one hit of a body costs a character (range 0-200, `IN36`).
+    pub impact_body_damage_max: f32,
     /// Impact speed under which a contact makes no noise, m/s (range 0-5).
     pub noise_min_speed_mps: f32,
     /// Impact speed at which a material is heard at its `impact_reach_m`, m/s (range 1-20).
@@ -304,6 +314,16 @@ impl Default for InteractParams {
             impact_impulse_min_ns: 0.5,
             // tunables: const (bound from interact.impact.damage_per_ns in sf_interaction_bevy (IN4a); Guess, Source physdamagescale)
             impact_damage_per_ns: 0.5,
+            // tunables: const (bound from interact.impact.hurts_people in sf_interaction_bevy (IN36); off until the owner looked)
+            impact_hurts_people: false,
+            // tunables: const (bound from interact.impact.body_speed_min_mps in sf_interaction_bevy (IN36); Guess)
+            impact_body_speed_min_mps: 4.0,
+            // tunables: const (bound from interact.impact.body_impulse_min_ns in sf_interaction_bevy (IN36); Guess)
+            impact_body_impulse_min_ns: 2.0,
+            // tunables: const (bound from interact.impact.body_damage_per_ns in sf_interaction_bevy (IN36); Guess)
+            impact_body_damage_per_ns: 1.0,
+            // tunables: const (bound from interact.impact.body_damage_max in sf_interaction_bevy (IN36); Guess)
+            impact_body_damage_max: 20.0,
             // tunables: const (bound from interact.noise.min_speed_mps in sf_interaction_bevy (IN18a); Guess)
             noise_min_speed_mps: 1.0,
             // tunables: const (bound from interact.noise.ref_speed_mps in sf_interaction_bevy (IN18a); Guess)

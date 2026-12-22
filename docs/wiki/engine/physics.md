@@ -102,7 +102,7 @@ character asset per process (`nmrs::set`); many agents built from it run at once
 Static meshes are `ORIENTED` (`sf_physics/src/shape.rs:20`): bodies fall through back-faced (reversed-winding) triangles,
 while every probe hits both sides; a static whose shape fails to load is dropped without a log (`stream.rs`
 `apply_inserts`). Both are in the fix plan's "Holes in the world" (slice 13 proposal).
-The player's capsule (slice 11) has no hit reaction yet: `ImpactOnCharacter` reaches the player's entity, nothing reads it.
+The player's capsule (slice 11) has no hit reaction yet: `ImpactOnCharacter` reaches the player's entity; only its damage is read (IN36, `interaction.md`). Its `by` is the body that hit.
 
 ## Specs
 

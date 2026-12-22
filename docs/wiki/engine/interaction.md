@@ -278,7 +278,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `FireSystems`): one `ObjectStatesChanged { placement, bytes }` (`[1, fire 10 B, states]`, empty = fresh) when a
   placement's state tags or queued flag change (not on a TTL refresh or heat alone), a last one on its unload, which
   then drops its states, fire and mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores and mirrors
-  the tags with no echo. Culprits are not saved; no pre-save flush yet (a save keeps each last write's TTLs).
+  the tags with no echo. Culprits are not saved. A save takes the present states of every
+  restored resident (`object_states.rs` `persist_object_states`, from `mw_saves_bevy` `snapshot_overlay`): a use not yet written, a TTL's true rest.
 - **Leaving a world** ("Main menu", then a load or a new game): nothing unloads object by object. `forget_world`
   (`sf_interaction_bevy/src/forget.rs`, called by `mw_interaction_bevy/src/lib.rs` for `mw_exterior_bevy/src/teardown.rs`) empties the shell's
   tables and unread messages; a new table per placement is added there. Loaded in place: `object_states.rs` `forget_restored`.
@@ -292,6 +293,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   count) and sends the same raw `PropDamage` to each registered side, `dir` into that side; `culprit` the user who threw either body
   (`Thrown`, fed from `CarryOutcome::Thrown { body }` of an `InteractionUser` holder, kept until the body sleeps, is held
   again or leaves; the other body's thrower first), else `None` (IN4c, `impact.rs`).
+- **A body that hits a person (IN36).** `interact.impact.hurts_people` (off in the game): `body_damage` (gates `body_speed_min_mps`,
+  `body_impulse_min_ns`, slope, `body_damage_max`) of an `ImpactOnCharacter` is one `CharacterStruck { culprit }` per body and
+  character until the body rests. `hitters` notes mass and thrower on the step of the hit (a jug breaks on whom it hits), `strikes`
+  joins them in `Update`. None from `HELD`, `PROJECTILE`, ragdolls, debris or the thrower's own throw. The game
+  (`mw_rpg_bevy/src/struck.rs`): health off the sheet and `AiDamaged`, so the victim answers and witnesses file it.
+- **Taken objects keep no stamp:** `PlacementOverlay::remove` drops the reset stamp, a break stamps after it; a link or state change of
+  a removed object writes nothing (else the reset brings back what the player has).
 - **Noise (IN18a, core only).** `loudness_m(reach, v, params)` (`sf_interaction/src/noise.rs`): the material's
   `impact_reach_m` x `clamp(v / interact.noise.ref_speed_mps, 0, speed_mul_max)`, none under `min_speed_mps`.
   `NoiseMerge::step` thins one tick's `Noise`s: an object's loudest, inside its `interact.noise.merge_s` window only a

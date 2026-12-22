@@ -36,6 +36,7 @@ mod reading_tests;
 pub mod rest;
 pub mod stage_idle;
 pub mod stats;
+pub mod struck;
 pub mod use_outcome;
 pub mod worn;
 

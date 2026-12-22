@@ -885,6 +885,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::bash::add(&mut app);
     // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
     mw_rpg_bevy::use_outcome::add(&mut app);
+    // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
+    mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);

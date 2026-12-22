@@ -23,7 +23,7 @@
 //!   (first match in record order, budgeted, oldest first, the same result whatever the arrival order).
 //! - [`fire`]: the fire heat core: `step_fire` (heat from burning neighbours with falloff, wind and seeded
 //!   jitter, ignition at the material's `ignite_heat`, fuel then `Charred`, `Wet` takes no heat, rain douses).
-//! - [`impact`]: `impact_damage`, the raw damage of one gated physics contact.
+//! - [`impact`]: `impact_damage`, the raw damage of one gated physics contact; `body_damage`, that of a body on a person.
 //! - [`noise`]: `loudness_m` (material reach x clamped impact speed) and `NoiseMerge` (an object's noise
 //!   within its window heard only when louder, the per-tick cap, loudest first, any arrival order alike).
 //! - [`world_change`]: `WorldChange`, the lasting changes reactions read (kinds as `TagId` rows, pure
@@ -96,7 +96,7 @@ pub use fire::{
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
 pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode, POINT_PER_ROW};
-pub use impact::impact_damage;
+pub use impact::{body_damage, impact_damage};
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
 pub use light::{
     LIGHT_REST_LIT, LIGHT_REST_UNLIT, LIGHT_STATE_OWNER, LIT, LightChanged, LightDef, LightRefusal, LightState,

@@ -246,6 +246,10 @@ fn def_defaults_are_the_struct_defaults() {
         (&IMPACT_SPEED_MIN_MPS, d.impact_speed_min_mps),
         (&IMPACT_IMPULSE_MIN_NS, d.impact_impulse_min_ns),
         (&IMPACT_DAMAGE_PER_NS, d.impact_damage_per_ns),
+        (&IMPACT_BODY_SPEED_MIN_MPS, d.impact_body_speed_min_mps),
+        (&IMPACT_BODY_IMPULSE_MIN_NS, d.impact_body_impulse_min_ns),
+        (&IMPACT_BODY_DAMAGE_PER_NS, d.impact_body_damage_per_ns),
+        (&IMPACT_BODY_DAMAGE_MAX, d.impact_body_damage_max),
         (&NOISE_MIN_SPEED_MPS, d.noise_min_speed_mps),
         (&NOISE_REF_SPEED_MPS, d.noise_ref_speed_mps),
         (&NOISE_SPEED_MUL_MAX, d.noise_speed_mul_max),
@@ -311,7 +315,8 @@ fn def_defaults_are_the_struct_defaults() {
         u32::from(d.fire_spread_checks_per_tick),
         "interact.fire.spread_checks_per_tick"
     );
-    assert_eq!(floats.len() + counts.len() + 6, TUNABLES.len(), "one def per field but tick_hz");
+    assert_eq!(IMPACT_HURTS_PEOPLE.default_value(), d.impact_hurts_people, "interact.impact.hurts_people");
+    assert_eq!(floats.len() + counts.len() + 7, TUNABLES.len(), "one def per field but tick_hz");
     for (def, field) in floats {
         assert!((def.default_value() - field).abs() < f32::EPSILON, "{}", def.name());
     }

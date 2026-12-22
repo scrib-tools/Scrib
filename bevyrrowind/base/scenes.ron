@@ -1722,6 +1722,16 @@
             flags: ["--set", "ai.perception=true"],
         ),
         (
+            name: "level-perception-throw",
+            level: "perception-lab",
+            camera: "impacts",
+            hour: 12.0,
+            description: "Thrown things hurt (IN36): a guard with a bottle, a cup and a bucket on the ground beside him; the player picks one up, throws it at him from about 2 m, and again with nobody hit; noon, clear",
+            look_for: "a thrown thing that hits the guard costs him health and he turns on the player; one that misses, is held against him or lies on the ground does nothing to him; the player is not hurt by their own throw",
+            flags: ["--weather", "clear", "--set", "interact.impact.hurts_people=true"],
+            checks: ["IN-THROW"],
+        ),
+        (
             name: "level-shapes-bench",
             level: "shapes-bench",
             hour: 12.0,

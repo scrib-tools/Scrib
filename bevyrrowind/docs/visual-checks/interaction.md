@@ -87,6 +87,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: grey shapes, no gesture of the hand, no particles; the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
 - Status: awaiting owner (2026-12-22; never run in the game).
 
+### IN-THROW: A thrown thing hurts whom it hits (`owner_launch.sh scene level-perception-throw`; IN36)
+- Kind: test scene `level-perception-throw`, noon, clear, `interact.impact.hurts_people` on (off in the game until this look). A guard; a bottle, a cup and a bucket on the ground on his right.
+- Reachable (headless): `mw_exterior_bevy` `level::throw_tests` (the shipped level: the things lie within a throw of him, an average throw of each is over the gates); the grab, throw and strike `sf_interaction_bevy` `tests_strike`; health and blame `mw_rpg_bevy` `struck`. Not run on real data: the guard's reaction, and Carry on these three items.
+- Do: aim at the bottle and take the **Carry** action, stand about 2 m from the guard, throw with the attack button. Then carry the bucket and push it against him without throwing.
+- Ask (yes/no): (1) Does the guard lose health and turn on you when the bottle hits him? (2) Does nothing happen when you only push the bucket against him? (3) Is the loss (about 4 points a throw) right for a bottle?
+- Known, not part of this check: no hit sound or stagger of its own; the 5 kg crates offer no Carry, and an average throw of one (1.2 m/s) would not hurt.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
 ### IN-60: The round after an interruption (`owner_launch.sh scene level-object-use`; home poses)
 - Kind: test scene `level-object-use` (dev build), noon, clear. Kit key (`levels/object-use.kit.ron`): `Alt+5` starts the NPC's round again. Game keys: `F` draws and puts away the weapon (or fists).
 - Built: a chair left out by an interrupted NPC, or a cup it dropped, goes back where it belongs in its next round.
