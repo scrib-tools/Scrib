@@ -8411,6 +8411,7 @@ dependencies = [
  "sf_action",
  "sf_action_bevy",
  "sf_ai",
+ "sf_anim",
  "sf_calendar",
  "sf_combat",
  "sf_combat_bevy",

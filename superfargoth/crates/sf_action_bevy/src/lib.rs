@@ -140,6 +140,12 @@ impl ActionCharacter {
     }
 }
 
+/// An operator writes this body's [`ActionCharacter::command`] in [`ActionSystems::Command`] (crossing a navmesh link, a
+/// scripted walk): every other writer (a fight's driver) leaves the command alone while it is there. Whoever inserts it
+/// removes it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Operated;
+
 /// The character's slot aliases (`AN26c`): rule slot -> clip slot, an input of the tick a binder
 /// writes before [`ActionSystems::Step`]. The step reads timing and root paths through them; the
 /// output's slot stays the rule's, so whoever plays the clip resolves it with the same aliases.
