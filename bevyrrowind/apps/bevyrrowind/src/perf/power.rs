@@ -114,6 +114,66 @@ pub fn reset_throttling(exe: &Path) {
     let _ = run("powercfg", &["/powerthrottling", "reset", "/path", &exe.display().to_string()]);
 }
 
+/// Watches the mains while a run goes on: one small `PowerShell` loop (started once, not a process per look: that
+/// would show in the frame times) that prints the line status every two seconds and ends with this process.
+pub struct MainsWatch {
+    child: Option<std::process::Child>,
+    on_battery: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// One line of the watch: `Some(true)` on battery. `Unknown` (a desktop) is not a battery.
+pub fn parse_line_status(line: &str) -> Option<bool> {
+    match line.trim() {
+        "Offline" => Some(true),
+        "Online" | "Unknown" => Some(false),
+        _ => None,
+    }
+}
+
+impl MainsWatch {
+    pub fn start() -> Self {
+        use std::io::BufRead as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let on_battery = std::sync::Arc::new(AtomicBool::new(false));
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; while (Get-Process -Id {} -ErrorAction SilentlyContinue) {{ [Console]::WriteLine([System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus); Start-Sleep 2 }}",
+            std::process::id()
+        );
+        let child = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let mut child = child.ok();
+        if let Some(out) = child.as_mut().and_then(|c| c.stdout.take()) {
+            let seen = on_battery.clone();
+            std::thread::spawn(move || {
+                for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                    if let Some(b) = parse_line_status(&line) {
+                        seen.store(b, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+        Self { child, on_battery }
+    }
+
+    /// The last line status read (`false` where there is no `PowerShell`).
+    pub fn on_battery(&self) -> bool {
+        self.on_battery.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Drop for MainsWatch {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 /// The power state of a chain: switches to a fast plan and exempts the game exe from throttling at start;
 /// dropping it undoes both. `notes` say what happened, for the summary.
 #[derive(Debug, Default)]
@@ -206,6 +266,14 @@ mod tests {
         let local = "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (Hohe Leistung) *\r\n";
         assert!(matches!(plan_action(&parse_schemes(local)), PlanAction::Keep(_)));
         assert_eq!(plan_action(&[]), PlanAction::Missing(None));
+    }
+
+    #[test]
+    fn the_mains_watch_reads_its_lines() {
+        assert_eq!(parse_line_status("Offline\r"), Some(true));
+        assert_eq!(parse_line_status("Online"), Some(false));
+        assert_eq!(parse_line_status("Unknown"), Some(false), "a desktop");
+        assert_eq!(parse_line_status(""), None);
     }
 
     #[test]

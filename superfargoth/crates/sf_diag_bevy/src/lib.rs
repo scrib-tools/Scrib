@@ -133,7 +133,8 @@ pub struct DiagSettings {
     pub markdown: bool,
     /// In-process A/B ([`sf_diag::flip_ab`]): the app flips the setting along this schedule (the
     /// measured duration spans it); the end writes `ab.md` and `ab.csv` beside the report.
-    pub ab: Option<sf_diag::flip_ab::AbSchedule>,
+    /// Several run one after another ([`sf_diag::flip_ab::in_a_row`]); empty: no A/B.
+    pub ab: Vec<sf_diag::flip_ab::AbSchedule>,
 }
 
 impl Default for DiagSettings {
@@ -148,7 +149,7 @@ impl Default for DiagSettings {
             meta: BTreeMap::new(),
             hitch_ms: None,
             markdown: true,
-            ab: None,
+            ab: Vec::new(),
         }
     }
 }
@@ -552,8 +553,8 @@ fn finish(
             errors.push(format!("writing {}: {e}", path.display()));
         }
     }
-    if let Some(ab) = &settings.ab {
-        write_ab(ab, &scenario.name, recorder, &report, settings, &mut errors);
+    if !settings.ab.is_empty() {
+        write_ab(&settings.ab, &scenario.name, recorder, &report, settings, &mut errors);
     }
     let markdown = if settings.markdown {
         let path = settings.output_dir.join(format!("{stem}.md"));
@@ -587,9 +588,9 @@ fn finish(
     }
 }
 
-/// `ab.md` and `ab.csv` of an in-process A/B: per kept phase, from the recorder's frame, main busy,
+/// `ab.md` and `ab.csv` of the in-process A/Bs, one after another: per kept phase, from the recorder's frame, main busy,
 /// render busy and GPU timed columns, hitches over the report's threshold.
-fn write_ab(ab: &sf_diag::flip_ab::AbSchedule, scenario: &str, recorder: &Recorder, report: &Report, settings: &DiagSettings, errors: &mut Vec<String>) {
+fn write_ab(abs: &[sf_diag::flip_ab::AbSchedule], scenario: &str, recorder: &Recorder, report: &Report, settings: &DiagSettings, errors: &mut Vec<String>) {
     use sf_diag::flip_ab;
     use sf_diag::pacing::{GPU_TIMED, MAIN_BUSY, RENDER_BUSY};
     let column = |name: &str| recorder.get(name).map(sf_diag::Series::values);
@@ -601,14 +602,20 @@ fn write_ab(ab: &sf_diag::flip_ab::AbSchedule, scenario: &str, recorder: &Record
     };
     let median = report.frames.as_ref().map_or(0.0, |f| f.stats.median);
     let hitch_ms = settings.hitch_ms.unwrap_or_else(|| sf_diag::default_hitch_ms(median));
-    let phases = flip_ab::phase_stats(ab, cols, hitch_ms);
-    let deltas = flip_ab::deltas(&phases);
-    log::info!("sf_diag: {}", flip_ab::headline(ab, &deltas));
-    let files = [
-        ("ab.md", flip_ab::markdown(scenario, ab, &phases, &deltas, hitch_ms)),
-        ("ab.csv", flip_ab::csv(ab, &phases)),
-    ];
-    for (name, text) in files {
+    let (mut md, mut csv) = (String::new(), String::new());
+    for ab in abs {
+        let phases = flip_ab::phase_stats(ab, cols, hitch_ms);
+        let deltas = flip_ab::deltas(&phases);
+        log::info!("sf_diag: {}", flip_ab::headline(ab, &deltas));
+        if !md.is_empty() {
+            md.push('\n');
+        }
+        md.push_str(&flip_ab::markdown(scenario, ab, &phases, &deltas, hitch_ms));
+        let rows = flip_ab::csv(ab, &phases);
+        // One header for the whole file.
+        csv.push_str(if csv.is_empty() { &rows } else { rows.split_once('\n').map_or("", |(_, rest)| rest) });
+    }
+    for (name, text) in [("ab.md", md), ("ab.csv", csv)] {
         let path = settings.output_dir.join(name);
         if let Err(e) = std::fs::create_dir_all(&settings.output_dir).and_then(|()| std::fs::write(&path, text)) {
             errors.push(format!("writing {}: {e}", path.display()));

@@ -63,8 +63,8 @@ pub struct PerfFlags {
     /// `baselines/<W>x<H>/<file>` at other resolutions.
     #[arg(long, requires = "bench")]
     pub bench_baseline: Option<String>,
-    /// Measure this many seconds instead of the scenario's duration (standing
-    /// scenarios; a long window for Nsight captures).
+    /// Measure this many seconds instead of the scenario's duration (a long
+    /// window for Nsight captures); a camera path is cut after them.
     #[arg(long, requires = "bench")]
     pub bench_seconds: Option<f64>,
     /// Frames longer than this (ms) are hitches. Default 2.5 × the median
@@ -82,10 +82,11 @@ pub struct PerfFlags {
     #[arg(long = "tunables", value_name = "FILE")]
     pub tunables: Vec<PathBuf>,
     /// In-process A/B: flip tunable NAME between A and B every phase of the measurement, A first
-    /// (`NAME=A|B` when a value holds commas); replaces the scenario's `ab`. Live tunables of
+    /// (`NAME=A|B` when a value holds commas); replaces the scenario's `ab`. Repeatable: the A/Bs run one
+    /// after another, each with the A values of the others. Live tunables of
     /// standing scenarios only. Writes `ab.md` and `ab.csv` beside the report ([`flip_ab`]).
     #[arg(long, requires = "bench", value_name = "NAME=A,B")]
-    pub ab: Option<String>,
+    pub ab: Vec<String>,
     /// A/B seconds per phase (default `bench.ab.phase_s`).
     #[arg(long, requires = "bench")]
     pub ab_phase_s: Option<f64>,
@@ -134,21 +135,14 @@ impl Perf {
             Some(path) => {
                 let mut scenario = Scenario::from_json(&std::fs::read_to_string(path)?)?;
                 adjust(&mut scenario);
-                let ab = flip_ab::spec(scenario.ab.as_ref(), flags.ab.as_deref(), flags.ab_phase_s, flags.ab_phases, flags.ab_settle_s)?;
-                let ab = match ab {
-                    Some(spec) => {
-                        let schedule = flip_ab::schedule(&spec, &flags.set)?;
-                        flip_ab::fit_scenario(&mut scenario, spec, &schedule, flags.bench_seconds.is_some())?;
-                        meta.insert("ab".to_owned(), schedule.describe());
-                        Some(schedule)
-                    }
-                    None => None,
-                };
+                let specs = flip_ab::specs(scenario.ab.as_ref(), &flags.ab, flags.ab_phase_s, flags.ab_phases, flags.ab_settle_s)?;
+                let ab = flip_ab::schedules(&specs, &flags.set)?;
+                if !ab.is_empty() {
+                    flip_ab::fit_scenario(&mut scenario, &ab, flags.bench_seconds.is_some())?;
+                    meta.insert("ab".to_owned(), ab.iter().map(sf_diag_bevy::sf_diag::flip_ab::AbSchedule::describe).collect::<Vec<_>>().join("; "));
+                }
                 if let Some(seconds) = flags.bench_seconds {
-                    match &mut scenario.measure {
-                        sf_diag_bevy::sf_diag::Measure::Duration { seconds: s } => *s = seconds,
-                        _ => return Err("--bench-seconds needs a duration scenario".into()),
-                    }
+                    scenario.measure_seconds(seconds)?;
                 }
                 let file = path.file_name().ok_or("scenario path has no file name")?;
                 let baselines = path.parent().unwrap_or(Path::new(".")).join("baselines");
@@ -217,7 +211,7 @@ impl Perf {
         let poll = env_flag(std::env::var(ENV_POLL_BEFORE_SUBMIT).ok().as_deref());
         sf_diag_bevy::set_poll_before_submit(poll);
         tunables::add(app, self.tunables, self.bench.is_some());
-        let ab = self.bench.as_ref().and_then(|(_, settings)| settings.ab.clone());
+        let ab = self.bench.as_ref().map(|(_, settings)| settings.ab.clone()).unwrap_or_default();
         if let Some((scenario, mut settings)) = self.bench {
             let gpu_timers = !env_flag(std::env::var(ENV_NO_GPU_TIMERS).ok().as_deref());
             if gpu_timers {
@@ -247,6 +241,9 @@ impl Perf {
             // whether or not it has focus.
             .insert_resource(WinitSettings { focused_mode: UpdateMode::Continuous, unfocused_mode: UpdateMode::Continuous })
             .add_systems(Update, (record_meta, record_focus, take_foreground));
+            if env_flag(std::env::var(ENV_STOP_WHEN_DIRTY).ok().as_deref()) {
+                app.add_systems(Update, stop_when_dirty.after(record_focus));
+            }
         }
         if self.off.has(Part::Shadows) {
             app.add_systems(PostUpdate, no_shadows);
@@ -257,8 +254,8 @@ impl Perf {
         // FS-2c: every --off part in the feature-switch list (rows + not-built marks in `finish`).
         app.add_plugins(crate::part_switches::PartSwitchesPlugin(self.off.clone()));
         // After the overrides and the part switches: its `finish` checks the tunable is live and built.
-        if let Some(schedule) = ab {
-            app.add_plugins(flip_ab::FlipAbPlugin(schedule));
+        if !ab.is_empty() {
+            app.add_plugins(flip_ab::FlipAbPlugin(ab));
         }
         app.insert_resource(self.off);
         Ok(())
@@ -295,6 +292,12 @@ pub const UNFOCUSED: &str = "window/unfocused";
 /// Sum counter: 1 for each frame the primary window was hidden (occluded, or
 /// minimized: a 0-pixel window), else 0.
 pub const HIDDEN: &str = "window/hidden";
+/// Set by the suite: a measured frame out of focus or hidden ends the run at once with exit code
+/// [`EXIT_VOID`] and no report (such a run is measured again anyway).
+pub const ENV_STOP_WHEN_DIRTY: &str = "BEVYRROWIND_BENCH_STOP_DIRTY";
+/// See [`ENV_STOP_WHEN_DIRTY`].
+pub const EXIT_VOID: u8 = 3;
+
 /// Report metadata key: [`FocusTally::label`] over the measured frames.
 pub const FOCUS_META: &str = "focus";
 
@@ -402,6 +405,15 @@ fn record_focus(
     // A clean run writes its label once; a dirty one keeps the counts current.
     if tally.is_dirty() || !settings.meta.contains_key(FOCUS_META) {
         settings.meta.insert(FOCUS_META.to_owned(), tally.label());
+    }
+}
+
+/// [`ENV_STOP_WHEN_DIRTY`]: ends the run on the first measured frame [`record_focus`] found dirty.
+fn stop_when_dirty(settings: Option<Res<DiagSettings>>, scenario: Option<Res<DiagScenario>>, mut exit: MessageWriter<AppExit>) {
+    let (Some(settings), Some(scenario)) = (settings, scenario) else { return };
+    if scenario.phase() == Phase::Measure && settings.meta.get(FOCUS_META).is_some_and(|label| label != "clean") {
+        bevy_log::warn!("bench: void, the window lost the focus {:.1} s into the measurement: stopping", scenario.measured_s());
+        exit.write(AppExit::from_code(EXIT_VOID));
     }
 }
 

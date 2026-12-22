@@ -862,3 +862,23 @@ fn time_sliced_pass_is_amortised_per_frame() {
     assert!(approx(probe.gpu_frame_ms.unwrap(), 0.05), "per frame: {probe:?}");
     assert!(approx(report.timed_gpu_ms().unwrap(), 2.05), "timed sum uses the per-frame share");
 }
+
+#[test]
+fn a_scenario_can_measure_only_its_first_seconds() {
+    let mut walk = Scenario::from_json(
+        r#"{"name":"w","measure":{"kind":"path","speed":2,"keyframes":[{"position":[0,0,0]},{"position":[4,0,0]},{"position":[8,0,0]},{"position":[12,0,0]}]}}"#,
+    )
+    .unwrap();
+    let keys = |s: &Scenario| match &s.measure {
+        Measure::Path { keyframes, .. } => keyframes.len(),
+        _ => 0,
+    };
+    walk.measure_seconds(60.0).unwrap();
+    assert_eq!(keys(&walk), 4, "never past its own end");
+    walk.measure_seconds(3.0).unwrap();
+    assert_eq!(keys(&walk), 3, "6 m: the keyframe at 8 m");
+    walk.measure_seconds(0.5).unwrap();
+    assert_eq!(keys(&walk), 2);
+    let mut frames = Scenario::from_json(r#"{"name":"f","measure":{"kind":"frames","count":3}}"#).unwrap();
+    assert!(frames.measure_seconds(3.0).is_err());
+}

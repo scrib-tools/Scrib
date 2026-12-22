@@ -1,0 +1,18 @@
+{
+  "name": "exterior_balmora_walk_short",
+  "warmup": { "seconds": 3.0, "frames": 120 },
+  "measure": {
+    "kind": "path",
+    "speed": 4.0,
+    "keyframes": [
+      { "position": [-253.9, 10.6, 194.2] },
+      { "position": [-267.3, 4.3, 212.6] },
+      { "position": [-286.2, 4.4, 212.6] },
+      { "position": [-292.8, 4.0, 222.8] },
+      { "position": [-293.0, 4.0, 226.9] },
+      { "position": [-301.2, 9.0, 226.9] },
+      { "position": [-305.8, 6.8, 229.5] },
+      { "position": [-309.4, 8.7, 241.2] }
+    ]
+  }
+}

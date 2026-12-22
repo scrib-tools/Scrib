@@ -75,6 +75,26 @@ impl Scenario {
     pub fn from_json(text: &str) -> Result<Self, DiagError> {
         Ok(serde_json::from_str(text)?)
     }
+
+    /// Measures `seconds` of the scenario: a duration is replaced; a path ends at the first keyframe that is at least
+    /// that far along (straight-line lengths), or at its own end. Refuses a frame count.
+    pub fn measure_seconds(&mut self, seconds: f64) -> Result<(), DiagError> {
+        match &mut self.measure {
+            Measure::Duration { seconds: s } => *s = seconds,
+            Measure::Path { keyframes, speed } => {
+                let mut left = seconds * *speed;
+                let hops = keyframes.windows(2).take_while(|k| {
+                    let go = left > 0.0;
+                    left -= k[0].position.distance(k[1].position);
+                    go
+                });
+                let keep = hops.count().max(1) + 1;
+                keyframes.truncate(keep);
+            }
+            Measure::Frames { .. } => return Err(DiagError::Scenario(format!("`{}`: it measures a number of frames, not seconds", self.name))),
+        }
+        Ok(())
+    }
 }
 
 /// Where a scenario is.

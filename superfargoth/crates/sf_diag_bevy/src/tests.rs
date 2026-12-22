@@ -357,14 +357,16 @@ fn ab_schedule_writes_ab_files() {
     let spec = sf_diag::flip_ab::AbSpec { tunable: "t.x".into(), a: "off".into(), b: "on".into(), phase_s: Some(0.25), phases: Some(2), settle_s: Some(0.05) };
     let defaults = sf_diag::flip_ab::AbDefaults { phase_s: 5.0, phases: 4, settle_s: 0.5, noise_ms: 0.5 };
     let ab = sf_diag::flip_ab::AbSchedule::new(&spec, defaults).unwrap();
+    let ab = sf_diag::flip_ab::in_a_row(vec![ab.clone(), sf_diag::flip_ab::AbSchedule { tunable: "t.y".into(), ..ab }]).unwrap();
     let mut scenario = path_scenario(Vec::new());
-    scenario.measure = Measure::Duration { seconds: ab.total_s() };
-    let settings = DiagSettings { output_dir: dir.path().to_path_buf(), exit_on_finish: true, ab: Some(ab), ..DiagSettings::default() };
+    scenario.measure = Measure::Duration { seconds: ab[1].end_s() };
+    let settings = DiagSettings { output_dir: dir.path().to_path_buf(), exit_on_finish: true, ab, ..DiagSettings::default() };
     let mut app = app(settings, Some(scenario));
     assert_eq!(run(&mut app, 400), Some(AppExit::Success));
     let md = std::fs::read_to_string(dir.path().join("ab.md")).unwrap();
     assert!(md.contains("| frame median ms | +0.00 |"), "{md}");
     let csv = std::fs::read_to_string(dir.path().join("ab.csv")).unwrap();
-    let phases: Vec<&str> = csv.lines().skip(1).map(|l| l.split(',').next().unwrap()).collect();
-    assert_eq!(phases, ["2", "3", "4", "5"], "{csv}");
+    let phases: Vec<&str> = csv.lines().skip(1).map(|l| l.split_at(5).0).collect();
+    assert_eq!(phases, ["t.x,2", "t.x,3", "t.x,4", "t.x,5", "t.y,2", "t.y,3", "t.y,4", "t.y,5"], "{csv}");
+    assert_eq!(md.matches("# In-process A/B").count(), 2, "{md}");
 }

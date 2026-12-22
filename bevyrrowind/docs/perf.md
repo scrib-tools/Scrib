@@ -314,7 +314,7 @@ target/profiling/bench-ab.exe perf suite statics_ab balmora_walk balmora --resol
   (a flag with a value takes two: `--arg=--sun-cascades --arg=2:205`); `base:` = shipped defaults. Suite-level
   `--off/--env/--set/--arg` apply to every
   arm, the arm's go on top. Run folders are `<scenario>@<res>_arm=<name>-<repeat>`.
-- Plan: one discarded warm-up run per arm (first scenario), then per scenario and resolution each repeat runs every
+- Plan: one short discarded warm-up run for the whole suite (first scenario and arm, `--warmup-s 3`, 0 = none), then per scenario and resolution each repeat runs every
   arm once in a Williams-design order (2 arms: ABBA / BAAB; odd counts use the square and its mirror), rows
   shuffled by `--seed` (default from the clock; printed, so `--seed N` replays the order). Make `--repeat` a
   multiple of the arm count, or positions are not balanced (warned).
@@ -325,6 +325,12 @@ target/profiling/bench-ab.exe perf suite statics_ab balmora_walk balmora --resol
 - **Decision rule (set before the runs):** an arm differs when |Δ| > the larger min-max range of the two arms, or
   p < 0.05; anything else is **inconclusive** (keep the code opt-in, never delete on it). With 3 runs per arm p can't
   go below 0.1 (only a range-clearing Δ counts); 6 per arm reaches p = 0.002. The thread Δ says which thread moved.
+- **Short on purpose** (2026-12-22). Settings and values are checked before the first launch. A run that loses the focus stops
+  on that frame, one that loses mains power within two seconds; it is retried, and after `--retries` voids in a row the suite
+  gives up (`--no-wait` turns this off). `balmora_walk_short` is 21 s of the walk over its worst stretch: use it for decisions,
+  `balmora_walk` for final numbers.
+- **Live settings, standing view: one launch for all of them.** `perf ab <tag> balmora --ab a.b=1,2 --ab c.d=on,off`: the A/Bs
+  run one after another (3 s phases, 3 pairs after a discarded one, 24 s each), each with the A values of the others.
 - Not yet: a bench lock shared across sessions with GPU-busy detection during the run (audit §5 fix 2), power
   plan / throttling control (fix 6). Until then, start chains only when no other session benches.
 

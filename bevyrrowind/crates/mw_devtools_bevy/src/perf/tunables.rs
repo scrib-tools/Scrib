@@ -238,10 +238,18 @@ pub fn user_file() -> Option<&'static Path> {
     USER_FILE.get().map(PathBuf::as_path)
 }
 
-/// Checks a `--set` value's shape, `name=value` (the perf harness, before it starts runs; the game
-/// checks the name and value).
+/// Checks a `--set` value before the perf harness starts any run: its shape, `name=value`, and for a tunable of the
+/// [`CATALOG`] the value itself. A name the catalog does not have (a feature switch) is left to the game.
 pub fn check_set(arg: &str) -> Result<(), String> {
-    parse_set(arg).map(|_| ()).map_err(|e| e.to_string())
+    let set = parse_set(arg).map_err(|e| e.to_string())?;
+    check_value(&set.name, &set.value).map_err(|e| format!("--set {arg}: {e}"))
+}
+
+/// Refuses a value text that tunable `name` of the [`CATALOG`] does not take.
+pub fn check_value(name: &str, value: &str) -> Result<(), String> {
+    let mut store = catalog_store()?;
+    let Some(id) = store.id(name) else { return Ok(()) };
+    store.set_text_by(id, value, SetBy::CommandLine).map(|_| ())
 }
 
 /// A run's override sets, weakest first: the user dev file (interactive runs only: `bench` false,

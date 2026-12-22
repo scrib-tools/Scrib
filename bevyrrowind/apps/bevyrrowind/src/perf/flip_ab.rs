@@ -20,9 +20,10 @@ pub struct AbArgs {
     #[command(flatten)]
     suite: SuiteArgs,
     /// The tunable and its two values, `NAME=A,B` (`NAME=A|B` when a value holds commas), A first.
+    /// Repeatable: the A/Bs run one after another in the same launch, each with the A values of the others.
     /// Live tunables only (`bevyrrowind tunables --md` lists them with their lifetime).
-    #[arg(long, value_name = "NAME=A,B")]
-    ab: String,
+    #[arg(long, required = true, value_name = "NAME=A,B")]
+    ab: Vec<String>,
     /// Seconds per phase (default `bench.ab.phase_s`).
     #[arg(long)]
     ab_phase_s: Option<f64>,
@@ -34,9 +35,9 @@ pub struct AbArgs {
     ab_settle_s: Option<f64>,
 }
 
-/// The game flags of the A/B: `--ab NAME=A,B` and the phase flags that are set.
-pub fn game_args(ab: &str, phase_len_s: Option<f64>, per_value: Option<u32>, settle_s: Option<f64>) -> Vec<String> {
-    let mut out = vec!["--ab".to_owned(), ab.to_owned()];
+/// The game flags of the A/Bs: `--ab NAME=A,B` each, and the phase flags that are set.
+pub fn game_args(ab: &[String], phase_len_s: Option<f64>, per_value: Option<u32>, settle_s: Option<f64>) -> Vec<String> {
+    let mut out: Vec<String> = ab.iter().flat_map(|ab| ["--ab".to_owned(), ab.clone()]).collect();
     let mut flag = |name: &str, v: Option<String>| {
         if let Some(v) = v {
             out.extend([name.to_owned(), v]);
@@ -81,7 +82,12 @@ pub fn run(args: &AbArgs) -> Result<(), Box<dyn std::error::Error>> {
     }
     super::ab::check_save(suite.save.as_deref())?;
     let scenario = pick(suite)?;
-    AbSpec::parse(&args.ab)?;
+    for ab in &args.ab {
+        let spec = AbSpec::parse(ab)?;
+        for value in [&spec.a, &spec.b] {
+            mw_devtools_bevy::perf::tunables::check_value(&spec.tunable, value).map_err(|e| format!("--ab {ab}: {e}"))?;
+        }
+    }
     let bench = scenario.args.iter().position(|a| *a == "--bench").and_then(|i| scenario.args.get(i + 1)).ok_or("scenario has no --bench")?;
     check_standing(scenario, &std::fs::read_to_string(bench)?)?;
     suite.run.check_sets()?;
@@ -93,7 +99,7 @@ pub fn run(args: &AbArgs) -> Result<(), Box<dyn std::error::Error>> {
     let dir = suite.out.join(&suite.tag);
     std::fs::create_dir_all(&dir)?;
     let busy = busy_rules(suite);
-    println!("perf ab {} on {}: one launch → {}", args.ab, scenario.name, dir.display());
+    println!("perf ab {} on {}: one launch → {}", args.ab.join(" "), scenario.name, dir.display());
     let chain = start_chain(suite, &exe)?;
     let (runs, mut ledger) = execute(suite, &exe, &dir, &plan, &busy);
     ledger.chain.clone_from(&chain.notes);
@@ -139,7 +145,7 @@ mod tests {
             game_args(&cli.ab.ab, cli.ab.ab_phase_s, cli.ab.ab_phases, cli.ab.ab_settle_s),
             ["--ab", "groundcover.blades.enabled=false,true", "--ab-phases", "3"]
         );
-        assert_eq!(game_args("x=0,1", Some(2.5), None, Some(0.25)), ["--ab", "x=0,1", "--ab-phase-s", "2.5", "--ab-settle-s", "0.25"]);
+        assert_eq!(game_args(&["x=0,1".to_owned(), "y=2,3".to_owned()], Some(2.5), None, Some(0.25)), ["--ab", "x=0,1", "--ab", "y=2,3", "--ab-phase-s", "2.5", "--ab-settle-s", "0.25"]);
         assert!(Cli::try_parse_from(["ab", "t1", "gc_ascadian"]).is_err(), "--ab is required");
         let two = Cli::try_parse_from(["ab", "t1", "gc_ascadian", "balmora", "--ab", "x=0,1"]).unwrap();
         assert!(pick(&two.ab.suite).is_err());

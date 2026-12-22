@@ -83,6 +83,11 @@ pub const SCENARIOS: &[SuiteScenario] = &[
         args: &["view", "Balmora", "--bench", "benchmarks/exterior_balmora_walk.json"],
     },
     SuiteScenario {
+        name: "balmora_walk_short",
+        about: "21 s of balmora_walk over its worst stretch (seconds 11 to 33 of the long walk): decisions and first looks; final numbers come from the long one",
+        args: &["view", "Balmora", "--bench", "benchmarks/exterior_balmora_walk_short.json"],
+    },
+    SuiteScenario {
         name: "balmora_night",
         about: "Balmora standing at 22:00, clear: torch-bearing walkers, far light sprites, moon shadows",
         args: &["view", "Balmora", "--hour", "22", "--weather", "clear", "--bench", "benchmarks/exterior_balmora.json"],
@@ -238,10 +243,13 @@ pub struct SuiteArgs {
     pub(super) run: RunSettings,
     /// Interleaved A/B arm `NAME:SETTINGS` (repeatable, two or more; the first is the base). SETTINGS are this
     /// command's own `--off=a,b`, `--env K=V`, `--arg=--flag` (whitespace-separated, `base:` for none). Arms run
-    /// in counterbalanced ABBA / BAAB order per repeat on the same exe, after one discarded warm-up run per arm;
+    /// in counterbalanced ABBA / BAAB order per repeat on the same exe, after one short discarded warm-up run;
     /// the summary adds per-arm verdicts vs the first arm (docs/perf.md "Interleaved A/B").
     #[arg(long = "arm")]
     pub(super) arms: Vec<String>,
+    /// Measured seconds of the one warm-up run in front of an A/B (file and driver caches; 0: none).
+    #[arg(long, default_value_t = 3.0)]
+    warmup_s: f64,
     /// Seed of the arm order (default: from the clock; printed in the summary to replay the plan).
     #[arg(long)]
     seed: Option<u64>,
@@ -435,10 +443,10 @@ pub(super) struct Planned {
     pub(super) warmup: bool,
 }
 
-/// The run plan. Without arms: scenario → resolution → repeat. With arms: one warm-up run per arm (first
-/// scenario and resolution), then per scenario and resolution each repeat runs every arm in the counterbalanced
+/// The run plan. Without arms: scenario → resolution → repeat. With arms: one short warm-up run (`warmup`; first
+/// scenario, resolution and arm), then per scenario and resolution each repeat runs every arm in the counterbalanced
 /// order of [`interleaved_orders`] (ABBA / BAAB with two arms).
-pub(super) fn plan_runs(chosen: &[&'static SuiteScenario], resolutions: &[String], repeats: usize, arms: &[Arm], seed: u64) -> Vec<Planned> {
+pub(super) fn plan_runs(chosen: &[&'static SuiteScenario], resolutions: &[String], repeats: usize, arms: &[Arm], seed: u64, warmup: bool) -> Vec<Planned> {
     let repeats = repeats.max(1);
     let mut plan = Vec::new();
     if arms.is_empty() {
@@ -452,10 +460,8 @@ pub(super) fn plan_runs(chosen: &[&'static SuiteScenario], resolutions: &[String
         return plan;
     }
     let orders = interleaved_orders(arms.len(), repeats, seed);
-    if let (Some(&scenario), Some(resolution)) = (chosen.first(), resolutions.first()) {
-        for &a in &orders[0] {
-            plan.push(Planned { scenario, resolution: resolution.clone(), repeat: 0, step: None, arm: Some((a, arms[a].clone())), warmup: true });
-        }
+    if let (true, Some(&scenario), Some(resolution), Some(&a)) = (warmup, chosen.first(), resolutions.first(), orders[0].first()) {
+        plan.push(Planned { scenario, resolution: resolution.clone(), repeat: 0, step: None, arm: Some((a, arms[a].clone())), warmup: true });
     }
     for &scenario in chosen {
         for resolution in resolutions {
@@ -498,7 +504,7 @@ fn run_suite(args: &SuiteArgs) -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("warning: --repeat {} is not a multiple of {} arms: arm positions are not fully counterbalanced", args.repeat, arm_list.len());
         }
     }
-    let plan = plan_runs(&chosen, &resolutions, args.repeat, &arm_list, seed);
+    let plan = plan_runs(&chosen, &resolutions, args.repeat, &arm_list, seed, args.warmup_s > 0.0);
     let dir = args.out.join(&args.tag);
     std::fs::create_dir_all(&dir)?;
     let busy = busy_rules(args);
@@ -544,6 +550,8 @@ pub(super) struct Ledger {
     pub(super) unchecked: Vec<String>,
     /// Discarded warm-up runs that ran.
     pub(super) warmups: usize,
+    /// Why the rest of the plan was not run.
+    pub(super) stopped: Option<String>,
     /// The chain's hold on the machine: bench lock, power plan, throttling (`chain.rs`).
     pub(super) chain: Vec<String>,
 }
@@ -561,6 +569,7 @@ impl Ledger {
             self.planned,
             if self.warmups > 0 { format!(" ({} warm-up runs discarded)", self.warmups) } else { String::new() }
         )];
+        lines.extend(self.stopped.iter().map(|s| format!("- **stopped early**: {s}")));
         lines.extend(self.dropped.iter().map(|d| format!("- **dropped**: {d}")));
         lines.extend(self.chain.iter().map(|c| format!("- {c}")));
         if self.quiet() {
@@ -578,6 +587,18 @@ impl Ledger {
         lines
     }
 }
+
+/// A run ended before its time because its numbers were already void (focus or mains lost): worth running again.
+#[derive(Debug)]
+struct Void(&'static str);
+
+impl std::fmt::Display for Void {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Void {}
 
 /// Why a measured run is dirty: busy or unfocused during it, or (unless `--no-wait`) the quiet wait gave up.
 fn dirty_reason(m: &Measured, no_wait: bool) -> Option<String> {
@@ -601,6 +622,17 @@ fn measure(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::
         let m = match run_one(args, exe, dir, p, busy) {
             Ok(Some(m)) => m,
             Ok(None) => return None,
+            Err(e) if e.is::<Void>() => {
+                if attempt < args.retries {
+                    println!("    stopped: {e}; retry {}/{}", attempt + 1, args.retries);
+                } else {
+                    // The next runs would go the same way.
+                    println!("    stopped: {e}; giving up the suite after {} retries", args.retries);
+                    ledger.dropped.push(format!("{}: {e} (after {} retries)", label(), args.retries));
+                    ledger.stopped = Some(format!("{e}, {} times in a row", args.retries + 1));
+                }
+                continue;
+            }
             Err(e) => {
                 eprintln!("    failed: {e}");
                 ledger.dropped.push(format!("{}: failed: {e}", label()));
@@ -670,11 +702,14 @@ pub(super) fn execute(args: &SuiteArgs, exe: &Path, dir: &Path, plan: &[Planned]
             continue;
         }
         ledger.planned += 1;
+        if ledger.stopped.is_some() {
+            continue;
+        }
         if let Some(m) = measure(args, exe, dir, p, busy, &runs, &mut ledger) {
             keep(&mut runs, &mut ledger, i, m);
         }
     }
-    if args.dry_run {
+    if args.dry_run || ledger.stopped.is_some() {
         return (runs, ledger);
     }
     // Leave-one-out per arm: the outliers an early run escaped.
@@ -752,7 +787,7 @@ pub(super) fn write_summary(
     let settings = args.run.describe();
     let _ = writeln!(header, "- settings for every run: {} · hitch threshold: {}", if settings.is_empty() { "none".to_owned() } else { settings }, args.hitch_ms.map_or("2.5 × median, ≥ 25 ms".to_owned(), |h| format!("{h} ms")));
     if let Some(ab) = ab {
-        let _ = writeln!(header, "- A/B: {} arms interleaved (counterbalanced ABBA/BAAB per repeat, one warm-up per arm discarded), seed {} (`--seed {}` replays the order)", ab.arms.len(), ab.seed, ab.seed);
+        let _ = writeln!(header, "- A/B: {} arms interleaved (counterbalanced ABBA/BAAB per repeat, one short warm-up run discarded), seed {} (`--seed {}` replays the order)", ab.arms.len(), ab.seed, ab.seed);
         for (i, arm) in ab.arms.iter().enumerate() {
             let s = arm.settings.describe();
             let _ = writeln!(header, "  - arm `{}`{}: {}", arm.name, if i == 0 { " (base)" } else { "" }, if s.is_empty() { "shipped defaults".to_owned() } else { s });
@@ -824,6 +859,9 @@ fn wait_quiet(busy: &suite::BusyRules, max_wait: Duration, no_wait: bool) -> Res
         }
         if !contenders.is_empty() {
             why.push(format!("on the GPU: {}", gpu_list(&contenders)));
+        }
+        if mw_devtools_bevy::perf::machine::read_on_battery() == Some(true) {
+            why.push("on battery".to_owned());
         }
         if gpu > 15.0 {
             why.push(format!("GPU {gpu:.0}%"));
@@ -906,16 +944,27 @@ impl OtherWork {
     }
 }
 
-/// Waits for the game to exit; kills it after `limit` (`None` = killed).
-fn wait_child(child: &mut std::process::Child, limit: Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
+/// How a game process ended.
+enum Ended {
+    Exit(std::process::ExitStatus),
+    /// Killed after the limit.
+    Late,
+    /// Killed: the laptop went on battery.
+    Battery,
+}
+
+/// Waits for the game to exit; kills it after `limit`, and at once when `mains` goes off.
+fn wait_child(child: &mut std::process::Child, limit: Duration, mains: Option<&super::power::MainsWatch>) -> std::io::Result<Ended> {
     let deadline = Instant::now() + limit;
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+            return Ok(Ended::Exit(status));
         }
-        if Instant::now() > deadline {
+        let battery = mains.is_some_and(super::power::MainsWatch::on_battery);
+        if battery || Instant::now() > deadline {
             let _ = child.kill();
-            return Ok(None);
+            let _ = child.wait();
+            return Ok(if battery { Ended::Battery } else { Ended::Late });
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -973,6 +1022,49 @@ pub(super) fn variant_name(resolution: &str, off: &[String], game_args: &[String
     variant
 }
 
+/// One finished game process and what the samplers saw while it ran.
+struct Launched {
+    pid: u32,
+    /// `None`: killed after the limit.
+    status: Option<std::process::ExitStatus>,
+    samples: Vec<suite::GpuSample>,
+    pmon: Option<Vec<suite::GpuProcSample>>,
+    launch: f64,
+    ended: f64,
+}
+
+/// Runs the game to its end, with its output in `log.txt`. `strict`: a run that loses the focus or the mains stops
+/// there ([`Void`]).
+fn launch_game(exe: &Path, cmd_args: &[String], envs: &mut Vec<(String, String)>, run_dir: &Path, strict: bool) -> Result<Launched, Box<dyn std::error::Error>> {
+    let mains = strict.then(super::power::MainsWatch::start);
+    if strict {
+        envs.push((mw_devtools_bevy::perf::ENV_STOP_WHEN_DIRTY.to_owned(), "1".to_owned()));
+    }
+    let log = File::create(run_dir.join("log.txt"))?;
+    let gpu_smi = GpuSampler::start(250).ok();
+    let pmon = suite::PmonSampler::start().ok();
+    let launch = suite::unix_now();
+    let mut child = Command::new(exe)
+        .args(cmd_args)
+        .envs(envs.iter().map(|(k, v)| (k, v)))
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log))
+        .spawn()?;
+    let pid = child.id();
+    let status = wait_child(&mut child, Duration::from_mins(20), mains.as_ref());
+    // Samplers stop before anything can fail (a leaked `nvidia-smi` loop would outlive the suite).
+    let samples = gpu_smi.map(GpuSampler::stop).unwrap_or_default();
+    let pmon = pmon.map(suite::PmonSampler::stop);
+    let ended = suite::unix_now();
+    let status = match status? {
+        Ended::Battery => return Err(Box::new(Void("the laptop went on battery"))),
+        Ended::Exit(s) if s.code() == Some(i32::from(mw_devtools_bevy::perf::EXIT_VOID)) => return Err(Box::new(Void("the window lost the focus"))),
+        Ended::Exit(s) => Some(s),
+        Ended::Late => None,
+    };
+    Ok(Launched { pid, status, samples, pmon, launch, ended })
+}
+
 fn run_one(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::BusyRules) -> RunResult {
     // The suite's settings, then the arm's, then the sweep step's.
     let settings = p.arm.as_ref().map_or_else(|| args.run.clone(), |(_, arm)| args.run.with(&arm.settings));
@@ -990,6 +1082,9 @@ fn run_one(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::
     cmd_args.extend(["--resolution".to_owned(), p.resolution.clone(), "--bench-out".to_owned(), run_dir.display().to_string(), "--bench-baseline".to_owned(), "none".to_owned()]);
     if !off.is_empty() {
         cmd_args.extend(["--off".to_owned(), off.join(",")]);
+    }
+    if p.warmup {
+        cmd_args.extend(["--bench-seconds".to_owned(), args.warmup_s.to_string()]);
     }
     if let Some(h) = args.hitch_ms {
         cmd_args.extend(["--hitch-ms".to_owned(), h.to_string()]);
@@ -1019,23 +1114,8 @@ fn run_one(args: &SuiteArgs, exe: &Path, dir: &Path, p: &Planned, busy: &suite::
         println!("    measuring on a busy machine: {n}");
     }
 
-    let log = File::create(run_dir.join("log.txt"))?;
-    let gpu_smi = GpuSampler::start(250).ok();
-    let pmon = suite::PmonSampler::start().ok();
-    let launch = suite::unix_now();
-    let mut child = Command::new(exe)
-        .args(&cmd_args)
-        .envs(envs.iter().map(|(k, v)| (k, v)))
-        .stdout(Stdio::from(log.try_clone()?))
-        .stderr(Stdio::from(log))
-        .spawn()?;
-    let child_pid = child.id();
-    let status = wait_child(&mut child, Duration::from_mins(20));
-    // Samplers stop before anything can fail (a leaked `nvidia-smi` loop would outlive the suite).
-    let samples = gpu_smi.map(GpuSampler::stop).unwrap_or_default();
-    let pmon = pmon.map(suite::PmonSampler::stop);
-    let ended = suite::unix_now();
-    let status = status?;
+    // `--no-wait` asks for numbers whatever the machine's state: nothing ends a run early then.
+    let Launched { pid: child_pid, status, samples, pmon, launch, ended } = launch_game(exe, &cmd_args, &mut envs, &run_dir, !args.no_wait)?;
     let stem = file_stem(&scenario.name);
     let report_path = run_dir.join(format!("{stem}.json"));
     let Ok(report) = Report::load(&report_path) else {
@@ -1200,20 +1280,18 @@ mod ab_tests {
         names.iter().map(|n| arms::parse_arm(&format!("{n}:")).unwrap()).collect()
     }
 
-    /// Warm-ups first (one per arm, flagged), then each repeat runs every arm once; positions balance.
+    /// One warm-up first (flagged), then each repeat runs every arm once; positions balance.
     fn check_plan(k: usize, repeats: usize) {
         let names: Vec<String> = (0..k).map(|i| format!("a{i}")).collect();
         let arms = arm_list(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let chosen = [&SCENARIOS[0], &SCENARIOS[4]];
-        let plan = plan_runs(&chosen, &["1280x720".to_owned()], repeats, &arms, 9);
-        assert_eq!(plan.len(), k + 2 * k * repeats);
-        assert!(plan[..k].iter().all(|p| p.warmup && p.repeat == 0 && p.scenario.name == chosen[0].name));
-        let mut warm: Vec<usize> = plan[..k].iter().map(|p| p.arm.as_ref().unwrap().0).collect();
-        warm.sort_unstable();
-        assert_eq!(warm, (0..k).collect::<Vec<_>>(), "one warm-up per arm");
-        assert!(plan[k..].iter().all(|p| !p.warmup && p.repeat >= 1));
+        let plan = plan_runs(&chosen, &["1280x720".to_owned()], repeats, &arms, 9, true);
+        assert_eq!(plan.len(), 1 + 2 * k * repeats);
+        assert!(plan[0].warmup && plan[0].repeat == 0 && plan[0].scenario.name == chosen[0].name);
+        assert_eq!(plan_runs(&chosen, &["1280x720".to_owned()], repeats, &arms, 9, false).len(), 2 * k * repeats, "no warm-up asked");
+        assert!(plan[1..].iter().all(|p| !p.warmup && p.repeat >= 1));
         for scenario in chosen {
-            let measured: Vec<&Planned> = plan[k..].iter().filter(|p| p.scenario.name == scenario.name).collect();
+            let measured: Vec<&Planned> = plan[1..].iter().filter(|p| p.scenario.name == scenario.name).collect();
             for (r, block) in measured.chunks(k).enumerate() {
                 assert!(block.iter().all(|p| p.repeat == r + 1));
             }
@@ -1232,11 +1310,11 @@ mod ab_tests {
         check_plan(3, 6);
         check_plan(5, 5);
         // Two arms: ABBA or BAAB per pair of repeats.
-        let plan = plan_runs(&[&SCENARIOS[0]], &["1280x720".to_owned()], 4, &arm_list(&["base", "x"]), 3);
-        let order: String = plan[2..].iter().map(|p| if p.arm.as_ref().unwrap().0 == 0 { 'A' } else { 'B' }).collect();
+        let plan = plan_runs(&[&SCENARIOS[0]], &["1280x720".to_owned()], 4, &arm_list(&["base", "x"]), 3, true);
+        let order: String = plan[1..].iter().map(|p| if p.arm.as_ref().unwrap().0 == 0 { 'A' } else { 'B' }).collect();
         assert!(order.as_bytes().chunks(4).all(|c| c == b"ABBA" || c == b"BAAB"), "{order}");
         // Without arms: unchanged scenario → resolution → repeat, no warm-ups.
-        let plan = plan_runs(&[&SCENARIOS[0]], &["1280x720".to_owned(), "960x600".to_owned()], 2, &[], 0);
+        let plan = plan_runs(&[&SCENARIOS[0]], &["1280x720".to_owned(), "960x600".to_owned()], 2, &[], 0, true);
         let shape: Vec<(String, usize, bool)> = plan.iter().map(|p| (p.resolution.clone(), p.repeat, p.warmup || p.arm.is_some())).collect();
         assert_eq!(
             shape,
@@ -1275,7 +1353,7 @@ mod ab_tests {
 
         let ledger = Ledger {
             planned: 12,
-            warmups: 2,
+            warmups: 2, stopped: None,
             dropped: vec!["balmora @ 1280x720 #3 [x]: median 51.70 ms > 1.3 x the arm's 10.20 ms (after 2 retries)".into()],
             ..Ledger::default()
         };

@@ -12,14 +12,14 @@ fn schedule_alternates_and_discards_the_first_cycle_and_each_settle() {
     let s = AbSchedule::new(&spec("off", "on"), DEFAULTS).unwrap();
     assert_eq!(s.phase_count(), 10, "4 pairs kept + 1 discarded cycle");
     assert!((s.total_s() - 50.0).abs() < 1e-12);
-    // The value active at t: A B A B ..., A before the start, the last phase's after the end.
+    // The value active at t: A B A B ..., A before the start, A again after the end.
     assert_eq!(s.value_at(-1.0), "off");
     assert_eq!(s.value_at(0.0), "off");
     assert_eq!(s.value_at(4.999), "off");
     assert_eq!(s.value_at(5.0), "on");
     assert_eq!(s.value_at(12.0), "off");
     assert_eq!(s.value_at(49.9), "on");
-    assert_eq!(s.value_at(80.0), "on");
+    assert_eq!(s.value_at(80.0), "off");
     // Which frames are discarded.
     assert_eq!(s.slot(0.0), Slot::FirstCycle { phase: 0 });
     assert_eq!(s.slot(7.0), Slot::FirstCycle { phase: 1 });
@@ -34,6 +34,25 @@ fn schedule_alternates_and_discards_the_first_cycle_and_each_settle() {
     let own = AbSchedule::new(&AbSpec { phase_s: Some(2.0), phases: Some(1), settle_s: Some(0.0), ..spec("0", "1") }, DEFAULTS).unwrap();
     assert_eq!((own.phase_count(), own.total_s()), (4, 8.0));
     assert_eq!(own.slot(4.0), Slot::Keep { phase: 2, arm: Arm::A });
+}
+
+#[test]
+fn several_run_one_after_another_and_hold_a_outside_their_span() {
+    let named = |name: &str, a: &str, b: &str| {
+        let s = AbSpec { tunable: name.into(), phase_s: Some(1.0), phases: Some(1), settle_s: Some(0.0), ..spec(a, b) };
+        AbSchedule::new(&s, DEFAULTS).unwrap()
+    };
+    let row = in_a_row(vec![named("t.x", "0", "1"), named("t.y", "2", "4")]).unwrap();
+    assert_eq!((row[0].start_s, row[1].start_s, row[1].end_s()), (0.0, 4.0, 8.0));
+    for (t, x, y) in [(3.5, "1", "2"), (4.5, "0", "2"), (5.5, "0", "4"), (7.5, "0", "4")] {
+        assert_eq!((row[0].value_at(t), row[1].value_at(t)), (x, y), "at {t}");
+    }
+    assert_eq!(row[1].slot(3.5), Slot::Before);
+    assert_eq!(row[0].slot(4.5), Slot::After);
+    assert_eq!(row[1].slot(6.5), Slot::Keep { phase: 2, arm: Arm::A });
+    // The same setting twice needs one A.
+    assert!(in_a_row(vec![named("t.x", "0", "1"), named("t.x", "0", "2")]).is_ok());
+    assert!(in_a_row(vec![named("t.x", "0", "1"), named("t.x", "2", "1")]).unwrap_err().contains("different A"));
 }
 
 #[test]
@@ -125,7 +144,7 @@ fn phase_stats_and_paired_deltas_over_a_synthetic_run() {
     let csv = csv(&s, &phases);
     assert_eq!(csv.lines().count(), 5);
     let row = csv.lines().nth(1).unwrap();
-    assert!(row.starts_with("2,A,\"off\",") && row.ends_with(",10.0000,10.0000,0,3.0000,,"), "{csv}");
+    assert!(row.starts_with("t.x,2,A,\"off\",") && row.ends_with(",10.0000,10.0000,0,3.0000,,"), "{csv}");
     assert!(headline(&s, &d).contains("+2.50 ms"));
 }
 

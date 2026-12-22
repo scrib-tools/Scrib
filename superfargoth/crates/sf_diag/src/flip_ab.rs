@@ -85,6 +85,8 @@ impl Arm {
 /// What a frame starting at measured time `t` counts for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
+    /// Before this schedule's first phase: another A/B of the same launch runs.
+    Before,
     /// The first A+B cycle: discarded (first-flip compiles, uploads).
     FirstCycle { phase: u32 },
     /// The settle at the start of a later phase: discarded.
@@ -109,6 +111,23 @@ pub struct AbSchedule {
     pub settle_s: f64,
     /// A |Δ| under this (ms) is noise.
     pub noise_ms: f64,
+    /// Measured time at which the first phase starts: several A/Bs run one after another in one
+    /// launch ([`in_a_row`]). Outside its own span a schedule holds A, so the others compare over it.
+    pub start_s: f64,
+}
+
+/// `schedules` one after another, each starting where the one before ends. Refuses two that flip the
+/// same setting from different A values: A is what the setting holds while the others run.
+pub fn in_a_row(mut schedules: Vec<AbSchedule>) -> Result<Vec<AbSchedule>, String> {
+    let mut at = 0.0;
+    for i in 0..schedules.len() {
+        if let Some(o) = schedules[..i].iter().find(|o| o.tunable == schedules[i].tunable && o.a != schedules[i].a) {
+            return Err(format!("ab {}: two A/Bs with different A values ({:?} and {:?})", o.tunable, o.a, schedules[i].a));
+        }
+        schedules[i].start_s = at;
+        at = schedules[i].end_s();
+    }
+    Ok(schedules)
 }
 
 impl AbSchedule {
@@ -122,6 +141,7 @@ impl AbSchedule {
             phases: spec.phases.unwrap_or(defaults.phases),
             settle_s: spec.settle_s.unwrap_or(defaults.settle_s),
             noise_ms: defaults.noise_ms,
+            start_s: 0.0,
         };
         let name = &s.tunable;
         if name.trim().is_empty() {
@@ -152,18 +172,28 @@ impl AbSchedule {
         self.phase_s * f64::from(self.phase_count())
     }
 
+    /// Measured time at which the last phase ends.
+    pub fn end_s(&self) -> f64 {
+        self.start_s + self.total_s()
+    }
+
     /// The phase running at measured time `t` (clamped to the first and last phase).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "t > 0, clamped to the phase count")]
     pub fn phase_at(&self, t: f64) -> u32 {
         let last = self.phase_count() - 1;
+        let t = t - self.start_s;
         if t.is_nan() || t <= 0.0 {
             return 0;
         }
         (t / self.phase_s).floor().min(f64::from(last)) as u32
     }
 
-    /// The value active at measured time `t` (A in even phases, B in odd ones; A before the start).
+    /// The value active at measured time `t` (A in even phases, B in odd ones; A before the start and
+    /// after the end).
     pub fn arm_at(&self, t: f64) -> Arm {
+        if t >= self.end_s() {
+            return Arm::A;
+        }
         Arm::of_phase(self.phase_at(t))
     }
 
@@ -182,14 +212,17 @@ impl AbSchedule {
 
     /// What a frame that starts at measured time `t` counts for.
     pub fn slot(&self, t: f64) -> Slot {
-        if t >= self.total_s() {
+        if t < self.start_s {
+            return Slot::Before;
+        }
+        if t >= self.end_s() {
             return Slot::After;
         }
         let phase = self.phase_at(t);
         if phase < 2 {
             return Slot::FirstCycle { phase };
         }
-        if t - f64::from(phase) * self.phase_s < self.settle_s {
+        if t - self.start_s - f64::from(phase) * self.phase_s < self.settle_s {
             return Slot::Settle { phase };
         }
         Slot::Keep { phase, arm: Arm::of_phase(phase) }
@@ -413,12 +446,13 @@ pub fn markdown(scenario: &str, schedule: &AbSchedule, phases: &[PhaseStats], de
 
 /// `ab.csv`: one row per kept phase.
 pub fn csv(schedule: &AbSchedule, phases: &[PhaseStats]) -> String {
-    let mut out = String::from("phase,arm,value,frames,median_ms,p99_ms,hitches,main_ms,render_ms,gpu_ms\n");
+    let mut out = String::from("tunable,phase,arm,value,frames,median_ms,p99_ms,hitches,main_ms,render_ms,gpu_ms\n");
     let opt = |v: Option<f64>| v.map_or_else(String::new, |v| format!("{v:.4}"));
     for p in phases {
         let _ = writeln!(
             out,
-            "{},{},\"{}\",{},{:.4},{:.4},{},{},{},{}",
+            "{},{},{},\"{}\",{},{:.4},{:.4},{},{},{},{}",
+            schedule.tunable,
             p.phase,
             p.arm.label(),
             schedule.value(p.arm).replace('"', "\"\""),

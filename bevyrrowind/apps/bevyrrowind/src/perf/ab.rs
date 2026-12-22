@@ -48,7 +48,7 @@ impl RunSettings {
             .collect()
     }
 
-    /// The `--set` values checked (`name=value`; the game checks names and values).
+    /// The `--set` values checked before anything is launched.
     pub fn check_sets(&self) -> Result<(), String> {
         for s in &self.sets {
             mw_devtools_bevy::perf::tunables::check_set(s)?;

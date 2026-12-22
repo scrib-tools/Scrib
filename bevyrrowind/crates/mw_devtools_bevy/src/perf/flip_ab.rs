@@ -15,7 +15,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info};
-use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec, Arm};
+use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec, Arm, in_a_row};
 use sf_diag_bevy::sf_diag::{Measure, Phase, Scenario};
 use sf_diag_bevy::{DiagScenario, DiagSystems};
 use sf_tunables_bevy::overrides::parse_set;
@@ -23,7 +23,7 @@ use sf_tunables_bevy::sf_tunables::{self, AnyDef, Availability, Def, Lifetime, S
 use sf_tunables_bevy::{FeatureSwitches, SetTunable, TunableId, Tunables, TunablesAppExt, TunablesPlugin};
 
 /// `bench.ab.phase_s`: seconds per A or B phase.
-pub const PHASE_S: Def<f32> = def!(float "bench.ab.phase_s" = 5.0)
+pub const PHASE_S: Def<f32> = def!(float "bench.ab.phase_s" = 3.0)
     .range(0.5, 60.0)
     .unit(Unit::Seconds)
     .help("In-process A/B (--ab): seconds of measurement per A or B phase")
@@ -31,7 +31,7 @@ pub const PHASE_S: Def<f32> = def!(float "bench.ab.phase_s" = 5.0)
     .lifetime(Lifetime::Restart);
 
 /// `bench.ab.phases`: measured phases per value (one more A+B cycle runs first and is discarded).
-pub const PHASES: Def<u32> = def!(count "bench.ab.phases" = 4)
+pub const PHASES: Def<u32> = def!(count "bench.ab.phases" = 3)
     .range(1, 20)
     .unit(Unit::Count)
     .help("In-process A/B (--ab): measured phases per value; one more A+B cycle runs first and is discarded")
@@ -57,28 +57,24 @@ pub const NOISE_MS: Def<f32> = def!(float "bench.ab.noise_ms" = 0.5)
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[&PHASE_S, &PHASES, &SETTLE_S, &NOISE_MS];
 
-/// The run's A/B spec: `--ab` (replaces the scenario's `ab`), else the scenario's; then the
-/// `--ab-phase-s` / `--ab-phases` / `--ab-settle-s` flags on top. `None`: no A/B.
-pub fn spec(scenario: Option<&AbSpec>, ab: Option<&str>, phase_len_s: Option<f64>, per_value: Option<u32>, settle_s: Option<f64>) -> Result<Option<AbSpec>, String> {
-    let spec = match ab {
-        Some(text) => Some(AbSpec::parse(text)?),
-        None => scenario.cloned(),
-    };
-    let Some(mut spec) = spec else {
-        if phase_len_s.is_some() || per_value.is_some() || settle_s.is_some() {
-            return Err("--ab-phase-s / --ab-phases / --ab-settle-s need --ab NAME=A,B or a scenario `ab`".to_owned());
-        }
-        return Ok(None);
-    };
-    spec.phase_s = phase_len_s.or(spec.phase_s);
-    spec.phases = per_value.or(spec.phases);
-    spec.settle_s = settle_s.or(spec.settle_s);
-    Ok(Some(spec))
+/// The run's A/B specs, in running order: every `--ab` (they replace the scenario's `ab`), else the
+/// scenario's; then the `--ab-phase-s` / `--ab-phases` / `--ab-settle-s` flags on top of each.
+pub fn specs(scenario: Option<&AbSpec>, ab: &[String], phase_len_s: Option<f64>, per_value: Option<u32>, settle_s: Option<f64>) -> Result<Vec<AbSpec>, String> {
+    let mut specs = if ab.is_empty() { scenario.cloned().into_iter().collect() } else { ab.iter().map(|text| AbSpec::parse(text)).collect::<Result<Vec<_>, _>>()? };
+    if specs.is_empty() && (phase_len_s.is_some() || per_value.is_some() || settle_s.is_some()) {
+        return Err("--ab-phase-s / --ab-phases / --ab-settle-s need --ab NAME=A,B or a scenario `ab`".to_owned());
+    }
+    for spec in &mut specs {
+        spec.phase_s = phase_len_s.or(spec.phase_s);
+        spec.phases = per_value.or(spec.phases);
+        spec.settle_s = settle_s.or(spec.settle_s);
+    }
+    Ok(specs)
 }
 
-/// The defaults of what `spec` leaves unset: this module's tunables with the run's `--set` values
-/// (checked like the game checks them, in a scratch store), then the schedule.
-pub fn schedule(spec: &AbSpec, sets: &[String]) -> Result<AbSchedule, String> {
+/// The defaults of what the `specs` leave unset: this module's tunables with the run's `--set` values
+/// (checked like the game checks them, in a scratch store), then the schedules, one after another.
+pub fn schedules(specs: &[AbSpec], sets: &[String]) -> Result<Vec<AbSchedule>, String> {
     let mut store = sf_tunables::Tunables::default();
     store.register_all(TUNABLES).map_err(|e| e.to_string())?;
     for arg in sets {
@@ -90,12 +86,12 @@ pub fn schedule(spec: &AbSpec, sets: &[String]) -> Result<AbSchedule, String> {
     let read_f = |def: &Def<f32>| store.id_of(def).map(|id| f64::from(store.read(id))).map_err(|e| e.to_string());
     let phases = store.id_of(&PHASES).map(|id| store.read(id)).map_err(|e| e.to_string())?;
     let defaults = AbDefaults { phase_s: read_f(&PHASE_S)?, phases, settle_s: read_f(&SETTLE_S)?, noise_ms: read_f(&NOISE_MS)? };
-    AbSchedule::new(spec, defaults)
+    in_a_row(specs.iter().map(|spec| AbSchedule::new(spec, defaults)).collect::<Result<Vec<_>, _>>()?)
 }
 
-/// Fits `scenario` to the A/B: the measured duration becomes the whole schedule. Refuses a path
+/// Fits `scenario` to its A/Bs: the measured duration becomes all their schedules. Refuses a path
 /// scenario and `--bench-seconds` (both would cut the schedule).
-pub fn fit_scenario(scenario: &mut Scenario, spec: AbSpec, schedule: &AbSchedule, bench_seconds: bool) -> Result<(), String> {
+pub fn fit_scenario(scenario: &mut Scenario, schedules: &[AbSchedule], bench_seconds: bool) -> Result<(), String> {
     if matches!(scenario.measure, Measure::Path { .. }) {
         return Err(format!(
             "--ab: `{}` is a path scenario; path scenarios are refused for now (a phase would have to span whole laps of the path): use a standing scenario",
@@ -105,8 +101,7 @@ pub fn fit_scenario(scenario: &mut Scenario, spec: AbSpec, schedule: &AbSchedule
     if bench_seconds {
         return Err("--ab sets the measured duration (the whole schedule): drop --bench-seconds, or set --ab-phase-s / --ab-phases".to_owned());
     }
-    scenario.measure = Measure::Duration { seconds: schedule.total_s() };
-    scenario.ab = Some(spec);
+    scenario.measure = Measure::Duration { seconds: schedules.last().map_or(0.0, AbSchedule::end_s) };
     Ok(())
 }
 
@@ -162,16 +157,13 @@ pub(crate) fn check_live(world: &World, tunables: Option<&sf_tunables::Tunables>
     }
 }
 
-/// The flip schedule and the value last asked for.
+/// The flip schedules, each with the value last asked for.
 #[derive(Resource, Debug)]
-struct FlipAb {
-    schedule: AbSchedule,
-    applied: Arm,
-}
+struct FlipAb(Vec<(AbSchedule, Arm)>);
 
-/// Flips the A/B's tunable along its schedule. Add after the run's tunable overrides and the part
+/// Flips each A/B's tunable along its schedule. Add after the run's tunable overrides and the part
 /// switches (its `finish` checks the tunable once every plugin registered and marked).
-pub struct FlipAbPlugin(pub AbSchedule);
+pub struct FlipAbPlugin(pub Vec<AbSchedule>);
 
 impl Plugin for FlipAbPlugin {
     fn build(&self, app: &mut App) {
@@ -183,17 +175,19 @@ impl Plugin for FlipAbPlugin {
             app.add_plugins(TunablesPlugin);
         }
         app.register_tunables(TUNABLES)
-            .insert_resource(FlipAb { schedule: self.0.clone(), applied: Arm::A })
+            .insert_resource(FlipAb(self.0.iter().map(|s| (s.clone(), Arm::A)).collect()))
             .add_systems(First, drive.after(DiagSystems::Boundary));
     }
 
     fn finish(&self, app: &mut App) {
-        if let Err(why) = start(app.world_mut(), &self.0) {
-            error!("{why}");
-            eprintln!("error: {why}");
-            std::process::exit(2);
+        for schedule in &self.0 {
+            if let Err(why) = start(app.world_mut(), schedule) {
+                error!("{why}");
+                eprintln!("error: {why}");
+                std::process::exit(2);
+            }
+            info!("perf ab: {}", schedule.describe());
         }
-        info!("perf ab: {}", self.0.describe());
     }
 }
 
@@ -212,8 +206,8 @@ fn start(world: &mut World, ab: &AbSchedule) -> Result<(), String> {
     }
 }
 
-/// `First`, after the scenario advanced: asks for the value of the frame that starts now (A during
-/// the warm-up), on a change only; it applies in this frame's `PreUpdate`.
+/// `First`, after the scenario advanced: asks for the values of the frame that starts now (A during
+/// the warm-up and while another A/B runs), on a change only; it applies in this frame's `PreUpdate`.
 #[allow(clippy::needless_pass_by_value, reason = "system parameters")]
 fn drive(scenario: Option<Res<DiagScenario>>, mut flip: ResMut<FlipAb>, mut sets: MessageWriter<SetTunable>) {
     let Some(scenario) = scenario else { return };
@@ -222,15 +216,16 @@ fn drive(scenario: Option<Res<DiagScenario>>, mut flip: ResMut<FlipAb>, mut sets
         Phase::Measure => scenario.measured_s(),
         Phase::Done => return,
     };
-    let arm = flip.schedule.arm_at(t);
-    if arm == flip.applied {
-        return;
+    for (s, applied) in &mut flip.0 {
+        let arm = s.arm_at(t);
+        if arm == *applied {
+            continue;
+        }
+        *applied = arm;
+        let phase = s.phase_at(t);
+        info!("perf ab: phase {phase} at {t:.2} s: {}={} ({})", s.tunable, s.value(arm), arm.label());
+        sets.write(SetTunable::new(s.tunable.clone(), s.value(arm), SetBy::CommandLine).note(format!("perf ab: phase {phase} {}", arm.label())));
     }
-    flip.applied = arm;
-    let s = &flip.schedule;
-    let phase = s.phase_at(t);
-    info!("perf ab: phase {phase} at {t:.2} s: {}={} ({})", s.tunable, s.value(arm), arm.label());
-    sets.write(SetTunable::new(s.tunable.clone(), s.value(arm), SetBy::CommandLine).note(format!("perf ab: phase {phase} {}", arm.label())));
 }
 
 #[cfg(test)]
