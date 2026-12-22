@@ -436,6 +436,39 @@ fn a_mods_file_adds_a_menu_background() {
     assert_eq!(rows.len(), sf_ui::backdrops(&base_record_db(), &BTreeMap::new()).len() + 1);
 }
 
+/// A mod's record file moves the default place of one of the HUD's parts and adds an arrangement; the others stay.
+#[test]
+fn a_mods_file_moves_a_hud_part_and_adds_a_layout() {
+    use sf_ui::hud_layout::{Anchor9, hud_layouts, hud_parts, place_of};
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let root = user.mods().join("quiet_harbour");
+    fs::create_dir_all(root.join("assets/records")).unwrap();
+    let rows = r#"[
+        patch(kind: "ui.hud_part", id: "hud.compass", set: { "place": (anchor: TopLeft, offset: (0, 12), opacity: 0.6) }),
+        define(kind: "ui.hud_layout", id: "quiet_harbour", value: (parts: { "hud.compass": (scale: 1.2), "hud.bars": (shown: Never) })),
+    ]"#;
+    fs::write(root.join("assets/records/hud.ron"), rows).unwrap();
+    let manifest = "id = \"quiet_harbour\"\nname = \"Harbour\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/hud.ron\"]\n";
+    fs::write(root.join("mod.toml"), manifest).unwrap();
+    let mut profile = default_profile(&install);
+    profile.enabled.push(ModId::new("quiet_harbour").unwrap());
+    profile.save(&user.profiles()).unwrap();
+    let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
+    let records = mods.load(&api()).records;
+    let (parts, base) = (hud_parts(&records), hud_parts(&base_record_db()));
+    let compass = place_of("hud.compass", &parts["hud.compass"], []);
+    assert_eq!((compass.anchor, compass.offset, compass.opacity), (Some(Anchor9::TopLeft), Some((0.0, 12.0)), Some(0.6)));
+    assert_eq!(parts.len(), base.len());
+    assert!(base.values().all(|part| *part == sf_ui::HudPartDef { place: sf_ui::HudPlace::default(), ..part.clone() }), "the game moves none");
+    assert!(parts.iter().all(|(id, part)| id == "hud.compass" || base[id] == *part));
+    let layouts = hud_layouts(&records);
+    let compass = place_of("hud.compass", &parts["hud.compass"], [&layouts["quiet_harbour"]]);
+    assert_eq!((compass.anchor, compass.scale), (Some(Anchor9::TopLeft), Some(1.2)));
+    assert_eq!(layouts["quiet_harbour"].parts["hud.bars"].shown, Some(sf_ui::HudShown::Never));
+}
+
 /// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the
 /// AI's table reads every one of them (the same kinds and feeds as `sf_ai`'s defaults; `MWR1c` changes only what
 /// crowding and tailing say, below).

@@ -37,11 +37,13 @@
 //! - [`apply_level`], [`derived_level`] and [`sync_driver`]: `ui.setting_preset`
 //!   levels behind a Choice driver that reads "custom" when no level matches
 //!   (menus.md "Settings v2").
+//! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout").
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
 mod conditions;
 pub mod display;
+pub mod hud_layout;
 mod ids;
 mod input;
 mod keymap;
@@ -68,6 +70,8 @@ mod tests;
 #[cfg(test)]
 mod tests_backdrop;
 #[cfg(test)]
+mod tests_hud_layout;
+#[cfg(test)]
 mod tests_list;
 #[cfg(test)]
 mod tests_keymap;
@@ -92,6 +96,7 @@ mod tests_settings_trial;
 
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
 pub use main_menu::{MAIN_MENU_LOOK, MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S, MainMenuLook};
+pub use hud_layout::{HUD_TUNABLES, HudLayoutDef, HudPartDef, HudPlace, HudShown, register_hud_kinds};
 pub use backdrop::{
     BACKDROP_TUNABLES, BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrops, contain_size,
     cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect,
