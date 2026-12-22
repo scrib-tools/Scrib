@@ -4,6 +4,10 @@
 //! record binds. The def is looked up as the data layers resolve a record whose id is the def's own
 //! (`InteractionData::resolve`), and indexed again after every data rebuild (a dev build's live reload).
 //!
+//! With the world gone the index is emptied by the host ([`sf_interaction_bevy::forget_world`]); [`leave`] keeps the points
+//! out of it until the next world ([`enter`]), which gets them anew. A save
+//! loaded in place unloads and indexes them again in one step ([`reload`]), so what it kept of them applies.
+//!
 //! A point has no body of its own: a host that finds the player's focus by a ray on bodies must tie the object's
 //! collider to [`Point::placement`] itself (its body is the one it made for object [`Point::index`]), or the player cannot aim at it.
 
@@ -42,6 +46,8 @@ impl Point {
 pub struct LevelPoints {
     pub points: Vec<Point>,
     indexed: Option<u64>,
+    /// No world stands: nothing is indexed until [`enter`].
+    away: bool,
     owner: Option<Entity>,
 }
 
@@ -72,7 +78,8 @@ pub fn add(app: &mut App, level: &Level) {
 /// Indexes every hook object once the data layers are built, and again after each rebuild that changed them.
 pub fn index(world: &mut World) {
     let Some(generation) = world.get_resource::<InteractionData>().map(InteractionData::generation) else { return };
-    if world.resource::<LevelPoints>().indexed == Some(generation) {
+    let lp = world.resource::<LevelPoints>();
+    if lp.away || lp.indexed == Some(generation) {
         return;
     }
     let owner = match world.resource::<LevelPoints>().owner {
@@ -98,6 +105,31 @@ pub fn index(world: &mut World) {
     let mut lp = world.resource_mut::<LevelPoints>();
     lp.indexed = Some(generation);
     lp.owner = Some(owner);
+}
+
+/// The world is left and its index emptied: no point is indexed until [`enter`]. Nothing without hook objects.
+pub fn leave(world: &mut World) {
+    if let Some(mut lp) = world.get_resource_mut::<LevelPoints>() {
+        lp.away = true;
+        lp.indexed = None;
+    }
+}
+
+/// A world stands again: the next [`index`] brings the points back.
+pub fn enter(world: &mut World) {
+    if let Some(mut lp) = world.get_resource_mut::<LevelPoints>() {
+        lp.away = false;
+    }
+}
+
+/// A save replaced the world's state while it stands: the points unload and are indexed again, in one tick's messages.
+pub fn reload(world: &mut World) {
+    let Some(mut lp) = world.get_resource_mut::<LevelPoints>() else { return };
+    if lp.indexed.take().is_some() {
+        let gone: Vec<_> = lp.points.iter().map(|p| IndexChange::unload(p.placement)).collect();
+        world.write_message_batch(gone);
+        index(world);
+    }
 }
 
 #[cfg(test)]
@@ -145,5 +177,18 @@ mod tests {
         assert_eq!(def.verbs[0].verb, TagId::of("ring"));
         app.update();
         assert!(inserts(&mut app).is_empty(), "once per generation");
+
+        let bell = hooks[0].placement;
+        leave(app.world_mut());
+        app.update();
+        assert!(inserts(&mut app).is_empty(), "the host emptied the index; none while no world stands");
+        enter(app.world_mut());
+        app.update();
+        let found = inserts(&mut app);
+        assert!(matches!(found.as_slice(), [IndexChange::Insert { placement, .. }] if *placement == bell), "{found:?}");
+        reload(app.world_mut());
+        app.update();
+        let found = inserts(&mut app);
+        assert!(matches!(found.as_slice(), [IndexChange::Remove { .. }, IndexChange::Insert { .. }]), "{found:?}");
     }
 }

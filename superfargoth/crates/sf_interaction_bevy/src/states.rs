@@ -11,7 +11,8 @@
 //!   carries them). Placements walked: those with a state, those last written, the queued ones.
 //! - **Unload**: an [`IndexChange::unload`] (`OwnerUnloaded`; a destroyed placement keeps its states)
 //!   writes the placement's blob at that tick (empty when fresh and never written: nothing), then
-//!   drops its states, fire and the mirrored state tags.
+//!   drops its states, fire and the mirrored state tags. That write says so ([`ObjectStatesChanged::unload`]): a
+//!   placement that unloads and enters again in one tick (a save loaded in place) must not have it saved over the new world.
 //! - **Rest** ([`ObjectStatesRest`], same system, after the tick's removals, in send order): replaces
 //!   the placement's states and fire with the blob's, timed from the tick it applies, and mirrors its
 //!   state tags into [`InteractionStateTags`]; no write echoes it. A wrong version or length = fresh.
@@ -38,6 +39,8 @@ pub const OBJECT_STATES_BLOB_VERSION: u8 = 1;
 pub struct ObjectStatesChanged {
     pub placement: PlacementId,
     pub bytes: Vec<u8>,
+    /// Written because the placement unloaded: what it was, not a change.
+    pub unload: bool,
 }
 
 /// A saved blob to apply to a resident placement (a cell load, a save load).
@@ -53,14 +56,14 @@ pub struct ObjectStateSystems;
 
 /// What a written blob said: the state tags (tag order) and a queued ignition.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Signature {
+pub(crate) struct Signature {
     tags: SmallVec<[TagId; 4]>,
     queued: bool,
 }
 
 /// The signature of each placement's last written (or restored) non-fresh blob.
 #[derive(Resource, Clone, Debug, Default)]
-struct WrittenStates(BTreeMap<PlacementId, Signature>);
+pub(crate) struct WrittenStates(BTreeMap<PlacementId, Signature>);
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<WrittenStates>()
@@ -135,7 +138,7 @@ fn save(
         let IndexChange::Remove { placement: p, reason: InvalidReason::OwnerUnloaded } = change else { continue };
         let bytes = object_blob(*p, &states.0, &fire.0, now);
         if written.0.remove(p).is_some() || !bytes.is_empty() {
-            out.write(ObjectStatesChanged { placement: *p, bytes });
+            out.write(ObjectStatesChanged { placement: *p, bytes, unload: true });
         }
         unmirror(*p, &states.0, &mut tags);
         states.0.forget(*p);
@@ -170,11 +173,11 @@ fn save(
         let bytes = object_blob(p, &states.0, &fire.0, now);
         if bytes.is_empty() {
             if written.0.remove(&p).is_some() {
-                out.write(ObjectStatesChanged { placement: p, bytes });
+                out.write(ObjectStatesChanged { placement: p, bytes, unload: false });
             }
         } else {
             written.0.insert(p, sig);
-            out.write(ObjectStatesChanged { placement: p, bytes });
+            out.write(ObjectStatesChanged { placement: p, bytes, unload: false });
         }
     }
 }

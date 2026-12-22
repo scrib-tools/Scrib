@@ -94,11 +94,11 @@ type Targets = SmallVec<[(usize, PlacementId); 2]>;
 
 /// The links each use sent last frame went through, by (actor, target, verb).
 #[derive(Resource, Debug, Default)]
-struct LinkRuns(BTreeMap<(Handle, PlacementId, TagId), SmallVec<[TagId; 4]>>);
+pub(crate) struct LinkRuns(BTreeMap<(Handle, PlacementId, TagId), SmallVec<[TagId; 4]>>);
 
 /// What waits for each absent target, and since when a present one settles.
 #[derive(Resource, Debug, Default)]
-struct Waiting {
+pub(crate) struct Waiting {
     uses: BTreeMap<PlacementId, PendingLinks>,
     settling: BTreeMap<PlacementId, Tick>,
 }

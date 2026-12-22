@@ -34,7 +34,7 @@ use sf_world::{IndexParams, IndexReader, MemoryIndex, Placement, WorldIndex, Wor
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_app_bevy::WorldAlive;
 use sf_app_bevy::bevy_state::prelude::{OnEnter, OnExit};
-use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
+use sf_world_bevy::{Streaming, StreamingSystems, TravelArrived, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
 pub mod ai_lab;
@@ -384,16 +384,37 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
         .init_resource::<FocusBodies>()
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
-        .add_systems(OnExit(WorldAlive), |level: Res<ActiveLevel>, mut aims: ResMut<FocusBodies>, doors: Option<ResMut<DoorBodies>>| {
-            aims.clear();
-            if let Some(mut doors) = doors {
-                for p in sf_level_bevy::points::points(&level.0.level) {
-                    doors.remove(p.placement);
-                }
-            }
-        })
         .add_systems(Update, (orbit_lights, equip_player))
         .add_systems(Last, report_ready);
+    follow_world(app);
+}
+
+/// The level's hook objects are in the interaction index while the world stands, and come back with what a loaded save
+/// kept of them: after the main menu, and in place (the cut of the load's fade, once the overlay is the save's).
+fn follow_world(app: &mut App) {
+    app.add_systems(OnEnter(WorldAlive), sf_level_bevy::points::enter)
+        .add_systems(OnExit(WorldAlive), (take_down, sf_level_bevy::points::leave))
+        .add_systems(
+            Update,
+            sf_level_bevy::points::reload
+                .after(StreamingSystems::Transition)
+                .run_if(|mut arrived: MessageReader<TravelArrived>| arrived.read().filter(|a| a.reload).count() > 0),
+        );
+}
+
+/// The bodies of the level's objects that are not props: they stand in no cell, so nothing else takes them out.
+#[derive(Resource, Debug, Default)]
+struct FixedBodies(Vec<BodyId>);
+
+/// The world is left: a level built again must not stand in its old bodies, which the player's ray would meet first.
+fn take_down(level: Res<ActiveLevel>, mut aims: ResMut<FocusBodies>, fixed: Option<ResMut<FixedBodies>>, physics: Option<ResMut<Physics>>) {
+    aims.clear();
+    let (Some(mut fixed), Some(mut physics)) = (fixed, physics) else { return };
+    if let Some(world) = physics.world_mut(&level.0.worldspace) {
+        for id in fixed.0.drain(..) {
+            world.remove(id);
+        }
+    }
 }
 
 /// Labels a level primitive (BRP `world_find_entities_by_name` finds it by its name).
@@ -428,6 +449,7 @@ fn spawn(
     let grid = images.add(grid_image());
     let mut palette: Vec<(Material, Handle<StandardMaterial>)> = Vec::new();
     let (mut bodies, mut props, mut triangles) = (0, 0, 0);
+    let mut fixed = Vec::new();
     // What the player can aim at: each hook object's body, under the placement its def is indexed at (BG-240).
     aims.clear();
     let points = sf_level_bevy::points::points(level);
@@ -482,6 +504,7 @@ fn spawn(
                     *leaf = DoorBody::owned(ws.clone(), pose, id);
                 }
                 list_aim(&mut aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                fixed.push(id);
                 bodies += 1;
             }
         }
@@ -510,6 +533,7 @@ fn spawn(
         }
     }
     spawn_dummies(&mut commands, level, entry.root);
+    commands.insert_resource(FixedBodies(fixed));
     info!(
         "level {}: {} objects ({triangles} triangles), {bodies} static colliders, {props} props, {} to aim at, {} actors, spawned in {:.2} ms (F11: player)",
         level.name,

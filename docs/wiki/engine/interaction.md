@@ -279,6 +279,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   placement's state tags or queued flag change (not on a TTL refresh or heat alone), a last one on its unload, which
   then drops its states, fire and mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores and mirrors
   the tags with no echo. Culprits are not saved; no pre-save flush yet (a save keeps each last write's TTLs).
+- **Leaving a world** ("Main menu", then a load or a new game): nothing unloads object by object. `forget_world`
+  (`sf_interaction_bevy/src/forget.rs`, called by `mw_interaction_bevy/src/lib.rs` for `mw_exterior_bevy/src/teardown.rs`) empties the shell's
+  tables and unread messages; a new table per placement is added there. Loaded in place: `object_states.rs` `forget_restored`.
 - **Impacts (IN4a core, IN4b shell).** `impact_damage(impulse_ns, speed_mps, params)` (`sf_interaction/src/impact.rs`):
   0 under `interact.impact.speed_min_mps` or within the `interact.impact.impulse_min_ns` dead zone, else
   `interact.impact.damage_per_ns x (impulse - dead zone)`; non-finite in -> 0, overflow saturates. Kind `DAMAGE_IMPACT`

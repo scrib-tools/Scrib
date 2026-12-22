@@ -130,6 +130,7 @@ pub mod door;
 pub mod door_body;
 pub mod fire;
 pub mod focus;
+pub mod forget;
 #[cfg(feature = "physics")]
 pub mod furniture;
 #[cfg(feature = "physics")]
@@ -224,6 +225,7 @@ pub use furniture::{
 };
 #[cfg(feature = "physics")]
 pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
+pub use forget::forget_world;
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
 pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};

@@ -176,6 +176,16 @@ pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
 
+/// The world is left for good (the main menu, a new game): nothing unloads its objects one by one, so what the shell and
+/// this adapter keep of them is dropped at once ([`sf_interaction_bevy::forget_world`]).
+pub fn forget_world(world: &mut World) {
+    sf_interaction_bevy::forget_world(world);
+    object_states::forget_restored(world);
+    index::forget(world);
+    light::forget(world);
+    door::forget(world);
+}
+
 /// The baked furniture defs, by base record.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct FurnitureDefs(pub BTreeMap<RecordId, Arc<InteractableDef>>);

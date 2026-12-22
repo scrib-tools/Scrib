@@ -63,7 +63,7 @@ type UserTags = SmallVec<[TagId; 4]>;
 
 /// Who used what since the last frame, with their tags, by (actor, target).
 #[derive(Resource, Clone, Debug, Default)]
-struct UsedBy(BTreeMap<(Handle, Handle), (UserKey, UserTags)>);
+pub(crate) struct UsedBy(BTreeMap<(Handle, Handle), (UserKey, UserTags)>);
 
 /// The approved uses of this frame that counted (offered under the states of their moment, no need unmet), in order:
 /// what [`crate::link`] passes on.

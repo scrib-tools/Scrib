@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
+use bevy::ecs::system::RunSystemOnce;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use mw_doors_bevy::DoorUser;
 use mw_game_core::player::{ButtonEdges, HOST_KEY, InteractButtons, PlayerBody, PlayerCharacter};
 use mw_interaction_bevy::FurnitureDefs;
 use mw_player_bevy::Focus;
@@ -23,12 +25,14 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, Stats};
 use sf_tunables_bevy::TunablesPlugin;
 use sf_ui_bevy::{Toasts, UiLocalizer};
-use sf_world::PlacementId;
+use sf_world::{Location, PlacementId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 use tes3::esp::{Alchemy, Ingredient, MiscItem};
 
 use super::aim_tests::{look, stand};
 use super::*;
+use sf_app_bevy::AppPhase;
+use sf_app_bevy::bevy_state::prelude::NextState;
 
 const BOTTLE: &str = "misc_com_bottle_01";
 const JELLY: &str = "ingred_scrib_jelly_01";
@@ -351,6 +355,78 @@ fn an_open_gate_is_in_the_save() {
     assert_eq!(shut_open(&app), (false, true));
     face(&mut app, "lever");
     assert_eq!(prompt(&app), offers("Push back", "Lever", None));
+}
+
+/// Loads `saved` as the game does from its main menu: the world goes, stands again, and the save is in at the cut.
+fn load_from_menu(app: &mut App, saved: &WorldOverlay) {
+    app.world_mut().resource_mut::<NextState<AppPhase>>().set(AppPhase::Frontend);
+    app.update();
+    let ws = worldspace("touch-lab");
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws).root;
+    app.world_mut().despawn(root);
+    // `teardown.rs`, which needs the whole game's streaming.
+    mw_interaction_bevy::forget_world(app.world_mut());
+    app.insert_resource(WorldspaceRegistry::default()).insert_resource(WorldOverlay::default());
+    frames(app, 6);
+    assert!(app.world().resource::<Doors>().get(gate_id()).is_none(), "out of the index with the world");
+    app.world_mut().resource_mut::<NextState<AppPhase>>().set(AppPhase::Loading);
+    app.update();
+    app.world_mut().run_system_once(spawn).expect("the level is built");
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws).root;
+    app.world_mut().spawn((DoorUser, CellCoord::default(), Transform::default(), GlobalTransform::default(), ChildOf(root)));
+    frames(app, 6);
+    load_in_place(app, saved);
+}
+
+/// The cut of a load: the overlay is the save's, the travel says so.
+fn load_in_place(app: &mut App, saved: &WorldOverlay) {
+    *app.world().resource::<WorldOverlay>().0.write().unwrap() = saved.0.read().unwrap().clone();
+    let to = Location::new(worldspace("touch-lab"), WorldPos::from_f64(bevy::math::DVec3::ZERO));
+    mw_interaction_bevy::object_states::forget_restored(app.world_mut());
+    app.world_mut().write_message(TravelArrived { traveler: Entity::PLACEHOLDER, to, rotation: Quat::IDENTITY, reload: true });
+    frames(app, 6);
+}
+
+fn copy(app: &App) -> WorldOverlay {
+    let live = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+    WorldOverlay(Arc::new(std::sync::RwLock::new(live)))
+}
+
+/// A load in a running game shows the save's gate, lever and shrine, not the ones just left; the save itself is untouched.
+#[test]
+fn a_load_in_a_running_game_brings_the_saves_objects() {
+    for load in [load_in_place, load_from_menu] {
+        let mut app = lab();
+        app.add_plugins(sf_app_bevy::AppPhasePlugin { after_boot: AppPhase::Loading }).add_message::<TravelArrived>();
+        follow_world(&mut app);
+        frames(&mut app, 3);
+        let fresh = copy(&app);
+        face(&mut app, "lever");
+        tap(&mut app, false);
+        frames(&mut app, 3 * 60);
+        face(&mut app, "bell");
+        tap(&mut app, false);
+        assert_eq!((gate_open(&app), prompt(&app)), (true, None), "open, and it rings");
+        let used = copy(&app);
+
+        load(&mut app, &fresh);
+        assert!(!gate_open(&app), "never opened in that save");
+        frames(&mut app, 3 * 60);
+        assert_eq!(shut_open(&app), (true, false), "its leaf stands closed");
+        face(&mut app, "lever");
+        assert_eq!(prompt(&app), offers("Pull", "Lever", None));
+        face(&mut app, "bell");
+        assert_eq!(prompt(&app), offers("Ring", "Bell", None), "not rung in that save");
+        assert_eq!(*copy(&app).0.read().unwrap(), *fresh.0.read().unwrap(), "nothing of the world just left is in it");
+
+        load(&mut app, &used);
+        assert!(gate_open(&app));
+        assert_eq!(shut_open(&app), (false, true));
+        face(&mut app, "bell");
+        assert_eq!(prompt(&app), None, "it still rings");
+        face(&mut app, "lever");
+        assert_eq!(prompt(&app), offers("Push back", "Lever", None));
+    }
 }
 
 #[test]

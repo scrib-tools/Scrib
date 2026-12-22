@@ -375,3 +375,10 @@ pub(crate) fn log_indexed(mut log: ResMut<IndexLog>) {
         info!("interact: indexed {n} furniture placements in {worldspace} ({x}, {y}, {z})");
     }
 }
+
+/// No placement is resident any more ([`crate::forget_world`]).
+pub(crate) fn forget(world: &mut World) {
+    if let Some(mut r) = world.get_resource_mut::<ResidentFurniture>() {
+        r.0.clear();
+    }
+}
