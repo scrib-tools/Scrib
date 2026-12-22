@@ -72,6 +72,11 @@
 //! ([`crate::head_track`]), but the stand, the turn and `idle2` are dropped: they stopped an NPC half way through
 //! pulling a chair out.
 //!
+//! **A talk holds the partner** (BG-152): the time does not stop in a talk here, so while the player talks to someone (their
+//! `AiPin(Pin::Dialogue)`, set by the dialogue host) they stand and face the player with the greeting's own hold, on every
+//! tick, and count as greeted afterwards. No voice, no `idle2`. A fight or a reaction still wins, and a busy body keeps its
+//! pose.
+//!
 //! Named gaps: only the host player is greeted; level path actors (`mw_exterior_bevy` level
 //! drives, after the reactions' stands) are not ordered against Hold; Dormant actors (outside the
 //! AI tiers' processing range) keep their state unstepped, except a knocked-down one (dormant
@@ -97,8 +102,8 @@ pub use mw_ai::settings::{GreetAction, GreetState, GreetingState};
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_graphs::names::params as gp;
 use sf_action_bevy::ActionBody;
-use sf_ai::DirectiveKind;
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings};
+use sf_ai::{DirectiveKind, Pin};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_anim_bevy::Animator;
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, Held, MoveIntent, Mover, MoverMode};
@@ -173,6 +178,8 @@ pub struct Greeting {
     busy: bool,
     /// Whether `idle2` was started for this hold.
     idle2: bool,
+    /// The player talks to it (its `AiPin(Pin::Dialogue)`): it stands and faces them.
+    talks: bool,
     pub stats: GreetStats,
 }
 
@@ -344,7 +351,7 @@ fn decide(
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut actors: Query<
         (
-            (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Has<KnockedDown>, Has<Dormant>),
+            (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Has<KnockedDown>, Has<Dormant>, Option<&AiPin>),
             &mut WalkerBody,
         ),
         Without<Dead>,
@@ -359,10 +366,11 @@ fn decide(
     let window = sight_window(percept.as_deref(), perception.as_deref());
     let keys = table.as_deref().map(|t| (t.0.find(HELLO), t.0.find(PARALYZE)));
     let mut reach: ReachCounts = (0, 0, 0, 0, 0, 0);
-    for ((actor, mover, mut greeting, sheet, awareness, knocked_down, dormant), mut body) in &mut actors {
+    for ((actor, mover, mut greeting, sheet, awareness, knocked_down, dormant, pin), mut body) in &mut actors {
         let greeting = &mut *greeting;
         greeting.busy = !body.lends(Channels::POSE);
         greeting.pending = None;
+        greeting.talks = false;
         greeting.hello = HelloAsk::None;
         let Some(p) = player.as_ref().filter(|_| !dormant || knocked_down) else {
             greeting.action = GreetAction::default();
@@ -397,6 +405,14 @@ fn decide(
             smooth_movement: SMOOTH_MOVEMENT,
             turn_only,
         };
+        // Someone the player talks to stands and faces them until the talk ends, with no Hello right after it.
+        greeting.talks = pin.is_some_and(|p| p.0 == Pin::Dialogue) && !input.in_combat && !body.aborts(Part::Greeting);
+        if greeting.talks {
+            greeting.greet = GreetState { state: GreetingState::Done, ..GreetState::default() };
+            greeting.act(GreetAction { hold_still: true, turn_to: Some(angle_to_player), ..GreetAction::default() });
+            body.set(Part::Greeting, greeting.ask());
+            continue;
+        }
         if !turn_only && !dormant && hello > 0 && distance_units <= settings.gmst.hello_distance(hello) {
             ReachLog::count(&mut reach, &input, greeting.greet.state);
         }
@@ -452,7 +468,8 @@ fn apply(
                 info!("greeting: {} greeted ({} without a voice)", log.greeted, log.silent);
             }
         }
-        if !greeting.action.hold_still {
+        // The gesture belongs to a Hello: in a talk the partner only stands.
+        if !greeting.action.hold_still || greeting.talks {
             greeting.idle2 = false;
         } else if !greeting.idle2 && faces(mover, controller.as_deref(), greeting.action.turn_to) {
             greeting.idle2 = true;

@@ -25,7 +25,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   level's static colliders (props and `collide: false` left out) through the same `nav.tiles` step: one region at the
   origin, humanoid only, no links, cached in `<store>/level-nav` keyed by the geometry digest; log `nav: level tiles N
   in X ms` (perception lab 60 tiles, ~80 ms cold in debug). The level's `placed` Morrowind records are not in it.
-- **Nav runtime shell** (`sf_nav_bevy`): `NavMeshes` resource, `nav.stats`, `nav.draw tiles|paths` debug layers, and
+- **Nav runtime shell** (`sf_nav_bevy`): `NavMeshes` resource, `nav.stats`, `nav.path <from> <to>` (the walk between two points, read only; the play scripts steer by it), `nav.draw tiles|paths` debug layers, and
   `NavRingPlugin` (`sf_nav_bevy/src/residency.rs`): nav tiles are the world streaming scheduler's `nav.tiles` grid
   product (`sf_world/src/products.rs`, streaming.md "Grid products"): wanted within `ai.nav.ring.load_m` (256 m) of
   every gameplay anchor and of each door prefetch's arrival point, kept to `unload_m` (320 m), kept 5 s after leaving a
@@ -79,7 +79,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   wait, up to `post_wait_max_s`). Its post is the directive's saved home and the placement's yaw (`mw_walkers_bevy/src/post.rs`; a script's, or one
   reached after an `AI_T`: where it first serves), for tier 0 too. Turned on the spot (gesture, greeting, talk) it turns back once nobody has the
   pose and it does not look at or talk with the player (`WanderDriver::turn_back` in `mw_ai/src/methods.rs`, `post::attend`). Every turn on the
-  spot is a `MoveIntent` with no velocity and a `desired_facing`; the mover turns the body (`sf_controller` `MotionState::goals` / `advance`). While it stands it is not pushed aside (`Avoider::holds`, `sf_controller_bevy`); in a reaction it steps aside as others do.
+  spot is a `MoveIntent` with no velocity and a `desired_facing`; the mover turns the body (`sf_controller` `MotionState::goals` / `advance`). Whoever the player talks to (`AiPin(Pin::Dialogue)`) is held standing, facing the player, by the greeting (`greeting.rs` `decide`); fights and reactions win. While it stands it is not pushed aside (`Avoider::holds`, `sf_controller_bevy`); in a reaction it steps aside as others do.
   A level's scripted actor is `walkers::Scripted`: no directive gives it a `Walker`.
 - **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
