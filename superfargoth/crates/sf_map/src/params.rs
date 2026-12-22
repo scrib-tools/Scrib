@@ -102,6 +102,46 @@ pub const LABEL_GAP_PX: Def<f32> = presentation(
         .help("Free space kept between two map labels, in 1080p reference pixels"),
 );
 
+/// `map.screen.resident_tiles`: [`MapParams::resident_tiles`].
+pub const RESIDENT_TILES: Def<u32> = presentation(
+    def!(count "map.screen.resident_tiles" = 192)
+        .range(32, 2048)
+        .unit(Unit::Count)
+        .help("Map tiles kept loaded while the map is open; the ones on screen always stay"),
+);
+
+/// `map.screen.open_span_m`: [`MapParams::open_span_m`].
+pub const OPEN_SPAN_M: Def<f32> = presentation(
+    def!(float "map.screen.open_span_m" = 2000.0)
+        .range(50.0, 100_000.0)
+        .unit(Unit::Meters)
+        .help("How much of the world the map shows from left to right when it opens"),
+);
+
+/// `map.screen.pan_step`: [`MapParams::pan_step`].
+pub const PAN_STEP: Def<f32> = presentation(
+    def!(float "map.screen.pan_step" = 0.12)
+        .range(0.01, 1.0)
+        .unit(Unit::Ratio)
+        .help("How far one press of a direction moves the map, as a share of the screen's height"),
+);
+
+/// `map.screen.zoom_step`: [`MapParams::zoom_step`].
+pub const ZOOM_STEP: Def<f32> = presentation(
+    def!(float "map.screen.zoom_step" = 1.25)
+        .range(1.01, 4.0)
+        .unit(Unit::Ratio)
+        .help("How much one wheel notch or press zooms the map"),
+);
+
+/// `map.screen.mark_px`: [`MapParams::mark_px`].
+pub const MARK_PX: Def<f32> = presentation(
+    def!(float "map.screen.mark_px" = 28.0)
+        .range(8.0, 128.0)
+        .unit(Unit::Pixels)
+        .help("Size of the player's arrow and of the target's mark, in 1080p reference pixels"),
+);
+
 /// The map core's tunables (`map.*`), for the game catalog and the plugin that registers them.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &REVEAL_CELL_M,
@@ -114,6 +154,11 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SHARED_REVEAL,
     &MAX_MAGNIFY,
     &LABEL_GAP_PX,
+    &RESIDENT_TILES,
+    &OPEN_SPAN_M,
+    &PAN_STEP,
+    &ZOOM_STEP,
+    &MARK_PX,
 ];
 
 /// The values the core reads, rebuilt from the [`Tunables`] store.
@@ -129,6 +174,11 @@ pub struct MapParams {
     pub shared_reveal: bool,
     pub max_magnify: f32,
     pub label_gap_px: f32,
+    pub resident_tiles: u32,
+    pub open_span_m: f32,
+    pub pan_step: f32,
+    pub zoom_step: f32,
+    pub mark_px: f32,
 }
 
 impl Default for MapParams {
@@ -144,6 +194,11 @@ impl Default for MapParams {
             shared_reveal: SHARED_REVEAL.default_value(),
             max_magnify: MAX_MAGNIFY.default_value(),
             label_gap_px: LABEL_GAP_PX.default_value(),
+            resident_tiles: RESIDENT_TILES.default_value(),
+            open_span_m: OPEN_SPAN_M.default_value(),
+            pan_step: PAN_STEP.default_value(),
+            zoom_step: ZOOM_STEP.default_value(),
+            mark_px: MARK_PX.default_value(),
         }
     }
 }
@@ -169,6 +224,11 @@ impl MapParams {
             shared_reveal: store.read(store.id_of(&SHARED_REVEAL)?),
             max_magnify: f(&MAX_MAGNIFY)?,
             label_gap_px: f(&LABEL_GAP_PX)?,
+            resident_tiles: n(&RESIDENT_TILES)?,
+            open_span_m: f(&OPEN_SPAN_M)?,
+            pan_step: f(&PAN_STEP)?,
+            zoom_step: f(&ZOOM_STEP)?,
+            mark_px: f(&MARK_PX)?,
         })
     }
 }

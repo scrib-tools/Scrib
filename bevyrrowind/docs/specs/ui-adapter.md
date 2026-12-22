@@ -118,7 +118,10 @@ Framework: `superfargoth/docs/specs/menus.md` and `video.md`; research
 
 ### Map (MAP5)
 
-Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Not built.
+Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Built 2026-12-22: the plain screen with tiles, arrow and one target
+(`map_ui.rs`, wiki `engine/map.md`); places, cover and save are not wired yet. Decided by the agents, owner to confirm: it opens
+centred on the player, 2 km wide; the arrow shows the camera's heading, as the compass; indoors it stays where the player went in;
+no map (test level, generated world) = a toast, no bake = the map opens and says what to run; Q / E and LB / RB zoom.
 
 - **Layer:** one `MapLayer` for the Vvardenfell exterior (bounds from the generated world; mod worldspaces later).
 - **Places:** every named exterior cell becomes a `MapPlace` (name and `match_name` = cell name, discover `Inside`

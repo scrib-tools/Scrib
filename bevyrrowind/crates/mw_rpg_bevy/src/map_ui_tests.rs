@@ -1,0 +1,184 @@
+//! The map's host on made-up records: the real action opens and closes it, the marks follow the world, the baked files are
+//! found through a temporary store.
+
+use std::collections::BTreeMap;
+
+use bevy::image::{CompressedImageFormats, ImageLoader};
+use bevy::input::{ButtonState, keyboard::{Key, KeyCode, KeyboardInput}};
+use bevy::math::DVec3;
+use bevy::prelude::*;
+use mw_game_core::player::PlayerMode;
+use sf_bake::{Manifest, ProductKey, Store};
+use sf_coords::WorldPos;
+use sf_map::{MapLayer, MapLayerId, Rect2, TileId};
+use sf_map_bake::{INDEX_FORMAT, MapIndex, index_subject, tile_subject};
+use sf_map_bevy::{MapMarks, MapSpot};
+use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
+use sf_records::{RecordDb, RecordId};
+use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
+use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
+use sf_ui_screens::MapScreen;
+use sf_world_bevy::{PlayerPlace, WorldspaceId};
+
+use super::{MAP, MapData, TILE_EXT};
+
+/// Dots, as the shipped ids have.
+const LAYER: &str = "made.up.layer.land";
+const STYLE: &str = "made.up.style.ink";
+
+fn land() -> Rect2 {
+    Rect2::new(Vec2::splat(-4096.0), Vec2::splat(4096.0))
+}
+
+fn records() -> RecordDb {
+    let mut db = RecordDb::new();
+    sf_map::register_kinds(&mut db).unwrap();
+    let source = db.add_source("made up", &[]);
+    let layer = MapLayer { id: MapLayerId::new(""), bounds_m: land(), reveal_cell_m: None, m_per_px: 1.0, style: RecordId::new(STYLE) };
+    db.define(source, RecordId::new(LAYER), layer).unwrap();
+    db
+}
+
+/// A bake that had to coarsen the layer to 4 m a pixel, with its one top tile.
+fn baked(dir: &std::path::Path) -> (Store, Manifest) {
+    let (store, mut manifest) = (Store::open(dir).unwrap(), Manifest::default());
+    let (layer, style) = (MapLayerId::new(LAYER), RecordId::new(STYLE));
+    let index = MapIndex {
+        format: INDEX_FORMAT,
+        layer: LAYER.into(),
+        style: STYLE.into(),
+        bounds_m: land(),
+        m_per_px: 4.0,
+        requested_m_per_px: 1.0,
+        coarsened: true,
+        levels: 4,
+        tiles_per_level: vec![(8, 8), (4, 4), (2, 2), (1, 1)],
+        authored: false,
+        roads: false,
+        region_anchors: Vec::new(),
+    };
+    let tile = bc7_ktx2(&[200; 16 * 16 * 4], 16, 16, true, Bc7Quality::default());
+    let top = TileId { level: 3, x: 0, y: 0 };
+    manifest.products.insert(ProductKey::new("map.index", index_subject(&layer, &style)), store.put(&index.encode(), true).unwrap());
+    manifest.products.insert(ProductKey::new("map.tile", tile_subject(&layer, &style, top)), store.put(&tile, true).unwrap());
+    (store, manifest)
+}
+
+fn unbaked() -> MapData {
+    let dir = tempfile::tempdir().unwrap();
+    MapData::load(&records(), &Store::open(dir.path()).unwrap(), &Manifest::default()).unwrap()
+}
+
+fn playing(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
+    let mut app = App::new();
+    if let Some((store, manifest)) = source {
+        let extensions = BTreeMap::from([(TILE_EXT.0.to_owned(), TILE_EXT.1.to_owned())]);
+        app.register_asset_source(BAKED_SOURCE, baked_source(store, BakedManifest::new(manifest), extensions));
+    }
+    let mut hud = RecordDb::new();
+    sf_ui::register_kinds(&mut hud).unwrap();
+    let base = hud.add_source("made up", &[]);
+    let text = "[[define]]\nkind = \"ui.screen\"\nid = \"hud\"\nvalue = { layer = \"Hud\", implementation = { Template = \"hud\" } }\n";
+    sf_records::apply_record_file(&mut hud, base, text, sf_records::RecordFormat::Toml).unwrap();
+    app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
+        .add_plugins((bevy::input::InputPlugin, PickingPlugin, InteractionPlugin, bevy_enhanced_input::prelude::EnhancedInputPlugin))
+        .add_plugins((sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin, sf_tunables_bevy::TunablesPlugin))
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::BC))
+        .insert_resource(UiRegistryRes(sf_ui::UiRegistry::build(&hud).0))
+        .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
+        .insert_resource(mw_controls_bevy::strings())
+        .init_resource::<PlayerPlace>();
+    super::add(&mut app, data);
+    let registry = app.world().resource::<UiRegistryRes>().0.clone();
+    app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, "hud").unwrap();
+    app.finish();
+    (0..3).for_each(|_| app.update());
+    app
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(KeyboardInput { key_code: key, logical_key: Key::Escape, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
+        (0..3).for_each(|_| app.update());
+    }
+}
+
+fn open(app: &App) -> bool {
+    app.world().resource::<ScreenStackRes>().0.is_open(MAP)
+}
+
+fn screen(app: &mut App) -> &MapScreen {
+    app.world_mut().query::<&MapScreen>().single(app.world()).unwrap()
+}
+
+fn stand(app: &mut App, worldspace: WorldspaceId, x: f64, z: f64) {
+    let at = sf_world::Location::new(worldspace, WorldPos::from_f64(DVec3::new(x, 5.0, z)));
+    app.world_mut().resource_mut::<PlayerPlace>().location = Some(at);
+    app.update();
+}
+
+#[test]
+fn the_map_action_opens_and_closes_it_and_escape_closes_it_too() {
+    let mut app = playing(Some(unbaked()), None);
+    press(&mut app, KeyCode::KeyM);
+    assert!(open(&app));
+    assert!(screen(&mut app).notice.contains("bake --only-map"), "nothing baked: it opens and says what to run");
+    press(&mut app, KeyCode::KeyM);
+    assert!(!open(&app));
+    assert_eq!(app.world_mut().query::<&MapScreen>().iter(app.world()).count(), 0, "nothing left to run");
+    press(&mut app, KeyCode::KeyM);
+    press(&mut app, KeyCode::Escape);
+    assert!(!open(&app));
+}
+
+#[test]
+fn without_a_map_or_a_living_game_nothing_opens() {
+    let mut app = playing(None, None);
+    press(&mut app, KeyCode::KeyM);
+    assert!(!open(&app));
+    app.update();
+    assert_eq!(app.world_mut().query::<&sf_ui_bevy::ToastView>().iter(app.world()).count(), 1, "one line says there is none");
+    let mut app = playing(Some(unbaked()), None);
+    app.world_mut().resource_mut::<PlayerMode>().on = false;
+    press(&mut app, KeyCode::KeyM);
+    assert!(!open(&app), "the free camera");
+}
+
+#[test]
+fn the_marks_follow_the_player_outside_stay_indoors_and_a_target_shows() {
+    let mut app = playing(Some(unbaked()), None);
+    stand(&mut app, mw_world::ids::exterior(), 120.0, -340.0);
+    stand(&mut app, WorldspaceId::new("some cellar"), 7.0, 7.0);
+    press(&mut app, KeyCode::KeyM);
+    assert_eq!(screen(&mut app).here.map(|h| h.0), Some(Vec2::new(120.0, -340.0)), "where they went in");
+    assert_eq!(screen(&mut app).target, None);
+    app.world_mut().resource_mut::<MapMarks>().target = Some(MapSpot { layer: MapLayerId::new(LAYER), at: Vec2::new(9.0, 8.0) });
+    app.update();
+    assert_eq!(screen(&mut app).target, Some(Vec2::new(9.0, 8.0)));
+    app.world_mut().resource_mut::<MapMarks>().target = Some(MapSpot { layer: MapLayerId::new("elsewhere"), at: Vec2::ZERO });
+    app.update();
+    assert_eq!(screen(&mut app).target, None, "on another map");
+}
+
+/// The subject has `|` and dots: it goes through the asset path, the baked source and the picture loader.
+#[test]
+fn a_baked_tile_is_found_and_the_coarsened_resolution_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, manifest) = baked(dir.path());
+    let data = MapData::load(&records(), &store, &manifest).unwrap();
+    assert!((data.layer.m_per_px - 4.0).abs() < 1e-6, "the bake's, not the record's");
+    let path = MapData::tile_path(&data.layer, TileId { level: 3, x: 0, y: 0 });
+    let mut app = playing(Some(data), Some((store, manifest)));
+    let handle: Handle<Image> = app.world().resource::<AssetServer>().load(&path);
+    for _ in 0..500 {
+        app.update();
+        if app.world().resource::<AssetServer>().is_loaded(&handle) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let image = app.world().resource::<Assets<Image>>().get(&handle).unwrap_or_else(|| panic!("{path} did not load"));
+    assert_eq!(image.width(), 16);
+    press(&mut app, KeyCode::KeyM);
+    assert!(screen(&mut app).notice.is_empty());
+}

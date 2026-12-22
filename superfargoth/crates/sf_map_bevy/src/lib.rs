@@ -85,6 +85,23 @@ impl MapExplorers {
     }
 }
 
+/// A spot on a layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapSpot {
+    pub layer: MapLayerId,
+    pub at: Vec2,
+}
+
+/// What a map marks for the player at this machine, whatever draws it (a screen, a paper in the hands, a compass). Not
+/// saved.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MapMarks {
+    /// Where the player is, or was last seen on a map (indoors: where they went in). The game writes it.
+    pub here: Option<MapSpot>,
+    /// The one place to go to. Whoever knows it writes it (a tracked quest, a script); `None` shows nothing.
+    pub target: Option<MapSpot>,
+}
+
 /// A [`MapCommand`] for [`apply_map`].
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct MapCommandMsg(pub MapCommand);
@@ -125,6 +142,7 @@ impl Plugin for MapPlugin {
             .add_message::<MapCommandDone>()
             .init_resource::<MapRevealRes>()
             .init_resource::<MapExplorers>()
+            .init_resource::<MapMarks>()
             .init_resource::<MapSettings>()
             .add_systems(FixedUpdate, apply_map.in_set(MapSystems).run_if(resource_exists::<MapBookRes>));
         bind!(app, REVEAL_CELL_M, reveal_cell_m);
@@ -137,6 +155,11 @@ impl Plugin for MapPlugin {
         bind!(app, SHARED_REVEAL, shared_reveal);
         bind!(app, MAX_MAGNIFY, max_magnify);
         bind!(app, LABEL_GAP_PX, label_gap_px);
+        bind!(app, RESIDENT_TILES, resident_tiles);
+        bind!(app, OPEN_SPAN_M, open_span_m);
+        bind!(app, PAN_STEP, pan_step);
+        bind!(app, ZOOM_STEP, zoom_step);
+        bind!(app, MARK_PX, mark_px);
     }
 }
 

@@ -489,3 +489,7 @@ character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
 character-detail-changed = { $value } now, { $base } without effects
+
+# The map (mw_rpg_bevy::map_ui).
+map-none = There is no map of this place.
+map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map

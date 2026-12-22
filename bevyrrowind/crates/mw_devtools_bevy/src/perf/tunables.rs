@@ -153,6 +153,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_action::view", sf_action_bevy::VIEW_FACING_TUNABLES),
     ("sf_action::input", sf_action_bevy::INPUT_TUNABLES),
     ("sf_travel", sf_travel::TUNABLES),
+    ("sf_map", sf_map::TUNABLES),
     ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
 ];
 

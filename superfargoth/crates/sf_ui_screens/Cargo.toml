@@ -28,6 +28,8 @@ bevy_ui.workspace = true
 bevy_ui_widgets.workspace = true
 # "press to use" prompts on the HUD (`sf_action::Prompt`).
 sf_action.workspace = true
+# The map view-model (camera, tiles, declutter): Bevy-free.
+sf_map.workspace = true
 sf_rpg.workspace = true
 # Dialogue window and journal view-models.
 sf_rpg_ui.workspace = true
