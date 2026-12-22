@@ -856,7 +856,9 @@ fn arrive(
         let Ok((mut body, character)) = bodies.get_mut(camera.follow) else { continue };
         let feet = travel.to.pos.offset(Vec3::NEG_Y * mw_doors_bevy::ARRIVAL_EYE_M);
         let look = Look::from_dir(travel.rotation * Vec3::NEG_Z);
-        match restore.0.take() {
+        // A load from the main menu arrives before there is a body: its saved one must not wait here for the next
+        // door, which would put the player at the save's place in another world (BG-404).
+        match restore.0.take().filter(|_| travel.reload) {
             // The saved mover state is at the saved feet (`saves.rs` travels there).
             Some((state, loco)) => {
                 body.restore(loco);
