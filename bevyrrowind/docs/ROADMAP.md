@@ -132,7 +132,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
 - [ ] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): spells and hits first, then splashes.
-  Declared in the root manifest, not wired yet. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
+  In use for waterfalls only (`sf_water_fx_bevy`). Lane `claude/lane-particles` (2026-12-22). Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
@@ -242,9 +242,10 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 Parked by the owner until the chain is done (2026-12-21): co-op, ray tracing, ships. World generation is open again since 2026-12-22, beside
 the game:
 
-- [ ] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
+- [x] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
   Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
-  seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files.
+  seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files:
+  done 2026-12-22 (scrib-worldgen ff4b5dd0, `docs/specs/trees.md`); the look waits for the owner, triangle budgets are guesses. Later: more species, bushes, ferns.
 
 - [ ] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
   data. **Stops** (owner 2026-12-22) after rocks and forests are placed and a level to walk in opens (reuse the `world:<folder>` scene cell). Later: rivers,

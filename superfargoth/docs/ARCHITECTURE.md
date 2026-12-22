@@ -142,7 +142,7 @@ Snapshot of 2026-10-10; versions may have moved since (see Cargo.toml).
 | Physics | `rapier3d` 0.36 (direct, Bevy-free `sf_physics`) | n/a | Decided 2026-10-12 (§10, specs/physics.md): same parry3d as our probes, per-axis joint motors, own floating-origin rebase. `avian3d` 0.8 is the fallback. |
 | Lua | `mlua` 0.12, **Luau** | n/a | Sandboxed by design, 5.1-compatible, optional native codegen, type checker for mod authors. |
 | Char. controller | own (`sf_controller`) | — | Kinematic mover kept for M4 (§10 2026-10-12); `bevy_tnua` not adopted. |
-| VFX | `bevy_hanabi` 0.20.0 (declared, not wired; owner 2026-11-30) | 0.20 | GPU particles: splashes, magic (adoption parked by the owner 2026-11-30). Rain, snow and ash don't need it (weather/precipitation-surface.md). |
+| VFX | `bevy_hanabi` 0.20.0 (waterfall spray, `sf_water_fx_bevy`, 2026-12-17) | 0.20 | GPU particles: spells, hits, splashes next (ROADMAP CHAIN-2b, owner 2026-12-22). Rain, snow and ash don't need it (weather/precipitation-surface.md). |
 | Clouds, fog, weather | own (`sf_atmos_bevy` et al., spec `weather.md`) | — | No built-in clouds or height fog in Bevy; we use its `Atmosphere` (aerial perspective) and `DirectionalLightTexture` (cloud shadows). Nubis math ported from the owner's Megalophobia (license gate in weather.md). |
 | IK | own | — | Existing crates are stale (Bevy 0.8–0.14). |
 | Grass, ocean, terrain | own | — | No maintained crates for 0.20. These are core to the vision anyway. |
@@ -158,7 +158,7 @@ milestone). We are on Bevy 0.20.1 (UP-1). For 0.19, the main crates ported withi
 | `bevy_3d_tiles` | far-field evaluation (M2) | yes | 0.6.0 / 0.20 (loop setup's crates.io check 2026-11-30; adoption re-check parked by the owner 2026-11-30) |
 | `avian3d` | physics fallback (M4; rapier3d chosen, §10 2026-10-12) | yes | 0.8.0 / 0.20 |
 | `bevy_tnua` | not adopted (own kinematic mover, §10 2026-10-12) | yes | 0.33.2 / 0.20 |
-| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | yes | 0.20.0 / 0.20 (MIT OR Apache-2.0, MSRV 1.97.1); declared in the root manifest, not wired (UP-6, owner 2026-11-30); compiles on our 0.20.1 (`3d`); Bevy `bevy_render`, `bevy_core_pipeline`, `bevy_asset`, `bevy_log`, `x11`: subset of the app's, no second Bevy |
+| `bevy_hanabi` | GPU VFX: splashes, magic (M5–M6); rain/snow/ash don't need it (weather/precipitation-surface.md) | yes | 0.20.0 / 0.20 (MIT OR Apache-2.0, MSRV 1.97.1); used by `sf_water_fx_bevy` (RF-6, 2026-12-17); compiles on our 0.20.1 (`3d`); Bevy `bevy_render`, `bevy_core_pipeline`, `bevy_asset`, `bevy_log`, `x11`: subset of the app's, no second Bevy |
 | `bevy_seedling` | audio backend candidate (Firewheel; audio.md) | yes | 0.9.0 / 0.20 (MIT OR Apache-2.0); declared, not wired (UP-6); compiles (`cpal`, `wav`, `mp3`, `reflect`); Bevy sub-crates only, no second Bevy; pulls 3 MPL-2.0 crates (deny exceptions at adoption) and duplicates cpal/symphonia unless it replaces `bevy_audio` (audio.md) |
 | `bevy_mod_outline` | console selection outline (console.md) | yes | 0.14.0 / ^0.20.1 (MIT OR Apache-2.0); the console swap is parked (owner 2026-11-30) |
 | `bevy-aqua` | water reference (M6) | no | 0.1.3 / 0.19 |
