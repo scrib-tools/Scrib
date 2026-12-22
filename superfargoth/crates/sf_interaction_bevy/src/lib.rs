@@ -99,6 +99,7 @@
 //!
 //! - Outcomes (`IN49a`, [`outcome`] module docs): an `sf.interact.outcome` refuses a use by its needs
 //!   ([`OutcomeSystems`]), else changes the object's states, makes its noise and writes one [`OutcomeRequested`].
+//! - Links (`IN34`, [`link`] module docs): a use of one object runs a verb on others (`sf.interact.link`).
 //!
 //! Not here: game wiring (`IN32`).
 
@@ -139,6 +140,7 @@ pub mod light;
 pub mod mannerism;
 pub mod noise;
 pub mod object_use;
+pub mod link;
 pub mod outcome;
 pub mod rest;
 pub mod rules;
@@ -175,6 +177,8 @@ mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
 #[cfg(test)]
+mod tests_link;
+#[cfg(test)]
 mod tests_outcome;
 #[cfg(test)]
 mod tests_rest;
@@ -198,6 +202,7 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
+pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
 pub use outcome::{OutcomeRequested, OutcomeSystems};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
@@ -313,6 +318,14 @@ pub const FOCUS_COMMIT_HOLD_S: Def<f32> = def!(float "interact.focus.commit_hold
     .net(Net::Presentation)
     .lifetime(Lifetime::Live)
     .help("Hold of a verb that must be committed (taking an owned item) before it runs (Cyberpunk car exit 1 s; under XAG's 3 s barrier)");
+pub const LINK_MAX_STEPS: Def<u32> = def!(count "interact.link.max_steps" = 8)
+    .range(1, 32)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Links one use may pass on through (a lever that works a lever) before the chain is cut");
 pub const FOCUS_LIST_WARN_ROWS: Def<u32> = def!(count "interact.focus.list_warn_rows" = 6)
     .range(2, 32)
     .unit(Unit::Count)
@@ -635,6 +648,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TICKET_LEASE_S,
     &FOCUS_HOLD_S,
     &FOCUS_COMMIT_HOLD_S,
+    &LINK_MAX_STEPS,
     &FOCUS_LIST_WARN_ROWS,
     &FOCUS_POINT_PX_PER_ROW,
     &FOCUS_POINT_STICK_ROWS_PER_S,
@@ -976,6 +990,7 @@ impl Plugin for InteractionPlugin {
         destroy::build(app);
         build_reports(app);
         outcome::build(app);
+        link::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));
@@ -1070,6 +1085,7 @@ fn bind_rules(app: &mut App) {
 fn bind_focus(app: &mut App) {
     bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
     bind!(app, FOCUS_COMMIT_HOLD_S, |p, v| p.focus_commit_hold_s = v);
+    bind!(app, LINK_MAX_STEPS, |p, v| p.link_max_steps = to_u8(v));
     bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
     bind!(app, FOCUS_POINT_PX_PER_ROW, |p, v| p.focus_point_px_per_row = v);
     bind!(app, FOCUS_POINT_STICK_ROWS_PER_S, |p, v| p.focus_point_stick_rows_per_s = v);

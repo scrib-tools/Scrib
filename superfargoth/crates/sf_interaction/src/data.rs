@@ -18,6 +18,7 @@ use crate::def::{
 };
 use crate::door::DOOR_OPEN;
 use crate::light::{LIT, LightDef};
+use crate::link::LinkData;
 use crate::outcome::OutcomeData;
 
 /// Record kind of a def layer ([`DefData`]).
@@ -31,7 +32,7 @@ pub const CLIP_FALLBACK_KIND: &str = "sf.interact.clip_fallback";
 /// Record kind of how a pose family's clips play ([`ClipFamilyData`]).
 pub const CLIP_FAMILY_KIND: &str = "sf.interact.clip_family";
 
-/// Registers this module's kinds, the outcomes' ([`crate::outcome`]), the activities' and the object-use kinds
+/// Registers this module's kinds, the outcomes' ([`crate::outcome`]), the links' ([`crate::link`]), the activities' and the object-use kinds
 /// ([`crate::object_use::register_kinds`]); the adapter calls this from its `ContentAdapter::register_kinds`.
 ///
 /// # Errors
@@ -43,6 +44,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
     db.register_serde::<ClipFamilyData>(CLIP_FAMILY_KIND)?;
     db.register_serde::<OutcomeData>(crate::outcome::OUTCOME_KIND)?;
+    db.register_serde::<LinkData>(crate::link::LINK_KIND)?;
     crate::activity::register_kinds(db)?;
     crate::mannerism::register_kinds(db)?;
     crate::object_use::register_kinds(db)

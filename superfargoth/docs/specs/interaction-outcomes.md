@@ -46,7 +46,6 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 | `def` | instead of `match`: the objects an `sf.interact.def` layer applies to. The most specific wins: record > def > model > longest prefix > class > every |
 | `needs` | list of `(tags, say)`: checked in the gate step over the object's state and user tags; the first that fails refuses the use with its reason `say`. `requires` on the verb still hides it instead |
 | `adds`, `removes` | object states: a name with a time to live or until removed. States already feed `requires`, so toggles, cooldowns and "is empty now" need no other word |
-| `sends` | verbs to run on linked objects (`sf.interact.link`); not a field yet (IN34) |
 | `say`, `sound`, `clip`, `effect` | text key, sound, a short gesture, particles: names the host resolves |
 | `noise` | `(reach_m, kind, reveals_maker)` others hear, through the existing noise path |
 | `gives`, `takes`, `stats` | item and amount, stat and amount: names the host resolves |
@@ -54,7 +53,7 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 
 States and links are the framework's; everything else goes out as one message `OutcomeRequested` that the host carries out.
 A name the host does not know is a logged data issue, never a crash. Every outcome must have something to notice: an
-outcome with none of `say`, `sound`, `clip`, `effect`, `adds`, `removes`, `sends`, `opens` is a data issue.
+outcome with none of `say`, `sound`, `clip`, `effect`, `adds`, `removes`, `opens` is a data issue.
 
 `sf.interact.link`: `from` and `to` objects by name (a level object's name, or a placement), and which verb runs on `to`
 when `from` runs which verb. The target's verb passes the same gates as a script's `Activate` and never runs scripts again.
@@ -99,3 +98,18 @@ A chain of links ends after a tunable number of steps.
 - A script's use skips the gates: unpaid, the player gives and gets nothing, but the object's states change.
 - The lock gate refuses only the verbs that open; any other data verb runs on a locked object unless a need names the
   lock's tag.
+
+**As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
+- **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],
+  runs: { "pull": "open", "push_back": "close" }))`. The lever is an ordinary object: its position is a state its own outcome
+  sets (`adds: { "thrown": UntilRemoved }`; a button `Secs(1.0)`), so `SlotKind::Lever` stays unused.
+  (decided by the agents, owner to confirm)
+- **Names** are the host's: `LinkNames`. A link whose source is not known here is silent (it belongs to another place), an
+  unknown target or a target without the verb is one `LinkReport`.
+- **A use that counted** (`outcome`'s apply: offered, no need unmet) is passed on as a `ScriptActivate` by the same actor, so
+  gates run and scripts do not; a lock refuses as for a hand and the lever stays thrown. A verb the target does not offer
+  now (a gate already open) is silent. `requires` of the target reads its states and the tags of the actor's `InteractionUser`.
+- **Chains** end at a link passed already or after `interact.link.max_steps` (8, 1-32, Guess) links, one report per data rebuild.
+- **Absent target**: per link the last verb waits. `LinkPended` asks the host to save it (`PendingLinks`, overlay owner `link`,
+  on the target), `LinkPendingRest` on the target's insert gives it back, `LinkSettled` clears it.
+- Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`.

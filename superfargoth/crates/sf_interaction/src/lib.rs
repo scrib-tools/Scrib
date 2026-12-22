@@ -32,6 +32,8 @@
 //!   weapon wear, contents risk), the `Bashed` event and its `bash_seed`.
 //! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
 //!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
+//! - [`link`]: a use of one object that runs a verb on another, as data (`sf.interact.link`), and what waits for a
+//!   target that is not loaded ([`PendingLinks`]).
 //! - [`outcome`]: what a use does, as data (`sf.interact.outcome`): `Outcome` (needs, states, noise, the names the
 //!   host carries out), `Outcomes::resolve` over the bindings' matching.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
@@ -59,6 +61,7 @@ pub mod mannerism;
 pub mod noise;
 pub mod npc;
 pub mod object_use;
+pub mod link;
 pub mod outcome;
 pub mod params;
 pub mod performer;
@@ -99,6 +102,7 @@ pub use light::{
     LIGHT_REST_LIT, LIGHT_REST_UNLIT, LIGHT_STATE_OWNER, LIT, LightChanged, LightDef, LightRefusal, LightState,
     VERB_RELIGHT, VERB_SNUFF,
 };
+pub use link::{Link, LinkData, Links, PENDING_LINKS_OWNER, PendingLink, PendingLinks};
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use outcome::{HostEffects, Need, NoiseMade, Outcome, Outcomes};
 pub use params::InteractParams;
@@ -140,6 +144,8 @@ mod tests_impact;
 mod tests_life;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_link;
 #[cfg(test)]
 mod tests_measure;
 #[cfg(test)]

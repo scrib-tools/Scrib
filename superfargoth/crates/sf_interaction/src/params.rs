@@ -199,6 +199,8 @@ pub struct InteractParams {
     pub activity_apart_m: f32,
     /// A thing this near its home is home, m (`interaction-activities.md` "Home poses").
     pub home_near_m: f32,
+    /// Links one use may pass on through before the chain is cut, count (range 1-32).
+    pub link_max_steps: u8,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -384,6 +386,8 @@ impl Default for InteractParams {
             activity_apart_m: 0.9,
             // tunables: const (bound from interact.home.near_m in sf_interaction_bevy; Guess)
             home_near_m: 0.05,
+            // tunables: const (bound from interact.link.max_steps in sf_interaction_bevy (IN34); Guess)
+            link_max_steps: 8,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

@@ -61,8 +61,14 @@ type UserTags = SmallVec<[TagId; 4]>;
 #[derive(Resource, Clone, Debug, Default)]
 struct UsedBy(BTreeMap<(Handle, Handle), (UserKey, UserTags)>);
 
+/// The approved uses of this frame that counted (offered under the states of their moment, no need unmet), in order:
+/// what [`crate::link`] passes on.
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct UsesTaken(pub Vec<UseApproved>);
+
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<UsedBy>()
+        .init_resource::<UsesTaken>()
         .add_message::<OutcomeRequested>()
         .configure_sets(Update, OutcomeSystems::Gate.in_set(ActivationSystems::Gates))
         .configure_sets(
@@ -121,7 +127,7 @@ fn gate(
 }
 
 /// Whether `def` offers `verb` under `tags`, through `slot` when the use has one.
-fn offered(def: &InteractableDef, verb: TagId, slot: Option<u8>, tags: &[TagId]) -> bool {
+pub(crate) fn offered(def: &InteractableDef, verb: TagId, slot: Option<u8>, tags: &[TagId]) -> bool {
     let slots = def.slots.iter().enumerate().filter(|(i, _)| slot.is_none_or(|s| usize::from(s) == *i));
     let slotless = def.verbs.iter().filter(|_| slot.is_none());
     slots.map(|(_, s)| &s.verb).chain(slotless).any(|v| v.verb == verb && v.requires.matches(tags))
@@ -134,7 +140,7 @@ fn apply(
     (data, defs, frames): (Res<InteractionData>, Res<InteractionDefs>, Res<InteractionFrames>),
     (settings, fixed, tick): (Res<InteractionSettings>, Option<Res<Time<Fixed>>>, Res<InteractionTick>),
     users: Query<&InteractionUser>,
-    mut recent: ResMut<UsedBy>,
+    (mut recent, mut taken): (ResMut<UsedBy>, ResMut<UsesTaken>),
     mut states: ResMut<InteractionObjectStates>,
     mut mirror: ResMut<InteractionStateTags>,
     mut noises: ResMut<NoiseInbox>,
@@ -142,15 +148,18 @@ fn apply(
 ) {
     let recent = std::mem::take(&mut recent.0);
     let recent = UsedBy(recent);
+    taken.0.clear();
     for a in approved.read() {
         let Some(verb) = a.verb else { continue };
         let target = PlacementId(a.activation.target.0);
         let Some(def) = defs.get(target) else { continue };
-        let Some(outcome) = data.outcome(def, verb) else { continue };
+        let outcome = data.outcome(def, verb);
         let (user, tags) = tags_of((a.activation.actor, a.activation.target), &recent, &users, &mirror);
-        if !offered(def, verb, a.slot, &tags) || outcome.refusal(&tags).is_some() {
+        if !offered(def, verb, a.slot, &tags) || outcome.is_some_and(|o| o.refusal(&tags).is_some()) {
             continue;
         }
+        taken.0.push(*a);
+        let Some(outcome) = outcome else { continue };
         for &t in &outcome.removes {
             if states.0.remove(target, t) {
                 mirror.remove(target, t);

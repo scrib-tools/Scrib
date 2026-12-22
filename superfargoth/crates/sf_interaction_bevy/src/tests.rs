@@ -299,6 +299,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&PLACE_FLOOR_TRIES, d.place_floor_tries),
         (&DEBRIS_BREAKS_PER_TICK, d.debris_breaks_per_tick),
         (&FOCUS_LIST_WARN_ROWS, d.focus_list_warn_rows),
+        (&LINK_MAX_STEPS, d.link_max_steps),
     ];
     assert_eq!(DEBRIS_AWAKE_MAX.default_value(), u32::from(d.debris_awake_max), "interact.debris.awake_max");
     assert_eq!(RULES_EVALS_PER_TICK.default_value(), u32::from(d.rules_evals_per_tick), "interact.rules.evals_per_tick");

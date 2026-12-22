@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use sf_interaction::{InteractableDef, Outcome, Outcomes, TagId};
+use sf_interaction::{InteractableDef, Links, Outcome, Outcomes, TagId};
 use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay, overlay_keyed, slot_keys};
 use sf_records::{RecordDb, RecordId};
 
@@ -43,6 +43,7 @@ pub struct InteractionData {
     layers: HashMap<RecordId, Layer>,
     bindings: Bindings,
     outcomes: Outcomes,
+    links: Links,
     /// What a hook said about each base record it resolved: what an outcome's `match` is read against at a use.
     facts: HashMap<RecordId, ObjectFacts>,
     issues: Vec<DataIssue>,
@@ -74,11 +75,14 @@ impl InteractionData {
         issues.extend(bind_issues);
         let (outcomes, outcome_issues) = Outcomes::from_db(db, &vocab);
         issues.extend(outcome_issues);
+        let (links, link_issues) = Links::from_db(db, &vocab);
+        issues.extend(link_issues);
         // A new issue alone counts: a skipped record changes nothing else, and its author must read why.
         let changed = vocab != self.vocab
             || layers != self.layers
             || bindings != self.bindings
             || outcomes != self.outcomes
+            || links != self.links
             || issues != self.issues;
         self.issues = issues;
         if changed {
@@ -86,6 +90,7 @@ impl InteractionData {
             self.layers = layers;
             self.bindings = bindings;
             self.outcomes = outcomes;
+            self.links = links;
             self.cache.clear();
             self.generation += 1;
         }
@@ -186,6 +191,12 @@ impl InteractionData {
     #[must_use]
     pub fn outcomes(&self) -> &Outcomes {
         &self.outcomes
+    }
+
+    /// The valid links.
+    #[must_use]
+    pub fn links(&self) -> &Links {
+        &self.links
     }
 
     /// The text key of a `UseRefused::reason` an outcome's need gave; `None` for another gate's.
