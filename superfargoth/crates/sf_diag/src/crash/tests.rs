@@ -35,7 +35,8 @@ fn a_panic_on_a_worker_thread_leaves_a_report() {
     let dir = tempfile::tempdir().unwrap();
     child("a_panic_on_a_worker_thread_leaves_a_report", dir.path());
     let last = untold(dir.path(), 20).expect("the run died");
-    let text = fs::read_to_string(&last.report).unwrap();
+    // The compiler names the source file with the build machine's own slashes.
+    let text = fs::read_to_string(&last.report).unwrap().replace('\\', "/");
     for want in ["Game 1.0", "GPU: a card", "worker-7", "first", "crash/tests.rs", "the last line", "Backtrace:", "number 2 of this run", "second"] {
         assert!(text.contains(want), "{want}: {text}");
     }
