@@ -265,7 +265,7 @@ impl DummyPoise<'_, '_> {
 /// The records the outfits read.
 #[derive(Resource)]
 pub(crate) struct PoiseRecords {
-    db: Arc<RecordDb>,
+    pub(crate) db: Arc<RecordDb>,
     rules: EquipRules,
 }
 
@@ -291,6 +291,20 @@ pub(crate) fn redress_on_change(mut commands: Commands, records: Option<Res<Pois
         if was != Some(&now) {
             commands.entity(body).insert(now).remove::<(PoiseOutfit, crate::defense::WornArmour)>();
         }
+    }
+}
+
+/// The records were replaced: a combatant wearing an id that is another armour now, or none, is dressed anew (a load can
+/// give a made item's id to another one).
+pub(crate) fn redress_replaced(world: &mut World, old: &RecordDb, new: &RecordDb) {
+    let other = |id: &RecordId| {
+        let id = RecordId::new(id.as_str().split('#').next().unwrap_or_default());
+        old.get::<Armor>(&id) != new.get::<Armor>(&id)
+    };
+    let mut bodies = world.query::<(Entity, &DressedIn)>();
+    let stale: Vec<Entity> = bodies.iter(world).filter(|(_, d)| d.0.iter().flatten().chain(&d.1).any(other)).map(|(e, _)| e).collect();
+    for body in stale {
+        world.entity_mut(body).remove::<DressedIn>();
     }
 }
 

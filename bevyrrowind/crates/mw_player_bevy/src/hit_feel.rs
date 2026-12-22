@@ -71,8 +71,8 @@ pub fn armour_materials(rules: &EquipRules, worn: &[(EquipSlot, Item<'_>)]) -> V
 
 /// The records the materials read.
 #[derive(Resource)]
-struct HitFeelRecords {
-    db: Arc<RecordDb>,
+pub(crate) struct HitFeelRecords {
+    pub(crate) db: Arc<RecordDb>,
     rules: EquipRules,
 }
 

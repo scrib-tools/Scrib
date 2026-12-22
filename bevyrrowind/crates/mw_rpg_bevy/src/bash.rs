@@ -127,7 +127,7 @@ fn player_blow(world_facts: &PlayerFacts<'_>, settings: &BashParams) -> Option<B
     let sheet = world_facts.sheet?;
     let strength = sheet.view(&stats.table.table).modified(stats.table.idx.attributes[attr::STRENGTH]);
     let g = &stats.gmst;
-    let weapon = world_facts.rpg.and_then(|r| held_weapon(&r.state.pc, &stats.db));
+    let weapon = world_facts.rpg.and_then(|r| held_weapon(&r.state.pc, r.records()));
     let facts = BlowFacts {
         strength,
         drawn: world_facts.drawn,
@@ -226,11 +226,11 @@ fn hurt_player(world: &mut World, b: &sf_interaction::Bashed) -> f32 {
 
 /// The `CarriedRight` weapon loses [`wear_points`] of `wear`; at 0 it is unequipped. Returns the points.
 fn wear_weapon(world: &mut World, wear: f32) -> i32 {
-    let Some(db) = world.get_resource::<MwStats>().map(|s| s.db.clone()) else { return 0 };
     let Some(mut rpg) = world.get_resource_mut::<Rpg>() else { return 0 };
+    let held = held_weapon(&rpg.state.pc, rpg.records());
     let pc = &mut rpg.state.pc;
     let slot = MwSlot::CarriedRight.id();
-    let (Some(stack), Some(held)) = (pc.loadout.slot(slot), held_weapon(pc, &db)) else { return 0 };
+    let (Some(stack), Some(held)) = (pc.loadout.slot(slot), held) else { return 0 };
     let points = wear_points(wear, held.condition);
     if points == 0 {
         return 0;

@@ -1112,6 +1112,20 @@ struct Activation {
     reach_m: f32,
 }
 
+/// The records a fighter's weapon and armour are read from, replaced (items made in play). Not a change to who builds
+/// tables from them: the content is the same.
+pub fn set_item_records(world: &mut World, records: Arc<RecordDb>) {
+    if let Some(mut defense) = world.get_resource_mut::<defense::DefenseRecords>() {
+        defense.bypass_change_detection().db = records.clone();
+    }
+    if let Some(mut feel) = world.get_resource_mut::<hit_feel::HitFeelRecords>() {
+        feel.bypass_change_detection().db = records.clone();
+    }
+    let Some(mut poise) = world.get_resource_mut::<poise::PoiseRecords>() else { return };
+    let old = std::mem::replace(&mut poise.bypass_change_detection().db, records.clone());
+    poise::redress_replaced(world, &old, &records);
+}
+
 /// The records the focus prompt names things from, replaced (records made in play); nothing in a run without records.
 pub fn set_focus_records(world: &mut World, records: Arc<RecordDb>) {
     if let Some(mut activation) = world.get_resource_mut::<Activation>()

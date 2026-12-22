@@ -863,10 +863,10 @@ fn arm(
     mut bodies: Query<(Entity, &mut ActionCharacter, Option<&mut Combatant>, Option<&Stance>, Option<&mut Wielded>), With<PlayerBody>>,
 ) {
     for (entity, mut character, combatant, stance, mut wielded) in &mut bodies {
-        let weapon = records.as_ref().and_then(|r| crate::defense::held_weapon(r.db(), dressed.of(entity)?.1));
+        let weapon = records.as_ref().and_then(|r| crate::defense::held_weapon_record(r.db(), dressed.of(entity)?.1));
         let now = Wielded {
-            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type)), tuning.ranged),
-            weapon: weapon.map(|w| sf_records::RecordId::new(&w.id)),
+            class: combat.class_of(weapon.as_ref().map_or("none", |(_, w)| crate::defense::type_word(w.data.weapon_type)), tuning.ranged),
+            weapon: weapon.map(|(id, _)| id),
         };
         let busy = wielded.as_ref().and_then(|w| combat.classes.get(w.class)).is_some_and(|c| {
             matches!(stance, Some(Stance::Changing(_))) || c.sheet.moves.moves.contains_key(&character.state.mov)

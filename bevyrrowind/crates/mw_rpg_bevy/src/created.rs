@@ -6,7 +6,8 @@
 //!   made in play are reused, never the content's (`OpenMW` `apps/openmw/mwmechanics/alchemy.cpp`
 //!   `Alchemy::getRecord`, 4e718b5), so making something can't mint a quest item.
 //! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
-//!   (`mw_player_bevy::set_focus_records`) or [`LiveRecords`]: [`publish`] replaces all four. The layer is built
+//!   (`mw_player_bevy::set_focus_records`), a fighter's weapon and armour (`mw_player_bevy::set_item_records`) or
+//!   [`LiveRecords`]: [`publish`] replaces them all. The layer is built
 //!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
 //!   `Arc` from the start does not see them.
 //! - **Change detection:** only [`Rpg`] counts as changed. The content did not change, so nothing that builds a
@@ -174,6 +175,7 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.set_records(db.clone());
     }
+    mw_player_bevy::set_item_records(world, db.clone());
     mw_player_bevy::set_focus_records(world, db);
 }
 

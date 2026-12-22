@@ -85,6 +85,35 @@ fn a_created_potion_shows_its_name_weight_value_and_picture() {
     assert!(app.world().resource::<Rpg>().records().get::<Alchemy>(&id).is_some(), "the trade's records have it");
 }
 
+/// A made sword in the player's hand is what a fight and a bash read; after a load without it neither has it.
+#[test]
+fn a_made_sword_in_the_hand_is_in_the_fight_until_a_load_takes_it() {
+    use mw_player_bevy::defense::{DefenseRecords, weapon_stats};
+    use tes3::esp::{Weapon, WeaponData, WeaponType};
+    let mut db = RecordDb::over(test_records::db(&[]));
+    db.register::<Weapon>("WEAP").unwrap();
+    db.add_serde_codec::<Weapon>("WEAP").unwrap();
+    let db = Arc::new(db);
+    let mut app = App::new();
+    app.insert_resource(Rpg::new(db.clone()).unwrap());
+    crate::inventory::add(&mut app, Some(db.clone()));
+    app.insert_resource(DefenseRecords::new(db.clone(), mw_actors::equip::EquipRules::from_db(&db), 1.0));
+    let data = WeaponData { weapon_type: WeaponType::LongBladeOneHand, chop_max: 21, health: 50, ..WeaponData::default() };
+    let id = get_or_create(app.world_mut(), "WEAP", "sword", &Weapon { data, ..Weapon::default() }).unwrap();
+    let rules = mw_rpg::MwEquipRules::from_records(&app.world().resource::<ItemRecords>().0);
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    let stack = rpg.state.pc.loadout.add(id.clone(), 1, Attrs::new()).unwrap();
+    rules.equip(&mut rpg.state.pc.loadout, stack).unwrap();
+    let seen = |app: &App| {
+        let rpg = app.world().resource::<Rpg>();
+        let fight = app.world().resource::<DefenseRecords>().db().get::<Weapon>(&id).map(|w| weapon_stats(w).ranges[0].1);
+        (fight, crate::bash::held_weapon(&rpg.state.pc, rpg.records()).map(|w| w.best_max))
+    };
+    assert_eq!(seen(&app), (Some(21.0), Some(21.0)));
+    crate::created::replace(app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+    assert_eq!(seen(&app), (None, None));
+}
+
 /// Nothing is left behind by a value that can't be kept, and no id by a run without records.
 #[test]
 fn a_record_that_cannot_be_stored_is_refused() {

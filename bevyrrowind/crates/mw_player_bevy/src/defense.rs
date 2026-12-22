@@ -116,8 +116,18 @@ pub fn type_word(t: WeaponType) -> &'static str {
 /// or its record's own loadout).
 #[must_use]
 pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<&'a Weapon> {
+    held_weapon_record(db, character).map(|(_, w)| w)
+}
+
+/// [`held_weapon`] with the id it is held by: the record's own `id` is empty in one made in play.
+#[must_use]
+pub fn held_weapon_record<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<(RecordId, &'a Weapon)> {
     let sf_character_bevy::Character::Record { state, .. } = character else { return None };
-    state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
+    state.held.iter().flatten().find_map(|h| {
+        let id = RecordId::new(h.item.as_str().split('#').next()?);
+        let weapon = db.get::<Weapon>(&id)?;
+        Some((id, weapon))
+    })
 }
 
 /// What a character with the stats `sheet` attacks with `w` for (module docs, "Attack"); without one its terms are 1.
@@ -222,7 +232,7 @@ impl DefenseStats {
 /// The game settings the defence reads.
 #[derive(Resource, Clone)]
 pub struct DefenseRecords {
-    db: Arc<RecordDb>,
+    pub(crate) db: Arc<RecordDb>,
     pub rules: EquipRules,
     /// `fWereWolfSilverWeaponDamageMult`.
     pub silver_mult: f32,
