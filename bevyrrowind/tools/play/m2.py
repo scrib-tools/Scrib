@@ -79,13 +79,13 @@ def kill(name, seconds=90):
         far = max(0, math.dist(feet(), p) - 1.6)
         ex('send_keys', keys=['KeyW'], duration_ms=int(min(1000, 150 + far * 300)))
         time.sleep(min(1, far * .3))
-        ex('click_mouse', button='Left')
-        time.sleep(.45)
+        # At a person's pace: every question to the game between two swings gives the rat another bite.
+        for _ in range(3):
+            ex('click_mouse', button='Left')
+            time.sleep(.55)
         if dead(name) > before:
             down.add(up[1])
             return True
-        ex('send_mouse_button', button='Right', duration_ms=700)  # guard until the next swing: a new character has 45 health
-        time.sleep(.75)
     return False
 
 
