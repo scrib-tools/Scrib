@@ -296,6 +296,9 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-393 | open, read in code 2026-12-22 (life lane), not run | The autosave timer runs in the main menu: after 10 minutes it says "Save failed: no game is running", and its retry can autosave right after the next new game starts. | `sf_save_bevy` autosave timer |
 - BG-394 | open, read in code 2026-12-22 (screens lane) | Developer keys work in play: Shift+U gives a ring with no dev gate (`mw_rpg_bevy/src/dialogue.rs` `dev_give_ring`), and K, B, H, O are taken by plain presses (`walkers.rs`, `actors.rs`, `combat.rs`). | dev keys |
 - BG-395 | open, read in code 2026-12-22 (screens lane) | Weapons do not wear down in ordinary fights, so a smith has almost nothing to repair. | combat, item condition |
+- BG-396 | open, read in code 2026-12-22 (combat lane) | A bystander in a spell's burst can roll its effect differently from the body hit: rolls go by an entry's place in the landed list. | `sf_effects` `step.rs` `inflict` | C8c
+- BG-397 | open, read in code 2026-12-22 (combat lane) | A weapon change in mid-move that also changes the move sheet does not refit the blade. No effect while every type plays the sword's sheet; fix before the bow gets its own. | `mw_player_bevy` `fit_blades` | F5 S2
+- BG-398 | possible, seen in code only 2026-12-22 (combat lane) | A touch spell's target search does not check the worldspace. | `mw_rpg_bevy/src/cast/readied.rs` `cast_on_cue` | CHAIN-2
 - BG-308 | fix built 2026-12-17, awaiting owner (CB-20): worn armour and a shield in hand count at once (weight, load, poise, rating), hit sounds follow | Wearing armour protects nobody: the player's armour rating, poise and equip load come once from the `player` record, not from what is worn. | `mw_player_bevy/src/defense.rs` `dress_armour` (only without `WornArmour`), `poise.rs` `WornWeight` (read in code, 2026-12-16)
 - BG-310 | open | Dropping an item that has a script forgets its script variables: taken back, a "do once" script can run again. | `mw_rpg_bevy/src/dialogue/local_scripts.rs` `sync_stacks` removes the stack's instance (read in code by the review of 2026-12-16; no quest checked) | INV4
 - BG-47 | fix built, awaiting owner (UI-1) | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11
@@ -358,6 +361,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## World generation
 
+- BG-399 | open 2026-12-22 (world lane) | `sf_worldgen` `field_stones_without_a_prior_are_todays` fails on Linux, main included (digest 0xba4f2cbf04a95f34, expected 0x3a24ed5c19d43d6b); passes on Windows. The same seed can give slightly different bytes per platform. Probably platform maths functions, not confirmed. | `sf_worldgen/src/scatter_rocks.rs` | WG-G1
 - BG-56 | open | The 10x generated world takes ~4 min from launch to first frame, every launch (owner 2026-11-27). Time each `world:` load step headless, cache the slow ones. | - | owner-bugs #2
 - BG-57 | open | Generated world (x10hs-b2w-e2): many mushrooms float: trunk fungi placed as ground flora. | visual-checks/worldgen.md WG-E2 | owner-bugs #17
 - BG-58 | open | Generated world: no groundcover or grass (not wired on `world:` arms). | groundcover lane | owner-bugs #18
