@@ -60,6 +60,7 @@ dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
+journal-day = { $date } { $month } (Day { $day })
 
 ## Menus (sf_ui_bevy UI actions)
 keybind-ui-nav_up = Menu Up

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>What is left on each lane</title>
+<meta name="claude:search" content="A progress picture of the Scrib game engine and its Morrowind showcase: one bar per lane of work, each cut into named parts coloured by how finished they are, plus frame time against target. Also known as a progress tracker or status board.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--mute:light-dark(#666,#9c9c9c);--line:light-dark(#d4d4d4,#444);
+--p:light-dark(#84b9f3,#1757ac);--pt:light-dark(#111,#fff);--w:light-dark(#2370cd,#338ced);--wt:light-dark(#fff,#111);--d:light-dark(#0e3d7e,#9dc8f7);--dt:light-dark(#fff,#111)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1160px;margin:auto;padding:36px 18px 70px}
+h1{font-size:clamp(30px,4.4vw,44px);line-height:1.08;margin:0 0 10px;max-width:22ch;text-wrap:balance}
+h2{font-size:25px;margin:52px 0 6px}h3{font-size:18px;margin:0}
+p{max-width:70ch;margin:6px 0 14px}.mute{color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;margin:20px 0;font-size:15px}.key i{display:inline-block;width:18px;height:18px;border-radius:4px;margin-right:7px;vertical-align:-3px}
+.D{background:var(--d);color:var(--dt)}.W{background:var(--w);color:var(--wt)}.P{background:var(--p);color:var(--pt)}.N{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.row{display:grid;grid-template-columns:230px 1fr 190px;gap:16px;align-items:center;padding:6px 0;color:inherit;text-decoration:none}
+.row:hover b{text-decoration:underline}.bar{display:flex;gap:2px;height:24px}.bar i{border-radius:3px}.row span{font-size:15px;color:var(--mute)}
+section{padding:22px 0 6px;border-top:1px solid var(--line);margin-top:22px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:4px;margin:12px 0}
+.tiles div{border-radius:5px;padding:9px 11px;font-size:14px;line-height:1.3;min-height:76px}.tiles b{display:block;margin-bottom:3px;font-size:15px}
+.ms{display:grid;grid-template-columns:230px 1fr;gap:16px;align-items:center;margin:14px 0}.track{position:relative;height:26px}.track i{position:absolute;inset:0 auto 0 0;background:var(--w);border-radius:0 4px 4px 0}
+.track u{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink)}.ms small{grid-column:2;font-size:14px;color:var(--mute);margin-top:-8px}
+@media(max-width:720px){.row{grid-template-columns:1fr;gap:3px;padding:9px 0}.ms{grid-template-columns:1fr;gap:9px}.ms small{grid-column:1;margin-top:0}.tiles{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+</style></head><body><main>
+<h1>Most of the game runs; little of it is finished</h1>
+<p id="sum"></p>
+<div class="key"><span><i class="D"></i>You said yes</span><span><i class="W"></i>Built, waits for your look</span><span><i class="P"></i>Partly there</span><span><i class="N"></i>Not started</span></div>
+<div id="over"></div>
+<p class="mute">Each block is one part, not an amount of work: some blocks are a day, others a week. State of 22 December 2026, about 15:45, read from the roadmap and the bug list. Which state a part gets is the coordinator's reading.</p>
+<h2>Frame rate</h2>
+<p>Balmora, standing still, your laptop, 1440p. The line is the most a frame may take. High was measured at 16:05; Medium this morning, before today's speed changes.</p>
+<div class="ms"><b>High: 17.1 ms</b><div class="track"><i style="width:85.5%"></i><u style="left:83.5%"></u></div><small>Limit 16.7 ms (60 fps). 0.4 ms to win; one setting that gives 0.65 ms waits for your eyes.</small></div>
+<div class="ms"><b>Medium: 14.1 ms</b><div class="track"><i style="width:70.5%"></i><u style="left:55.5%"></u></div><small>Limit 11.1 ms (90 fps). 3.0 ms to win: the harder one, and no known fix is ready.</small></div>
+<p>While walking there are still about 64 slow frames a minute (High, 1080p). The cause of part of them is known and its fix is planned.</p>
+<h2>The parts of each lane</h2>
+<div id="lanes"></div>
+<h2>Not on this picture</h2>
+<p>The full Morrowind rule set (all quests, scripts and magic effects), sky and weather polish, shadows, and body reactions go on in the background or wait. They have no fixed finish line to draw a bar against. Parked by you: co-op, ray tracing, ships, the enlarged map.</p>
+</main>
+<script>{
+const L=[
+["1. A life starts","The game, milestone 1","A scripted player has played it through twice.",["D|Main menu","D|Doors, in and out","W|Walk, jog and sprint","P|Character creation|head and hair left","P|Start of a new game|no opening video","P|Save and come back|damaged saves, pictures left","P|Settings|display page, mouse, field of view left"]],
+["2. A job, start to finish","The game, milestone 2: being worked on now","The scripted playthrough of a whole job is the next big step.",["P|Talking to people|4 known bugs","P|Quests and journal|one quest seen end to end","P|World map|one run in the game, pins left","P|Reading notes and books|a book on a shelf left","P|Looting|theft warning, weight left","N|A whole job played through","N|Followers who walk with you","N|Map, then books, in the hands|right after this milestone"]],
+["3. Danger","The game, milestone 3","",["W|Die and reload","W|Spells on yourself and by touch","P|Melee|swing feel failed your look","P|Block and parry","P|Spells that fly and burst|built, off until seen","P|Particle effects|own lane, below","N|Bows and throwing"]],
+["4. Getting stronger","The game, milestone 4","",["D|Bag, wearing, using items","W|Trade, training, travel","W|Level up","W|Rest and wait","P|Character window|not yet run in the game","N|Magic window","N|Repair and spell sellers","N|Alchemy, enchanting, making spells"]],
+["5. Your own way","The game, milestone 5","",["P|Theft, witnesses, arrest|guards slow to notice","P|Lockpicking|by-hand version waits for you","P|Sneaking|no eye on screen","P|Persuasion","P|People reacting to you","N|Weak people who flee","N|A thief's trade"]],
+["6. One evening of play","The game, milestone 6","",["P|Gamepad everywhere","P|Sound|footsteps, creatures, fights left","P|First person|feel failed your look","P|Starts, stops and turns|waits for clips","P|No crashes or dead ends","N|Crash log","N|People you can't walk through","N|Two hours without a problem"]],
+["Water","Picked by you, after milestone 2","Next in order: water volumes, water hitting things, the river to ocean seam, then the shore.",["W|Swimming and diving","W|Floating objects","W|Whitecaps in a storm","P|River to ocean seam|foam and panel left","P|The view under water","P|Foam|better, not final","P|Rivers on the original map","P|Shore waves|last","N|Water volumes","N|Water hitting things"]],
+["Generated world","Cloud lane, stops after the level","Later, not counted: rivers, roads, settlements, more species.",["W|Trees from text files","W|Ground, rock and climate","W|Rocks and plants placed","N|A level to walk in"]],
+["Forests to the horizon","Cloud lane, stops after the tree images","Its first part is ready to merge. Later, not counted: near trees, shadows, streaming.",["P|Far forest in the ground|built, no one has seen it","N|A test level","N|Tree images at middle distance"]],
+["Particle effects","Cloud lane","",["P|Effects from text files|draws, not in the game","N|Loaded by the game","N|Spells and hits","N|Splashes"]],
+["Engine sample","Waits until milestone 4","",["W|Level, character, camera","W|A lamp to use","W|A door","N|An item to pick up","N|One enemy","N|Save and load","N|Menus","N|Benchmark scene"]]
+];
+const S="DWPN",names={D:"yes from you",W:"wait for your look",P:"partly",N:"not started"},cnt=a=>Object.fromEntries([...S].map(s=>[s,a.filter(x=>x[0]==s).length]));
+const all=L.flatMap(l=>l[3]),c=cnt(all),g=cnt(L.slice(0,6).flatMap(l=>l[3])),gt=g.D+g.W+g.P+g.N;
+sum.textContent=`The game itself has ${gt} parts in six milestones: ${g.D} have your yes, ${g.W} are built and wait for your look, ${g.P} are partly there and ${g.N} are not started. With water, worlds, particles and the sample it is ${all.length} parts, ${c.N} of them not started.`;
+over.innerHTML=L.map((l,i)=>{const k=cnt(l[3]),a=[...l[3]].sort((x,y)=>S.indexOf(x[0])-S.indexOf(y[0]));
+return `<a class="row" href="#lane${i}"><b>${l[0]}</b><div class="bar" role="img" aria-label="${[...S].map(s=>k[s]+" "+names[s]).join(", ")}">${a.map(x=>`<i class="${x[0]}" style="flex:1" title="${x.split("|")[1]}: ${names[x[0]]}"></i>`).join("")}</div><span>${k.P+k.N} of ${l[3].length} left to finish</span></a>`}).join("");
+lanes.innerHTML=L.map((l,i)=>`<section id="lane${i}"><h3>${l[0]}</h3><p class="mute" style="margin:2px 0">${l[1]}. ${l[2]}</p><div class="tiles">${l[3].map(x=>{const[s,n,t]=x.split("|");return `<div class="${s}"><b>${n}</b>${t||({D:"you said yes",W:"waits for your look",P:"partly there",N:"not started"})[s]}</div>`}).join("")}</div></section>`).join("");
+}</script></body></html>

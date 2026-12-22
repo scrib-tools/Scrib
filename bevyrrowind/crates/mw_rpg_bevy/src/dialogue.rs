@@ -342,6 +342,8 @@ pub struct Rpg {
     /// The clock and a calendar were present at the last [`services::sync_clock`]: the `MWScript`
     /// date globals follow the clock, and services passing time only skip it (C3b-2).
     clock_calendar: bool,
+    /// The game's calendar ([`services::sync_clock`]), for the journal's day headings.
+    calendar: Option<sf_calendar::CalendarView>,
     /// Global scripts' locals as dialogue results, the console and the globals' own tick read
     /// and write them (`scriptid.var`, DQ-4b2c), published by [`GlobalScripts`].
     script_locals: ScriptLocals,
@@ -532,6 +534,25 @@ impl MwWorld for View<'_> {
         self.s.deaths.count(base)
     }
 
+    fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: mw_script::WorldRead<'_>) -> f64 {
+        use mw_script::WorldRead;
+        let now = self.g.now();
+        match read {
+            WorldRead::MenuMode => f64::from(u8::from(now.menu)),
+            WorldRead::SecondsPassed => now.seconds,
+            WorldRead::CellChanged => f64::from(u8::from(now.cell_changed)),
+            WorldRead::PcCell(name) => {
+                let cell = self.c.player.cell.as_bytes();
+                let starts = cell.get(..name.key.len()).is_some_and(|c| c.eq_ignore_ascii_case(name.key.as_bytes()));
+                f64::from(u8::from(starts))
+            }
+            WorldRead::Distance(other) => {
+                let other = if other.key == "player" { Target::Player } else { Target::Actor(id(&other.key)) };
+                self.g.distance(ctx, target, &other).unwrap_or(f64::from(f32::MAX))
+            }
+        }
+    }
+
     fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         self.target(ctx, target).is_some_and(|k| self.s.deaths.unseen.contains(&k))
     }
@@ -606,23 +627,23 @@ impl JournalSource for Rpg {
     }
 
     fn labels(&self) -> &dyn JournalLabels {
-        &self.content
+        self
     }
 }
 
-/// Journal labels: quest names from the journal's name INFO, topic names from DIAL.
-impl JournalLabels for Content {
+/// Journal labels: quest names from the journal's name INFO, topic names from DIAL, dates from the calendar.
+impl JournalLabels for Rpg {
     fn quest_name(&self, quest: &RecordId) -> Option<String> {
-        self.dialogue.journal.quest(quest).and_then(|q| q.name.clone())
+        self.content.dialogue.journal.quest(quest).and_then(|q| q.name.clone())
     }
 
     fn topic_name(&self, topic: &RecordId) -> Option<String> {
-        self.dialogue.db.topic(topic).map(|t| t.name.clone())
+        self.content.dialogue.db.topic(topic).map(|t| t.name.clone())
     }
 
-    /// Placeholder until the Morrowind calendar lands with the clock (saves, ROADMAP 2.5).
+    /// "16 Last Seed (Day 1)", as `OpenMW` dates its entries (`mwgui/journalviewmodel.cpp` at 4e718b50).
     fn day_heading(&self, day: u32) -> String {
-        format!("Day {}", day + 1)
+        self.words.day_heading(self.calendar.as_ref(), day)
     }
 
     fn entry_text(&self, _entry: &JournalEntry) -> Option<String> {
@@ -720,6 +741,7 @@ impl Rpg {
             script_locals: ScriptLocals::default(),
             clock: None,
             clock_calendar: false,
+            calendar: None,
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
@@ -1499,7 +1521,8 @@ fn track_actors(
         let Character::Record { id, .. } = character else { continue };
         let cell = cell_name(&rpg, e, &parents, &cells);
         if rpg.add_actor(key(e, placement), id, &cell) {
-            commands.entity(e).try_insert(Talkable);
+            // The console's `find` and `prid` go by name.
+            commands.entity(e).try_insert((Talkable, Name::new(id.as_str().to_owned())));
         }
     }
 }
@@ -2108,7 +2131,7 @@ mod tests {
         let entries = rpg.state.world.journal.entries();
         assert_eq!(entries.iter().map(|e| e.stage).collect::<Vec<_>>(), [Some(10), Some(100)]);
         assert!(entries.iter().all(|e| !e.text.contains('%')), "{entries:?}");
-        assert_eq!(rpg.content.quest_name(&quest).as_deref(), Some("Fargoth's Ring"));
+        assert_eq!(rpg.quest_name(&quest).as_deref(), Some("Fargoth's Ring"));
         // The journal's topic index has what Fargoth said about his ring.
         assert!(rpg.state.world.topics.knows(&ring));
         journal_after_the_ring(&rpg, &quest, &ring);
@@ -2191,7 +2214,7 @@ mod tests {
         assert_eq!(rpg.state.world.quests.stage(&quest), 1, "main quest started");
         let entry = rpg.state.world.journal.for_quest(&quest).find(|e| e.stage == Some(1));
         eprintln!("journal: {entry:?}");
-        assert!(entry.is_some(), "stage 1's journal entry");
+        assert_eq!(entry.map(|e| e.time.day), Some(0), "written on the first day, as the clock counts");
         assert_eq!(rpg.state.pc.loadout.count(&package), 1, "Caius' package");
         assert_eq!(rpg.state.pc.loadout.count(&directions), 1, "directions to Caius");
         assert_eq!(rpg.state.pc.loadout.count(&gold), gold_before + 87, "the hand-off's gold");

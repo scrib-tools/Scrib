@@ -14,28 +14,11 @@ use bevy_shader::{ShaderDefVal, ShaderRef};
 pub const SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain.wesl";
 pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain_prepass.wesl";
 
-/// The ground's pipeline key: whether the sand look (`SAND_LOOK`, `terrain.sand_look.style`) is compiled in. Its
-/// code costs every ground pixel registers even where a runtime switch skips it, so a game that has it off never has it.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TerrainKey {
-    pub sand_look: bool,
-}
-
-impl From<&TerrainMaterial> for TerrainKey {
-    fn from(m: &TerrainMaterial) -> Self {
-        Self { sand_look: m.sand_look }
-    }
-}
-
 /// Bindings: see `shaders/common.wesl`. One instance per terrain; every
 /// patch entity shares it, so all patches batch into one indirect draw per
 /// view and mesh (full patch / quadrant).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
-#[bind_group_data(TerrainKey)]
 pub struct TerrainMaterial {
-    /// Not a binding: the pipeline key ([`TerrainKey`]).
-    pub sand_look: bool,
     /// Per-frame parameters (`params.rs`), rewritten in place each frame.
     #[storage(100, read_only)]
     pub params: Handle<ShaderBuffer>,
@@ -122,7 +105,7 @@ impl Material for TerrainMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        key: MaterialPipelineKey<Self>,
+        _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         strip_blend(&mut descriptor.vertex.shader_defs);
         if let Some(fragment) = &mut descriptor.fragment {
@@ -133,12 +116,10 @@ impl Material for TerrainMaterial {
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("GROUND_WINDOW".into());
         }
-        // C4: sand layers take the Swash sand look (bindings 117-123, def `SAND_LOOK`), where the look is in use.
-        if key.bind_group_data.sand_look {
-            descriptor.vertex.shader_defs.push("SAND_LOOK".into());
-            if let Some(fragment) = &mut descriptor.fragment {
-                fragment.shader_defs.push("SAND_LOOK".into());
-            }
+        // C4: sand layers take the Swash sand look (bindings 117-123, def `SAND_LOOK`).
+        descriptor.vertex.shader_defs.push("SAND_LOOK".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("SAND_LOOK".into());
         }
         Ok(())
     }

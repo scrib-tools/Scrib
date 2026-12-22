@@ -12,7 +12,7 @@ use mw_script::ast::{Call, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg};
 use mw_script::{
-    AiCall, Env, FunctionTable, MemberLookup, Parsed, SourceKind, StatCall, parse_and_resolve,
+    AiCall, Env, FunctionTable, MemberLookup, Parsed, SourceKind, StatCall, WorldRead, parse_and_resolve,
 };
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
@@ -340,6 +340,10 @@ impl Host for RunHost<'_> {
 
     fn on_death(&mut self, target: &AstTarget) -> Option<bool> {
         Some(self.run.on_death(&api::target(target)))
+    }
+
+    fn world(&mut self, target: &AstTarget, read: WorldRead<'_>) -> Option<f64> {
+        Some(self.run.world_read(&api::target(target), read))
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

@@ -229,6 +229,17 @@ fn smoke_over_a_test_bake() {
         ))
     );
 
+    // A walk between two points, in the shown worldspace only.
+    assert_eq!(
+        run(&mut app, "nav.path 1 0 1 14 1 12"),
+        [(Level::Error, "nav.path: no worldspace shown".to_owned())]
+    );
+    app.world_mut().resource_mut::<NavDrawFrame>().worldspace = Some(loc(0.0, 0.0, 0.0).worldspace);
+    let line = run(&mut app, "nav.path 1 0 1 14 1 12").remove(0).1;
+    assert!(line.starts_with("nav.path complete: 1.0,") && line.ends_with("12.0"), "{line}");
+    assert_eq!(line.split(' ').count(), path.waypoints.len() + 2);
+    app.world_mut().resource_mut::<NavDrawFrame>().worldspace = None;
+
     // Layers on, a few frames.
     let note = if cfg!(feature = "debug") {
         ""

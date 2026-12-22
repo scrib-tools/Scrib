@@ -1,11 +1,18 @@
-//! The `nav.*` console commands (nav.md "Debug draw", console.md): `nav.stats`, `nav.draw` and
-//! `nav.links` (the worldspace graph's last rebuild).
+//! The `nav.*` console commands (nav.md "Debug draw", console.md): `nav.stats`, `nav.draw`,
+//! `nav.links` (the worldspace graph's last rebuild) and `nav.path` (the walk between two points,
+//! read only: play scripts and level checks steer by it).
 
 use bevy_app::App;
+use bevy_ecs::prelude::World;
+use glam::DVec3;
 use sf_console_bevy::ConsoleAppExt;
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 
-use crate::{NavDebugPaths, NavDraw, NavMeshes, NavStats, NavWorldGraphStats, PathLayer};
+use sf_coords::WorldPos;
+use sf_nav::{Goal, PathQuery, PathStatus, QueryFilter};
+use sf_world::Location;
+
+use crate::{NavDebugPaths, NavDraw, NavDrawFrame, NavMeshes, NavStats, NavWorldGraphStats, PathLayer};
 
 /// Every `nav.draw` layer, then `off`.
 const LAYERS: [&str; 9] = [
@@ -40,8 +47,44 @@ const NO_GIZMOS: &str = if cfg!(feature = "debug") {
     " (no gizmos: sf_nav_bevy is built without feature `debug`)"
 };
 
+/// The walk from `from` to `to` in the shown worldspace over the resident tiles, as one line of
+/// `x,y,z` points. The search is not sliced: a debug command, never called by the game.
+fn path_line(world: &World, from: DVec3, to: DVec3) -> Result<String, String> {
+    let meshes = world.get_resource::<NavMeshes>().ok_or("no navmesh backend")?;
+    let space = world.resource::<NavDrawFrame>().worldspace.clone().ok_or("no worldspace shown")?;
+    let class = meshes.0.tile_summaries().first().map(|t| t.key.class).ok_or("no resident tiles")?;
+    let at = |p: DVec3| Location::new(space.clone(), WorldPos::from_f64(p));
+    let query = PathQuery::new(class, at(from), Goal::Point(at(to)), QueryFilter::default());
+    let path = meshes.0.find_path_now(query).map_err(|e| e.to_string())?;
+    let points: Vec<String> = path
+        .waypoints
+        .iter()
+        .map(|w| {
+            let p = w.pos.to_f64();
+            format!("{:.1},{:.1},{:.1}", p.x, p.y, p.z)
+        })
+        .collect();
+    let end = if path.status == PathStatus::Complete { "complete" } else { "partial" };
+    Ok(format!("nav.path {end}: {}", points.join(" ")))
+}
+
 pub(crate) fn register(app: &mut App) {
-    app.add_console_command(
+    let mut path = CommandSpec::new("nav.path")
+        .help("The walk between two world points (metres) over the resident navmesh, as x,y,z points; `partial` ends where the mesh does");
+    for name in ["from_x", "from_y", "from_z", "to_x", "to_y", "to_z"] {
+        path = path.param(Param::new(name, ArgKind::float()));
+    }
+    app.add_console_command(path, |inv| {
+        let n = |name| inv.args.float(name).unwrap_or_default();
+        let (from, to) = (
+            DVec3::new(n("from_x"), n("from_y"), n("from_z")),
+            DVec3::new(n("to_x"), n("to_y"), n("to_z")),
+        );
+        let line = path_line(inv.ctx, from, to)?;
+        inv.log.info(&line);
+        Ok(())
+    })
+    .add_console_command(
         CommandSpec::new("nav.stats").help(
             "Navmesh tiles resident per agent class, polygons, MiB, query queue depth, ms per tick, rebuilds",
         ),

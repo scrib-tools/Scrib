@@ -2402,3 +2402,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   has a live switch. Weapon damage is the record's maximum for the swing, with Strength and skill, no roll.
 - 2026-12-22 (decided by the agents, owner to confirm) Generated worlds draw the rock map first and let each unit's erodibility steer a young,
   unfinished erosion run. A world names one species file, with no learned densities; ground of 50 degrees or more counts as cliff.
+- 2026-12-22 (owner) The map and books become objects in the hands right after milestone 2: map first (H2 is the first look), then books on the
+  same parts. Packaged game, modder guide, control hints, saves when mods change, perks, world editor: very optional, some may never exist.
