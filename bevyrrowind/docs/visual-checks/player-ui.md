@@ -284,7 +284,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   sticks out past the track. S2b1: a pane right of the rows shows the hovered (else focused) row: label, description,
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
 
-### OP-2: the Display page (ROADMAP 2.2b S3, 2026-12-22, awaiting owner; never run on a real window)
+### OP-2: the Display page (ROADMAP 2.2b S3, 2026-12-22, awaiting owner; steered through once by an agent 2026-12-23: all four answers yes on a 1920x1080 monitor)
 - The game itself (no arguments, not `view` or `scene`: those ignore the saved window). Options, page Display.
 - Do: Window Mode to Windowed, Window Size a step or two, Apply, and answer nothing for 15 s. Apply again and Keep. Switch
   Vertical Sync. Quit, start again. Then back to Borderless, Keep.
