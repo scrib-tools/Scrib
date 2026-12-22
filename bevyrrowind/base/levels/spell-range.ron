@@ -1,0 +1,27 @@
+// Synthetic test level (docs/specs/test-levels.md): spells in flight (superfargoth combat-delivery.md C8a; visual check
+// CB-25). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn
+// `start`) looking level down the range: the target stands 10 m ahead, straight in line, a wall beside it 3 m to the right
+// of that line. Open with `bevyrrowind scene level-spell-range`.
+(
+    name: "spell-range",
+    description: "24 m floor; the player with a target spell readied, one living target 10 m ahead, one wall beside it",
+    weather: Some("clear"),
+    // A target spell (Fire Damage). Not checked against the install yet; an unknown id is a warning in the log.
+    player_known: ["fireball"],
+    // The camera looks level: a spell flies along the view, from the chest.
+    cameras: [
+        (name: "range", eye: (0.0, 1.6, 5.0), target: (0.0, 1.6, -5.0)),
+        (name: "side", eye: (-7.0, 1.6, 0.0), target: (0.0, 1.3, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 5.0)),
+        (name: "target", at: (0.0, 0.0, -5.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+        (name: "wall", shape: Box(size: (4.0, 3.0, 0.3)), at: (5.0, 0.0, -5.0), material: Grey),
+    ],
+    actors: [
+        (id: "vodunius nuccius", spawn: "target"),
+    ],
+)

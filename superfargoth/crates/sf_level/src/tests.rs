@@ -351,3 +351,12 @@ fn surface_weather_and_no_shelter_default_off_and_parse() {
     let set = Level::parse(&with(", surface_weather: true", ", no_shelter: true")).expect("set parses");
     assert!(set.surface_weather && set.objects[0].no_shelter);
 }
+
+#[test]
+fn known_abilities_parse_in_order_default_to_none_and_are_checked() {
+    assert!(Level::parse(SAMPLE).expect("a level without the field").player_known.is_empty());
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects: [", &format!("player_known: [{list}],\n    objects: [")));
+    assert_eq!(with(r#""zz_spark", "zz_leap""#).expect("parses").player_known, ["zz_spark", "zz_leap"]);
+    let Err(LevelError::Invalid { problems, .. }) = with(r#""zz_spark", " ""#) else { panic!("an empty id accepted") };
+    assert_eq!(problems, ["empty player_known ability"]);
+}

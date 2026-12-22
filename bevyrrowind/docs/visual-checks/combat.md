@@ -260,3 +260,16 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - (2) Does it give you room to answer between its attacks (no non-stop pressure)?
 - (3) Does it sometimes guard or dodge your swings?
 - (4) Is its sidestep around you readable (not jittery)?
+
+### CB-25: A target spell in flight (C8a)
+
+- `bevyrrowind scene level-spell-range` (19:00, clear, camera `range`; the scene turns `magic.bolt.enabled` on, it stays off in the game).
+  The player stands with a target spell readied, one townsperson 10 m ahead, a wall 3 m right of that line.
+- Do: X casts straight ahead; Tab for first person (in third person your own body hides the target); turn right and cast at the wall.
+  Insert: spells on/off, light radius, ball glow, and "Fill" (magicka does not come back awake; it heals the target too).
+- Questions: (1) Does the spell fly from you to the target and vanish where it hits, target and wall? (2) Is the light at the
+  model's middle free of glare, the model still readable? (3) Does the model face the way it flies? (4) Does its light pass over floor and wall?
+- Log: `level: the player knows [..]`; a hit is `cast: <spell> flies at <n> m/s`, then `cast: <spell> ends: Character(..), lands on Some(..)`;
+  the wall is `ends: World, lands on None`. `cast: .. it flies as a ball` = no model. No sound or impact yet.
+- Reach: `mw_exterior_bevy` `level/known_tests.rs` with a made-up spell and target; the level's own ids (`fireball`, `vodunius nuccius`)
+  only on an install (`real_install_the_ranges_spell_flies_and_its_target_lives`). Status: awaiting owner.

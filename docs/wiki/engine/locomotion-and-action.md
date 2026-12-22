@@ -65,7 +65,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
-  behind `magic.bolt.enabled` (off), no area; drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). A new launcher takes its token from `ProjectileTokens`.
+  behind `magic.bolt.enabled` (off), no area; drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
