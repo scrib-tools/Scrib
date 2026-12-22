@@ -876,15 +876,15 @@ fn a_body_larger_than_its_rig_is_hit_at_its_own_size() {
 #[test]
 fn a_swing_leans_down_to_a_low_target() {
     let low = HurtShape::from_capsule(0.25, 0.5);
-    let swing = |lean: Option<sf_combat::LeanDef>, rate: f32, hurt: Option<HurtShape>| {
+    let swing = |lean: Option<sf_combat::LeanDef>, rate: f32, hurt: Option<HurtShape>, soft_aim: bool| {
         let mut sheet = sheet();
         sheet.lean = lean;
         let mut w = World::with_sheet(Box::new(StandardRules::default()), &sheet);
         w.spawn(Vec3::ZERO, 0.0);
-        w.spawn(Vec3::new(0.0, 0.0, 1.3), std::f32::consts::PI);
+        w.spawn(Vec3::new(0.0, 0.0, 1.1), std::f32::consts::PI);
         w.settle();
         w.lean_rate = rate;
-        w.actors[0].soft_aim = true;
+        w.actors[0].soft_aim = soft_aim;
         if let Some(h) = hurt {
             w.actors[1].fighter.hurt = h;
         }
@@ -896,15 +896,18 @@ fn a_swing_leans_down_to_a_low_target() {
         }
         (w.landings().len(), most, w.actors[0].fight.lean.now)
     };
-    let def = Some(sf_combat::LeanDef { pivot: 0.68, down: 45.0, up: 25.0 });
-    let (hits, most, end) = swing(def, 8.0, Some(low));
+    let def = Some(sf_combat::LeanDef { pivot: 0.68, down: 45.0, up: 25.0, sink: 0.0, seek: 0.0, cone: 0.0 });
+    let seeking = def.map(|d| sf_combat::LeanDef { seek: 1.5, cone: 45.0, ..d });
+    let (hits, most, end) = swing(def, 8.0, Some(low), true);
     assert!(hits == 1 && most > 0.3 && end.abs() < 1e-6, "{hits} {most} {end}");
+    // Nobody chosen: only a moveset that seeks finds the one ahead.
+    assert_eq!((swing(seeking, 8.0, Some(low), false).0, swing(def, 8.0, Some(low), false).0), (1, 0));
     for (def, rate, hurt) in [(None, 8.0, Some(low)), (def, 0.0, Some(low))] {
-        let (hits, most, _) = swing(def, rate, hurt);
+        let (hits, most, _) = swing(def, rate, hurt, true);
         assert!(hits == 0 && most.abs() < 1e-6, "{hits} {most}");
     }
     // A body of the same size on the same ground: no lean at all.
-    let (hits, most, _) = swing(def, 8.0, None);
+    let (hits, most, _) = swing(def, 8.0, None, true);
     assert!(hits == 1 && most.abs() < 1e-4, "{hits} {most}");
 }
 

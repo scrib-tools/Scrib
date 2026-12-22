@@ -271,8 +271,9 @@ fn record(
             let Some(track) = data.sockets.socket(slot) else { continue };
             let (apos, ayaw) = (ppos.lerp(pos, f), lerp_yaw(pyaw, yaw, f));
             let rot = Quat::from_rotation_y(ayaw);
-            let pivot = data.movesets.sheets.get(&k.fighter.moveset).and_then(|s| s.lean).map_or(0.0, |l| l.pivot * (k.fighter.hurt.top.y + k.fighter.hurt.radius));
-            let at = |on: Vec3| apos + rot * sf_combat::leaned(track.point(clip_t, on), k.fight.lean.at(f), pivot);
+            let def = data.movesets.sheets.get(&k.fighter.moveset).and_then(|s| s.lean);
+            let bend = |p: Vec3| def.map_or(p, |l| l.bend(p, k.fight.lean.at(f), k.fighter.hurt.top.y + k.fighter.hurt.radius));
+            let at = |on: Vec3| apos + rot * bend(track.point(clip_t, on));
             let (p, q) = (at(w.a), at(w.b));
             let (dpos, dyaw) = (oppos.lerp(opos, f), lerp_yaw(opyaw, oyaw, f));
             let g = truth_gap(&data, other_k, other_c, f, (dpos, dyaw), p, q, w.radius);
@@ -469,8 +470,11 @@ fn run_on(real: &Real, on: Option<&Target>, class: ActionClass, dist: f32, first
         if let Some(limbs) = &target.limbs {
             data.sockets.insert_rig(sheet.key, limbs.clone(), []);
         }
-        if target.lean {
+        if let Some(def) = target.lean {
             data.lean_rate = sf_combat::lean::RATE.default_value().to_radians();
+            let mut own = real.sheet.clone();
+            own.lean = Some(def);
+            data.movesets.insert(own);
         }
         let key = sheet.key;
         data.movesets.insert(sheet);
@@ -496,8 +500,8 @@ fn run_on(real: &Real, on: Option<&Target>, class: ActionClass, dist: f32, first
 /// What a swing is aimed at in [`run_on`]: a body's capsule and, with a rig's limbs, those.
 struct Target {
     capsule: HurtShape,
-    /// Whether the attacker leans to it (`combat.lean.enabled`).
-    lean: bool,
+    /// How the attacker leans to it (`combat.lean.enabled`); `None`: it does not.
+    lean: Option<sf_combat::LeanDef>,
     limbs: Option<sf_combat::HurtSet>,
 }
 
@@ -519,7 +523,7 @@ fn creature(model: &str) -> Option<Target> {
     }
     let p = sf_controller::MoverParams::from_bounds(lo, hi);
     println!("{model}: limbs from {lo:.2} to {hi:.2}, capsule {:.2} m radius x {:.2} m high", p.radius, p.height);
-    Some(Target { capsule: HurtShape::from_capsule(p.radius, p.height), lean: false, limbs: Some(limbs) })
+    Some(Target { capsule: HurtShape::from_capsule(p.radius, p.height), lean: None, limbs: Some(limbs) })
 }
 
 /// BG-433 (G10): the sword against the lowest common enemy, a rat that faces the player: what its capsule and what its limbs
@@ -528,9 +532,19 @@ fn creature(model: &str) -> Option<Target> {
 #[ignore = "measurement: sword swings at a rat, its capsule against its limbs (prints)"]
 fn swings_at_a_rat() {
     let (Some(real), Some(rat)) = (load(), creature("meshes/r/rust rat.nif")) else { return };
-    let capsule = |lean| Target { capsule: rat.capsule, lean, limbs: None };
-    let leaning = Target { capsule: rat.capsule, lean: true, limbs: rat.limbs.clone() };
-    for (name, target) in [("capsule", &capsule(false)), ("limbs", &rat), ("capsule, leaning", &capsule(true)), ("limbs, leaning", &leaning)] {
+    let own = real.sheet.lean.expect("the sword sheet leans");
+    // The drawn trunk turns about its chest joints (`AimPitch`), the blade's sweep about the pivot: the two should be level.
+    let height = mw_player_bevy::feel::mover_params().height;
+    for name in ["Bip01 Spine1", "Bip01 Spine2"] {
+        if let Some(j) = (0..real.skeleton.len()).find(|&j| real.skeleton.name(j) == name) {
+            println!("{name}: {:.2} m high at rest; the pivot: {:.2} m of {height:.2}", real.skeleton.rest_model()[j].translation.y, own.pivot * height);
+        }
+    }
+    let against = |lean, limbs| Target { capsule: rat.capsule, lean, limbs: if limbs { rat.limbs.clone() } else { None } };
+    let mut runs = vec![("capsule".to_owned(), against(None, false)), ("limbs".to_owned(), against(None, true))];
+    runs.push(("capsule, leaning".to_owned(), against(Some(own), false)));
+    runs.push(("limbs, leaning".to_owned(), against(Some(own), true)));
+    for (name, target) in &runs {
         let mut total = (0, 0);
         for dist in [0.8, 1.0, 1.2, 1.4, 1.6, 1.8] {
             let swings = run_on(&real, Some(target), ActionClass::Light, dist, false, true, 1.5);

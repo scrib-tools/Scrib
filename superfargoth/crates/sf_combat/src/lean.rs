@@ -2,8 +2,8 @@
 //! blade goes with the trunk. Moves are authored against a body of the fighter's own size on level ground, so without
 //! this a sword passes over anything knee-high, and under a foe up the slope.
 //!
-//! The angle comes from the difference between the two bodies' middles, so two fighters of one size on level ground
-//! never lean. It follows the target until the move's first hit window opens and is held from there to the end of the
+//! The angle is the smallest one with which the move's own blade meets the target's hurt shape, so a swing that lands
+//! upright (two fighters of one size on level ground) never bends. It follows the target until the move's first hit window opens and is held from there to the end of the
 //! last one (as `NoTurn` holds the facing: a target that moves away in the window is not chased), then goes back. Only
 //! movesets whose sheet has a `lean` do ([`LeanDef`]): the rig has to be able to show it (an `AimPitch` in its graph).
 
@@ -20,7 +20,7 @@ pub const RATE: Def<f32> = def!(float "combat.lean.rate_deg_s" = 240.0)
     .help("How fast a fighter bends toward a lower or higher target, and back, per second")
     .net(Net::Gameplay);
 
-/// How a moveset's rig leans into its swings, authored `lean: (pivot: 0.68, down: 40.0, up: 25.0)`.
+/// How a moveset's rig leans into its swings, authored `lean: (pivot: 0.68, down: 40.0, up: 25.0, sink: 0.1, seek: 2.4, cone: 50.0)`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeanDef {
@@ -29,6 +29,15 @@ pub struct LeanDef {
     /// The most it bends down and up, degrees.
     pub down: f32,
     pub up: f32,
+    /// How far the body sinks into its knees at the most it bends down, a share of its height.
+    #[serde(default)]
+    pub sink: f32,
+    /// Without a lock-on or soft-aim target the swing leans to the nearest living body at most this far away, m, and this
+    /// many degrees to either side of straight ahead (0: only to a chosen target).
+    #[serde(default)]
+    pub seek: f32,
+    #[serde(default)]
+    pub cone: f32,
 }
 
 /// A fighter's lean, radians: forward and down is positive.
@@ -56,14 +65,48 @@ impl Lean {
 }
 
 impl LeanDef {
-    /// The lean that brings a blade meant for a body whose middle is level with the fighter's own down (or up) to one
-    /// `rise` m above it, `dist` m away.
+    /// How far a body `height` m high sinks at `lean`, m.
     #[must_use]
-    pub fn toward(&self, rise: f32, dist: f32) -> f32 {
-        let angle = (-rise / dist.max(1e-3)).clamp(-1.0, 1.0).asin();
-        angle.clamp(-self.up.to_radians(), self.down.to_radians())
+    pub fn sunk(&self, lean: f32, height: f32) -> f32 {
+        let most = self.down.to_radians();
+        if lean > 0.0 && most > 0.0 { (lean / most).min(1.0) * self.sink * height } else { 0.0 }
+    }
+
+    /// `point` of a body `height` m high, in root space, after it bent by `lean`.
+    #[must_use]
+    pub fn bend(&self, point: Vec3, lean: f32, height: f32) -> Vec3 {
+        leaned(point, lean, self.pivot * height) - Vec3::Y * self.sunk(lean, height)
+    }
+
+    /// The smallest lean, radians, whose `gap` (blade to body, m, negative inside) is at least `depth` deep. Upright wins
+    /// whenever it touches at all; with no lean deep enough, the one that comes closest.
+    #[must_use]
+    pub fn least(&self, depth: f32, gap: impl Fn(f32) -> f32) -> f32 {
+        let upright = gap(0.0);
+        if upright <= 0.0 {
+            return 0.0;
+        }
+        let mut best = (upright, 0.0);
+        let mut deg = STEP_DEG;
+        while deg < self.down.max(self.up) + STEP_DEG {
+            for lean in [deg.min(self.down).to_radians(), -deg.min(self.up).to_radians()] {
+                let g = gap(lean);
+                if g <= -depth {
+                    return lean;
+                }
+                if g < best.0 {
+                    best = (g, lean);
+                }
+            }
+            deg += STEP_DEG;
+        }
+        best.1
     }
 }
+
+/// Between two leans [`LeanDef::least`] tries: about half a hand at a sword's reach.
+// tunables: const (resolution of a solver)
+const STEP_DEG: f32 = 3.0;
 
 /// `point` of a body in root space (feet at the origin, facing +Z) after its trunk bent by `lean` about `pivot` m above
 /// the feet.
@@ -77,19 +120,28 @@ pub fn leaned(point: Vec3, lean: f32, pivot: f32) -> Vec3 {
 mod tests {
     use super::*;
 
-    const DEF: LeanDef = LeanDef { pivot: 0.68, down: 40.0, up: 25.0 };
+    const DEF: LeanDef = LeanDef { pivot: 0.68, down: 40.0, up: 25.0, sink: 0.1, seek: 2.0, cone: 45.0 };
 
     #[test]
-    fn a_lean_brings_a_level_blade_to_the_target() {
-        // The blade at the pivot's height, 1.5 m out, a target 0.6 m lower.
-        let lean = DEF.toward(-0.6, 1.5);
-        let tip = leaned(Vec3::new(0.0, 1.2, 1.5), lean, 1.2);
-        assert!((tip.y - 0.6).abs() < 1e-4, "{tip}");
-        // Higher: up; level: not at all; too steep: as far as the rig bends.
-        assert!(DEF.toward(0.3, 1.5) < 0.0);
-        assert!(DEF.toward(0.0, 1.5).abs() < 1e-6);
-        assert!((DEF.toward(-2.0, 0.5) - 40f32.to_radians()).abs() < 1e-6);
-        assert!((DEF.toward(2.0, 0.0) + 25f32.to_radians()).abs() < 1e-6);
+    fn the_least_lean_that_reaches_is_taken() {
+        // A blade's tip at the pivot's height, 1.5 m out; the target a ball of 0.2 m, `y` high.
+        let gap = |y: f32| move |a: f32| leaned(Vec3::new(0.0, 1.2, 1.5), a, 1.2).distance(Vec3::new(0.0, y, 1.35)) - 0.2;
+        let low = DEF.least(0.05, gap(0.6));
+        assert!(gap(0.6)(low) <= -0.05 && gap(0.6)(low - STEP_DEG.to_radians()) > -0.05, "{low}");
+        assert!(DEF.least(0.05, gap(1.6)) < 0.0);
+        // Touched upright, however lightly: no lean.
+        assert_eq!(DEF.least(0.05, gap(1.3)).to_bits(), 0f32.to_bits());
+        // Out of its bend: as far as it goes.
+        assert!((DEF.least(0.05, gap(-1.0)) - 40f32.to_radians()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_body_sinks_as_it_bends_down_and_never_up() {
+        let full = 40f32.to_radians();
+        let at = Vec3::new(0.0, 0.68 * 1.8, 0.0);
+        assert!((DEF.bend(at, full, 1.8).y - (at.y - 0.18)).abs() < 1e-5);
+        assert!((DEF.sunk(full * 0.5, 1.8) - 0.09).abs() < 1e-5);
+        assert!(DEF.sunk(-full, 1.8).abs() < 1e-6 && DEF.sunk(0.0, 1.8).abs() < 1e-6);
     }
 
     #[test]

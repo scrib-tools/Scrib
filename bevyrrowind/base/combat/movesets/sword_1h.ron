@@ -29,8 +29,10 @@
     rig: "humanoid",
     defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
     // Swings bend the trunk toward a target lower or higher than the fighter: pivot = share of the body's height,
-    // down and up = the most it bends, degrees (combat.lean.enabled, combat.lean.rate_deg_s).
-    lean: (pivot: 0.68, down: 40.0, up: 25.0),
+    // down and up = the most it bends, degrees,
+    // sink = share of the height the knees give at the most down; without a chosen target the nearest body within seek (m) and
+    // cone (degrees to each side) is the one (combat.lean.enabled, combat.lean.rate_deg_s).
+    lean: (pivot: 0.78, down: 55.0, up: 25.0, sink: 0.12, seek: 2.4, cone: 50.0),
     weapon: (socket: "weapon", segment: ((0.0, 0.0, -0.08), (0.0, 0.0, -0.77)), radius: 0.08),
     moves: {
         // Lights (R1): fast swings on the small follow-through. The finisher (chop) staggers harder.
