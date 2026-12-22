@@ -625,7 +625,8 @@ impl Plugin for CrimeHostPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
+            // A lock speaks before the need of a use's record.
+            .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates).before(sf_interaction_bevy::OutcomeSystems::Gate))
             .add_systems(Update, crate::challenge::request_sessions.after(ActivationSystems::Default))
             .add_systems(
                 FixedUpdate,

@@ -340,6 +340,11 @@ pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
 pause-confirm-quit = Quit the game? Unsaved progress will be lost.
 pause-confirm-quit-saves = Quit the game? Your game is saved first.
+## Why a use was refused (mw_rpg_bevy use_outcome.rs).
+use-refused-locked = It is locked.
+use-refused-trap = A trap went off.
+use-refused-unpaid = You do not have what this needs.
+
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.

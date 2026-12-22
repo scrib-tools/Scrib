@@ -46,7 +46,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the objects it matches: `needs` refuse the use in the gates (text key: `InteractionData::reason_text`), else its states
   go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
   `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
-  own default still runs. No game reads the message yet (IN49b). Spec: `interaction-outcomes.md`.
+  own default still runs. The game (IN49b, first part) does items, pools, text and sound for the player (`mw_rpg_bevy/src/use_outcome.rs`) and saves the states (`mw_interaction_bevy/src/object_states.rs`); effect, clip and screen are only logged. Spec: `interaction-outcomes.md`.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers

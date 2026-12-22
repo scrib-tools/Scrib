@@ -84,3 +84,13 @@ A chain of links ends after a tunable number of steps.
 - **Refusal text**: `InteractionData::reason_text(reason)`; `None` for another gate's reason.
 - **For IN49b**: the host fills `Vocabulary::owned` with its lock tags, orders its lock gate before
   `OutcomeSystems::Gate`, and checks the names in `HostEffects` (the framework cannot).
+
+**As built (IN49b, first part, 2026-12-22).** The game's host, for the player only: `mw_rpg_bevy::use_outcome` and
+`mw_interaction_bevy::object_states`.
+- **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
+  toast, `sound` (at the listener); each refusal's text; states saved to the overlay and restored once per stay; lock
+  and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
+- **Not yet**: `effect`, `clip`, `opens` (one logged issue per record), an NPC's sound, the test level `touch-lab`, a
+  headless test from the key press to the exchange.
+- A timed state saved and loaded has the time left at its last change, not at the unload: the unload's blob is not
+  written, because a discarded world unloads too.

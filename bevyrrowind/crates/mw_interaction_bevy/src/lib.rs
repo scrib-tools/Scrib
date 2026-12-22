@@ -104,6 +104,7 @@ pub mod input;
 pub mod light;
 pub mod material;
 pub mod noise;
+pub mod object_states;
 pub mod owner;
 mod report;
 pub mod reset;
@@ -276,6 +277,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
             report::log_reports.after(sf_interaction_bevy::SeatSystems::Request).after(sf_interaction_bevy::RestSystems),
         );
     noise::add(app);
+    object_states::add(app);
     debris::add(app);
     reset::add(app);
 }

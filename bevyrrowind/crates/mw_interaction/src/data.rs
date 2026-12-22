@@ -70,6 +70,8 @@ pub fn vocabulary() -> Vocabulary {
         }
     }
     v.tags.extend(TAGS.iter().map(|t| (*t).to_owned()));
+    // Kept by crime and by the users themselves: an outcome may test them, never set them.
+    v.owned.extend(["locked", "trapped", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY].map(sf_interaction::TagId::of));
     v.materials.extend(Material::ALL.iter().map(|m| m.name().to_owned()));
     v
 }
