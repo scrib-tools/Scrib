@@ -44,15 +44,21 @@ fn give(app: &mut App, avatar: Entity, item: &str) {
     state.held = Some(vec![held]);
 }
 
+/// Every type plays the sword's sheet but the bow with `mw.combat.ranged.enabled` on; the bow's own sheet needs its clips.
 #[test]
-fn the_shipped_classes_cover_every_weapon_type_with_the_sword_sheet() {
+fn the_shipped_classes_cover_every_weapon_type_and_only_the_bow_leaves_the_sword_sheet() {
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(1.0)).unwrap();
-    let combat = PlayerCombat::new(Some(sheet.clone()), &PlayerClips::default(), &mw_combat::windows::WindowParams::default());
+    let clips = |slots: Vec<String>| PlayerClips { slots: slots.iter().map(|s| tests_combat::stance_clip(s, 1.0, "x", 0.1)).collect(), ..PlayerClips::default() };
+    let combat = PlayerCombat::new(Some(sheet.clone()), &clips(player_slots()), &mw_combat::windows::WindowParams::default());
     let words: Vec<&str> = std::iter::once("none").chain(TYPES.map(defense::type_word)).collect();
     assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>(), WEAPON_TYPES.iter().collect(), "the file's words are the record types");
-    assert!(words.iter().all(|w| combat.classes[combat.class_of(w)].sheet.key == sheet.key));
-    assert!(combat.class_of("long_blade_1h") > 0 && combat.class_of("bow") == 0, "bows take the default row");
-    assert!(combat.class_sheets().is_empty(), "no sheet besides the sword's");
+    for (ranged, own) in [(false, vec![]), (true, vec!["bow"])] {
+        let of = |w: &str| &combat.classes[combat.class_of(w, ranged)];
+        assert_eq!(words.iter().copied().filter(|w| of(w).sheet.key != sheet.key).collect::<Vec<_>>(), own, "ranged {ranged}");
+        assert_eq!(words.iter().copied().filter(|w| of(w).shoots()).collect::<Vec<_>>(), own, "ranged {ranged}");
+    }
+    assert!(combat.class_of("long_blade_1h", false) > 0 && combat.class_of("bow", false) == 0, "off, bows take the default row");
+    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow"]);
 }
 
 /// A row `zorp` for bows, its sheet and clips made up: the bow plays them, the blade the default; a change waits for
@@ -120,4 +126,80 @@ fn a_made_up_class_plays_its_own_sheet_and_clips_and_a_change_waits_for_the_move
     assert!((10..300).contains(&swinging), "{swinging}");
     run(&mut app, 2);
     assert_eq!((moveset(&app), weapon(&app)), (own[0].key, RecordId::new("zorp_bow")), "after the swing");
+}
+
+/// BG-397: the same item in the hand, another sheet: the blade is fitted again, from that sheet's segment.
+#[test]
+fn a_new_sheet_refits_the_blade_of_the_item_already_held() {
+    use bevy_math::Vec3;
+    use sf_character_bevy::{HeldProp, HeldProps};
+    let compile = |text: &str| sf_combat::load(text, &|_: &str| Some(1.0)).unwrap();
+    let sword = compile(&mw_combat::SWORD_1H);
+    let zorp = compile(&mw_combat::SWORD_1H.replacen("id: \"sword_1h\"", "id: \"zorp\"", 1).replacen("radius: 0.08", "radius: 0.2", 1));
+    let mut app = App::new();
+    let mut data = sf_combat_bevy::CombatData::default();
+    data.movesets.insert(sword.clone());
+    data.movesets.insert(zorp.clone());
+    app.insert_resource(data)
+        .init_resource::<combat::BladeFits>()
+        .insert_resource(combat::HeldPoints(Arc::new(|_: &HeldItem| Some(vec![Vec3::ZERO, Vec3::new(0.0, 0.0, -1.5)]))))
+        .add_systems(Update, combat::fit_blades);
+    let mount = sf_character::Mount { socket: "hand".into(), offset: bevy_math::Affine3A::IDENTITY };
+    let item = HeldItem { item: RecordId::new("pike"), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: Hand::Main, drawn: Some(mount), sheathed: None, light: None };
+    let fighter = mw_combat::fighter(PLAYER_CHARACTER, &sword, 10.0, 10.0, (0.3, 1.8), true);
+    let props = HeldProp::unmounted(item, Entity::PLACEHOLDER);
+    let body = app.world_mut().spawn((Combatant::new(fighter), HeldProps::default())).id();
+    app.world_mut().get_mut::<HeldProps>(body).unwrap().props.push(props);
+    app.update();
+    let blade = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.weapon;
+    let of_sword = blade(&app);
+    assert!(of_sword.tip() > sword.weapon.tip(), "fitted to the pike");
+    // As `arm` changes it: the sheet's own blade, nothing new in the hand.
+    let take = |app: &mut App, sheet: &CompiledSheet| {
+        let mut c = app.world_mut().get_mut::<Combatant>(body).unwrap();
+        (c.fighter.moveset, c.fighter.weapon) = (sheet.key, sheet.weapon);
+        app.update();
+    };
+    take(&mut app, &zorp);
+    assert!(blade(&app).tip() > zorp.weapon.tip(), "fitted again");
+    assert_ne!(blade(&app), of_sword, "from its own segment");
+    take(&mut app, &sword);
+    assert_eq!(blade(&app), of_sword);
+}
+
+/// C8b: a class whose sheet includes another's moves: the host loads their clips too, and they compile into the class's
+/// own sheet; the draw and the loose take their times from their clips' keys. Without its include's file: the sword.
+#[test]
+fn a_launcher_sheet_brings_its_includes_and_its_keys() {
+    use sf_anim::Event;
+    let mut files = PlayerFiles::from_base();
+    files.classes = WeaponClasses { default: files.classes.default, ..WeaponClasses::from_ron(r#"(classes: { "bow": (types: ["bow"], ammo: ["arrow"], sheet: "bow", draw: "Bow@in", sheathe: "Bow@out") })"#).unwrap() };
+    files.movesets.insert("bow".into(), mw_combat::shipped_sheet("bow").unwrap());
+    let wanted = player_slots_with(&files);
+    assert!(["shoot.bow.draw", "shoot.bow.hold", "shoot.bow.loose", "dodge.roll.fwd"].iter().all(|s| wanted.iter().any(|w| w == s)), "{wanted:?}");
+    let mut slots: Vec<SlotClip> = mw_combat::sheet_slots(&mw_combat::SWORD_1H).unwrap().iter().map(|s| tests_combat::stance_clip(s, tests_combat::slot_len(s).unwrap(), "x", 0.1)).collect();
+    let keyed = |slot: &str, len: f32, event: Event| {
+        let mut c = tests_combat::stance_clip(slot, len, "x", 0.0);
+        Arc::make_mut(&mut c.clip).events = vec![event];
+        c
+    };
+    slots.push(keyed("shoot.bow.draw", 1.0, Event::window(0.5, 1.0, mw_anim::events::ATTACK_CHARGE)));
+    slots.push(keyed("shoot.bow.hold", 0.1, Event::point(0.0, "x")));
+    slots.push(keyed("shoot.bow.loose", 0.75, Event::point(0.25, mw_anim::events::ATTACK_RELEASE)));
+    let clips = PlayerClips { slots, files: Arc::new(files), ..PlayerClips::default() };
+    let sword = combat::load_sheet(&clips).unwrap();
+    let combat = PlayerCombat::new(Some(sword.clone()), &clips, &mw_combat::windows::WindowParams::default());
+    let bow = &combat.classes[combat.class_of("bow", true)].sheet;
+    assert_eq!(bow.id, "bow");
+    let moves = &bow.moves.moves;
+    let draw = moves[&bow.rule_key("draw")].draw.unwrap();
+    assert_eq!((draw.min.secs(), draw.full.secs(), draw.floor), (0.5, 1.0, 0.35));
+    assert_eq!(moves[&draw.loose].hits[0].start, sf_action::ClockTime::from_secs(0.25), "the arrow leaves on the clip's key");
+    assert!(moves.contains_key(&bow.rule_key("roll")) && !moves.contains_key(&bow.rule_key("light1")));
+
+    let mut broken = (*clips.files).clone();
+    broken.movesets.insert("bow".into(), mw_combat::shipped_sheet("bow").unwrap().replace("sheet: \"sword_1h\"", "sheet: \"gone\""));
+    let broken = PlayerClips { files: Arc::new(broken), ..clips };
+    let combat = PlayerCombat::new(Some(sword.clone()), &broken, &mw_combat::windows::WindowParams::default());
+    assert_eq!(combat.classes[combat.class_of("bow", true)].sheet.key, sword.key);
 }

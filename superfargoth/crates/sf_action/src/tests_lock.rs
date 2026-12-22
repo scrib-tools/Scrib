@@ -44,6 +44,8 @@ struct Sim {
     target: Option<Vec3>,
     /// The commands turn the body with a view at this yaw (`None`: they don't, the view at 0).
     view: Option<f32>,
+    /// They aim by it.
+    aims: bool,
 }
 
 impl Sim {
@@ -64,6 +66,7 @@ impl Sim {
             tick: Tick(0),
             target,
             view: None,
+            aims: false,
         };
         // Settle onto the ground with no intent.
         let probe = TerrainProbe(FlatGround);
@@ -89,7 +92,7 @@ impl Sim {
     fn run(&mut self, stick: Vec2, held: ClassSet) -> LocomotionIntent {
         self.tick = self.tick.next();
         let view = ViewDir { yaw: self.view.unwrap_or(0.0), pitch: 0.0 };
-        let mut cmd = Command { tick: self.tick, stick, view, turn_with_view: self.view.is_some(), ..Command::default() };
+        let mut cmd = Command { tick: self.tick, stick, view, turn_with_view: self.view.is_some(), aim_view: self.aims, ..Command::default() };
         cmd.buttons.held = held;
         let v = self.loco.motion.velocity;
         let sense = Sense {
@@ -329,4 +332,24 @@ fn the_same_view_commands_give_the_same_ticks() {
         ticks
     };
     assert!(run() == run(), "bit-identical");
+}
+
+/// Aiming by the view ([`Command::aim_view`]): the body faces it standing and well inside the feet's limit, over a held lock,
+/// and sprinting off to the side; let go, the lock turns it again.
+#[test]
+fn aiming_faces_the_view_over_the_feet_the_lock_and_a_sprint() {
+    let mut sim = Sim::new(Some(Vec3::new(0.0, 0.0, 4.0)));
+    sim.view = Some(0.3);
+    sim.aims = true;
+    for (stick, held) in [(Vec2::ZERO, ClassSet::EMPTY), (stick_at(90.0), ClassSet::EMPTY), (stick_at(90.0), sprint())] {
+        for _ in 0..60 {
+            sim.run(stick, held);
+        }
+        assert!(wrap_angle(sim.yaw() - 0.3).abs() < 1e-3, "{stick}: {}", sim.yaw());
+    }
+    sim.aims = false;
+    for _ in 0..90 {
+        sim.run(Vec2::ZERO, ClassSet::EMPTY);
+    }
+    assert!(wrap_angle(sim.yaw() - sim.bearing()).abs() < 1e-3, "{}", sim.yaw());
 }

@@ -1,10 +1,10 @@
-//! Scaffold `SparringDrinks` (owner check CB-17, combat.md "Consumables mid-fight (C32)"): the sparring level's
-//! quick item. It stocks the player with [`STOCK`] restore-health potions ([`POTION`]) once, keeps the player's
+//! Scaffold for the quick drink (owner check CB-17, combat.md "Consumables mid-fight (C32)"): the quick
+//! item of a level whose `player_items` hold restore-health potions ([`POTION`]). It keeps the player's
 //! `mw_player_bevy::combat::QuickItem` ready while one is left, and answers the drink's
 //! [`PlayerItemUse`] with the inventory's own `UseItemRequest` (one piece off, the potion's effects on the
-//! player, `ItemUsed`).
+//! player, `ItemUsed`). No key drinks yet: the kit action `drink` presses for the player.
 //!
-//! Isolated to this level. Removal path: the inventory host's quick item (Morrowind's quick keys, the
+//! Isolated to those levels. Removal path: the inventory host's quick item (Morrowind's quick keys, the
 //! inventory's own row in `mw_rpg_bevy::item_use`, combat-adapter.md "Consumables (C32)") does the same for any
 //! item the player binds; then this module and its `add` line in `level.rs` go. `spend_on_start` (spend on the
 //! press, apply at the sip) needs the host to take and apply separately, which `item_use` doesn't do yet: here a
@@ -14,38 +14,30 @@ use bevy::prelude::*;
 use mw_player_bevy::combat::{PlayerItemUse, QuickItem};
 use mw_rpg_bevy::dialogue::Rpg;
 use mw_rpg_bevy::item_use::UseItemRequest;
-use sf_action::PlayerId;
+use sf_action::{ActionClass, PlayerId};
+use sf_action_bevy::PlayerInput;
+use sf_level::Level;
 use sf_records::RecordId;
+use sf_scenekit_bevy::KitAppExt;
 
 /// Morrowind's standard restore-health potion (`ALCH`; the real-record test proves it is there).
 pub const POTION: &str = "p_restore_health_s";
-/// Potions in the player's pack at the level's start (test-scene data).
-pub const STOCK: u32 = 5;
-
-/// Whether the level stocked the player yet.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SparringDrinks {
-    pub stocked: bool,
+/// Adds the scaffold to a run of `level` when its pack (`player_items`) holds the potion.
+pub fn add(app: &mut App, level: &Level) {
+    if level.player_items.iter().any(|(item, _)| item == POTION) {
+        app.add_systems(Update, (quick_item, answer).chain()).kit_action("drink", |w, _| drink(w));
+    }
 }
 
-/// Adds the scaffold to a level run (`level.rs`, the sparring level only).
-pub fn add(app: &mut App) {
-    app.init_resource::<SparringDrinks>().add_systems(Update, (stock, quick_item, answer).chain());
-}
-
-/// Once there is an RPG host and a player body: [`STOCK`] potions into the player's pack.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-#[allow(clippy::default_trait_access, reason = "the stack attributes' type is sf_rpg's, not a dependency here")]
-fn stock(mut drinks: ResMut<SparringDrinks>, rpg: Option<ResMut<Rpg>>, players: Query<(), With<mw_game_core::player::PlayerBody>>) {
-    let Some(mut rpg) = rpg else { return };
-    if drinks.stocked || players.is_empty() {
-        return;
+/// Presses the item class once; the row's toast. The world runs on behind the open panel.
+fn drink(world: &mut World) -> String {
+    let mut players = world.query_filtered::<(&mut PlayerInput, Option<&QuickItem>), With<mw_game_core::player::PlayerBody>>();
+    let Ok((mut input, quick)) = players.single_mut(world) else { return "no player".to_owned() };
+    if !quick.is_some_and(|q| q.ready) {
+        return "no potion left".to_owned();
     }
-    drinks.stocked = true;
-    match rpg.state.pc.loadout.add(RecordId::new(POTION), STOCK, Default::default()) {
-        Ok(_) => info!("sparring: {STOCK} x {POTION} in the pack (quick item)"),
-        Err(e) => warn!("sparring: no potions ({e:?})"),
-    }
+    input.sampler.press(ActionClass::Item);
+    "drinks".to_owned()
 }
 
 /// The player's quick item is ready while a potion is left.
@@ -65,18 +57,18 @@ fn answer(mut uses: MessageReader<PlayerItemUse>, rpg: Option<Res<Rpg>>, mut out
     for u in uses.read() {
         let PlayerItemUse::Used { spend, apply } = *u else { continue };
         if !apply {
-            warn_once!("sparring: spend_on_start is on; the inventory host takes and applies together, so the potion goes at the sip");
+            warn_once!("level drinks: spend_on_start is on; the inventory host takes and applies together, so the potion goes at the sip");
             continue;
         }
         if !spend {
-            debug!("sparring: a split use's apply half drinks the potion");
+            debug!("level drinks: a split use's apply half drinks the potion");
         }
         let id = RecordId::new(POTION);
         let stack = rpg.as_deref().and_then(|r| r.state.pc.loadout.inventory().stacks().iter().find(|s| s.item == id).map(|s| s.id));
         if let Some(stack) = stack {
             out.write(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
         } else {
-            warn!("sparring: the drink found no {POTION} left");
+            warn!("level drinks: the drink found no {POTION} left");
         }
     }
 }
@@ -93,7 +85,7 @@ mod tests {
     #[test]
     fn real_install_the_sparring_potion_is_a_restore_health_drink() {
         let (_, level) = crate::level::find(super::super::sparring_lab::LEVEL).expect("the sparring level loads");
-        assert_eq!(level.name, super::super::sparring_lab::LEVEL);
+        assert!(level.player_items.iter().any(|(item, n)| item == POTION && *n > 0), "the level gives it");
         let Some(content) = mw_testkit::vanilla() else { return };
         let db = &content.db;
         let potion = db.get::<tes3::esp::Alchemy>(&RecordId::new(POTION)).expect("the potion is an ALCH record");

@@ -372,6 +372,17 @@ fn known_abilities_parse_in_order_default_to_none_and_are_checked() {
     assert_eq!(problems, ["empty player_known ability"]);
 }
 
+#[test]
+fn equipped_items_parse_default_to_none_and_are_checked() {
+    assert!(Level::parse(SAMPLE).expect("a level without the field").player_equipped.is_empty());
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects: [", &format!("player_equipped: [{list}],\n    objects: [")));
+    assert_eq!(with(r#"("zz_stick", 1), ("zz_twig", 9)"#).expect("parses").player_equipped, [("zz_stick".to_owned(), 1), ("zz_twig".to_owned(), 9)]);
+    for wrong in [r#"("zz_stick", 0)"#, r#"(" ", 1)"#] {
+        let Err(LevelError::Invalid { problems, .. }) = with(wrong) else { panic!("{wrong} accepted") };
+        assert_eq!(problems, ["empty player_equipped item or zero count"]);
+    }
+}
+
 /// `effects` needs no list and no number; what would lay stands on each other or never play is refused.
 #[test]
 fn effect_stands_parse_with_defaults_and_are_checked() {

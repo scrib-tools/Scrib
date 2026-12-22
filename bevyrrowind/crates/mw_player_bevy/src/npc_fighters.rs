@@ -8,7 +8,7 @@
 //!   becomes an `ActionBody`, with `ActionCharacter` (the player's sheet as moveset), a `Combatant` (its own sheet's
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
-//!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
+//!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
@@ -77,6 +77,10 @@ pub struct NpcFighter {
 /// A promoted fighter that died at this action tick: buried the tick after ([`bury`]).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dying(pub u32);
+
+/// A shot struck this walker: it becomes a fighter on the next tick, so the hit can land.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StruckByShot;
 
 /// The next promoted NPC's character id.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +153,7 @@ type Walkers = (
     Option<&'static CharacterPlacement>,
     Option<&'static WalkerSlotUse>,
     Option<&'static NpcEngage>,
+    Has<StruckByShot>,
     (Option<&'static NavCorridor>, Option<&'static WalkerBody>, Option<&'static AiPin>, Has<Held>),
 );
 
@@ -171,12 +176,12 @@ fn promote(
     let weapons = weapons_out(&weapons);
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     // Near a drawn weapon, or engaged by the AI with someone (AI15c: an NPC that chose to fight).
-    let fights = |w: &<Walkers as QueryData>::Item<'_, '_>| w.7.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(w.3.loco.position, &weapons));
+    let fights = |w: &<Walkers as QueryData>::Item<'_, '_>| w.7.is_some_and(|e| e.target.is_some()) || w.8 || params.promotes(nearest(w.3.loco.position, &weapons));
     let mut near: Vec<_> = walkers
         .iter()
         .filter_map(|w| {
             let lent = !fights(&w);
-            (!lent || crosses(w.8)).then_some((w, lent))
+            (!lent || crosses(w.9)).then_some((w, lent))
         })
         .collect();
     near.sort_by_key(|(w, _)| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
@@ -207,7 +212,7 @@ fn promote(
             // Before the mover goes: what it was at stays (`mw_walkers_bevy` `body_lost.rs`).
             commands.entity(root).insert(LentBody(mover.clone()));
         }
-        commands.entity(root).remove::<Mover>().insert((
+        commands.entity(root).remove::<(Mover, StruckByShot)>().insert((
             action,
             character,
             Combatant::new(fighter),

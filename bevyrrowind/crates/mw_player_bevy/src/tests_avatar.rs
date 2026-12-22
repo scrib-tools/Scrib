@@ -154,6 +154,43 @@ fn an_upper_body_move_plays_in_the_upper_slot_on_its_playhead() {
     assert!(animator.instance.montage(upper).is_none(), "the drink stopped");
 }
 
+/// C8b: a draw is two upper-body clips, the second one frame long and held: its montage starts at its own 0 and stays,
+/// showing that frame, for as long as the move does; the loose takes over from it.
+#[test]
+fn a_held_draw_stays_on_its_last_frame_until_the_loose() {
+    let base = asset();
+    let frame = |c: &ClipRules| cook_clip(&base.skeleton, &gait(&base.skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]), c, &CookSettings::default()).unwrap();
+    let mut one = frame(&ClipRules { range: Some((0.25, 0.25)), looping: Looping::Once, ..ClipRules::default() });
+    assert!(one.duration < 1e-3, "one frame: {}", one.duration);
+    let held = usize::from(base.graph.slot_clip("attack.sword_1h.light1_rec").unwrap());
+    let mut clips = base.clips.clone();
+    // The graph was compiled with the walk's curves: the frame has them too.
+    one.curves.clone_from(&clips[held].curves);
+    one.curves.iter_mut().for_each(|c| c.values.truncate(1));
+    clips[held] = Arc::new(one);
+    let asset = AnimAsset::new(base.skeleton.clone(), base.graph.clone(), clips).unwrap();
+    let mut animator = Animator::new(Arc::new(asset));
+    let upper = animator.asset.graph.slot("upper").unwrap();
+    let slots = AvatarSlots::new(["attack.sword_1h.light1", "attack.sword_1h.light1_rec", "use.drink"].map(str::to_owned), []);
+    let mut feed = PlayerFeed::default();
+    let mut character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("draw")), CharacterParams::default());
+    let mut show = |character: &mut ActionCharacter, slot: &str, chain: u8, playhead: f32| {
+        (character.output.slot, character.output.chain, character.output.playhead) = (Some(SlotKey::of(slot)), chain, playhead);
+        avatar::traversal(&mut feed, &mut animator, character, None, &slots, None, 1.0, sf_action::Layer::Upper);
+        animator.update(1.0 / 60.0, AnimTier::A0);
+        animator.instance.montage(upper).map(|m| (m.id, m.time))
+    };
+    let bent = show(&mut character, "attack.sword_1h.light1", 0, 0.5).expect("the draw plays");
+    let first = show(&mut character, "attack.sword_1h.light1_rec", 1, 0.0).expect("the hold plays");
+    assert_ne!(first.0, bent.0);
+    for tick in 1..180u8 {
+        assert_eq!(show(&mut character, "attack.sword_1h.light1_rec", 1, f32::from(tick) / 60.0), Some(first), "tick {tick}");
+    }
+    character.state.started = Tick(200);
+    let loose = show(&mut character, "use.drink", 0, 0.1).expect("the loose plays");
+    assert!(loose.0 != first.0 && (loose.1 - 0.1).abs() < 1e-3, "{loose:?}");
+}
+
 /// `AN26c2`: a seat rule's slot plays the clip the character's aliases bind it to; a rebound alias
 /// restarts the play; with no aliases the rule slot has no clip and nothing plays.
 /// A procedural enter (`WarpOutput::blend`, no enter clip) plays the loop's bound clip from its first tick and the
