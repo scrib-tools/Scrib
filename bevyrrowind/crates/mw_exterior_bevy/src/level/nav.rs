@@ -11,7 +11,8 @@
 //! tiles' recorded input (a virtual file, [`GEOMETRY`]), so the level's own store
 //! (`<bake store>/level-nav`, apart from the shared bake's trace log) serves a warm load from cache
 //! and an edited level re-bakes. Humanoid class only, as the baked ring keeps (`mw_walkers_bevy::nav`);
-//! no off-mesh links or doors.
+//! no doors. Links between ledges (nav.md "Links") are always on here, whatever the game's bake does:
+//! [`LevelNavClasses`].
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,13 +23,15 @@ use sf_controller::CollisionMesh;
 use sf_controller::steps::COLLISION_COOK;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, Shape};
-use sf_nav::{AgentClass, BakedTile, NavLinks, TileInput, TileKey};
+use sf_nav::{AgentClass, BakedTile, BuildConfig, NavLinks, TileInput, TileKey};
 use sf_nav_bake::{NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource};
 use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_world::{Placement, PlacementClass, WorldspaceId};
 
-use mw_bake::nav::{GROUND, HUMANOID, REGION, REGION_ORIGIN, areas, classes};
+use mw_bake::nav::{GROUND, HUMANOID, REGION, REGION_ORIGIN, areas, classes, linked_classes};
+use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
+use sf_tunables_bevy::{SetBy, Tunables};
 
 /// The virtual input file the tiles record: the level geometry's digest.
 pub const GEOMETRY: &str = "level/nav-geometry";
@@ -202,17 +205,47 @@ pub struct LevelNav {
     pub ms: f64,
 }
 
+/// What a level's tiles are built with; without it, the bake's classes with no links.
+#[derive(Resource, Clone, Debug)]
+pub struct LevelNavClasses(pub Vec<BuildConfig>);
+
+/// Gives the levels links from the move rules in `vfs` and the run's `ai.nav.link.*` (`sets`; read once, at load).
+/// Call before [`add`].
+pub fn with_links(app: &mut App, vfs: &sf_vfs::Vfs, sets: &[OverrideSet]) {
+    let mut t = Tunables::default();
+    for def in sf_nav_bake::links::TUNABLES {
+        app.world_mut().get_resource_or_init::<Tunables>().0.register_any(*def).expect("a valid tunable");
+        t.0.register_any(*def).expect("a valid tunable");
+    }
+    for s in sets {
+        // A name of another crate is refused here and judged by the run's own check.
+        let _ = apply_overrides(&mut t.0, &s.overrides, SetBy::CommandLine, Some(&s.origin));
+    }
+    match linked_classes(vfs, &t.0) {
+        Ok(classes) => _ = app.insert_resource(LevelNavClasses(classes)),
+        Err(e) => warn!("nav: levels without links: {e}"),
+    }
+}
+
+/// [`build_with`] the bake's classes, without links.
+///
+/// # Errors
+/// As [`build_with`].
+pub fn build(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Store) -> Result<LevelNav, String> {
+    build_with(level, solids, ws, store, classes())
+}
+
 /// Builds the humanoid tiles of `level` and its placed `solids` in worldspace `ws` with the `nav.tiles` bake over `store`.
 ///
 /// # Errors
 /// The backend or bake config is invalid, or a tile failed to build or decode.
-pub fn build(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Store) -> Result<LevelNav, String> {
+pub fn build_with(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Store, classes: Vec<BuildConfig>) -> Result<LevelNav, String> {
     let started = Instant::now();
     let geometry = Arc::new(LevelGeometry::of(level, solids));
     let mut baker = Baker::new(store, Arc::new(LevelInputs(geometry.digest())));
     let source = Arc::new(LevelNavSource { ws: ws.clone(), geometry });
-    let backend = RecastBackend::new(RecastConfig::new(classes())).map_err(|e| e.to_string())?;
-    let cfg = NavBakeConfig { classes: classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    let backend = RecastBackend::new(RecastConfig::new(classes.clone())).map_err(|e| e.to_string())?;
+    let cfg = NavBakeConfig { classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
     let bake = NavBake::new(source, Arc::new(backend), cfg).map_err(|e| e.to_string())?;
     bake.register(&mut baker);
     let keys = bake.tile_keys(ws, HUMANOID);
@@ -237,7 +270,8 @@ pub fn build(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Store) -
 /// with no tiles), adds the nav plugins and a Recast backend as `mw_walkers_bevy::nav` does.
 pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, store: &Store) {
     let root = store.root().join("level-nav");
-    let nav = match Store::open(&root).map_err(|e| format!("{}: {e}", root.display())).and_then(|s| build(level, solids, ws, s)) {
+    let built_with = app.world().get_resource::<LevelNavClasses>().map_or_else(classes, |c| c.0.clone());
+    let nav = match Store::open(&root).map_err(|e| format!("{}: {e}", root.display())).and_then(|s| build_with(level, solids, ws, s, built_with)) {
         Ok(nav) => nav,
         Err(e) => {
             warn!("nav: level {}: no navmesh: {e}", level.name);
@@ -284,6 +318,33 @@ pub fn insert(backend: &mut dyn sf_nav::NavBackend, nav: &LevelNav) -> usize {
 
 #[cfg(test)]
 mod tests {
+    /// a level's tiles carry links once [`with_links`] ran, and a run's `--set` reaches them.
+    #[test]
+    fn a_level_gets_links_and_an_override_changes_them() {
+        let level = Level::parse(
+            r#"(name: "links", cameras: [(name: "overview", eye: (0.0, 45.0, 60.0), target: (0.0, 0.0, 0.0))], objects: [
+                (name: "floor", shape: Box(size: (20.0, 1.0, 20.0)), at: (0.0, -1.0, 0.0), material: White),
+                (name: "block", shape: Box(size: (6.0, 1.0, 6.0)), at: (0.0, 0.0, 0.0), material: White),
+            ])"#,
+        )
+        .unwrap();
+        let rules = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
+        let vfs = sf_vfs::Vfs::builder().mount(rules.with(sf_action::TRAVERSAL_RULES_PATH, sf_action::TRAVERSAL_RULES.as_str())).build();
+        let links = |sets: &[OverrideSet]| {
+            let mut app = App::new();
+            with_links(&mut app, &vfs, sets);
+            let built_with = app.world().resource::<LevelNavClasses>().0.clone();
+            let dir = tempfile::tempdir().unwrap();
+            let nav = build_with(&level, &[], &WorldspaceId::new("level/links"), Store::open(dir.path()).unwrap(), built_with).unwrap();
+            let b = RecastBackend::new(RecastConfig::new(classes())).unwrap();
+            nav.tiles.iter().map(|(_, t)| b.read_tile_blob(&t.blob).unwrap().links.len()).sum::<usize>()
+        };
+        let all = links(&[]);
+        assert!(all >= 24, "a mantle and a drop per metre of a 6 m block: {all}");
+        let overrides = vec![sf_tunables_bevy::overrides::parse_set("ai.nav.link.spacing_m=3").unwrap()];
+        assert!(links(&[OverrideSet { origin: "--set".into(), overrides }]) < all);
+    }
+
     use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
     use sf_world::Location;
 

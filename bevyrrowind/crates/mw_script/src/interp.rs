@@ -75,6 +75,9 @@ pub enum Builtin {
     GetPcCell,
     CellChanged,
     GetDistance,
+    OnActivate,
+    Activate,
+    ShowRestMenu,
 }
 
 /// What a script reads of the moment and the place it runs in ([`Host::world`]).
@@ -93,7 +96,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 31] = [
+    pub const ALL: [Builtin; 34] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -125,6 +128,9 @@ impl Builtin {
         Builtin::GetPcCell,
         Builtin::CellChanged,
         Builtin::GetDistance,
+        Builtin::OnActivate,
+        Builtin::Activate,
+        Builtin::ShowRestMenu,
     ];
 
     /// The function table's canonical name.
@@ -161,6 +167,9 @@ impl Builtin {
             Builtin::GetPcCell => "GetPCCell",
             Builtin::CellChanged => "CellChanged",
             Builtin::GetDistance => "GetDistance",
+            Builtin::OnActivate => "OnActivate",
+            Builtin::Activate => "Activate",
+            Builtin::ShowRestMenu => "ShowRestMenu",
         }
     }
 }
@@ -201,6 +210,27 @@ impl Binding {
     pub fn is_bound(self) -> bool {
         self != Binding::Unbound
     }
+}
+
+/// The first call of `script` that does not run as written: a function without a binding, or an
+/// `OnActivate` / `Activate` of another object (`ref->`; hosts answer them for the script's own object
+/// only). `None`: every call is bound. A host asks this before it lets a script take over an object's use.
+pub fn first_unbound(script: &Script, table: &FunctionTable) -> Option<String> {
+    let mut found = None;
+    script.walk_calls(&mut |call| {
+        if found.is_some() {
+            return;
+        }
+        let name = &table.function(call.function).name;
+        found = match (Binding::of(name), &call.target) {
+            (Binding::Unbound, _) => Some(name.clone()),
+            (Binding::Builtin(Builtin::OnActivate | Builtin::Activate), Target::Explicit(of)) => {
+                Some(format!("{}->{name}", of.text))
+            }
+            _ => None,
+        };
+    });
+    found
 }
 
 /// One `MessageBox` argument after the format text, as [`Host::message_box`] receives it. It
@@ -351,6 +381,27 @@ pub trait Host {
     /// A read of the moment or the place ([`WorldRead`]). `None` and default as [`Host::dead_count`].
     fn world(&mut self, target: &Target, read: WorldRead<'_>) -> Option<f64> {
         let _ = (target, read);
+        None
+    }
+
+    /// `OnActivate`: was `target` used since the last read? Reading takes the object's default use away until
+    /// the script calls `Activate` (`OpenMW` `mwworld/refdata.cpp` `RefData::onActivate` @ 4e718b50). `None` and
+    /// default as [`Host::dead_count`].
+    fn on_activate(&mut self, target: &Target) -> Option<bool> {
+        let _ = target;
+        None
+    }
+
+    /// `Activate`: give `target` its default use back, and run it if a use waits. `None` and default as
+    /// [`Host::dead_count`].
+    fn activate(&mut self, target: &Target) -> Option<()> {
+        let _ = target;
+        None
+    }
+
+    /// `ShowRestMenu`: open the rest screen, on `target` as the bed. `None` and default as [`Host::dead_count`].
+    fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
+        let _ = target;
         None
     }
 
@@ -759,9 +810,8 @@ impl Run<'_, '_> {
                 let count = self.host.dead_count(&id(0)).map(f64::from);
                 return self.answer(count, call);
             }
-            Builtin::OnDeath => {
-                let died = self.host.on_death(target).map(|died| f64::from(u8::from(died)));
-                return self.answer(died, call);
+            Builtin::OnDeath | Builtin::OnActivate | Builtin::Activate | Builtin::ShowRestMenu => {
+                return self.object_call(builtin, call);
             }
             Builtin::ShowMap => self.show_map_call(call),
             Builtin::MenuMode | Builtin::GetSecondsPassed | Builtin::GetPcCell | Builtin::CellChanged | Builtin::GetDistance => {
@@ -769,6 +819,19 @@ impl Run<'_, '_> {
             }
         }
         0.0
+    }
+
+    /// `OnDeath` and `OnActivate` (1 or 0), `Activate` and `ShowRestMenu` through their [`Host`] methods, else
+    /// [`Host::unhandled`].
+    fn object_call(&mut self, builtin: Builtin, call: &Call) -> f64 {
+        let target = &call.target;
+        let value = match builtin {
+            Builtin::OnDeath => self.host.on_death(target).map(|died| f64::from(u8::from(died))),
+            Builtin::OnActivate => self.host.on_activate(target).map(|used| f64::from(u8::from(used))),
+            Builtin::Activate => self.host.activate(target).map(|()| 0.0),
+            _ => self.host.show_rest_menu(target).map(|()| 0.0),
+        };
+        self.answer(value, call)
     }
 
     /// `MessageBox`: the format text and the evaluated arguments after it, to

@@ -3,7 +3,60 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{AgentClass, AgentClassId, AreaId, AreaTable, MAX_AREAS, PolyFlags};
+use crate::{
+    AgentClass, AgentClassId, AreaId, AreaTable, MAX_AREAS, NavLinkId, PolyFlags, TraverseKind,
+};
+
+/// What crossing an off-mesh link costs one query, on top of the link's own length: a move takes
+/// longer than walking as far, and an actor that failed at a link tries it later.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LinkCosts {
+    /// Extra walk meters by [`TraverseKind::code`]. [`f32::INFINITY`]: this mover has no such move.
+    by_kind: [f32; TraverseKind::ALL.len()],
+    /// Extra walk meters of single links ([`f32::INFINITY`] bars one). Few: the links one actor
+    /// failed at lately.
+    pub links: Vec<(NavLinkId, f32)>,
+}
+
+impl Default for LinkCosts {
+    /// A link costs its length.
+    fn default() -> Self {
+        Self { by_kind: [0.0; TraverseKind::ALL.len()], links: Vec::new() }
+    }
+}
+
+impl LinkCosts {
+    /// `m` extra walk meters for every link of `kind`; [`f32::INFINITY`] bars the kind.
+    #[must_use]
+    pub fn with_kind(mut self, kind: TraverseKind, m: f32) -> Self {
+        self.set_kind(kind, m);
+        self
+    }
+
+    pub fn set_kind(&mut self, kind: TraverseKind, m: f32) {
+        assert!(m >= 0.0, "link cost {m} is negative");
+        self.by_kind[usize::from(kind.code())] = m;
+    }
+
+    pub fn of_kind(&self, kind: TraverseKind) -> f32 {
+        self.by_kind[usize::from(kind.code())]
+    }
+
+    /// The extra meters of one link; `id` is asked only when single links have a cost.
+    pub fn cost(&self, kind: TraverseKind, id: impl FnOnce() -> NavLinkId) -> f32 {
+        let base = self.of_kind(kind);
+        if self.links.is_empty() || base.is_infinite() {
+            return base;
+        }
+        let id = id();
+        base + self.links.iter().filter(|l| l.0 == id).map(|l| l.1).sum::<f32>()
+    }
+
+    /// Whether every link passes and costs its length.
+    pub fn is_free(&self) -> bool {
+        self.links.is_empty() && self.by_kind.iter().all(|&m| m == 0.0)
+    }
+}
 
 /// A polygon passes when its flags share a bit with `include` and none with `exclude` (Detour's
 /// rule) and its area's cost is finite. Moving a meter across an area costs its multiplier.
@@ -13,15 +66,20 @@ pub struct QueryFilter {
     pub exclude: PolyFlags,
     #[serde(serialize_with = "ser_costs", deserialize_with = "de_costs")]
     area_cost: [f32; MAX_AREAS],
+    /// The links of a query that opted in ([`QueryFilter::with_links`]).
+    #[serde(default)]
+    pub links: LinkCosts,
 }
 
 impl Default for QueryFilter {
-    /// Detour's default: every flag included, none excluded, every area costs 1.
+    /// Every flag included, only off-mesh links excluded, every area costs 1 (Detour's default,
+    /// less the links: [`QueryFilter::with_links`]).
     fn default() -> Self {
         Self {
             include: PolyFlags::all(),
-            exclude: PolyFlags::empty(),
+            exclude: PolyFlags::LINK,
             area_cost: [1.0; MAX_AREAS],
+            links: LinkCosts::default(),
         }
     }
 }
@@ -31,7 +89,7 @@ impl QueryFilter {
     /// included, [`PolyFlags::DISABLED`] excluded.
     pub fn for_class(table: &AreaTable, class: AgentClassId) -> Self {
         let mut f = Self {
-            exclude: PolyFlags::DISABLED,
+            exclude: PolyFlags::DISABLED | PolyFlags::LINK,
             ..Self::default()
         };
         for a in table.iter() {
@@ -47,6 +105,18 @@ impl QueryFilter {
             f.exclude |= PolyFlags::SWIM;
         }
         f
+    }
+
+    /// Lets the query route over off-mesh links: only for a mover that can cross them.
+    #[must_use]
+    pub fn with_links(mut self) -> Self {
+        self.exclude -= PolyFlags::LINK;
+        self
+    }
+
+    /// Whether the query may route over off-mesh links.
+    pub fn uses_links(&self) -> bool {
+        !self.exclude.intersects(PolyFlags::LINK)
     }
 
     #[must_use]

@@ -1,0 +1,28 @@
+// The archery range's controls (scene `level-archery`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+// "Drink" is the quick item's (`mw_exterior_bevy` `level/sparring_drinks.rs`), "Fill" the level host's (`level/known.rs`).
+Kit(
+  title: "Archery range",
+  sections: [
+    ( name: "Bow", rows: [
+      Toggle( id: "bow", label: "Bows shoot", tunable: "mw.combat.ranged.enabled" ),
+      Slider( id: "gravity", label: "Arrow drop (next shot)", tunable: "mw.combat.ranged.gravity_mult", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "height", label: "Launch height, share of the body", tunable: "mw.combat.ranged.height_frac", min: 0.3, max: 1, step: 0.05 ),
+      Slider( id: "promote", label: "Wait for a peaceful target to feel it", tunable: "mw.combat.ranged.promote_wait_s", min: 0.05, max: 2, step: 0.05, unit: "s" ),
+      Slider( id: "shoulder", label: "Aiming camera: beside the body", tunable: "camera.aim.shoulder_m", min: 0, max: 1, step: 0.05, unit: "m" ),
+      Slider( id: "draw_arm", label: "Camera distance while drawing", tunable: "camera.aim.draw_arm", min: 0.3, max: 1.2, step: 0.05, unit: "x" ),
+      Slider( id: "aim_arm", label: "Camera distance while aiming", tunable: "camera.aim.aim_arm", min: 0.3, max: 1.2, step: 0.05, unit: "x" ),
+      Slider( id: "blend", label: "Camera blend, half-life", tunable: "camera.aim.blend_s", min: 0, max: 0.4, step: 0.01, unit: "s" ),
+      Slider( id: "narrow", label: "First person: narrower while aiming", tunable: "camera.aim.fp_narrow", min: 0, max: 0.5, step: 0.05 ),
+      Button( id: "drink", label: "Drink a potion", action: "drink" ),
+      Button( id: "fill", label: "Fill magicka and health, targets too", action: "fill_pools" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-26", look_for: "F draws the bow; hold LMB about a second, let go; hold RMB to aim; middle mouse locks a target, RMB aims past it; Tab for first person; the wall is on the right; X casts; Insert opens the panel, Drink is there", questions: [
+      "Does the arrow fly tip first, also dropping at 40 m, and does the pose hold still while the button is held?",
+      "Does the arrow end where the middle of the screen was, near and at 15 m, in third and in first person?",
+      "Is a full draw clear from the ring, and do the camera's ways over the shoulder, closer with RMB and back feel right?",
+      "Do the drink and the spell cast still look as before, no frozen or cut-off end?",
+    ]),
+  ],
+)

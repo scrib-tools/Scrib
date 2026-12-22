@@ -28,12 +28,24 @@ pub struct WeaponClass {
     /// The weapon types it holds ([`WEAPON_TYPES`]; unused on the default row).
     #[serde(default)]
     pub types: Vec<String>,
+    /// What it shoots, as weapon types: a class with any is a launcher (`mw.combat.ranged.enabled`; off, its weapons play
+    /// the default row).
+    #[serde(default)]
+    pub ammo: Vec<String>,
     /// The sheet file's name in `combat/movesets/` ([`sheet_path`]).
     pub sheet: String,
     /// The draw clip's slot; its attach key puts the weapon in the hand.
     pub draw: String,
     /// The sheathe clip's slot; its detach key takes it away.
     pub sheathe: String,
+}
+
+impl WeaponClass {
+    /// Its weapons need ammunition.
+    #[must_use]
+    pub fn launcher(&self) -> bool {
+        !self.ammo.is_empty()
+    }
 }
 
 /// The table.
@@ -85,7 +97,7 @@ impl WeaponClasses {
             out.default = Self::shipped().default;
         }
         for (name, class) in &out.classes {
-            for t in class.types.iter().filter(|t| !WEAPON_TYPES.contains(&t.as_str())) {
+            for t in class.types.iter().chain(&class.ammo).filter(|t| !WEAPON_TYPES.contains(&t.as_str())) {
                 issues.push(format!("{WEAPON_CLASSES_PATH}: class {name}: no weapon type {t:?}"));
             }
         }
@@ -103,12 +115,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_shipped_file_names_only_known_types_and_the_sword_sheet() {
+    fn the_shipped_file_names_only_known_types_and_a_sheet_of_its_own_for_launchers_alone() {
         let (t, issues) = WeaponClasses::or_shipped(Ok(WEAPON_CLASSES.clone()));
         assert_eq!(issues, Vec::<String>::new());
         assert_eq!(t, WeaponClasses::shipped());
-        assert!(t.default.is_some() && t.classes.len() == 1);
-        assert!(t.rows().all(|r| sheet_path(&r.sheet) == crate::SWORD_1H_PATH), "every type plays today's sheet");
+        assert!(t.default.is_some() && t.classes.len() == 2);
+        assert!(t.rows().all(|r| r.launcher() != (sheet_path(&r.sheet) == crate::SWORD_1H_PATH)), "a launcher has its own sheet, the rest the sword's");
+        assert_eq!((&t.classes["bow"].types[..], &t.classes["bow"].ammo[..]), (&["bow".to_owned()][..], &["arrow".to_owned()][..]));
     }
 
     #[test]
@@ -117,9 +130,9 @@ mod tests {
             let (t, issues) = WeaponClasses::or_shipped(broken);
             assert_eq!((t, issues.len()), (WeaponClasses::shipped(), 1));
         }
-        let text = r#"(classes: { "zorp": (types: ["bow", "blorb"], sheet: "zorp", draw: "Z@in", sheathe: "Z@out") })"#;
+        let text = r#"(classes: { "zorp": (types: ["bow", "blorb"], ammo: ["splot"], sheet: "zorp", draw: "Z@in", sheathe: "Z@out") })"#;
         let (t, issues) = WeaponClasses::or_shipped(Ok(text.into()));
-        assert_eq!(issues.len(), 2, "{issues:?}");
+        assert_eq!(issues.len(), 3, "{issues:?}");
         assert_eq!(t.default, WeaponClasses::shipped().default);
         assert_eq!(t.classes["zorp"].sheet, "zorp");
     }

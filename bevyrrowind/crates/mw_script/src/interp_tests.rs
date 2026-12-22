@@ -185,6 +185,17 @@ impl Host for Recorder {
         self.log.push(format!("on_death {target:?}"));
         Some(true)
     }
+    /// Answers `OnActivate` (1), `Activate` and `ShowRestMenu` when `stats` is on, like `crime`.
+    fn on_activate(&mut self, target: &Target) -> Option<bool> {
+        self.stats.then(|| self.log.push(format!("on_activate {target:?}")))?;
+        Some(true)
+    }
+    fn activate(&mut self, target: &Target) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("activate {target:?}")))
+    }
+    fn show_rest_menu(&mut self, target: &Target) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("show_rest_menu {target:?}")))
+    }
     /// Answers 2 to every read of the moment and the place when `stats` is on, like `crime`.
     fn world(&mut self, _: &Target, read: crate::WorldRead<'_>) -> Option<f64> {
         if !self.stats {
@@ -654,6 +665,33 @@ set state to player->GetDistance fargoth";
     assert!(host.log[3].contains("seyda neen") && host.log[4].contains("Distance") && host.log[4].contains("fargoth"));
     assert!((host.speaker["state"].1 - 2.0).abs() < f64::EPSILON);
     assert!(result(text).log.iter().all(|l| l.starts_with("unhandled ")));
+}
+
+/// `OnActivate`, `Activate` and `ShowRestMenu` reach their host methods; a host without them reports each.
+#[test]
+fn an_objects_use_reaches_the_host() {
+    let text = "set state to OnActivate
+Activate
+ShowRestMenu";
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(host.log, ["on_activate Implicit", "activate Implicit", "show_rest_menu Implicit"]);
+    assert!((host.speaker["state"].1 - 1.0).abs() < f64::EPSILON);
+    assert_eq!(result(text).log, ["unhandled OnActivate", "unhandled Activate", "unhandled ShowRestMenu"]);
+}
+
+/// The first call that does not run as written, wherever it stands; another object's use counts as one.
+#[test]
+fn first_unbound_names_the_call_that_does_not_run() {
+    let table = FunctionTable::vanilla();
+    let of = |body: &str| {
+        let parsed = crate::parse(&format!("Begin a\n{body}\nEnd\n"), SourceKind::Script, table);
+        crate::first_unbound(&parsed.script, table)
+    };
+    assert_eq!(of("if ( OnActivate == 1 )\nActivate\nShowRestMenu\nendif"), None);
+    assert_eq!(of("if ( OnActivate == 1 )\nif ( GetButtonPressed == 1 )\nActivate\nendif\nendif").as_deref(), Some("GetButtonPressed"));
+    assert_eq!(of("if ( MenuMode )\nLock 10\nendif\nOnRepair").as_deref(), Some("Lock"), "the first in the text");
+    assert_eq!(of("\"dq_door\"->Activate").as_deref(), Some("dq_door->Activate"));
 }
 
 #[test]

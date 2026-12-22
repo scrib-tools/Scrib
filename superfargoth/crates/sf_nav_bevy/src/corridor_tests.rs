@@ -24,22 +24,22 @@ use sf_world::{Location, WorldspaceId};
 
 use super::*;
 
-const H: AgentClassId = AgentClassId(0);
-const GROUND: AreaId = AreaId(1);
+pub(super) const H: AgentClassId = AgentClassId(0);
+pub(super) const GROUND: AreaId = AreaId(1);
 
-fn ws() -> WorldspaceId {
+pub(super) fn ws() -> WorldspaceId {
     WorldspaceId::new("test_room")
 }
 
-fn wpos(x: f32, y: f32, z: f32) -> WorldPos {
+pub(super) fn wpos(x: f32, y: f32, z: f32) -> WorldPos {
     WorldPos::from_f64(DVec3::new(f64::from(x), f64::from(y), f64::from(z)))
 }
 
-fn loc(x: f32, y: f32, z: f32) -> Location {
+pub(super) fn loc(x: f32, y: f32, z: f32) -> Location {
     Location::new(ws(), wpos(x, y, z))
 }
 
-fn xyz(p: WorldPos) -> Vec3 {
+pub(super) fn xyz(p: WorldPos) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(p)
 }
 
@@ -153,7 +153,7 @@ fn table() -> AreaTable {
     .unwrap()
 }
 
-fn filter() -> QueryFilter {
+pub(super) fn filter() -> QueryFilter {
     QueryFilter::for_class(&table(), H)
 }
 
@@ -166,6 +166,23 @@ fn build_room_app() -> App {
 
 /// [`build_room_app`] plus each resident tile's key and blob (to remove and re-add tiles).
 fn build_room_app_with_tiles() -> (App, Vec<(TileKey, Vec<u8>)>) {
+    build_app(
+        &[
+            // Central pillar
+            (Vec3::new(4.0, 0.0, 7.0), Vec3::new(6.0, 3.0, 9.0)),
+            // Dividing wall with a 1.2 m doorway at z in [7.4..8.6]
+            (Vec3::new(10.0, 0.0, 0.0), Vec3::new(10.6, 3.0, 7.4)),
+            (Vec3::new(10.0, 0.0, 8.6), Vec3::new(10.6, 3.0, 16.0)),
+        ],
+        sf_nav::LinkRules::NONE,
+    )
+}
+
+/// Blocks (low and high corner) on the floor of a 16 m x 16 m room, baked with `links`.
+pub(super) fn build_app(
+    obstacles: &[(Vec3, Vec3)],
+    links: sf_nav::LinkRules,
+) -> (App, Vec<(TileKey, Vec<u8>)>) {
     let cfg = BuildConfig {
         class: AgentClass {
             id: H,
@@ -174,24 +191,17 @@ fn build_room_app_with_tiles() -> (App, Vec<(TileKey, Vec<u8>)>) {
             max_climb: 0.4,
             max_slope_deg: 45.0,
             can_swim: false,
+            links,
         },
         cell_size: 0.2,
         cell_height: 0.1,
         tile_cells: 40, // 8 m tiles
     };
 
-    let obstacles = [
-        // Central pillar
-        (Vec3::new(4.0, 0.0, 7.0), Vec3::new(6.0, 3.0, 9.0)),
-        // Dividing wall with a 1.2 m doorway at z in [7.4..8.6]
-        (Vec3::new(10.0, 0.0, 0.0), Vec3::new(10.6, 3.0, 7.4)),
-        (Vec3::new(10.0, 0.0, 8.6), Vec3::new(10.6, 3.0, 16.0)),
-    ];
-
     let mut soup = RoomSoup::default();
     soup.floor(0.0, 0.0, 16.0, 16.0, 0.0);
     let mut statics = StaticWorld::new(WorldPos::ORIGIN);
-    for (lo, hi) in obstacles {
+    for &(lo, hi) in obstacles {
         soup.block(lo, hi);
         let shape = box_collision((hi - lo) * 0.5);
         statics.insert(

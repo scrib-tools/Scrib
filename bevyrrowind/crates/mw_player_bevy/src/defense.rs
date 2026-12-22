@@ -120,6 +120,18 @@ pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Characte
     state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
 }
 
+/// What a character with the stats `sheet` attacks with `w` for (module docs, "Attack"); without one its terms are 1.
+#[must_use]
+pub fn attack_stats(records: &DefenseRecords, w: &Weapon, sheet: Option<(&Stats, &StatTable)>, params: &mw_combat::modern::ModernParams) -> mw_combat::modern::AttackStats {
+    let stat = |key: &str| sheet.and_then(|(s, t)| Some(s.view(t).modified(t.find(key)?)));
+    let (base, mult) = records.strength;
+    mw_combat::modern::AttackStats {
+        weapon: weapon_stats(w),
+        str_term: stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)),
+        skill_term: stat(crate::skill_use::weapon_skill(w.data.weapon_type)).map_or(1.0, |s| params.skill_term(s)),
+    }
+}
+
 /// What each of a creature record's own attacks takes, least to most, and how well it aims (`None`: not a creature, or no
 /// such record).
 #[must_use]
@@ -159,14 +171,8 @@ fn refresh_attack(
             }),
         };
         let attack = weapon.map(|w| {
-            let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref());
-            let stat = |key: &str| sheet.and_then(|(s, t)| Some(s.view(&t.0).modified(t.0.find(key)?)));
-            let (base, mult) = records.strength;
-            mw_combat::modern::AttackStats {
-                weapon: weapon_stats(w),
-                str_term: stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)),
-                skill_term: stat(crate::skill_use::weapon_skill(w.data.weapon_type)).map_or(1.0, |s| rules.0.params.skill_term(s)),
-            }
+            let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref().map(|t| &*t.0));
+            attack_stats(&records, w, sheet, &rules.0.params)
         });
         let id = combatant.fighter.id;
         if rules.0.stats.get(&id).and_then(|e| e.attack.as_ref()) != attack.as_ref() {
@@ -249,7 +255,7 @@ pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 }
 
 /// [`add`] with these records (tests use an empty database).
-pub(crate) fn systems(app: &mut App, records: DefenseRecords) {
+pub fn systems(app: &mut App, records: DefenseRecords) {
     app.insert_resource(records)
         .add_systems(Update, dress_armour.after(crate::poise::redress_on_change))
         .add_systems(FixedUpdate, (refresh_defense, refresh_attack).chain().in_set(CombatSystems::Stats));

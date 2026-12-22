@@ -45,6 +45,7 @@
 //! look, wheel zoom, E use, left mouse attack, F ready weapon ([`combat`]).
 
 pub mod avatar;
+pub mod aiming;
 pub mod combat;
 pub mod combat_noise;
 pub mod defense;
@@ -66,6 +67,7 @@ pub mod creature_fighters;
 pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;
+pub mod shot_aim;
 mod surface_fx;
 pub mod swim_keys;
 pub mod takeover;
@@ -153,7 +155,7 @@ const SHAPE_RAY_TOLERANCE_M: f32 = 0.5;
 /// arrival spot, meters (`OpenMW` `Scene::playerMoved` uses 90 units, ~1.3 m).
 const INTERIOR_VOID_MARGIN_M: f32 = 2.0;
 /// The player's character id on commands (NPCs don't run the action layer yet).
-const PLAYER_CHARACTER: CharacterId = CharacterId(1);
+pub const PLAYER_CHARACTER: CharacterId = CharacterId(1);
 
 /// The traversal slots the player's rules use (`sf_action::TRAVERSAL_RULES`).
 pub const TRAVERSAL_SLOTS: &[&str] = &["traverse.mantle.waist", "traverse.mantle.high", "traverse.vault"];
@@ -172,7 +174,7 @@ pub fn player_slots_with(files: &PlayerFiles) -> Vec<String> {
     let mut out: Vec<String> = TRAVERSAL_SLOTS.iter().map(|s| (*s).to_owned()).collect();
     out.extend(files.classes.rows().flat_map(|r| [r.draw.clone(), r.sheathe.clone()]));
     for sheet in std::iter::once(&files.sword_1h).chain(files.movesets.values()) {
-        out.extend(mw_combat::sheet_slots(sheet).unwrap_or_default());
+        out.extend(files.sheet(sheet).map(|def| def.slots()).unwrap_or_default());
     }
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.clone()));
@@ -237,7 +239,7 @@ pub struct PlayerFiles {
     pub sword_1h: String,
     /// Which sheet and draw clips a held weapon type plays ([`mw_combat::weapon_classes`]).
     pub classes: mw_combat::weapon_classes::WeaponClasses,
-    /// The sheets the classes name besides [`Self::sword_1h`], by name.
+    /// The sheets the classes name besides [`Self::sword_1h`] and those they include, by name.
     pub movesets: std::collections::BTreeMap<String, String>,
     /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
     pub tactics: String,
@@ -280,13 +282,17 @@ impl PlayerFiles {
             bevy_log::warn!("combat: {i}");
         }
         let mut movesets = std::collections::BTreeMap::new();
-        for name in classes.rows().map(|r| &r.sheet) {
-            let path = mw_combat::weapon_classes::sheet_path(name);
-            if path == mw_combat::SWORD_1H_PATH || movesets.contains_key(name) {
+        let mut named: Vec<String> = classes.rows().map(|r| r.sheet.clone()).collect();
+        while let Some(sheet) = named.pop() {
+            let path = mw_combat::weapon_classes::sheet_path(&sheet);
+            if path == mw_combat::SWORD_1H_PATH || movesets.contains_key(&sheet) {
                 continue;
             }
             match text(&path) {
-                Ok(t) => _ = movesets.insert(name.clone(), t),
+                Ok(t) => {
+                    named.extend(mw_combat::parse_sheet(&t).into_iter().flat_map(|d| d.include).map(|i| i.sheet));
+                    movesets.insert(sheet, t);
+                }
                 Err(e) => bevy_log::warn!("combat: weapon class sheet {e}; the sword sheet plays"),
             }
         }
@@ -332,14 +338,29 @@ impl PlayerFiles {
         }
     }
 
+    /// The sheet `text` with its includes filled in from these files.
+    ///
+    /// # Errors
+    /// [`mw_combat::read_sheet`]'s.
+    pub fn sheet(&self, text: &str) -> Result<sf_combat::SheetDef, sf_combat::SheetError> {
+        mw_combat::read_sheet(text, &|name| {
+            if mw_combat::weapon_classes::sheet_path(name) == mw_combat::SWORD_1H_PATH {
+                return Ok(self.sword_1h.clone());
+            }
+            self.movesets.get(name).cloned().ok_or_else(|| format!("no sheet {name:?}"))
+        })
+    }
+
     /// The shipped files straight from the base folders (`mw_base::GAME`, `sf_base::FRAMEWORK`), for tests and viewers
     /// that have no VFS.
     #[must_use]
     pub fn from_base() -> Self {
+        let classes = mw_combat::weapon_classes::WeaponClasses::shipped();
+        let own = classes.rows().filter(|r| mw_combat::weapon_classes::sheet_path(&r.sheet) != mw_combat::SWORD_1H_PATH);
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            classes: mw_combat::weapon_classes::WeaponClasses::shipped(),
-            movesets: std::collections::BTreeMap::new(),
+            movesets: own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect(),
+            classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),

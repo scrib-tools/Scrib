@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 mod door;
+mod items;
 mod start;
+mod talk;
 mod use_objects;
 
 use bevy::MinimalPlugins;
