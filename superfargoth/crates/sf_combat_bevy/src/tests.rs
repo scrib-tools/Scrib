@@ -537,6 +537,6 @@ fn a_whiff_reads_as_one_line() {
 
 #[test]
 fn a_swing_reads_as_one_line() {
-    let b = crate::Begun { who: CharacterId(1), mov: sf_action::RuleKey(7), foe: CharacterId(2), dist_m: 1.237, off_deg: 12.4, locked: true };
+    let b = Begun { who: CharacterId(1), mov: RuleKey(7), foe: CharacterId(2), dist_m: 1.237, off_deg: 12.4, locked: true };
     assert_eq!(b.line("player", "sword_1h.light1", "partner"), "combat swing: player sword_1h.light1 at partner, 1.24 m away, 12 degrees off, locked on");
 }
