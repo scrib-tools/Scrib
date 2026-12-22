@@ -4,8 +4,8 @@
 //! the guards' greetings filter on are written before a conversation opens and after every step of it.
 //!
 //! - **Out:** [`MwCrimeScriptCall`] per crime call (crime runs `mw_crime::run_crime_script`: bounty 0, pardon,
-//!   confiscation, the sentence); [`JailDue`] for `GoToJail`'s second step; [`ShowMapRequest`] (no world map yet:
-//!   logged at debug).
+//!   confiscation, the sentence); [`JailDue`] for `GoToJail`'s second step; [`ShowMapRequest`] (`map_ui.rs`
+//!   discovers the places).
 //! - **In:** [`JailStatus`] (crime: a sentence ended, or a saved one resumed on load).
 //! - **Two-call `GoToJail`** (`OpenMW` `mwworld/worldimp.cpp` `World::goToJail` 3539-3573 at 4e718b50): the first
 //!   call settles at once and puts the player in jail for `GetPCInJail`; the jail itself waits until the player has
@@ -20,7 +20,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_log::debug;
 use mw_crime::{MwCrimeGmst, MwDialogueGlobals};
 use mw_rpg::{CrimeCall, MwSheets};
 use sf_records::RecordId;
@@ -172,7 +171,6 @@ pub(crate) fn send_crime_hooks(
         commands.write_message(MwCrimeScriptCall { player, speaker, script: script(call), tick });
     }
     for prefix in hooks.maps.drain(..) {
-        debug!("ShowMap {prefix:?}: no world map yet");
         commands.write_message(ShowMapRequest { prefix });
     }
     for due in hooks.due.drain(..) {

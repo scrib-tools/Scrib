@@ -200,24 +200,27 @@ impl MapView {
         viewport: Vec2,
         measure: &dyn Fn(&MapPlace) -> Vec2,
     ) -> Vec<LabelCandidate> {
-        let screen = ScreenRect { min: Vec2::ZERO, max: viewport };
-        let mut out = Vec::new();
-        for place in book.places().iter().filter(|p| p.layer == self.layer) {
-            if !source.is_discovered(player, &place.id) {
-                continue;
-            }
-            let kind = book.kind_of(place);
-            if kind.zoom_min.is_some_and(|z| self.zoom < z) || kind.zoom_max.is_some_and(|z| self.zoom > z) {
-                continue;
-            }
-            let anchor = self.world_to_screen(place.pos, viewport);
-            let size = measure(place);
-            let rect = ScreenRect { min: anchor - size * 0.5, max: anchor + size * 0.5 };
-            if rect.overlaps(&screen) {
-                out.push(LabelCandidate { id: place.id.clone(), priority: kind.label_priority, rect });
-            }
-        }
-        out
+        self.named_places(book, source, player)
+            .filter_map(|p| self.label(p.id.clone(), book.kind_of(p).label_priority, p.pos, measure(p), viewport))
+            .collect()
+    }
+
+    /// The places whose name this view may show, wherever they are: discovered, on this layer, their kind's zoom range holds.
+    pub fn named_places<'a>(&self, book: &'a MapBook, source: &dyn DiscoverySource, player: PlayerId) -> impl Iterator<Item = &'a MapPlace> {
+        book.places().iter().filter(move |p| {
+            let kind = book.kind_of(p);
+            p.layer == self.layer
+                && kind.zoom_min.is_none_or(|z| self.zoom >= z)
+                && kind.zoom_max.is_none_or(|z| self.zoom <= z)
+                && source.is_discovered(player, &p.id)
+        })
+    }
+
+    /// The label of something at `at` (layer metres), its box of `size` pixels centred there. `None`: off screen.
+    pub fn label(&self, id: RecordId, priority: u8, at: Vec2, size: Vec2, viewport: Vec2) -> Option<LabelCandidate> {
+        let anchor = self.world_to_screen(at, viewport);
+        let rect = ScreenRect { min: anchor - size * 0.5, max: anchor + size * 0.5 };
+        rect.overlaps(&ScreenRect { min: Vec2::ZERO, max: viewport }).then_some(LabelCandidate { id, priority, rect })
     }
 }
 

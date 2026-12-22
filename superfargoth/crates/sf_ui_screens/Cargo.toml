@@ -14,6 +14,8 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true
 bevy_color.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
+# `Visibility`: a map name without room is hidden but keeps its measured size; already in the graph through `bevy_ui`.
+bevy_camera.workspace = true
 bevy_image.workspace = true
 # The held state of the confirm action (hold to repeat).
 bevy_enhanced_input.workspace = true

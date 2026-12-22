@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_asset::{AssetServer, Assets, Handle};
+use bevy_camera::visibility::Visibility;
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
@@ -15,9 +16,11 @@ use bevy_math::{CompassOctant, Rot2, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::PointerDrag;
 use bevy_picking::pointer::{PointerId, PointerLocation};
+use bevy_text::TextLayout;
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, UiScale};
-use sf_map::{MapLayer, MapLayerId, MapParams, MapView, TileId, TileSource, VisibleTile};
+use sf_map::{MapLayer, MapLayerId, MapParams, MapView, TileId, TileSource, VisibleTile, declutter};
+use sf_records::RecordId;
 use sf_ui_bevy::{UiAction, UiActionEvent, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::widgets::{ScreenColors, label, part, set_label};
@@ -48,9 +51,13 @@ impl MapTiles {
     }
 }
 
-/// A name on the map (the app has already dropped the ones that would overlap).
+/// A name on the map. The screen drops the ones that would overlap (it knows how large each text came out).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapLabel {
+    /// What it names; settles a tie of priority.
+    pub id: RecordId,
+    /// Higher wins where two would overlap.
+    pub priority: u8,
     pub text: String,
     /// Layer metres.
     pub at: Vec2,
@@ -67,6 +74,7 @@ pub struct MapScreen {
     /// The player: layer metres, and degrees clockwise from north.
     pub here: Option<(Vec2, f32)>,
     pub target: Option<Vec2>,
+    /// Every name the map may show now, on screen or not.
     pub labels: Vec<MapLabel>,
     /// One line over the map ("no map was made yet").
     pub notice: String,
@@ -141,6 +149,11 @@ pub struct MapScreenParts {
 }
 
 impl MapScreenParts {
+    /// The name nodes, in [`MapScreen::labels`]' order; the ones without room are hidden.
+    pub fn names(&self) -> impl Iterator<Item = (&MapLabel, Entity)> {
+        self.seen.iter().zip(self.labels.iter().copied())
+    }
+
     /// The tiles drawn now.
     pub fn drawn(&self) -> impl Iterator<Item = (TileId, Entity)> + '_ {
         self.drawn.iter().map(|(t, e)| (*t, *e))
@@ -339,6 +352,7 @@ pub(crate) fn sync_map_screen(
     images: Res<Assets<Image>>,
     computed: Query<&ComputedNode>,
     mut nodes: Query<(&mut Node, &mut UiTransform)>,
+    mut seen: Query<&mut Visibility>,
     mut screens: Query<(&mut MapScreen, &mut MapScreenParts)>,
 ) {
     for (mut screen, mut parts) in &mut screens {
@@ -390,22 +404,29 @@ pub(crate) fn sync_map_screen(
                 commands.entity(entity).despawn();
             }
             parts.labels = screen.labels.iter().map(|l| {
-                let entity = commands.spawn((label("sf-map-name", "", &colors), Pickable::IGNORE, ChildOf(parts.names))).id();
-                // Centred on its place, whatever its width.
-                let node = Node { position_type: PositionType::Absolute, ..Node::default() };
+                let min = at(l.at);
+                let node = Node { position_type: PositionType::Absolute, left: Val::Px(min.x), top: Val::Px(min.y), ..Node::default() };
+                // Centred on its place, whatever its width; hidden until it has one.
                 let centred = UiTransform { translation: Val2::percent(-50.0, -50.0), ..UiTransform::IDENTITY };
-                commands.entity(entity).insert((node, centred));
-                set_label(&mut commands, entity, l.text.clone(), colors.text);
+                let entity = commands.spawn((label("sf-map-name", "", &colors), TextLayout::no_wrap(), Pickable::IGNORE, ChildOf(parts.names))).id();
+                commands.entity(entity).insert((node, centred, Visibility::Hidden));
+                set_label(&mut commands, entity, l.text.clone(), colors.ink);
                 entity
             }).collect();
             parts.seen.clone_from(&screen.labels);
+            continue;
         }
+        let boxes = parts.labels.iter().zip(&screen.labels).filter_map(|(entity, l)| {
+            let size = computed.get(*entity).map(|c| c.size() * c.inverse_scale_factor()).ok().filter(|s| s.min_element() > 0.0)?;
+            screen.view.label(l.id.clone(), l.priority, l.at, size, screen.viewport)
+        });
+        let placed: HashSet<RecordId> = declutter(boxes.collect(), screen.params.label_gap_px).into_iter().map(|l| l.id).collect();
         for (entity, name) in parts.labels.iter().zip(&screen.labels) {
-            let min = at(name.at);
             if let Ok((mut node, ..)) = nodes.get_mut(*entity) {
-                put(&mut node, min, None);
-            } else {
-                commands.entity(*entity).insert(Node { position_type: PositionType::Absolute, left: Val::Px(min.x), top: Val::Px(min.y), ..Node::default() });
+                put(&mut node, at(name.at), None);
+            }
+            if let Ok(mut visibility) = seen.get_mut(*entity) {
+                visibility.set_if_neq(if placed.contains(&name.id) { Visibility::Inherited } else { Visibility::Hidden });
             }
         }
     }

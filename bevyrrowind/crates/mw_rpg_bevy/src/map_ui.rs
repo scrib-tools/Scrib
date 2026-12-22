@@ -4,17 +4,25 @@
 //!
 //! - [`MapData`]: the layer as it was baked and where its tiles are, read once at the start. No layer (a test level, a
 //!   generated world): the action answers with a line instead of a map. No bake: the map opens empty and says what to run.
+//! - [`MapPlaces`]: the places, kinds and regions, from the exterior's records ([`mw_world::map::MapWorld`]: one place per
+//!   name, however many cells carry it) and from `sf.map.place` / `sf.map.region` records, which win. [`index_places`] turns
+//!   them into the [`MapBookRes`] the framework discovers places with.
 //! - `sf_map_bevy::MapMarks` holds what a map marks, for this screen and any later surface: [`follow`] writes the player's
-//!   last place outside when it changes; a quest tracker writes the target.
+//!   last place outside when it changes; a quest tracker writes the target. It also says where the player explores
+//!   (`MapExplorers`): outside only, nothing is discovered indoors.
+//! - `ShowMap` in a dialogue result discovers every place whose name starts with its prefix ([`show_map`]).
 //!
-//! While the map is closed only [`follow`] (when the player's place changed) and [`toggle`]'s read of the UI actions run.
+//! While the map is closed: [`follow`] when the player's place changed, [`toggle`]'s read of the UI actions, and the
+//! framework's `apply_map` in `FixedUpdate`, which returns at once unless the player moved.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
-use bevy_log::warn;
+use bevy_log::{info, warn};
 use bevy_math::Vec2;
 use bevy_transform::prelude::GlobalTransform;
 use mw_game_core::player::PlayerMode;
@@ -22,21 +30,28 @@ use mw_player_bevy::hud::heading_degrees;
 use sf_bake::{Manifest, Store};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
-use sf_map::{MapLayer, MapLayerId, TileId};
+use sf_map::{MapBook, MapCommand, MapLayer, MapLayerId, MapPlace, MapRegion, PlaceFilter, PlaceKind, RevealRecord, TileId};
 use sf_map_bake::{INDEX_FORMAT, MAP_INDEX, MAP_TILE, MapIndex, index_subject, tile_subject};
-use sf_map_bevy::{MapMarks, MapSettings, MapSpot};
+use sf_map_bevy::{MapBookRes, MapCommandMsg, MapExplorers, MapMarks, MapRevealRes, MapSettings, MapSpot};
 use sf_model_bevy::baked_path;
-use sf_records::RecordDb;
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::PlayerId;
+use sf_tunables_bevy::TunableSystems;
 use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{LoadingScreen, MapScreen, MapTiles, ScreenSystems};
+use sf_ui_screens::{LoadingScreen, MapLabel, MapScreen, MapTiles, ScreenSystems};
 use sf_world_bevy::PlayerPlace;
+
+use crate::dialogue::crime_hooks::ShowMapRequest;
 
 /// The map's screen id.
 pub const MAP: &str = "map";
 /// The file extension of a baked tile (`baked://map.tile/<subject>.ktx2`), for the source's step table.
 // content: code (a file format)
 pub const TILE_EXT: (&str, &str) = (MAP_TILE, "ktx2");
+
+/// Whose map it is. TODO(net): the player at this machine.
+const ME: PlayerId = PlayerId::HOST;
 
 const SCREENS: &str = r#"
 [[define]]
@@ -52,11 +67,36 @@ pub struct MapData {
     pub layer: MapLayer,
     /// The baked pyramid; `None`: no map was made yet.
     pub index: Option<Arc<MapIndex>>,
+    places: MapPlaces,
+}
+
+/// What [`index_places`] builds the [`MapBookRes`] from.
+#[derive(Resource, Clone, Debug, Default)]
+struct MapPlaces {
+    kinds: BTreeMap<RecordId, PlaceKind>,
+    places: BTreeMap<RecordId, MapPlace>,
+    regions: BTreeMap<RecordId, MapRegion>,
+    reveals: BTreeMap<RecordId, RevealRecord>,
+}
+
+impl MapPlaces {
+    fn load(db: &RecordDb, derived: mw_world::map::MapWorld) -> Self {
+        let mut out = Self {
+            kinds: db.iter::<PlaceKind>().map(|(i, v)| (i.clone(), v.clone())).collect(),
+            places: derived.places.into_iter().map(|p| (p.id.clone(), p)).collect(),
+            regions: derived.regions.into_iter().map(|r| (r.id.clone(), r)).collect(),
+            reveals: db.iter::<RevealRecord>().map(|(i, v)| (i.clone(), v.clone())).collect(),
+        };
+        out.places.extend(db.iter::<MapPlace>().map(|(i, v)| (i.clone(), v.clone())));
+        out.regions.extend(db.iter::<MapRegion>().map(|(i, v)| (i.clone(), v.clone())));
+        out
+    }
 }
 
 impl MapData {
-    /// The records' map layer with what the bake made of it. `None`: no layer, or no land to draw.
+    /// The records' map layer with what the bake made of it, and its places. `None`: no layer, or no land to draw.
     pub fn load(db: &RecordDb, store: &Store, manifest: &Manifest) -> Option<Self> {
+        let started = Instant::now();
         // One layer: the bake draws the exterior on every one (`mw_bake::map`).
         let (id, record) = db.iter::<MapLayer>().next()?;
         let mut layer = MapLayer { id: MapLayerId(id.clone()), ..record.clone() };
@@ -65,16 +105,19 @@ impl MapData {
             .and_then(|digest| store.get(&digest).ok())
             .and_then(|bytes| MapIndex::decode(&bytes).ok())
             .filter(|i| i.format == INDEX_FORMAT);
+        let world = mw_world::map::MapWorld::build(db, &layer.id);
         if let Some(i) = &index {
             // Coarsened to its budget: the tiles' own resolution, never the record's.
             (layer.bounds_m, layer.m_per_px) = (i.bounds_m, i.m_per_px);
         } else {
             warn!("map: {} has no baked map; run `bevyrrowind bake --only-map`", layer.id.0.as_str());
             if layer.bounds_m.size().min_element() <= 0.0 {
-                layer.bounds_m = mw_world::map::MapWorld::build(db, &layer.id).bounds?;
+                layer.bounds_m = world.bounds?;
             }
         }
-        Some(Self { layer, index: index.map(Arc::new) })
+        let places = MapPlaces::load(db, world);
+        info!("map: {} places and {} regions, read in {:.1} ms", places.places.len(), places.regions.len(), started.elapsed().as_secs_f64() * 1e3);
+        Some(Self { layer, index: index.map(Arc::new), places })
     }
 
     /// The asset path of a baked tile.
@@ -91,14 +134,17 @@ impl MapData {
 
 /// Registers the host; after the UI registry exists. `data`: `None` where there is no map.
 pub fn add(app: &mut App, data: Option<MapData>) {
-    app.add_plugins(sf_map_bevy::MapPlugin);
-    if let Some(data) = data {
-        app.insert_resource(data);
+    app.add_plugins(sf_map_bevy::MapPlugin).add_message::<ShowMapRequest>();
+    if let Some(mut data) = data {
+        app.insert_resource(std::mem::take(&mut data.places)).insert_resource(data);
     }
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
         registry.0.extend_screens(&screens());
     }
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>);
+    // Once, before anything of the first `Update` (a load) needs the book.
+    app.add_systems(PreUpdate, index_places.after(TunableSystems::Bind).run_if(resource_exists::<MapPlaces>));
+    app.add_systems(Update, show_map.run_if(on_message::<ShowMapRequest>.and_then(resource_exists::<MapData>)));
     app.add_systems(
         Update,
         (
@@ -119,14 +165,39 @@ fn screens() -> UiRegistry {
     UiRegistry::build(&db).0
 }
 
-/// The player's place outside → the mark. Indoors the last one stays: where they went in.
+/// The places and the settled tunables (a fog cell's size, the default discovery radius) → the [`MapBookRes`].
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn follow(place: Res<PlayerPlace>, data: Res<MapData>, mut marks: ResMut<MapMarks>) {
-    let Some(at) = place.location.as_ref().filter(|l| l.worldspace == mw_world::ids::exterior()) else { return };
+fn index_places(mut commands: Commands, data: Res<MapData>, mut places: ResMut<MapPlaces>, settings: Res<MapSettings>) {
+    let MapPlaces { kinds, places, regions, reveals } = std::mem::take(&mut *places);
+    let (book, issues) = MapBook::build([(data.layer.id.0.clone(), data.layer.clone())], kinds, places, regions, reveals, &settings.0);
+    for issue in issues {
+        warn!("map: {issue:?}");
+    }
+    commands.insert_resource(MapBookRes(book));
+    commands.remove_resource::<MapPlaces>();
+}
+
+/// `ShowMap "prefix"`: the places whose name starts with it are known from now on (their names, not the land around them).
+fn show_map(mut asked: MessageReader<ShowMapRequest>, mut out: MessageWriter<MapCommandMsg>) {
+    out.write_batch(asked.read().map(|r| MapCommandMsg(MapCommand::Discover { player: ME, filter: PlaceFilter::NamePrefix(r.prefix.clone()) })));
+}
+
+/// The player's place outside → the mark, and where they explore. Indoors the last mark stays (where they went in) and
+/// nothing is explored; nor by the free camera.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn follow(place: Res<PlayerPlace>, mode: Option<Res<PlayerMode>>, data: Res<MapData>, mut marks: ResMut<MapMarks>, mut explorers: ResMut<MapExplorers>) {
+    let outside = place.location.as_ref().filter(|l| l.worldspace == mw_world::ids::exterior() && mode.is_some_and(|m| m.on));
+    let Some(at) = outside else {
+        if explorers.iter().next().is_some() {
+            explorers.remove(ME);
+        }
+        return;
+    };
     let pos = at.pos.to_f64();
     #[allow(clippy::cast_possible_truncation, reason = "layer metres")]
     let at = Vec2::new(pos.x as f32, pos.z as f32);
     marks.here = Some(MapSpot { layer: data.layer.id.clone(), at });
+    explorers.set(ME, data.layer.id.clone(), at);
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -173,9 +244,17 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks and the camera's heading (the compass's).
+/// The open map follows the marks, the camera's heading (the compass's) and what the player discovered.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn show(marks: Res<MapMarks>, cameras: Query<&GlobalTransform, With<PlayerCamera>>, mut screens: Query<&mut MapScreen>) {
+fn show(
+    marks: Res<MapMarks>,
+    book: Option<Res<MapBookRes>>,
+    known: Res<MapRevealRes>,
+    localizer: Option<Res<UiLocalizer>>,
+    cameras: Query<&GlobalTransform, With<PlayerCamera>>,
+    mut screens: Query<&mut MapScreen>,
+    mut zoom: Local<f32>,
+) {
     let heading = cameras.iter().next().and_then(|t| heading_degrees(*t.forward())).unwrap_or(0.0);
     for mut screen in &mut screens {
         let on = |spot: &Option<MapSpot>| spot.as_ref().filter(|s| s.layer == screen.layer.id).map(|s| s.at);
@@ -183,7 +262,23 @@ fn show(marks: Res<MapMarks>, cameras: Query<&GlobalTransform, With<PlayerCamera
         if screen.here != here || screen.target != target {
             (screen.here, screen.target) = (here, target);
         }
+        // The names change with the zoom (a kind's range), a discovery or the language.
+        let zoomed = screen.view().zoom.to_bits() != zoom.to_bits();
+        if let Some(book) = &book
+            && (zoomed || screen.is_added() || known.is_changed() || localizer.as_ref().is_some_and(DetectChanges::is_changed))
+        {
+            *zoom = screen.view().zoom;
+            screen.labels = names(&screen, &book.0, &known, localizer.as_deref());
+        }
     }
+}
+
+/// The names of the places the player knows. A place of the game's data has its name as it is written there, one of a map
+/// record may name a text of the language files.
+fn names(screen: &MapScreen, book: &MapBook, known: &MapRevealRes, localizer: Option<&UiLocalizer>) -> Vec<MapLabel> {
+    let text = |key: &str| localizer.map_or_else(|| key.to_owned(), |l| l.0.format(key, None).into_owned());
+    let label = |p: &MapPlace| MapLabel { id: p.id.clone(), priority: book.kind_of(p).label_priority, text: text(&p.name.0), at: p.pos };
+    screen.view().named_places(book, known, ME).map(label).collect()
 }
 
 #[cfg(test)]

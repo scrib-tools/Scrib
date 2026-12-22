@@ -36,6 +36,16 @@ fn shown(ui: &Ui, entity: Entity) -> bool {
     ui.world().get::<Node>(entity).unwrap().display != Display::None
 }
 
+fn name(text: &str, priority: u8, at: Vec2) -> MapLabel {
+    MapLabel { id: sf_records::RecordId::new(text), priority, text: text.into(), at }
+}
+
+/// The names one can read now.
+fn read(ui: &Ui, root: Entity) -> Vec<String> {
+    let visible = |e: Entity| ui.world().get::<Visibility>(e) != Some(&Visibility::Hidden);
+    parts(ui, root).names().filter(|(_, e)| visible(*e)).map(|(l, _)| l.text.clone()).collect()
+}
+
 fn change(ui: &mut Ui, root: Entity, f: impl FnOnce(&mut MapScreen)) {
     f(&mut ui.world_mut().get_mut::<MapScreen>(root).unwrap());
     ui.frames(3);
@@ -150,12 +160,33 @@ fn names_and_the_notice_are_read_and_a_new_list_replaces_the_old() {
     let mut ui = Ui::new();
     let mut s = screen();
     s.notice = "Nobody drew this map".into();
-    s.labels = vec![MapLabel { text: "Old Mill".into(), at: Vec2::new(300.0, -200.0) }];
+    s.labels = vec![name("Old Mill", 1, Vec2::new(300.0, -200.0))];
     let root = ui.open("lockpick", s);
     let text = ui.text_of(root);
     assert!(text.contains("Nobody drew this map") && text.contains("Old Mill"), "{text}");
     assert_eq!(parts(&ui, root).drawn().count(), 0, "no pictures, and it still opens");
-    change(&mut ui, root, |s| s.labels = vec![MapLabel { text: "Ford".into(), at: Vec2::ZERO }]);
+    change(&mut ui, root, |s| s.labels = vec![name("Ford", 1, Vec2::ZERO)]);
     let text = ui.text_of(root);
     assert!(text.contains("Ford") && !text.contains("Old Mill"), "{text}");
+}
+
+/// Boxes come from the texts as they were laid out: of two in each other's way the higher priority stays, and zooming in
+/// makes room for both.
+#[test]
+fn names_that_would_overlap_give_way_and_come_back_with_room() {
+    let mut ui = Ui::new();
+    let mut s = screen();
+    s.labels = vec![name("Old Mill by the River", 1, Vec2::new(300.0, -200.0)), name("Great Harbour", 5, Vec2::new(320.0, -200.0)), name("Far Ford", 1, Vec2::new(300.0, 100.0))];
+    let root = ui.open("lockpick", s);
+    ui.frames(3);
+    assert_eq!(read(&ui, root), ["Great Harbour", "Far Ford"]);
+    let node = parts(&ui, root).names().nth(1).unwrap().1;
+    let (view, size) = { let s = ui.world().get::<MapScreen>(root).unwrap(); (s.view().clone(), s.viewport()) };
+    assert!(middle(&ui, node).distance(view.world_to_screen(Vec2::new(320.0, -200.0), size)) < 1.5, "centred on its place");
+    change(&mut ui, root, |s| {
+        s.labels[1].at = Vec2::new(320.0, -170.0);
+        s.zoom(10.0, None);
+    });
+    ui.frames(3);
+    assert!(read(&ui, root).contains(&"Old Mill by the River".to_owned()), "{:?}", read(&ui, root));
 }

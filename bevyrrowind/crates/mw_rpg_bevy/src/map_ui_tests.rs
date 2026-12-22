@@ -10,9 +10,10 @@ use bevy::prelude::*;
 use mw_game_core::player::PlayerMode;
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
-use sf_map::{MapLayer, MapLayerId, Rect2, TileId};
+use mw_world::map::{CELL_M, PlaceRule};
+use sf_map::{MapLayer, MapLayerId, PlaceKind, Rect2, TileId};
 use sf_map_bake::{INDEX_FORMAT, MapIndex, index_subject, tile_subject};
-use sf_map_bevy::{MapMarks, MapSpot};
+use sf_map_bevy::{MapBookRes, MapExplorers, MapMarks, MapSpot};
 use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_records::{RecordDb, RecordId};
 use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
@@ -20,7 +21,10 @@ use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_ui_screens::MapScreen;
 use sf_world_bevy::{PlayerPlace, WorldspaceId};
 
+use tes3::esp::{Cell, CellFlags};
+
 use super::{MAP, MapData, TILE_EXT};
+use crate::dialogue::crime_hooks::ShowMapRequest;
 
 /// Dots, as the shipped ids have.
 const LAYER: &str = "made.up.layer.land";
@@ -36,7 +40,42 @@ fn records() -> RecordDb {
     let source = db.add_source("made up", &[]);
     let layer = MapLayer { id: MapLayerId::new(""), bounds_m: land(), reveal_cell_m: None, m_per_px: 1.0, style: RecordId::new(STYLE) };
     db.define(source, RecordId::new(LAYER), layer).unwrap();
+    // A town over four cells, a mill of one, a cellar that is no place outside.
+    mw_records::register_kinds(&mut db).unwrap();
+    mw_world::map::register_kinds(&mut db).unwrap();
+    let cells = [("Ashfen", (0, 0)), ("Ashfen", (1, 0)), ("Ashfen", (0, 1)), ("Ashfen", (1, 1)), ("Old Mill", (5, 0)), ("Ashfen, Cellar", (0, 0))];
+    for (i, (name, grid)) in cells.into_iter().enumerate() {
+        let mut cell = Cell { name: name.into(), ..Cell::default() };
+        cell.data.grid = grid;
+        if name.contains(',') {
+            cell.data.flags |= CellFlags::IS_INTERIOR;
+        }
+        db.define(source, RecordId::new(&format!("cell{i}")), cell).unwrap();
+    }
+    db.define(source, RecordId::new("any"), PlaceRule { kind: "spot".into(), ..PlaceRule::default() }).unwrap();
+    // No zoom range: without a window the map has no size, so no zoom.
+    let kind = PlaceKind { label_priority: 1, zoom_min: None, icon: String::new(), label_class: String::new(), zoom_max: None, compass: sf_map::CompassRule::Never, reveals_footprint: false };
+    db.define(source, RecordId::new("spot"), kind).unwrap();
     db
+}
+
+/// The middle of a cell, as world x and z.
+fn cell_middle(x: f64, y: f64) -> (f64, f64) {
+    ((x + 0.5) * f64::from(CELL_M), -(y + 0.5) * f64::from(CELL_M))
+}
+
+fn walk_to(app: &mut App, x: f64, y: f64) {
+    let (x, z) = cell_middle(x, y);
+    stand(app, mw_world::ids::exterior(), x, z);
+    app.world_mut().run_schedule(FixedUpdate);
+}
+
+/// The names on the map, opened and closed again.
+fn names(app: &mut App) -> Vec<String> {
+    press(app, KeyCode::KeyM);
+    let names = screen(app).labels.iter().map(|l| l.text.clone()).collect();
+    press(app, KeyCode::KeyM);
+    names
 }
 
 /// A bake that had to coarsen the layer to 4 m a pixel, with its one top tile.
@@ -158,6 +197,45 @@ fn the_marks_follow_the_player_outside_stay_indoors_and_a_target_shows() {
     app.world_mut().resource_mut::<MapMarks>().target = Some(MapSpot { layer: MapLayerId::new("elsewhere"), at: Vec2::ZERO });
     app.update();
     assert_eq!(screen(&mut app).target, None, "on another map");
+}
+
+#[test]
+fn a_town_of_many_cells_is_one_name_once_the_player_was_there() {
+    let mut app = playing(Some(unbaked()), None);
+    assert_eq!(app.world().resource::<MapBookRes>().0.places().len(), 2, "the town and the mill");
+    walk_to(&mut app, 10.0, 10.0);
+    assert!(names(&mut app).is_empty(), "nothing found yet");
+    walk_to(&mut app, 0.0, 0.0);
+    walk_to(&mut app, 1.0, 1.0);
+    assert_eq!(names(&mut app), ["Ashfen"]);
+    // Found while the map is open: the name comes without reopening it.
+    press(&mut app, KeyCode::KeyM);
+    walk_to(&mut app, 5.0, 0.0);
+    app.update();
+    assert_eq!(screen(&mut app).labels.len(), 2);
+}
+
+#[test]
+fn nothing_is_found_indoors_or_by_the_free_camera() {
+    let mut app = playing(Some(unbaked()), None);
+    walk_to(&mut app, 10.0, 10.0);
+    let (x, z) = cell_middle(5.0, 0.0);
+    stand(&mut app, WorldspaceId::new("some cellar"), x, z);
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(app.world().resource::<MapExplorers>().iter().count(), 0);
+    app.world_mut().resource_mut::<PlayerMode>().on = false;
+    walk_to(&mut app, 5.0, 0.0);
+    app.world_mut().resource_mut::<PlayerMode>().on = true;
+    assert!(names(&mut app).is_empty());
+}
+
+#[test]
+fn a_dialogue_that_shows_a_place_puts_its_name_on_the_map() {
+    let mut app = playing(Some(unbaked()), None);
+    app.world_mut().write_message(ShowMapRequest { prefix: "old m".into() });
+    app.update();
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(names(&mut app), ["Old Mill"]);
 }
 
 /// The subject has `|` and dots: it goes through the asset path, the baked source and the picture loader.

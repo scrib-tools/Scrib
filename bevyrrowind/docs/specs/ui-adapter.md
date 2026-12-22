@@ -119,7 +119,7 @@ Framework: `superfargoth/docs/specs/menus.md` and `video.md`; research
 ### Map (MAP5)
 
 Framework: `superfargoth/docs/specs/map.md` ("Adapter contract"). Built 2026-12-22: the plain screen with tiles, arrow and one target
-(`map_ui.rs`, wiki `engine/map.md`); places, cover and save are not wired yet. Decided by the agents, owner to confirm: it opens
+(`map_ui.rs`, wiki `engine/map.md`); places and their names are wired, cover and save not yet. Decided by the agents, owner to confirm: it opens
 centred on the player, 2 km wide; the arrow shows the camera's heading, as the compass; indoors it stays where the player went in;
 no map (test level, generated world) = a toast, no bake = the map opens and says what to run; Q / E and LB / RB zoom.
 
@@ -133,7 +133,7 @@ no map (test level, generated world) = a toast, no bake = the map opens and says
 - **Reveal:** Classic: exploration only, reveal cell = one exterior cell, painted on entry, no compass. Modern:
   `map.reveal.radius_m` plus `RevealRecord`s from bought region maps and guides (owner Q3, 2026-11-25), compass on,
   places only (`QuestMarkers::None`).
-- **Scripts:** `ShowMap "prefix"` -> `Discover { NamePrefix }`, `FillMap` -> `Discover { All }` (labels, not fog;
+- **Scripts:** `ShowMap "prefix"` -> `Discover { NamePrefix }` (built: `map_ui.rs` `show_map`), `FillMap` -> `Discover { All }` (labels, not fog;
   OpenMW file + commit cited in MAP3c); `EnableMapMenu` -> the map screen availability flag (chargen).
 
 ## Books and scrolls: markup → rich text
