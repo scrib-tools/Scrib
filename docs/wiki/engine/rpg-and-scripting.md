@@ -160,7 +160,7 @@ Resources, events, exclusive systems for script slots. No Bevy scripting crate.
 blow the shield `raw`, a hurt the worn piece at the struck place `absorbed` rounded up (no creature's blow). Condition = stack attribute
 `mw.health`, absent = whole. `Piece::wear` is the one place gear breaks (bashing uses it too): at 0 the piece comes off, stays in the bag,
 `ItemBroke` -> toast; `item_use` refuses a broken piece until repaired. A worn piece works as well as a new one until then.
-Test scene: `level-gear-wear` (CB-26).
+Test scene: `level-gear-wear` (WR-1).
 
 **Skill use (S9)**: `mw_player_bevy/src/skill_use.rs` (`combat_uses`, `movement_uses`, `raise_toasts`, FixedUpdate): the player's hits, held blows, blows taken, run/swim seconds and jumps push `StatOp::UseSkill` (a blow taken trains armour only when it dealt damage); `mw_stats::OpenMwSkillUse` does progress, raise and the level tally; a raise pushes the `skill-raised` toast. Elsewhere: falls (`mw_rpg_bevy/src/fall.rs` `player_falls`: on the player body's `Land`, `sf_action` `BodyMemory::fall_height` in units into `mw_stats::fall_outcome`, OpenMW's GMST rule: health `PoolAdjust` and `Acrobatics_Fall` 1 when within acrobatics x fatigue term; knockdown not built, BG-345), spell casts (`mw_rpg_bevy::cast::spell_skill_uses`), Security from the crime host's `LockSkillUsed` (`mw_crime_bevy::security_uses`), Sneak (`mw_player_bevy/src/sneak_use.rs` `sneak_uses`, after the AI sight: OpenMW's `fSneakUseDelay` timer over observers within `fSneakUseDist`; an observer's `sf_ai` meter says noticed (band Alerted, or any recent contact of an unconcerned observer) or avoided (a contact within `skill_use.sneak_contact_s` of a concerned one below Alerted); `mw_ai::awareness_check` is not called). 
 

@@ -1,4 +1,4 @@
-//! The worn-out gear level's reach (`levels/gear-wear.ron`, scene `level-gear-wear`, check CB-26): the level and its panel
+//! The worn-out gear level's reach (`levels/gear-wear.ron`, scene `level-gear-wear`, check WR-1): the level and its panel
 //! load, the scene switches the wear on, the player has the level's gear on at its conditions and in their hands, and
 //! ordinary blows break every piece of it. The records are made up under the level's ids; the real ones need an install.
 use std::sync::Arc;
@@ -89,7 +89,7 @@ impl Fight {
         }));
         crate::level::hold(&mut app);
         app.update();
-        let on = on_in_the_scene("level-gear-wear", LEVEL, "CB-26", SWITCH);
+        let on = on_in_the_scene("level-gear-wear", LEVEL, "WR-1", SWITCH);
         app.world_mut().write_message(SetTunable::new(SWITCH, on.to_string(), SetBy::Console));
 
         let body = HitMaterial { body: vec![TagId::of("flesh"); ARMOUR_SLOTS.len()], guard: None };
@@ -157,7 +157,7 @@ fn the_worn_out_gear_level_and_its_panel_load() {
     assert_eq!(level.player_held, [SWORD], "the partner's sword, the one the blade was measured on");
     let kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     assert_eq!(kit.tunables().collect::<Vec<_>>(), [SWITCH]);
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["CB-26"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WR-1"]);
 }
 
 /// The player has the level's gear on, each piece at its condition, and in their hands instead of `player_held`.
@@ -217,7 +217,7 @@ fn ordinary_blows_break_every_piece_and_it_stays_off() {
 
 /// Over the real install: every id is there and goes on, its condition below what the piece has when whole.
 #[test]
-#[ignore = "needs a Morrowind install; proves what check CB-26 asks for is on the player"]
+#[ignore = "needs a Morrowind install; proves what check WR-1 asks for is on the player"]
 fn real_install_the_gear_goes_on_worn_out() {
     let db = mw_testkit::vanilla().expect("a Morrowind install").db.clone();
     let mut rpg = Rpg::new(db.clone()).expect("rpg host");

@@ -276,7 +276,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Reach: `mw_exterior_bevy` `level/known_tests.rs` with a made-up spell and target; the level's own ids (`fireball`, `vodunius nuccius`)
   only on an install (`real_install_the_ranges_spell_flies_and_its_target_lives`). Status: awaiting owner.
 
-### CB-26: Gear that breaks in a fight (BG-395)
+### WR-1: Gear that breaks in a fight (BG-395)
 
 - `bevyrrowind scene level-gear-wear` (10:00, clear, camera `behind`; the scene turns `mw.rules.item_wear` on, it stays off in the game).
 - Built: hits wear your sword, blocked blows your shield, blows you take the piece of armour they meet. At 0 the piece comes off, a message

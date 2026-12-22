@@ -650,7 +650,7 @@ Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's r
 a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
 and on the panel. Proof: `level/alchemy_lab_tests.rs`.
 
-## Worn-out gear (BG-395, 2026-12-22; awaiting owner, CB-26)
+## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
 
 Scene `level-gear-wear` (`levels/gear-wear.ron` + `.kit.ron`): a 24 m floor, the sparring partner 3 m ahead, the player in iron that is nearly
 worn out (`player_worn`: sword 5, tower shield 30, cuirass 3, boots 2, helmet 1; guesses). `mw.rules.item_wear` is on in the scene and on the

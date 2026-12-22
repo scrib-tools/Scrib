@@ -1167,7 +1167,7 @@
             description: "Greybox for gear that breaks in a fight: the player in nearly worn-out iron 3 m from the sparring partner, wear switched on (cameras: behind, side; F draws, LMB strikes, hold RMB for the shield, Insert kit panel: wear on / off)",
             look_for: "after a few hits the sword breaks, after a few blocks the shield, and blows taken break the helmet, the cuirass and the boots: a message each time, the piece is gone from the hand or the body, lies in the bag and cannot be put on again",
             flags: ["--set", "mw.rules.item_wear=true"],
-            checks: ["CB-26"],
+            checks: ["WR-1"],
         ),
         (
             name: "level-robe-walk",

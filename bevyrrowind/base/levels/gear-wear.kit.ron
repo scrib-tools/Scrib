@@ -7,7 +7,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "CB-26", look_for: "Draw the sword and hit the partner until it breaks, block until the shield breaks, then let the partner hit you. Open your bag and try to put a broken piece back on. There is no smith here: repairing is not part of this look", questions: [
+    ( id: "WR-1", look_for: "Draw the sword and hit the partner until it breaks, block until the shield breaks, then let the partner hit you. Open your bag and try to put a broken piece back on. There is no smith here: repairing is not part of this look", questions: [
       "Do you notice at once that a piece broke, and which one?",
       "Does the broken piece leave your hand or body cleanly, and does the fight go on without a hitch?",
       "In the bag, is it clear why the broken piece cannot be put on?",

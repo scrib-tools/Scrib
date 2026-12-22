@@ -608,7 +608,7 @@ made for it and the `live_only` routing above never runs. The same hole covers f
 - **Classic rules** (C5): OpenMW's melee hit is a reach and angle test with no per-bone shapes; the classic resolver
   keeps that (bound capsule only); hurt shapes serve the modern rules.
 
-*As built (BG-395, wear) (2026-12-22, headless tests; look: CB-26, scene `level-gear-wear`, awaiting owner):* `mw_rpg_bevy/src/wear.rs`, tests `wear_tests.rs`; ported from OpenMW `ca5e2576`
+*As built (BG-395, wear) (2026-12-22, headless tests; look: WR-1, scene `level-gear-wear`, awaiting owner):* `mw_rpg_bevy/src/wear.rs`, tests `wear_tests.rs`; ported from OpenMW `ca5e2576`
 (files in the module docs). Behind `mw.rules.item_wear`, off. Weapon by its blow, shield by the blow it held, armour by what it took off, on
 the piece the hit met (`StruckMaterial::place`: eight equal places, where OpenMW weighs them and may pick the shield). Decided by the agents,
 owner to confirm: only the player's gear wears; a toast at 0 (OpenMW says nothing); a swing that misses wears nothing; a broken guard counts

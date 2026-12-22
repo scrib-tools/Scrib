@@ -1,5 +1,5 @@
 // Synthetic test level (docs/specs/test-levels.md): gear that breaks in a fight (combat-adapter.md "As built (BG-395, wear)",
-// scene `level-gear-wear`, check CB-26). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. An open floor, the
+// scene `level-gear-wear`, check WR-1). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. An open floor, the
 // player 3 m in front of the sparring partner (a spawn named `sparring*`, as in `sparring.ron`), dressed in iron that is
 // nearly worn out. The scene switches `mw.rules.item_wear` on. No smith: this shows breaking, not the repair.
 // Item ids: `sparring.ron` and `inventory.ron`. `level/gear_wear_lab_tests.rs` fights with them.
