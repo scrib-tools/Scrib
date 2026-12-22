@@ -235,7 +235,27 @@ struct PlayerExtV2 {
 #[derive(Serialize, Deserialize)]
 struct PlayerExtV3 {
     view: ViewChoice,
-    identity: Option<PlayerIdentity>,
+    identity: Option<PlayerIdentityV3>,
+}
+
+/// [`PlayerIdentity`] at v3: its own struct, so a field added to today's leaves v3 saves readable.
+#[derive(Serialize, Deserialize)]
+struct PlayerIdentityV3 {
+    name: String,
+    race: RecordId,
+    female: bool,
+    class: RecordId,
+    birthsign: Option<RecordId>,
+}
+
+impl From<PlayerExtV3> for PlayerExt {
+    fn from(old: PlayerExtV3) -> Self {
+        let identity = old.identity.map(|i| {
+            let PlayerIdentityV3 { name, race, female, class, birthsign } = i;
+            PlayerIdentity { name, race, female, class, birthsign }
+        });
+        Self { view: old.view, identity, ..Self::default() }
+    }
 }
 
 /// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
@@ -247,7 +267,7 @@ struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
     let decoded = match blob.version {
         ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, ..PlayerExt::default() }),
-        3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: e.identity, ..PlayerExt::default() }),
+        3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(PlayerExt::from),
         PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
@@ -1322,7 +1342,9 @@ mod tests {
             class: RecordId::new("zorpist"),
             birthsign: Some(RecordId::new("zorpsign")),
         };
-        let v3 = PlayerExtV3 { view: ViewChoice::ThirdPerson, identity: Some(who.clone()) };
+        let id = RecordId::new;
+        let identity = PlayerIdentityV3 { name: "Made Up".into(), race: id("zorpfolk"), female: true, class: id("zorpist"), birthsign: Some(id("zorpsign")) };
+        let v3 = PlayerExtV3 { view: ViewChoice::ThirdPerson, identity: Some(identity) };
         assert_eq!(sf_save_bevy::sf_save::encode(&v3), V3_BLOB, "what this build takes for version 3");
         let root = temp_root("before-books");
         let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);

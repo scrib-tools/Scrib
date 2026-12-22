@@ -559,6 +559,15 @@ impl AwarenessMeter {
         })
     }
 
+    /// Forgets `target` at once, with what is still to be told about it (a flight that ended: no search for the one it
+    /// ran from); whether it was known.
+    pub fn forget(&mut self, target: PerceptTarget) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.target != target);
+        self.pending.retain(|p| p.notify.about != target);
+        self.entries.len() < before
+    }
+
     /// Heard notifies awaiting delivery, in delivery order (due, then target).
     pub fn pending(&self) -> &[PendingNotify] {
         &self.pending

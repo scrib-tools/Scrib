@@ -150,6 +150,10 @@ bounty** in either preset: bounty lands only when a report is delivered ("Report
 `WitnessReaction { witness, reaction: Reaction, disposition_delta, permanent: bool }` with `Reaction = Ignore | Flee |
 Fight | Pursue | Say(topic)`. `ReactionRules` (adapter) fills them from the witness's data (alarm, fight, guard flag)
 and the offence def. The host forwards `Pursue`/`Fight`/`Flee` to the AI lane as directive requests (ai.md).
+As built 2026-12-22 (`apply_reactions`): `Fight` is a wish, the witness's temperament decides as it does for a blow: fight,
+run (`AiFleeRequest`) or stand; a `LawEnforcer` always fights. `Flee` runs. All this only with
+`ai.flight.enabled` (off by default): without it every `Fight` fights and `Flee` does nothing. A person who runs still reports (decided by the
+agents, owner to confirm).
 
 **As built (LW2, 2026-11-29):** `sf_crime/src/offence.rs`; names here win over the text above. `OffenceAttempt` adds
 `victim_aware` (OpenMW's `commitCrime` flag, read by `SeenOrVictimAware`) and `place: PlaceView` (jurisdiction, query

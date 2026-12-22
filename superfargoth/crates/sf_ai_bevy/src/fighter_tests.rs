@@ -27,7 +27,7 @@ use crate::{AiActor, AiCombat, AiConcernPlugin, AiDamaged, AiEngaged, AiFighterC
 const PLAYER_ID: CharacterId = CharacterId(1);
 
 /// An action character's components at `at` facing +Z, as a promoted fighter or the player carries them.
-fn action_body(id: u64, at: Vec3) -> (ActionBody, ActionCharacter) {
+pub(crate) fn action_body(id: u64, at: Vec3) -> (ActionBody, ActionCharacter) {
     let body = ActionBody::new(mover(at, 0.0).loco, MoverParams::default(), WorldPos::ORIGIN);
     (body, ActionCharacter::new(CharacterId(id), ActionState::new(RuleKey::of("loco")), CharacterParams::default()))
 }

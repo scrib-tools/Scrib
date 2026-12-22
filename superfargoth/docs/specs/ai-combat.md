@@ -151,6 +151,18 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   (Combat urgency) once. **Rally**: no hostile within `ai.morale.rally_m` for `ai.morale.rally_s` → a check every
   `ai.morale.rally_period_s` at bravery; pass → Wavering (combat resumes if hostility remains), fail → keep fleeing, and
   after `ai.morale.give_up_s` the hostility is dropped (goes home).
+- **As built 2026-12-22** (`sf_ai_bevy/src/flight.rs`, before the ladder): a temperament that answers a hit with Flee starts
+  a flight at once: no checks, no yield, no ally or door preference; the way is a `Goal::Away` from that one threat. It
+  adds **no hostility** (the line in "Hostility" stands), so nothing that lists the player's enemies counts the person, and
+  a load leaves nothing that would turn them into a fighter. It ends farther than `rally_m` and unseen for `rally_s` while
+  standing, or `give_up_s` after the last blow, and the actor walks home. Off in the game until
+  the owner has seen it (`ai.flight.enabled`), on in scene `level-ai`: without it a struck scholar just stands.
+- **Who starts one** (as built): a hit and a witnessed crime ask the same temperament answer (`AttackAnswers`), so whoever
+  would run from a blow runs from a crime too; the host may write `AiFleeRequest` for its own reason (a record's rating).
+- **Chased and cornered** (as built; decided by the agents, owner to confirm): `give_up_s` never ends a flight while the
+  threat is known within `rally_m` and there is somewhere to run; whoever stood for `rally_s` with the threat that near is
+  cornered and the clock ends it. A way that passes the threat nearer than `clear_m` is not taken (a dead end with the
+  attacker in the door): the actor stands and faces them until they move.
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -207,7 +219,11 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.rally_m | 20 | 5-100 m | no hostile within: may rally |
 | ai.morale.rally_s | 5 | 1-60 s | calm time before rally checks |
 | ai.morale.rally_period_s | 2 | 0.5-10 s | rally check period |
-| ai.morale.give_up_s | 30 | 5-300 s | fleeing this long: hostility dropped |
+| ai.morale.give_up_s | 30 | 1-600 s | this long after the last blow: goes home |
+| ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
+| ai.morale.clear_m | 2 | 0-20 m | a way that passes the threat nearer: not taken |
+| ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
+| ai.flight.enabled | off | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |
 | ai.morale.yield_r_m | 2.5 | 0.5-10 m | hostile this close while fleeing |
 | ai.morale.yield_s | 3 | 0.5-20 s | for this long: yield |

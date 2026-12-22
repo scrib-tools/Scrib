@@ -68,6 +68,7 @@ pub mod discovery;
 pub mod errand;
 pub mod fighter;
 pub mod exec;
+pub mod flight;
 pub mod glance;
 #[cfg(feature = "debug")]
 mod gizmos;
@@ -105,8 +106,9 @@ pub use exec::{
 pub use gizmos::AiGizmoVar;
 #[cfg(feature = "debug")]
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
-pub use combat::{AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
+pub use combat::{AttackAnswers, AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
+pub use flight::{AiFlight, AiFlightConfig, FLIGHT_TUNABLES};
 pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, AiWary, FIGHTER_TUNABLES};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
@@ -176,6 +178,8 @@ mod damage_tests;
 mod combat_tests;
 #[cfg(test)]
 mod fighter_tests;
+#[cfg(test)]
+mod flight_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
