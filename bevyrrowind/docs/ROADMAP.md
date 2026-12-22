@@ -112,14 +112,14 @@ The player can: make a character, wake up in the world, save, quit, come back to
   Merged 2026-12-22: save on quit, saves named by place, autosave options (SV-3 to SV-5 wait); damaged save fallback, thumbnails (off) and the
   headless "leave, come back" test (SV-6, SV-7 wait). Left: the owner's own "leave, come back" pass.
 - [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
-  MF-5 Apply/Revert built 2026-12-22, headless; its look comes with the display page (S3), next.
+  MF-5 Apply/Revert and the S3 display page merged 2026-12-23 (OP-2 waits). Left: S5 pages, more player rows, monitor choice, frame cap, UI scale.
 - [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
 
 ### 2. A job from start to finish
 
 The player can: get a quest, find the way with journal and map, solve it, get paid.
 
-- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
+- [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17).
   `docs/roadmaps/dialogue-quests.md`.
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
@@ -153,8 +153,8 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
   Merged 2026-12-22: the character window (pause menu, Character). The magic window (U-P6) merged. Left: a run in the game, magic items (A6).
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books and page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
-- [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair merged 2026-12-22,
-  not run in the game. Next: spell merchants, spellmaking, enchanting, alchemy; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
+- [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
+  Worn and cast-on-use items (A6) merged, off. Next: alchemy, spellmaking, enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
 - [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
 
 ### 5. Your own way

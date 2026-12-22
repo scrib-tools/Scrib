@@ -147,7 +147,7 @@ pub enum EffectOp {
     // E5 adds `scale: Option<f32>` (None = rolled magnitude, the default; Some(s) multiplies each entry's magnitude,
     // e.g. area falloff when content asks for it; combat-delivery.md "Area" keeps it off, as OpenMW)
     Cast { source: RecordId, target: Option<ActorRef>, rolls: RollSeed },  // book check, cost, chance, then Inflict
-    UseItem { item: ItemKey, source: RecordId, kind: ItemCastKind, target: Option<ActorRef>, charge: f32, rolls: RollSeed },
+    UseItem { item: ItemKey, source: RecordId, entries: EffectList, cost: Option<f32>, charge: Option<f32>, target: Option<ActorRef>, rolls: RollSeed },
     Equip { item: ItemKey, source: RecordId }, Unequip { item: ItemKey },
     Learn { source: RecordId }, Forget { source: RecordId }, Select { source: Option<RecordId> },
     End { instance: InstanceId, reason: EndReason }, EndBySource { record: RecordId }, EndByCaster { caster: ActorRef },
@@ -197,6 +197,12 @@ death for `caster_linked`), by filter (`Cure`: archetype, source tag, dispel wit
 magnitude), `Clear` (death, debug). Every path emits end ops then `Ended { reason }`. Removing an unknown instance
 is a no-op (aggregation: nothing to drift).
 
+### Worn items (as built 2026-12-22)
+
+No `Equip`/`Unequip` ops: `worn_ops` (`sf_effects/src/worn.rs`) compares what is worn with the running `ItemConstant`
+instances (item, record) and gives the `Inflict`/`End` ops; `sf_effects_bevy` runs it on `WornSources` before each tick's
+commands. Instances are saved with their rolls, not rebuilt from the loadout (the E5 question under "Saves").
+
 ## The rules seam
 
 ```rust
@@ -244,14 +250,17 @@ id; each entry lands on those within its own radius. The cast animation and its 
 
 Items: `UseItem` spends charge through `ItemModel` (charge is `sf_rpg` item state; the new value comes back as an
 event); the caller consumes `Once` items; `OnStrike` follows a landed combat hit (combat.md "The rules seam");
-`Equip`/`Unequip` keep `ItemConstant` instances equal to the loadout.
+`Equip`/`Unequip` keep `ItemConstant` instances equal to the loadout. As built (2026-12-22): the op carries the entries (an
+item's magic is no row of the source table), `charge: None` is a use that costs none (`Once`), too little is
+`CastFailed { NoCharge }`, and `ItemUsed { user, item, source, spent, tick }` replaces `ChargeChanged`: the caller takes
+`spent` off the piece it holds.
 
 ## Events (data, net rule 8)
 
 `EffectEvent`: `Applied { target, instance, effect, magnitude, caster, tick }`, `Resisted`, `Reflected { back_to }`,
 `Absorbed`, `Ended { target, instance, effect, reason: Expired | Dispelled | Cured | SourceRemoved | Unequipped |
 CasterGone | Invalid | Cleared }`, `CastSucceeded { caster, source, tick }`, `CastFailed { caster, source, reason }`,
-`CastRefused`, `PowerUsed`, `BookChanged { owner, source, added }`, `ChargeChanged { item, charge }`.
+`CastRefused`, `PowerUsed`, `BookChanged { owner, source, added }`, `ItemUsed { user, item, source, spent, tick }`.
 `EffectRequest`: `Effect { kind, phase: Start | End, target, caster, instance, index, effect, magnitude, arg,
 tick }` (a `Request` effect started or ended), `Touch { target, delivery }`, `Launch(Delivery)` (as built,
 `sf_effects/src/op.rs`).

@@ -4,10 +4,12 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, Startup, Update};
 use bevy_asset::io::memory::{Dir, MemoryAssetReader};
 use bevy_asset::io::{AssetSourceBuilder, AssetSourceId};
-use bevy_asset::{AssetApp, AssetEvent, AssetLoadFailedEvent, AssetServer, Handle};
+use bevy_asset::{
+    AssetApp, AssetEvent, AssetLoadFailedEvent, AssetServer, Assets, Handle, LoadedFolder,
+};
 use bevy_ecs::prelude::*;
 use bevy_flair::FlairPlugin;
 use bevy_flair::parser::{CssStyleLoaderErrorMode, CssStyleLoaderSetting};
@@ -16,7 +18,10 @@ use bevy_flair::style::{FlairStylePlugin, StyleSheet};
 use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
-use sf_ui_bevy::{Device, InputMode, UiRegistryRes, UiScreenRoot, UiSettings, UiStyleRoot};
+use sf_ui_bevy::{
+    Device, FallbackFontPlugin, FallbackFonts, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
+    UiStyleRoot,
+};
 
 use crate::compose::{ComposedSheet, Composition, LayerKind, asset_url};
 
@@ -29,6 +34,11 @@ pub const ROOT_SHEET: &str = "root.css";
 pub const CONTENT_SOURCE: &str = "sf_ui_content";
 /// Theme variant imported after the theme sheet while [`UiSettings::high_contrast`] is on.
 pub const HIGH_CONTRAST_VARIANT: &str = "high_contrast";
+
+/// Folder of the fonts asked for signs a theme's font lacks, in [`CONTENT_SOURCE`]: every font file in it, in order of
+/// name. The framework ships one that covers most alphabets; a mod or a game adds another by adding a file. Fonts only:
+/// Bevy gives up a folder that holds a file no loader reads (`bevy_asset` 0.20 `load_folder_internal`), so licences sit one up.
+pub const FALLBACK_FONT_DIR: &str = "framework/ui/fonts/fallback";
 
 /// Registers the two asset sources. Add it **before** `AssetPlugin` (`DefaultPlugins`), with
 /// the same kind of source the app uses for content (`sf_vfs::bevy::shared_asset_source` in a
@@ -95,6 +105,11 @@ impl Plugin for UiCssPlugin {
         // have one: every button gets it, so themes can style `:hover` (`:active` reads the
         // widget's `Pressed`, `:focus` / `:focus-visible` the input focus). Err: already required.
         let _ = app.try_register_required_components::<Button, Hovered>();
+        if !app.is_plugin_added::<FallbackFontPlugin>() {
+            app.add_plugins(FallbackFontPlugin);
+        }
+        app.add_systems(Startup, load_fallback_fonts)
+            .add_systems(Update, take_fallback_fonts);
         app.init_resource::<UiCssSheets>()
             .init_resource::<UiCssReport>()
             .init_resource::<UiCssState>()
@@ -315,6 +330,36 @@ fn compose_root(
         report.version += 1;
     }
     state.composed = Some(composed);
+}
+
+/// The folder being loaded ([`FALLBACK_FONT_DIR`]).
+#[derive(Resource)]
+struct FallbackFontFolder(Handle<LoadedFolder>);
+
+fn load_fallback_fonts(mut commands: Commands, server: Res<AssetServer>) {
+    let folder = server.load_folder(asset_url(CONTENT_SOURCE, FALLBACK_FONT_DIR));
+    commands.insert_resource(FallbackFontFolder(folder));
+}
+
+/// The folder's fonts become the [`FallbackFonts`], after those the game set itself.
+fn take_fallback_fonts(
+    folder: Option<Res<FallbackFontFolder>>,
+    folders: Res<Assets<LoadedFolder>>,
+    server: Res<AssetServer>,
+    mut fonts: ResMut<FallbackFonts>,
+    mut commands: Commands,
+) {
+    let Some(loaded) = folder.and_then(|f| folders.get(&f.0)) else {
+        return;
+    };
+    let mut found: Vec<_> = loaded
+        .handles
+        .iter()
+        .filter_map(|h| h.clone().try_typed().ok())
+        .collect();
+    found.sort_by_key(|h| server.get_path(h.id()).map(|p| p.to_string()));
+    fonts.0.extend(found);
+    commands.remove_resource::<FallbackFontFolder>();
 }
 
 /// Load failures of probe sheets become [`CssIssue`]s for their owners; a clean (re)load clears them.

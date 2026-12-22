@@ -55,6 +55,7 @@ use sf_world_bevy::{ActiveWorldspace, TravelArrived};
 
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::stats::MwStats;
+use crate::worn::Enchantments;
 
 /// The `sf.combat.projectile` record a bolt flies as when its first effect has none of its own (`base/records/projectiles.ron`):
 /// the one name the code asks for, so the file must keep it.
@@ -167,6 +168,7 @@ pub struct Launcher<'w, 's> {
     live: Option<Res<'w, LiveRecords>>,
     stats: Option<Res<'w, MwStats>>,
     sources: Option<Res<'w, SourceTableRes>>,
+    enchantments: Option<Res<'w, Enchantments>>,
     fx: Option<Res<'w, MwEffectsRes>>,
     gmst: Option<Res<'w, MwEffectGmstRes>>,
     casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Has<PlayerBody>)>,
@@ -191,7 +193,13 @@ impl Launcher<'_, '_> {
         let spec = spec(db, first.effect.as_str()).ok_or("no record says how it flies")?.clone();
         let speed = spec.own_speed_at(1.0).or_else(|| {
             let (fx, gmst) = (self.fx.as_ref()?, self.gmst.as_ref()?);
-            let all = self.sources.as_ref().and_then(|s| s.0.get(&d.source.record)).map_or(&d.entries, |s| &s.effects);
+            let id = &d.source.record;
+            // An enchantment may share its id with a spell.
+            let all = match d.source.item {
+                Some(_) => self.enchantments.as_ref().and_then(|t| t.0.get(id)).map(|e| &e.source.effects),
+                None => self.sources.as_ref().and_then(|s| s.0.get(id)).map(|s| &s.effects),
+            };
+            let all = all.unwrap_or(&d.entries);
             Some(mw_world::convert::meters(mw_effects::bolt_speed_units(&fx.0, all, &gmst.0)))
         });
         let speed = speed.filter(|v| *v > 0.0).ok_or("its speed is 0")?;
