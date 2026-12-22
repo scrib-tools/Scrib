@@ -156,3 +156,4 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 
+**Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens on the rebindable `character` action (U) or the pause menu's Character entry (the pad's way); the world pauses.

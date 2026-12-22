@@ -111,6 +111,8 @@ pub fn add(app: &mut App) {
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
     // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::level_up::LevelUpAsk>();
+    // The character window's (`mw_rpg_bevy::character_sheet`).
+    app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
 }
 
 fn screens() -> UiRegistry {
@@ -129,6 +131,7 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
         model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
     }
@@ -148,6 +151,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
     set(&mut labels.pause_level_up, "pause-level-up");
+    set(&mut labels.pause_character, "pause-character");
     set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
@@ -209,7 +213,7 @@ fn host_pause_menu(
     mut exit: MessageWriter<AppExit>,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
-    mut open_level_up: MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
+    (mut open_level_up, mut open_character): (MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>, MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>),
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
@@ -237,6 +241,10 @@ fn host_pause_menu(
             PauseChoice::LevelUp => {
                 stack.0.close(PAUSE);
                 open_level_up.write(mw_rpg_bevy::level_up::LevelUpAsk(mw_rpg_bevy::level_up::OfferTrigger::Menu));
+            }
+            PauseChoice::Character => {
+                stack.0.close(PAUSE);
+                open_character.write(mw_rpg_bevy::character_sheet::CharacterOpen);
             }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);

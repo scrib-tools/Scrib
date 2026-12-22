@@ -5895,6 +5895,7 @@ dependencies = [
  "sf_mods",
  "sf_records",
  "sf_rpg",
+ "sf_stats",
  "sf_terrain",
  "sf_travel",
  "sf_tunables",

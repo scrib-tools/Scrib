@@ -1,0 +1,10 @@
+// The character window's sections (`sf.stats.section`; superfargoth `sf_stats/src/page.rs`). One more section, or one more
+// stat in one, is one more row here. `title`: a Fluent key or a GMST id. Stats: named, or a whole group of the stat table;
+// `only` keeps those whose counter `<prefix><stat>` has that value (the class's use of a skill: 2 major, 1 minor, 0 misc).
+[
+  define(kind: "sf.stats.section", id: "condition", value: (title: "character-condition", column: 0, order: 0, stats: ["level", "health", "magicka", "fatigue", "reputation"])),
+  define(kind: "sf.stats.section", id: "attributes", value: (title: "character-attributes", column: 0, order: 10, group: Some("attribute"))),
+  define(kind: "sf.stats.section", id: "major", value: (title: "chargen-major", column: 1, order: 0, group: Some("skill"), only: Some((prefix: "class.", value: 2.0)), progress: Some("progress."))),
+  define(kind: "sf.stats.section", id: "minor", value: (title: "chargen-minor", column: 1, order: 10, group: Some("skill"), only: Some((prefix: "class.", value: 1.0)), progress: Some("progress."))),
+  define(kind: "sf.stats.section", id: "misc", value: (title: "character-misc", column: 2, order: 0, group: Some("skill"), only: Some((prefix: "class.", value: 0.0)), progress: Some("progress."))),
+]

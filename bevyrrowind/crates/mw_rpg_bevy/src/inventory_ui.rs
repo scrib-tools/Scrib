@@ -164,6 +164,7 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::container_door::add(app);
     crate::rest::add(app);
     crate::level_up::add(app);
+    crate::character_sheet::add(app);
     crate::chargen_screen::add(app);
     crate::place::add(app);
 }

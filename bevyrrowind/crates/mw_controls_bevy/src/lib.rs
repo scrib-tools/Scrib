@@ -102,6 +102,8 @@ pub enum Control {
     UseSecondary,
     ToggleView,
     Inventory,
+    /// Open / close the character window.
+    Character,
     /// Light attack (`ActionClass::Light`); only with the weapon drawn (sheathed it does nothing).
     Attack,
     /// Heavy attack (`ActionClass::Heavy`, Elden Ring's R2).
@@ -123,7 +125,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 24] = [
+    pub const ALL: [Control; 25] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -139,6 +141,7 @@ impl Control {
         Control::UseSecondary,
         Control::ToggleView,
         Control::Inventory,
+        Control::Character,
         Control::Attack,
         Control::HeavyAttack,
         Control::Guard,
@@ -167,6 +170,7 @@ impl Control {
             Control::UseSecondary => "use_secondary",
             Control::ToggleView => "toggle_view",
             Control::Inventory => "inventory",
+            Control::Character => "character",
             Control::Attack => "attack",
             Control::HeavyAttack => "heavy_attack",
             Control::Guard => "guard",
@@ -205,6 +209,9 @@ impl Control {
             Control::UseSecondary => button(&["key:KeyQ", "pad:DPadRight"]).press(PressMode::Hold),
             Control::ToggleView => button(&["key:Tab", "pad:DPadUp"]),
             Control::Inventory => button(&["key:KeyI", "pad:North"]),
+            // U: no other use in play, and not a menu key, so it closes the window too. A pad has no button left: the
+            // pause menu lists the window.
+            Control::Character => button(&["key:KeyU"]),
             // Left mouse; the right bumper (souls-likes' R1 light attack).
             Control::Attack => button(&["mouse:Left", "pad:RightTrigger"]),
             // R: the right mouse went to the guard (C2b). Elden Ring PC puts heavy on Shift + left,
@@ -413,6 +420,11 @@ pub fn inventory_pressed(actions: &Query<&ActionEvents, With<Action<InventoryAct
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
+/// Open / close the character window (on the use context: live while a menu is open).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct CharacterAction;
+
 /// Quicksave (`saves.rs`; on the use context).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -576,6 +588,8 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     spawn_list(commands, keymap);
     let inventory = commands.spawn((ActionOf::<UseControls>::new(context), Action::<InventoryAction>::new())).id();
     bind(commands, keymap, Control::Inventory, inventory, |_, _| {});
+    let character = commands.spawn((ActionOf::<UseControls>::new(context), Action::<CharacterAction>::new())).id();
+    bind(commands, keymap, Control::Character, character, |_, _| {});
     let quicksave = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickSaveAction>::new())).id();
     bind(commands, keymap, Control::QuickSave, quicksave, |_, _| {});
     let quickload = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickLoadAction>::new())).id();

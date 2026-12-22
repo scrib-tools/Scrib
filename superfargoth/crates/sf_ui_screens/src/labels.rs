@@ -95,6 +95,7 @@ pub struct ScreenLabels {
     /// `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
+    pub pause_character: String,
     pub pause_rest: String,
     pub pause_save: String,
     pub pause_load: String,
@@ -191,6 +192,7 @@ impl Default for ScreenLabels {
             pause_title: s("Paused"),
             resume: s("Resume"),
             pause_level_up: s("Level up"),
+            pause_character: s("Character"),
             pause_rest: s("Rest / Wait"),
             pause_save: s("Save game"),
             pause_load: s("Load game"),

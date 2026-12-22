@@ -276,6 +276,13 @@ icons and enemy health; **U-P9 in-world talk UI readable and pad-complete** (own
 contrast, backing and placement from the theme (Modern), with gamepad glyphs and D-pad/face-button picks on every one
 (ui.md "Gamepad-complete everywhere"). Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 
+## Character window (U-P7, built 2026-12-22)
+
+Full screen, quiet, world paused; three columns from records, one line about the focused row (decided by the agents, owner
+to confirm). Key U (decided by the agents, owner to confirm): the Witcher 3's K
+([PC controls](https://www.gamepressure.com/thewitcher3/pc/z67d29)) is a dev key here. The pad has no free button, so the
+pause menu lists Character. Not built: factions, bounty, a pad shortcut between windows.
+
 ## Inventory (Morrowind)
 
 Framework design: superfargoth [inventory.md](../../../superfargoth/docs/specs/inventory.md) (2026-12-14, not built). It

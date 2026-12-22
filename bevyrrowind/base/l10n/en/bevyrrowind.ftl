@@ -20,6 +20,7 @@ keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV
 keybind-gameplay-inventory = Inventory
+keybind-gameplay-character = Character
 keybind-gameplay-attack = Attack
 keybind-gameplay-heavy_attack = Heavy Attack
 keybind-gameplay-guard = Guard
@@ -299,6 +300,7 @@ main-menu-quit = Quit
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
 pause-level-up = Level up
+pause-character = Character
 pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 
@@ -478,3 +480,12 @@ spell-no-magicka = You do not have enough magicka.
 spell-silenced = You are silenced.
 spell-recharging = You have already used that power today.
 spell-failed = The spell failed.
+
+# The character window (mw_rpg_bevy::character_sheet; sections: records/character_sheet.ron).
+character-condition = Condition
+character-attributes = Attributes
+character-misc = Miscellaneous skills
+character-pool = { $now } / { $max }
+character-detail-next = { $percent }% of the way to { $next }
+character-detail-level = { $now } of { $total } skill increases towards level { $next }
+character-detail-changed = { $value } now, { $base } without effects
