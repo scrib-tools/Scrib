@@ -40,16 +40,17 @@ use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
-use super::bolt_look::{BoltLook, BoltLooks, NO_COLOUR, colour};
+use super::bolt_look::{BoltLook, NO_COLOUR, colour};
 use super::bolts::{BoltSettings, BoltsInFlight, land};
 use crate::effects::MwEffectsRes;
+use crate::flight_look::{FlightLook, NewLooks};
 use crate::stats::MwStats;
 
 /// Registers the requests ([`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
     app.add_message::<FxRequest>()
         .add_systems(FixedUpdate, cast_and_hit.after(EffectSystems::Out))
-        .add_systems(FixedUpdate, trail.after(BoltLooks))
+        .add_systems(FixedUpdate, trail.after(NewLooks))
         .add_systems(FixedUpdate, burst.after(CombatSystems::Delivery).before(land));
 }
 
@@ -154,7 +155,7 @@ fn cast_and_hit(mut events: MessageReader<EffectMessage>, sources: Option<Res<So
 
 /// A trail behind every bolt that is first seen.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn trail(looks: Query<(Entity, &BoltLook), Added<BoltLook>>, flights: Res<BoltsInFlight>, mut asks: Asks) {
+fn trail(looks: Query<(Entity, &FlightLook), Added<BoltLook>>, flights: Res<BoltsInFlight>, mut asks: Asks) {
     for (entity, look) in &looks {
         let Some(first) = flights.get(look.token).and_then(|d| d.entries.first()) else { continue };
         if let Some(play) = asks.of(&first.effect, SpellPart::Trail, FxPlace::Follow { entity, offset: Vec3::ZERO }) {

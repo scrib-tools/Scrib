@@ -9,6 +9,9 @@
 // as seconds.
 #![allow(clippy::float_cmp, clippy::cast_precision_loss)]
 
+#[path = "combat/draw.rs"]
+mod draw;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,6 +56,9 @@ const CLIPS: &[(&str, f32)] = &[
     ("react.test.get_up", 1.2),
     ("dodge.test.backstep", 0.6),
     ("use.test.drink", 1.4),
+    ("shoot.test.draw", 1.0),
+    ("shoot.test.hold", 0.1),
+    ("shoot.test.loose", 0.3),
 ];
 
 /// Roll root track: straight ahead over the clip.
@@ -171,6 +177,8 @@ struct World {
     log: Vec<(Tick, CombatEvent)>,
     /// Every whiff (diagnostics) with its tick.
     whiffs: Vec<(Tick, CombatEvent)>,
+    /// Shots that land on the next step.
+    shots: Vec<sf_combat::ShotContact>,
 }
 
 fn loco() -> RuleKey {
@@ -187,7 +195,7 @@ impl World {
         let rules = rule_set(&sheet);
         let mut movesets = Movesets::default();
         movesets.insert(sheet.clone());
-        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new(), whiffs: Vec::new() }
+        Self { sheet, rules, movesets, sockets: Box::new(sockets()), params: CharacterParams::default(), combat, actors: Vec::new(), tick: Tick(0), difficulty: None, log: Vec::new(), whiffs: Vec::new(), shots: Vec::new() }
     }
 
     fn standard() -> Self {
@@ -294,7 +302,7 @@ impl World {
                 a.body.yaw = c.yaw;
             }
         }
-        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), trace: false };
+        let ctx = CombatCtx { tick, movesets: &self.movesets, sockets: &*self.sockets, difficulty: self.difficulty.as_ref(), shots: &std::mem::take(&mut self.shots), trace: false };
         let mut units: Vec<Unit<'_>> = self
             .actors
             .iter_mut()
@@ -2058,6 +2066,7 @@ fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
         side: Side::Front,
         defender_state: DefenderState { guarded, ..DefenderState::default() },
         luck: 0.5,
+        shot: None,
     }
 }
 

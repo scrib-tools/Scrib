@@ -109,6 +109,7 @@ pub enum SlotStart {
 
 /// A request to play a clip in a slot.
 #[derive(Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // independent switches of one play
 pub struct SlotRequest {
     pub clip: MontageClip,
     pub start: SlotStart,
@@ -127,6 +128,9 @@ pub struct SlotRequest {
     /// The montage ends this many seconds before the clip's end (UE's blend
     /// out trigger time). 0: it plays to the end.
     pub end_early: f32,
+    /// A `Progress` montage at its end stays there, showing its last pose until it is stopped (a bow held bent, on a
+    /// clip as short as one frame), instead of leaving.
+    pub hold_end: bool,
     pub root_motion: RootMotionMode,
     /// An `Interrupt` request is refused while a higher-priority montage plays.
     pub priority: u8,
@@ -153,6 +157,7 @@ impl SlotRequest {
             blend_in: 0.2,
             blend_out: 0.2,
             end_early: 0.0,
+            hold_end: false,
             root_motion: RootMotionMode::Drive,
             priority: 0,
             keep_feet: false,
@@ -331,7 +336,7 @@ impl Montage {
         if dt > 0.0 {
             self.speed = (self.time - self.prev) / dt;
         }
-        self.ended = to >= end;
+        self.ended = to >= end && !self.req.hold_end;
         self.fresh = false;
     }
 

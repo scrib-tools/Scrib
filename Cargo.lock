@@ -6145,6 +6145,7 @@ dependencies = [
  "mw_assets",
  "mw_base",
  "mw_boot_bevy",
+ "mw_combat",
  "mw_controls_bevy",
  "mw_crime",
  "mw_effects",

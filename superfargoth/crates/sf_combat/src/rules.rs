@@ -105,9 +105,13 @@ pub struct Contact {
     pub side: Side,
     pub defender_state: DefenderState,
     /// The swing's own chance, `0..1` ([`swing_luck`]): one number per swing, the same for every defender, hit row and
-    /// peer. For rules that deal damage inside a range; [`StandardRules`] ignores it.
+    /// peer. For rules that deal damage inside a range; [`StandardRules`] ignores it. A shot has none (0): its numbers were
+    /// fixed as it left ([`Self::shot`]).
     #[serde(default)]
     pub luck: f32,
+    /// What a shot left with ([`crate::Shot`]); `None`: a blow, by the attacker's own numbers.
+    #[serde(default)]
+    pub shot: Option<crate::ShotPower>,
 }
 
 /// What a contact does.
@@ -222,12 +226,13 @@ impl StandardRules {
 }
 
 impl CombatRules for StandardRules {
-    fn begin_swing(&self, _swing: &Swing<'_>) -> SwingPlan {
-        SwingPlan::FULL
+    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
+        SwingPlan { strength: swing.strength, ..SwingPlan::FULL }
     }
 
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
-        let mut total = attacker.offense.attack * c.mv * c.strength * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
+        let attack = c.shot.map_or(attacker.offense.attack * c.strength, |s| s.damage);
+        let mut total = attack * c.mv * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
         let guarded = c.defender_state.guarded;
         if guarded {
             total *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
