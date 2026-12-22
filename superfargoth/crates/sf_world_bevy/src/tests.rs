@@ -508,12 +508,12 @@ fn a_blackout_queued_behind_a_door_fade_runs_its_hooks_and_travel_at_the_cut() {
     app.world_mut().resource_mut::<FadeCutHooks>().add(move |world: &mut World| {
         let alpha = world.resource::<FadeTransition>().alpha();
         world.resource_mut::<CutLog>().0.push(alpha);
-        world.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: true });
+        world.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: true, party: false });
     });
 
     // A door fade starts; the blackout arrives while it runs.
     let door = Location::new(ws(), WorldPos::from_f64(DVec3::new(-5.0, 1.0, 0.0)));
-    app.world_mut().write_message(StartTravel { traveler, to: door, rotation: Quat::IDENTITY, reload: false });
+    app.world_mut().write_message(StartTravel { traveler, to: door, rotation: Quat::IDENTITY, reload: false, party: false });
     app.update();
     assert!(app.world().resource::<FadeTransition>().is_active());
     app.world_mut().write_message(StartBlackout);
@@ -560,7 +560,7 @@ fn a_save_load_reveal_precompiles_and_a_door_does_not() {
     let traveler = app.world_mut().spawn((cell, transform, ChildOf(root))).id();
     let to = Location::new(ws(), WorldPos::from_f64(DVec3::new(40.0, 1.0, -8.0)));
 
-    app.world_mut().write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+    app.world_mut().write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false, party: false });
     let mut door_frames = 0;
     while app.world().resource::<FadeTransition>().is_active() || door_frames == 0 {
         app.update();
@@ -569,7 +569,7 @@ fn a_save_load_reveal_precompiles_and_a_door_does_not() {
         assert!(door_frames < 2000, "a door never waits for the catalog");
     }
 
-    app.world_mut().write_message(StartTravel { traveler, to, rotation: Quat::IDENTITY, reload: true });
+    app.world_mut().write_message(StartTravel { traveler, to, rotation: Quat::IDENTITY, reload: true, party: false });
     for _ in 0..400 {
         app.update();
         std::thread::sleep(Duration::from_millis(1));
@@ -612,7 +612,7 @@ fn worldspaces_get_layer_pairs_and_a_traveling_camera_never_carries_a_shadow_lay
     let shadow_layers = [outside.layers().shadow_only(), interior.layers().shadow_only()];
     let travel = |app: &mut App, to: &WorldspaceId| {
         let to = Location::new(to.clone(), WorldPos::from_f64(DVec3::new(2.0, 1.0, 0.0)));
-        app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+        app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload: false, party: false });
         for _ in 0..2000 {
             app.update();
             let layers = app.world().get::<RenderLayers>(camera).unwrap();
@@ -655,7 +655,7 @@ fn a_door_changes_the_look_only_once_the_fade_is_black() {
     let camera = app.world_mut().spawn((Camera::default(), interior.layers().camera(), cell, transform, ChildOf(interior.root))).id();
     app.update();
     let to = Location::new(ws(), WorldPos::from_f64(DVec3::new(2.0, 1.0, 0.0)));
-    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: Quat::IDENTITY, reload: false });
+    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: Quat::IDENTITY, reload: false, party: false });
 
     // Per frame: the overlay's alpha, the active worldspace, the camera's layers, covers written.
     let mut frames: Vec<(f32, Option<WorldspaceId>, RenderLayers, usize)> = Vec::new();

@@ -1543,6 +1543,8 @@ mod tests_surface_fx;
 #[cfg(test)]
 mod tests_npc;
 #[cfg(test)]
+mod tests_company;
+#[cfg(test)]
 mod tests_sparring;
 #[cfg(test)]
 mod tests_vitals;

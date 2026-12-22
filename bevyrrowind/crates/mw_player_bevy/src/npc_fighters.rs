@@ -11,6 +11,7 @@
 //!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
+//!   Who follows or leads somebody walks on as a fighter while it has no fight (`sf_ai_bevy::fighter`, `AiWalks`).
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).

@@ -46,7 +46,8 @@ screen and Continue.
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
   `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
   player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script
-  locals/globals). Stable ids only, never entity bits.
+  locals/globals), `mw/ai_runs` and `mw/follow_ends` (what scripts read of an actor's packages; where their follow orders end, by actor and
+  the `DirectiveId` of `sf/ai`). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body

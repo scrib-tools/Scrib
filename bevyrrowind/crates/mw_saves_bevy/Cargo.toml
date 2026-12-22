@@ -34,6 +34,7 @@ mw_world.workspace = true
 serde.workspace = true
 sf_action_bevy.workspace = true
 # Every actor's directive stack (`sf/ai`, ai.md "Saves").
+sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # `crime_save` / `crime_load`: the `sf/crime` section (LW7).
 sf_crime_bevy.workspace = true
@@ -70,8 +71,6 @@ workspace-hack.workspace = true
 tempfile.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
-# The `sf/ai` round trip builds a scripted travel stack.
-sf_ai.workspace = true
 # A dead player whose rest ends (the autosave guard); already in the graph through `mw_player_bevy`.
 sf_action.workspace = true
 sf_combat.workspace = true

@@ -5,7 +5,7 @@
 
 use bevy_ecs::query::AnyOf;
 use sf_action_bevy::ActionBody;
-use sf_controller::Locomotion;
+use sf_controller::{Locomotion, MoverParams};
 use sf_controller_bevy::Mover;
 
 /// The actor walks its directives this many times faster than its walk (a guard after a thief); the host's directive drive
@@ -22,6 +22,16 @@ pub fn loco<'a>(body: (Option<&'a Mover>, Option<&'a ActionBody>)) -> &'a Locomo
     match body {
         (Some(m), _) => &m.loco,
         (None, Some(b)) => &b.loco,
+        (None, None) => unreachable!("`AnyOf` matches at least one"),
+    }
+}
+
+/// The body's shape and limits, the walker's first.
+#[must_use]
+pub fn params<'a>(body: (Option<&'a Mover>, Option<&'a ActionBody>)) -> &'a MoverParams {
+    match body {
+        (Some(m), _) => &m.params,
+        (None, Some(b)) => &b.params,
         (None, None) => unreachable!("`AnyOf` matches at least one"),
     }
 }

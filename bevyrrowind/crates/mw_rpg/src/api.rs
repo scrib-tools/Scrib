@@ -28,7 +28,7 @@ use sf_stats::StatOp;
 
 use crate::activation::UseVerb;
 use crate::filter::ActorFacts;
-use crate::script_ai::{AiPush, MwAi, NoAi, pushes_to};
+use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
 use crate::script_stats::StatOverlay;
 use crate::stats::{MwSheets, NoSheets};
 use crate::text::GlobalNumber;
@@ -122,6 +122,12 @@ pub enum GameOp {
     Ai {
         target: Target,
         push: AiPush,
+    },
+    /// `StartCombat` (`on`: whom `target` fights from now on) or `StopCombat` (`None`: every fight of `target` ends).
+    /// `target` is never the player. Whether anyone involved is dead is the host's to check.
+    Fight {
+        target: Target,
+        on: Option<Target>,
     },
     /// `[ref->]Say`: `target` speaks the voice file `path` (normalized, under `sound/`) with
     /// `subtitle`. Audio and subtitle events, never state (DQ-14).
@@ -627,12 +633,19 @@ impl<'a> GameRun<'a> {
 
     /// Runs an AI package function on `target`: a read returns the world's answer
     /// ([`MwWorld::ai`]: `GetAIPackageDone` 1 or 0, `GetCurrentAIPackage` the type id or -1); a
-    /// push appends its [`GameOp::Ai`] and returns 0.
+    /// push appends its [`GameOp::Ai`], a fight order its [`GameOp::Fight`], and returns 0.
     pub fn ai(&mut self, target: &Target, call: &AiCall) -> f64 {
         let ai = self.view.env.ai();
         match call {
             AiCall::PackageDone => f64::from(u8::from(ai.package_done(self.view.ctx, target))),
             AiCall::CurrentPackage => f64::from(ai.current_package(self.view.ctx, target)),
+            AiCall::StartCombat { .. } | AiCall::StopCombat => {
+                if fights(target) {
+                    let on = if let AiCall::StartCombat { target } = call { Some(object(target)) } else { None };
+                    self.ops.push(GameOp::Fight { target: target.clone(), on });
+                }
+                0.0
+            }
             _ => {
                 if let Some(push) = AiPush::from_call(call)
                     && pushes_to(target, &push)

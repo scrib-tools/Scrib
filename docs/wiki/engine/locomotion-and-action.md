@@ -62,7 +62,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_player_bevy/src/fp_eye.rs` and `fp_feel.rs`. Steps per frame: `RunFixedMainLoop` Gather: `combat.rs` `face_view` sets
   `Command::turn_with_view` in first person; `FixedUpdate`: `fp_eye::tune_facing` writes `move.view.*`, `sf_action` `step.rs`
   `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `tune`,
-  `near_plane`, `widen`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
+  `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
@@ -143,7 +143,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
-  the walkers rebuild it. **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
+  the walkers rebuild it. One that follows or leads somebody walks on as a fighter until it has a fight (nav-and-ai.md, `AiWalks`).
+  **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
   their keys, reach measured straight ahead from the strike joint's track, `MoveGeometry::measure`; the strike joint is the one that moves most in front of the body); a rig with no attacks is a
   reactions-only target; one whose sheet fails stays a walker.

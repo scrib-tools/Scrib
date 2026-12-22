@@ -734,7 +734,7 @@ fn update_rig<G: GroundProbe + Resource>(
 }
 
 /// The one writer of a player camera's field of view: the setting, wider by the speed layer of the last frame's rig
-/// ([`PlayerCamera::fov_widening`], 0 in third person). A zoom or an aim goes in here too, never onto the projection.
+/// and narrower while aiming ([`PlayerCamera::fov_widening`], 0 in third person). A zoom goes in here too, never onto the projection.
 #[cfg(feature = "projection")]
 fn apply_fov(mut cameras: Query<(&PlayerCamera, &mut bevy_camera::Projection)>) {
     for (cam, mut projection) in &mut cameras {

@@ -6,7 +6,8 @@
 //! temperament bends both (a `flee` NPC leaves when pressed, a `freeze` one only watches).
 //!
 //! - **Who** ([`AiPersonalSpace`]): the host marks the actors whose closeness NPCs mind (the game: the player).
-//!   NPCs are the [`AiActor`]s with a [`Mover`] (not the marked actor itself).
+//!   NPCs are the [`AiActor`]s with a [`Mover`] (not the marked actor itself, nor whoever its directive has follow or
+//!   escort that actor: they walk together).
 //! - **Crowding clock** ([`AiSpace::crowd`]): the nearest NPC within `ai.concern.personal_r_m`; the same NPC still
 //!   within it keeps the clock, another restarts it, none clears it. Due after `ai.concern.crowd_s`.
 //! - **Tailing clock** ([`AiSpace::tail`]): the same, within `ai.concern.tail_r_m`, and it also keeps how far the
@@ -19,14 +20,14 @@
 //! Not saved (per-tick memory, as the board). Bevy glue; the steps are [`step_crowd`] and [`step_tail`].
 
 use bevy_ecs::prelude::*;
-use sf_ai::PerceptClock;
+use sf_ai::{DirectiveKind, PerceptClock};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_interaction::TagId;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
-use crate::AiActor;
+use crate::{AiActor, AiDirectives};
 use crate::loiter::actor_key;
 use crate::perception::{Perceivable, PerceivablePose};
 use crate::sight::AiPerceptClock;
@@ -225,7 +226,12 @@ pub(crate) fn track_personal_space(
     cfg: Res<AiPersonalSpaceConfig>,
     mut actors: Query<TrackedData, With<AiPersonalSpace>>,
     npcs: Query<(Entity, &AiActor, &Mover)>,
+    directives: Option<Res<AiDirectives>>,
 ) {
+    let walks_with = |npc: ActorKey| match directives.as_deref()?.get(npc)?.serving()?.spec.kind {
+        DirectiveKind::Follow(who) | DirectiveKind::Escort { who, .. } => Some(who),
+        _ => None,
+    };
     for (entity, p, mut space, mover, pose) in &mut actors {
         let Some(at) = mover.map(|m| m.loco.position).or(pose.map(|q| q.feet)) else { continue };
         let me = actor_key(p.target);
@@ -233,7 +239,7 @@ pub(crate) fn track_personal_space(
             .iter()
             .filter(|(e, a, _)| *e != entity && a.0 != me)
             .map(|(_, a, m)| (a.0, m.loco.position))
-            .filter(|(_, pos)| at.delta_f32(*pos).length() <= cfg.tail_r_m.max(cfg.personal_r_m))
+            .filter(|(npc, pos)| at.delta_f32(*pos).length() <= cfg.tail_r_m.max(cfg.personal_r_m) && walks_with(*npc) != Some(me))
             .collect();
         let next = AiSpace {
             crowd: step_crowd(space.crowd, at, &near, &cfg, clock.tick),

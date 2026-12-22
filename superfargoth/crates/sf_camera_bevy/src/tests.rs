@@ -585,3 +585,35 @@ fn the_lens_is_the_setting_and_the_speed_layer_together() {
     app.world_mut().entity_mut(camera).remove::<PlayerCamera>();
     assert!((fov(&app) - 90f32.to_radians()).abs() < 1e-6);
 }
+
+/// Aiming narrows the view from the field of view the player chose, and letting go is exactly that one again.
+#[cfg(feature = "projection")]
+#[test]
+fn aiming_narrows_from_the_chosen_field_of_view_and_comes_back_to_it() {
+    use bevy_camera::{PerspectiveProjection, Projection};
+    for setting in [70f32, 95.0] {
+        let mut app = App::new();
+        app.add_systems(bevy_app::Update, apply_fov);
+        let mut cam = PlayerCamera::new(Entity::PLACEHOLDER);
+        cam.settings.fov_world = setting;
+        let aim = AimParams { narrow: 0.2, ..AimParams::default() };
+        let camera = app.world_mut().spawn((cam, Projection::Perspective(PerspectiveProjection::default()))).id();
+        let mut hold = |stage: AimStage| {
+            let mut last = f32::NAN;
+            for _ in 0..240 {
+                app.world_mut().get_mut::<PlayerCamera>(camera).unwrap().aiming.update(stage, true, &aim, 1.0 / 60.0);
+                app.update();
+                let Some(Projection::Perspective(p)) = app.world().get::<Projection>(camera) else { panic!("a perspective") };
+                last = p.fov;
+            }
+            last
+        };
+        let chosen = setting.to_radians();
+        assert_eq!(hold(AimStage::Off).to_bits(), chosen.to_bits(), "{setting}");
+        for _ in 0..2 {
+            let narrow = hold(AimStage::Aim);
+            assert!(((narrow * 0.5).tan() / (chosen * 0.5).tan() - 0.8).abs() < 1e-5, "{setting}: {narrow}");
+            assert_eq!(hold(AimStage::Off).to_bits(), chosen.to_bits(), "{setting}");
+        }
+    }
+}

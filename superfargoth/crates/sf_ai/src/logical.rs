@@ -23,7 +23,7 @@
 //! - **Per kind** ([`LogicalTransitions::transition`]): `StayNear` (and `UseNear`) stays put within its radius
 //!   (else walks home) and waits (no wander simulated); `GoTo` walks and ends `Completed` on
 //!   arrival; `Follow` stands where the leader's own logical state puts it; `Escort` walks to its
-//!   goal and ends on arrival (the escorted actor's `Follow` keeps it alongside); `Use` walks to
+//!   goal and ends on arrival (the escorted actor's `Follow` keeps it alongside), but holds while it leads a player; `Use` walks to
 //!   the placement and holds the activity until its limit; `Fight` holds (combat is pinned at tier
 //!   2 by the allocator's [`Pin::Combat`](crate::Pin), so tier 0 never runs it); `Custom` kinds
 //!   use the content pack's registered transition. The built-in match is exhaustive, so a new
@@ -157,6 +157,8 @@ impl LogicalTransitions {
             // LF-12's seam: what the actor is at (`d.doing`) neither progresses nor changes out of view yet; it stays near
             // the place and keeps its choice until a body takes it up or the window ends.
             DirectiveKind::Do(d) => stay(input.pos, &d.place, d.radius),
+            // A player is never simulated out of view: who leads one waits where they lost them.
+            DirectiveKind::Escort { who, .. } if who.is_player() => Transition::Hold,
             DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. } => {
                 Transition::Travel { to: to.clone(), arrive: Arrival::Finish }
             }

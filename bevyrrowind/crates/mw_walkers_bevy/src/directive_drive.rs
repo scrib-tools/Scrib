@@ -58,7 +58,16 @@
 //!   relights and finishes it; the routine stays paused while it walks.
 //! - **`Custom(id)`** where `id` is an activity record: its own host ([`crate::activity`]) runs and finishes it. While
 //!   an activity is still on its way out, a `GoTo` served after it waits, as it does for a reaction.
-//! - **Other kinds** (Follow, Escort, a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
+//! - **`Follow(who)`** (`AI_F`): the actor walks with its leader ([`crate::follow`]), the routine paused; finished at its
+//!   end point.
+//! - **`Escort { who, to }`** (`AI_E`): walked as a `GoTo` without its range, at a walk, but it stands while `who` is too
+//!   far behind ([`sf_ai::follow::EscortTuning`], `ai.escort.*`) or the place is in another worldspace, and is done only with
+//!   them near (`OpenMW` `aiescort.cpp` @ 4e718b50, 82-133). It never goes through a door.
+//! - **A fighter** (an actor near a drawn weapon is an action character, its `Mover` an `ActionBody`): while it has no
+//!   fight of its own a `Follow` or an `Escort` goes on as above ([`in_company`]), its feet given to the corridor
+//!   ([`NavBody`]) and its [`MoveIntent`] steered into its own commands ([`AiWalks`], `sf_ai_bevy::fighter`). A fight or
+//!   a flight ([`AiFlight`]) stops the walk, which starts again when it is over. Under any other directive its stack waits until it is a walker again.
+//! - **Other kinds** (a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
 //!   routine runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
@@ -89,14 +98,16 @@ use sf_ai::{
     DirectiveId, DirectiveKind, DirectiveSource, DirectiveStack, ExecConfig, ExecContext, ExecGait, FaceTarget, GameTime, LinkCross, LinkInput,
     NavCommand, OperatorKind, leg_operators,
 };
-use sf_ai_bevy::{AiActor, AiDirectives, AiExecSettings, AiLinkCrossed, AiLinkStats, AiLogicalBody};
+use sf_ai_bevy::body::AiBody;
+use sf_ai_bevy::{AiActor, AiCombat, AiDirectives, AiExecSettings, AiFlight, AiLinkCrossed, AiLinkStats, AiLogicalBody, AiWalks};
+use sf_combat_bevy::npc::NpcEngage;
 use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
-use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
+use sf_controller_bevy::{Avoider, Dormant, MoveIntent, MoverMode};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::performer::{Channel, Channels};
 use sf_nav::{DEFAULT_EXTENT, DoorState, RouteLeg, RouteRules, TraverseTimes};
-use sf_nav_bevy::{NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGraph};
+use sf_nav_bevy::{NavBody, NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGraph};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -105,6 +116,7 @@ use sf_world_bevy::ActiveWorldspace;
 
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::door_openers::{DoorOpeners, Opener};
+use crate::follow::{self, Following, Leaders};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::performer::{Part, WalkerBody, displace};
@@ -246,6 +258,9 @@ impl GoToLinks<'_, '_> {
 pub struct DirectiveDriveStats {
     /// `GoTo` directives taken up.
     pub goto_started: u32,
+    /// `Follow` directives that set off, and those that reached their end point.
+    pub follow_started: u32,
+    pub follow_finished: u32,
     /// `GoTo` directives finished (arrived).
     pub goto_finished: u32,
     /// `GoTo` walks that failed (no path, a refused door) and wait to retry.
@@ -283,7 +298,7 @@ struct GoTo {
 /// What a walk does at its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OnArrival {
-    /// Finishes the directive (a `GoTo`).
+    /// Finishes the directive (a `GoTo`, an `Escort`).
     Finish,
     /// Stands there until the directive's `Limit` ends it (an `Investigate`, `AI21b`).
     Stand,
@@ -295,12 +310,17 @@ enum OnArrival {
 #[require(WalkerBody)]
 pub struct DirectiveDrive {
     goto: Option<GoTo>,
+    follow: Option<Following>,
+    /// The last follow that set off, and its number among all that did ([`crate::follow::firsts`]).
+    set_off: Option<(DirectiveId, u64)>,
     /// Where the content places the actor.
     placed: Option<Spot>,
     /// Each `StayNear`'s home and the yaw there, by directive id, noted when it first served (module docs).
     homes: Vec<(DirectiveId, WorldPos, f32)>,
     /// The stack is empty: the walker stands.
     stands: bool,
+    /// The `Escort` being walked stands and waits for whom it leads.
+    waits: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
     pub stats: DirectiveDriveStats,
@@ -321,6 +341,17 @@ impl DirectiveDrive {
     /// stands (a tier-0 promotion placed the body, [`crate::logical`]).
     pub(crate) fn restart_walk(&mut self) {
         self.goto = None;
+        self.follow = None;
+    }
+
+    /// The follow being served.
+    pub(crate) fn following(&self) -> Option<&Following> {
+        self.follow.as_ref()
+    }
+
+    /// The number of the follow `id` among those that set off, once it did.
+    fn since(&self, id: DirectiveId) -> Option<u64> {
+        self.set_off.filter(|(d, _)| *d == id).map(|(_, n)| n)
     }
 
     /// The first leg the `GoTo` in progress walks (`AI12d`; none: same worldspace or no `GoTo`).
@@ -367,13 +398,13 @@ impl DirectiveDrive {
     }
 }
 
-/// Moves `extras` and `drive`'s homes to the new ids of what `policy` saw repeat.
+/// Moves `extras` and `drive`'s homes to the new ids of what `policy` saw repeat; returns those (old, new).
 pub(crate) fn follow_renewals(
     policy: &Renewing,
     drive: Option<&mut DirectiveDrive>,
     extras: Option<&mut Mut<'_, AiPackageExtras>>,
     stack: &DirectiveStack,
-) {
+) -> Vec<(DirectiveId, DirectiveId)> {
     let renewed = policy.take();
     if !renewed.is_empty()
         && let Some(extras) = extras
@@ -383,6 +414,12 @@ pub(crate) fn follow_renewals(
     if let Some(drive) = drive {
         drive.follow(&renewed, stack);
     }
+    renewed
+}
+
+/// Whether an actor served `kind` walks with somebody, which it does on as a fighter without a fight.
+fn in_company(kind: &DirectiveKind) -> bool {
+    matches!(kind, DirectiveKind::Follow(_) | DirectiveKind::Escort { .. })
 }
 
 /// What one `GoTo` step decided.
@@ -415,12 +452,14 @@ pub(crate) fn drive_directives(
     runs: Option<ResMut<AiRuns>>,
     content: Option<Res<WalkerContent>>,
     mut links: GoToLinks,
+    mut leaders: Leaders,
     mut commands: Commands,
     mut logged: Local<BTreeSet<&'static str>>,
     mut actors: Query<(
         (
-            (Entity, &AiActor, &Mover, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
+            (Entity, &AiActor, AiBody, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
             (Has<AiLogicalBody>, Has<Scripted>),
+            (Has<AiCombat>, Option<&NpcEngage>, Option<&AiFlight>, Has<AiWalks>, Option<&mut NavBody>),
         ),
         (
             (Option<&Reaction>, &mut WalkerBody, Option<&sf_ai_bevy::body::AiHurry>),
@@ -444,9 +483,15 @@ pub(crate) fn drive_directives(
     let mut ran = Vec::new();
     let policy = Renewing::default();
     let (views, view_rules) = links.views();
+    let follow_tuning = leaders.tuning();
+    let first_followers = follow::firsts(actors.iter().filter(|((_, (logical, _), _), _)| !logical).filter_map(|(((_, actor, _, _, drive, ..), ..), _)| {
+        let d = store.get(actor.0)?.serving()?;
+        let DirectiveKind::Follow(who) = d.spec.kind else { return None };
+        Some((who, drive.since(d.id), actor.0))
+    }));
     for (
-        ((entity, actor, mover, space, mut drive, mut extras, dormant), (logical, scripted)),
-        ((reaction, mut body, hurry), mut walker, mut nav, mut intent, avoider, character),
+        ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted), (fighting, engage, flight, walks, nav_body)),
+        ((reaction, mut body, hurry), mut walker, mut nav, mut intent, mut avoider, character),
     ) in &mut actors
     {
         if logical {
@@ -456,6 +501,41 @@ pub(crate) fn drive_directives(
         let Some(stack) = store.get_mut(actor.0) else {
             continue;
         };
+        let (loco, params) = (sf_ai_bevy::body::loco(whose), sf_ai_bevy::body::params(whose));
+        // A fighter (module docs): only one without a fight or a flight that follows or leads somebody is walked here.
+        let fighter = whose.0.is_none();
+        let fights = fighting || engage.is_some_and(|e| e.target.is_some());
+        let fleeing = flight.is_some_and(|f| !f.over);
+        let goes_on = fighter && !fights && !fleeing && !dormant && stack.serving().is_some_and(|d| in_company(&d.spec.kind));
+        if goes_on {
+            if flight.is_some() {
+                // Safe again: its company takes it on from here, not the way home a walker would go.
+                commands.entity(entity).try_remove::<AiFlight>();
+            }
+            let feet = NavBody { position: loco.position, params: *params };
+            match nav_body {
+                Some(mut b) => *b = feet,
+                None => {
+                    commands.entity(entity).try_insert((AiWalks, feet));
+                }
+            }
+        } else if walks {
+            commands.entity(entity).try_remove::<(AiWalks, NavBody)>();
+        }
+        if fighter && !goes_on {
+            if walks {
+                // The walk starts again from where the fight or the flight leaves it.
+                drive.goto = None;
+                body.set(Part::Walk, None);
+                if let Some(n) = nav.as_deref_mut() {
+                    match drive.follow.take() {
+                        Some(f) => f.end(n, queries.as_deref_mut()),
+                        None => clear_corridor_goal(n, queries.as_deref_mut()),
+                    }
+                }
+            }
+            continue;
+        }
         let served = Served::of(stack);
         stack.advance(now, &policy, &mut events);
         follow_renewals(&policy, Some(&mut drive), extras.as_mut(), stack);
@@ -465,11 +545,11 @@ pub(crate) fn drive_directives(
         let stood = drive.stands;
         drive.stands = stack.is_empty();
         if stood && !drive.stands {
-            resume_wander(walker.as_deref_mut(), mover.loco.motion.yaw);
+            resume_wander(walker.as_deref_mut(), loco.motion.yaw);
         }
         ran.push((actor.0, served));
-        let pos = mover.loco.position;
-        let yaw = mover.loco.motion.yaw;
+        let pos = loco.position;
+        let yaw = loco.motion.yaw;
         let speed = reaction
             .and_then(|r| r.walk_speed)
             .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
@@ -481,13 +561,15 @@ pub(crate) fn drive_directives(
         // MA8g1: what the actor opens locks with, looked up the first time a door asks this tick.
         let opener_cell = OnceCell::new();
         let opener = || opener_cell.get_or_init(|| content.as_deref().zip(character).and_then(|(c, ch)| Opener::of(&c.db, ch))).as_ref();
-        let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
-        let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
+        let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone())).filter(|(_, kind)| !fighter || in_company(kind));
+        let ranged = stack
+            .serving()
+            .is_none_or(|d| d.spec.source != DirectiveSource::Schedule && !matches!(d.spec.kind, DirectiveKind::Escort { .. }));
         let walkable_goto = match &serving {
             // AI21b: an investigation walks to its place as a go_to does (same worldspace only), then stands.
-            Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal)))) => {
+            Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal) | DirectiveKind::Escort { to: goal, .. }))) => {
                 let loc = Location::new(space.0.clone(), pos);
-                let on_navmesh = matches!(mover.loco.mode, MoverMode::Ground)
+                let on_navmesh = matches!(loco.mode, MoverMode::Ground)
                     && nav.as_ref().is_some_and(|n| {
                         meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, n.class, DEFAULT_EXTENT, &n.filter).is_some())
                     });
@@ -496,7 +578,8 @@ pub(crate) fn drive_directives(
                         debug!("directives: a go_to the walkers cannot run yet; the routine keeps the actor");
                     }
                     None
-                } else if goal.worldspace == space.0 {
+                } else if goal.worldspace == space.0 || matches!(kind, DirectiveKind::Escort { .. }) {
+                    // An escort to another worldspace waits below.
                     Some((*id, goal.clone(), None))
                 } else if matches!(kind, DirectiveKind::Investigate(_)) {
                     None
@@ -514,18 +597,31 @@ pub(crate) fn drive_directives(
         // A GoTo that stopped being served (finished, cancelled, out-ranked): the routine resumes.
         if drive.goto.as_ref().is_some_and(|g| walkable_goto.as_ref().is_none_or(|(id, _, _)| *id != g.id)) {
             drive.goto = None;
-            if !body.aborts(Part::Walk) {
+            if fighter || !body.aborts(Part::Walk) {
                 if let Some(n) = nav.as_deref_mut() {
                     clear_corridor_goal(n, queries.as_deref_mut());
                 }
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
-        body.set(Part::Walk, walkable_goto.is_some().then(|| displace(Channels::POSE, Channels::NONE)));
+        let following = match serving {
+            Some((id, DirectiveKind::Follow(who))) if follow::follows(loco.mode, nav.as_deref()) => Some((id, who)),
+            _ => None,
+        };
+        if let Some(f) = drive.follow.take_if(|f| following.is_none_or(|(id, _)| id != f.id))
+            && (fighter || !body.aborts(Part::Walk))
+        {
+            if let Some(n) = nav.as_deref_mut() {
+                f.end(n, queries.as_deref_mut());
+            }
+            resume_wander(walker.as_deref_mut(), yaw);
+        }
+        body.set(Part::Walk, (walkable_goto.is_some() || following.is_some()).then(|| displace(Channels::POSE, Channels::NONE)));
         if let Some((id, goal, leg)) = walkable_goto {
             let drive = &mut *drive;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
+                drive.waits = false;
                 let on_arrival =
                     if matches!(serving, Some((_, DirectiveKind::Investigate(_)))) { OnArrival::Stand } else { OnArrival::Finish };
                 drive.goto = Some(GoTo {
@@ -550,7 +646,7 @@ pub(crate) fn drive_directives(
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
             }
-            if body.taken(Part::Walk, Channel::Pose).is_some() {
+            if !fighter && body.taken(Part::Walk, Channel::Pose).is_some() {
                 // A reaction drives, a greeting holds the actor still or an activity is on its way
                 // out; the walk restarts from wherever it hands back.
                 g.running = false;
@@ -558,11 +654,21 @@ pub(crate) fn drive_directives(
                 continue;
             }
             let nav = nav.as_deref_mut().expect("a walkable go_to has a corridor");
+            if let Some((_, DirectiveKind::Escort { who, to })) = &serving {
+                let me = (&Location::new(space.0.clone(), pos), 0.5 * params.height);
+                drive.waits = leaders.escort_waits(me, (*who, to), links.active.as_ref().and_then(|a| a.0.as_ref()), drive.waits);
+                if drive.waits {
+                    g.running = false;
+                    g.near_s = 0.0;
+                    stand(nav, &mut intent, yaw, queries.as_deref_mut());
+                    continue;
+                }
+            }
             let speed = speed.unwrap_or(nav.follower.speed);
-            let half_height = 0.5 * mover.params.height;
+            let half_height = 0.5 * params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };
             let door = |id: LinkId| links.door(id, opener());
-            let sight = Sight { views: &views, rules: view_rules, radius_m: body_radius_m(mover) };
+            let sight = Sight { views: &views, rules: view_rules, radius_m: whose.0.map_or(half_height.max(params.radius), body_radius_m) };
             let walk = Walk { cfg: &exec_cfg, ops, travel: &travel, speed, half_height, door: &door, sight };
             let mut tally = AiLinkStats::default();
             let on_arrival = g.on_arrival;
@@ -573,7 +679,7 @@ pub(crate) fn drive_directives(
             links.count(tally);
             match step {
                 GoToStep::Walking => {
-                    if let Some(mut avoider) = avoider {
+                    if let Some(avoider) = avoider.as_deref_mut() {
                         avoider.travel = nav
                             .corridor()
                             .and_then(|c| c.corners().first())
@@ -604,6 +710,62 @@ pub(crate) fn drive_directives(
                 }
                 GoToStep::Standing => {}
             }
+            continue;
+        }
+        if let Some((id, who)) = following {
+            let drive = &mut *drive;
+            if let Some(w) = walker.as_deref_mut() {
+                w.release_held_intent();
+            }
+            let nav = nav.as_deref_mut().expect("follows() asks for a corridor");
+            // Its own walking speed: the corridor's is the follow's from here on.
+            let own = reaction.is_some_and(|r| r.walk_speed.is_some()) || walker.is_some();
+            let f = drive.follow.get_or_insert_with(|| Following::new(id, speed.unwrap_or(nav.follower.speed)));
+            if let Some(walk) = speed.filter(|_| own) {
+                f.set_walk(walk);
+            }
+            if !fighter && body.taken(Part::Walk, Channel::Pose).is_some() {
+                f.pause();
+                continue;
+            }
+            let at = Location::new(space.0.clone(), pos);
+            let leader = leaders.find(who, links.active.as_ref().and_then(|a| a.0.as_ref()));
+            let tuning = follow_tuning.for_place(first_followers.get(&who) == Some(&actor.0));
+            if drive.set_off.is_none_or(|(d, _)| d != id) {
+                let near = leader.as_ref().is_some_and(|l| l.at.worldspace == at.worldspace && tuning.joins(pos.delta_f32(l.at.pos).length()));
+                if stack.serving().is_some_and(|d| d.spec.source == DirectiveSource::Record) && !near {
+                    stand(nav, &mut intent, yaw, queries.as_deref_mut());
+                    continue;
+                }
+                drive.set_off = Some((id, leaders.set_off()));
+                drive.stats.follow_started += 1;
+            }
+            let end = match extras.as_deref().and_then(|e| e.get(id)) {
+                Some(PackageExtra::FollowUntil(end)) => Some(end),
+                _ => leaders.end(actor.0, id),
+            };
+            if follow::reached(&at, end, &tuning) {
+                f.end(nav, queries.as_deref_mut());
+                stack.finish(id, now, &policy, &mut events);
+                follow_renewals(&policy, Some(&mut *drive), extras.as_mut(), stack);
+                drive.follow = None;
+                body.set(Part::Walk, None);
+                drive.stats.follow_finished += 1;
+                drive.stands = stack.is_empty();
+                resume_wander(walker.as_deref_mut(), yaw);
+                continue;
+            }
+            let step = follow::Step {
+                at: &at,
+                yaw,
+                glide_m: crate::door_pass::brake_m(params, loco),
+                leader: leader.as_ref(),
+                tuning: &tuning,
+                retry_s: travel.retry_s,
+                meshes: meshes.as_deref(),
+                dt,
+            };
+            follow::step(f, &step, nav, queries.as_deref_mut(), avoider.as_deref_mut());
             continue;
         }
         if let Some((id, kind)) = &serving {
