@@ -514,6 +514,8 @@ pub(crate) struct MediaUniform {
     pub cloud_fog: u32,
     /// The far weather volume's reach, m (0: none this frame).
     pub far_reach: f32,
+    /// [`crate::TranslucentMedia::column_once`].
+    pub column_once: u32,
 }
 
 impl FromWorld for CloudPipelines {
@@ -1522,7 +1524,7 @@ fn prepare_views(
         let far_reach = if far_weather == 2 { 0.5 * map_size / map_inv_texel.max(1e-9) } else { 0.0 };
         // The translucent media pass, once the shared image exists on the GPU.
         let media = frame.volume.as_ref().and_then(|(image, size, params)| Some((images.get(image)?, *size, *params))).and_then(|(image, size, params)| {
-            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), far_reach });
+            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), far_reach, column_once: u32::from(frame.media_column_once) });
             buffer.write_buffer(&device, &queue);
             let group = device.create_bind_group(
                 "atmos_translucent_media",

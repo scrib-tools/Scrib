@@ -263,7 +263,7 @@ fn local_light_scale_reaches_the_fog_lights() {
 #[allow(clippy::float_cmp)] // exact params
 fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     let mut app = switch_app();
-    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media", "sky.far_weather.volume", "sky.clouds.near_edges"] {
+    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media", "sky.translucent_fog.column_once", "sky.far_weather.volume", "sky.clouds.near_edges"] {
         assert!(TUNABLES.iter().any(|d| d.name() == name), "{name} in the catalogue");
         assert!(app.world().resource::<sf_tunables_bevy::Tunables>().0.id(name).is_some(), "{name} registered");
     }
@@ -273,7 +273,7 @@ fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     let high = FroxelSettings::high();
     let default_grid = sf_atmos::translucent::TranslucentGrid::new(&high, 32_000.0);
     let frame = app.world().resource::<CloudFrame>();
-    assert!(frame.far_media, "on by default");
+    assert!(frame.far_media && frame.media_column_once, "on by default");
     let (_, size, params) = frame.volume.clone().expect("the frame carries the volume");
     assert_eq!((size, params), (default_grid.size, Vec4::from_array(default_grid.params(true))));
     assert!(params.y >= 32_000.0 && params.x == high.near, "near {} reach {}", params.x, params.y);
@@ -293,6 +293,8 @@ fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     assert_eq!((fog.volume.id(), fog.params), (volume.image.id(), volume.params), "the materials' binding follows");
     assert_eq!(app.world().resource::<CloudFrame>().volume.as_ref().map(|v| (v.1, v.2)), Some((short.size, volume.params)));
 
+    set(&mut app, "sky.translucent_fog.column_once", "false");
+    assert!(!app.world().resource::<CloudFrame>().media_column_once, "its switch reaches the media pass");
     set(&mut app, "sky.translucent_fog.far_media", "false");
     assert!(!app.world().resource::<CloudFrame>().far_media, "the switch reaches the media pass");
     assert!(app.world().resource::<CloudFrame>().far_volume, "the far weather's volume is the default");

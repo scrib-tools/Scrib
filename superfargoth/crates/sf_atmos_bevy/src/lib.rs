@@ -88,7 +88,7 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 /// catalogue (`bevyrrowind tunables --md`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &TRANSLUCENT_FOG_REACH,
-    &TRANSLUCENT_FAR_MEDIA, &FAR_WEATHER_VOLUME, &CLOUD_NEAR_EDGES, &VALLEY_FADE, &VALLEY_GROUND_RADIUS,
+    &TRANSLUCENT_FAR_MEDIA, &TRANSLUCENT_COLUMN_ONCE, &FAR_WEATHER_VOLUME, &CLOUD_NEAR_EDGES, &VALLEY_FADE, &VALLEY_GROUND_RADIUS,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,
@@ -320,6 +320,14 @@ pub const TRANSLUCENT_FAR_MEDIA: sf_tunables::Def<bool> = sf_tunables::def!(bool
     .group(sf_tunables::Group::Sky)
     .lifetime(sf_tunables::Lifetime::Live);
 
+/// `sky.translucent_fog.column_once` (BG-357): the media pass reads a column's cloud taps and sun visibility
+/// once and skips the cloud sum where every tap agrees. The same picture; off is the A/B arm.
+pub const TRANSLUCENT_COLUMN_ONCE: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.translucent_fog.column_once" = true)
+    .help("The fog volume for blended surfaces reads clouds and sun visibility once per screen tile instead of once per depth slice: same picture, less GPU time")
+    .source(sf_tunables::Source::Measured("BG-357"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// `sky.far_weather.volume` (BG-291, BG-293): distant rain curtains and fog by location in their own volume,
 /// read at each pixel's own distance. Off: in the half-resolution cloud colour (the A/B arm: blocky ridges,
 /// all or none of a curtain on a blended surface inside it).
@@ -353,11 +361,13 @@ pub struct TranslucentMedia {
     pub far_media: bool,
     /// [`FAR_WEATHER_VOLUME`].
     pub far_volume: bool,
+    /// [`TRANSLUCENT_COLUMN_ONCE`].
+    pub column_once: bool,
 }
 
 impl Default for TranslucentMedia {
     fn default() -> Self {
-        Self { reach_m: TRANSLUCENT_FOG_REACH.default_value(), far_media: TRANSLUCENT_FAR_MEDIA.default_value(), far_volume: FAR_WEATHER_VOLUME.default_value() }
+        Self { reach_m: TRANSLUCENT_FOG_REACH.default_value(), far_media: TRANSLUCENT_FAR_MEDIA.default_value(), far_volume: FAR_WEATHER_VOLUME.default_value(), column_once: TRANSLUCENT_COLUMN_ONCE.default_value() }
     }
 }
 
@@ -581,6 +591,8 @@ pub(crate) struct CloudFrame {
     pub volume: Option<(Handle<Image>, [u32; 3], Vec4)>,
     /// [`TranslucentMedia::far_media`].
     pub far_media: bool,
+    /// [`TranslucentMedia::column_once`].
+    pub media_column_once: bool,
     /// [`TranslucentMedia::far_volume`].
     pub far_volume: bool,
 }
@@ -726,6 +738,7 @@ fn add_froxel_switch(app: &mut App) {
     app.init_resource::<TranslucentMedia>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FOG_REACH).bind_resource(|m: &mut TranslucentMedia, v| m.reach_m = v);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FAR_MEDIA).bind_resource(|m: &mut TranslucentMedia, on| m.far_media = on);
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_COLUMN_ONCE).bind_resource(|m: &mut TranslucentMedia, on| m.column_once = on);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FAR_WEATHER_VOLUME).bind_resource(|m: &mut TranslucentMedia, on| m.far_volume = on);
     app.init_resource::<CloudNearEdges>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_NEAR_EDGES).bind_resource(|c: &mut CloudNearEdges, on| c.0 = on);
@@ -925,6 +938,7 @@ fn drive(
         far_map: heights.image.clone().map(|i| (i, heights.params)),
         volume: Some((volume.image.clone(), volume.size, volume.params)),
         far_media: media.far_media,
+        media_column_once: media.column_once,
         far_volume: media.far_volume,
         images: images.clone(),
         shadow,

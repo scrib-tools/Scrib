@@ -24,7 +24,7 @@ import super::fog::{fog_phase, layer_depth};
 import super::fog_bank::fog_bank_mask;
 import super::froxel_common::{Froxels, froxel_fog, cloud_in_fog};
 import super::far_weather::medium_to;
-import super::sun_vis_common::{SunVisUse, sun_vis_read};
+import super::sun_vis_common::{SunVisUse, SunVisColumn, sun_vis_read, sun_vis_column, sun_vis_at};
 
 // Field order is the layout: it matches `MediaUniform` (render.rs).
 struct Media {
@@ -44,6 +44,8 @@ struct Media {
     cloud_fog: u32,
     // The far weather's reach (m); 0: it has no volume this frame.
     far_reach: f32,
+    // `sky.translucent_fog.column_once`: the column's clouds and sun visibility are read once, not per slice.
+    column_once: u32,
 };
 
 @group(1) @binding(0) var<uniform> fx: Froxels;
@@ -115,6 +117,52 @@ fn clouds_before(d: f32) -> CloudFront {
     return out;
 }
 
+// What every slice of a column shares of `clouds_before`: the nearest and farthest cloud, the shortest
+// cut, and the sums with every tap in. CPU twin: `sf_atmos::translucent::CloudColumn`.
+struct CloudColumn {
+    nearest: f32,
+    farthest: f32,
+    cut: f32,
+    color: vec4<f32>,
+    dist: f32,
+    opacity: f32,
+};
+
+fn cloud_column() -> CloudColumn {
+    var out = CloudColumn(1e30, 0.0, 1e30, vec4(0.0), 0.0, 0.0);
+    for (var i = 0; i < TAPS * TAPS; i += 1) {
+        let c = tap_color[i];
+        let t = tap_dist[i];
+        // A clear tap adds the same whatever its distance.
+        if any(c != vec4(0.0, 0.0, 0.0, 1.0)) {
+            out.nearest = min(out.nearest, t.x);
+            out.farthest = max(out.farthest, t.x);
+        }
+        out.cut = min(out.cut, t.y);
+        out.color += c;
+        out.dist += t.x * (1.0 - c.a);
+        out.opacity += 1.0 - c.a;
+    }
+    let n = f32(TAPS * TAPS);
+    out.color /= n;
+    out.dist /= max(out.opacity, 1e-12);
+    out.opacity /= n;
+    return out;
+}
+
+// `clouds_before` without its loop where the taps agree: `d` in front of every cloud, or behind every
+// one with no tap cut short of it.
+fn clouds_at(column: CloudColumn, d: f32) -> CloudFront {
+    let edge = d * 1.02 + 10.0;
+    if column.nearest > edge {
+        return CloudFront(vec4(0.0, 0.0, 0.0, 1.0), d, 0.0);
+    }
+    if column.farthest <= edge && column.cut * 1.1 + 5.0 >= min(d, slicing.clouds_far) {
+        return CloudFront(column.color, select(d, min(column.dist, d), column.opacity > 1e-4), column.opacity);
+    }
+    return clouds_before(d);
+}
+
 // The bank march, one slice further ([a, b] along the ray): (plain, noisy, optical depth so far),
 // the trace's `bank_modulation` sums. CPU twin: `sf_atmos::translucent::bank_step`.
 fn bank_step(bank: vec3<f32>, rd: vec3<f32>, h_cam: f32, mu: f32, a: f32, b: f32) -> vec3<f32> {
@@ -163,6 +211,16 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    let once = slicing.column_once != 0u;
+    var clouds: CloudColumn;
+    if once && with_clouds {
+        clouds = cloud_column();
+    }
+    var sun_column: SunVisColumn;
+    if once && far_media && sun_vis.enabled != 0u {
+        sun_column = sun_vis_column(sun_vis_texture, uv);
+    }
+
     let world_pos = get_view_position();
     let r_air = length(world_pos);
     let mu_air = dot(rd, normalize(world_pos));
@@ -181,11 +239,19 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
         // The sun's visibility along this ray, from the texels nearest this depth.
         var seen = vec2(1.0);
         if sun_vis.enabled != 0u {
-            seen = saturate(sun_vis_read(sun_vis_texture, uv, d));
+            if once {
+                seen = saturate(sun_vis_at(sun_column, d));
+            } else {
+                seen = saturate(sun_vis_read(sun_vis_texture, uv, d));
+            }
         }
         var cloud = CloudFront(vec4(0.0, 0.0, 0.0, 1.0), d, 0.0);
         if with_clouds {
-            cloud = clouds_before(d);
+            if once {
+                cloud = clouds_at(clouds, d);
+            } else {
+                cloud = clouds_before(d);
+            }
             if sun_vis.enabled != 0u && sun_vis.sky != 0u && cloud.opacity > 1e-4 {
                 let t = min(cloud.dist, settings.aerial_view_lut_max_distance);
                 let haze = min(sample_aerial_key(uv, t), sample_aerial_view_lut(uv, t));

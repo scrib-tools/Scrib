@@ -585,7 +585,7 @@ fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
 #[test]
 fn translucent_media_compiles_and_shares_the_fog_column() {
     let wgsl = compile("sf_atmos_bevy::shaders::translucent_media", &[]).unwrap_or_else(|e| panic!("{e}"));
-    for read in ["fog_column(", "froxel_fog(", "sample_aerial_view_lut", "sample_transmittance_lut_segment", "apply_hdr_ceiling", ".far_media", "textureStore"] {
+    for read in ["fog_column(", "froxel_fog(", "sample_aerial_view_lut", "sample_transmittance_lut_segment", "apply_hdr_ceiling", ".far_media", ".column_once", "clouds_at(", "sun_vis_at(", "textureStore"] {
         assert!(wgsl.contains(read), "translucent_media never reads {read}");
     }
     let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");

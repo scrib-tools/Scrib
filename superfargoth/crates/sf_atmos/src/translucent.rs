@@ -191,6 +191,50 @@ pub fn clouds_before(taps: &[CloudTap], clouds_far: f32, d: f32) -> (Vec3, f32, 
     (light / total, tr / total, if seen / total > 1e-4 { (dist / seen).min(d) } else { d })
 }
 
+/// What every slice of a column shares of [`clouds_before`] (twin of `translucent_media.wesl` `CloudColumn`).
+#[derive(Clone, Copy, Debug)]
+pub struct CloudColumn {
+    nearest: f32,
+    farthest: f32,
+    cut: f32,
+    light: Vec3,
+    transmittance: f32,
+    dist: f32,
+    opacity: f32,
+}
+
+impl CloudColumn {
+    /// The sums of `taps` (at least one).
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn new(taps: &[CloudTap]) -> Self {
+        let n = taps.len().max(1) as f32;
+        // A clear tap adds the same whatever its distance.
+        let clouds = || taps.iter().filter(|t| t.transmittance < 1.0 || t.light != Vec3::ZERO).map(|t| t.distance);
+        let seen: f32 = taps.iter().map(|t| 1.0 - t.transmittance).sum();
+        Self {
+            nearest: clouds().fold(1e30, f32::min),
+            farthest: clouds().fold(0.0, f32::max),
+            cut: taps.iter().map(|t| t.cut).fold(1e30, f32::min),
+            light: taps.iter().map(|t| t.light).sum::<Vec3>() / n,
+            transmittance: taps.iter().map(|t| t.transmittance).sum::<f32>() / n,
+            dist: taps.iter().map(|t| t.distance * (1.0 - t.transmittance)).sum::<f32>() / seen.max(1e-12),
+            opacity: seen / n,
+        }
+    }
+
+    /// [`clouds_before`] where every tap agrees (`d` in front of every cloud, or behind every one with no
+    /// tap cut short of it); `None`: the sum over the taps is needed.
+    #[must_use]
+    pub fn at(&self, clouds_far: f32, d: f32) -> Option<(Vec3, f32, f32)> {
+        let edge = d * 1.02 + 10.0;
+        if self.nearest > edge {
+            return Some((Vec3::ZERO, 1.0, d));
+        }
+        (self.farthest <= edge && self.cut * 1.1 + 5.0 >= d.min(clouds_far)).then(|| (self.light, self.transmittance, if self.opacity > 1e-4 { self.dist.min(d) } else { d }))
+    }
+}
+
 /// The bank march one slice further over `[a, b]`: (plain, noisy, optical depth). Twin of
 /// `translucent_media.wesl` `bank_step`.
 #[must_use]
@@ -303,6 +347,30 @@ mod tests {
     fn close(a: FogSegment, b: FogSegment, tol: f32) -> bool {
         let rel = |x: f32, y: f32| (x - y).abs() <= tol * x.abs().max(y.abs()).max(1e-3);
         rel(a.transmittance, b.transmittance) && rel(a.light.x, b.light.x) && rel(a.light.y, b.light.y) && rel(a.light.z, b.light.z)
+    }
+
+    /// The column's shortcut is the sum over the taps wherever it answers, and it answers in front of and
+    /// behind the clouds (BG-357, `sky.translucent_fog.column_once`).
+    #[test]
+    fn a_cloud_column_answers_as_the_sum_over_its_taps() {
+        let tap = |cover: f32, distance: f32, cut: f32| CloudTap { light: Vec3::new(0.5, 0.6, 0.7) * cover, transmittance: 1.0 - cover, distance, cut };
+        let columns = [
+            vec![tap(0.8, 2_000.0, 3e4), tap(0.3, 2_600.0, 3e4), tap(0.0, 3e4, 3e4)],
+            vec![tap(0.8, 2_000.0, 900.0), tap(0.3, 2_600.0, 3e4)],
+            vec![tap(0.0, 3e4, 3e4); 4],
+        ];
+        for (n, taps) in columns.iter().enumerate() {
+            let column = CloudColumn::new(taps);
+            let mut answered = [false; 2];
+            for i in 0..100 {
+                let d = 0.5 * 1.12_f32.powi(i);
+                let Some((l, t, z)) = column.at(3e4, d) else { continue };
+                let (l1, t1, z1) = clouds_before(taps, 3e4, d);
+                assert!((l - l1).abs().max_element() < 1e-5 && (t - t1).abs() < 1e-5 && (z - z1).abs() <= 1e-3 * z1.max(1.0), "column {n} at {d} m: {l} {t} {z}, the sum {l1} {t1} {z1}");
+                answered[usize::from(d > 5_000.0)] = true;
+            }
+            assert_eq!(answered, [true, n != 1], "column {n} answers near and far (a cut tap needs the sum)");
+        }
     }
 
     fn froxel_fog(d: f32) -> FogSegment {

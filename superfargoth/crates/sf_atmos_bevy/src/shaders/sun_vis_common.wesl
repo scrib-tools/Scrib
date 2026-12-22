@@ -176,3 +176,46 @@ fn sun_vis_read(result: texture_2d<f32>, uv: vec2<f32>, pixel: f32) -> vec2<f32>
     }
     return sum / total;
 }
+
+// `sun_vis_read` for many distances along one screen ray: the four texels and their bilinear weights
+// are read once (`sun_vis_column`), then weighted per distance (`sun_vis_at`), the same sums.
+struct SunVisColumn {
+    atmo: vec4<f32>,
+    fog: vec4<f32>,
+    // log2 of the scene distance (at least 1 m); `sky` marks the texels without one.
+    depth: vec4<f32>,
+    sky: vec4<bool>,
+    weight: vec4<f32>,
+};
+
+fn sun_vis_column(result: texture_2d<f32>, uv: vec2<f32>) -> SunVisColumn {
+    let size = vec2<f32>(textureDimensions(result));
+    let hp = uv * size - 0.5;
+    let base = floor(hp);
+    let f = hp - base;
+    let last = vec2<i32>(size) - 1;
+    let b = vec2<i32>(base);
+    let s0 = textureLoad(result, clamp(b, vec2(0), last), 0);
+    let s1 = textureLoad(result, clamp(b + vec2(1, 0), vec2(0), last), 0);
+    let s2 = textureLoad(result, clamp(b + vec2(0, 1), vec2(0), last), 0);
+    let s3 = textureLoad(result, clamp(b + vec2(1, 1), vec2(0), last), 0);
+    let tap = vec4(s0.b, s1.b, s2.b, s3.b);
+    var out: SunVisColumn;
+    out.atmo = vec4(s0.r, s1.r, s2.r, s3.r);
+    out.fog = vec4(s0.g, s1.g, s2.g, s3.g);
+    out.depth = log2(max(tap, vec4(1.0)));
+    out.sky = tap <= vec4(0.0);
+    out.weight = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    return out;
+}
+
+// `sun_vis_read` at scene distance `pixel` > 0 (a geometry pixel).
+fn sun_vis_at(c: SunVisColumn, pixel: f32) -> vec2<f32> {
+    let e = (c.depth - log2(max(pixel, 1.0))) / 0.25;
+    let w = c.weight * select(exp(-0.5 * e * e) + 1e-4, vec4(0.0), c.sky);
+    let total = dot(w, vec4(1.0));
+    if total < 1e-6 {
+        return vec2(dot(c.weight, c.atmo), dot(c.weight, c.fog));
+    }
+    return vec2(dot(w, c.atmo), dot(w, c.fog)) / total;
+}
