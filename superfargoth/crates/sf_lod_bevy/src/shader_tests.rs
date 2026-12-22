@@ -191,6 +191,17 @@ fn impostor_stages_compile_for_every_def_set() {
     println!("impostor: {count} stage/def-set combinations link and validate");
 }
 
+/// The view mapping needs no other module, def or binding: any material and any compute test can take the file as it is.
+#[test]
+fn the_octahedral_library_stands_alone() {
+    let source = include_str!("shaders/octa.wesl");
+    let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+    assert_eq!((module.global_variables.len(), module.entry_points.len()), (0, 0));
+}
+
 /// Fill rule 5: under the depth-equal pipeline state the main pass never discards (not the
 /// alpha test, not the range dither); without it it does; the prepass always does.
 #[test]

@@ -9,11 +9,13 @@ use wgpu::util::DeviceExt;
 
 const MATH: &str = include_str!("../src/shaders/canopy_math.wesl");
 
-/// Numbers a point feeds in (two `vec4`) and gets out (two `vec4`: eight functions).
-const LANES: usize = 8;
+/// Numbers a point feeds in (three `vec4`) and gets out (three `vec4`: nine functions, the rest 0).
+const LANES: usize = 12;
+/// The output that must agree to the bit: both sides must keep the same trees.
+const RANK: usize = 8;
 
 const HARNESS: &str = r"
-struct Point { a: vec4<f32>, b: vec4<f32> }
+struct Point { a: vec4<f32>, b: vec4<f32>, c: vec4<f32> }
 @group(0) @binding(0) var<storage, read> points: array<Point>;
 @group(0) @binding(1) var<storage, read_write> out: array<Point>;
 
@@ -40,14 +42,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         canopy_light(tau, p.b.y * 1.2 - 0.2, slant * 2.0 - 1.0, p.a.w, 0.35, p.b.x * 0.5),
         canopy_raise(p.b.w * 40.0 - 2.0, keep, 1.0 + p.a.w),
     );
+    // A seed in the low half; what is above it must not matter.
+    out[id.x].c = vec4<f32>(canopy_rank(u32(p.c.x) + (u32(p.c.y) << 16u)), 0.0, 0.0, 0.0);
 }
 ";
 
 /// The harness's `main` on the CPU, line for line.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0..=5")]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0..=5 and a whole u16")]
 #[allow(clippy::many_single_char_names, reason = "the harness's lanes")]
 fn twin(p: &[f32; LANES]) -> [f32; LANES] {
-    let [cover, slant, keep, w, x, y, z, h] = *p;
+    let [cover, slant, keep, w, x, y, z, h, seed, ..] = *p;
     let tau = cpu::tau(cover);
     [
         cpu::keep(x * 4000.0, 1000.0, 1000.0 + w * 2000.0),
@@ -58,15 +62,28 @@ fn twin(p: &[f32; LANES]) -> [f32; LANES] {
         cpu::mask(h, cover, z * 8.0),
         cpu::light(tau, y * 1.2 - 0.2, slant * 2.0 - 1.0, w, 0.35, x * 0.5),
         cpu::raise(h * 40.0 - 2.0, keep, 1.0 + w),
+        cpu::rank(seed as u16),
+        0.0,
+        0.0,
+        0.0,
     ]
 }
 
-/// A scatter over the unit cube of all inputs, and its corners.
+/// A scatter over the unit cube of the first eight inputs, and its corners; then a seed (every one comes up) and what
+/// stands above it in its word.
 fn points() -> Vec<[f32; LANES]> {
     let steps = [0.618_034_f32, 0.754_878, 0.569_840, 0.412_454, 0.324_718, 0.819_173, 0.671_044, 0.549_700];
-    let scatter = (0..4096_u16).map(|i| steps.map(|s| (f32::from(i) * s).fract()));
+    let scatter = (0..=u16::MAX).map(|i| steps.map(|s| (f32::from(i % 4096) * s).fract()));
     let corners = (0..256_u16).map(|i| std::array::from_fn(|b| f32::from((i >> b) & 1)));
-    scatter.chain(corners).collect()
+    let seeds = (0..=u16::MAX).cycle();
+    let point = |(p, seed): ([f32; 8], u16)| {
+        std::array::from_fn(|i| p.get(i).copied().unwrap_or(match i {
+            RANK => f32::from(seed),
+            9 => f32::from(seed % 977),
+            _ => 0.0,
+        }))
+    };
+    scatter.chain(corners).zip(seeds).map(point).collect()
 }
 
 fn adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
@@ -137,13 +154,13 @@ fn the_cpu_twin_agrees_with_the_shader() {
         return;
     };
     assert_eq!(gpu.len(), points.len());
-    let names = ["keep", "footprint_weight", "edge_weight", "tau", "view_cover", "mask", "light", "raise"];
+    let names = ["keep", "footprint_weight", "edge_weight", "tau", "view_cover", "mask", "light", "raise", "rank", "-", "-", "-"];
     let mut worst = [0.0_f32; LANES];
     for (p, gpu) in points.iter().zip(&gpu) {
         let cpu = twin(p);
         for lane in 0..LANES {
             let off = (cpu[lane] - gpu[lane]).abs() / cpu[lane].abs().max(1.0);
-            assert!(off < 2e-3, "{}: cpu {} gpu {} at {p:?}", names[lane], cpu[lane], gpu[lane]);
+            assert!(off < if lane == RANK { f32::MIN_POSITIVE } else { 2e-3 }, "{}: cpu {} gpu {} at {p:?}", names[lane], cpu[lane], gpu[lane]);
             worst[lane] = worst[lane].max(off);
         }
     }

@@ -4,7 +4,7 @@
 //! square's edges (so horizon views are captured exactly).
 //!
 //! Directions point from the object toward the viewer. Engine space is
-//! Y up. The runtime shader (`sf_lod_bevy`, `impostor.wesl`) mirrors these
+//! Y up. The runtime shader (`sf_lod_bevy`, `octa.wesl`) mirrors these
 //! functions exactly; `tests` pin both against each other's constants.
 
 use glam::{Vec2, Vec3};

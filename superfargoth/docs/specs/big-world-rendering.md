@@ -485,6 +485,11 @@ slices append their detail there and keep a few lines here.
   sizes the ring. A tree is a stand-in (`sf_bigworld::stand_in`: 80-triangle crown from height, width, `rho` and albedo,
   16-triangle trunk), one opaque `StandardMaterial`, casting into the sun's maps as it is. Missing: models, wind, shadow LOD, any
   fade, a worldspace's render layer (batches are on layer 0; needed before a game with interiors uses it), any ms.
+- **T1, the parts it shares (first step of BW-4; 2026-12-22):** `canopy_math::rank(seed)` and its shader twin `canopy_rank`: a
+  tree is drawn by the instanced tiers while `rank < keep(d)`, the ground draws the rest; ranks are one-to-one with the 16-bit
+  seed, so a source must spread its seeds. `sf_lod_bevy`: `OctaShaderPlugin` (`octa.wesl`, the view mapping without bindings) and
+  `atlas_arrays` (`atlas.rs`), both usable without the far field. Not built: the capture per species, the material, its
+  tunables, the block of trees. Nothing draws T1 yet.
 <!-- /agent-summary -->
 
 ## Risks and open questions

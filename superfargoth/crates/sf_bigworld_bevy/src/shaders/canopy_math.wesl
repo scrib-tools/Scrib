@@ -8,6 +8,16 @@ fn canopy_keep(d: f32, start: f32, end: f32) -> f32 {
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
+/// A tree's place in the order trees leave in, inside (0, 1), from the 16 random bits of its seed: the instanced tiers draw
+/// it while `canopy_rank(seed) < canopy_keep(d, start, end)`. One-to-one, so the share that stays is `keep`.
+fn canopy_rank(seed: u32) -> f32 {
+    var h = seed & 0xffffu;
+    h = ((h ^ (h >> 8u)) * 0x88b5u) & 0xffffu;
+    h = ((h ^ (h >> 7u)) * 0xdb2du) & 0xffffu;
+    h = h ^ (h >> 9u);
+    return (f32(h) + 0.5) / 65536.0;
+}
+
 /// How much of clipmap level `level` a sample `spacing` metres wide wants: a level whose cells are finer than the
 /// sample would shimmer, so it fades out as the sample grows from its cell to twice that. The coarsest always counts.
 fn canopy_footprint_weight(level: u32, levels: u32, spacing: f32, finest_texel: f32) -> f32 {
