@@ -16,16 +16,17 @@ fn level() -> sf_level::Level {
     crate::level::find(LEVEL).expect("the brewing room loads").1
 }
 
-/// The switch as the scene's entry in `scenes.ron` sets it, over the game's catalog.
-fn on_in_the_scene() -> bool {
+/// What the `--set` of `scene`'s entry in `scenes.ron` makes of `switch` over the game's catalog, where it is off; the
+/// entry opens `level` for `check`.
+pub(super) fn on_in_the_scene(scene: &str, level: &str, check: &str, switch: &str) -> bool {
     let registry = mw_base::GAME.text("scenes.ron");
-    let entry = registry.split_once("name: \"level-alchemy\"").expect("the scene").1;
+    let entry = registry.split_once(&format!("name: \"{scene}\"")).expect("the scene").1;
     let entry = &entry[..entry.find("\n        ),").expect("the entry's end")];
-    assert!(entry.contains("level: \"alchemy\"") && entry.contains("checks: [\"AL-1\"]"), "{entry}");
+    assert!(entry.contains(&format!("level: \"{level}\"")) && entry.contains(&format!("checks: [\"{check}\"]")), "{entry}");
     let set = entry.split_once("\"--set\", \"").expect("a set").1;
     let set = parse_set(&set[..set.find('"').expect("its end")]).expect("a set");
     let mut store = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
-    let value = |store: &sf_tunables_bevy::sf_tunables::Tunables| store.get(store.id(SWITCH).expect("in the catalog")).clone();
+    let value = |store: &sf_tunables_bevy::sf_tunables::Tunables| store.get(store.id(switch).expect("in the catalog")).clone();
     assert_eq!(value(&store), Value::Bool(false), "off in the game until the owner has seen it");
     let refused = apply_overrides(&mut store, &[set], SetBy::CommandLine, Some("--set"));
     assert!(refused.is_empty(), "{refused:?}");
@@ -47,7 +48,7 @@ fn the_brewing_room_loads_and_its_mortar_offers_mix() {
     // Its patches of the framework's rows find nothing here; the rows it defines are read.
     let _ = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/inventory.ron"), RecordFormat::Ron).unwrap();
     let mut data = sf_ui_inventory::InventoryData::from_db(&db);
-    let on = on_in_the_scene();
+    let on = on_in_the_scene("level-alchemy", LEVEL, "AL-1", SWITCH);
     data.offer(|name| on && name == SWITCH);
     let tools = &data.categories.iter().find(|(id, _)| id.as_str() == "apparatus").expect("the tools' row").1;
     assert_eq!(tools.verbs.iter().map(|v| v.label.as_str()).collect::<Vec<_>>(), ["inventory-verb-mix"]);

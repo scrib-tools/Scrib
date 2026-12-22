@@ -11,6 +11,8 @@ a console and BRP for agents.
   `uses`, `extract`, `which`, `nif`, `anim`, `nif-sweep`, `weather`, `furniture-census`, `anim-sources`. Build and
   content: `bake` (`mw_boot_bevy/src/bake.rs`: collision, terrain, nav, far field, textures), `mods`
   (profiles, load order). Viewers: `view "<cell>"`, `character`, `scene <name>`. `clip-preview` only with feature `dev`.
+- **What the player carries and wears in a level**: `player_items` (the pack) and `player_worn` (on, each at its condition), given once by
+  `mw_exterior_bevy/src/level/pack.rs`; `player_held` is only shown in the hands, until the player has something of their own there.
 - **What the player knows in a level**: `player_known` of the level file (host ids, the first readied), taught once by
   `mw_exterior_bevy/src/level/known.rs`, which also has the kit action `fill_pools` (health and magicka of everyone alive).
 - **Scenes**: `scenes.ron` (`bevyrrowind/base/scenes.ron`, the game base folder; read from `--file`, else the folder, nothing compiled in;

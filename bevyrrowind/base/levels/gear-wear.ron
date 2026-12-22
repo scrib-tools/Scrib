@@ -1,0 +1,33 @@
+// Synthetic test level (docs/specs/test-levels.md): gear that breaks in a fight (combat-adapter.md "As built (BG-395, wear)",
+// scene `level-gear-wear`, check CB-26). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. An open floor, the
+// player 3 m in front of the sparring partner (a spawn named `sparring*`, as in `sparring.ron`), dressed in iron that is
+// nearly worn out. The scene switches `mw.rules.item_wear` on. No smith: this shows breaking, not the repair.
+// Item ids: `sparring.ron` and `inventory.ron`. `level/gear_wear_lab_tests.rs` fights with them.
+(
+    name: "gear-wear",
+    description: "24 m floor; the player in nearly worn-out iron, a sparring partner 3 m ahead that strikes back",
+    weather: Some("clear"),
+    hour: Some(10.0),
+    // The partner takes its sword from here; the player's own, worn one takes this one's place in their hand.
+    player_held: ["iron longsword"],
+    // Conditions are guesses, low enough that all of it breaks within a few minutes: a hit costs the sword about 1 point, a
+    // blow the shield stops costs it about 10, and a blow taken costs the piece it meets (one of eight places) at least 1.
+    player_worn: [
+        (item: "iron longsword", condition: Some(5)),
+        (item: "iron_towershield", condition: Some(30)),
+        (item: "iron_cuirass", condition: Some(3)),
+        (item: "iron_helmet", condition: Some(1)),
+        (item: "iron boots", condition: Some(2)),
+    ],
+    cameras: [
+        (name: "behind", eye: (0.0, 2.2, 4.0), target: (0.0, 1.0, 0.0)),
+        (name: "side", eye: (5.0, 1.6, 2.0), target: (0.0, 1.0, 2.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 4.0)),
+        (name: "sparring", at: (0.0, 0.0, 1.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+    ],
+)

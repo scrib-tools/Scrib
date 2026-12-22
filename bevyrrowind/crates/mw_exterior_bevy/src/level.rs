@@ -377,8 +377,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(Startup, stand_ins_on)
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
-        .add_systems(Update, (orbit_lights, equip_player))
+        .add_systems(Update, orbit_lights)
         .add_systems(Last, report_ready);
+    hold(app);
 }
 
 /// Labels a level primitive (BRP `world_find_entities_by_name` finds it by its name).
@@ -504,6 +505,11 @@ fn spawn(
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+/// [`equip_player`], then the player's own gear: what they have on (`player_worn`) takes its place in their hands.
+fn hold(app: &mut App) {
+    app.add_systems(Update, equip_player.before(mw_rpg_bevy::item_use::hold_equipped));
 }
 
 /// The level's `player_held` items are the player's equipment (each new avatar; CB-3): its

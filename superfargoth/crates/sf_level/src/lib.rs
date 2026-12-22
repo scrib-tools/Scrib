@@ -73,6 +73,9 @@ pub struct Level {
     /// scene's kit). Empty: the player's own pack.
     #[serde(default)]
     pub player_items: Vec<(String, u32)>,
+    /// Items the player starts with and wears, put on in this order, once (see [`WornItem`]). Empty: nothing is put on.
+    #[serde(default)]
+    pub player_worn: Vec<WornItem>,
     /// Abilities the player knows on top of their own when the level starts, once (host ids: spells, powers, skills). The
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
@@ -376,6 +379,17 @@ pub struct Placed {
     pub yaw: f32,
 }
 
+/// An item the player wears from the start (see [`Level::player_worn`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WornItem {
+    /// The host's item id, opaque here.
+    pub item: String,
+    /// How much use is left in it, in the host's points; `None`: whole.
+    #[serde(default)]
+    pub condition: Option<u32>,
+}
+
 /// A named start point: feet position and facing (yaw degrees, 0 = -z).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -610,15 +624,7 @@ impl Level {
                 }
             }
         }
-        if self.player_held.iter().any(|item| item.trim().is_empty()) {
-            out.push("empty player_held item".to_owned());
-        }
-        if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
-            out.push("empty player_items item or zero count".to_owned());
-        }
-        if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
-            out.push("empty player_known ability".to_owned());
-        }
+        self.player_problems(&mut out);
         self.actor_problems(&mut out);
         for (i, p) in self.placed.iter().enumerate() {
             if let Some(n) = &p.name
@@ -672,6 +678,22 @@ impl Level {
                 }
                 Some(_) => {}
             }
+        }
+    }
+
+    /// What the player holds, carries, wears and knows.
+    fn player_problems(&self, out: &mut Vec<String>) {
+        if self.player_held.iter().any(|item| item.trim().is_empty()) {
+            out.push("empty player_held item".to_owned());
+        }
+        if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
+            out.push("empty player_items item or zero count".to_owned());
+        }
+        if self.player_worn.iter().any(|worn| worn.item.trim().is_empty() || worn.condition == Some(0)) {
+            out.push("empty player_worn item or zero condition".to_owned());
+        }
+        if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
+            out.push("empty player_known ability".to_owned());
         }
     }
 
