@@ -5,6 +5,7 @@ use bevy_app::App;
 use sf_crime::{ObjectLaw, Ownership};
 use sf_rpg::CharacterRpg;
 use sf_ui_bevy::ScreenStackRes;
+use sf_ui_inventory::InventoryView;
 use sf_ui_screens::{ContainerEvent, ContainerIntent};
 use tes3::esp::{Container, MiscItem};
 
@@ -33,8 +34,9 @@ fn chest_app() -> (App, Entity) {
         .init_resource::<ScreenStackRes>()
         .add_message::<ContainerEvent>()
         .add_systems(Update, host_containers);
-    let open = OpenContainer { key: ActorKey(CHEST.0), record: RecordId::new("test_chest"), organic: false };
-    let screen = app.world_mut().spawn(open).id();
+    let open = OpenContainer { key: ActorKey(CHEST.0), record: RecordId::new("test_chest"), organic: false, source: TakenSource::Placement(CHEST) };
+    let view = || InventoryView::new(Holder::Actor(ActorKey(CHEST.0)), Vec::new(), 1.0, 1.0);
+    let screen = app.world_mut().spawn((open, ContainerScreen::new(view(), view()))).id();
     (app, screen)
 }
 
@@ -49,9 +51,55 @@ fn take_all(app: &mut App, screen: Entity) -> Vec<sf_crime::OffenceAttempt> {
     app.world().resource::<Filed>().0.clone()
 }
 
+/// Whether the open window says the chest is owned.
+fn says_owned(app: &mut App, screen: Entity) -> bool {
+    app.update();
+    app.world().get::<ContainerScreen>(screen).unwrap().owned
+}
+
+#[test]
+fn opening_an_owned_chest_says_so() {
+    let (mut app, screen) = chest_app();
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+        CHEST,
+        ObjectLaw { ownership: Ownership { owner: Owner::Actor(OWNER), lifted_by: None }, ..ObjectLaw::default() },
+    );
+    assert!(says_owned(&mut app, screen));
+    assert_eq!(take_all(&mut app, screen).len(), 1);
+}
+
+/// Keeps the player at `rank` in `group`, as [`sync_view`] would read it from its sheet (made-up records have no stat table).
+fn member(app: &mut App, group: &RecordId, rank: i32) {
+    let key = (PlayerId::HOST, group.clone());
+    let set = move |mut view: ResMut<CrimeView>| {
+        view.ranks.insert(key.clone(), rank);
+    };
+    app.add_systems(Update, set.clone().after(sync_view).before(say_owned));
+    app.add_systems(FixedUpdate, set.after(sync_view).before(CrimeHostSystems::Apply));
+}
+
+/// The guild's chest is its members' at the rank it asks for: said and filed alike.
+#[test]
+fn a_guild_member_is_not_warned() {
+    for (rank, theft) in [(None, true), (Some(1), true), (Some(2), false)] {
+        let (mut app, screen) = chest_app();
+        let guild = RecordId::new("test_guild");
+        app.world_mut().resource_mut::<ObjectLaws>().insert_base(
+            CHEST,
+            ObjectLaw { ownership: Ownership { owner: Owner::Faction { id: guild.clone(), min_rank: 2 }, lifted_by: None }, ..ObjectLaw::default() },
+        );
+        if let Some(rank) = rank {
+            member(&mut app, &guild, rank);
+        }
+        assert_eq!(says_owned(&mut app, screen), theft, "{rank:?}");
+        assert_eq!(!take_all(&mut app, screen).is_empty(), theft, "{rank:?}");
+    }
+}
+
 #[test]
 fn an_unowned_chest_is_no_theft() {
     let (mut app, screen) = chest_app();
+    assert!(!says_owned(&mut app, screen));
     let filed = take_all(&mut app, screen);
     assert!(filed.is_empty(), "{filed:?}");
 }

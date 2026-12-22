@@ -469,6 +469,11 @@ Morrowind's sneak icon only. `BountyView { jurisdiction, name, bounty }` shows t
 (hidden at 0); the stats screen lists every nonzero jurisdiction with its causes (LW17). Screens send intents only;
 themes style `sf-crime-*` parts.
 
+**As built (2026-12-22):** `take_verdict` (`sf_crime_bevy` `host.rs`) is the one answer: `apply_takes` files by it, `judge_focus` hands
+it to the focus as `TakeOffences` (prompt, hold to commit), the game's container window asks it for its own source. A rank, a lifting
+global, a never-take chest or a dead body counts the same before and after the take. The `InteractPrompt` fields for locks, traps and
+stolen counts are still LW8.
+
 ### Commands and events (net rules 2, 5, 8)
 
 Client to host: `OffenceAttempt` (emitted by host systems; scripts through `CrimeCommand`), `LockRequest`,

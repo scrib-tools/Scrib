@@ -50,12 +50,11 @@
 //!   container (plants: CONT flag `ORGANIC`) refuses items put in
 //!   (`ContainerItemModel::onDropItem`, apps/openmw/mwgui/containeritemmodel.cpp,
 //!   `sContentsMessage2`). The title is the record name (`ContainerWindow::setPtr`); "owned" is
-//!   whether the reference has an owner or a faction owner ([`RefOwners`]), a flag only.
+//!   the crime rule's word on [`TakenSource`] (`mw_crime_bevy` `say_owned`).
 //!   Fargoth's ring (`ring_keley`) is in the `chargen barrel fatigue` barrel outside the Census
 //!   and Excise Office (exterior Seyda Neen, cell -2,-9), so this is the ring's path.
 //! - Not yet (leftovers): weight and encumbrance (container capacity: `sContentsMessage3`),
-//!   drop, equip, theft (the Census office items are owned: vanilla counts the take as
-//!   stealing), locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
+//!   drop, equip, locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
 //!   (the ring's `CharGen_ring_keley` shows the magic menu), books opening to read, dropping
 //!   gold back as a pile (`OpenMW` `createGold` picks the pile size for the amount).
 
@@ -160,7 +159,7 @@ pub fn ref_count(reference: &Reference) -> u32 {
 }
 
 /// The CELL references with an owner (an NPC, `CNAM`, or a faction, `ANAM`), by placement id
-/// (module docs: the container window's "owned" flag; theft rules come with crime).
+/// (module docs: what a broken container spills; whether a take is a theft is the crime rule's).
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefOwners(pub HashSet<PlacementId>);
 
@@ -219,8 +218,6 @@ pub struct ContainerOpened {
     /// The container's placement id (its store: `Holder::Actor(ActorKey(target.0))`).
     pub target: PlacementId,
     pub record: RecordId,
-    /// The reference has an owner ([`RefOwners`]).
-    pub owned: bool,
 }
 
 /// Where a take came from ([`ItemsTaken`]).
@@ -344,9 +341,8 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                 let level = player_level(&WorldSheets(world));
                 let mut rpg = world.resource_mut::<Rpg>();
                 let stacks = container_store(&mut rpg.state, &db, ActorKey(request.target.0), &request.record, level).loadout.inventory().stacks().len();
-                let owned = world.get_resource::<RefOwners>().is_some_and(|o| o.0.contains(&request.target));
-                info!("open {}: {stacks} stacks{}", request.record, if owned { ", owned" } else { "" });
-                world.write_message(ContainerOpened { player: request.player, target: request.target, record: request.record, owned });
+                info!("open {}: {stacks} stacks", request.record);
+                world.write_message(ContainerOpened { player: request.player, target: request.target, record: request.record });
             }
         }
     }

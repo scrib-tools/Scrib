@@ -172,7 +172,8 @@ the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, 
 `mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
 load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
 owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
-(`apply_takes`, the container window's moves and Take all) write `inventory::ItemsTaken`, forwarded as `ItemTaken` (a container's
+(`apply_takes`, the container window's moves and Take all; one `take_verdict` decides the theft and says it before: the prompt, the
+window through `mw_crime_bevy` `say_owned`, a book page's Take) write `inventory::ItemsTaken`, forwarded as `ItemTaken` (a container's
 contents come from its placement, `TakenSource::of_store`: no owner on record = free; a searched body's from its actor); and
 the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept.
 `mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label

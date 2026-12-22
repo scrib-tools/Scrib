@@ -73,7 +73,7 @@ pub use decay::{CrimeDecayClock, decay_bounties};
 pub use host::{
     CrimeCommand, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
     HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockTools, LockAttempted, LockChanged, LockSkillUsed, LockRequest, ObjectLaws,
-    OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate,
+    OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate, take_verdict,
     mirror_key_tags, mirror_lock_tags,
 };
 pub use jail::{CrimeJailSettings, CrimeSentences, JAIL_TUNABLES, JailRequest, Serving, advance_jail};

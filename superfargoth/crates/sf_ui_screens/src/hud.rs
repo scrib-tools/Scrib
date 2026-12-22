@@ -490,7 +490,10 @@ fn sync_prompt(
         Some(target) => format!("{} {target}", prompt.verb),
         None => prompt.verb.clone(),
     };
-    let color = if prompt.ready {
+    let owned = prompt.state.iter().any(|s| s == "owned");
+    let color = if prompt.ready && owned {
+        colors.owned
+    } else if prompt.ready {
         colors.text
     } else {
         colors.muted

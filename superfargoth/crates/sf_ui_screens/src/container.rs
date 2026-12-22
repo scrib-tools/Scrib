@@ -31,6 +31,7 @@ use sf_ui_bevy::{
     RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus,
     UiScreenRoot, WHEEL_LINE,
 };
+use sf_ui_css::UiClass;
 use sf_ui_inventory::{InventoryGrid, InventoryView, QuantityPicker};
 
 use crate::inventory::{
@@ -101,8 +102,8 @@ pub struct ContainerScreen {
     pub grids: [InventoryGrid; 2],
     /// The container's display name (its pane's heading).
     pub title: String,
-    /// Taking from it is a crime in the app's rules (the pane gets the `owned` class and the
-    /// heading the warning colour); the screen itself treats it like any other.
+    /// Taking from it is a crime in the app's rules: the pane and Take all get the `owned` class, colour and words
+    /// ([`ScreenLabels::container_owned`]); the screen itself treats it like any other.
     pub owned: bool,
     /// Display names of stats (the catalog's `StatDef` labels, localized).
     pub stat_labels: Vec<(RecordId, String)>,
@@ -245,6 +246,7 @@ pub struct ContainerParts {
     weight_text: Entity,
     weight_seen: Option<(u64, u64)>,
     take_all: Entity,
+    take_all_text: Entity,
     close: Entity,
     tooltip: Tooltip,
     count: SplitDialog,
@@ -269,6 +271,15 @@ impl ContainerParts {
 
     pub fn take_all(&self) -> Entity {
         self.take_all
+    }
+
+    /// The Take all button's words, and `side`'s heading.
+    pub fn take_all_text(&self) -> Entity {
+        self.take_all_text
+    }
+
+    pub fn title(&self, side: ContainerSide) -> Entity {
+        self.panes[side.index()].title
     }
 
     pub fn close(&self) -> Entity {
@@ -373,7 +384,7 @@ pub(crate) fn spawn_container(
             },
             ChildOf(footer),
         ));
-        let (take_all, _) = spawn_framed_button(
+        let (take_all, take_all_text) = spawn_framed_button(
             &mut commands,
             Some(footer),
             "sf-container-take-all",
@@ -409,6 +420,7 @@ pub(crate) fn spawn_container(
             weight_text,
             weight_seen: None,
             take_all,
+            take_all_text,
             close,
             tooltip,
             count,
@@ -458,11 +470,12 @@ pub(crate) fn sync_container(
             pane.grid
                 .fit(&mut commands, &mut screen.grids[i], &computed, style.window());
 
+            let owned = screen.owned && side == ContainerSide::Container;
             let title = match side {
+                ContainerSide::Container if owned => labels.container_owned.replace("{name}", &screen.title),
                 ContainerSide::Container => screen.title.clone(),
                 ContainerSide::Player => labels.inventory.clone(),
             };
-            let owned = screen.owned && side == ContainerSide::Container;
             let key = (is_active, owned, title);
             if pane.seen.as_ref() != Some(&key) {
                 commands.entity(pane.root).insert(classes(
@@ -470,7 +483,7 @@ pub(crate) fn sync_container(
                     &[("active", is_active), ("owned", owned)],
                 ));
                 let color = if owned {
-                    colors.bar_fill
+                    colors.owned
                 } else if is_active {
                     colors.new
                 } else {
@@ -479,6 +492,12 @@ pub(crate) fn sync_container(
                 commands
                     .entity(pane.title)
                     .insert((Text::new(key.2.clone()), TextColor(color)));
+                if side == ContainerSide::Container {
+                    let (words, color) = if owned { (&labels.take_all_owned, colors.owned) } else { (&labels.take_all, colors.text) };
+                    commands.entity(parts.take_all_text).insert((Text::new(words.clone()), TextColor(color)));
+                    let name = format!("sf-container-take-all {}{}", role::FRAMED, if owned { " owned" } else { "" });
+                    commands.entity(parts.take_all).insert(UiClass(name));
+                }
                 pane.seen = Some(key);
             }
 

@@ -107,6 +107,8 @@ pub struct OpenContainer {
     pub record: RecordId,
     /// Organic containers (plants) refuse items put in (`inventory.rs` module docs).
     pub organic: bool,
+    /// Where a take from it comes from, for the crime rule: what the window says and what a take files are one source.
+    pub source: TakenSource,
 }
 
 /// The player's equipment slots: Morrowind's (`mw_rpg::slot_table`), so the inventory marks what
@@ -563,6 +565,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
         (&mut labels.weight, "inventory-weight"),
+        (&mut labels.take_all_owned, "container-take-all-owned"),
         (&mut labels.value, "inventory-value"),
         (&mut labels.owner, "inventory-owner"),
         (&mut labels.verb_see_all, "inventory-verb-see-all"),
@@ -576,6 +579,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         if localizer.0.has(key) {
             *field = localizer.0.format(key, None).into_owned();
         }
+    }
+    if let Some(t) = localizer.0.template("container-owned", &["name"]) {
+        labels.container_owned = t;
     }
 }
 
@@ -724,9 +730,9 @@ pub(crate) fn open_containers(
             continue;
         };
         let screen = ContainerScreen::new(container_view(&records, &slots.0, key, store), player_view(&records, &slots.0, &rpg.state.pc))
-            .with_title(container_title(&records.0, &o.record))
-            .with_owned(o.owned);
-        let open = OpenContainer { key, record: o.record.clone(), organic: is_organic(&records.0, &o.record) };
+            .with_title(container_title(&records.0, &o.record));
+        let source = TakenSource::of_store(&records.0, key, &o.record);
+        let open = OpenContainer { key, record: o.record.clone(), organic: is_organic(&records.0, &o.record), source };
         commands.spawn((UiScreenRoot(CONTAINER_SCREEN.into()), screen, open));
         if let Err(e) = stack.0.push(&registry.0, CONTAINER_SCREEN) {
             warn!("container: {e:?}");
@@ -750,7 +756,7 @@ pub fn host_containers(
     for event in events.read() {
         let Ok(open) = windows.get(event.screen) else { continue };
         let (store, pc) = (Holder::Actor(open.key), Holder::Player(PlayerId::HOST));
-        let source = TakenSource::of_store(&records.0, open.key, &open.record);
+        let source = open.source;
         match event.intent {
             ContainerIntent::Move { from, to, stack, count } => {
                 if (from, to) != (store, pc) && (from, to) != (pc, store) {

@@ -16,9 +16,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_ui::prelude::*;
+use mw_game_core::player::HOST_KEY;
 use mw_interaction::{DefaultAction, runs_default};
 use mw_ui::book;
-use sf_interaction_bevy::{ActivationSystems, UseApproved};
+use sf_interaction_bevy::sf_interaction::UserKey;
+use sf_interaction_bevy::{ActivationSystems, PlayerFocus, UseApproved};
 use sf_records::RecordId;
 use sf_rpg::PlayerId;
 use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
@@ -133,6 +135,7 @@ fn open_text(
     rpg: Res<Rpg>,
     sheets: DialogueSheets,
     localizer: Option<Res<UiLocalizer>>,
+    focus: Option<Res<PlayerFocus>>,
     mut labels: ResMut<ReaderLabels>,
 ) {
     let Some(ask) = asks.read().last().cloned() else { return };
@@ -142,10 +145,13 @@ fn open_text(
     let Some(record) = records.0.get::<Book>(&ask.item) else { return };
     if let Some(l) = localizer.as_deref().map(|l| &l.0) {
         let word = |key: &str, or: &str| if l.has(key) { l.format(key, None).into_owned() } else { or.to_owned() };
+        // The book in focus is the one it opened from: the prompt's own answer.
+        let stealing = matches!(ask.from, ReadFrom::World(at)
+            if focus.as_deref().and_then(|f| f.get(UserKey::Player(HOST_KEY))).is_some_and(|s| s.target() == Some(at) && s.owned()));
         *labels = ReaderLabels {
             prev: word("reading-prev", "Previous"),
             next: word("reading-next", "Next"),
-            take: word("reading-take", "Take"),
+            take: if stealing { word("reading-take-owned", "Steal") } else { word("reading-take", "Take") },
             close: word("reading-close", "Close"),
         };
     }

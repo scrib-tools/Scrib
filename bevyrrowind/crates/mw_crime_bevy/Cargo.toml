@@ -73,6 +73,8 @@ workspace-hack.workspace = true
 bevy_asset.workspace = true
 mw_base.workspace = true
 mw_interaction_bevy.workspace = true
+# `InventoryView`: the open container window (`tests_takes.rs`).
+sf_ui_inventory.workspace = true
 mw_player_bevy.workspace = true
 # Real guards and owned goods (`tests_witness.rs`).
 mw_testkit.workspace = true
