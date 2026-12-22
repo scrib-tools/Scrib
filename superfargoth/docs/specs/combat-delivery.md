@@ -136,7 +136,7 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
 ## Ranged sheet (C8b)
 
 First step built (S1, 2026-12-22): the game picks a sheet per held weapon type from a data file (`combat-adapter.md` "Weapon
-classes as data"); bows still play the sword sheet.
+classes as data").
 
 **Built, the core (S2, first half, 2026-12-22; decided by the agents, owner to confirm):** Bevy-free, exact headless tests on a made-up sheet; no
 game sheet draws yet and nothing launches a shot.
@@ -150,13 +150,26 @@ game sheet draws yet and nothing launches a shot.
   shot's own numbers (`ShotPower`), the strength counted in. A shooter whose entity is gone gets no `HitLanded` message (the damage still lands).
 - `SheetDef.include: [(sheet, moves, reactions)]` takes named moves from another sheet, so rolls, the drink and casts are written once.
 
-**Built, the bow's sheet (S2, second half, 2026-12-22; decided by the agents, owner to confirm):** headless tests on made-up clips; no weapon class
-plays it, so a bow still swings as the sword does.
+**Built, the bow's sheet (S2, second half, 2026-12-22; decided by the agents, owner to confirm):** headless tests on made-up clips.
 - `bow.ron`: Light and Heavy both draw; roll, backstep, drink, casts and reactions are included from the sword's sheet. No guard: Guard will aim (S4).
 - The `Shoot` section is cut at `Max Attack` into `.draw`, `.hold` (one frame) and `.loose`; `cook_shot` takes the least and full draw and the release
   from the clips' keys, and opens the loose's cancels after the release by the melee cook's `mw.combat.clips.cancel.*`.
 - `Shot.power` (`ShotPower`) fixes damage, poise, skill and the weapon's trait bits (normal, silver) at the release.
 - Sheathing waits for a running draw (as for a drink); only a dodge, a stagger or death breaks it off. This differs from "sheathing cancels" below.
+
+**Built, the shot (S3, 2026-12-22; decided by the agents, owner to confirm):** behind `mw.combat.ranged.enabled` (off), headless tests only, never seen.
+- **Off**: a bow swings as the sword does. Switched off during a draw or a flight, that one arrow is finished.
+- **A launcher** is a row of `weapon_classes.ron` with `ammo` (the types it shoots). `mw_rpg_bevy/src/shot.rs` does the rest for the player: it must
+  be **equipped** (the ammunition slot, as in Morrowind; nothing is picked from the bag), of a listed type, else no draw and a message on the press. One
+  piece goes at the release; an early release keeps it.
+- **Worth**: chop of bow and arrow at the strength (`mw_combat/src/ranged.rs`), Strength and Marksman terms, whatever `mw.combat.weapon_damage.enabled` says.
+  Silver and "normal weapon" are the arrow's alone. Strength already holds `floor`, so the least draw deals and flies at 0.35 of the way from least to most.
+- **Speed**: the projectile record's, else the two GMSTs, else 400 to 3000 units/s (not checked against the game's own values).
+- **From** 0.8 of the body's height on its axis (`mw.combat.ranged.height_frac`), not the hand's socket: no wall fits between, and nothing drawn decides it.
+- **Aim**: `Command.aim` and `combat.delivery.aim.min_point_m` are read, but **no input shell fills `aim` yet**: every arrow follows the view, from the chest,
+  so it lands below what the screen's centre covers by the eye's height over the chest (first person), more in third person.
+- **A peaceful walker** hit becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit.
+- Not yet: the aim point, the arrow's look, its sound, enemies that shoot, a `HitLanded` for a shooter whose entity is gone.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

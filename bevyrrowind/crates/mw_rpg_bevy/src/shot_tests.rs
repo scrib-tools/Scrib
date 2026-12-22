@@ -1,0 +1,238 @@
+//! The player shoots, end to end and headless: held attack, release, flight, hit, one piece less, on made-up records: the
+//! bow `bent_stick` (2-10), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig`. The shipped bow sheet and weapon classes
+//! play, with made-up clip lengths; the projectile record is the shipped file's.
+
+#![allow(clippy::float_cmp)] // nothing lost is exactly 0
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_enhanced_input::prelude::EnhancedInputPlugin;
+use bevy_math::Vec3;
+use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use mw_actors::equip::EquipRules;
+use mw_game_core::player::PlayerBody;
+use mw_player_bevy::combat::{self, ArmedClass, PlayerCombat, Stance, StanceClips};
+use mw_player_bevy::defense::{self, DefenseRecords};
+use mw_player_bevy::{PLAYER_CHARACTER, PlayerClips, rules_with_rigs};
+use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, PlayerId as InputPlayer, RuleKey};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerInput, SfActionPlugin};
+use sf_character::{Hand, HeldItem};
+use sf_character_bevy::Character;
+use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+use sf_combat_bevy::projectile::{ClearProjectiles, Projectiles, SfProjectilePlugin};
+use sf_combat_bevy::{CombatData, Combatant};
+use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
+use sf_coords::WorldPos;
+use sf_records::{RecordDb, RecordFormat, RecordId};
+use sf_rpg::{Attrs, Holder, PlayerId, RpgCommand};
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+use sf_ui_bevy::Toasts;
+use tes3::esp::{Weapon, WeaponData, WeaponType};
+
+use crate::dialogue::Rpg;
+use crate::inventory::ItemRecords;
+use crate::item_use::UseItemRequest;
+use crate::shot::ShotsInFlight;
+
+/// Flat ground at 0 and a wall across `z`, if any.
+#[derive(Resource, Default)]
+struct Yard(Option<f32>);
+
+impl GroundProbe for Yard {
+    fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+        for (q, o) in queries.iter().zip(out) {
+            let from = WorldPos::ORIGIN.delta_f32(q.origin);
+            let ground = (q.dir.y < -1e-3).then(|| (-from.y / q.dir.y, Vec3::Y));
+            let wall = self.0.filter(|_| q.dir.z > 1e-3).map(|z| ((z - from.z) / q.dir.z, Vec3::NEG_Z));
+            let near = [ground, wall].into_iter().flatten().filter(|(d, _)| (0.0..=q.max).contains(d)).min_by(|a, b| a.0.total_cmp(&b.0));
+            *o = near.map(|(d, n)| GroundHit::new(q.origin.offset(q.dir * d), n, d, SurfaceId::default()));
+        }
+    }
+}
+
+fn records() -> Arc<RecordDb> {
+    let mut db = Arc::try_unwrap(crate::effects::test_records::db(&[])).unwrap_or_else(|_| panic!("one owner"));
+    let src = db.add_source("arrows", &[]);
+    for (id, weapon_type, chop_min, chop_max) in
+        [("bent_stick", WeaponType::MarksmanBow, 2, 10), ("blunt_twig", WeaponType::Arrow, 1, 5), ("wrong_twig", WeaponType::Bolt, 1, 5)]
+    {
+        let data = WeaponData { weapon_type, chop_min, chop_max, ..Default::default() };
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+    }
+    let shipped = mw_base::GAME.text("records/projectiles.ron");
+    let outcome = sf_records::apply_record_file(&mut db, src, &shipped, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert!(db.get::<ProjectileSpec>(&RecordId::new("arrow")).is_some(), "{PROJECTILE_KIND}");
+    Arc::new(db)
+}
+
+struct Rig {
+    app: App,
+    body: Entity,
+    target: Entity,
+}
+
+impl Rig {
+    /// The player at the origin facing +Z with the bow in hand and out, 3 of `ammo` equipped, and a fighter 8 m ahead.
+    fn new(on: bool, ammo: &str) -> Self {
+        let db = records();
+        let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
+        let clips = PlayerClips::default();
+        let def = clips.files.sheet(&clips.files.movesets["bow"]).unwrap();
+        let bow = sf_combat::compile(&def, &|_| Some(1.4)).unwrap();
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin, TunablesPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+            .init_resource::<Yard>()
+            .init_resource::<Toasts>()
+            .add_plugins((SfActionPlugin::<Yard>::default(), ActionInputPlugin))
+            .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), std::slice::from_ref(&bow)));
+        app.add_plugins(sf_combat_bevy::SfCombatPlugin::<combat::ModernRules>::default()).add_plugins(SfProjectilePlugin::<Yard>::default());
+        combat::add(&mut app, Some(sheet.clone()), &clips);
+        app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
+        // The bow's row with the sheet its clips would give.
+        let rows = clips.files.classes.rows().map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { bow.clone() } else { sheet.clone() }, clips: StanceClips::default() });
+        let classes = rows.collect();
+        app.insert_resource(PlayerCombat { sheet: Some(sheet.clone()), classes });
+        defense::systems(&mut app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), 1.0));
+        let mut rpg = Rpg::new(db.clone()).unwrap();
+        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item: RecordId::new(ammo), count: 3, attrs: Attrs::new() };
+        rpg.state.pc.apply(add).unwrap();
+        app.insert_resource(rpg).insert_resource(ItemRecords(db));
+        crate::item_use::add(&mut app);
+        app.finish();
+        app.cleanup();
+        app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", on.to_string(), SetBy::Console));
+        let stand = |z: f32| ActionBody::new(Locomotion::new(WorldPos::ORIGIN.offset(Vec3::Z * z), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+        let who = |id: CharacterId| ActionCharacter::new(id, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+        let body = app.world_mut().spawn((PlayerBody, who(PLAYER_CHARACTER), stand(0.0), PlayerInput::new(InputPlayer::new(0).unwrap()))).id();
+        let mut avatar = Character::record("NPC_", RecordId::new("player"));
+        let Character::Record { state, .. } = &mut avatar else { unreachable!() };
+        let model = sf_vfs::VfsPath::new("a.nif").unwrap();
+        state.held = Some(vec![HeldItem { item: RecordId::new("bent_stick"), model, hand: Hand::Main, drawn: None, sheathed: None, light: None }]);
+        app.world_mut().spawn((avatar, ChildOf(body)));
+        let dummy = CharacterId(7);
+        let p = MoverParams::default();
+        let fighter = mw_combat::fighter(dummy, &sheet, 100.0, 100.0, (p.radius, p.height), true);
+        let target = app.world_mut().spawn((who(dummy), stand(8.0), Combatant::new(fighter))).id();
+        let mut rig = Self { app, body, target };
+        let stack = rig.app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks()[0].id;
+        rig.app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        rig.ticks(3);
+        *rig.app.world_mut().get_mut::<Stance>(body).unwrap() = Stance::Drawn;
+        rig.app.world_mut().get_mut::<Combatant>(body).unwrap().withheld = sf_action::ClassSet::EMPTY;
+        rig.ticks(2);
+        rig
+    }
+
+    fn ticks(&mut self, n: usize) {
+        (0..n).for_each(|_| self.app.update());
+    }
+
+    /// Attack held for `n` ticks, then let go for as long as the loose takes to send the arrow off.
+    fn draw(&mut self, n: usize) {
+        self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap().sampler.press(ActionClass::Light);
+        self.ticks(n);
+        self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap().sampler.release(ActionClass::Light);
+        self.ticks(12);
+    }
+
+    fn left(&self) -> u32 {
+        self.app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().map(|s| s.count).sum()
+    }
+
+    fn lost(&self) -> f32 {
+        100.0 - self.app.world().get::<Combatant>(self.target).unwrap().fighter.vitals.health.cur
+    }
+
+    /// Arrows in the air; the shell's flights and this module's store never differ.
+    fn flying(&self) -> usize {
+        let n = self.app.world().resource::<ShotsInFlight>().len();
+        assert_eq!(n, self.app.world().resource::<Projectiles>().0.iter().count(), "a token without a flight, or a flight without one");
+        n
+    }
+
+    fn toasts(&self) -> usize {
+        self.app.world().resource::<Toasts>().queue().visible().len()
+    }
+}
+
+/// A full draw: the arrow is in the air, one piece gone, then the body 8 m off loses 10 + 5. The next one too.
+#[test]
+fn a_full_draw_flies_hits_for_bow_and_arrow_and_costs_one_arrow() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.draw(90);
+    assert_eq!((rig.flying(), rig.left()), (1, 2));
+    assert_eq!(rig.lost(), 0.0, "not there yet");
+    rig.ticks(40);
+    assert_eq!((rig.flying(), rig.left()), (0, 2));
+    assert!((rig.lost() - 15.0).abs() < 1e-3, "{}", rig.lost());
+    rig.ticks(60);
+    rig.draw(90);
+    rig.ticks(40);
+    assert_eq!(rig.left(), 1);
+    assert!((rig.lost() - 30.0).abs() < 1e-3, "{}", rig.lost());
+}
+
+/// Let go before the least draw: nothing flies, nothing is spent.
+#[test]
+fn an_early_release_keeps_the_arrow() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.draw(30);
+    rig.ticks(40);
+    assert_eq!((rig.flying(), rig.left(), rig.lost(), rig.toasts()), (0, 3, 0.0, 0));
+}
+
+/// Ammunition of another kind: no draw at all, and the press says so.
+#[test]
+fn the_wrong_ammunition_is_never_drawn() {
+    let mut rig = Rig::new(true, "wrong_twig");
+    let loco = rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.mov;
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+    for _ in 0..90 {
+        rig.ticks(1);
+        assert_eq!(rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.mov, loco);
+    }
+    assert_eq!((rig.flying(), rig.left(), rig.lost(), rig.toasts()), (0, 3, 0.0, 1));
+}
+
+/// A wall between them stops it; the arrow is spent all the same. Another place clears one in the air.
+#[test]
+fn a_wall_or_another_place_ends_the_flight() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.app.insert_resource(Yard(Some(4.0)));
+    rig.draw(90);
+    rig.ticks(60);
+    assert_eq!((rig.flying(), rig.left(), rig.lost()), (0, 2, 0.0));
+    rig.app.insert_resource(Yard(None));
+    rig.draw(90);
+    assert_eq!(rig.flying(), 1);
+    rig.app.world_mut().write_message(ClearProjectiles);
+    rig.ticks(40);
+    assert_eq!((rig.flying(), rig.left(), rig.lost()), (0, 1, 0.0));
+}
+
+/// Off in the middle of a draw: that arrow still flies and hits, then the bow is a sword again. Off from the start: a sword,
+/// whatever is in the ammunition slot.
+#[test]
+fn the_switch_off_is_the_old_bow_and_a_draw_under_way_is_finished() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    let moveset = |rig: &Rig| rig.app.world().get::<Combatant>(rig.body).unwrap().fighter.moveset;
+    let bow = moveset(&rig);
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+    rig.ticks(60);
+    rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "false".to_owned(), SetBy::Console));
+    rig.draw(30);
+    rig.ticks(100);
+    assert_eq!((rig.flying(), rig.left()), (0, 2));
+    assert!((rig.lost() - 15.0).abs() < 1e-3, "{}", rig.lost());
+    let mut off = Rig::new(false, "blunt_twig");
+    assert_eq!(moveset(&off), moveset(&rig));
+    assert_ne!(moveset(&off), bow);
+    off.draw(90);
+    off.ticks(60);
+    assert_eq!((off.flying(), off.left(), off.lost(), off.toasts()), (0, 3, 0.0, 0));
+}

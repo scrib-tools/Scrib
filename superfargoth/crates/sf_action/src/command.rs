@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use sf_coords::WorldPos;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::ids::{PlayerId, TICK_HZ, Tick};
@@ -181,6 +182,10 @@ pub struct Command {
     /// view"): the stick strafes, a sprint inside a forward cone faces its run, and standing still
     /// the feet stay planted until the view is past a limit. Input, as [`Self::face_view`].
     pub turn_with_view: bool,
+    /// The point the player aims at (a lock's target, else what the camera's centre looks at): where a shot or a throw goes.
+    /// `None`: along `view`. Input, as [`Self::face_view`]. No input shell writes it yet (combat-delivery.md "Ranged sheet").
+    #[serde(default)]
+    pub aim: Option<WorldPos>,
 }
 
 impl Command {
@@ -307,6 +312,7 @@ pub struct InputSampler {
     lock: LockRequest,
     face_view: bool,
     turn_with_view: bool,
+    aim: Option<WorldPos>,
     shared: Vec<SharedButton>,
     /// What the current move buffers ([`crate::ActionOutput::buffering`]).
     buffering: ClassSet,
@@ -409,6 +415,11 @@ impl InputSampler {
         self.turn_with_view = turn_with_view;
     }
 
+    /// [`Command::aim`] from now on.
+    pub fn set_aim(&mut self, aim: Option<WorldPos>) {
+        self.aim = aim;
+    }
+
     /// A tap edge: `c` goes down and up within this tick.
     fn tap(&mut self, c: ActionClass) {
         self.pressed.insert(c);
@@ -460,6 +471,7 @@ impl InputSampler {
             lock_request: self.lock,
             face_view: self.face_view,
             turn_with_view: self.turn_with_view,
+            aim: self.aim,
         };
         self.pressed = ClassSet::EMPTY;
         self.released = ClassSet::EMPTY;

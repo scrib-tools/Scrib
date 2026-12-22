@@ -29,6 +29,7 @@ pub mod reading;
 #[cfg(test)]
 mod reading_tests;
 pub mod rest;
+pub mod shot;
 pub mod stage_idle;
 pub mod stats;
 
@@ -42,3 +43,5 @@ mod place_tests;
 mod tests_breakable;
 #[cfg(test)]
 mod tests_bash;
+#[cfg(test)]
+mod shot_tests;

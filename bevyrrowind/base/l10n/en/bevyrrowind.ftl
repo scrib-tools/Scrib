@@ -516,3 +516,7 @@ character-detail-changed = { $value } now, { $base } without effects
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+
+# Bows (mw.combat.ranged.enabled)
+shot-no-ammo = You have no ammunition equipped
+shot-wrong-ammo = This ammunition does not fit your weapon

@@ -44,15 +44,21 @@ fn give(app: &mut App, avatar: Entity, item: &str) {
     state.held = Some(vec![held]);
 }
 
+/// Every type plays the sword's sheet but the bow with `mw.combat.ranged.enabled` on; the bow's own sheet needs its clips.
 #[test]
-fn the_shipped_classes_cover_every_weapon_type_with_the_sword_sheet() {
+fn the_shipped_classes_cover_every_weapon_type_and_only_the_bow_leaves_the_sword_sheet() {
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(1.0)).unwrap();
-    let combat = PlayerCombat::new(Some(sheet.clone()), &PlayerClips::default(), &mw_combat::windows::WindowParams::default());
+    let clips = |slots: Vec<String>| PlayerClips { slots: slots.iter().map(|s| tests_combat::stance_clip(s, 1.0, "x", 0.1)).collect(), ..PlayerClips::default() };
+    let combat = PlayerCombat::new(Some(sheet.clone()), &clips(player_slots()), &mw_combat::windows::WindowParams::default());
     let words: Vec<&str> = std::iter::once("none").chain(TYPES.map(defense::type_word)).collect();
     assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>(), WEAPON_TYPES.iter().collect(), "the file's words are the record types");
-    assert!(words.iter().all(|w| combat.classes[combat.class_of(w)].sheet.key == sheet.key));
-    assert!(combat.class_of("long_blade_1h") > 0 && combat.class_of("bow") == 0, "bows take the default row");
-    assert!(combat.class_sheets().is_empty(), "no sheet besides the sword's");
+    for (ranged, own) in [(false, vec![]), (true, vec!["bow"])] {
+        let of = |w: &str| &combat.classes[combat.class_of(w, ranged)];
+        assert_eq!(words.iter().copied().filter(|w| of(w).sheet.key != sheet.key).collect::<Vec<_>>(), own, "ranged {ranged}");
+        assert_eq!(words.iter().copied().filter(|w| of(w).shoots()).collect::<Vec<_>>(), own, "ranged {ranged}");
+    }
+    assert!(combat.class_of("long_blade_1h", false) > 0 && combat.class_of("bow", false) == 0, "off, bows take the default row");
+    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow"]);
 }
 
 /// A row `zorp` for bows, its sheet and clips made up: the bow plays them, the blade the default; a change waits for
@@ -167,7 +173,7 @@ fn a_new_sheet_refits_the_blade_of_the_item_already_held() {
 fn a_launcher_sheet_brings_its_includes_and_its_keys() {
     use sf_anim::Event;
     let mut files = PlayerFiles::from_base();
-    files.classes = WeaponClasses { default: files.classes.default, ..WeaponClasses::from_ron(r#"(classes: { "bow": (types: ["bow"], sheet: "bow", draw: "Bow@in", sheathe: "Bow@out") })"#).unwrap() };
+    files.classes = WeaponClasses { default: files.classes.default, ..WeaponClasses::from_ron(r#"(classes: { "bow": (types: ["bow"], ammo: ["arrow"], sheet: "bow", draw: "Bow@in", sheathe: "Bow@out") })"#).unwrap() };
     files.movesets.insert("bow".into(), mw_combat::shipped_sheet("bow").unwrap());
     let wanted = player_slots_with(&files);
     assert!(["shoot.bow.draw", "shoot.bow.hold", "shoot.bow.loose", "dodge.roll.fwd"].iter().all(|s| wanted.iter().any(|w| w == s)), "{wanted:?}");
@@ -183,7 +189,7 @@ fn a_launcher_sheet_brings_its_includes_and_its_keys() {
     let clips = PlayerClips { slots, files: Arc::new(files), ..PlayerClips::default() };
     let sword = combat::load_sheet(&clips).unwrap();
     let combat = PlayerCombat::new(Some(sword.clone()), &clips, &mw_combat::windows::WindowParams::default());
-    let bow = &combat.classes[combat.class_of("bow")].sheet;
+    let bow = &combat.classes[combat.class_of("bow", true)].sheet;
     assert_eq!(bow.id, "bow");
     let moves = &bow.moves.moves;
     let draw = moves[&bow.rule_key("draw")].draw.unwrap();
@@ -195,5 +201,5 @@ fn a_launcher_sheet_brings_its_includes_and_its_keys() {
     broken.movesets.insert("bow".into(), mw_combat::shipped_sheet("bow").unwrap().replace("sheet: \"sword_1h\"", "sheet: \"gone\""));
     let broken = PlayerClips { files: Arc::new(broken), ..clips };
     let combat = PlayerCombat::new(Some(sword.clone()), &broken, &mw_combat::windows::WindowParams::default());
-    assert_eq!(combat.classes[combat.class_of("bow")].sheet.key, sword.key);
+    assert_eq!(combat.classes[combat.class_of("bow", true)].sheet.key, sword.key);
 }

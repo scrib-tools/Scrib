@@ -5,6 +5,8 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sf_action::{CharacterId, RuleKey, TagId};
+use sf_coords::WorldPos;
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::fighter::Fighter;
 use crate::sheet::{HitRow, HitSource, Movesets};
@@ -83,7 +85,39 @@ pub struct ShotContact {
     pub direction: Vec3,
 }
 
+pub const MIN_POINT: Def<f32> = def!(float "combat.delivery.aim.min_point_m" = 1.5)
+    .range(0.0, 10.0)
+    .unit(Unit::Meters)
+    .help("An aimed point nearer than this to where the shot leaves is not aimed at: the shot follows the view (so it never flies sideways at a wall beside its shooter)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The unit direction of a shot from `muzzle`: at `aim` ([`sf_action::Command::aim`]), else along the unit `view`; also when
+/// the point is nearer than `min` or behind the muzzle.
+#[must_use]
+pub fn shot_direction(muzzle: WorldPos, aim: Option<WorldPos>, view: Vec3, min: f32) -> Vec3 {
+    let to = aim.map(|p| muzzle.delta_f32(p)).filter(|d| d.length() >= min && d.dot(view) > 0.0);
+    to.and_then(Vec3::try_normalize).unwrap_or(view)
+}
+
 /// The unit direction of `v` over the ground; zero when it has none.
 pub(crate) fn planar(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z).normalize_or_zero()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shot_flies_at_its_point_unless_that_is_too_near_or_behind() {
+        let muzzle = WorldPos::ORIGIN.offset(Vec3::Y);
+        let toward = |p: Option<Vec3>| shot_direction(muzzle, p.map(|p| WorldPos::ORIGIN.offset(p)), Vec3::Z, 1.5);
+        assert_eq!(toward(None), Vec3::Z);
+        assert!((toward(Some(Vec3::new(10.0, 1.0, 10.0))) - Vec3::new(1.0, 0.0, 1.0).normalize()).length() < 1e-6);
+        assert_eq!(toward(Some(Vec3::new(1.0, 1.0, 0.5))), Vec3::Z, "beside it");
+        assert_eq!(toward(Some(Vec3::new(3.0, 1.0, -9.0))), Vec3::Z, "behind it");
+    }
 }

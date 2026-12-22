@@ -123,6 +123,15 @@ pub struct ArmedClass {
     pub clips: StanceClips,
 }
 
+impl ArmedClass {
+    /// A launcher whose sheet has a shot: its attacks need ammunition ([`ReadiedShot`]). One that plays the sword's sheet
+    /// (its own is missing or broken) strikes as the sword does.
+    #[must_use]
+    pub fn shoots(&self) -> bool {
+        self.row.launcher() && self.sheet.moves.moves.values().any(|m| m.hits.iter().any(|h| h.source == sf_combat::HitSource::Shot))
+    }
+}
+
 impl PlayerCombat {
     /// `sheet` and the classes of `clips`' files, their sheets cooked with `p`; a sheet that is missing or doesn't
     /// compile (logged) is the sword's.
@@ -144,10 +153,11 @@ impl PlayerCombat {
         Self { classes: classes.collect(), sheet: sheet.clone() }
     }
 
-    /// The class of a weapon type (the file's word): its row, else the default.
+    /// The class of a weapon type (the file's word): its row, else the default. A launcher's row counts only with
+    /// `ranged` ([`CombatTuning::ranged`]).
     #[must_use]
-    pub fn class_of(&self, weapon_type: &str) -> usize {
-        self.classes.iter().skip(1).position(|c| c.row.types.iter().any(|t| t == weapon_type)).map_or(0, |i| i + 1)
+    pub fn class_of(&self, weapon_type: &str, ranged: bool) -> usize {
+        self.classes.iter().skip(1).position(|c| (ranged || !c.row.launcher()) && c.row.types.iter().any(|t| t == weapon_type)).map_or(0, |i| i + 1)
     }
 
     /// The classes' sheets besides [`Self::sheet`], each once: they join the action rules and the movesets.
@@ -217,6 +227,9 @@ pub struct CombatTuning {
     pub knockdown_impulse_per_mv: f32,
     /// A hit deals the held weapon's own damage ([`mw_combat::modern::WEAPON_DAMAGE`]; `crate::defense`).
     pub weapon_damage: bool,
+    /// Launchers play their own sheet and shoot ([`mw_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
+    /// off is finished.
+    pub ranged: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
     pub npc: mw_combat::npc::NpcParams,
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
@@ -240,6 +253,7 @@ impl Default for CombatTuning {
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
+            ranged: mw_combat::ranged::ENABLED.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
             tint: mw_combat::tint::HitTintParams::default(),
@@ -336,8 +350,9 @@ pub fn read_tunables(
     }
     let mut next = *tuning;
     next.read_tunables(read);
-    let on = &mw_combat::modern::WEAPON_DAMAGE;
-    next.weapon_damage = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
+    let switch = |on: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
+    next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
+    next.ranged = switch(&mw_combat::ranged::ENABLED);
     if next != *tuning {
         *tuning = next;
     }
@@ -628,7 +643,7 @@ pub(crate) fn load_npc_tactics(app: &mut App, sheet: &CompiledSheet, text: &str)
 }
 
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
-pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
+pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<SfCombatPlugin<ModernRules>>() {
         app.add_plugins(SfCombatPlugin::<ModernRules>::default());
     }
@@ -639,8 +654,9 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<SfLockOnPlugin<Physics>>() {
         app.add_plugins(SfLockOnPlugin::<Physics>::default());
     }
-    // Projectiles in flight (C8a): what flies is launched by its owner (`mw_rpg_bevy::cast::bolts`).
-    if !app.is_plugin_added::<sf_combat_bevy::projectile::SfProjectilePlugin<Physics>>() {
+    // Projectiles in flight (C8a): what flies is launched by its owner (`mw_rpg_bevy::cast::bolts`,
+    // `mw_rpg_bevy::shot`). A run over another ground probe has added its own before.
+    if !app.world().contains_resource::<sf_combat_bevy::projectile::Projectiles>() {
         app.add_plugins(sf_combat_bevy::projectile::SfProjectilePlugin::<Physics>::default());
     }
     if !app.is_plugin_added::<LockMarkerPlugin>() {
@@ -694,7 +710,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         .init_resource::<BladeFits>()
         .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
-        .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast).chain().before(CombatSystems::Gate))
+        .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast, withhold_shot).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
     app.add_systems(Update, toggle_gizmos);
@@ -813,6 +829,7 @@ fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::
 fn arm(
     mut commands: Commands,
     combat: Res<PlayerCombat>,
+    tuning: Res<CombatTuning>,
     records: Option<Res<crate::defense::DefenseRecords>>,
     dressed: crate::npc_fighters::Dressed,
     mut bodies: Query<(Entity, &mut ActionCharacter, Option<&mut Combatant>, Option<&Stance>, Option<&mut Wielded>), With<PlayerBody>>,
@@ -820,7 +837,7 @@ fn arm(
     for (entity, mut character, combatant, stance, mut wielded) in &mut bodies {
         let weapon = records.as_ref().and_then(|r| crate::defense::held_weapon(r.db(), dressed.of(entity)?.1));
         let now = Wielded {
-            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type))),
+            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type)), tuning.ranged),
             weapon: weapon.map(|w| sf_records::RecordId::new(&w.id)),
         };
         let busy = wielded.as_ref().and_then(|w| combat.classes.get(w.class)).is_some_and(|c| {
@@ -888,6 +905,27 @@ pub struct QuickItem {
 pub fn withhold_item(mut bodies: Query<(&Stance, Option<&QuickItem>, &mut Combatant), With<PlayerBody>>) {
     for (stance, quick, mut combatant) in &mut bodies {
         withhold(&mut combatant, ActionClass::Item, !quick.is_some_and(|q| q.ready) || matches!(stance, Stance::Changing(_)));
+    }
+}
+
+/// The ammunition record the held launcher would shoot now. The inventory host keeps it before every combat gate and spends
+/// the piece as the shot leaves; `None` or absent: the draw is withheld.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadiedShot {
+    pub ammo: Option<sf_records::RecordId>,
+}
+
+/// Fixed tick, before the combat gate: a launcher without a [`ReadiedShot`] is not drawn. While the weapon is not drawn the
+/// attacks are the stance's ([`set_stance`]). A draw under way goes on: only a start asks the gate.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn withhold_shot(combat: Res<PlayerCombat>, mut bodies: Query<(&Stance, &Wielded, Option<&ReadiedShot>, &mut Combatant), With<PlayerBody>>) {
+    for (stance, wielded, readied, mut combatant) in &mut bodies {
+        if *stance != Stance::Drawn {
+            continue;
+        }
+        let empty = readied.is_none_or(|r| r.ammo.is_none()) && combat.classes.get(wielded.class).is_some_and(ArmedClass::shoots);
+        withhold(&mut combatant, ActionClass::Light, empty);
+        withhold(&mut combatant, ActionClass::Heavy, empty);
     }
 }
 

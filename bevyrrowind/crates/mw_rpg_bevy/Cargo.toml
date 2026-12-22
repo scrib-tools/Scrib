@@ -43,6 +43,7 @@ mw_base.workspace = true
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).
+mw_combat.workspace = true
 mw_effects.workspace = true
 mw_game_core.workspace = true
 # What the graphs call their parameters' values (`stage_idle`; Bevy-free, already in the graph through `mw_actors_bevy`).

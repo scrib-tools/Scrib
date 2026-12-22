@@ -152,7 +152,7 @@ const SHAPE_RAY_TOLERANCE_M: f32 = 0.5;
 /// arrival spot, meters (`OpenMW` `Scene::playerMoved` uses 90 units, ~1.3 m).
 const INTERIOR_VOID_MARGIN_M: f32 = 2.0;
 /// The player's character id on commands (NPCs don't run the action layer yet).
-const PLAYER_CHARACTER: CharacterId = CharacterId(1);
+pub const PLAYER_CHARACTER: CharacterId = CharacterId(1);
 
 /// The traversal slots the player's rules use (`sf_action::TRAVERSAL_RULES`).
 pub const TRAVERSAL_SLOTS: &[&str] = &["traverse.mantle.waist", "traverse.mantle.high", "traverse.vault"];
@@ -319,10 +319,12 @@ impl PlayerFiles {
     /// that have no VFS.
     #[must_use]
     pub fn from_base() -> Self {
+        let classes = mw_combat::weapon_classes::WeaponClasses::shipped();
+        let own = classes.rows().filter(|r| mw_combat::weapon_classes::sheet_path(&r.sheet) != mw_combat::SWORD_1H_PATH);
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            classes: mw_combat::weapon_classes::WeaponClasses::shipped(),
-            movesets: std::collections::BTreeMap::new(),
+            movesets: own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect(),
+            classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),

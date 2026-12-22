@@ -39,7 +39,7 @@ pub mod rig;
 mod rules;
 mod shape;
 mod sheet;
-mod shot;
+pub mod shot;
 mod step;
 pub mod tokens;
 
@@ -56,6 +56,7 @@ pub use poise::{PoiseResult, PoiseSpec, PoiseTuning, escalate};
 /// Every tunable this crate declares (tunables spec "Compile time"): the game catalog lists it and
 /// the combat host registers it (BG-126).
 pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &shot::MIN_POINT,
     &area::LOS, &area::LOS_LIFT_M, &area::MAX_CANDIDATES,
     &creature::LUNGE_M,
     &difficulty::WINDUP_RATE, &difficulty::PARRY_SCALE, &difficulty::PERFECT_DODGE_SCALE, &difficulty::BUFFER_EARLY_S,
@@ -77,5 +78,5 @@ pub use sheet::{
     At, CompiledSheet, Costs, Defaults, DrawDef, DrawSpec, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitSource, HitStopDef, IncludeDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError, UseItemDef,
     SlotSpan, WeaponDef, WindowDef, compile, load,
 };
-pub use shot::{Shot, ShotContact, ShotPower};
+pub use shot::{Shot, ShotContact, ShotPower, shot_direction};
 pub use step::{Body, CombatCtx, CombatEvent, CombatOutput, GuardResult, HOSTILE_RANGE, SocketSource, SocketTracks, Trail, Unit, WhiffReason, gate, hurt_pose, step};

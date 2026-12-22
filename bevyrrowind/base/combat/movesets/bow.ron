@@ -1,5 +1,5 @@
-// The bow's sheet (C8b; superfargoth combat-delivery.md "Ranged sheet"): hold an attack to bend it, let go to shoot. No weapon
-// class plays it yet (`weapon_classes.ron`): bows swing as the sword does until a shot flies.
+// The bow's sheet (C8b; superfargoth combat-delivery.md "Ranged sheet"): hold an attack to bend it, let go to shoot. The bow's
+// row in `weapon_classes.ron` plays it while `mw.combat.ranged.enabled` is on.
 // Times are the male `BowAndArrow` keys (Min / Max Attack 0.933 / 1.333 s, Release 1.467 s, so 0.134 s into the loose),
 // re-cooked at load from the baked clips' own (`mw_combat::windows::cook_shot`). Everything else is a guess to tune.
 (
