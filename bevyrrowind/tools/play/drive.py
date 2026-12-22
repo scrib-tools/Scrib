@@ -138,13 +138,17 @@ def find(word, exact=False):
     return same or (None if exact else next((t for t in all_ if w in t[2].lower()), None))
 
 
+def click_at(x, y):
+    ex('move_mouse', position=[x, y])
+    time.sleep(.1)
+    ex('click_mouse', button='Left')
+    time.sleep(.25)
+
+
 def click(word, exact=False, wait=8):
     f = until(lambda: find(word, exact), wait)
     if f:
-        ex('move_mouse', position=[f[1], f[0]])
-        time.sleep(.25)
-        ex('click_mouse', button='Left')
-        time.sleep(.5)
+        click_at(f[1], f[0])
     return bool(f)
 
 
@@ -155,8 +159,8 @@ def press(*keys, ms=120):
 
 def boxes():
     """Tutorial messages come at their own time and hold the keys: a player clicks Ok."""
-    while click('Ok', True, wait=.3):
-        pass
+    while (ok := find('Ok', True)):
+        click_at(ok[1], ok[0])
 
 
 def key(k, wait=1.0):
@@ -237,13 +241,13 @@ def route(goal):
 
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
-    end, stuck = time.time() + seconds, 0
+    end, stuck, held = time.time() + seconds, 0, None  # held: where it last got stuck
     until(lambda: route(goal)[1], min(15, seconds / 2))  # after a ride or a door the navmesh comes a little later
-    while time.time() < end and stuck < 4:
+    while time.time() < end and stuck < 8:
         if flat_dist(feet(), goal) <= near:
             return True
         way, _ = route(goal)
-        moved = False
+        halted = False
         for p in way:
             last = p is way[-1]
             while time.time() < end:
@@ -256,15 +260,16 @@ def walk(goal, near=1.2, seconds=120, run=True):
                 ex('send_keys', keys=['ShiftLeft', 'KeyW'] if run and left > 3 else ['KeyW'], duration_ms=ms)
                 time.sleep(ms / 1000 + .06)
                 if flat_dist(at, feet()) < .05:
-                    press('Space')
-                    stuck += 1
+                    halted, stuck = True, stuck + 1 if held and flat_dist(held, at) < 1.5 else 1
+                    held = at
+                    side = 'KeyA' if stuck % 2 else 'KeyD'
+                    ex('send_keys', keys=['KeyS', side] if stuck > 2 else [side], duration_ms=350)
+                    time.sleep(.45)
+                    if stuck > 3:
+                        press('Space')
                     break
-                moved = True
-            else:
-                break
-            if stuck and not moved:
-                break
-        stuck = 0 if moved else stuck + 1
+            if halted:
+                break  # ask for the way again from here
     return flat_dist(feet(), goal) <= near
 
 
@@ -294,10 +299,18 @@ def through(door, behind, seconds=300):
     """Walks to a door, opens it with E, and waits until the player stands on its other side."""
     if not walk(door, 1.4, seconds):
         return False
-    for up in (0, .6, -.6):
-        look([door[0], door[1] + up, door[2]])
+    for up in (0, .6, -.6, 0, .6):
+        for side in (0, .4, -.4):  # like a player: aim until the prompt is the door's
+            look([door[0] + side, door[1] + up, door[2] + side])
+            if until(lambda: find('Open'), .6, .1):
+                break
         key('KeyE', .5)
-        if until(lambda: in_world() and math.dist(feet(), behind) < 6, 25):
+        there = lambda: in_world() and math.dist(feet(), behind) < 6
+        until(lambda: there() or find('Goodbye', True), 25)
+        if there():
             time.sleep(1)
             return True
+        if click('Goodbye', True, wait=.5):  # somebody stands in the doorway: step aside and try again
+            press('KeyA' if up else 'KeyD', ms=500)
+            walk(door, 1.4, 10)
     return False

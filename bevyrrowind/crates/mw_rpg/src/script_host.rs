@@ -32,7 +32,7 @@ use std::fmt;
 use mw_script::ast::{Call, Ident, Target as AstTarget, VarRef};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, MessageArg, ScriptOp};
-use mw_script::{AiCall, InstanceHost, LocalKey, StatCall};
+use mw_script::{AiCall, InstanceHost, LocalKey, StatCall, WorldRead};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
 
@@ -366,6 +366,15 @@ impl Host for ScriptHost<'_> {
     /// No self: nothing died.
     fn on_death(&mut self, target: &AstTarget) -> Option<bool> {
         Some(self.bind(target, "OnDeath").is_some_and(|t| self.run.on_death(&t)))
+    }
+
+    /// Only a distance is somebody's; without a self nothing is near.
+    fn world(&mut self, target: &AstTarget, read: WorldRead<'_>) -> Option<f64> {
+        let of = match read {
+            WorldRead::Distance(_) => self.bind(target, "GetDistance"),
+            _ => Some(Target::Player),
+        };
+        Some(of.map_or(f64::from(f32::MAX), |of| self.run.world_read(&of, read)))
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

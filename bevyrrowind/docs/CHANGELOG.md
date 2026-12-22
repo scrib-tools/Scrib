@@ -2,6 +2,9 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **Continue indoors, then walk out**: you no longer end up under the ground (BG-404).
+- 2026-12-22 Join a guild and its topics are there in the same talk (BG-403; tests only so far).
+- 2026-12-22 Quest scripts read the time step, an open talk or message box, the player's cell and distances (`GetSecondsPassed`, `MenuMode`, `GetPCCell`, `CellChanged`, `GetDistance`; tests only so far).
 - 2026-12-22 The person you talk to stands still and faces you until the talk ends (BG-152, tests only so far). `bevyrrowind/tools/play/`: a scripted player with keys and mouse (`m1.py` = milestone 1); console `nav.path` gives it the way.
 - 2026-12-22 **Books, notes and scrolls can be read**: from the bag (Use) or where they lie; Take is on the page. Reading somebody's book is no theft, taking it is. Skill books teach nothing yet.
 - 2026-12-22 **WG-G1**: `scrib-worldgen world` bakes a whole world with its rocks, trees and plants from one text recipe and a seed; two made-up worlds ship (fjord coast, dry tableland). No level to walk in yet.

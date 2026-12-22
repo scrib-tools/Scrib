@@ -185,6 +185,14 @@ impl Host for Recorder {
         self.log.push(format!("on_death {target:?}"));
         Some(true)
     }
+    /// Answers 2 to every read of the moment and the place when `stats` is on, like `crime`.
+    fn world(&mut self, _: &Target, read: crate::WorldRead<'_>) -> Option<f64> {
+        if !self.stats {
+            return None;
+        }
+        self.log.push(format!("world {read:?}"));
+        Some(2.0)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         if self.stats {
             self.log.push(format!("show_map {prefix:?}"));
@@ -629,6 +637,23 @@ set state to GetPCInJail
 ShowMap \"Vivec\"");
     assert_eq!(host.log, ["unhandled PayFine", "unhandled GetPCInJail", "unhandled ShowMap"]);
     assert!(host.speaker["state"].1.abs() < f64::EPSILON, "unhandled GetPCInJail reads 0");
+}
+
+/// The reads of the moment and the place reach [`Host::world`] with their argument; a host without them reports each.
+#[test]
+fn reads_of_the_moment_and_the_place_reach_the_host() {
+    let text = "set state to MenuMode
+set state to GetSecondsPassed
+set state to CellChanged
+set state to GetPCCell \"Seyda Neen\"
+set state to player->GetDistance fargoth";
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(host.log.len(), 5, "{:?}", host.log);
+    assert!(host.log.iter().all(|l| l.starts_with("world ")), "{:?}", host.log);
+    assert!(host.log[3].contains("seyda neen") && host.log[4].contains("Distance") && host.log[4].contains("fargoth"));
+    assert!((host.speaker["state"].1 - 2.0).abs() < f64::EPSILON);
+    assert!(result(text).log.iter().all(|l| l.starts_with("unhandled ")));
 }
 
 #[test]
