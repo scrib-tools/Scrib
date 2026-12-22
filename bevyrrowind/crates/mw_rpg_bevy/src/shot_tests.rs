@@ -16,9 +16,10 @@ use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
 use mw_actors::equip::EquipRules;
 use mw_combat::weapon_classes::WeaponClass;
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_player_bevy::combat::{self, ArmedClass, PlayerCombat, Stance, StanceClips};
 use mw_player_bevy::defense::{self, DefenseRecords};
+use mw_player_bevy::fighter_arms::Quiver;
 use mw_player_bevy::npc_fighters::{NpcFighter, StruckByShot};
 use mw_player_bevy::{PLAYER_CHARACTER, PlayerClips, rules_with_rigs};
 use sf_action::{ActionClass, LockRequest, ActionState, CharacterId, CharacterParams, PlayerId as InputPlayer, RuleKey};
@@ -29,6 +30,7 @@ use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
 use sf_character::{Hand, HeldItem, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, OutfitCacheKey, SmoothBodies};
 use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+use sf_combat_bevy::npc::{DuelistSteer, NpcEngage, TacticsBook};
 use sf_combat_bevy::projectile::{ClearProjectiles, Projectiles, SfProjectilePlugin};
 use sf_combat_bevy::{CombatData, Combatant, HitLanded};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
@@ -158,6 +160,7 @@ impl Rig {
         for s in launchers {
             app.world_mut().resource_mut::<CombatData>().movesets.insert(s);
         }
+        combat::load_class_tactics(&mut app, &classes, &clips.files);
         app.insert_resource(PlayerCombat { sheet: Some(sheet.clone()), classes });
         defense::systems(&mut app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), 1.0));
         let mut rpg = Rpg::new(db.clone()).unwrap();
@@ -763,4 +766,67 @@ fn the_aiming_cameras_numbers_are_live() {
     rig.ticks(3);
     let want = sf_camera::AimParams { shoulder: 0.9, draw_arm: 0.6, aim_arm: 0.3, halflife: 0.2, narrow: 0.4 };
     assert_eq!(rig.cam().params.aim, want);
+}
+
+impl Rig {
+    /// An enemy 12 m ahead who holds `weapon` and carries 3 of `ammo`, out for the player.
+    fn shooter(&mut self, weapon: &str, ammo: &str) -> Entity {
+        self.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.npc.enabled", "true".to_owned(), SetBy::Console));
+        let who = self.walker(mw_actors::NPC_KIND, NPC, 12.0);
+        let world = self.app.world_mut();
+        let model = sf_vfs::VfsPath::new("a.nif").unwrap();
+        let held = HeldItem { item: RecordId::new(weapon), model, hand: Hand::Main, drawn: None, sheathed: None, light: None };
+        let mut character = world.get_mut::<Character>(who).unwrap();
+        let Character::Record { state, .. } = &mut *character else { unreachable!() };
+        state.held = Some(vec![held]);
+        let quiver = Quiver { ammo: RecordId::new(ammo), left: 3 };
+        world.entity_mut(who).insert((quiver, NpcEngage { target: Some(PLAYER_CHARACTER) }, DuelistSteer));
+        who
+    }
+
+    /// The next shot in the air, within 10 s.
+    fn next_shot(&mut self) -> crate::shot::Flying {
+        for _ in 0..600 {
+            self.ticks(1);
+            let shots = self.app.world().resource::<ShotsInFlight>();
+            if let Some(f) = (0..64).find_map(|token| shots.get(token)) {
+                return f.clone();
+            }
+        }
+        panic!("nothing flew");
+    }
+}
+
+/// An enemy's arrow is worth its own skill and strength, not the player's, and comes out of its quiver.
+#[test]
+fn an_enemys_shot_is_its_own() {
+    let mut rig = Rig::among_people();
+    let who = rig.shooter("bent_stick", "blunt_twig");
+    let shot = rig.next_shot();
+    assert_eq!((shot.by, shot.ammo.as_str(), rig.left()), (who, "blunt_twig", 3));
+    let world = rig.app.world();
+    assert_eq!(world.get::<Quiver>(who).unwrap().left, 2);
+    let (records, params) = (world.resource::<DefenseRecords>(), &world.resource::<combat::ModernRules>().0.params);
+    let table = &world.resource::<sf_stats_bevy::StatTableRes>().0;
+    let weapon = |id: &str| records.db().get::<Weapon>(&RecordId::new(id)).unwrap();
+    let worth = |stats: &Stats| {
+        let bow = defense::attack_stats(records, weapon("bent_stick"), Some((stats, table)), params);
+        mw_combat::ranged::power(&bow, &defense::weapon_stats(weapon("blunt_twig")), 1.0, params).damage
+    };
+    let players = world.iter_entities().find_map(|e| e.get::<PlayerCharacter>().and(e.get::<Stats>())).expect("the player's sheet");
+    assert_eq!(shot.shot.power.damage, worth(world.get::<Stats>(who).unwrap()));
+    assert_ne!(shot.shot.power.damage, worth(players), "the two differ, so the test can tell");
+}
+
+/// What throws itself comes out of the quiver as well, with a table for its sheet.
+#[test]
+fn an_enemy_throws_what_it_holds() {
+    let mut rig = Rig::among_people();
+    let sheet = rig.app.world().resource::<PlayerCombat>().classes.iter().find(|c| c.row.own_ammo).unwrap().sheet.clone();
+    let table = r#"(sheet: "thrown", geometry: (arc_deg: 20.0), rows: [(move: "draw", token: Some(Ranged), band: Some((3.0, 14.0)))])"#;
+    rig.app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, sf_combat::npc::Tactics::from_ron(table).unwrap());
+    let who = rig.shooter("flung_stick", "flung_stick");
+    let shot = rig.next_shot();
+    assert_eq!((shot.by, shot.ammo.as_str(), rig.left()), (who, "flung_stick", 3));
+    assert_eq!(rig.app.world().get::<Quiver>(who).unwrap().left, 2);
 }

@@ -318,7 +318,7 @@ Classic content may set melee `spare_allies: false`.
 
 ## Ranged fighters (C8e)
 
-**As built, framework part** (S8 slices 1-2, 2026-12-22; decided by the agents, owner to confirm; no game wires it yet, never seen):
+**As built, framework part** (S8 slices 1-2, 2026-12-22; decided by the agents, owner to confirm; never seen):
 - **Switch**: a fighter shoots only with a `sf_combat_bevy::npc_shot::Launcher` (the host's: speed, gravity, drag, life, muzzle height)
   and a tactics row whose move has a `draw`; either missing, nothing changes. The launcher gone in mid-draw drops the draw.
 - **Shot**: always full strength: held to `full` + `settle_s`, then the release edge. `Command.aim` is written on every tick of
@@ -330,6 +330,14 @@ Classic content may set melee `spare_allies: false`.
 - **Aim**: `sf_combat::lead` at the middle of the body as `Seen` shows it late, moved on by the delay, plus `shot_error`: uniform
   within C6c's magnitude, sideways and up, one roll per draw; its size follows the target's speed.
 - **Read by others**: a draw, and a loose until its shot leaves, is `TargetPhase::Casting`, then `Recovery`; no `Swing`.
+- **In the game, first part** (S8 slice 3, 2026-12-22; decided by the agents, owner to confirm; never seen): behind `mw.combat.ranged.npc.enabled` (off;
+  needs `mw.combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
+  sheet of its own and a file `combat/tactics/<sheet>.ron`; a launcher also needs a `Quiver { ammo, left }` that fits. Else the sword's sheet, as before.
+  - `mw_rpg_bevy/src/shot.rs` serves player and fighters: the shooter's own stats, an NPC's piece from its quiver, never the player's pack.
+  - **Out of arrows** it falls back to the sword's sheet and swings the bow (as every archer does with the switch off) until slice 6 gives it a
+    melee weapon. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
+  - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
+  - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`. World NPCs are not armed yet (slice 5).
 - **Not yet**: line of sight, allies in the way, dodging out of a draw, out of ammunition, melee when crowded (plan slices 4-6).
 
 - **Band**: ranged picker rows (combat-npc.md "Move picker") use `band: (min_m, max_m)` from the projectile's reach

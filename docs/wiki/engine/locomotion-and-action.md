@@ -78,9 +78,12 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   clips' keys (`mw_combat::windows::cook_shot`). An upper-body clip stays on its last frame until its move ends (`SlotRequest.hold_end`),
   so the one-frame hold keeps the bow bent. A draw's `commit` lets a click shoot at `min` (`ActionState.let_go`), its `reload` refuses
   its classes after the shot (`FightState.reloads`, read by `gate`): the crossbow (`crossbow.ron`).
-- **Fighters that shoot** (C8e, framework only, no game writes a `Launcher` yet): `sf_combat_bevy/src/npc_shot.rs` draws, holds, aims and
+- **Fighters that shoot** (C8e): `sf_combat_bevy/src/npc_shot.rs` draws, holds, aims and
   lets go for `npc.rs`; `sf_combat/src/lead.rs` solves the lead with the projectiles' own integrator. A move's clock stands at the last
   tick's start as commands are written: `npc_shot::played` is how far it got.
+  In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
+  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`. Only the
+  sparring partner of `level-archer` has a quiver yet; one without arrows fights by the sword sheet.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`

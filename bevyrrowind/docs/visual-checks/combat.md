@@ -293,3 +293,14 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Not there yet: arrow on the string, an arrow that sticks, sounds; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
+
+### CB-28: An enemy who shoots (C8e)
+
+- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `mw.combat.ranged.enabled` and
+  `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.
+- Do: stand still for a few arrows; walk and sprint across; step behind the wall; run up to it. F draws your sword. Insert: it shoots on/off, skill,
+  how long it aims at full draw, drop. Nobody dies here, both fill up again.
+- Questions: (1) Do you see in time that it draws, and is there time to dodge? (2) Does its aim feel fair standing and running, and which skill is right?
+  (3) Does the body draw, hold, let go and turn to you believably? (4) Close by it backs off and shoots on: is that the enemy you want for now?
+- Known: it shoots into the wall (no look first), its draw has no sound, no arrow lies on the string. Out of arrows it runs up and swings the bow.
+- Log: `shot: <arrow> flies at <n> m/s`, then `ends: Character(CharacterId(1))`. Reach: `archer_tests.rs` over the real level file.

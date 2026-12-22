@@ -68,6 +68,12 @@ pub fn sheet_path(sheet: &str) -> String {
     format!("combat/movesets/{sheet}.ron")
 }
 
+/// The VFS path of how an NPC fights with a sheet (`sf_combat::npc::Tactics`); optional: without one it fights by the default class.
+#[must_use]
+pub fn tactics_path(sheet: &str) -> String {
+    format!("combat/tactics/{sheet}.ron")
+}
+
 impl WeaponClasses {
     /// The table in `text`.
     ///

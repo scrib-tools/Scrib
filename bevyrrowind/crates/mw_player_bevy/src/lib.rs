@@ -64,6 +64,7 @@ pub mod hit_tint;
 pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
+pub mod fighter_arms;
 pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;
@@ -243,6 +244,9 @@ pub struct PlayerFiles {
     pub movesets: std::collections::BTreeMap<String, String>,
     /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
     pub tactics: String,
+    /// How an NPC fights with the sheets of [`Self::movesets`], by the sheet's name
+    /// ([`mw_combat::weapon_classes::tactics_path`]); those without a file are not here.
+    pub class_tactics: std::collections::BTreeMap<String, String>,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
     /// [`sf_action::SEAT_RULES_PATH`].
     pub rules: [String; 3],
@@ -285,9 +289,11 @@ impl PlayerFiles {
                 Err(e) => bevy_log::warn!("combat: weapon class sheet {e}; the sword sheet plays"),
             }
         }
+        let class_tactics = movesets.keys().filter_map(|name| Some((name.clone(), text(&mw_combat::weapon_classes::tactics_path(name)).ok()?))).collect();
         Ok(Self {
             classes,
             movesets,
+            class_tactics,
             sword_1h: text(mw_combat::SWORD_1H_PATH)?,
             tactics: text(mw_combat::SWORD_1H_TACTICS_PATH)?,
             rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
@@ -324,9 +330,11 @@ impl PlayerFiles {
     pub fn from_base() -> Self {
         let classes = mw_combat::weapon_classes::WeaponClasses::shipped();
         let own = classes.rows().filter(|r| mw_combat::weapon_classes::sheet_path(&r.sheet) != mw_combat::SWORD_1H_PATH);
+        let movesets: std::collections::BTreeMap<_, _> = own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect();
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            movesets: own.filter_map(|r| Some((r.sheet.clone(), mw_combat::shipped_sheet(&r.sheet).ok()?))).collect(),
+            class_tactics: movesets.keys().filter_map(|name| Some((name.clone(), mw_combat::shipped_tactics(name)?))).collect(),
+            movesets,
             classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],

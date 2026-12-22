@@ -1144,6 +1144,15 @@
             checks: ["CB-26"],
         ),
         (
+            name: "level-archer",
+            level: "archer",
+            hour: 12.0,
+            description: "Greybox for an enemy who shoots at noon: a sparring partner with a bow 15 m ahead on open ground, the player with a sword, a wall to hide behind (cameras: start, side; F draws the sword, Insert kit panel: it shoots, skill, aiming time, drop)",
+            look_for: "stand still: it draws for about a second and a half and hits you now and then; run across: it leads you and misses more; behind the wall the arrows end in the wall; close by it backs off; switched off it runs up and swings the bow as a sword",
+            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "mw.combat.ranged.npc.enabled=true"],
+            checks: ["CB-28"],
+        ),
+        (
             name: "level-particles",
             level: "particles",
             hour: 19.0,

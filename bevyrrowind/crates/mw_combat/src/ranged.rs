@@ -22,6 +22,14 @@ pub const ENABLED: Def<bool> = def!(bool "mw.combat.ranged.enabled" = false)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs [`ENABLED`] too.
+pub const NPC_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.npc.enabled" = false)
+    .help("Enemies who hold a bow or crossbow and ammunition shoot it (needs mw.combat.ranged.enabled); off: they swing it like a sword")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 pub const HEIGHT_FRAC: Def<f32> = def!(float "mw.combat.ranged.height_frac" = 0.8)
     .range(0.3, 1.0)
     .unit(Unit::Ratio)

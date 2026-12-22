@@ -22,6 +22,8 @@ fn without_a_mod_the_vfs_serves_the_shipped_files() {
     let shipped = PlayerFiles::from_base();
     assert_eq!((&files.sword_1h, &files.tactics, &files.rules), (&shipped.sword_1h, &shipped.tactics, &shipped.rules));
     assert!(!files.creature_sheet.is_empty(), "the creature template is served");
+    assert_eq!(files.class_tactics, shipped.class_tactics);
+    assert!(files.class_tactics.contains_key("bow") && files.class_tactics.keys().all(|k| files.movesets.contains_key(k)));
     assert_eq!((&files.creature_sheet, &files.creature_tactics), (&shipped.creature_sheet, &shipped.creature_tactics));
 }
 
@@ -51,7 +53,7 @@ fn a_mod_layer_changes_the_sword_tactics() {
     let files = PlayerFiles::from_vfs(&vfs).unwrap();
     let sheet = sf_combat::load(&files.sword_1h, &|_: &str| Some(1.0)).unwrap();
     let mut app = bevy_app::App::new();
-    crate::combat::load_npc_tactics(&mut app, &sheet, &files.tactics);
+    crate::combat::load_npc_tactics(&mut app, &sheet, mw_combat::SWORD_1H_TACTICS_PATH, &files.tactics);
     let book = app.world().resource::<sf_combat_bevy::npc::TacticsBook>();
     assert_eq!(book.tables.get(&sheet.key).map(|t| t.tactics.skill), Some(Some(0.9)));
 }

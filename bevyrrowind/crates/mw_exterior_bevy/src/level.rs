@@ -109,6 +109,8 @@ mod ground_texture_probe_tests;
 #[cfg(test)]
 mod swash_lab_tests;
 #[cfg(test)]
+mod archer_tests;
+#[cfg(test)]
 mod archery_tests;
 #[cfg(test)]
 mod open_sea_tests;
@@ -493,7 +495,11 @@ fn spawn(
     for (s, kind) in level.spawns.iter().filter_map(|s| Some((s, mw_player_bevy::dummy::DummyKind::of_spawn(&s.name)?))) {
         // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.
         let yaw = s.yaw.to_radians() + std::f32::consts::PI;
-        mw_player_bevy::dummy::spawn_kind(&mut commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), entry.root);
+        let body = mw_player_bevy::dummy::spawn_kind(&mut commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), entry.root);
+        if let (Some((weapon, _)), Some((ammo, left))) = (s.carries.first(), s.carries.last()) {
+            let quiver = mw_player_bevy::fighter_arms::Quiver { ammo: sf_records::RecordId::new(ammo), left: *left };
+            commands.entity(body).insert((InHand(weapon.clone()), quiver));
+        }
         dummies += 1;
     }
     if dummies > 0 {
@@ -508,20 +514,26 @@ fn spawn(
     );
 }
 
+/// What a dummy holds instead of the level's `player_held`: the first item its spawn point `carries`.
+#[derive(Component)]
+struct InHand(String);
+
 /// The level's `player_held` items are the player's equipment (each new avatar; CB-3): its
-/// weapon shows while drawn (F). A sparring dummy (C2a) holds the same, always drawn.
+/// weapon shows while drawn (F). A sparring dummy (C2a) holds the same, or its own ([`InHand`]), always drawn.
 #[allow(clippy::type_complexity)] // system parameters
 fn equip_player(
     mut commands: Commands,
     level: Res<ActiveLevel>,
-    avatars: Query<Entity, Or<(Added<mw_game_core::player::PlayerAvatar>, Added<mw_player_bevy::dummy::SparringAvatar>)>>,
+    avatars: Query<(Entity, Option<&ChildOf>), Or<(Added<mw_game_core::player::PlayerAvatar>, Added<mw_player_bevy::dummy::SparringAvatar>)>>,
+    own: Query<&InHand>,
 ) {
-    let held = &level.0.level.player_held;
-    if held.is_empty() {
-        return;
-    }
-    for avatar in &avatars {
-        commands.entity(avatar).insert(mw_actors_bevy::held::EquippedHeld(held.clone()));
+    for (avatar, body) in &avatars {
+        let own = body.and_then(|b| own.get(b.parent()).ok());
+        let held = own.map_or_else(|| level.0.level.player_held.clone(), |own| vec![own.0.clone()]);
+        if held.is_empty() {
+            continue;
+        }
+        commands.entity(avatar).insert(mw_actors_bevy::held::EquippedHeld(held));
     }
 }
 

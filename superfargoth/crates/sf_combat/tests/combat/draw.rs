@@ -227,6 +227,37 @@ fn a_committed_draw_still_held_aims_until_let_go_or_until_its_button_is_lost() {
     }
 }
 
+/// Another of the draw's buttons that went up before it, or beside the one that holds it, lets nothing go.
+#[test]
+fn an_old_click_of_the_other_button_is_no_letting_go_of_a_committed_draw() {
+    let sheet = clicker().replace("classes: [Heavy]", "classes: [Light, Heavy]");
+    for before in [true, false] {
+        for (ticks, lost) in [(1, true), (5, true), (90, true), (90, false)] {
+            let mut w = world_with(&sheet);
+            if before {
+                w.run(&[let_go(ActionClass::Light)]);
+                w.idle();
+            }
+            w.press(ActionClass::Heavy);
+            for i in 1..ticks {
+                let mut cmd = held(ActionClass::Heavy);
+                if !before && i == ticks / 2 {
+                    cmd.buttons.released.insert(ActionClass::Light);
+                }
+                w.run(&[cmd]);
+            }
+            assert_eq!(w.actors[0].state.mov, w.key("draw"));
+            if lost {
+                w.idle();
+            } else {
+                w.run(&[let_go(ActionClass::Heavy)]);
+            }
+            w.until_loco(0, 200);
+            assert_eq!(shots_after(&w, Tick(0)).len(), usize::from(!lost), "before {before}, {ticks} ticks, lost {lost}");
+        }
+    }
+}
+
 /// Loose 1 s; the reload outlasts it.
 fn slow() -> String {
     clicker().replace("commit: true", "commit: true, reload: 2.0")
