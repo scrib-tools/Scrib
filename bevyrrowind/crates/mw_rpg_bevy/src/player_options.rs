@@ -11,6 +11,8 @@ use sf_ui_bevy::{UiRegistryRes, UiSettingsStore};
 
 /// The tunables of the menu's background, for the game catalog.
 pub use sf_ui::BACKDROP_TUNABLES;
+/// The tunables of the main menu's entries, for the game catalog.
+pub use sf_ui::MAIN_MENU_TUNABLES;
 
 /// The rows' file in the game's base.
 const FILE: &str = "ui/options.ron";

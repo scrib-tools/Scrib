@@ -26,7 +26,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   skip to Loading.
 - **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit, as text at the lower left; sizes and
   colours are the `--menu-*` tokens of the theme sheet (vh). One focus for keys, pad and a moving mouse (class `focused`, marker). `menu_*.dds` buttons
-  only under a `ui.theme` record with `menu_art: true` (none ships). `MainMenuEntry::detail` is a second line (Continue does not fill it yet).
+  only under a `ui.theme` record with `menu_art: true` (none ships). `MainMenuEntry::detail` is a second line, `picture` shows only while the entry is lit (part
+  `sf-main-menu-picture`). Until the player moves or chooses, a new model focuses its first enabled entry (`touched`).
+- **What Continue opens**: `mw_exterior_bevy/src/menu_saves.rs`: `VerifyRequest(Newest)` at open and when the save list closes; its answer gives
+  the entries, the line (`mw_saves_bevy::menu::continue_line`) and the picture (`PictureRead`, `save.thumbnail.on`). No answer yet: no
+  entries for at most `ui.main_menu.wait_s`, then the others, and Continue joins. No file is read on the frame.
 - **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
   `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
   the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.

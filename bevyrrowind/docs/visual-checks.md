@@ -268,7 +268,7 @@ SV-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Automatic save
 SV-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Saves titled by the town, region or house you stand in (release start)
 SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: Quit, Main menu and the window's X save first, Continue resumes there (release start)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
-MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over grey boxes, not Morrowind/OpenMW) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
+MM-1 | awaiting owner (new look 2026-12-22; flow confirmed 2026-11-11) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
 LK-1 | owner: issues (submenus overlap) | [player-ui](visual-checks/player-ui.md) | Look pass L1: OpenMW frames on windows, boxes, framed buttons
 LK-2 | owner: issues (Continue style) | [player-ui](visual-checks/player-ui.md) | Look pass L2: title menu as OpenMW image buttons, version text

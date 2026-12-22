@@ -119,8 +119,19 @@ theme that asks (`ThemeDef::menu_art`). Exactly one entry is lit (full bright an
 rest does not. Quiet and lit text keep 4.5:1 on the scrim even over white (XAG 102 as quoted in third-party notes, github.com/RoyalNoob/game-ui-design-skill).
 OpenMW draws `menu_<id>.dds` 64 units high in a centred column and has no Continue (`apps/openmw/mwgui/mainmenu.cpp`).
 Without a picture or video the theme's gradient shows. Sharp widths: 1920 for pictures (a Full HD screen), 1280 for videos (it
-moves); both guesses. Sizes come from file headers on an IO task; until then the drawn background shows. Not built: Continue's second
-line and picture.
+moves); both guesses. Sizes come from file headers on an IO task; until then the drawn background shows.
+
+*As built, Continue's line and picture (2026-12-22; decided by the agents, owner to confirm):* a second line names the save
+Continue opens, in the save list's words (place, in-game date and hour, time played). Its picture, 42 vh wide, stands at the lower
+right above the version text, only while Continue is focused and `save.thumbnail.on` is on.
+- *Which save:* the answer of the check Continue itself makes (`VerifyRequest(Newest)`: read, verified, migrated, decoded, on the IO
+  pool), asked when the menu opens and when the save list closes, so a damaged newest save is never named. A cheaper check
+  (`read_meta`, `verifies`) would miss damage further in, or another content pack. Saves of which none loads: the entries stay, no line.
+- *Not known yet:* no entry shows, for at most `ui.main_menu.wait_s` (0.5 s, a guess): the menu comes up whole, with Continue
+  focused, instead of moving a moment later. Past it the other entries show and Continue and Load join them; Continue then takes the
+  focus only if the player has not pressed a direction, pointed at an entry or chosen one.
+- *Limits:* a save that changes after the answer is not seen until Continue is chosen, which checks again and says so when it
+  opens another one. After a delete the old line stands until the new answer (a few frames).
 
 ### 3. Intro videos and loading screen
 

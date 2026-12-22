@@ -114,7 +114,8 @@
 
 /* ---------------------------------------------------------------- main menu
    Text at the lower left over a drawn background, sharp at any size. Sizes are in vh and only here: 1vh = 10.8 px of a
-   1080 px high screen. The scrim keeps the text readable over any picture: solid behind the column, then clear. An entry
+   1080 px high screen. The scrim keeps the text readable over any picture: solid behind the column, then clear. The lit
+   entry's picture (the save Continue opens) is 16:9 and stands above the version text. An entry
    shows its `menu_<id>.dds` art (`.image`) only under a theme with `menu_art`. */
 
 :root {
@@ -122,6 +123,9 @@
     --menu-entry-pitch: 5.56vh;
     --menu-detail-size: 2.6vh;
     --menu-version-size: 2.04vh;
+    --menu-picture-width: 42vh;
+    --menu-picture-height: 23.625vh;
+    --menu-picture-bottom: 9vh;
     --menu-side: 8.9vh;
     --menu-bottom: 5vh;
     --menu-column: 60vh;
@@ -188,6 +192,13 @@
 .sf-main-menu-entry-image {
     width: 128px;
     height: 64px;
+}
+
+.sf-main-menu-picture {
+    right: var(--menu-side);
+    bottom: var(--menu-picture-bottom);
+    width: var(--menu-picture-width);
+    height: var(--menu-picture-height);
 }
 
 .sf-main-menu-version {

@@ -177,3 +177,65 @@ fn an_entry_shows_its_second_line_when_it_has_one() {
     ui.frames(1);
     assert_eq!((display(&ui, line), ui.text_of(line)), (Display::Flex, "Somewhere, day 3".into()));
 }
+
+/// An entry's picture shows only while that entry is lit, whichever way the focus went, and follows the model.
+#[test]
+fn the_lit_entrys_picture_shows() {
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let part = main_menu_parts(&ui, root).picture();
+    assert_eq!(display(&ui, part), Display::None, "nothing has one");
+    let [first, second] = {
+        let mut images = ui.world_mut().resource_mut::<Assets<Image>>();
+        [(); 2].map(|()| images.add(Image::default()))
+    };
+    let give = |ui: &mut Ui, picture: Option<Handle<Image>>| {
+        let mut screen = ui.world_mut().get_mut::<MainMenuScreen>(root).unwrap();
+        screen.model.entries[1].picture = picture;
+        ui.frames(1);
+    };
+    let shows = |ui: &Ui| {
+        (display(ui, part) == Display::Flex).then(|| ui.world().get::<ImageNode>(part).unwrap().image.clone())
+    };
+    give(&mut ui, Some(first.clone()));
+    assert_eq!(shows(&ui), Some(first), "\"new\" is lit");
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(shows(&ui), None);
+    give(&mut ui, Some(second.clone()));
+    assert_eq!(shows(&ui), None);
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(shows(&ui), Some(second));
+    give(&mut ui, None);
+    assert_eq!(shows(&ui), None);
+}
+
+/// Entries that come late go first and take the focus, but only from a player who has not touched the menu.
+#[test]
+fn a_late_first_entry_takes_the_focus_only_before_the_player_does() {
+    let late = |ui: &mut Ui, root: Entity| {
+        ui.world_mut().get_mut::<MainMenuScreen>(root).unwrap().model.set_enabled("continue", true);
+        ui.frames(1);
+        lit(ui, root)
+    };
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    assert_eq!(late(&mut ui, root), ["continue"]);
+
+    // Moved, though the focus is where it was.
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(late(&mut ui, root), ["new"]);
+
+    // The mouse on the entry that has the focus already.
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let entity = main_menu_parts(&ui, root).entry("new").unwrap();
+    let (pointer, hit) = pointer_hit(&mut ui);
+    ui.world_mut().trigger(PointerMove { entity, pointer, hit, delta: Vec2::X });
+    ui.frames(1);
+    assert_eq!(late(&mut ui, root), ["new"]);
+
+    // Chosen.
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_main_menu(&mut ui), ["new"]);
+    assert_eq!(late(&mut ui, root), ["new"]);
+}

@@ -19,12 +19,14 @@
 //!
 //! One entry is lit, whatever the device: a moving pointer takes the focus to the entry under it
 //! (a mouse at rest never does), and the focused entry has the class `focused` and shows its marker.
-//! An entry may have a second line ([`MainMenuEntry::detail`]). `-scrim` lies between whatever is
+//! An entry may have a second line ([`MainMenuEntry::detail`]) and a picture ([`MainMenuEntry::picture`]) that shows, apart
+//! from the column, only while the entry is lit. Entries may come late: until the player has moved or chosen, a new model
+//! puts the focus on its first enabled entry; after that the focus is the player's and stays. `-scrim` lies between whatever is
 //! behind the menu and its text; the theme gives it a colour.
 //!
 //! Parts: `sf-main-menu`, `-background`, `-scrim`, `-title-image`, `-title`, `-entries`, `-entry` (with
 //! the entry's id, `image` while it shows art, `focused` and `disabled` as classes), `-marker`,
-//! `-entry-image`, `-detail`, `-version`, `-confirm`, `-confirm-text`, `-confirm-choices`, `-yes`, `-no`.
+//! `-entry-image`, `-detail`, `-picture`, `-version`, `-confirm`, `-confirm-text`, `-confirm-choices`, `-yes`, `-no`.
 
 use std::collections::HashMap;
 
@@ -94,6 +96,8 @@ pub struct MainMenuEntry {
     pub images: Option<MainMenuImages>,
     /// A second, smaller line under the label (already localized; empty: none).
     pub detail: String,
+    /// Shown while the entry is lit, drawn over the picture part as the theme sizes it.
+    pub picture: Option<Handle<Image>>,
 }
 
 impl MainMenuEntry {
@@ -104,12 +108,19 @@ impl MainMenuEntry {
             enabled: true,
             images: None,
             detail: String::new(),
+            picture: None,
         }
     }
 
     #[must_use]
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = detail.into();
+        self
+    }
+
+    #[must_use]
+    pub fn picture(mut self, picture: Option<Handle<Image>>) -> Self {
+        self.picture = picture;
         self
     }
 
@@ -228,6 +239,8 @@ pub struct MainMenuScreen {
     focus: MainMenuFocus,
     /// The quit question is up.
     asking: bool,
+    /// The player has moved the focus or chosen: a new model no longer moves it.
+    touched: bool,
 }
 
 impl MainMenuScreen {
@@ -317,6 +330,7 @@ pub struct MainMenuParts {
     background: Entity,
     title_image: Entity,
     title: Entity,
+    picture: Entity,
     version: Entity,
     entries: KeyedChildren<String>,
     order: Vec<String>,
@@ -324,6 +338,8 @@ pub struct MainMenuParts {
     shown: HashMap<String, MainMenuEntry>,
     /// The entry with the class `focused`.
     lit: Option<String>,
+    /// What the picture part shows.
+    pictured: Option<Handle<Image>>,
     seen: Option<MainMenuModel>,
     /// Quit: yes, no.
     question: Question,
@@ -350,6 +366,11 @@ impl MainMenuParts {
 
     pub fn title(&self) -> Entity {
         self.title
+    }
+
+    /// The lit entry's picture.
+    pub fn picture(&self) -> Entity {
+        self.picture
     }
 
     pub fn version(&self) -> Entity {
@@ -508,6 +529,23 @@ pub(crate) fn spawn_main_menu(
                 ChildOf(root),
             ))
             .id();
+        // Out of the column's flow, bottom-right above the version, unless the theme says otherwise.
+        let picture = commands
+            .spawn((
+                image_part(
+                    "sf-main-menu-picture",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(8.0),
+                        bottom: Val::Px(40.0),
+                        width: Val::Px(320.0),
+                        height: Val::Px(180.0),
+                        ..Node::default()
+                    },
+                ),
+                ChildOf(root),
+            ))
+            .id();
         // Out of the column's flow, bottom-right unless the theme says otherwise.
         let version = commands
             .spawn((
@@ -556,11 +594,13 @@ pub(crate) fn spawn_main_menu(
             background,
             title_image,
             title,
+            picture,
             version,
             entries: KeyedChildren::new(list),
             order: Vec::new(),
             shown: HashMap::new(),
             lit: None,
+            pictured: None,
             seen: None,
             question,
         });
@@ -784,6 +824,9 @@ pub(crate) fn sync_main_menu(
             }
             parts.seen = Some(model);
             relight = true;
+            if !screen.touched && !screen.asking {
+                screen.focus = MainMenuFocus::Start;
+            }
         }
 
         // Focus: the question takes it; otherwise an enabled entry.
@@ -824,6 +867,14 @@ pub(crate) fn sync_main_menu(
                     }
                 });
             }
+            let picture = lit
+                .as_ref()
+                .and_then(|id| parts.shown.get(id))
+                .and_then(|e| e.picture.clone());
+            if picture != parts.pictured {
+                set_image(&mut commands, &mut nodes, parts.picture, picture.as_ref());
+                parts.pictured = picture;
+            }
             parts.lit = lit;
         }
 
@@ -859,6 +910,7 @@ pub(crate) fn main_menu_input(
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
     for (entity, root, mut screen) in &mut screens {
         for nav in navs.iter().filter(|n| n.screen == root.0) {
+            screen.touched = true;
             let next = screen.step(nav.direction);
             if next != screen.focus {
                 screen.focus = next;
@@ -868,6 +920,7 @@ pub(crate) fn main_menu_input(
             if action.action != UiAction::Back {
                 continue;
             }
+            screen.touched = true;
             if screen.asking {
                 screen.answer();
                 continue;
@@ -911,7 +964,8 @@ pub(crate) fn on_main_menu_point(
         }
         _ => return,
     };
-    if screen.focus != at {
+    if screen.focus != at || !screen.touched {
+        screen.touched = true;
         screen.focus = at;
     }
 }
@@ -938,6 +992,7 @@ pub(crate) fn on_main_menu_part(
     let Ok(mut screen) = screens.get_mut(entity) else {
         return;
     };
+    screen.touched = true;
     let chosen = match kind {
         MainMenuPart::Yes if screen.asking => {
             screen.answer();

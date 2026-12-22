@@ -18,8 +18,8 @@
 //! - **Entries**, in Morrowind's order (`OpenMW` `apps/openmw/mwgui/mainmenu.cpp`, commit
 //!   675146bd: return/new game/save/load/options/credits/exit): Continue, New game, Load,
 //!   Options, Quit. Continue and Load are listed only while a single-player save of any world
-//!   exists (`OpenMW` hides `loadgame` rather than disabling it; checked at open and again when the
-//!   save/load screen closes, a delete may have emptied it). No Credits (no credits screen yet).
+//!   exists (`OpenMW` hides `loadgame` rather than disabling it), and Continue says which one it opens
+//!   (`menu_saves.rs`, off the frame). No Credits (no credits screen yet).
 //! - **Art**, only under a theme whose record says `menu_art` (else every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
@@ -44,8 +44,9 @@ use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
 use sf_records::RecordDb;
-use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
+use sf_save_bevy::{LoadSource, SaveConfig, VerifyDone, VerifyRequest};
 
+use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
 use sf_ui::UiRegistry;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettings, UiSettingsStore};
@@ -84,6 +85,7 @@ pub fn add(app: &mut App, open: bool) {
     app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
     crate::menu_backdrop::add(app);
+    crate::menu_saves::add(app);
     // The new-game baseline: the content's pristine state, before any world exists (New game).
     // The save/load screen over the front end hands its Load choices back (`load_chosen`).
     app.add_systems(OnEnter(AppPhase::Frontend), (sf_save_bevy::capture_baseline, open_main_menu, defer_loads).chain())
@@ -91,7 +93,7 @@ pub fn add(app: &mut App, open: bool) {
         .add_systems(
             Update,
             (
-                (host_main_menu, start_confirmed, load_chosen, continue_checked, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
+                (host_main_menu, start_confirmed, load_chosen, continue_checked, follow_saves).chain().run_if(in_state(AppPhase::Frontend)),
                 leave_without_menu.run_if(in_state(AppPhase::Frontend)),
             )
                 .chain()
@@ -100,13 +102,8 @@ pub fn add(app: &mut App, open: bool) {
         );
 }
 
-/// A save file exists, readable or not (Continue and Load are listed); none without the save plugin.
-fn any_save(storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> bool {
-    storage.zip(config).is_some_and(|(s, c)| mw_saves_bevy::any_save(s, c))
-}
-
 /// Continue's search: the newest save that loads.
-const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
+pub(crate) const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
 
 /// Continue was the player's last choice and its check has not answered yet: any other choice takes it back.
 #[derive(Resource, Default)]
@@ -168,7 +165,7 @@ fn art_id(id: &str) -> Option<&'static str> {
 /// On the menu's root: the entries' art, each entry's three images loaded only when all three
 /// files are in the VFS (a missing one leaves the entry its label).
 #[derive(Component, Clone, Debug, Default)]
-struct MenuArt(Vec<(&'static str, MainMenuImages)>);
+pub(crate) struct MenuArt(Vec<(&'static str, MainMenuImages)>);
 
 impl MenuArt {
     fn find(vfs: &Vfs, assets: &AssetServer) -> Self {
@@ -191,8 +188,8 @@ impl MenuArt {
 }
 
 /// The menu's model: the entries in `OpenMW`'s title order, labels localized (English
-/// fallbacks), Continue and Load listed when `saves` exist, art where `art` has it; the version.
-fn model(localizer: Option<&UiLocalizer>, saves: bool, art: &MenuArt) -> MainMenuModel {
+/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the version.
+pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
     let label = |id: &str, fallback: &str| {
         let key = format!("main-menu-{id}");
         match localizer {
@@ -202,14 +199,16 @@ fn model(localizer: Option<&UiLocalizer>, saves: bool, art: &MenuArt) -> MainMen
     };
     let entry = |id: &str, fallback: &str| MainMenuEntry::new(id, label(id, fallback)).images(art.get(id));
     let mut entries = Vec::with_capacity(5);
-    if saves {
-        entries.push(entry(CONTINUE, "Continue"));
+    if let Offer::Saves { line, picture } = saves {
+        entries.push(entry(CONTINUE, "Continue").detail(line).picture(picture.clone()));
     }
-    entries.push(entry(NEW_GAME, "New Game"));
-    if saves {
-        entries.push(entry(LOAD, "Load Game"));
+    if *saves != Offer::Waiting {
+        entries.push(entry(NEW_GAME, "New Game"));
+        if matches!(saves, Offer::Saves { .. }) {
+            entries.push(entry(LOAD, "Load Game"));
+        }
+        entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     }
-    entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     let mut model = MainMenuModel::new(entries).with_quit(QUIT);
     model.version = format!("Bevyrrowind {}", env!("CARGO_PKG_VERSION"));
     model
@@ -221,19 +220,22 @@ fn open_main_menu(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     localizer: Option<Res<UiLocalizer>>,
-    (storage, config): (Option<Res<SaveStorage>>, Option<Res<SaveConfig>>),
+    (config, mut verify): (Option<Res<SaveConfig>>, MessageWriter<VerifyRequest>),
     files: (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
     look: Option<Res<UiSettings>>,
 ) {
     let wants_art = look.is_some_and(|l| registry.0.theme(l.theme.as_str()).is_some_and(|t| t.def.menu_art));
-    let saves = any_save(storage.as_deref(), config.as_deref());
+    if config.is_some() {
+        verify.write(VerifyRequest(CONTINUE_FROM));
+    }
+    let saves = MenuSaves::new(config.is_some());
     let (vfs, assets) = files;
     let art = match (vfs.as_deref(), assets.as_deref()) {
         (Some(vfs), Some(assets)) if wants_art => MenuArt::find(&vfs.0, assets),
         _ => MenuArt::default(),
     };
-    let screen = MainMenuScreen::new(model(localizer.as_deref(), saves, &art));
-    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art)).id();
+    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art));
+    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art, saves)).id();
     if let Err(e) = stack.0.push(&registry.0, MAIN_MENU) {
         warn!("main menu: {e:?}");
     }
@@ -341,32 +343,6 @@ fn start_confirmed(mut commands: Commands, mut confirmed: MessageReader<ChargenC
     }
 }
 
-/// Continue and Load follow the save folder when the save/load screen closes (a delete may
-/// have emptied it).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn refresh_saves(
-    stack: Res<ScreenStackRes>,
-    storage: Option<Res<SaveStorage>>,
-    config: Option<Res<SaveConfig>>,
-    localizer: Option<Res<UiLocalizer>>,
-    mut menus: Query<(&mut MainMenuScreen, &MenuArt)>,
-    mut was_open: Local<bool>,
-) {
-    let open = stack.0.is_open(SAVELOAD);
-    let closed = *was_open && !open;
-    *was_open = open;
-    if !closed || menus.is_empty() {
-        return;
-    }
-    let saves = any_save(storage.as_deref(), config.as_deref());
-    for (mut menu, art) in &mut menus {
-        let next = model(localizer.as_deref(), saves, art);
-        if menu.model != next {
-            menu.model = next;
-        }
-    }
-}
-
 /// The front end never stands without its menu: closed some other way (a screen clearing the
 /// Menu layer), the world loads as for New game.
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -442,7 +418,7 @@ pub(crate) mod tests {
         *app.world().resource::<State<AppPhase>>().get()
     }
 
-    fn menu(app: &mut App) -> MainMenuScreen {
+    pub(crate) fn menu(app: &mut App) -> MainMenuScreen {
         let mut q = app.world_mut().query::<&MainMenuScreen>();
         q.single(app.world()).expect("one main menu").clone()
     }
@@ -553,7 +529,7 @@ pub(crate) mod tests {
 
     /// A quicksave, then a manual save (the newest: Continue takes any reason, quickload only
     /// quicksaves), written by an earlier run into `root`. Returns (quick, manual) files.
-    fn earlier_run(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    pub(crate) fn earlier_run(root: &std::path::Path) -> (PathBuf, PathBuf) {
         let mut app = App::new();
         app.add_plugins(SfSavePlugin { config: SaveConfig { root: root.to_path_buf(), background: false, ..default() } })
             .insert_resource(sf_world_bevy::WorldOverlay::default())
@@ -570,7 +546,7 @@ pub(crate) mod tests {
         (quick, manual)
     }
 
-    fn temp_root(name: &str) -> PathBuf {
+    pub(crate) fn temp_root(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("bw-main-menu-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         root
@@ -700,6 +676,8 @@ pub(crate) mod tests {
                     .add_systems(First, |mut done: MessageReader<VerifyDone>, mut answers: ResMut<Answers>| answers.0 += done.read().count());
             });
             app.world_mut().resource_mut::<SaveConfig>().background = true;
+            // The menu asked for its own line when it opened.
+            app.world_mut().resource_mut::<Answers>().0 = 0;
             // Continue's read starts at the end of this frame; the other choice comes before its answer.
             choose(&mut app, CONTINUE);
             frames(&mut app, 1);
@@ -953,6 +931,27 @@ pub(crate) mod tests {
         let inset = node(root).padding;
         assert!((inset.min_inset.x - 89.0).abs() < 0.01 && (inset.max_inset.y - 50.0).abs() < 0.01, "var() in the padding: {inset:?}");
 
+        // A long second line wraps in the column; the picture is 42vh of 16:9, clear of the column and of the version text.
+        let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        let line = "A Town With A Long Name, The House Behind The Old Mill \u{b7} Day 24 - 16 Last Seed 7 p.m. \u{b7} Played 12 h 34 min 56 s";
+        {
+            let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
+            let new = screen.model.entries[0].clone().detail(line).picture(Some(picture));
+            screen.model.entries[0] = new;
+        }
+        frames(&mut app, 5);
+        let parts = app.world().get::<MainMenuParts>(root).expect("the menu is drawn");
+        let detail = app.world().get::<sf_ui_screens::MainMenuEntryArt>(entry).expect("its parts").detail();
+        let rect = |e: Entity| {
+            let (node, at) = (app.world().get::<ComputedNode>(e).expect("laid out"), app.world().get::<UiGlobalTransform>(e).expect("placed"));
+            Rect::from_center_size(at.translation, node.size())
+        };
+        let (shot, column, version, detail) = (rect(parts.picture()), rect(entry), rect(parts.version()), rect(detail));
+        assert!((shot.size() - Vec2::new(420.0, 236.25)).abs().max_element() < 1.0, "{shot:?}");
+        assert!((shot.max.x - 1511.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
+        assert!(shot.min.x > column.max.x && detail.max.x <= column.max.x, "beside the column: {shot:?} {column:?} {detail:?}");
+        assert!(detail.height() > 40.0 && column.height() > detail.height(), "two lines, inside the entry: {detail:?} {column:?}");
+
         let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
         let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
         let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
@@ -1020,7 +1019,7 @@ pub(crate) mod tests {
         let mut app = release_with_vfs(&[]);
         let screen = menu(&mut app);
         assert!(screen.model.entries.iter().all(|e| e.images.is_none()));
-        let saves = model(None, true, &MenuArt::default());
+        let saves = model(None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
         assert_eq!(saves.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT]);
         assert!(saves.entries.iter().all(|e| e.enabled && e.images.is_none()));
     }
