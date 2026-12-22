@@ -258,6 +258,8 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
     }
     if joined {
         let all: Vec<SlotClip> = clips.0.slots.iter().chain(&rig_rules.clips).cloned().collect();
-        *rules = rules_with_rigs(&clips.0.files, &all, player.as_deref().and_then(|p| p.sheet.as_ref()), &rig_rules.sheets);
+        let mut sheets = player.as_deref().map(PlayerCombat::class_sheets).unwrap_or_default();
+        sheets.extend(rig_rules.sheets.iter().cloned());
+        *rules = rules_with_rigs(&clips.0.files, &all, player.as_deref().and_then(|p| p.sheet.as_ref()), &sheets);
     }
 }

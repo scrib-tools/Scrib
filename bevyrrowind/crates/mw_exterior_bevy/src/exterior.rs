@@ -2117,7 +2117,7 @@ pub(crate) fn player_clips(store: &Store, manifest: &Manifest, db: Option<&sf_re
     // The player's own slots, then every baked pose clip of a family the defs name (AN26c2: the seat rules play sit,
     // lie and lean through the character's `interact.sit.*` aliases); one warning for pose clips of no known family.
     let families = mw_player_bevy::pose_clip_families(db.unwrap_or(&sf_records::RecordDb::new()));
-    let mut wanted = mw_player_bevy::player_slots_with(&files.sword_1h);
+    let mut wanted = mw_player_bevy::player_slots_with(files);
     let (pose, _) = mw_player_bevy::pose_clips_to_load(graph.slot_clips.iter().map(|(name, _)| name.as_str()), &families);
     for name in pose {
         if !wanted.iter().any(|w| w == name) {

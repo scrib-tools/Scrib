@@ -54,7 +54,7 @@ fn app() -> App {
             FixedUpdate,
             (|mut s: MessageReader<ProjectileSpawned>, mut e: MessageReader<ProjectileEnded>, mut seen: ResMut<Seen>| {
                 seen.spawned.extend(s.read().map(|s| s.launch.token));
-                seen.ended.extend(e.read().copied());
+                seen.ended.extend(e.read().cloned());
             })
             .in_set(CombatSystems::Apply),
         );
@@ -65,7 +65,7 @@ fn app() -> App {
 fn launch(app: &mut App, token: u64) {
     let spec = ProjectileSpec { radius: 0.1, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2 };
     let from = WorldPos::ORIGIN.offset(Vec3::Y * 1.2);
-    app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CASTER, spec, from, vel: Vec3::Z * SPEED }));
+    app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CASTER, spec, from, vel: Vec3::Z * SPEED, burst_m: 0.0 }));
 }
 
 /// Ninety ticks: longer than a flight lasts. `(token, end, hit)` of what ended.

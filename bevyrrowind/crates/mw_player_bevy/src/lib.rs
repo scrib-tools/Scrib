@@ -158,19 +158,24 @@ const PLAYER_CHARACTER: CharacterId = CharacterId(1);
 pub const TRAVERSAL_SLOTS: &[&str] = &["traverse.mantle.waist", "traverse.mantle.high", "traverse.vault"];
 
 /// Every slot the player plays a baked clip in: [`TRAVERSAL_SLOTS`], the combat sheet's
-/// ([`mw_combat::sheet_slots`]) and its draw and sheathe clips ([`mw_combat::SWORD_1H_DRAW`],
+/// ([`mw_combat::sheet_slots`]) and every weapon class's sheet, draw and sheathe clips ([`PlayerFiles::classes`],
 /// [`combat::Stance`]). The host loads their clips from the baked humanoid graph.
 #[must_use]
 pub fn player_slots() -> Vec<String> {
-    player_slots_with(&mw_combat::SWORD_1H)
+    player_slots_with(&PlayerFiles::from_base())
 }
 
-/// [`player_slots`] for the sword sheet text `sword_1h` ([`PlayerFiles::sword_1h`]).
+/// [`player_slots`] for the sheets and weapon classes of `files`.
 #[must_use]
-pub fn player_slots_with(sword_1h: &str) -> Vec<String> {
-    let combat = mw_combat::sheet_slots(sword_1h).unwrap_or_default();
-    let draw = [mw_combat::SWORD_1H_DRAW, mw_combat::SWORD_1H_SHEATHE];
-    TRAVERSAL_SLOTS.iter().chain(&draw).map(|s| (*s).to_owned()).chain(combat).collect()
+pub fn player_slots_with(files: &PlayerFiles) -> Vec<String> {
+    let mut out: Vec<String> = TRAVERSAL_SLOTS.iter().map(|s| (*s).to_owned()).collect();
+    out.extend(files.classes.rows().flat_map(|r| [r.draw.clone(), r.sheathe.clone()]));
+    for sheet in std::iter::once(&files.sword_1h).chain(files.movesets.values()) {
+        out.extend(mw_combat::sheet_slots(sheet).unwrap_or_default());
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|s| seen.insert(s.clone()));
+    out
 }
 
 /// The pose clip families the player loads and plays (sit, lie, lean): every family the loaded interaction defs
@@ -229,6 +234,10 @@ pub struct SlotClip {
 pub struct PlayerFiles {
     /// [`mw_combat::SWORD_1H_PATH`].
     pub sword_1h: String,
+    /// Which sheet and draw clips a held weapon type plays ([`mw_combat::weapon_classes`]).
+    pub classes: mw_combat::weapon_classes::WeaponClasses,
+    /// The sheets the classes name besides [`Self::sword_1h`], by name.
+    pub movesets: std::collections::BTreeMap<String, String>,
     /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
     pub tactics: String,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
@@ -254,7 +263,24 @@ impl PlayerFiles {
             let bytes = vfs.read(&p).map_err(|e| format!("{path}: {e}"))?;
             String::from_utf8(bytes).map(|t| t.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(t)).map_err(|e| format!("{path}: {e}"))
         };
+        let (classes, issues) = mw_combat::weapon_classes::WeaponClasses::or_shipped(text(mw_combat::weapon_classes::WEAPON_CLASSES_PATH));
+        for i in issues {
+            bevy_log::warn!("combat: {i}");
+        }
+        let mut movesets = std::collections::BTreeMap::new();
+        for sheet in classes.rows().map(|r| &r.sheet) {
+            let path = mw_combat::weapon_classes::sheet_path(sheet);
+            if path == mw_combat::SWORD_1H_PATH || movesets.contains_key(sheet) {
+                continue;
+            }
+            match text(&path) {
+                Ok(t) => _ = movesets.insert(sheet.clone(), t),
+                Err(e) => bevy_log::warn!("combat: weapon class sheet {e}; the sword sheet plays"),
+            }
+        }
         Ok(Self {
+            classes,
+            movesets,
             sword_1h: text(mw_combat::SWORD_1H_PATH)?,
             tactics: text(mw_combat::SWORD_1H_TACTICS_PATH)?,
             rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
@@ -278,6 +304,8 @@ impl PlayerFiles {
     pub fn from_base() -> Self {
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
+            classes: mw_combat::weapon_classes::WeaponClasses::shipped(),
+            movesets: std::collections::BTreeMap::new(),
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),
@@ -327,14 +355,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     skill_use::add(app);
     sneak_use::add(app);
     let sheet = combat::load_sheet(&clips);
+    let class_sheets = combat::PlayerCombat::new(sheet.clone(), &clips, &mw_combat::windows::WindowParams::default()).class_sheets();
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
-    let avatar_slots = avatar::AvatarSlots::new(player_slots_with(&clips.files.sword_1h).into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
+    let avatar_slots = avatar::AvatarSlots::new(player_slots_with(&clips.files).into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
         .with_accents(clips.slots.iter().map(|c| (c.slot.as_str(), &*c.clip)));
     bevy_log::info!("player: {} attack slot clips carry accents (Morrowind sections)", avatar_slots.accent_count());
     let seat_sets = pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()), &clips.families);
     mw_controls_bevy::add(app);
     app.add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
-        .insert_resource(rules_with(&clips.files, &clips.slots, sheet.as_ref()))
+        .insert_resource(rules_with_rigs(&clips.files, &clips.slots, sheet.as_ref(), &class_sheets))
         .insert_resource(avatar_slots)
         .insert_resource(seat_sets)
         .insert_resource(PlayerMode { on: start_on, paused: false, body: None, last_ground: None })
@@ -436,7 +465,7 @@ pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&C
     }
     // The loader took only the pose clips of known families ([`pose_clips_to_load`]): any other clip named by the
     // pose contract is one of the player's own slots.
-    let own = player_slots_with(&files.sword_1h);
+    let own = player_slots_with(files);
     for c in clips {
         if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
             slots = slots.with(&c.slot, SlotInfo::once(c.clip.duration));
@@ -1418,5 +1447,7 @@ mod tests_npc;
 mod tests_sparring;
 #[cfg(test)]
 mod tests_vitals;
+#[cfg(test)]
+mod tests_weapon_class;
 #[cfg(test)]
 mod tests_fp_ride;

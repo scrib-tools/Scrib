@@ -58,6 +58,25 @@ impl PhysicsWorld {
         })
     }
 
+    /// The gap between body `id`, placed at `pose` instead of where it is, and the nearest other body whose layer is
+    /// in `layers`, if it is under `within` meters (0: they overlap). `None` for an unknown body. The same colliders,
+    /// filters and BVH as [`Self::body_overlaps_at`].
+    pub fn body_gap_at(&self, id: BodyId, pose: WorldTransform, layers: Layer, within: f32) -> Option<f32> {
+        let handle = self.live(id)?.handle;
+        let rb = self.engine.bodies.get(handle)?;
+        let body_pose = Pose::from_parts(self.to_local(pose.pos), pose.rotation);
+        let filter = QueryFilter { groups: Some(layers.query_groups()), exclude_rigid_body: Some(handle), ..QueryFilter::default() };
+        let gaps = rb.colliders().iter().filter_map(|&h| self.engine.colliders.get(h)).filter(|co| co.is_enabled()).flat_map(|co| {
+            let at = co.position_wrt_parent().map_or(body_pose, |rel| body_pose * *rel);
+            let bounds = co.shape().compute_aabb(&at).loosened(within);
+            self.engine
+                .intersect_aabb_conservative(bounds, filter)
+                .filter_map(move |(_, other)| parry3d::query::distance(&at, co.shape(), other.position(), other.shape()).ok())
+                .map(|found| found.distance)
+        });
+        gaps.filter(|gap| *gap < within).min_by(f32::total_cmp)
+    }
+
     /// Where body `id` comes to rest dropped straight down from where it is now, keeping its
     /// rotation (world-reactions.md "Saved at rest", `IN15c2`): each enabled, solid collider of
     /// the body is shape-cast down at most `max` meters against the bodies whose layer is in

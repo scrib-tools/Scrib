@@ -133,11 +133,11 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   (CB-5, CB-5b, CB-7 wait). `docs/roadmaps/combat.md`.
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
-  Merged 2026-12-22: spells that fly at a target (C8a), off behind `magic.bolt.enabled` until seen in the game (CB-25).
+  Merged 2026-12-22: spells that fly at a target (C8a) and burst over their area (C8c), off behind `magic.bolt.enabled` until seen in the game (CB-25).
 - [ ] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): spells and hits first, then splashes.
   In use for waterfalls only (`sf_water_fx_bevy`). Lane `claude/lane-particles` (2026-12-22). Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
-  owner's call.
+  owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger
@@ -146,7 +146,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 
 - [~] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
   Merged 2026-12-22: the character window (pause menu, Character). Left: a run in the game, the magic window (U-P6).
-- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects, reading books and scrolls.
+- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books and page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Next: repair, spell
   merchants, spellmaking, enchanting, alchemy; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
@@ -179,7 +179,7 @@ Waits until milestone 4 of section 3 is done (2026-12-22); until then its builde
 - [~] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
   the list of what the engine lacks. No spec yet: one short spec first.
-  Merged 2026-12-22: slices 1 and 2 (`cargo run -p sf_sample`): level, character, camera, a lamp. The door (slice 3) is still on `claude/lane-sample`.
+  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Next: slice 4, an item.
 
 ## 5. In the background: the whole of Morrowind
 
@@ -252,9 +252,9 @@ the game:
   seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files:
   done 2026-12-22 (scrib-worldgen ff4b5dd0, `docs/specs/trees.md`); the look waits for the owner, triangle budgets are guesses. Later: more species, bushes, ferns.
 
-- [ ] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
+- [~] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
   data. **Stops** (owner 2026-12-22) after rocks and forests are placed and a level to walk in opens (reuse the `world:<folder>` scene cell). Later: rivers,
-  roads, settlements. `superfargoth/docs/specs/worldgen.md`.
+  roads, settlements. `superfargoth/docs/specs/worldgen.md`. Merged 2026-12-22: ground, rock, climate, rocks and plants in one command, two recipes. Left: the level.
 - [ ] BW-3 to BW-8 **Forests to the horizon** (`claude/lane-forest`): the far forest drawn in the landscape shader first, then impostors, near trees,
   shadows, streaming, one test level. **Stops** (owner 2026-12-22) after the shader forest in its test level and the flat tree images at middle
   distance, on the impostors of `sf_lod_bevy` with the BW-2b fill fixes. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.

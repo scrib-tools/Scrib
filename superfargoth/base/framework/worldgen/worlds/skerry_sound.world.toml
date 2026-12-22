@@ -1,0 +1,83 @@
+# A wet coast of drowned ice valleys (made up; module docs of sf_worldgen::world list the words).
+# Every number is a Guess unless it says otherwise: nobody has judged the look yet.
+format = 1
+name = "Skerry Sound"
+seed = 4711
+extent_m = [8192, 8192]
+spacing_m = 8
+sea_level_m = 0
+geology = "skerry_sound.geology.toml"
+species = "skerry_sound.species.toml"
+start_m = [-600, -500]
+
+[values]
+"cliffs.scarp_amp_m" = 14
+"cliffs.shelf_amp_m" = 8
+"cliffs.steepen_gain" = 0.5
+"cliffs.steepen_cap_m" = 20
+"cliffs.sea_cliff_amp_m" = 10
+"cliffs.lava_flow_count" = 0
+"place.face_budget" = 0.02
+"place.size_min_m" = 500
+"place.size_max_m" = 2500
+"climate.sea_temperature_c" = 9
+"climate.capacity" = 150000
+
+[ground]
+relief_m = 540
+rocks = { gneiss = 0.5, slate = 0.35, greenstone = 0.15 }
+
+[coast]
+sea = [[[-9000, -9000], [-2900, -9000], [-2300, -3200], [-2900, -900], [-2100, 1400], [-2700, 3300], [-2500, 9000], [-9000, 9000]]]
+
+[[region]]
+name = "Skerry Shore"
+polygon = [[-6000, -6000], [-1500, -6000], [-1200, 0], [-1500, 6000], [-6000, 6000]]
+blend_m = 1200
+relief_m = 180
+erodibility = 1.2
+rocks = { slate = 0.6, gneiss = 0.4 }
+
+[[region]]
+name = "High Fells"
+polygon = [[1700, -6000], [6000, -6000], [6000, 6000], [1400, 6000], [2100, 1500]]
+blend_m = 1500
+relief_m = 940
+rocks = { gneiss = 0.7, greenstone = 0.3 }
+climate = { t_add_c = -1 }
+
+[[region]]
+name = "Alder Vale"
+polygon = [[-600, -2300], [1500, -2600], [1700, -1500], [-300, -1300]]
+blend_m = 500
+relief_m = 120
+erodibility = 1.6
+rocks = { till = 0.7, slate = 0.3 }
+
+[[ridge]]
+name = "Long Spine"
+points = [[1200, 3900], [2300, 2300], [2700, 700], [3600, -600], [3300, -3900]]
+width_m = 350
+gain = 0.8
+
+[[ridge]]
+name = "Cross Comb"
+points = [[-900, 2900], [400, 2500], [2300, 2300]]
+width_m = 220
+gain = 0.6
+
+[[trough]]
+name = "Deep Sound"
+points = [[-3600, 300, -140, 700], [-1500, 500, -120, 560], [400, 1300, -70, 460], [1700, 1100, -15, 360], [3300, 1500, 180, 260]]
+wall_m = 420
+
+[[trough]]
+name = "Narrow Sound"
+points = [[-3400, -2900, -90, 480], [-1200, -3300, -60, 380], [600, -3500, 15, 300], [2600, -3000, 260, 200]]
+wall_m = 330
+
+[[trough]]
+name = "Hanging Glen"
+points = [[700, 3900, 420, 200], [500, 2700, 260, 220], [300, 1900, 190, 200]]
+wall_m = 230
+exponent = 1.6

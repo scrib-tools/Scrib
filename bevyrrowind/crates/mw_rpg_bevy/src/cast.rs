@@ -264,4 +264,6 @@ mod tests;
 #[cfg(test)]
 mod bolts_tests;
 #[cfg(test)]
+mod bolts_burst_tests;
+#[cfg(test)]
 mod bolt_look_tests;

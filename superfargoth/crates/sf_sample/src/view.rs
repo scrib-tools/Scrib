@@ -5,10 +5,12 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sf_camera_bevy::PlayerCamera;
-use sf_interaction_bevy::Lights;
+use sf_coords::WorldPos;
+use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
 use sf_world::PlacementId;
+use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::Usables;
 use crate::{ActiveLevel, Feel, HudPlugin, Player};
@@ -29,7 +31,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, hold_cursor));
     }
 }
 
@@ -81,6 +83,15 @@ fn draw_lights(
             let place = Transform::from_translation(at.rotation.inverse() * (light.at - at.translation));
             commands.entity(entity).with_child((PointLight { color, intensity, range: light.light.radius_m, ..default() }, place));
         }
+    }
+}
+
+/// A drawn object that is a door turns with it.
+fn hang_doors(mut commands: Commands, doors: Res<Doors>, active: Res<ActiveWorldspace>, drawn: Query<(Entity, &Drawn), Without<DoorPivot>>) {
+    let Some(worldspace) = &active.0 else { return };
+    for (entity, &Drawn(id)) in &drawn {
+        let Some(door) = doors.get(id) else { continue };
+        commands.entity(entity).insert(DoorPivot { worldspace: worldspace.clone(), id, origin: WorldPos::ORIGIN, doorway: door.doorway });
     }
 }
 

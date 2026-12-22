@@ -22,14 +22,14 @@ fn body(id: u64, z: f32) -> Target {
 
 /// A bolt from 1 m up at `z`, along +Z.
 fn bolt(token: u64, z: f32, speed: f32) -> Launch {
-    Launch { token, owner: CASTER, spec: spec(), from: at(z).offset(Vec3::Y), vel: Vec3::Z * speed }
+    Launch { token, owner: CASTER, spec: spec(), from: at(z).offset(Vec3::Y), vel: Vec3::Z * speed, burst_m: 0.0 }
 }
 
 /// An endless wall whose near face is at `wall` on Z.
-fn wall_at(wall: f32) -> impl Fn(WorldPos, Vec3, f32, f32) -> Option<f32> {
+fn wall_at(wall: f32) -> impl Fn(WorldPos, Vec3, f32, f32) -> Option<(f32, Vec3)> {
     move |from, dir, len, r| {
         let d = (wall - r - WorldPos::ORIGIN.delta_f32(from).z) / dir.z;
-        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some(d)
+        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some((d, Vec3::NEG_Z))
     }
 }
 
@@ -131,4 +131,20 @@ fn gravity_pulls_an_arc_down_and_speed_follows_strength() {
     let drop = 1.0 - WorldPos::ORIGIN.delta_f32(set.iter().next().unwrap().1.pos).y;
     assert!((drop - 9.81 * 0.5 * (1.0 + DT)).abs() < 1e-3, "{drop}");
     assert!((spec().speed_at(0.5) - 20.0).abs() < 1e-6 && (spec().speed_at(9.0) - 30.0).abs() < 1e-6);
+}
+
+/// Where a burst goes off, which way is off the surface, and how far it reaches: only where something was struck.
+#[test]
+fn what_strikes_says_where_it_bursts_and_what_does_not_strike_never_bursts() {
+    let burst = |l: Launch| Launch { burst_m: 4.0, ..l };
+    let wall = fly(burst(bolt(1, 0.0, 10.0)), &[], 5.0, 60).0[0];
+    assert_eq!((wall.end, wall.normal, wall.burst_m), (End::World, Vec3::NEG_Z, 4.0));
+    let hit = fly(burst(bolt(1, 0.0, 10.0)), &[body(2, 5.0)], 99.0, 60).0[0];
+    assert_eq!((hit.end, hit.normal, hit.burst_m), (End::Character(CharacterId(2)), Vec3::NEG_Z, 4.0));
+    let expired = fly(burst(bolt(1, 0.0, 10.0)), &[], 99.0, 130).0[0];
+    assert_eq!((expired.end, expired.burst_m), (End::Expired, 0.0));
+    let (mut set, mut out) = (ProjectileSet::default(), Vec::new());
+    set.launch(burst(bolt(1, 0.0, 10.0)), 8, &mut out);
+    set.clear(&mut out);
+    assert_eq!((out[0].end, out[0].burst_m), (End::Cleared, 0.0));
 }

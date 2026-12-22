@@ -2,6 +2,10 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **Books, notes and scrolls can be read**: from the bag (Use) or where they lie; Take is on the page. Reading somebody's book is no theft, taking it is. Skill books teach nothing yet.
+- 2026-12-22 **WG-G1**: `scrib-worldgen world` bakes a whole world with its rocks, trees and plants from one text recipe and a seed; two made-up worlds ship (fjord coast, dry tableland). No level to walk in yet.
+- 2026-12-22 Flying spells burst over their area (behind `magic.bolt.enabled`, off). The held weapon's type picks its moves from a data file; its own damage can be switched on (`mw.combat.weapon_damage.enabled`, off).
+- 2026-12-22 **A closing door waits for whoever stands in it** instead of pushing them aside, in every game. The engine sample has a door (SAMPLE-1 slice 3); door bodies moved to `sf_interaction_bevy::door_body`.
 - 2026-12-22 **Four lanes merged.** Quit, Main menu and closing the window save first, and Continue resumes there; saves are named by the place you stand in; autosave options. Character window (pause menu, Character). World map on M / pad Select, with the places you found (needs `bake --only-map`). Spells that fly at a target, off (`magic.bolt.enabled`). The engine's own sample level, `cargo run -p sf_sample`. Tests green, none of it seen in the running game yet.
 - 2026-12-22 A save whose character this build cannot read keeps the name and race it holds instead of erasing them at the next save, and the player is told (BG-388).
 - 2026-12-22 **Trees bake from text files** (scrib-worldgen, on Arbrume): an oak, a spruce and a palm with three mesh levels, a far image, wind data and collision; one more species is one more file. Nobody has looked at them yet.

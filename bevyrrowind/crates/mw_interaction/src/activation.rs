@@ -119,8 +119,10 @@ pub enum DefaultAction {
     TravelDoor,
     /// Swing the leaf (IN33).
     SwingDoor,
-    /// `TakeRequest`, theft by owner (a book's until the reader exists).
+    /// `TakeRequest`, theft by owner.
     Take,
+    /// Open the text (`mw_rpg_bevy/src/reading.rs`); its page offers Take.
+    Read,
     /// Set `Lit` (IN19: `sf_interaction_bevy`'s light default).
     ToggleLit,
     /// The record's script, if any (DQ-6); else nothing.
@@ -250,8 +252,8 @@ pub const ROWS: &[Row] = {
         row(R::Door, C::NoDestination, verb::CLOSE, "Close", A::SwingDoor),
         row(R::Door, C::Always, verb::OPEN, "Open", A::TravelDoor),
         row(R::Door, C::Locked, verb::BASH, "Bash", A::Bash).modern(Switch::Bash, Classic::Off),
-        // BOOK (book.cpp:55-62): read; the default takes it until the reader exists (UI lane).
-        row(R::Book, C::Always, verb::READ, "Read", A::Take),
+        // BOOK (book.cpp:55-62): read; its page offers Take.
+        row(R::Book, C::Always, verb::READ, "Read", A::Read),
         // Items (misc.cpp:63-66).
         take(R::Weapon),
         take(R::Armor),

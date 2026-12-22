@@ -5246,6 +5246,7 @@ dependencies = [
  "glam 0.33.12",
  "mw_base",
  "ron",
+ "serde",
  "sf_action",
  "sf_combat",
  "sf_tunables",

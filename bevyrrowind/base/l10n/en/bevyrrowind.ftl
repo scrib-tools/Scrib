@@ -338,6 +338,7 @@ inventory-verb-hold = Hold
 inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
+inventory-verb-read = Read
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -407,6 +408,11 @@ travel-refused-not-aboard = Your party is not all here
 travel-refused-unavailable = This trip is not available
 
 # Rest and wait (the rest screen, mw_rpg_bevy rest.rs)
+reading-prev = Previous
+reading-next = Next
+reading-take = Take
+reading-close = Close
+
 rest-title = Rest or wait
 rest-heading = It is { $hour }:00
 rest-note-sleep = You can rest here, or only let the time pass.

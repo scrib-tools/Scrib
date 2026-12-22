@@ -15,7 +15,7 @@ use glam::{DVec3, Quat, Vec2, Vec3};
 use mw_interaction::door_def;
 use sf_coords::WorldTransform;
 use sf_interaction::{DOOR_OPEN, DOOR_STATE_OWNER, DoorState, InvalidReason, VERB_CLOSE};
-use sf_interaction_bevy::{DoorRest, Doors, IndexChange, InteractionStateTags, UseApproved};
+use sf_interaction_bevy::{DoorPivot, DoorPivots, DoorRest, Doors, IndexChange, InteractionStateTags, UseApproved};
 use sf_physics_bevy::KinematicPlacements;
 use sf_records::RecordId;
 use sf_script_bevy::sf_script::Handle;
@@ -25,7 +25,7 @@ use sf_world_bevy::{
     ActivateCx, DoorLinks, EndInputs, LoadedModel, ModelTemplate, PlacementSpawner, SpawnCx, StreamingConfig, WorldOverlay,
 };
 
-use crate::door::{DoorHook, DoorPivot, DoorPivots};
+use crate::door::DoorHook;
 use crate::index::frame_of;
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door_body::approve_open;

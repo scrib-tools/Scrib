@@ -228,6 +228,40 @@
     color: var(--mw-journal-topic);
 }
 
+/* ---------------------------------------------------------------- reading
+   A book is drawn as the journal is (the same art and pages). A scroll's geometry is OpenMW's
+   `files/data/mygui/openmw_scroll.layout` (commit c47a48e2), 512x372 drawn at x1.5: text 615x352 at (90, 126). */
+
+.sf-reading-book {
+    width: 1057.5px;
+    height: 585px;
+    flex-shrink: 0;
+    padding: 33px 150px 12px 150px;
+    background-image: url("sf_ui_content://textures/tx_menubook.dds");
+    -bevy-image-mode: stretch;
+    -bevy-image-visual-box: border-box;
+    color: var(--mw-journal-topic);
+}
+
+.sf-reading-scroll {
+    width: 768px;
+    height: 558px;
+    flex-shrink: 0;
+    padding: 126px 63px 12px 90px;
+    background-image: url("sf_ui_content://textures/scroll.dds");
+    -bevy-image-mode: stretch;
+    -bevy-image-visual-box: border-box;
+    color: var(--mw-journal-topic);
+}
+
+.sf-reader-scroll {
+    width: 615px;
+    height: 352px;
+    flex-shrink: 0;
+    padding: 0px;
+    background-color: transparent;
+}
+
 .sf-reader-pages {
     column-gap: 37.5px;
 }
@@ -257,7 +291,9 @@
 }
 
 .sf-reader-prev,
-.sf-reader-next {
+.sf-reader-next,
+.sf-reader-take,
+.sf-reader-close {
     color: var(--mw-journal-link);
 
     &:hover {

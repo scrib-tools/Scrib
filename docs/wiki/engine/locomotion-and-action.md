@@ -65,7 +65,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
-  behind `magic.bolt.enabled` (off), no area; drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+  behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
+  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -147,6 +148,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_player_bevy` `rules()` gives each seat clip a `SlotInfo` and root path under its own name, `add()` inserts `SeatClipSets`
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
+
+**Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types play the sword sheet) and waits for the
+running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
+chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

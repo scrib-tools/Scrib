@@ -192,10 +192,9 @@ fn default_handlers_run_on_their_own_verbs_only() {
         (R::Door, DefaultAction::TravelDoor, &[verb::OPEN]),
         (R::Container, DefaultAction::OpenContainer, &[verb::OPEN]),
         (R::Activator, DefaultAction::Script, &[verb::USE]),
-        // A book is taken until the reader exists: read and take both run it.
-        (R::Book, DefaultAction::Take, &[verb::READ, verb::TAKE]),
-        (R::Weapon, DefaultAction::Take, &[verb::READ, verb::TAKE]),
-        (R::MiscItem, DefaultAction::Take, &[verb::READ, verb::TAKE]),
+        (R::Book, DefaultAction::Read, &[verb::READ]),
+        (R::Weapon, DefaultAction::Take, &[verb::TAKE]),
+        (R::MiscItem, DefaultAction::Take, &[verb::TAKE]),
     ];
     for &(class, action, verbs) in table {
         let row = primary(class, |_| false, |_| true).expect("an offered primary row");

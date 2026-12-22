@@ -31,7 +31,8 @@ sf_level.workspace = true
 sf_level_bevy.workspace = true
 sf_mods.workspace = true
 sf_physics.workspace = true
-sf_physics_bevy.workspace = true
+# `CharacterCapsule`: doors stop for the character.
+sf_physics_bevy = { workspace = true, features = ["controller"] }
 sf_records.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true

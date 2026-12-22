@@ -110,7 +110,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
-  (`commit_rules`: every verb whose class row takes, so a book's Read too, IN47i). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
   the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
@@ -202,9 +202,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
-  `DoorChanged` / `DoorMoved`. The game moves the kinematic body (`mw_interaction_bevy/src/door_body.rs:80`),
-  holds a step that would overlap a character (`door_body.rs:52`), and saves the rest state to the placement
-  overlay (`door.rs:248`, owner `door`).
+  `DoorChanged` / `DoorMoved`. With the `physics` feature `sf_interaction_bevy/src/door_body.rs` moves the
+  kinematic body (`move_bodies` `:192`), holds a step that would touch a character (`block_sweeps` `:160`; it sees
+  characters through their `CharacterCapsule`) and turns the visuals (`follow_pivots` `:246`). A host lists each resident
+  door in `DoorBodies` (`:84`: closed pose, and its own body or the streamed one) and puts a `DoorPivot` on what is
+  drawn. The game's `DoorHook` does that and saves the rest state to the placement overlay
+  (`mw_interaction_bevy/src/door.rs:314`, owner `door`).
 - **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
   rule `RestPlace` follows the player's cell (`mw_rpg_bevy/src/place.rs`): a `RESTING_IS_ILLEGAL` cell offers Wait only, a bed still sleeps.
 - **Rest hook.** An approved `VERB_SLEEP` (`sf_interaction/src/rest.rs:10`) use writes one `RestRequested`
