@@ -5506,6 +5506,7 @@ dependencies = [
  "sf_rockgen",
  "sf_rockgen_bevy",
  "sf_save_bevy",
+ "sf_scatter_bevy",
  "sf_scenekit_bevy",
  "sf_shore",
  "sf_sky_bevy",
@@ -5739,6 +5740,7 @@ dependencies = [
  "sf_rockgen_bevy",
  "sf_rpg",
  "sf_save_bevy",
+ "sf_scatter_bevy",
  "sf_scene",
  "sf_scene_bevy",
  "sf_scenekit_bevy",
@@ -6503,6 +6505,7 @@ dependencies = [
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_worldgen",
  "tes3",
  "workspace-hack",
 ]
@@ -9843,6 +9846,32 @@ dependencies = [
  "sf_world",
  "tempfile",
  "thiserror 2.0.21",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_scatter_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_time",
+ "sf_coords",
+ "sf_model",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "sf_worldgen",
  "workspace-hack",
 ]
 
