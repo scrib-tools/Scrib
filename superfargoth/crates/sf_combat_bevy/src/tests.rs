@@ -534,3 +534,9 @@ fn a_whiff_reads_as_one_line() {
         "combat whiff: player sword_1h.heavy1 hit 0 missed partner: out of reach (2.31 m away, the blade reaches 1.85 m)"
     );
 }
+
+#[test]
+fn a_swing_reads_as_one_line() {
+    let b = Begun { who: CharacterId(1), mov: RuleKey(7), foe: CharacterId(2), dist_m: 1.237, off_deg: 12.4, locked: true };
+    assert_eq!(b.line("player", "sword_1h.light1", "partner"), "combat swing: player sword_1h.light1 at partner, 1.24 m away, 12 degrees off, locked on");
+}

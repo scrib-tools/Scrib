@@ -187,7 +187,7 @@ Waits until milestone 4 of section 3 is done (2026-12-22); until then its builde
 - [~] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
   the list of what the engine lacks. No spec yet: one short spec first.
-  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Items and a person to talk to merged 2026-12-23. Next: a creature to fight.
+  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Items, a person to talk to and a creature to fight, dying and coming back merged 2026-12-23. Next: save and load.
 
 ## 5. In the background: the whole of Morrowind
 

@@ -2445,3 +2445,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   dialogue is the engine's own rule format, its facts live in the dialogue memory.
 - 2026-12-22 (decided by the agents, owner to confirm) A script's waiting use runs once per `Activate`; OpenMW would repeat it.
 - 2026-12-23 (decided by the agents, owner to confirm) The navmesh keeps every slope the mover walks: its limit is `MoverParams::max_slope_deg`, no number of its own.
+- 2026-12-23 (decided by the agents, owner to confirm) In the sample no move costs stamina, health does not come back by itself, and every swing is the same
+  whatever is held. After a death the living creatures are back at their places with full health; the dead, the items and what people remember stay.
