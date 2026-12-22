@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Creatures and bandits that should attack on sight now do; until now they only fought back when hit. Somebody ready to fight turns to steps behind them (BG-428; tests only so far).
 - 2026-12-22 Splashes, blood by a creature's kind and dust where a swing meets a wall, off (`fx.enabled`); level `level-particles` shows every effect on a stand (CHAIN-2b).
 - 2026-12-22 Trees at middle distance are drawn as pictures of themselves, off (`bigworld.impostor.enabled`); a switch in `level-forest` (BW-4).
 - 2026-12-22 The roof and tree maps for rain and snow always finish redrawing, also in places crowded with objects (BG-430; tests only).
