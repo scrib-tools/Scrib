@@ -1,6 +1,8 @@
 //! Target spells end to end, headless: the readied cast's release sends a bolt from the player's body, which lands on whom
 //! it reaches, and on nobody else. The rig is [`super::tests`]'s with the projectile shell over a made-up wall.
 
+#![allow(clippy::float_cmp)]
+
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate};
@@ -195,11 +197,12 @@ fn only_who_is_in_the_active_worldspace_is_hit() {
 
 #[test]
 fn a_door_a_load_in_the_same_place_and_another_worldspace_clear_the_flight() {
+    type Clear<'a> = (&'a str, &'a dyn Fn(&mut Rig));
     let arrive = |rig: &mut Rig, reload| {
         let to = Location::new(space("here"), WorldPos::ORIGIN);
         rig.app.world_mut().write_message(TravelArrived { traveler: rig.body, to, rotation: bevy_math::Quat::IDENTITY, reload });
     };
-    let clears: [(&str, &dyn Fn(&mut Rig)); 3] = [
+    let clears: [Clear; 3] = [
         ("a door", &|rig| arrive(rig, false)),
         ("a load", &|rig| arrive(rig, true)),
         ("another worldspace", &|rig| rig.app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(space("there"))),

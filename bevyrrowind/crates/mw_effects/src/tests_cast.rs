@@ -597,7 +597,7 @@ fn a_bolt_flies_at_the_mean_speed_of_all_its_effects() {
     let (fire, heal) = (entry("firedamage", Range::Target), entry("restorehealth", Range::OnSelf));
     let gmst = MwEffectGmst::vanilla();
     let speed = |entries: &[EffectEntry]| bolt_speed_units(&fx, entries, &gmst);
-    assert_eq!((speed(&[fire.clone()]), speed(&[fire, heal]), speed(&[])), (2000.0, 1500.0, 0.0));
+    assert_eq!((speed(std::slice::from_ref(&fire)), speed(&[fire.clone(), heal]), speed(&[])), (2000.0, 1500.0, 0.0));
 }
 
 #[test]
