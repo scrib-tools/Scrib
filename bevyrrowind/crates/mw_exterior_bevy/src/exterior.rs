@@ -893,6 +893,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });
+    if !options.menu_graphics || bench {
+        app.insert_resource(mw_rpg_bevy::player_options::IgnoreKeptOptions);
+    }
     // Video players (video.md): the intro videos and the main menu's backdrop video.
     app.add_plugins(sf_video_bevy::VideoPlugin);
     // The release start's main menu (`main_menu.rs`; after the pause menu, whose clock it shares),
