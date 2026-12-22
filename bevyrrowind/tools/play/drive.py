@@ -300,7 +300,10 @@ def through(door, behind, seconds=300):
     if not walk(door, 1.4, seconds):
         return False
     for up in (0, .6, -.6, 0, .6):
-        look([door[0], door[1] + up, door[2]])
+        for side in (0, .4, -.4):  # like a player: aim until the prompt is the door's
+            look([door[0] + side, door[1] + up, door[2] + side])
+            if until(lambda: find('Open'), .6, .1):
+                break
         key('KeyE', .5)
         there = lambda: in_world() and math.dist(feet(), behind) < 6
         until(lambda: there() or find('Goodbye', True), 25)
