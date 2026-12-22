@@ -1,16 +1,19 @@
 //! **A whole world from a sketch** (WG-G1, `docs/specs/worldgen.md` "World from a sketch"): one recipe (TOML) and a
-//! seed give a guide folder (format v1, [`crate::guide`]) with `geology/`, `climate/`, `world.json`, `hillshade.png`.
+//! seed give a guide folder (format v1, [`crate::guide`]) with `geology/`, `climate/`, `scatter/`, `world.json`,
+//! `hillshade.png`.
 //!
 //! Recipe words ([`recipe::WorldRecipe`]): `[ground]` and `[[region]]` (relief, erodibility, rock shares, climate
 //! shift, fault and cliff knobs), `[coast]`, `[[ridge]]`, `[[trough]]`, `[[bed]]`, `[[scarp]]`, `[values]`.
 //! Stages: sketch fields -> uplift against erosion ([`ground`]) -> troughs and hard beds ([`sketch`]) -> scarps and
-//! shelves ([`crate::cliffs`]) -> faults, talus and the rock map ([`crate::placed`]) -> climate and classes.
+//! shelves ([`crate::cliffs`]) -> faults, talus and the rock map ([`crate::placed`]) -> climate and classes ->
+//! rocks and plants ([`scatter`], when the recipe names a species file).
 //!
 //! Every file is a function of the texts, the values and the seed; run times go to `timings.json` alone, which
 //! `world.json` does not hash.
 
 pub mod ground;
 pub mod recipe;
+pub mod scatter;
 pub mod sketch;
 
 use std::collections::BTreeMap;
@@ -91,6 +94,7 @@ values! {
     bed_flat: f64 = 0.8, "ratio", 0.0, 0.99, "Guess", "how flat ground lies on a bed";
     bed_warp_m: f64 = 10.0, "m", 0.0, 500.0, "Guess", "how far a bed bends up and down";
     bed_wave_m: f64 = 1800.0, "m", 10.0, 50_000.0, "Guess", "wavelength of that bend";
+    cliff_deg: f64 = 50.0, "deg", 30.0, 89.0, "Guess(as scatter.rock.scarp_slope_deg)", "ground at least this steep is a mapped cliff, whatever made it";
     start_slope_deg: f64 = 12.0, "deg", 0.0, 60.0, "Guess", "steepest ground a start may lie on";
 }
 
@@ -136,6 +140,8 @@ pub struct WorldStats {
     pub rock_shares: BTreeMap<String, f64>,
     pub class_shares: BTreeMap<String, f64>,
     pub erosion: ground::GroundReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scatter: Option<scatter::ScatterStats>,
 }
 
 /// Slope at sample `i` of a `w` wide field, deg.
@@ -162,7 +168,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     let text = std::fs::read_to_string(&req.recipe)?;
     let r = WorldRecipe::parse_toml(&text)?;
     let seed = req.seed.unwrap_or(r.seed);
-    let groups = ["world.", "cliffs.", "place.", "geology.", "climate."];
+    let groups = ["world.", "cliffs.", "place.", "geology.", "climate.", "scatter."];
     if let Some((k, _)) = r.values.iter().map(|(k, v)| (k, *v)).chain(req.sets.iter().map(|(k, v)| (k, *v))).find(|(k, _)| !groups.iter().any(|g| k.starts_with(g))) {
         return Err(Error::Invalid(format!("world recipe: value {k} names no group ({})", groups.join(" "))));
     }
@@ -178,6 +184,10 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         table.shares.clone_from(&r.ground.rocks);
     }
     table.check()?;
+    let species = r.species.as_ref().map(|name| species_text(&req.recipe.with_file_name(name), &r, &req.sets)).transpose()?;
+    if species.is_none() && r.values.keys().chain(req.sets.iter().map(|(k, _)| k)).any(|k| k.starts_with("scatter.")) {
+        return Err(Error::Invalid("world recipe: a scatter value without a species file".into()));
+    }
     let seeded = |mut d: Vec<Declared>, salt: u64| {
         if let Some(p) = d.iter_mut().find(|p| p.name == "seed") {
             // The passes take 32-bit seeds; the world's own seed feeds each one its own.
@@ -224,7 +234,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         }
     }
     let base: Vec<f64> = cut.iter().map(|&z| f64::from(z)).collect();
-    let placed = crate::placed::place(
+    let mut placed = crate::placed::place(
         &PlaceInput {
             heights: &base,
             w: f.w,
@@ -248,6 +258,12 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         return Err(Error::Invalid(format!("world: the faults moved the coast: {} {} {}", pr.new_wet, pr.new_dry, pr.sea_moved)));
     }
     guide.heights = to_f32(&placed.heights);
+    // The fault pass maps its own faces alone; scarps, beds, trough walls and eroded cliffs are cliffs too.
+    for i in (0..placed.heights.len()).filter(|&i| placed.heights[i] >= r.sea_level_m) {
+        if slope_deg(&placed.heights, f.w, i, f.spacing_m) >= v.cliff_deg {
+            placed.geology.cliff[i] = u8::MAX;
+        }
+    }
     lap("faults");
 
     let declared = r.declared("climate", crate::climate::declared_defaults(), &req.sets)?;
@@ -279,7 +295,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         }
         names.zip(n).filter(|(_, n)| *n > 0).map(|(k, n)| (k.clone(), share(n))).collect()
     };
-    let stats = WorldStats {
+    let mut stats = WorldStats {
         land_share: (land.len() as f64 / z.len() as f64 * 1e4).round() / 1e4,
         height_m: [0.05, 0.5, 0.95, 1.0].map(|q| quantile(&mut high, q).round()),
         slope_deg: [0.1, 0.5, 0.9, 0.99].map(|q| (quantile(&mut steep, q) * 10.0).round() / 10.0),
@@ -288,6 +304,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         rock_shares: by_id(&placed.geology.unit, &mut placed.geology.units.iter().map(|u| &u.name)),
         class_shares: by_id(&climate.classes, &mut climate.class_names.iter()),
         erosion,
+        scatter: None,
     };
     let start = r.start_m.and_then(|s| {
         let far = |i: usize| (f.at(i)[0] - s[0]).hypot(f.at(i)[1] - s[1]);
@@ -317,30 +334,61 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     // tunables: const (the GIS hillshade default light; a preview, no product)
     let light = crate::shade::Light { azimuth_deg: 315.0, altitude_deg: 45.0, sea_gray: 40 };
     crate::shade::write_png(&out.join("hillshade.png"), &crate::shade::hillshade(&grid, r.sea_level_m, light))?;
-    let files = file_hashes(out)?;
-    let hash = blake3::hash(serde_json::to_string(&files)?.as_bytes()).to_hex().to_string();
+    let mut names: Vec<String> = ["meta.json", "heights.f32", "regions.png", "regions.json", "recipe.toml", "geology.toml", "hillshade.png"].map(String::from).into();
+    names.extend(product_files(out, "geology", "geology.json")?);
+    names.extend(product_files(out, "climate", "climate.json")?);
+    lap("write");
+    if let Some(text) = &species {
+        std::fs::write(out.join(scatter::SPECIES_FILE), text)?;
+        let baked = scatter::bake(out, seed, None)?;
+        names.push(scatter::SPECIES_FILE.into());
+        names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
+        stats.scatter = Some(baked.stats);
+        lap(if baked.reused { "scatter (read)" } else { "scatter" });
+    }
+    let (files, hash) = hash_files(out, names)?;
     json("world.json", &serde_json::json!({
         "format": FORMAT, "name": r.name, "seed": seed, "start_m": start, "hash": hash, "files": files, "stats": stats,
         "set": req.sets,
     }))?;
-    lap("write");
+    lap("hash");
     json(TIMINGS_FILE, &serde_json::json!(times))?;
     Ok(WorldReport { name: r.name, seed, times_s: times, stats, hash })
 }
 
-/// blake3 per file of the folders a bake writes (`/`-separated names), without `world.json` and the run times.
-fn file_hashes(dir: &Path) -> Result<BTreeMap<String, String>> {
-    let mut all = BTreeMap::new();
-    for sub in ["", "geology/", "climate/"] {
-        for e in std::fs::read_dir(dir.join(sub))? {
-            let e = e?;
-            let name = format!("{sub}{}", e.file_name().to_string_lossy());
-            if e.file_type()?.is_file() && name != "world.json" && name != TIMINGS_FILE {
-                all.insert(name, blake3::hash(&std::fs::read(e.path())?).to_hex().to_string());
-            }
-        }
+/// The species file's text with the recipe's and the command's `scatter.*` values (none: as written).
+fn species_text(path: &Path, r: &WorldRecipe, sets: &[(String, f64)]) -> Result<String> {
+    let text = std::fs::read_to_string(path)?;
+    let mut file = crate::scatter_species::SpeciesFile::parse_toml(&text)?;
+    let mut changed = false;
+    for (k, v) in r.values.iter().chain(sets.iter().map(|(k, v)| (k, v))).filter(|(k, _)| k.starts_with("scatter.")) {
+        let d = file.declared.iter_mut().find(|d| d.name == k).ok_or_else(|| Error::Invalid(format!("world recipe: unknown value {k}")))?;
+        (d.v, changed) = (*v, true);
     }
-    Ok(all)
+    if !changed {
+        return Ok(text);
+    }
+    file.values = crate::scatter_species::ScatterValues::from_declared(&file.declared)?;
+    file.to_toml()
+}
+
+/// The files of the product folder `sub`: `meta.json`, what it lists, and `more`.
+fn product_files(dir: &Path, sub: &str, more: &str) -> Result<Vec<String>> {
+    let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join(sub).join("meta.json"))?)?;
+    let listed = meta["files"].as_object().into_iter().flat_map(|m| m.keys().map(String::as_str));
+    Ok(listed.chain(["meta.json", more]).map(|n| format!("{sub}/{n}")).collect())
+}
+
+/// blake3 per named file, and over all of them. Only files a bake owns are named: a stranger in the folder does not
+/// change the world's hash.
+fn hash_files(dir: &Path, names: Vec<String>) -> Result<(BTreeMap<String, String>, String)> {
+    let mut all = BTreeMap::new();
+    for n in names {
+        let h = blake3::hash(&std::fs::read(dir.join(&n))?).to_hex().to_string();
+        all.insert(n, h);
+    }
+    let hash = blake3::hash(serde_json::to_string(&all)?.as_bytes()).to_hex().to_string();
+    Ok((all, hash))
 }
 
 #[cfg(test)]

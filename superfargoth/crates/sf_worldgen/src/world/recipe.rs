@@ -111,9 +111,11 @@ pub struct WorldRecipe {
     pub sea_level_m: f64,
     /// The geology table's file, beside the recipe.
     pub geology: String,
+    /// The species file, beside the recipe (`sf_worldgen::scatter_species`); none: bare ground, no `scatter/`.
+    pub species: Option<String>,
     /// Where a player might start (moved to the nearest gentle dry ground).
     pub start_m: Option<[f64; 2]>,
-    /// Declared values by full name (`world.*`, `cliffs.*`, `place.*`, `geology.*`, `climate.*`).
+    /// Declared values by full name (`world.*`, `cliffs.*`, `place.*`, `geology.*`, `climate.*`, `scatter.*`).
     #[serde(default)]
     pub values: BTreeMap<String, f64>,
     /// The land outside every region.

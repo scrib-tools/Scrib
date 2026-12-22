@@ -3,7 +3,7 @@
 
 use super::*;
 
-const GEOLOGY: &str = r#"
+pub(super) const GEOLOGY: &str = r#"
 [[unit]]
 name = "hard"
 hardness = 0.9
@@ -29,7 +29,7 @@ hard = 0.5
 soft = 0.5
 "#;
 
-const RECIPE: &str = r#"
+pub(super) const RECIPE: &str = r#"
 format = 1
 name = "Small Sound"
 seed = 5

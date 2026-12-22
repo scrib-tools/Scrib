@@ -165,6 +165,8 @@ enum Cmd {
         #[arg(long = "set", value_name = "NAME=V")]
         sets: Vec<String>,
     },
+    /// Rocks and plants of a finished world folder again (`sf_worldgen::world::scatter`), after water or roads came in.
+    WorldScatter { dir: PathBuf },
     /// Climate product (`sf_worldgen::climate_map`, WG-E1): temperature, precipitation, moisture and climate class
     /// per guide sample, written to `<out>/climate/`.
     Climate {
@@ -673,7 +675,12 @@ fn world(recipe: PathBuf, seed: Option<u64>, out: Option<PathBuf>, threads: Opti
     for (name, s) in &rep.times_s {
         println!("  {name:<8} {s:.2} s");
     }
-    println!("{}", serde_json::to_string(&rep.stats)?);
+    let mut stats = rep.stats;
+    let scatter = stats.scatter.take();
+    println!("{}", serde_json::to_string(&stats)?);
+    if let Some(s) = scatter {
+        print!("{}", sf_worldgen::world::scatter::summary(&s));
+    }
     Ok(())
 }
 
@@ -683,6 +690,17 @@ fn main() -> ExitCode {
     match cli.cmd {
         Cmd::Landforms(a) => match landforms(a) {
             Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("scrib-worldgen: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Cmd::WorldScatter { dir } => match sf_worldgen::world::scatter::rebake(&dir, None) {
+            Ok(b) => {
+                println!("{} {:?}", if b.reused { "read" } else { "placed" }, b.times_s);
+                print!("{}", sf_worldgen::world::scatter::summary(&b.stats));
+                ExitCode::SUCCESS
+            }
             Err(e) => {
                 eprintln!("scrib-worldgen: {e}");
                 ExitCode::FAILURE
