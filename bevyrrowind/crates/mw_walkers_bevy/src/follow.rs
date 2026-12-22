@@ -3,8 +3,8 @@
 //! `DirectiveKind::Follow` serves.
 //!
 //! - **The leader** ([`Leaders`]): the player's body in the active worldspace, else an [`AiActor`] with one. Away, or in
-//!   another worldspace: the follower stands where it is and goes on once the leader is back (load doors are not
-//!   followed yet).
+//!   another worldspace: the follower stands where it is and goes on once the leader is back (through a load door
+//!   it comes along: [`crate::follow_doors`]).
 //! - **The walk**: [`sf_ai::follow`] picks the pace and the speed from the distance; the corridor aims at the leader and
 //!   aims again only once they moved on ([`sf_ai::follow::FollowTuning::reaims`]), walking on meanwhile. A leader off
 //!   the navmesh (jumping, on a table, swimming) keeps the last aim; a walk without a path tries again after

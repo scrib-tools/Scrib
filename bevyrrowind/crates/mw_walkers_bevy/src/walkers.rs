@@ -1591,6 +1591,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    crate::follow_doors::add(app);
     sf_ai_bevy::add_follow_tunables(app);
     crate::performer::add(app);
     add_slot_uses(app);

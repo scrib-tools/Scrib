@@ -154,7 +154,7 @@ Records' AI_W/AI_T/AI_E/AI_F/AI_A (with CNDT cells) and the MWScript functions p
 | `AI_W` / `AIWander d, h, t, idles` | `StayNear { home, radius: d }` + idle table | slot activities when present, else pathgrid-node wander + Idle2-9 chances × `fIdleChanceMultiplier` (today's `mw_ai::wander` rules); `t` (time of day) stays inert as in OpenMW | `h` game hours; repeat |
 | `AI_T` / `AITravel x y z` | `GoTo(Location)` | `WorldGraph` + nav, `Traverse` through doors | within tolerance (`aitravel.cpp`) |
 | `AI_E` / `AIEscort(Cell)` | `Escort { who, to }` | lead; wait when the escorted falls behind; resume | arrival or duration (`aiescort.cpp`) |
-| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`: open) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
+| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`, as built: `mw_walkers_bevy/src/follow_doors.rs`) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
 | `AI_A` / `AIActivate obj` | `Use(PlacementId)` | approach (slot if any), fire activation | activated (`aiactivate.cpp`) |
 | `StartCombat` / Fight | *Combat* drive target | C6 operators | `StopCombat`, death, target lost |
 | Pursue (guards), AvoidDoor, Face, Cast, Breathe | operators or drives (`aipursue.cpp`, `aiavoiddoor.cpp`, `aiface.cpp`, `aicast.cpp`, `aibreathe.cpp`) | modern | as OpenMW |
@@ -613,7 +613,8 @@ another cell, `record_opens_doors`, a route at its walk speed with the live door
 Owner check AI-18.
 
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
-them, `stayoutside` respected) until AI38/MA9 walk them through; MA9 ports it.
+them, `stayoutside` respected) until AI38 walks them through. As built for load doors: `mw_walkers_bevy/src/follow_doors.rs`
+(module docs: who comes, who stays, how one body is kept). Open: paid trips (`StartTravel.party` is false there).
 
 ## Memory (Nemesis-style) for Morrowind
 

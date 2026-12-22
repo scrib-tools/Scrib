@@ -191,6 +191,11 @@ holds. The host re-aims the path only once the leader moved on. As built: `stand
 0.5, `reaim_m` 1, `reaim_share` 0.1, `face_deg` 45 (sources on the tunables, `sf_ai_bevy/src/follow.rs`). `run_m` below is a
 distance to a slot: AI38 takes it over with the slots.
 
+**Through doors as built:** the game moves followers near the leader at the fade's cut, not by a walk: `StartTravel::party` says
+whether a travel takes them, the host takes each body out of its cell (`Streaming::despawn_from`), keeps it at the landing and
+brings it in there under the black screen, on a clear navmesh spot behind or beside the leader. Never as tier 0, which gets a body
+only unseen. The slots of AI38 take over the spots.
+
 ## Tunables (`ai.follow.*`, net `Gameplay`, scope `Dev`; all `Guess`; name (unit, range, default))
 
 Slots: `trail_step_m` (m, 0.25-2, 0.5), `heading_min_speed` (m/s, 0.1-2, 0.5), `reassign_gain_m` (m, 0-5, 1.5),
