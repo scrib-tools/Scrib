@@ -90,7 +90,7 @@ fn the_pose_lab_stops_and_the_lean_spot_are_in_the_level() {
     for name in PIECES {
         assert!(level.placed.iter().any(|p| p.name.as_deref() == Some(name)), "{name}");
     }
-    let points = crate::level::points::points(&level);
+    let points = sf_level_bevy::points::points(&level);
     assert_eq!(points.len(), 1, "one hook object, the lean spot");
     let spot = level.objects.iter().find(|o| o.name.as_deref() == Some("lean spot")).expect("the lean spot");
     assert_eq!(points[0].object.translation, spot.at);
@@ -99,7 +99,7 @@ fn the_pose_lab_stops_and_the_lean_spot_are_in_the_level() {
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins).add_message::<sf_interaction_bevy::InteractionDataChanged>();
-    crate::level::points::add(&mut app, &level);
+    sf_level_bevy::points::add(&mut app, &level);
     app.update();
     assert!(app.world_mut().resource_mut::<Messages<IndexChange>>().drain().next().is_none(), "nothing before the data");
     let mut db = RecordDb::new();

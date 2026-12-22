@@ -255,6 +255,7 @@ sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", versio
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
 sf_level = { path = "superfargoth/crates/sf_level", version = "0.1.0" }
+sf_level_bevy = { path = "superfargoth/crates/sf_level_bevy", version = "0.1.0" }
 sf_lod = { path = "superfargoth/crates/sf_lod", version = "0.1.0", features = ["bake"] }
 sf_lod_bevy = { path = "superfargoth/crates/sf_lod_bevy", version = "0.1.0" }
 sf_map = { path = "superfargoth/crates/sf_map", version = "0.1.0" }

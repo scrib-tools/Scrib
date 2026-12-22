@@ -5702,6 +5702,7 @@ dependencies = [
  "sf_groundcover_bevy",
  "sf_interaction_bevy",
  "sf_level",
+ "sf_level_bevy",
  "sf_lod",
  "sf_lod_bevy",
  "sf_model",
@@ -9092,6 +9093,20 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_level_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "log",
+ "sf_interaction_bevy",
+ "sf_level",
+ "sf_records",
+ "sf_world",
+ "workspace-hack",
 ]
 
 [[package]]

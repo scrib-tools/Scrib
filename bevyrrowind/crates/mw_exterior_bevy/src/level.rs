@@ -46,7 +46,6 @@ pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
 pub mod object_use_lab;
-pub mod points;
 pub mod pose_lab;
 pub mod texture_lab;
 pub mod inventory_lab;
@@ -329,7 +328,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == pose_lab::LEVEL {
         pose_lab::add(app, &setup.level);
     }
-    points::add(app, &setup.level);
+    sf_level_bevy::points::add(app, &setup.level);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
@@ -375,7 +374,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
 pub struct LevelObject;
 
 /// A level prop (a dynamic body). `interact`: the level's interaction hook (P11); the index reads it from the
-/// level ([`points`]), not from here.
+/// level ([`sf_level_bevy::points`]), not from here.
 #[derive(Component)]
 #[allow(dead_code)] // `interact`: the P11 hook, read by nothing yet
 pub struct LevelProp {
