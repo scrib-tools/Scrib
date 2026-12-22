@@ -632,7 +632,7 @@ fn open_at_start_once(
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
-/// inventory and both container panes; unchanged stacks keep their rows.
+/// inventory and both container panes; unchanged stacks keep their rows until a switch changes what their magic does.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn sync_open(
     rpg: Res<Rpg>,
@@ -644,21 +644,23 @@ pub fn sync_open(
     mut screens: Query<&mut InventoryScreen>,
     mut containers: Query<(&mut ContainerScreen, &OpenContainer)>,
 ) {
-    if !rpg.is_changed() {
+    let switched = magic.switched();
+    if !rpg.is_changed() && !switched {
         return;
     }
+    let sync = if switched { InventoryView::refresh } else { InventoryView::sync };
     let db = live.as_ref().map_or(&*records.0, |l| &*l.0);
     for mut screen in &mut screens {
         let screen = &mut *screen;
         let catalog = CarryCatalog { db, data: &screen.data, equip: equip.as_ref().map(|e| &e.0) };
-        screen.view.sync(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
+        sync(&mut screen.view, &rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.money = gold(&rpg.state.pc);
     }
     let items = magic.over(&*records);
     for (mut screen, open) in &mut containers {
-        screen.player.sync(&rpg.state.pc.loadout, &slots.0, &items);
+        sync(&mut screen.player, &rpg.state.pc.loadout, &slots.0, &items);
         if let Some(store) = rpg.state.inventories.get(&open.key) {
-            screen.container.sync(&store.loadout, &slots.0, &items);
+            sync(&mut screen.container, &store.loadout, &slots.0, &items);
         }
     }
 }

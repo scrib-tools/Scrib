@@ -282,7 +282,7 @@ impl Page<'_> {
             _ => None,
         };
         let why = idle(def, self.defs, self.bolts).or(refused);
-        SheetRow { name, value, detail: self.lines(&def.effects, why, false).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
     /// The row of an item cast by hand, refused for `refused`.
@@ -293,7 +293,7 @@ impl Page<'_> {
             None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
-        SheetRow { name, value, detail: self.lines(effects, why, false).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
     /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
@@ -304,8 +304,9 @@ impl Page<'_> {
 
     /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
     /// when it keeps one, then a line per effect. What it does while worn has no time and nobody it is cast on (`OpenMW`
-    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`).
-    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs) -> String {
+    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`). When nothing comes of it, not `acts` (its
+    /// kind is switched off) or not built, the first line says so.
+    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs, acts: bool) -> String {
         let how = match magic.trigger {
             EnchantTrigger::Once => "item-magic-once",
             EnchantTrigger::OnStrike => "item-magic-strike",
@@ -317,21 +318,23 @@ impl Page<'_> {
             how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
         }
         let effects = &magic.source.effects;
-        let why = nothing(effects, self.defs).then_some("magic-no-effect");
-        let lines = self.lines(effects, why, magic.trigger == EnchantTrigger::Constant);
-        std::iter::once(how).chain(lines).collect::<Vec<_>>().join("\n")
+        let nothing = !acts || nothing(effects, self.defs);
+        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let worn = magic.trigger == EnchantTrigger::Constant;
+        let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
+        idle.into_iter().chain([how]).chain(lines).collect::<Vec<_>>().join("\n")
     }
 
-    /// `why` it is quiet, then a line per effect. `worn`: they last while the item is on.
-    fn lines(&self, effects: &[EffectEntry], why: Option<&str>, worn: bool) -> Vec<String> {
+    /// `why` it is quiet, then a line per effect.
+    fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
         let nothing = nothing(effects, self.defs);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, worn))).collect()
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, false))).collect()
     }
 
     /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
     /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(&def.effects, None, false).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, None).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already

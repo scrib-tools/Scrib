@@ -2,22 +2,24 @@
 //! it is cast, the charge left of full, and a line per effect, in the magic window's words
 //! ([`crate::magic_window::Page::item`]). One helper for every window that lists items: [`ItemMagic::over`] adds it to
 //! what the window's own catalog says. Which items the cast press can use is not asked here ([`crate::cast::items`]):
-//! a sword that casts when it strikes says so too.
+//! a sword that casts when it strikes says so too. While the switch of its kind is off ([`Switches`]) the first line
+//! says that it does nothing yet.
 
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use mw_effects::MwEnchantment;
+use mw_effects::{EnchantTrigger, MwEnchantment};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::ItemStack;
 use sf_ui_inventory::{ItemCatalog, ItemInfo, StatDef};
 
-use crate::cast::items::magic_of;
+use crate::cast::items::{ItemSettings, magic_of};
+use crate::cast::strikes::StrikeSettings;
 use crate::inventory::ItemRecords;
 use crate::magic_window::{Page, SpellTexts};
-use crate::worn::Enchantments;
+use crate::worn::{Enchantments, WornSettings};
 
 /// What an item's magic is described from. Records made in play are in all of it (`crate::created`).
 #[derive(SystemParam)]
@@ -26,13 +28,46 @@ pub struct ItemMagic<'w> {
     table: Option<Res<'w, Enchantments>>,
     records: Option<Res<'w, ItemRecords>>,
     live: Option<Res<'w, LiveRecords>>,
+    items: Option<Res<'w, ItemSettings>>,
+    strikes: Option<Res<'w, StrikeSettings>>,
+    worn: Option<Res<'w, WornSettings>>,
+}
+
+/// Which kinds of item magic act in this run.
+struct Switches {
+    items: bool,
+    strikes: bool,
+    worn: bool,
+}
+
+impl Switches {
+    fn on(&self, trigger: EnchantTrigger) -> bool {
+        match trigger {
+            EnchantTrigger::Once | EnchantTrigger::OnUse => self.items,
+            EnchantTrigger::OnStrike => self.strikes,
+            EnchantTrigger::Constant => self.worn,
+        }
+    }
 }
 
 impl ItemMagic<'_> {
+    /// A switch changed since the reader's last run: an open window describes its items again, also those that stayed as they
+    /// are.
+    pub fn switched(&self) -> bool {
+        self.items.as_ref().is_some_and(DetectChanges::is_changed)
+            || self.strikes.as_ref().is_some_and(DetectChanges::is_changed)
+            || self.worn.as_ref().is_some_and(DetectChanges::is_changed)
+    }
+
     /// `items`, with their magic in the text; `items` as they are in a run without magic.
     pub fn over<'a>(&'a self, items: &'a dyn ItemCatalog) -> impl ItemCatalog + 'a {
         let db = self.live.as_deref().map(|l| &*l.0).or_else(|| self.records.as_deref().map(|r| &*r.0));
-        let magic = self.texts.page().zip(self.table.as_deref()).zip(db).map(|((page, table), db)| Magic { page, table: &table.0, db });
+        let switches = Switches {
+            items: self.items.as_ref().is_some_and(|s| s.enabled),
+            strikes: self.strikes.as_ref().is_some_and(|s| s.enabled),
+            worn: self.worn.as_ref().is_some_and(|s| s.enabled),
+        };
+        let magic = self.texts.page().zip(self.table.as_deref()).zip(db).map(|((page, table), db)| Magic { page, table: &table.0, db, switches });
         WithMagic { items, magic }
     }
 }
@@ -41,6 +76,14 @@ struct Magic<'a> {
     page: Page<'a>,
     table: &'a BTreeMap<RecordId, MwEnchantment>,
     db: &'a RecordDb,
+    switches: Switches,
+}
+
+impl Magic<'_> {
+    fn of(&self, stack: &ItemStack) -> Option<String> {
+        let magic = magic_of(self.db, self.table, &stack.item)?;
+        Some(self.page.item(magic, &stack.attrs, self.switches.on(magic.trigger)))
+    }
 }
 
 struct WithMagic<'a> {
@@ -51,8 +94,7 @@ struct WithMagic<'a> {
 impl ItemCatalog for WithMagic<'_> {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
         let mut info = self.items.describe(stack);
-        let magic = self.magic.as_ref().and_then(|m| Some(m.page.item(magic_of(m.db, m.table, &stack.item)?, &stack.attrs)));
-        if let Some(magic) = magic {
+        if let Some(magic) = self.magic.as_ref().and_then(|m| m.of(stack)) {
             info.line = Some(info.line.map_or_else(|| magic.clone(), |line| format!("{line}\n{magic}")));
         }
         info
