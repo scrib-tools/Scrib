@@ -243,7 +243,7 @@ SOFTWARE.
 ## OpenMW (start spells)
 
 - Source: https://github.com/OpenMW/openmw, commit `5f3aafb010a26b789b6a5e590b4e218d1ddf0cd9`:
-  `apps/openmw/mwmechanics/autocalcspell.cpp` (`autoCalcPlayerSpells`, `attrSkillCheck`, `calcWeakestSchool`,
+  `apps/openmw/mwmechanics/autocalcspell.cpp` (`autoCalcPlayerSpells`, `autoCalcNpcSpells`, `attrSkillCheck`, `calcWeakestSchool`,
   `calcAutoCastChance`).
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_effects/src/autocalc.rs`.

@@ -114,7 +114,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
   List services (training, travel, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
   press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
-  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells: button only, empty list (A5).
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells: button only, empty list (A5); an autocalc
+  seller's book holds its spells (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
