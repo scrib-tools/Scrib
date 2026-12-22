@@ -90,7 +90,7 @@ The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines,
 `mw_rpg_bevy/src/alchemy_screen.rs`. Leaving it by any way ends the session. Choices: the list is by name and shows each
 ingredient's effects the player can tell; one that shares such an effect with a staged one is marked, one that shares an
 unknown effect is not (it would give it away); Brew cannot be pressed while something is missing, the line beside it says
-what; the tools are not shown.
+what; the tools are not shown. Test scene `level-alchemy` (check AL-1).
 
 Layout: 4 ingredient slots (a second ingredient of one record is rejected, `alchemy.cpp` 469-471), 4 tool slots by type
 MortarPestle 0, Alembic 1, Calcinator 2, Retort 3 (`loadappa.hpp` 28-34; only Mortar required, `getReadyStatus` 528-543),

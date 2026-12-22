@@ -1152,6 +1152,15 @@
             checks: ["INV-C1"],
         ),
         (
+            name: "level-alchemy",
+            level: "alchemy",
+            hour: 12.0,
+            description: "Greybox room for brewing: the player with a mortar, two calcinators and seven ingredients in the bag, brewing switched on (camera: room; Mix on the mortar in the bag, Insert kit panel: Brewing on / off)",
+            look_for: "the mortar in the bag offers Mix; the brewing screen lists the ingredients, four places, what the potion does, the chance, a name and an amount; Brew makes the potion or says what is missing",
+            flags: ["--set", "alchemy.enabled=true"],
+            checks: ["AL-1"],
+        ),
+        (
             name: "level-robe-walk",
             level: "robe-walk",
             hour: 10.0,

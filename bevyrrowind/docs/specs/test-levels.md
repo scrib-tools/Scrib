@@ -641,6 +641,14 @@ the player in the middle, a stocked pack (`player_items`) and three items on the
 past capacity (20 of each of the 10 heaviest records; no capacity until INV7), Move to a tight corner (spawn `corner`, 0.7 m
 from two walls, facing them: the camera's wide framings are blocked), Back to the middle; readout of stacks and weight.
 
+A level's `player_items` go into the pack in any level (`level/pack.rs`).
+
+## Brewing room (2.7 A2, 2026-12-22; awaiting owner, AL-1)
+
+Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's room without its corner and floor items; the bag holds a mortar,
+a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
+and on the panel. Proof: `level/alchemy_lab_tests.rs`.
+
 ## Forest lab (BW-8, 2026-12-22; awaiting owner, BW-far)
 
 Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species, a 900 m clearing and

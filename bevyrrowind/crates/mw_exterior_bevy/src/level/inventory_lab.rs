@@ -1,8 +1,7 @@
 //! The inventory's test scene (scene `level-inventory`; inventory.md "Build plan", now slice C1, the Carry view; kit
 //! `levels/inventory.kit.ron`, test-scene-kit.md TK-8). Opened with the game's own inventory key.
 //!
-//! - **The pack**: the level's `player_items` (`levels/inventory.ron`, data) go into the player's pack once, when
-//!   the player body and the RPG host exist.
+//! - **The pack**: the level's `player_items` (`level/pack.rs`, as in any level).
 //! - **Add 1,000 items** (`add_bulk`): one of each of the first 1,000 item records, taken round-robin across the item
 //!   classes (the records' own order, never a list of ids here), so the grid, the tabs and the scrolling see a big
 //!   inventory. Pressing again adds one more of each.
@@ -44,19 +43,16 @@ pub const FILL_RECORDS: usize = 10;
 // tunables: const (test-scene data, as above)
 pub const FILL_COUNT: u32 = 20;
 
-/// The lab's state: the level's spawns it moves the player between and whether the level's pack was stocked.
+/// The lab's state: the level's spawns it moves the player between.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct InventoryLab {
-    pub stocked: bool,
     pub start: Option<Spawn>,
     pub corner: Option<Spawn>,
 }
 
 /// Adds the lab to a level run (`level.rs`, the inventory level only).
 pub fn add(app: &mut App, level: &Level) {
-    app.insert_resource(InventoryLab { stocked: false, start: level.spawn("start").cloned(), corner: level.spawn("corner").cloned() })
-        .insert_resource(LevelPack(level.player_items.clone()))
-        .add_systems(Update, stock);
+    app.insert_resource(InventoryLab { start: level.spawn("start").cloned(), corner: level.spawn("corner").cloned() });
     app.kit_action("add_bulk", |w, _| add_items(w, |db| bulk_items(db, BULK_STACKS), 1, "added"))
         .kit_action("fill", |w, _| add_items(w, |db| heaviest(db, FILL_RECORDS), FILL_COUNT, "filled"))
         .kit_action("fill_heavy", |w, _| fill_heavy(w))
@@ -76,27 +72,6 @@ pub fn add(app: &mut App, level: &Level) {
             name
         })
         .kit_value("pack", |w| Some(KitValue::Text(pack_label(w))));
-}
-
-/// The level's `player_items`.
-#[derive(Resource, Clone, Debug, Default)]
-pub struct LevelPack(pub Vec<(String, u32)>);
-
-/// Once there is an RPG host and a player body: the level's items into the pack.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-#[allow(clippy::default_trait_access, reason = "the stack attributes' type is sf_rpg's, not a dependency here")]
-fn stock(mut lab: ResMut<InventoryLab>, pack: Res<LevelPack>, rpg: Option<ResMut<Rpg>>, players: Query<(), With<PlayerBody>>) {
-    let Some(mut rpg) = rpg else { return };
-    if lab.stocked || players.is_empty() {
-        return;
-    }
-    lab.stocked = true;
-    for (item, count) in &pack.0 {
-        if let Err(e) = rpg.state.pc.loadout.add(RecordId::new(item), *count, Default::default()) {
-            warn!("inventory lab: {count} x {item} not added ({e:?})");
-        }
-    }
-    info!("inventory lab: {} kinds of items in the pack", pack.0.len());
 }
 
 /// Every item record id of `db`, by class in the order of the classes below (each class in the records' own order).

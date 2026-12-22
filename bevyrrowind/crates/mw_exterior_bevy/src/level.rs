@@ -51,6 +51,7 @@ pub mod object_use_lab;
 pub mod pose_lab;
 pub mod texture_lab;
 pub mod inventory_lab;
+pub mod pack;
 pub mod sparring_drinks;
 pub mod sparring_lab;
 pub mod steps;
@@ -319,6 +320,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         sparring_lab::add(app);
         sparring_drinks::add(app);
     }
+    pack::add(app, &setup.level);
     if setup.level.name == inventory_lab::LEVEL {
         inventory_lab::add(app, &setup.level);
     }
