@@ -11,7 +11,7 @@ is an event and an `info!` line.
   Voice, Movie), `Mixer` (`:85`), `SoundBank`/`SoundFile`, `OneShotScheduler`, `attenuation.rs`, sound groups (cues
   with variants), `music.rs` player, `footsteps.rs`, `impacts.rs` (physics impacts and slides), `ambience.rs` layers,
   `volume.rs` (`VolumeSettings`, perceptual slider curve, mutes, ducking rules: speech ducks music).
-- **Bevy plugin** (`sf_audio_bevy`): `SfAudioPlugin` (`lib.rs:208`): bus loops and one-shots (`BusSound`),
+- **Bevy plugin** (`sf_audio_bevy`): `SfAudioPlugin` (`lib.rs:209`): bus loops and one-shots (`BusSound`),
   random sets (`OneShotSets`), cue one-shots 2D or positional, looping emitters, ambience beds, music. Positional
   voices take their curve from `sf_audio::Attenuation`; `SpatialListener` only pans. Features: `physics`
   (`PhysicsAudioPlugin`, `physics.rs:19`), `weather` (`WeatherAudioPlugin`, `weather.rs:15`: beds, thunder),
@@ -21,6 +21,10 @@ is an event and an `info!` line.
   decoder and ends the game. `SoundLoader` opens the decoder once at load: a file no decoder takes is a failed asset and
   one error line with the file and its mod (`SfAudioPlugin::vfs`), never a sound. A wav cut off inside its samples plays
   what is left, with a warning. A cut mp3 or ogg just ends early.
+- **Voices that never sound** (`end_silent_voices`): only a started one-shot ends by itself, so one whose file is missing
+  or broken, or that has no sound card one frame after loading, is ended here; it would hold its slot (`MAX_ONE_SHOTS`,
+  the cue's cap) and duck the music for good. A bad track leaves its playlists (`MusicPlayer::failed`) and the next one
+  starts. A loop stays, silent, until its owner stops it. A bad file is read, and logged, once per run (`BrokenSounds`).
 - **Morrowind content** (`mw_audio`, Bevy-free): every `SOUN` is a bank entry and a one-variant positional cue
   (range bytes in metres via `fAudio*` GMSTs); `SNDG` creature cues `<creature>/<kind>`; door sounds; loop emitters
   from lights with a sound and the vanilla `PlayLoopSound3D` activator idiom (`loop_script`, a named scaffold until

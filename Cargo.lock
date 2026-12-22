@@ -8569,6 +8569,7 @@ dependencies = [
  "rodio",
  "sf_audio",
  "sf_coords",
+ "sf_diag_bevy",
  "sf_physics_bevy",
  "sf_records",
  "sf_ui",

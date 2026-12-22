@@ -51,6 +51,8 @@ settings = ["dep:sf_ui", "dep:sf_ui_bevy"]
 sf_vfs = { workspace = true, features = ["bevy"] }
 # The physics bridge's test builds a world by hand.
 sf_coords.workspace = true
+# Long tests: what the world holds more of after every round.
+sf_diag_bevy.workspace = true
 sf_world.workspace = true
 
 [lints]
