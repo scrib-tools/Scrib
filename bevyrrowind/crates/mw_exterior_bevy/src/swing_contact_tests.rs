@@ -702,7 +702,7 @@ fn one_handed_blades(real: &Real) -> Option<Vec<(&'static str, sf_combat::Weapon
 /// BG-123's guard, on the real baked clips and the cooked sheet (skips without an install or its bake): the attack
 /// step-in closes only the gap the blade can't reach, under a speed cap. With the standing partner 0.3 m beyond its
 /// swing kind's `step.stop_*_m` (soft aim on it), the player's light1 (slash) and heavy1 (chop) step toward that stop,
-/// never closer, and land; from 2.5 m they step `step.max_m` at most and never faster than `max` over the move's
+/// (or the held blade's own, nearer: BG-455), never closer, and land; from 2.5 m they step `step.max_m` at most and never faster than `max` over the move's
 /// `Step` window (the swing falls short, Sekiro-like); from inside the stop they don't move; the partner (no lock or
 /// soft-aim target) never steps. Both swings' roots yaw with the blow (Morrowind's clips turn the body ~10-20 deg by
 /// the hit), so the step, along the turning facing, closes 80-100 % of its gap and ends a few cm outside the stop.
@@ -724,6 +724,8 @@ fn the_step_in_closes_only_the_gap_beyond_the_blade() {
             .find_map(|w| matches!(w.kind, WindowKind::Step { .. }).then(|| ClockTime(w.end.0 - w.start.0).secs()))
             .expect("the strike slot carries its Step window");
         let cap = max / window;
+        // The longsword's own reach where that is nearer (BG-455).
+        let stop = held_stop(&real, name).map_or(stop, |h| h.min(stop));
         for (far, gap) in [(stop + 0.3, 0.3), (2.5, max)] {
             let s = &run(&real, class, far, false, true, 0.0)[0];
             // The distance when the step ended (the defender's own hit reaction moves it afterwards).
@@ -746,6 +748,36 @@ fn the_step_in_closes_only_the_gap_beyond_the_blade() {
     }
     let partner = run(&real, ActionClass::Light, 1.8, true, false, 0.2);
     assert!(!partner.is_empty() && partner.iter().all(|s| s.travel < 1e-4), "no target, no step");
+}
+
+/// Where the step of `mov` ends for the blade in the hand: its measured reach less `combat.step.reach_inset_m`.
+fn held_stop(real: &Real, mov: &str) -> Option<f32> {
+    let params = mw_player_bevy::feel::mover_params();
+    let tracks = sockets(real);
+    let spec = &real.sheet.moves.moves[&real.sheet.rule_key(mov)];
+    let reach = sf_combat::npc::blade_reach(spec, &tracks, &real.sheet.weapon, &HurtShape::from_capsule(params.radius, params.height), tracks.limbs(real.sheet.key))?;
+    Some(reach - sf_combat::lock::STEP_INSET_M.default_value())
+}
+
+/// BG-455: the player's opening swings land with a short blade too, from where the step can carry it (0.05 m less than
+/// `step.max_m` beyond the blade's own stop). Before, the step ended at a longsword's distance and a dagger met nobody.
+#[test]
+fn a_short_blade_steps_to_where_it_lands() {
+    use mw_combat::windows::STEP_MAX;
+    let (Some(mut real), Some(content)) = (load(), mw_testkit::vanilla()) else { return };
+    let sheet = real.sheet.weapon;
+    for id in ["chitin dagger", "iron shortsword"] {
+        let (_, blade) = sword_blade(&content.vfs, &content.db, id, sheet).expect("its blade fits");
+        real.sheet.weapon = blade;
+        for (class, name) in [(ActionClass::Light, "light1"), (ActionClass::Heavy, "heavy1")] {
+            let stop = held_stop(&real, name).expect("a blade's reach");
+            for from in [stop - 0.05, stop + 0.15, stop + STEP_MAX.default_value() - 0.05] {
+                let s = &run(&real, class, from, false, true, 0.0)[0];
+                println!("BG-455 {id} {name} from {from:.2} m (stop {stop:.2}): travel {:.2} m, contact {:?}, {:+.0} mm", s.travel, s.contact, s.gap_window * 1000.0);
+                assert!(s.contact.is_some(), "{id} {name} from {from:.2} m");
+            }
+        }
+    }
 }
 
 /// BG-123: how far each sword attack lands with no step-in (the attacker has no lock or soft-aim target), the light
