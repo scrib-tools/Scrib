@@ -24,7 +24,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
-- **Main menu**: `main_menu.rs`: Continue (newest save), New game, Load, Options, Quit; art buttons when VFS has
+- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit; art buttons when VFS has
   `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too

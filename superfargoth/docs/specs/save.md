@@ -433,3 +433,14 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
 - **Place title (2026-12-22)**: `location_label` is the player's cell as OpenMW's `mPlayerCellName` names it
   (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
   region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).
+
+## As built (a damaged save never dead-ends, 2026-12-22)
+
+How it works: `docs/wiki/engine/saves.md` "A save that does not load". Choices (decided by the agents, owner to confirm):
+- Continue, quickload and "most recent save" go past anything that does not load, a newer build's file too, and name the
+  newest one passed over. A save picked by hand is never replaced without a yes; Cancel has the focus.
+- Quickload falls back among quicksaves only: with none good it says so, rather than drop the running game for an autosave.
+- The offer for a damaged save is the nearest earlier good save of the same playthrough (its own `.bak` counts), else the
+  nearest later one. Continue looks through every playthrough.
+- The front end's Load lists every playthrough, also after leaving a game.
+- A newer build's automatic save still counts and rotates as a good one: rotation checks the container, not versions.

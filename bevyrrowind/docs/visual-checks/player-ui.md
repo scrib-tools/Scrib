@@ -111,6 +111,12 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - 1. Is there an autosave for the door, the rest and the timer, and never more than three? 2. Are the four options clear? 3. Did you notice a hitch when it saved?
 - Proven headless: `the_autosave_options_reach_the_save_plugin` (`mw_rpg_bevy`), `a_rest_autosaves_once_and_a_load_drops_it` (`mw_saves_bevy`). A `view` or `scene` run never saves by itself.
 
+### SV-6: A damaged save never dead-ends (release start: `bevyrrowind` with no arguments) (awaiting owner)
+Built: Continue, quickload and the death screen go past a save that does not load and name it; the Load screen offers
+another. Prepare: copy the saves folder; make two manual saves; cut the newer `.sfsave` short in an editor.
+Do: Continue; then Main menu, Load, choose the damaged one. Asks: does a line name the damaged save and the one loaded? Does
+Load ask before loading another? Is the wording plain? Reached headless: `continue_goes_past_a_damaged_save_and_never_dead_ends`.
+
 ### SV-2: Save/load screens from the pause menu (`cargo dev view "Seyda Neen, Census and Excise Office"`, player mode)
 - Esc, Save: the save screen over the paused game, "New save" on top. Confirm it (select, confirm again): toast
   "Saved"; the list gets a row titled "Seyda Neen, Census and Excise Office", subtitle "Day N - 16 Last Seed 9 a.m. ·

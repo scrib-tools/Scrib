@@ -1792,14 +1792,26 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         Display::None
     );
 
-    // The unreadable save can't be loaded.
+    // The unreadable save can be chosen: the app answers with an offer, asked with Cancel focused.
     ui.tap(GamepadButton::DPadDown);
     ui.tap(GamepadButton::DPadDown);
     assert_eq!(ui.focus(), Some(rows[2]));
-    assert!(ui.class_of(primary).contains("disabled"));
+    assert!(!ui.class_of(primary).contains("disabled"));
     assert!(!ui.class_of(rows[0]).contains("selected"));
     ui.tap(GamepadButton::South);
-    assert!(take_choices(&mut ui).is_empty());
+    assert_eq!(take_choices(&mut ui), [SaveLoadChoice::Load("000001-manual".into())]);
+    for (go_left, sent) in [(false, vec![]), (true, vec![SaveLoadChoice::Load("backup".into())])] {
+        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().offer("backup", "Load the backup instead?");
+        ui.frames(2);
+        let (screen, parts) = saveload(&ui, root);
+        assert_eq!(screen.focus(), SaveLoadFocus::Confirm(1));
+        assert!(ui.text_of(parts.overlay()).contains("Load the backup instead?"));
+        if go_left {
+            ui.tap(GamepadButton::DPadLeft);
+        }
+        ui.tap(GamepadButton::South);
+        assert_eq!(take_choices(&mut ui), sent);
+    }
 
     // A new listing: rows kept by id, the vanished selection falls back; then none at all.
     let mut model = saves(SaveLoadMode::Load);

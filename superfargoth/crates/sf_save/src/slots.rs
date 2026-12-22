@@ -12,9 +12,10 @@
 //! save is restored by [`SlotDir::list`].
 
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
-use crate::container::{Limits, read_meta};
-use crate::fs::{SaveFs, WriteFileError, Written, write_atomic};
+use crate::container::{ContainerError, Limits, read_meta};
+use crate::fs::{SaveFs, WriteFileError, Written, verifies, with_suffix, write_atomic};
 use crate::meta::{SaveMeta, SaveReason};
 
 /// World save extension.
@@ -72,7 +73,41 @@ pub struct SlotEntry {
     pub sequence: u64,
     pub reason: SaveReason,
     /// The meta-only read (preamble, TOC, `sf/meta`); an error for an unreadable file.
-    pub meta: Result<SaveMeta, String>,
+    pub meta: Result<SaveMeta, ContainerError>,
+    /// When it was written, Unix seconds: its meta's clock; for an unreadable one the file's own date, never before the
+    /// saves numbered below it.
+    pub written: i64,
+}
+
+impl SlotEntry {
+    fn read(fs: &dyn SaveFs, path: PathBuf, (sequence, reason): (u64, SaveReason)) -> Self {
+        let meta = fs.open(&path).map_err(ContainerError::from).and_then(|mut r| read_meta(&mut r, &Limits::default()).map(|(_, m)| m));
+        let written = match &meta {
+            Ok(m) => m.wall_clock,
+            Err(_) => fs.modified(&path).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).and_then(|d| i64::try_from(d.as_secs()).ok()).unwrap_or(0),
+        };
+        Self { path, sequence, reason, meta, written }
+    }
+
+    /// Newest highest: the date, then the save number (an overwritten save's is its meta's), a save before its backup.
+    fn age(&self) -> (i64, u64, bool) {
+        (self.written, self.meta.as_ref().map_or(self.sequence, |m| m.sequence), self.path.extension().is_none_or(|e| e != "bak"))
+    }
+}
+
+/// Every file of `dirs` a load can fall back through, newest first: the saves, the unreadable ones too, and each
+/// readable `.bak` kept beside its save.
+pub fn newest_first(fs: &dyn SaveFs, dirs: impl IntoIterator<Item = SlotDir>) -> Vec<SlotEntry> {
+    let mut out = Vec::new();
+    for entry in dirs.into_iter().flat_map(|d| d.list(fs)) {
+        let bak = with_suffix(&entry.path, "bak");
+        if fs.exists(&bak) {
+            out.extend(Some(SlotEntry::read(fs, bak, (entry.sequence, entry.reason))).filter(|b| b.meta.is_ok()));
+        }
+        out.push(entry);
+    }
+    out.sort_by_key(|e| std::cmp::Reverse(e.age()));
+    out
 }
 
 /// What [`SlotDir::write`] did.
@@ -165,18 +200,23 @@ impl SlotDir {
             .unwrap_or_default()
             .into_iter()
             .filter_map(|path| {
-                let (path, (sequence, reason)) = match parse_file_name(&path) {
+                let (path, parsed) = match parse_file_name(&path) {
                     Some(parsed) => (path, parsed),
                     None => Self::orphaned_backup(fs, path)?,
                 };
-                let meta = fs
-                    .open(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|mut r| read_meta(&mut r, &Limits::default()).map(|(_, m)| m).map_err(|e| e.to_string()));
-                Some(SlotEntry { path, sequence, reason, meta })
+                Some(SlotEntry::read(fs, path, parsed))
             })
             .collect();
         out.sort_by(|a, b| (a.sequence, &a.path).cmp(&(b.sequence, &b.path)));
+        let mut floor = 0;
+        for e in &mut out {
+            match &e.meta {
+                // An overwritten save keeps its file number and says nothing about its neighbours.
+                Ok(m) if m.sequence == e.sequence => floor = floor.max(m.wall_clock),
+                Ok(_) => {}
+                Err(_) => e.written = e.written.max(floor),
+            }
+        }
         out
     }
 
@@ -201,7 +241,7 @@ impl SlotDir {
 
     /// The newest readable save, of `reason` if given.
     pub fn latest(&self, fs: &dyn SaveFs, reason: Option<SaveReason>) -> Option<SlotEntry> {
-        self.list(fs).into_iter().rev().find(|e| e.meta.is_ok() && reason.is_none_or(|r| r == e.reason))
+        self.list(fs).into_iter().filter(|e| e.meta.is_ok() && reason.is_none_or(|r| r == e.reason)).max_by_key(SlotEntry::age)
     }
 
     /// One past the highest sequence on disk (1 for an empty folder).
@@ -209,19 +249,26 @@ impl SlotDir {
         self.list(fs).last().map_or(1, |e| e.sequence + 1)
     }
 
-    /// Writes a new save atomically, then rotates its automatic group if the write is durable.
+    /// Writes a new save atomically, then rotates its automatic group if the write is durable. Only saves that verify
+    /// count and go: a damaged one never pushes a good one out, and stays until the player deletes it.
     pub fn write(&self, fs: &dyn SaveFs, sequence: u64, reason: SaveReason, bytes: &[u8]) -> Result<SlotWrite, WriteFileError> {
         let path = self.path_of(sequence, reason);
         let written = write_atomic(fs, &path, bytes, true)?;
         let mut rotated = Vec::new();
         if let (true, Some((group, keep))) = (written.durable, self.policy.group(reason)) {
-            let mut same: Vec<SlotEntry> = self.list(fs).into_iter().filter(|e| group.contains(&e.reason)).collect();
-            let excess = same.len().saturating_sub(keep.max(1));
-            for old in same.drain(..excess) {
-                if old.path != path && fs.remove(&old.path).is_ok() {
-                    rotated.push(old.path);
+            let same: Vec<SlotEntry> = self.list(fs).into_iter().filter(|e| group.contains(&e.reason) && e.path != path).collect();
+            // The new save is one of `keep`; with no more files than that there is nothing to check.
+            let mut free = keep.max(1) - 1;
+            if same.len() > free {
+                for old in same.into_iter().rev().filter(|e| verifies(fs, &e.path)) {
+                    if free > 0 {
+                        free -= 1;
+                    } else if fs.remove(&old.path).is_ok() {
+                        rotated.push(old.path);
+                    }
                 }
             }
+            rotated.reverse();
         }
         Ok(SlotWrite { written, rotated })
     }

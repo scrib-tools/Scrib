@@ -57,7 +57,8 @@
 //!   With no save made or loaded in this run (a fresh start), quickload takes the newest
 //!   quicksave of any world, so "save, quit, start, F9" resumes.
 //! - **Save/load screen** (part 2): [`menu`], from the pause menu and the main menu.
-//! - **Continue** (the main menu): [`newest_save`] of any reason, quickload's search.
+//! - **Continue** (the main menu): `LoadSource::Newest` of any reason. It, quickload and the death screen go past saves that
+//!   do not load, and [`notices`] names the newest of those.
 //! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs), else log.
 //! - Not yet (leftovers): the load-side identity check and mod diff (S3), `sf/records` (no
 //!   runtime records in the game yet), a save during dialogue, the host's profile `PlayerKey`
@@ -83,9 +84,9 @@ use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveMode, SaveReason, SectionKey, SlotDir, list_worlds};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds};
 use sf_save_bevy::{
-    LoadDone, LoadRequest, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
+    LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
     SaveStorage, SfSavePlugin, sections,
 };
 use sf_sky_bevy::GameClock;
@@ -684,8 +685,6 @@ fn keys(
     load_keys: Query<&ActionEvents, With<Action<QuickLoadAction>>>,
     fade: Option<Res<FadeTransition>>,
     session: Res<SaveSession>,
-    config: Res<SaveConfig>,
-    storage: Res<SaveStorage>,
     mut saves: MessageWriter<SaveRequest>,
     mut loads: MessageWriter<LoadRequest>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
@@ -701,31 +700,15 @@ fn keys(
         notice(toasts.as_deref_mut(), "Can't load during a transition");
         return;
     }
-    if session.world_id != 0 {
-        loads.write(LoadRequest::latest(Some(SaveReason::Quick)));
-        return;
-    }
     // A fresh run: the newest quicksave of any world.
-    match newest_save(&storage, &config, Some(SaveReason::Quick)) {
-        Some(path) => {
-            loads.write(LoadRequest::path(path));
-        }
-        None => notice(toasts.as_deref_mut(), "No quicksave"),
-    }
+    let quick = Some(SaveReason::Quick);
+    loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
-/// The newest single-player save of any world, by the wall clock it was written at (then its
-/// sequence), of `reason` only when given: quickload's fresh-run target (`Quick`) and the main
-/// menu's Continue (`None`: any reason, as `OpenMW` `apps/openmw/mwgui/mainmenu.cpp` at 675146bd,
-/// "return" loads the newest save). Saves whose meta can't be read are skipped.
-pub fn newest_save(storage: &SaveStorage, config: &SaveConfig, reason: Option<SaveReason>) -> Option<PathBuf> {
+/// There is a save file of any world, readable or not: Continue and Load are offered.
+pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
     let fs = &*storage.0;
-    list_worlds(fs, &config.root, SaveMode::Single)
-        .into_iter()
-        .filter_map(|(_, dir): (u128, SlotDir)| dir.latest(fs, reason))
-        .filter_map(|e| e.meta.as_ref().ok().map(|m| ((m.wall_clock, e.sequence), e.path.clone())))
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, path)| path)
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| !dir.list(fs).is_empty())
 }
 
 /// `A` started this frame.
@@ -739,6 +722,7 @@ fn notices(
     mut loaded: MessageReader<LoadDone>,
     unread: Option<Res<UnreadPlayer>>,
     localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
+    calendar: Option<Res<sf_calendar::CalendarView>>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
     for done in saved.read() {
@@ -758,13 +742,14 @@ fn notices(
         match &done.0 {
             Ok(r) => {
                 info!("loaded {} (prepare {:?}, apply {:?})", r.path.display(), r.prepare, r.apply);
-                notice(toasts.as_deref_mut(), "Loaded");
+                let told = menu::fell_back(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), &r.passed_over, &r.meta);
+                notice(toasts.as_deref_mut(), told.as_deref().unwrap_or("Loaded"));
                 if unread.as_ref().is_some_and(|u| u.0.is_some()) {
                     let text = localizer.as_ref().map_or_else(|| UNREAD_TEXT.to_owned(), |l| l.0.format(UNREAD_TEXT, None).into_owned());
                     notice(toasts.as_deref_mut(), &text);
                 }
             }
-            Err(e) => notice(toasts.as_deref_mut(), &format!("Load failed: {e}")),
+            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), e)),
         }
     }
 }
@@ -784,6 +769,7 @@ mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
     use bevy_ecs::message::Messages;
+    use sf_save_bevy::sf_save::SaveMode;
     use mw_install::MorrowindInstall;
     use mw_rpg_bevy::dialogue::{LocalKey, RegionCell};
     use mw_rpg::NoSheets;

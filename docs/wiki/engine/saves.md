@@ -40,9 +40,9 @@ screen and Continue.
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body
   (`mw_player_bevy/src/lib.rs` `respawn_on_load`; every hold of the old one, death, knockdown, physics layer, goes with
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
-  knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world.
+  knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `newest_save`. Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
@@ -76,6 +76,17 @@ Rides `sf/overlay`; spec save.md "Dead actors".
 ## A character this build cannot read
 `UnreadPlayer` (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs`): from blob version 3 on, the bytes and the name are kept and written
 back unchanged until the player has an identity again; the player is told once. Older blobs hold no identity and are rewritten.
+
+## A save that does not load
+- `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
+  (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
+  went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`), by the meta's clock, for an
+  unreadable meta by the file's date. `is_damage` / `is_newer`: a newer build's file is refused, not called damaged.
+- `VerifyRequest` -> `VerifyDone`: the same read without applying. Continue asks before `Loading` (`main_menu.rs`
+  `continue_checked`); the Load screen asks for every choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
+  shows `SaveLoadScreen::offer` with the nearest good save (`LoadError::Corrupt.fallback`). Words: Fluent `saves-*`.
+- Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it, and its good
+  `.bak` then takes its place.
 
 ## No game, no save
 Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished.

@@ -490,6 +490,22 @@ fn slots_rotate_automatic_saves_only() {
     assert_eq!(slots.list(&fs).iter().filter(|e| e.reason == SaveReason::Quick).count(), 3);
 }
 
+/// Two damaged quicksaves on top of the last good one: the next ones never push it out, and nothing damaged is deleted.
+#[test]
+fn rotation_counts_only_saves_that_verify() {
+    let fs = MemFs::default();
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    fs.write_synced(&slots.path_of(1, SaveReason::Quick), &sample(1)).unwrap();
+    let mut flipped = sample(2);
+    *flipped.last_mut().unwrap() ^= 1;
+    fs.write_synced(&slots.path_of(2, SaveReason::Quick), &flipped).unwrap();
+    fs.write_synced(&slots.path_of(3, SaveReason::Quick), b"garbage").unwrap();
+    assert!(slots.write(&fs, 4, SaveReason::Quick, &sample(4)).unwrap().rotated.is_empty(), "the good one of two kept");
+    let w = slots.write(&fs, 5, SaveReason::Quick, &sample(5)).unwrap();
+    assert_eq!(w.rotated, [slots.path_of(1, SaveReason::Quick)]);
+    assert_eq!(slots.list(&fs).iter().map(|e| e.sequence).collect::<Vec<_>>(), [2, 3, 4, 5]);
+}
+
 #[test]
 fn slot_listing_reports_unreadable_files() {
     let fs = MemFs::default();

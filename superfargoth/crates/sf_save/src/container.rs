@@ -185,6 +185,17 @@ pub enum ContainerError {
     Io(String),
 }
 
+impl ContainerError {
+    /// The file is whole but a newer build wrote it (its container or `sf/meta` version): refused, not damaged.
+    pub fn is_newer(&self) -> bool {
+        match self {
+            Self::UnsupportedVersion { found } => *found > CONTAINER_VERSION,
+            Self::Meta(MetaError::TooNew { .. }) => true,
+            _ => false,
+        }
+    }
+}
+
 impl From<io::Error> for ContainerError {
     fn from(e: io::Error) -> Self {
         Self::Io(e.to_string())

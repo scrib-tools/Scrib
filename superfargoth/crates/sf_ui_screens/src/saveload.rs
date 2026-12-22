@@ -68,7 +68,7 @@ pub struct SaveEntryView {
     /// "Quicksave", "Autosave", ...; empty for a manual save.
     pub reason_label: String,
     pub thumbnail: Option<Handle<Image>>,
-    /// The save could not be read: listed (and deletable) but not loadable.
+    /// The save could not be read. It can still be chosen (the app answers with [`SaveLoadScreen::offer`] or a notice) and deleted.
     pub damaged: bool,
 }
 
@@ -162,8 +162,10 @@ pub struct SaveLoadScreen {
     pub model: SaveLoadModel,
     focus: SaveLoadFocus,
     selected: Option<SaveLoadRow>,
-    /// An overwrite or delete waiting for its confirmation.
+    /// An overwrite, a delete or an offered load waiting for its confirmation.
     pending: Option<SaveLoadChoice>,
+    /// The offered load's question.
+    offer: String,
 }
 
 impl SaveLoadScreen {
@@ -182,7 +184,14 @@ impl SaveLoadScreen {
         self.selected.as_ref()
     }
 
-    /// The overwrite or delete the question asks about.
+    /// The chosen save does not load: asks `question` ("load this one instead?"); yes sends [`SaveLoadChoice::Load`] with
+    /// `id`, which need not be a listed row.
+    pub fn offer(&mut self, id: impl Into<String>, question: impl Into<String>) {
+        self.offer = question.into();
+        self.ask(SaveLoadChoice::Load(id.into()));
+    }
+
+    /// The overwrite, delete or offered load the question asks about.
     pub fn pending(&self) -> Option<&SaveLoadChoice> {
         self.pending.as_ref()
     }
@@ -198,11 +207,7 @@ impl SaveLoadScreen {
     /// The primary action on the selection: load, new save, or ask to overwrite.
     fn primary(&mut self) -> Option<SaveLoadChoice> {
         match (self.model.mode, self.selected.clone()?) {
-            (SaveLoadMode::Load, SaveLoadRow::Entry(id)) => self
-                .model
-                .entry(&id)
-                .is_some_and(|e| !e.damaged)
-                .then_some(SaveLoadChoice::Load(id)),
+            (SaveLoadMode::Load, SaveLoadRow::Entry(id)) => Some(SaveLoadChoice::Load(id)),
             (SaveLoadMode::Save, SaveLoadRow::New) => {
                 Some(SaveLoadChoice::New(self.model.new_name.clone()))
             }
@@ -232,9 +237,7 @@ impl SaveLoadScreen {
 
     fn primary_enabled(&self) -> bool {
         match (self.model.mode, &self.selected) {
-            (SaveLoadMode::Load, Some(SaveLoadRow::Entry(id))) => {
-                self.model.entry(id).is_some_and(|e| !e.damaged)
-            }
+            (SaveLoadMode::Load, Some(SaveLoadRow::Entry(_))) => true,
             (SaveLoadMode::Save, Some(_)) => true,
             _ => false,
         }
@@ -648,6 +651,7 @@ pub(crate) fn sync_saveload(
                 "{name}",
                 screen.model.entry(id).map_or(id.as_str(), |e| e.title.as_str()),
             ),
+            Some(SaveLoadChoice::Load(_)) => screen.offer.clone(),
             _ => String::new(),
         };
         parts.question.set(&mut commands, &mut nodes, question, colors);

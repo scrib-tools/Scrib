@@ -13,7 +13,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use thiserror::Error;
 
@@ -41,6 +41,10 @@ pub trait SaveFs: Send + Sync {
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn exists(&self, path: &Path) -> bool;
     fn create_dir_all(&self, dir: &Path) -> io::Result<()>;
+    /// When `path` was last written: the age of a save whose own date can't be read.
+    fn modified(&self, _path: &Path) -> io::Result<SystemTime> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Files (not directories) directly in `dir`; empty when `dir` doesn't exist.
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>>;
     /// Subdirectories directly in `dir`; empty when `dir` doesn't exist.
@@ -114,6 +118,10 @@ impl SaveFs for StdFs {
         fs::create_dir_all(dir)
     }
 
+    fn modified(&self, path: &Path) -> io::Result<SystemTime> {
+        fs::metadata(path)?.modified()
+    }
+
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>> {
         entries(dir, false)
     }
@@ -183,6 +191,11 @@ fn rename_retrying(fs: &dyn SaveFs, from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     fs.rename(from, to)
+}
+
+/// The save file at `path` reads and every section of it checks out.
+pub fn verifies(fs: &dyn SaveFs, path: &Path) -> bool {
+    fs.read(path).is_ok_and(|bytes| verify_container(bytes).is_ok())
 }
 
 /// Opens `bytes` as a save file and checks every section (hash and decompression).

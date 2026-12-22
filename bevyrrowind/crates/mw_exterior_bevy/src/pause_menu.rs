@@ -824,7 +824,7 @@ pub(crate) mod tests {
             assert_eq!(last != manual, release);
             assert_eq!(last.to_string_lossy().ends_with("-exit.sfsave"), release);
             let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
-            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(last), "Continue's save");
+            assert_eq!(newest_file(storage, config), Some(last), "Continue's save");
             assert_eq!(app.world().resource::<SaveSession>().sequence, 1 + u64::from(release), "one save");
             assert_eq!(phase(&app) == AppPhase::Frontend, n == 0);
             assert_eq!(app.should_exit().is_some(), n != 0);
@@ -874,7 +874,7 @@ pub(crate) mod tests {
             assert!(!app.world().resource::<SaveGate>().is_blocked());
             assert_eq!(std::fs::read_dir(manual.parent().unwrap()).unwrap().count(), 1, "no new file");
             let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
-            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(manual), "Continue's save");
+            assert_eq!(newest_file(storage, config), Some(manual), "Continue's save");
             let told = app.world().resource::<UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
             assert_eq!(format!("{:?}", app.world().resource::<Toasts>().queue()).contains(&told), on);
             let _ = std::fs::remove_dir_all(&root);
@@ -1002,6 +1002,13 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The newest save of any world: Continue's first pick.
+    fn newest_file(storage: &sf_save_bevy::SaveStorage, config: &sf_save_bevy::SaveConfig) -> Option<std::path::PathBuf> {
+        use sf_save_bevy::sf_save::{list_worlds, newest_first};
+        let fs = &*storage.0;
+        newest_first(fs, list_worlds(fs, &config.root, config.mode).into_iter().map(|(_, d)| d)).into_iter().next().map(|e| e.path)
+    }
+
     /// The open save/load screen.
     fn saveload(app: &mut App) -> (Entity, SaveLoadModel) {
         let mut q = app.world_mut().query::<(Entity, &SaveLoadScreen)>();
@@ -1078,7 +1085,7 @@ pub(crate) mod tests {
 
         // Load it: done, the menus close and the game runs.
         choose(&mut app, SaveLoadChoice::Load("000001-manual.sfsave".into()));
-        app.update();
+        frames(&mut app, 2); // checked, then loaded
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].0.as_ref().expect("loaded").path, file);
