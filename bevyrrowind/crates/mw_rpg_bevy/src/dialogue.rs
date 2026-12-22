@@ -933,6 +933,20 @@ impl Rpg {
         !self.events.is_empty()
     }
 
+    /// What waits here for its reader and what is open, by name: a long session must come back to the same counts.
+    pub fn held(&self) -> [(&'static str, usize); 8] {
+        [
+            ("events", self.events.len()),
+            ("stat commands", self.stat_commands.len()),
+            ("AI pushes", self.ai_pushes.len()),
+            ("trade sessions", self.sessions.len()),
+            ("service events", self.service_events.len()),
+            ("vetoed sales", self.vetoed_sales.len()),
+            ("open lists", self.lists.len()),
+            ("actors", self.content.actors.len()),
+        ]
+    }
+
     /// Message boxes and sounds since the last call.
     pub fn take_events(&mut self) -> Vec<ResultEffect> {
         std::mem::take(&mut self.events)

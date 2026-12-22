@@ -1,0 +1,305 @@
+//! A long life of the session: a new game, an evening's play, a save, a trip through a door and back, a rest, a death and
+//! the load after it, the main menu and Continue, round after round in one run of the game. After the warm-up nothing may
+//! be held more of than before (`sf_diag_bevy::Levels` names what is).
+//!
+//! Real: the main menu, the phases, the world's setup and its teardown, streaming and the fade over a made-up index, the
+//! save files, the rest and death screens with their hosts, and the content and the play of `come_back_tests.rs`.
+//!
+//! Stood in for: the player's body (a bare one, put in as the world is built and swapped at a load, as `mw_player_bevy`
+//! does), the fight that kills it (its death is said; `mw_player_bevy` has the fights), the walk to the door (the travel is
+//! asked for), the time (50 ms a frame) and the fade's seconds (none). Left out: the
+//! render world, models (the index holds none; `sf_world_bevy`'s long life has them), people with bodies, and the
+//! dialogue host that empties `Rpg`'s queues each frame (its test app does not fit on this one).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::ecs::message::Messages;
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use mw_game_core::player::{PlayerBody, PlayerMode};
+use mw_rpg_bevy::dialogue::Rpg;
+use mw_rpg_bevy::rest::{RestEnded, RestOpen, RestPending};
+use mw_walkers_bevy::script_ai::AiRuns;
+use sf_app_bevy::bevy_state::prelude::State;
+use sf_app_bevy::{AppPhase, WorldAlive};
+use sf_camera_bevy::PlayerCamera;
+use sf_coords::{WorldPos, WorldTransform};
+use sf_death_bevy::{DeathCycle, DeathPhase, PlayerDeath, SfDeathPlugin};
+use sf_diag_bevy::Levels;
+use sf_effects_bevy::EffectCommand;
+use sf_save_bevy::sf_save::SaveReason;
+use sf_save_bevy::{LeaveRequest, LeaveTo, LoadDone, LoadRequest, SaveGate, SaveRequest, SaveSession};
+use sf_stats_bevy::StatCommand;
+use sf_travel_bevy::{ActiveTrips, SfTravelPlugin};
+use sf_ui_bevy::ScreenStackRes;
+use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, RestChoice, RestScreen, RestScreenEvent};
+use sf_world::{IndexParams, Location, MemoryIndex, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
+use sf_world_bevy::{
+    FadeTransition, RevealGate, StartTravel, Streaming, StreamingConfig, TravelArrived, WorldIndexSource, WorldStreamingPlugin, WorldspaceRegistry,
+};
+
+use crate::come_back_tests::{Roots, content_game, hero, parts as saved, play, valley};
+use crate::exterior::test_world_setup_in;
+use crate::main_menu::tests::choose;
+use crate::main_menu::{CONTINUE, NEW_GAME};
+
+const ROUNDS: usize = 40;
+/// Saved parts are compared in steps of so many bytes: a tick or a time in one takes a byte more as it grows.
+const STEP: usize = 64;
+
+fn cellar() -> WorldspaceId {
+    WorldspaceId::new("mill cellar")
+}
+
+/// A few things without a model, outside and in the cellar.
+fn index() -> MemoryIndex {
+    let params = IndexParams::default();
+    let mut index = MemoryIndex::new();
+    for (space, n) in [(valley(), 12), (cellar(), 3)] {
+        let things = (0..n).map(|i: u16| Placement {
+            id: PlacementId::from_key("mill", format!("{space:?}/{i}").as_bytes()),
+            base: RecordRef::new("thing", "mill sack"),
+            model: None,
+            transform: WorldTransform::from_pos(WorldPos::new(IVec3::ZERO, Vec3::new(f32::from(i) * 9.0, 0.0, 0.0))),
+            class: PlacementClass::Dynamic,
+            flags: PlacementFlags::empty(),
+        });
+        let (pages, _) = sf_world::build_pages(&params, things.collect::<Vec<_>>(), &|_: &sf_vfs::VfsPath| None);
+        let directory = sf_world::build_directory(space, &params, &pages);
+        index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
+    }
+    index
+}
+
+fn body() -> impl Bundle {
+    (hero(), DeathCycle)
+}
+
+/// The body, on the camera the world's setup made.
+fn enter(world: &mut World) {
+    let camera = world.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(world).expect("the world's camera");
+    let root = world.get::<ChildOf>(camera).expect("under its worldspace").parent();
+    let body = world.spawn((body(), ChildOf(root))).id();
+    world.entity_mut(camera).insert(PlayerCamera::new(body));
+    world.resource_mut::<PlayerMode>().body = Some(body);
+}
+
+/// A load brings a fresh body (`mw_player_bevy` `respawn_on_load`).
+fn respawn(
+    mut commands: Commands,
+    mut arrived: MessageReader<TravelArrived>,
+    mut mode: ResMut<PlayerMode>,
+    mut cameras: Query<(&mut PlayerCamera, &ChildOf)>,
+) {
+    for travel in arrived.read().filter(|t| t.reload) {
+        let Ok((mut camera, root)) = cameras.get_mut(travel.traveler) else { continue };
+        commands.entity(camera.follow).despawn();
+        camera.follow = commands.spawn((body(), ChildOf(root.parent()))).id();
+        mode.body = Some(camera.follow);
+    }
+}
+
+struct Life(App);
+
+impl Life {
+    fn new(root: &std::path::Path) -> Self {
+        let mut app = content_game(root, |app| {
+            if !app.is_plugin_added::<bevy::mesh::MeshPlugin>() {
+                app.add_plugins(bevy::mesh::MeshPlugin);
+            }
+            app.init_asset::<StandardMaterial>()
+                .add_plugins((WorldStreamingPlugin { config: StreamingConfig::default() }, SfTravelPlugin, SfDeathPlugin))
+                .insert_resource(WorldIndexSource(Arc::new(index())))
+                .insert_resource(sf_world_bevy::ActiveWorldspace(Some(valley())))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
+                .insert_resource(sf_death_bevy::DeathTiming { beat_s: 0.0, fade_s: 0.0 })
+                .init_resource::<mw_player_bevy::Focus>()
+                .init_resource::<sf_scene_bevy::SceneSpaces>()
+                .init_resource::<sf_scene_bevy::SceneInbox>()
+                .init_resource::<sf_scene_bevy::SceneUploads>()
+                .add_systems(Update, respawn.before(mw_player_bevy::arrive))
+                .add_systems(OnEnter(WorldAlive), enter.after(crate::exterior::WorldSetup));
+            mw_rpg_bevy::rest::add(app);
+            test_world_setup_in(app, valley());
+            crate::teardown::add(app);
+        });
+        app.world_mut().resource_mut::<RevealGate>().precompile_max_secs = 0.0;
+        Self(app)
+    }
+
+    fn world(&mut self) -> &mut World {
+        self.0.world_mut()
+    }
+
+    /// Frames until `done`; the streaming's reads take real time.
+    fn until(&mut self, what: &str, done: impl Fn(&mut World) -> bool) {
+        for _ in 0..2000 {
+            self.0.update();
+            if done(self.0.world_mut()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        let (phase, fade) = (self.phase(), self.world().resource::<FadeTransition>().is_active());
+        panic!("never {what}: {phase:?}, fade {fade}, gate {:?}", self.world().resource::<SaveGate>().refusal());
+    }
+
+    fn phase(&mut self) -> AppPhase {
+        *self.world().resource::<State<AppPhase>>().get()
+    }
+
+    /// From the main menu into the game by one of its entries.
+    fn begin(&mut self, entry: &str) {
+        choose(&mut self.0, entry);
+        self.until("in game", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::InGame && quiet(w));
+    }
+
+    fn save(&mut self) {
+        let before = self.world().resource::<SaveSession>().last_path.clone();
+        self.world().write_message(SaveRequest::slot(SaveReason::Manual));
+        self.until("saved", move |w| w.resource::<SaveSession>().last_path != before);
+    }
+
+    fn door(&mut self, to: WorldspaceId) {
+        let w = self.world();
+        let traveler = w.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(w).unwrap();
+        let to = Location::new(to, WorldPos::new(IVec3::ZERO, Vec3::new(4.0, 2.0, 0.0)));
+        w.write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+        self.until("through the door", move |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0.as_ref() == Some(&to.worldspace) && quiet(w));
+    }
+
+    fn rest(&mut self) {
+        self.world().write_message(RestOpen { bed: true });
+        self.until("asked how long", |w| w.query::<&RestScreen>().iter(w).count() == 1);
+        let w = self.world();
+        let screen = w.query_filtered::<Entity, With<RestScreen>>().single(w).unwrap();
+        w.write_message(RestScreenEvent { screen, choice: RestChoice::Wait, hours: 2 });
+        self.until("rested", |w| waiting::<RestEnded>(w) > 0);
+        self.until("up again", |w| w.resource::<RestPending>().0.is_none() && quiet(w) && w.query::<&RestScreen>().iter(w).count() == 0);
+    }
+
+    /// Dies; the death screen's `choice`.
+    fn die(&mut self, choice: DeathChoice) {
+        let w = self.world();
+        let who = w.query_filtered::<Entity, With<PlayerBody>>().single(w).expect("one body");
+        w.entity_mut(who).insert(sf_combat_bevy::Combatant::new(fallen()));
+        w.write_message(sf_combat_bevy::CombatantDied { who, killer: None });
+        self.until("on the death screen", |w| w.resource::<PlayerDeath>().phase() == DeathPhase::Screen && w.query::<&DeathScreen>().iter(w).count() == 1);
+        let w = self.world();
+        let screen = w.query_filtered::<Entity, With<DeathScreen>>().single(w).unwrap();
+        w.write_message(DeathScreenEvent { screen, choice });
+        let to = if choice == DeathChoice::MainMenu { AppPhase::Frontend } else { AppPhase::InGame };
+        self.until("back from death", move |w| !w.resource::<PlayerDeath>().is_dead() && *w.resource::<State<AppPhase>>().get() == to && quiet(w));
+    }
+
+    /// The pause menu's Main menu: the exit save, then the front end.
+    fn leave(&mut self) {
+        self.world().write_message(LeaveRequest(LeaveTo::FrontEnd));
+        self.until("at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend);
+        crate::pause_menu::tests::frames(&mut self.0, 3);
+    }
+}
+
+/// No fade runs, nothing streams.
+fn quiet(w: &World) -> bool {
+    !w.resource::<FadeTransition>().is_active() && w.resource::<Streaming>().is_idle()
+}
+
+/// A fighter with no health left.
+fn fallen() -> sf_combat::Fighter {
+    use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
+    Fighter {
+        id: sf_action::CharacterId(1),
+        moveset: sf_action::MovesetKey::of("test"),
+        vitals: Vitals { health: Pool { cur: 0.0, max: 100.0 }, stamina: Pool::full(100.0), poise: None },
+        weapon: WeaponShape { a: Vec3::ZERO, b: Vec3::Z, radius: 0.05 },
+        hurt: HurtShape::from_capsule(0.3, 1.8),
+        offense: Offense { attack: 10.0 },
+        defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
+        hostile: false,
+        min_tier: Tier::Small,
+        poise: PoiseSpec::default(),
+    }
+}
+
+fn assets<A: Asset>(world: &mut World) -> usize {
+    world.get_resource::<Assets<A>>().map_or(0, Assets::len)
+}
+
+fn waiting<M: Message>(world: &mut World) -> usize {
+    world.get_resource::<Messages<M>>().map_or(0, Messages::len)
+}
+
+/// Everything a session holds: the queues, the assets, the streaming, and every saved collection, by the size of its part
+/// in the last save (the world overlay, the scripts, the inventories, the crimes, the map).
+fn levels(w: &World) -> Levels {
+    let parts: Vec<_> = saved(w).into_keys().collect();
+    let mut levels = Levels::default()
+        .name::<PlayerBody>()
+        .name::<PlayerCamera>()
+        .name::<DeathCycle>()
+        .hold("Assets<Mesh>", assets::<Mesh>)
+        .hold("Assets<StandardMaterial>", assets::<StandardMaterial>)
+        .hold("Assets<Image>", assets::<Image>)
+        .hold("Assets<Font>", assets::<Font>)
+        .hold("Assets<TextureAtlasLayout>", assets::<TextureAtlasLayout>)
+        .hold("AI runs", |w| w.resource::<AiRuns>().0.len())
+        .hold("AI directives", |w| w.resource::<sf_ai_bevy::AiDirectives>().len())
+        .hold("trips", |w| usize::from(!w.resource::<ActiveTrips>().is_empty()))
+        .hold("open screens", |w| w.resource::<ScreenStackRes>().0.visible().count())
+        .hold("save blockers", |w| w.resource::<SaveGate>().blockers().count())
+        .hold("worldspaces registered", |w| w.resource::<WorldspaceRegistry>().len())
+        .hold("LoadRequest waiting", waiting::<LoadRequest>)
+        .hold("LoadDone waiting", waiting::<LoadDone>)
+        .hold("SaveRequest waiting", waiting::<SaveRequest>)
+        .hold("RestEnded waiting", waiting::<RestEnded>)
+        .hold("StartTravel waiting", waiting::<StartTravel>)
+        .hold("TravelArrived waiting", waiting::<TravelArrived>)
+        .hold("StatCommand waiting", waiting::<StatCommand>)
+        .hold("EffectCommand waiting", waiting::<EffectCommand>);
+    for part in parts {
+        levels = levels.hold(format!("size of the saved part {part}"), move |w| saved(w).get(&part).map_or(0, |bytes| bytes.len() / STEP));
+    }
+    for (i, (name, _)) in w.resource::<Rpg>().held().into_iter().enumerate() {
+        levels = levels.hold(format!("Rpg {name}"), move |w| w.resource::<Rpg>().held()[i].1);
+    }
+    for (i, (name, _)) in Streaming::new(StreamingConfig::default()).held().into_iter().enumerate() {
+        levels = levels.hold(format!("Streaming {name}"), move |w| w.resource::<Streaming>().held()[i].1);
+    }
+    levels
+}
+
+#[test]
+fn long_life_of_games_deaths_and_menus_holds_nothing_back() {
+    let roots = Roots::new();
+    let mut life = Life::new(&roots.path("life"));
+    {
+        let mut fade = life.world().resource_mut::<FadeTransition>();
+        (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+    }
+    let (mut playing, mut menu) = (None, None);
+    for round in 0..ROUNDS {
+        life.begin(NEW_GAME);
+        play(&mut life.0);
+        life.save();
+        life.door(cellar());
+        life.door(valley());
+        life.rest();
+        life.die(DeathChoice::LoadRecent);
+        life.save();
+        playing.get_or_insert_with(|| levels(life.0.world())).sample(life.0.world_mut());
+        life.leave();
+        life.begin(CONTINUE);
+        if round % 4 == 3 {
+            life.die(DeathChoice::MainMenu);
+        } else {
+            life.leave();
+        }
+        menu.get_or_insert_with(|| levels(life.0.world())).sample(life.0.world_mut());
+    }
+    let (playing, menu) = (playing.unwrap(), menu.unwrap());
+    println!("playing: {}\nat the main menu: {}", playing.summary(), menu.summary());
+    assert_eq!(playing.grown(), [""; 0], "in the game");
+    assert_eq!(menu.grown(), [""; 0], "at the main menu");
+}
