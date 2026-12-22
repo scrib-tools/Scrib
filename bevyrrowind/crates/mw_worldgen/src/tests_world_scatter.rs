@@ -19,6 +19,8 @@ fn libs() -> Libraries {
     Libraries::new(sf_rockgen::ClassTable::builtin().iter().map(|c| (c.name.clone(), one())))
 }
 
+// Coordinates; counts far under 2^52.
+#[allow(clippy::many_single_char_names, clippy::cast_precision_loss)]
 /// Prints and checks what a walker finds at the start of the world in `dir`.
 fn facts(dir: &Path) {
     let tiles = GuideTiles::open(dir, sf_world::WorldspaceId::new("walk")).unwrap();

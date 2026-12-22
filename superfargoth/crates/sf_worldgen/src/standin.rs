@@ -139,7 +139,7 @@ impl StandinMesh {
 #[must_use]
 pub fn trunk(look: &StandinLook) -> Option<StandinMesh> {
     let mut m = StandinMesh::default();
-    let top = (look.crown_from + 1.0) / 2.0;
+    let top = look.crown_from.midpoint(1.0);
     m.lathe(&[[look.trunk, -FOOT], [look.trunk, top], [0.0, top + FOOT * 0.5]], SIDES[0], look.trunk_color);
     (look.trunk > 0.0).then_some(m)
 }
@@ -183,7 +183,7 @@ mod tests {
         for shape in [Shape::Cone, Shape::Ellipsoid, Shape::Tuft] {
             let look = StandinLook { shape, trunk: 0.1, crown_from: 0.2, ..StandinLook::of_layer(Layer::Canopy) };
             let m = mesh(&look);
-            assert!(m.indices.len() % 3 == 0 && m.indices.len() < 1000 && m.positions.len() == m.normals.len());
+            assert!(m.indices.len().is_multiple_of(3) && m.indices.len() < 1000 && m.positions.len() == m.normals.len());
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
             for p in &m.positions {
                 for k in 0..3 {
