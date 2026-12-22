@@ -8,7 +8,10 @@
 //!   back here, on the same first insert. One that unloads and enters again in one tick (a save loaded in place keeps
 //!   its body) is told to stand closed when the save has no rest of it.
 //! - **Not at the unload**: that blob is skipped, since a discarded world (a load) unloads too and must not write into
-//!   the save just read. Every change was written when it happened; a timed state comes back with the time left then.
+//!   the save just read. Every change was written when it happened.
+//! - **In a save** ([`persist_object_states`]): the states of what is resident as they are at that moment. A use is in
+//!   `Update`, its blob in the next tick: a save between them has the items and the state both, and a timed state its
+//!   time left.
 
 use std::collections::BTreeSet;
 use std::sync::PoisonError;
@@ -17,8 +20,11 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::message::Message;
 use bevy_ecs::prelude::*;
 use sf_interaction::InvalidReason;
-use sf_interaction_bevy::{DoorChanged, DoorRest, IndexChange, InteractionSystems, LinkPended, LinkSettled, ObjectStateSystems, ObjectStatesChanged, ObjectStatesRest};
-use sf_world::{PlacementId, ResetClass};
+use sf_interaction_bevy::{
+    DoorChanged, DoorRest, IndexChange, InteractionFire, InteractionObjectStates, InteractionSystems, InteractionTick, LinkPended, LinkSettled, ObjectStateSystems,
+    ObjectStatesChanged, ObjectStatesRest, object_blob,
+};
+use sf_world::{PlacementId, PlacementOverlay, ResetClass};
 use sf_world_bevy::{OverlayReset, WorldOverlay};
 
 use crate::SwingDoors;
@@ -100,14 +106,41 @@ fn save(
     let Some(overlay) = overlay else { return };
     for c in changed.read().filter(|c| !c.unload && restored.0.contains(&c.placement)) {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-        if c.bytes.is_empty() {
-            overlay.clear_state(c.placement, OWNER);
-            continue;
-        }
-        overlay.set_state(c.placement, OWNER, c.bytes.clone());
-        if let Some(reset) = &reset {
-            reset.stamp(&mut overlay, c.placement, ResetClass::State);
-        }
+        write(&mut overlay, reset.as_deref(), c.placement, c.bytes.clone());
+    }
+}
+
+/// `bytes` as `placement`'s states in `overlay`, stamped. One that was taken or broken keeps none: a `State` stamp would
+/// bring it back beside the one taken.
+fn write(overlay: &mut PlacementOverlay, reset: Option<&OverlayReset>, placement: PlacementId, bytes: Vec<u8>) {
+    if overlay.is_removed(placement) {
+        return;
+    }
+    if bytes.is_empty() {
+        overlay.clear_state(placement, OWNER);
+        return;
+    }
+    overlay.set_state(placement, OWNER, bytes);
+    if let Some(reset) = reset {
+        reset.stamp(overlay, placement, ResetClass::State);
+    }
+}
+
+/// Writes the present states of every restored resident into a save's copy of the overlay (module docs, "In a save"). One
+/// that already has a blob there keeps its stamp: the time left of a state is not a change.
+pub fn persist_object_states(world: &World, overlay: &mut PlacementOverlay) {
+    let (Some(restored), Some(states), Some(fire), Some(tick)) = (
+        world.get_resource::<Restored>(),
+        world.get_resource::<InteractionObjectStates>(),
+        world.get_resource::<InteractionFire>(),
+        world.get_resource::<InteractionTick>(),
+    ) else {
+        return;
+    };
+    let reset = world.get_resource::<OverlayReset>();
+    for &placement in &restored.0 {
+        let had = overlay.state(placement, OWNER).is_some();
+        write(overlay, reset.filter(|_| !had), placement, object_blob(placement, &states.0, &fire.0, tick.0));
     }
 }
 
@@ -214,5 +247,51 @@ mod tests {
         assert!(shown(&app), "as the save has it");
         app.world_mut().run_schedule(FixedUpdate);
         assert_eq!(kept(&app), Some(saved));
+    }
+
+    /// A save between a use and the next tick has the object as the use left it, a timed state with its time left; an
+    /// object the player took gets no states and no stamp.
+    #[test]
+    fn a_save_has_a_use_the_next_tick_would_write() {
+        use sf_interaction::{InteractParams, ObjectStates, TagId, Ttl};
+        let (emptied, wet, params) = (TagId::of("test/emptied"), TagId::of("test/wet"), InteractParams::default());
+        let mut app = App::new();
+        app.add_plugins((sf_tunables_bevy::TunablesPlugin, sf_interaction_bevy::InteractionPlugin));
+        app.init_resource::<WorldOverlay>().init_resource::<OverlayReset>();
+        add(&mut app);
+        let owner = app.world_mut().spawn_empty().id();
+        let def = Arc::new(mw_interaction::door_def(&sf_records::RecordId::new("bell"), bevy_math::Vec3::ONE));
+        app.world_mut().write_message(IndexChange::Insert { placement: BELL, def, object: Frame::default(), owner, disabled: SmallVec::new() });
+        app.world_mut().run_schedule(FixedUpdate);
+        let copy = |app: &App| {
+            let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+            persist_object_states(app.world(), &mut copy);
+            copy
+        };
+        let read = |overlay: &PlacementOverlay| {
+            let (mut states, mut fire) = (ObjectStates::new(), sf_interaction::Fire::new());
+            let bytes = overlay.state(BELL, OWNER).unwrap_or_default();
+            sf_interaction_bevy::restore_blob(BELL, bytes, &mut states, &mut fire, sf_interaction::Tick(0));
+            states
+        };
+        assert!(copy(&app).state(BELL, OWNER).is_none(), "fresh: no entry");
+
+        let now = app.world().resource::<InteractionTick>().0;
+        app.world_mut().resource_mut::<InteractionObjectStates>().0.add(BELL, emptied, Ttl::UntilRemoved, now, &params);
+        let saved = copy(&app);
+        assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().state(BELL, OWNER).is_none(), "the live one waits for the tick");
+        assert!(read(&saved).has(BELL, emptied) && saved.delta(BELL).is_some());
+
+        app.world_mut().resource_mut::<InteractionObjectStates>().0.add(BELL, wet, Ttl::Secs(10.0), now, &params);
+        app.world_mut().run_schedule(FixedUpdate);
+        app.world_mut().resource_mut::<InteractionTick>().0.0 += 40;
+        let left = |o: &PlacementOverlay| read(o).states(BELL).iter().find_map(|s| s.expires).expect("wet").0;
+        let live = left(&app.world().resource::<WorldOverlay>().0.read().unwrap());
+        assert_eq!(left(&copy(&app)), live - 40, "the time left is now's");
+
+        app.world().resource::<WorldOverlay>().0.write().unwrap().remove(BELL);
+        app.world_mut().write_message(ObjectStatesChanged { placement: BELL, bytes: vec![1], unload: false });
+        app.world_mut().run_schedule(FixedUpdate);
+        assert!(copy(&app).delta(BELL).is_none(), "taken: nothing brings it back");
     }
 }

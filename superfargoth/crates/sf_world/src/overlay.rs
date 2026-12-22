@@ -106,12 +106,14 @@ impl PlacementOverlay {
     }
 
     /// Removes a placement from the world (picked up, destroyed). A spawned
-    /// object is forgotten entirely, state included.
+    /// object is forgotten entirely, state included. An authored one loses its reset stamp: that
+    /// was of an earlier change, and would bring back what was taken. A removal the world may undo
+    /// (a break) is stamped after it.
     pub fn remove(&mut self, id: PlacementId) {
         self.unplace(id);
+        self.deltas.remove(&id);
         if self.spawned.remove(&id) {
             self.state.remove(&id);
-            self.deltas.remove(&id);
         } else {
             self.removed.insert(id);
         }

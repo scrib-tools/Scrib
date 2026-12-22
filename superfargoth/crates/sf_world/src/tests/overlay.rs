@@ -274,3 +274,15 @@ fn a_v1_overlay_loads_with_no_deltas() {
     let v9 = V1 { header: codec::Header::with_version(*b"SFWO", 9), ..v1 };
     assert!(PlacementOverlay::from_bytes(&postcard::to_stdvec(&v9).unwrap()).is_err());
 }
+
+/// An object moved or used (stamped) and then taken stays taken; a removal stamped afterwards (a break) keeps its stamp.
+#[test]
+fn a_removal_drops_the_stamp_of_an_earlier_change() {
+    let mut o = PlacementOverlay::new();
+    let jug = placement("jug", DVec3::new(1.0, 0.0, 1.0), None, PlacementClass::Dynamic);
+    o.mark(jug.id, ResetClass::State, 10);
+    o.remove(jug.id);
+    assert!(o.is_removed(jug.id) && o.delta(jug.id).is_none());
+    assert!(o.mark_change(jug.id, ResetClass::Broken, 20));
+    assert_eq!(o.delta(jug.id), Some(Delta { class: ResetClass::Broken, born_ms: 20 }));
+}

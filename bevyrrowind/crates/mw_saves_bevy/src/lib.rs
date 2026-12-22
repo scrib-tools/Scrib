@@ -460,10 +460,12 @@ fn load_global_scripts(world: &mut World, saved: Option<ScriptsSave>) {
 
 /// A copy of the live overlay with the resident items physics moved and the resident actors that
 /// moved written in, as their deactivation would (save.md "One path for unload and save"): a crate
-/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest.
+/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest. Object states too: a use
+/// is in the items at once and in the overlay a tick later.
 fn snapshot_overlay(world: &World) -> Option<sf_world::PlacementOverlay> {
     let mut copy = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner).clone();
     sf_physics_bevy::stream::persist_moved_items(world, &mut copy);
+    mw_interaction_bevy::object_states::persist_object_states(world, &mut copy);
     mw_walkers_bevy::poses::persist_actor_poses(world, &mut copy);
     mw_rpg_bevy::stats::persist_actor_stats(world, &mut copy);
     Some(copy)

@@ -25,6 +25,8 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
 mw_game_core.workspace = true
+# `persist_object_states`: a use not yet in the overlay is in the save.
+mw_interaction_bevy.workspace = true
 mw_player_bevy.workspace = true
 mw_rpg.workspace = true
 mw_rpg_bevy.workspace = true

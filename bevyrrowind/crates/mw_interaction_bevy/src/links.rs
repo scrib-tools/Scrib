@@ -75,6 +75,10 @@ fn save(
     let Some(overlay) = overlay else { return };
     for p in pended.read() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
+        // Taken or broken: nothing waits for it, and a `State` stamp would bring it back beside the one taken.
+        if overlay.is_removed(p.target) {
+            continue;
+        }
         let mut pending = overlay.state(p.target, PENDING_LINKS_OWNER).map(PendingLinks::from_bytes).unwrap_or_default();
         pending.push(p.entry);
         overlay.set_state(p.target, PENDING_LINKS_OWNER, pending.to_bytes());
@@ -139,6 +143,22 @@ mod tests {
         app.world_mut().write_message(LinkSettled { target: GATE });
         app.world_mut().run_schedule(Update);
         assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().state(GATE, PENDING_LINKS_OWNER).is_none());
+    }
+
+    /// A use of an object the player took is not kept, and gives its removal no stamp to come back by.
+    #[test]
+    fn a_taken_target_gets_no_waiting_use_and_no_stamp() {
+        let mut app = app();
+        app.init_resource::<OverlayReset>();
+        app.world().resource::<WorldOverlay>().0.write().unwrap().remove(GATE);
+        let entry = PendingLink { link: TagId::of("a"), verb: TagId::of("open"), actor: 3 };
+        for target in [GATE, PlacementId(8)] {
+            app.world_mut().write_message(LinkPended { target, entry });
+        }
+        app.world_mut().run_schedule(Update);
+        let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
+        assert!(overlay.state(GATE, PENDING_LINKS_OWNER).is_none() && overlay.delta(GATE).is_none());
+        assert!(overlay.delta(PlacementId(8)).is_some(), "one that is there is stamped");
     }
 
     /// The references a link names are known, next to the names a level gave.

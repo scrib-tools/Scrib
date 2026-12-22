@@ -6245,6 +6245,7 @@ dependencies = [
  "mw_game_core",
  "mw_install",
  "mw_interaction",
+ "mw_interaction_bevy",
  "mw_player_bevy",
  "mw_records",
  "mw_rpg",
