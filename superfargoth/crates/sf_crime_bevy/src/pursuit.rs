@@ -7,6 +7,8 @@
 //!   `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
 //!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
+//! - **Looking for the wanted** ([`seek_wanted`]): the players its own jurisdiction wants (Warn and up) are whom an
+//!   enforcer [`AiSeeks`], so it notices them sooner; the law owns the player entries of its enforcers' lists.
 //! - **Recognising** ([`pursue`]): an enforcer that sees (Alerted) a player within `crime.recognition.look_m` whose crimes
 //!   its law only has a description for writes [`LawCommand::Identify`]: the held sums become bounty.
 //! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon`, and an
@@ -23,7 +25,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use sf_ai::{AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, HostileReason, ModernPolicy, PerceptTarget};
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiHostilities, AiPerceptClock,
+    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiHostilities, AiPerceptClock, AiSeeks,
 };
 use sf_ai_bevy::body::AiHurry;
 use sf_controller_bevy::{Dormant, Mover};
@@ -119,6 +121,7 @@ pub(crate) fn add(app: &mut App) {
                 .run_if(resource_exists::<AiHostilities>)
                 .run_if(resource_exists::<AiPerceptClock>),
         )
+        .add_systems(FixedUpdate, seek_wanted.after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern))
         .add_systems(
             FixedUpdate,
             carry_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on),
@@ -276,6 +279,30 @@ pub struct PursuitIn<'w> {
     view: Res<'w, CrimeView>,
     tick: Res<'w, InteractionTick>,
     fixed: Option<Res<'w, Time<Fixed>>>,
+}
+
+/// Each enforcer looks for the players its law wants (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn seek_wanted(
+    q: PursuitIn,
+    mut commands: Commands,
+    guards: Query<(Entity, &AiActor, &LawEnforcer, Option<&AiSeeks>), Without<Dormant>>,
+) {
+    for (entity, actor, law, seeks) in &guards {
+        let wanted = q.view.players.iter().filter(|p| {
+            q.settings.enabled && !matches!(q.law.stance(p.id, actor.0, &law.0, true), LawStance::Ignore)
+        });
+        let others = seeks.into_iter().flat_map(|s| &s.0).filter(|t| !matches!(t, PerceptTarget::Player(_))).copied();
+        let list: Vec<PerceptTarget> = others.chain(wanted.map(|p| PerceptTarget::Player(p.key))).collect();
+        if seeks.map_or(&[][..], |s| &s.0) == list.as_slice() {
+            continue;
+        }
+        if list.is_empty() {
+            commands.entity(entity).try_remove::<AiSeeks>();
+        } else {
+            commands.entity(entity).try_insert(AiSeeks(list));
+        }
+    }
 }
 
 /// Notice, walk up, confront (module docs).

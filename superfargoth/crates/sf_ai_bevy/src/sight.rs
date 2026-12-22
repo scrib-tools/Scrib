@@ -58,7 +58,7 @@ use crate::detection::{AiDetectionRules, AiVisibilityFactors, check_visibility};
 use crate::light::{AiLightExposure, LightScratch, sample_light};
 use crate::perception::{
     AiAwareness, AiConcerning, AiEffectivePerception, AiWatchful, concerned, AiObserver, AiPerceptionProfile, AiPerceptionSettings,
-    AiPerceptionStateDefs, AiPerceptionStates, AiSightPoints, AiSightTimer, Perceivable, PerceivablePose, add_perception_tunables,
+    AiPerceptionStateDefs, AiPerceptionStates, AiSeeks, AiSightPoints, AiSightTimer, Perceivable, PerceivablePose, add_perception_tunables, seeks,
 };
 
 /// The light a target without a sample (no [`crate::AiLightInputs`]) shows the detection rules:
@@ -417,6 +417,7 @@ fn queue_sight(
             Option<&AiEffectivePerception>,
             Option<&AiTier>,
             Has<AiWatchful>,
+            Option<&AiSeeks>,
         ),
         Without<Dormant>,
     >,
@@ -453,7 +454,7 @@ fn queue_sight(
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
-    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful) in &mut observers {
+    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful, sought) in &mut observers {
         let mover = crate::body::loco(body);
         let period = match tier.map(|t| t.tier) {
             Some(Tier::Logical) => continue,
@@ -481,6 +482,7 @@ fn queue_sight(
                     if t.entity == entity || t.target == PerceptTarget::Actor(actor.0) {
                         continue;
                     }
+                    let seeks = seeks(sought, t.target);
                     let check = SightCheck {
                         observer: eye,
                         facing,
@@ -496,10 +498,10 @@ fn queue_sight(
                             eye.delta_f32(t.chest),
                             eff.sight.darkness,
                         ),
-                        alertness: meter.0.alertness(&eff.cfg, t.target, now),
+                        alertness: meter.0.alertness(&eff.cfg, t.target, now) * if seeks { eff.cfg.sought_alertness } else { 1.0 },
                     };
                     let Some(gain) = sight_gain(&eff.sight, &s.sight, &s.budget, &check, dt) else { continue };
-                    let concerned = concerned(watchful, t.concerning, hostile.is_some_and(|h| h.get(t.target).is_some()));
+                    let concerned = concerned(watchful, t.concerning, seeks || hostile.is_some_and(|h| h.get(t.target).is_some()));
                     if let Some(outcome) = cache.0.get(actor.0, t.target, eye, t.chest, now, &s.budget) {
                         if let Some(share) = outcome.gain_share(s.sight.partial_gain) {
                             hits.push(SightHit {

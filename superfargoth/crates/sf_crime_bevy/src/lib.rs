@@ -54,6 +54,8 @@ mod tests_host;
 #[cfg(test)]
 mod tests_jail;
 #[cfg(test)]
+mod tests_pursuit;
+#[cfg(test)]
 mod tests_reports;
 #[cfg(test)]
 mod tests_save;

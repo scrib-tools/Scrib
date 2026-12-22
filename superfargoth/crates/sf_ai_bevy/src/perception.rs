@@ -214,6 +214,10 @@ pub const GROGGY_ALERTNESS: Def<f32> = gp(def!(float "ai.awareness.groggy_alertn
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
     .help("Sight gain multiplier while groggy"));
+pub const SOUGHT_ALERTNESS: Def<f32> = gp(def!(float "ai.awareness.sought_alertness" = 2.0)
+    .range(1.0, 5.0)
+    .unit(Unit::Ratio)
+    .help("Sight gain multiplier toward a target the observer is looking for (a guard, for whoever its law wants); 1 = no faster than a stranger"));
 pub const NOTIFY_SPEED_MPS: Def<f32> = gp(def!(float "ai.awareness.notify_speed_mps" = 6.0)
     .range(0.5, 50.0)
     .help("Speed a shout or alarm's news travels, m/s (delivery delay = distance / this + notify_react_s)"));
@@ -313,6 +317,7 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &DISTRACTION_TTL_S,
     &ALERT_ALERTNESS,
     &GROGGY_ALERTNESS,
+    &SOUGHT_ALERTNESS,
     &NOTIFY_SPEED_MPS,
     &NOTIFY_REACT_S,
     &NOTIFY_CONFIDENCE_MUL,
@@ -403,6 +408,7 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, DISTRACTION_TTL_S, |s, v| s.awareness.distraction_ttl_s = v);
     bind!(app, ALERT_ALERTNESS, |s, v| s.awareness.alert_alertness = v);
     bind!(app, GROGGY_ALERTNESS, |s, v| s.awareness.groggy_alertness = v);
+    bind!(app, SOUGHT_ALERTNESS, |s, v| s.awareness.sought_alertness = v);
     bind!(app, NOTIFY_SPEED_MPS, |s, v| s.awareness.notify_speed_mps = v);
     bind!(app, NOTIFY_REACT_S, |s, v| s.awareness.notify_react_s = v);
     bind!(app, NOTIFY_CONFIDENCE_MUL, |s, v| s.awareness.notify_confidence_mul = v);
@@ -481,11 +487,24 @@ pub struct AiWatchful;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiConcerning;
 
-/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
-/// [`AiConcerning`], or the observer is hostile to that target (`AI15a2`, [`crate::AiHostilities`]).
+/// Whom an observer is looking for: a guard whom its law wants, a hunter its quarry, a companion who lost you. Such a
+/// target concerns this observer (and only it), and its sight gains `ai.awareness.sought_alertness` times as fast.
+/// Written by the rules that give the reason, dropped with it.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AiSeeks(pub Vec<PerceptTarget>);
+
+/// Whether an observer with `seeks` is looking for `target`.
 #[must_use]
-pub fn concerned(watchful: bool, target_concerning: bool, hostile: bool) -> bool {
-    watchful || target_concerning || hostile
+pub fn seeks(seeks: Option<&AiSeeks>, target: PerceptTarget) -> bool {
+    seeks.is_some_and(|s| s.0.contains(&target))
+}
+
+/// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
+/// [`AiConcerning`], or the observer has something with that very target: it is hostile to it (`AI15a2`,
+/// [`crate::AiHostilities`]) or looks for it ([`seeks`]).
+#[must_use]
+pub fn concerned(watchful: bool, target_concerning: bool, hostile_or_seeks: bool) -> bool {
+    watchful || target_concerning || hostile_or_seeks
 }
 
 /// Where a [`Perceivable`] without a `Mover` stands (a player's action body, a remote player, a

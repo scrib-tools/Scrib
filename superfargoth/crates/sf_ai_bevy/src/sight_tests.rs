@@ -357,6 +357,7 @@ fn tunable_defaults_match_the_core_defaults() {
             p::DECAY_SUSPICIOUS, p::DECAY_SEARCHING, p::NOISE_GAIN, p::NOISE_CAP, p::NOISE_CONFIDENCE,
             p::ASLEEP_WAKE_M, p::GROGGY_S, p::DISTRACTION_TTL_S, p::ALERT_ALERTNESS, p::GROGGY_ALERTNESS,
             p::NOTIFY_SPEED_MPS, p::NOTIFY_REACT_S, p::NOTIFY_CONFIDENCE_MUL, p::PARTIAL_M, p::PARTIAL_GAIN,
+            p::SOUGHT_ALERTNESS,
         ]
         .map(|d| d.default_value()),
         [
@@ -366,7 +367,7 @@ fn tunable_defaults_match_the_core_defaults() {
             a.searching, a.band_hysteresis, a.alert_hold_s, a.decay_delay_s, a.decay_curious, a.decay_suspicious,
             a.decay_searching, a.noise_gain, a.noise_cap, a.noise_confidence, a.asleep_wake_m, a.groggy_s,
             a.distraction_ttl_s, a.alert_alertness, a.groggy_alertness, a.notify_speed_mps, a.notify_react_s,
-            a.notify_confidence_mul, v.partial_m, v.partial_gain,
+            a.notify_confidence_mul, v.partial_m, v.partial_gain, a.sought_alertness,
         ]
     );
     let react = settings.react;

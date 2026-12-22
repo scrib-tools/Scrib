@@ -325,6 +325,8 @@ change of `CrimeView::current` (the game fills it from its `at`, with the bounti
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
+  A guard looks for whom its own law wants (Warn and up): `seek_wanted` lists them in the AI's `AiSeeks` (ai.md), so it
+  notices them twice as fast as a stranger would be, and the innocent as before (BG-378).
 - **Arrest** is a host-owned `ArrestSession { player, guard, jurisdiction, bounty }`, opened when a guard at `Arrest`,
   `Pursue` or an expired `Warn` reaches the player, or when the player surrenders; the dialogue is the screen. Options
   are `ArrestOption { id, kind, available }` records the jurisdiction lists (decision 13; KCD2): `Pay` (the fine,

@@ -199,7 +199,7 @@ NPCs and `LawEnforcer` on guards; `file_violence` files one assault per fight fr
 first) and a murder at `Dead`; `assess_offences` (`AiWitnesses` + `mw_assess`) writes `OffenceAssessed` and a `crime: assessed`
 line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit.rs`): `Fight` = an `AiHostilities` entry
 (`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive, `AiHurry` pace), in reach `Warn` or
-`ArrestRequest::Confront`; a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
+`ArrestRequest::Confront` (it notices whom its own law wants twice as fast: `seek_wanted` writes the AI's `AiSeeks`, BG-378); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
 arrests it and an open arrest is dismissed. A non-guard's report
 arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). Not applied: disposition, barks, flight.

@@ -252,6 +252,18 @@ fn a_guard_sees_a_wanted_player_behind_a_post_and_comes_to_arrest() {
     assert_eq!(a_guard_finds_the_wanted_player::<Post>(Some(("ai.perception.partial_m", "0")), None), None, "before");
 }
 
+/// BG-378: in the dark a wanted player 8 m off was noticed only after seconds: the guard now looks for it.
+#[test]
+fn a_guard_finds_whom_its_law_wants_in_half_the_time() {
+    let one = Some(("ai.awareness.sought_alertness", "1"));
+    for sky in [0.15, 0.4, 1.0] {
+        let before = a_guard_finds_the_wanted_player::<Open>(one, Some(sky)).expect("seen");
+        let after = a_guard_finds_the_wanted_player::<Open>(None, Some(sky)).expect("seen");
+        println!("wanted, 8 m, light {sky}: chased after {before:.2} s before, {after:.2} s now");
+        assert!(after < 0.7 * before, "{after} against {before}");
+    }
+}
+
 /// BG-383: the victim went on hitting the player behind the arrest talk, to the death.
 #[test]
 fn an_arrest_calms_the_victim_and_a_refusal_wakes_only_the_guard() {

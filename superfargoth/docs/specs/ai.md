@@ -339,6 +339,10 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
   `visibility = clamp(1 - concealment / 100, 0, 1)` from `DetectionRules::concealment` (crime.md), fed `VisibilityFactors
   { light, stance, speed_mps, size, noise_mul, disguise, modifiers: [(StatId, f32)] }`; `alertness` higher from
   Suspicious up, lower while groggy.
+- **Prior knowledge (`AiSeeks`, BG-378, 2026-12-22):** an observer may carry the list of targets it looks for: a guard
+  whom its law wants, a hunter its quarry. Such a target concerns this observer only, and its sight gain counts
+  `sought_alertness` times (on top of the band's alertness). Anyone else, and any target not on the list, is seen
+  exactly as before. The rule that gives the reason writes and drops it (`sf_crime_bevy::pursuit::seek_wanted`).
 - **Partial cover (BG-378, 2026-12-22):** chest and head both blocked used to be "sees nothing", so a thin post hid a
   whole body. A target may carry `AiSightPoints` (up to 4 points: height, offset across the line of sight; a humanoid's
   two shoulders, hip, knee). A concerned observer within `partial_m` tries them in order after the head; one clear =
@@ -358,7 +362,7 @@ rate. Bands and `LastSeen` feed world-state keys and drives.
   noise climb past Curious only when the observer has a *concern* about the target: the observer is on watch
   (`AiWatchful`: a sentry, a guard of a restricted place, an actor hostile to all) or the target concerns everyone
   (`AiConcerning`: wanted, trespassing, caught offending; written by crime / the game's rules); per-target hostility
-  joins the same rule with the combat drive (AI15). Without one, the level stops at `unconcerned_cap` (default 0,
+  joins the same rule with the combat drive (AI15), and so does a target the observer looks for (`AiSeeks`, below). Without one, the level stops at `unconcerned_cap` (default 0,
   Unaware): contact (`last_contact`) still refreshes (a level-0 entry is kept while its contact is under `decay_delay_s` old), so greetings and head looks work, but there is no turn, step,
   search or Alerted. A non-revealing noise (a thrown cup) is a distraction for anyone; Touch, Damage and Notify are
   unchanged. A level raised under a concern since gone decays while the target stays in view. Source: The Dark Mod
@@ -460,6 +464,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | `notify_speed_mps` / `notify_react_s` / `notify_confidence_mul` / `notify_max_hops` (hop rule reused by gossip, [ai-memory.md](ai-memory.md)) | 6 / 0.8 / 0.7 / 3 | 0.5-50, 0-5, 0-1, 0-8 |
 | `asleep_wake_m` / `groggy_s` | 12 / 4 | 0-100, 0-30 |
 | `distraction_ttl_s` / `alert_alertness` (gain mul from Suspicious up) / `groggy_alertness` (AI8a) | 10 / 1.5 / 0.5 | 0-60, 0-4, 0-1 |
+| `sought_alertness` (BG-378; Guess, decided by the agents, owner to confirm) | 2.0 | 1-5 |
 | `light_search_m` / `light_rays` / `dark_threshold` | 15 / 2 / 0.15 | 1-60, 0-4, 0-1 |
 | `react_step_m` / `react_retarget_m` / `react_hold_s` / `react_face_delay_s` (AI8h1, Guess: Curious turn, Suspicious step toward LKP) | 3 / 1.5 / 2 / 0.3 | 0-10, 0-10, 0-10, 0-2 |
 | `roof_sky_mul` (sky under a roof) / `light_falloff_exp` (k in `saturate(1 - (d/r)^k)²`; UE4/Frostbite window use 4) (AI8d1, Guess) | 0.25 / 2 | 0-1, 1-8 |
