@@ -6,7 +6,7 @@ use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_action_bevy::ActionSystems;
 use sf_combat_bevy::{CombatSystems, Combatant};
 use sf_stats_bevy::sf_stats::{ActorKey, CauseKind, StatEvent, StatOp, StatOwner};
-use sf_stats_bevy::{StatMessage, StatSystems, StatTableRes, StatTick, Stats};
+use sf_stats_bevy::{StatCommand, StatMessage, StatSystems, StatTableRes, StatTick, Stats};
 
 use super::*;
 use crate::tests::{Statics, app_setup};
@@ -191,6 +191,30 @@ fn a_blow_that_leaves_less_than_one_health_kills_the_player() {
     assert!(app.world().get::<Combatant>(player).unwrap().fighter.dead());
     assert!(app.world().resource::<sf_death_bevy::PlayerDeath>().is_dead(), "the death screen's cycle runs");
 }
+
+/// A sheet death is the health after all of a tick's commands: a dip undone in the same tick kills nobody, a killing blow
+/// with a heal beside it kills once, and combat reads the same health as the sheet both times.
+#[test]
+fn effects_of_one_tick_kill_once_or_not_at_all() {
+    let (mut app, player, character) = armed_with_stats();
+    app.init_resource::<Fallen>().add_systems(Update, |mut died: MessageReader<sf_combat_bevy::CombatantDied>, mut n: ResMut<Fallen>| n.0 += died.read().count());
+    let by = |delta, below_zero, above_max| {
+        StatCommand::new(PLAYER, CauseKind::Effect, vec![StatOp::PoolAdjust { pool: HEALTH, delta, below_zero, above_max }])
+    };
+    let both = |app: &App| (app.world().get::<Combatant>(player).unwrap().fighter.vitals.health.cur, pool_of(app, character, HEALTH).0);
+    app.world_mut().write_message(by(-50.0, true, false));
+    app.world_mut().write_message(by(45.0, false, true));
+    frames(&mut app, 3);
+    assert_eq!((both(&app), app.world().resource::<Fallen>().0), ((30.0, 30.0), 0), "a fortify replaced by a weaker one");
+    app.world_mut().write_message(by(-1000.0, false, false));
+    app.world_mut().write_message(by(20.0, false, false));
+    frames(&mut app, 3);
+    assert_eq!((both(&app), app.world().resource::<Fallen>().0), ((0.0, 0.0), 1), "a killing blow and a heal");
+}
+
+/// Every `CombatantDied`.
+#[derive(Resource, Default)]
+struct Fallen(usize);
 
 /// C2a: a sparring dummy's hit on the player goes to the player's sheet through the S5 wiring:
 /// exactly the rules' damage (attack 10 x mv 1.0), cause `Combat`, and combat reads it back.

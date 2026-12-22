@@ -7,7 +7,7 @@ use sf_records::RecordId;
 use smallvec::SmallVec;
 
 use crate::rules::{IncreaseSource, Inputs, Rules};
-use crate::sheet::{Membership, Modifier, Sheet, SourceId};
+use crate::sheet::{Membership, Modifier, PoolStat, Sheet, SourceId};
 use crate::table::{Role, Slot, StatIdx, StatKind, StatTable};
 
 /// One change to a sheet.
@@ -152,13 +152,62 @@ impl StatEvent {
 /// Nested model ops deeper than this are rejected (a model loop can't hang the step).
 const MAX_DEPTH: u8 = 4;
 
+/// One sheet's health over the calls of one tick, from [`Life::of`] before the first: [`apply_within`] keeps who was dead
+/// then, or was killed since by anything else than an effect, dead under effects, and lets the tick's later effects undo
+/// what an earlier one did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Life {
+    /// Depleted before the tick or by another cause than an effect, and revived by nothing since.
+    dead: bool,
+    /// What the clamp at 0 cut off this tick's losses. An effect's gain pays it first: a small heal beside a huge blow
+    /// saves nobody, whichever comes first.
+    owed: f32,
+}
+
+impl Life {
+    #[must_use]
+    pub fn of(table: &StatTable, sheet: &Sheet) -> Self {
+        Self { dead: table.role(Role::Health).is_some_and(|h| sheet.view(table).is_depleted(h)), owed: 0.0 }
+    }
+
+    /// Settles the health `pool`, which `op` found at `was` (`None`: the recompute after the last op).
+    fn settle(&mut self, pool: &mut PoolStat, was: PoolStat, depleted_below: f32, op: Option<&StatOp>, effect: bool) {
+        let asked = match op {
+            Some(StatOp::PoolAdjust { delta, .. }) => *delta,
+            Some(StatOp::AddModifierShift(_) | StatOp::RemoveSourceShift(_)) => pool.max - was.max,
+            _ => 0.0,
+        };
+        if asked < 0.0 && pool.current <= 0.0 {
+            self.owed += (pool.current - (was.current + asked)).max(0.0);
+        }
+        let gain = pool.current - was.current;
+        if gain > 0.0 {
+            if !effect {
+                self.owed = 0.0;
+            } else if self.dead {
+                pool.current = was.current;
+            } else {
+                let paid = gain.min(self.owed);
+                pool.current -= paid;
+                self.owed -= paid;
+            }
+        }
+        if pool.current < depleted_below {
+            // By an effect: for the rest of this call only ([`apply_within`]).
+            self.dead |= was.current >= depleted_below;
+        } else if !effect {
+            self.dead = false;
+        }
+    }
+}
+
 /// Runs `ops` in order on `sheet`, recomputes the caches and appends the events. Model calls
 /// see fresh caches. Returns how many ops were rejected (wrong stat kind, unknown index, refused
 /// level-up, model recursion too deep); a rejected op changes nothing.
 ///
 /// Ops of [`CauseKind::Effect`] never raise a depleted [`Role::Health`] pool: a heal still running on the dead, one that
 /// lands on them, a drain that ends or a fortified maximum brings nobody back. Everything else they do still happens;
-/// a revival has another cause.
+/// a revival has another cause. Several calls that belong to one tick go through [`apply_within`].
 pub fn apply(
     table: &StatTable,
     rules: &Rules,
@@ -167,41 +216,56 @@ pub fn apply(
     ctx: &ApplyCtx<'_>,
     out: &mut Vec<StatEvent>,
 ) -> usize {
+    let mut life = Life::of(table, sheet);
+    apply_within(table, rules, sheet, ops, ctx, &mut life, out)
+}
+
+/// [`apply`] as one of a tick's calls on `sheet`, `life` carried from call to call: an effect that ends and one that
+/// starts are two calls, and the health between them is no death. Each call sends its own events, so the caller drops a
+/// [`StatEvent::Depleted`] whose pool is not depleted after the last one.
+pub fn apply_within(
+    table: &StatTable,
+    rules: &Rules,
+    sheet: &mut Sheet,
+    ops: &[StatOp],
+    ctx: &ApplyCtx<'_>,
+    life: &mut Life,
+    out: &mut Vec<StatEvent>,
+) -> usize {
     let before = Observed::take(sheet, true);
     sheet.recompute(table, rules, ctx.inputs);
     let ready_before = rules.leveling.ready(&sheet.view(table));
     let mut run = Run { table, rules, inputs: ctx.inputs, owner: ctx.owner, cause: ctx.cause, out, rejected: 0 };
-    let health = table.role(Role::Health).filter(|_| ctx.cause.kind == CauseKind::Effect && !sheet.building);
-    let mut dead = health.and_then(|h| depleted(table, sheet, h));
+    let health = table.role(Role::Health).filter(|_| !sheet.building).and_then(|h| match (table.try_slot(h), table.def(h).kind) {
+        (Some(Slot::Pool(s)), StatKind::Pool { depleted_below, .. }) => Some((h, usize::from(s), depleted_below)),
+        _ => None,
+    });
+    let (effect, dead) = (ctx.cause.kind == CauseKind::Effect, life.dead);
     for op in ops {
+        let was = health.map(|(_, s, _)| sheet.pools[s]);
         run.op(sheet, op, 0);
-        dead = health.and_then(|h| keep_dead(table, sheet, h, dead));
+        if let (Some((h, s, below)), Some(was)) = (health, was) {
+            let own = !matches!(op, StatOp::PoolAdjust { pool, .. } if *pool != h);
+            life.settle(&mut sheet.pools[s], was, below, own.then_some(op), effect);
+        }
     }
     let rejected = run.rejected;
-    sheet.recompute(table, rules, ctx.inputs);
     // A plain modifier moves the pool only here, by its rebase.
-    health.and_then(|h| keep_dead(table, sheet, h, dead));
+    let was = health.map(|(_, s, _)| sheet.pools[s]);
+    sheet.recompute(table, rules, ctx.inputs);
+    if let (Some((_, s, below)), Some(was)) = (health, was) {
+        life.settle(&mut sheet.pools[s], was, below, None, effect);
+    }
+    if effect {
+        // What an effect killed in this call the tick's next one can undo.
+        life.dead = dead;
+    }
     sheet.refresh_derived(table, rules, ctx.inputs);
     before.diff(table, sheet, ctx.owner, ctx.cause, out);
     if !ready_before && rules.leveling.ready(&sheet.view(table)) {
         out.push(StatEvent::LevelReady { owner: ctx.owner, cause: ctx.cause });
     }
     rejected
-}
-
-/// The current of `pool` while it is depleted.
-fn depleted(table: &StatTable, sheet: &Sheet, pool: StatIdx) -> Option<f32> {
-    let s = sheet.view(table);
-    s.is_depleted(pool).then(|| s.current(pool))
-}
-
-/// Takes back what an op gave `pool` while it was depleted at `dead`; its current if it is depleted now.
-fn keep_dead(table: &StatTable, sheet: &mut Sheet, pool: StatIdx, dead: Option<f32>) -> Option<f32> {
-    if let (Some(dead), Some(Slot::Pool(s))) = (dead, table.try_slot(pool)) {
-        let p = &mut sheet.pools[usize::from(s)];
-        p.current = p.current.min(dead);
-    }
-    depleted(table, sheet, pool)
 }
 
 /// One fixed tick: recomputes when the sheet or its inputs changed, then regeneration for a

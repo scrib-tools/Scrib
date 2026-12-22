@@ -151,6 +151,46 @@ fn spawn_apply_regen_and_events_in_order() {
     assert!(drain(&mut app).is_empty());
 }
 
+/// One tick's commands are judged together: a dip a later one undoes is no death, what a blow took past zero counts against
+/// an effect's heal, and who was dead before the tick, or was killed by something other than an effect, stays so unless
+/// something other than an effect revives them.
+#[test]
+fn death_is_judged_after_all_commands_of_the_tick() {
+    let mut app = app(table_with(0));
+    let hero = spawn(&mut app, HERO, 20.0);
+    let by = |kind, delta, below_zero, above_max| StatCommand::new(HERO, kind, vec![StatOp::PoolAdjust { pool: HEALTH, delta, below_zero, above_max }]);
+    let heal = |a: f32| by(CauseKind::Effect, a, false, false);
+    let hurt = |a: f32| by(CauseKind::Effect, -a, false, false);
+    // A fortify of the current only.
+    let start = |a: f32| by(CauseKind::Effect, a, false, true);
+    let end = |a: f32| by(CauseKind::Effect, -a, true, false);
+    let rules = |a: f32| by(CauseKind::Rules, a, false, false);
+    // Health before the tick (of 40), its commands, health after, `Depleted` sent.
+    let cases = [
+        ("cast again before it ends", 30.0, vec![end(50.0), start(50.0)], 30.0, 0),
+        ("cast again, weaker", 30.0, vec![end(50.0), start(10.0)], -10.0, 1),
+        ("an end, a start and an end", 30.0, vec![end(50.0), start(50.0), end(50.0)], -20.0, 1),
+        ("a killing blow and a heal", 30.0, vec![hurt(1000.0), heal(20.0)], 0.0, 1),
+        ("the heal first", 30.0, vec![heal(20.0), hurt(1000.0)], 0.0, 1),
+        ("a fall kills at once, as a blow does", 30.0, vec![rules(-35.0), heal(20.0)], 0.0, 1),
+        ("a fall between the end and the start", 30.0, vec![end(50.0), rules(-5.0), start(50.0)], 25.0, 0),
+        ("a heal that outweighs the blow", 30.0, vec![hurt(35.0), heal(20.0)], 15.0, 0),
+        ("dead before", 0.0, vec![heal(20.0), start(50.0)], 0.0, 0),
+        ("revived, then healed", 0.0, vec![heal(5.0), rules(20.0), heal(5.0)], 25.0, 0),
+    ];
+    for (what, before, commands, after, deaths) in cases {
+        app.world_mut().write_message(StatCommand::new(HERO, CauseKind::Rules, vec![StatOp::PoolSetCurrent { pool: HEALTH, value: before }]));
+        app.update();
+        drain(&mut app);
+        for c in commands {
+            app.world_mut().write_message(c);
+        }
+        app.update();
+        let sent = drain(&mut app).iter().filter(|e| matches!(e, StatEvent::Depleted { owner: HERO, pool: HEALTH, .. })).count();
+        assert_eq!((view(&app, hero, |v| v.current(HEALTH)), sent), (after, deaths), "{what}");
+    }
+}
+
 #[test]
 fn a_combatant_keeps_its_stamina_regen_and_unknown_owners_are_dropped() {
     let mut app = app(table_with(0));

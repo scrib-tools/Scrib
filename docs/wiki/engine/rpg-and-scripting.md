@@ -127,7 +127,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
   in play too (`worn::follow_records`, called by `created.rs`); living NPCs' worn items do nothing yet.
-- **The dead stay dead**: an op with cause `Effect` never raises a depleted health pool (`sf_stats/src/ops.rs` `apply`).
+- **The dead stay dead**: an op with cause `Effect` never raises a health pool depleted before the tick's commands, or by another cause
+  (`sf_stats/src/ops.rs` `apply_within`, `Life`). Death by effects is the health after all of them (`sf_stats_bevy` `apply_commands`): a fortify that ends and starts again in one tick kills nobody.
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic

@@ -13,11 +13,12 @@ use sf_effects_bevy::sf_effects::{EffectOp, EffectsSave, InstanceFlags, RollSeed
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_records::RecordId;
 use sf_rpg::{Attrs, PlayerId, StackId};
-use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
-use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
+use sf_stats_bevy::sf_stats::{CauseKind, StatEvent, StatOp, StatOwner};
+use sf_stats_bevy::{StatCommand, StatMessage, StatTableRes, Stats};
 use sf_tunables_bevy::Tunables;
 use tes3::esp::{
-    AttributeId2, Clothing, ClothingData, ClothingType, Effect, EffectId2, EffectRange, EnchantType, Enchanting, EnchantingData, SkillId2,
+    AttributeId2, Clothing, ClothingData, ClothingType, Effect, EffectId, EffectId2, EffectRange, EnchantType, Enchanting, EnchantingData, MagicEffect,
+    SkillId2,
 };
 
 use crate::created::{get_or_create, replace};
@@ -31,6 +32,8 @@ const ROLLED: &str = "test_ring_rolled";
 const USED: &str = "test_ring_used";
 /// Restores 30 health a second.
 const MENDING: &str = "test_ring_mending";
+/// 50 health more while worn, on the one neck.
+const HALE: [&str; 2] = ["test_amulet_hale", "test_amulet_hale_too"];
 const HERO: StatOwner = StatOwner::Player(HOST_KEY);
 
 fn on_self(magic_effect: EffectId2, attribute: AttributeId2, min: u32, max: u32) -> Effect {
@@ -62,6 +65,16 @@ fn app(on: bool) -> App {
         let ench = format!("{id}_e");
         d.define(src, RecordId::new(&ench), enchanting(&ench, kind, effect)).unwrap();
         d.define(src, RecordId::new(id), ring(id, &ench)).unwrap();
+    }
+    let mgef = MagicEffect { effect_id: EffectId::FortifyHealth, ..MagicEffect::default() };
+    d.define(src, RecordId::new("fortifyhealth"), mgef).unwrap();
+    for id in HALE {
+        let ench = format!("{id}_e");
+        let hale = on_self(EffectId2::FortifyHealth, AttributeId2::None, 50, 50);
+        d.define(src, RecordId::new(&ench), enchanting(&ench, EnchantType::ConstantEffect, hale)).unwrap();
+        let mut amulet = ring(id, &ench);
+        amulet.data.clothing_type = ClothingType::Amulet;
+        d.define(src, RecordId::new(id), amulet).unwrap();
     }
     let mut app = App::new();
     app.add_plugins(TimePlugin)
@@ -225,6 +238,55 @@ fn a_worn_healing_ring_leaves_the_dead_dead() {
     set_health(&mut app, 5.0);
     run(&mut app);
     assert!(health(&mut app) > 5.0, "alive again, it heals again");
+}
+
+/// How often the player died over the next ticks.
+fn deaths(app: &mut App) -> usize {
+    let mut n = 0;
+    app.world_mut().resource_mut::<Messages<StatMessage>>().clear();
+    for _ in 0..3 {
+        app.update();
+        let sent = app.world_mut().resource_mut::<Messages<StatMessage>>().drain().filter(|m| matches!(m.0, StatEvent::Depleted { .. })).count();
+        n += sent;
+    }
+    n
+}
+
+/// Fortified health that ends and starts again in one tick takes the player below zero in between: nobody died.
+#[test]
+fn swapping_a_fortify_health_amulet_while_hurt_does_not_kill() {
+    let mut app = app(true);
+    set_health(&mut app, 40.0);
+    let [one, other] = HALE.map(|id| give(&mut app, id));
+    use_item(&mut app, one);
+    assert_eq!(health(&mut app), 90.0);
+    set_health(&mut app, 30.0);
+    app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack: other, slot: None });
+    assert_eq!((deaths(&mut app), health(&mut app), running(&mut app)), (0, 30.0, 1), "one for the other");
+    app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack: other, slot: None });
+    assert_eq!((deaths(&mut app), health(&mut app), running(&mut app)), (1, -20.0, 0), "taken off for good");
+}
+
+#[test]
+fn casting_fortify_health_again_while_hurt_does_not_kill() {
+    let mut app = app(false);
+    let entries = {
+        let fx = &app.world().resource::<crate::effects::MwEffectsRes>().0;
+        let mut hale = on_self(EffectId2::FortifyHealth, AttributeId2::None, 50, 50);
+        hale.duration = 30;
+        mw_effects::map_effects(fx, &[hale], true, &mut Vec::new())
+    };
+    let cast = |app: &mut App| {
+        let source = SourceRef { record: RecordId::new("test_spell_hale"), item: None };
+        let (class, flags) = (SourceClass::Cast, InstanceFlags::default());
+        let op = EffectOp::Inflict { source, class, caster: Some(HERO), entries: entries.clone(), flags, rolls: RollSeed(1) };
+        app.world_mut().write_message(EffectCommand::new(HERO, vec![op]));
+        deaths(app)
+    };
+    set_health(&mut app, 40.0);
+    assert_eq!((cast(&mut app), health(&mut app)), (0, 90.0));
+    set_health(&mut app, 30.0);
+    assert_eq!((cast(&mut app), health(&mut app), running(&mut app)), (0, 30.0, 1));
 }
 
 #[test]

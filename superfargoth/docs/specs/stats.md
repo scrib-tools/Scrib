@@ -148,6 +148,13 @@ pub fn tick(table: &StatTable, rules: &Rules, sheet: &mut Sheet, ctx: &TickCtx, 
   landing on the dead, an absorb's caster side, a drain that ends, a fortified maximum); their other ops still run, so
   timers, ends and requests go on. A revival (load, script, rules, debug) has another cause. `OpenMW` keeps a separate
   death flag instead (`creaturestats.cpp` `setDynamic`, `resurrect`, `ca5e2576`) and also goes on updating the effects.
+- **Death is judged after all of a tick's commands** (`apply_within`, `Life`; decided by the agents, owner to confirm): an effect that
+  ends and one that starts are two commands, so a fortify cast again or an item swapped while hurt passes below zero and
+  comes back. Held down at once is only who was dead before the tick's commands or is killed by another cause than an
+  effect (a fall, a script; combat's blows already are their own call). A `Depleted` of any pool that a later command of
+  the tick undid is not sent. An effect's killing damage and a heal in one tick add up, in either order: what the clamp at 0 cut off is owed and an
+  effect's gain pays it first, so 1000 damage beside a heal of 20 kills, and 35 beside 20 at 30 health leaves 15.
+  Within one command a death stands (an instant drain kills). The dip still shows as two `Changed`.
 - **Pure**: same (sheet, ops, ctx) gives the same sheet bytes. Tested with postcard round-trips.
 
 ### Events (`StatEvent`, data: net rule 8)
