@@ -137,6 +137,8 @@ pub enum GameOp {
     /// `ShowMap`: every exterior cell whose name starts with `prefix` (case-insensitive) is
     /// marked visited on the world map. Never empty (the hosts report an empty prefix).
     ShowMap { prefix: String },
+    /// `OnDeath` read 1: `target`'s death was seen, so the next read is 0 (`OpenMW` `clearHasDied`).
+    DeathSeen { target: Target },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -205,6 +207,18 @@ pub trait MwWorld {
         false
     }
 
+    /// `GetDeadCount`: how many actors with this base record died. Default: none (no death host).
+    fn deaths(&self, base: &RecordId) -> i32 {
+        let _ = base;
+        0
+    }
+
+    /// `OnDeath`: `target` died and no script has seen it yet. Default: `false` (no death host).
+    fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        let _ = (ctx, target);
+        false
+    }
+
     /// The actor `target` names (`None`: the player, or no such actor). Default: the speaker.
     fn actor(&self, ctx: &ConversationCtx, target: &Target) -> Option<ActorKey> {
         (*target == Target::Speaker).then_some(ctx.speaker)
@@ -269,6 +283,8 @@ pub struct Overlay {
     /// A `GoToJail` ran: `GetPCInJail` reads 1 for the rest of the run (`OpenMW` sets
     /// `mPlayerInJail` at the first call).
     jailed: bool,
+    /// Deaths an `OnDeath` of this run read ([`GameOp::DeathSeen`]).
+    deaths_seen: Vec<Target>,
 }
 
 /// A point a [`GameRun`] can return to ([`GameRun::rollback`]): the script host drops a faulted
@@ -552,6 +568,22 @@ impl<'a> GameRun<'a> {
     /// `GetPCTraveling` as this run sees it: the world's [`MwWorld::pc_traveling`].
     pub fn pc_traveling(&self) -> bool {
         self.view.env.pc_traveling(self.view.ctx)
+    }
+
+    /// `GetDeadCount`: the world's [`MwWorld::deaths`].
+    pub fn dead_count(&self, base: &RecordId) -> i32 {
+        self.view.env.deaths(base)
+    }
+
+    /// `OnDeath`: `true` once per death of `target` ([`MwWorld::died_unseen`]); a true read appends
+    /// [`GameOp::DeathSeen`], so later reads, in this run too, are false.
+    pub fn on_death(&mut self, target: &Target) -> bool {
+        if self.overlay.deaths_seen.contains(target) || !self.view.env.died_unseen(self.view.ctx, target) {
+            return false;
+        }
+        self.overlay.deaths_seen.push(target.clone());
+        self.ops.push(GameOp::DeathSeen { target: target.clone() });
+        true
     }
 
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which

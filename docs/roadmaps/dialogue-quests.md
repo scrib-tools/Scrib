@@ -126,7 +126,7 @@ script functions once the other lane's system exists; the trace test shows the g
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| DQ-12 | Deaths feed `OnDeath`, `GetDeadCount`, `OnMurder`, `OnKnockout`; `OnPCHitMe` from hits | `mw_scripts_bevy` | combat lane death/hit events | headless exact |
+| DQ-12 `[~]` (deaths done 2026-12-22; left: `OnMurder`, `OnKnockout`, `OnPCHitMe`) | Deaths feed `OnDeath`, `GetDeadCount`, `OnMurder`, `OnKnockout`; `OnPCHitMe` from hits | `mw_scripts_bevy` | combat lane death/hit events | headless exact |
 | DQ-13 | Magic functions: `AddSpell/RemoveSpell`, `Cast`, `GetEffect`, `GetSpell` | `mw_rpg_bevy` | ROADMAP 2.7 A5b | headless per function |
 | DQ-14 | Sound/music functions: `Say` (with subtitle), `PlaySound`, `StreamMusic` events to audio | `mw_scripts_bevy` | audio playback | log lines; owner DJ-4 |
 | DQ-15 | `ShowMap`, `GetPCInJail`, `PayFine` hooks routed to map and crime; also `PayFineThief`, the two-call `GoToJail`, and the arrest greeting opening an `ArrestSession` (crime-adapter.md "Guards, pay and jail", 88525511) | `mw_rpg_bevy` | crime lane, map | headless; **built 2026-12-01** (DQ-15a-d, bevyrrowind/docs/specs/dialogue-crime-hooks.md); owner check waits for crime LW14/LW15 |

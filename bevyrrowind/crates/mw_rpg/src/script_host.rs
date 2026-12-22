@@ -359,6 +359,15 @@ impl Host for ScriptHost<'_> {
         Some(self.run.pc_traveling())
     }
 
+    fn dead_count(&mut self, base: &Ident) -> Option<i32> {
+        Some(self.run.dead_count(&api::rid(base)))
+    }
+
+    /// No self: nothing died.
+    fn on_death(&mut self, target: &AstTarget) -> Option<bool> {
+        Some(self.bind(target, "OnDeath").is_some_and(|t| self.run.on_death(&t)))
+    }
+
     fn show_map(&mut self, prefix: &str) -> bool {
         if !self.run.show_map(prefix) {
             self.reports.push(ScriptReport::EmptyShowMap { script: self.script.clone() });

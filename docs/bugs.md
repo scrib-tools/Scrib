@@ -292,6 +292,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## RPG, dialogue, quests
 
+- BG-392 | fixed 2026-12-22 (headless: `a_new_game_starts_on_the_calendars_first_day`) | A new game started on 4 Sun's Dawn 428 (day 173): the clock kept the menu backdrop's `--day 172`. It now starts at the calendar's epoch (`mw_rpg_bevy` `dialogue/services.rs` `start_calendar`), clock and calendar globals together, so a second new game does too
 - BG-308 | fix built 2026-12-17, awaiting owner (CB-20): worn armour and a shield in hand count at once (weight, load, poise, rating), hit sounds follow | Wearing armour protects nobody: the player's armour rating, poise and equip load come once from the `player` record, not from what is worn. | `mw_player_bevy/src/defense.rs` `dress_armour` (only without `WornArmour`), `poise.rs` `WornWeight` (read in code, 2026-12-16)
 - BG-310 | open | Dropping an item that has a script forgets its script variables: taken back, a "do once" script can run again. | `mw_rpg_bevy/src/dialogue/local_scripts.rs` `sync_stacks` removes the stack's instance (read in code by the review of 2026-12-16; no quest checked) | INV4
 - BG-47 | fix built, awaiting owner (UI-1) | A hovered dialogue keyword stays highlighted after the mouse moves away (owner 2026-11-27). | ROADMAP 2.4 | owner-bugs #11

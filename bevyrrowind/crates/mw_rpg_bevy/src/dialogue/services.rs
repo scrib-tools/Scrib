@@ -1204,6 +1204,27 @@ pub(super) fn sync_clock(
     sync.synced = Some(CALENDAR_GLOBALS.map(|g| rpg.global_f32(&id(g))));
 }
 
+/// A new game starts on the calendar's first day and hour, whatever the menu's backdrop or an earlier game showed.
+/// The calendar globals go with the clock: left behind, [`sync_clock`] would read them as a script's writes and move
+/// the clock back to them.
+#[allow(clippy::cast_precision_loss, reason = "calendar globals are small whole numbers stored as f32")]
+pub fn start_calendar(world: &mut World) {
+    let Some(calendar) = world.get_resource::<CalendarView>().cloned() else { return };
+    let start = calendar.start_instant();
+    if let Some(mut clock) = world.get_resource_mut::<GameClock>() {
+        clock.now = start;
+    }
+    if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
+        let g = mw_rpg::calendar::globals(&calendar, start, rpg.start_days_passed());
+        let values = [g.hour, g.days_passed as f32, g.day as f32, g.month as f32, g.year as f32];
+        for (name, value) in CALENDAR_GLOBALS.into_iter().zip(values) {
+            if rpg.global_f32(&id(name)).is_some() {
+                rpg.state.globals.insert(id(name), value);
+            }
+        }
+    }
+}
+
 /// The calendar globals in `values` ([`CALENDAR_GLOBALS`] order), undeclared ones (`None`) as
 /// `fallback`'s (so they never read as written).
 #[allow(clippy::cast_possible_truncation, reason = "whole-number globals stored as f32")]
@@ -2041,6 +2062,27 @@ mod calendar_tests {
 
     fn skip(app: &mut App, hours: u64) {
         app.world_mut().resource_mut::<GameClock>().skip(hours * MS_PER_HOUR);
+    }
+
+    /// BG-392: a new game after an earlier day (the menu's backdrop, another game) stays on the first day and hour,
+    /// also when the restored baseline holds that earlier day's globals.
+    #[test]
+    fn a_new_game_starts_on_the_calendars_first_day() {
+        let mut app = app(true);
+        app.update();
+        let (start, first) = (tamrielic().start_instant(), globals(&app));
+        skip(&mut app, 172 * 24 + 1);
+        app.update();
+        let baseline = app.world().resource::<Rpg>().state.globals.clone();
+        skip(&mut app, 30 * 24);
+        app.update();
+        app.world_mut().resource_mut::<Rpg>().state.globals = baseline;
+        start_calendar(app.world_mut());
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(app.world().resource::<GameClock>().now, start);
+            assert_eq!(globals(&app), first);
+        }
     }
 
     /// `MA7b`: hours a service passed reach the AI as one skipped span, from the instant before.

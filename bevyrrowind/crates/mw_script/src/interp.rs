@@ -67,11 +67,13 @@ pub enum Builtin {
     GoToJail,
     GetPcInJail,
     GetPcTraveling,
+    GetDeadCount,
+    OnDeath,
     ShowMap,
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 24] = [
+    pub const ALL: [Builtin; 26] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -95,6 +97,8 @@ impl Builtin {
         Builtin::GoToJail,
         Builtin::GetPcInJail,
         Builtin::GetPcTraveling,
+        Builtin::GetDeadCount,
+        Builtin::OnDeath,
         Builtin::ShowMap,
     ];
 
@@ -124,6 +128,8 @@ impl Builtin {
             Builtin::GoToJail => "GoToJail",
             Builtin::GetPcInJail => "GetPCInJail",
             Builtin::GetPcTraveling => "GetPCTraveling",
+            Builtin::GetDeadCount => "GetDeadCount",
+            Builtin::OnDeath => "OnDeath",
             Builtin::ShowMap => "ShowMap",
         }
     }
@@ -295,6 +301,20 @@ pub trait Host {
     /// `GetPCTraveling`: whether the player is on a paid trip now (departed, not arrived yet). `None`: this host
     /// doesn't know, and the call goes to [`Host::unhandled`]. Default: `None`.
     fn pc_traveling(&mut self) -> Option<bool> {
+        None
+    }
+
+    /// `GetDeadCount id`: how many actors with this base record died, whoever killed them. `None`: this host
+    /// doesn't know, and the call goes to [`Host::unhandled`]. Default: `None`.
+    fn dead_count(&mut self, base: &Ident) -> Option<i32> {
+        let _ = base;
+        None
+    }
+
+    /// `OnDeath`: true on the first read after `target` died, false from then on (`OpenMW` `OpOnDeath` clears
+    /// the actor's `hasDied`). `None` and default as [`Host::dead_count`].
+    fn on_death(&mut self, target: &Target) -> Option<bool> {
+        let _ = target;
         None
     }
 
@@ -699,6 +719,14 @@ impl Run<'_, '_> {
             Builtin::GoToJail => return self.crime_call(CrimeFn::GoToJail, call),
             Builtin::GetPcInJail => return self.crime_call(CrimeFn::GetPcInJail, call),
             Builtin::GetPcTraveling => return self.traveling_call(call),
+            Builtin::GetDeadCount => {
+                let count = self.host.dead_count(&id(0)).map(f64::from);
+                return self.answer(count, call);
+            }
+            Builtin::OnDeath => {
+                let died = self.host.on_death(target).map(|died| f64::from(u8::from(died)));
+                return self.answer(died, call);
+            }
             Builtin::ShowMap => self.show_map_call(call),
         }
         0.0
@@ -747,6 +775,11 @@ impl Run<'_, '_> {
             Some(on) => f64::from(u8::from(on)),
             None => self.host.unhandled(self.interp.table.function(call.function), call),
         }
+    }
+
+    /// A read the host answered, else [`Host::unhandled`].
+    fn answer(&mut self, value: Option<f64>, call: &Call) -> f64 {
+        value.unwrap_or_else(|| self.host.unhandled(self.interp.table.function(call.function), call))
     }
 
     /// `Say` / `StreamMusic` through [`Host::say`] / [`Host::stream_music`], else

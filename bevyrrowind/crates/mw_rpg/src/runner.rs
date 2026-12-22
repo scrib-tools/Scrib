@@ -334,6 +334,14 @@ impl Host for RunHost<'_> {
         Some(self.run.pc_traveling())
     }
 
+    fn dead_count(&mut self, base: &Ident) -> Option<i32> {
+        Some(self.run.dead_count(&api::rid(base)))
+    }
+
+    fn on_death(&mut self, target: &AstTarget) -> Option<bool> {
+        Some(self.run.on_death(&api::target(target)))
+    }
+
     fn show_map(&mut self, prefix: &str) -> bool {
         if !self.run.show_map(prefix) {
             self.reports.push(ResultReport::EmptyShowMap);
