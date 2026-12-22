@@ -8,6 +8,11 @@ use sf_action_bevy::ActionBody;
 use sf_controller::Locomotion;
 use sf_controller_bevy::Mover;
 
+/// The actor walks its directives this many times faster than its walk (a guard after a thief); the host's directive drive
+/// reads it, whoever gives the reason puts it on and takes it off.
+#[derive(bevy_ecs::component::Component, Clone, Copy, Debug, PartialEq)]
+pub struct AiHurry(pub f32);
+
 /// A walker's or a fighter's body (module docs).
 pub type AiBody = AnyOf<(&'static Mover, &'static ActionBody)>;
 

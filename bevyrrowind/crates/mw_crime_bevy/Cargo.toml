@@ -33,6 +33,16 @@ mw_world.workspace = true
 postcard.workspace = true
 # `ActionBody`: the player's position.
 sf_action_bevy.workspace = true
+# The witness query, hostilities and people of the running game (`witness.rs`).
+glam.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+mw_ai.workspace = true
+mw_walkers_bevy.workspace = true
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
+sf_character_bevy.workspace = true
+sf_controller.workspace = true
+sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_crime.workspace = true
 # The host this crate configures and feeds.
@@ -62,7 +72,6 @@ bevy_asset.workspace = true
 mw_base.workspace = true
 mw_interaction_bevy.workspace = true
 mw_player_bevy.workspace = true
-bevy_time = { workspace = true, features = ["std"] }
 sf_tunables_bevy.workspace = true
 # `DialogueRequest`: the owner check LW-8 test picks a guard's arrest choices.
 sf_rpg_ui.workspace = true

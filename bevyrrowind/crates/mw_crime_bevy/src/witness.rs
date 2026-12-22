@@ -1,0 +1,288 @@
+//! Morrowind's crimes in front of people (`LW9` game assess; crime-adapter.md "`commitCrime`", "`reportCrime`").
+//!
+//! - **Who** ([`mark_people`], [`silence_dead`]): each spawned NPC gets [`MwPerson`] (record `Alarm`, class `guard`); a guard
+//!   also `LawEnforcer` of its jurisdiction (`MwJurisdictionMap::of_law`); the dead report nothing (`AiCannotReport`).
+//! - **Violence** ([`file_violence`]): the player's harm to an NPC (`AiDamaged`, blow or spell) files one assault per fight,
+//!   none when the NPC was hostile first (`actorAttacked`, MM 1509-1568); its death after the player's last blow files a
+//!   murder when it was assaulted, or when crime itself made it hostile (`actorKilled`, MM 1570-1601).
+//! - **Assess** ([`assess_offences`]): `AiWitnesses` and `mw_assess` turn each `OffenceAttempted` into `OffenceAssessed`, with
+//!   one `crime: assessed ...` line. Seeing the act itself alerts, so a seer's recognition reads the band `Alerted`.
+//!   A witness tells the nearest loaded guard, else the word gets out from the place (`ReportTarget::Post`).
+//! - **Feedback** ([`tell_bounty`]): a toast when a crime reaches the law.
+//! - Not applied yet: disposition changes, the `thief` / `intruder` barks, flight. MM = `mechanicsmanagerimp.cpp`, `ca5e2576`.
+
+use std::collections::BTreeMap;
+
+use bevy_ecs::prelude::*;
+use bevy_log::{info, warn};
+use mw_ai::settings::aggro_distance_units;
+use mw_crime::{MwOffence, MwReactionRules, MwReportRules, MwVictim, MwWitnessStats, clean, mw_assess};
+use mw_game_core::player::{PlayerBody, PlayerCharacter};
+use mw_walkers_bevy::fight_sight::FightSetting;
+use mw_walkers_bevy::physics::Dead;
+use mw_walkers_bevy::walkers::ActorSpace;
+use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
+use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses};
+use sf_character_bevy::Character;
+use sf_controller::GroundProbe;
+use sf_controller_bevy::Mover;
+use sf_crime::{
+    JurisdictionId, JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, PlaceView, Reaction, ReportTarget, WitnessQuery,
+    WitnessRequest, WitnessView,
+};
+use sf_crime_bevy::{
+    CrimeLawRules, CrimePursuits, CrimeReportSettings, CrimeView, LawEnforcer, OffenceAssessed, OffenceAttempted, OffenceCommitted,
+};
+use sf_ids::{ActorKey, PlayerId};
+use sf_interaction_bevy::InteractionTick;
+use sf_records::RecordId;
+use sf_ui::{FluentArgs, FluentValue};
+use sf_ui_bevy::{Toasts, UiLocalizer};
+use tes3::esp::Npc;
+
+use crate::MwCrimeRecords;
+use crate::arrest::MwLaw;
+use crate::bounty::MwJurisdictions;
+
+/// What crime reads of an NPC's record.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MwPerson {
+    pub alarm: i32,
+    pub guard: bool,
+}
+
+/// Marks spawned NPCs (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn mark_people(
+    mut commands: Commands,
+    records: Res<MwCrimeRecords>,
+    map: Res<MwJurisdictions>,
+    new: Query<(Entity, &AiActor, &Character, &Mover, &ActorSpace), Without<MwPerson>>,
+) {
+    for (e, actor, character, mover, space) in &new {
+        let Character::Record { id, .. } = character else { continue };
+        let Some(npc) = records.0.get::<Npc>(id) else { continue };
+        let law = map.0.of_law(&LawActorView {
+            actor: actor.0,
+            class: Some(RecordId::new(&clean(&npc.class))),
+            groups: vec![RecordId::new(&clean(&npc.faction))],
+            post: PlaceView { worldspace: Some(space.0.clone()), pos: mover.loco.position },
+        });
+        let person = MwPerson { alarm: i32::from(npc.ai_data.alarm), guard: law.is_some() };
+        let mut entity = commands.entity(e);
+        entity.try_insert(person);
+        if let Some(j) = law {
+            entity.try_insert(LawEnforcer(j));
+        }
+    }
+}
+
+/// The dead report nothing (module docs).
+pub fn silence_dead(mut commands: Commands, dead: Query<Entity, (With<Dead>, Without<AiCannotReport>)>) {
+    for e in &dead {
+        commands.entity(e).try_insert(AiCannotReport);
+    }
+}
+
+/// One NPC the player fights: whether its death is murder, and whether the player struck it last.
+#[derive(Clone, Copy, Debug)]
+pub struct Fight {
+    murder: bool,
+    by_player: bool,
+    last: u64,
+}
+
+/// Files assaults and murders (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
+pub fn file_violence(
+    mut damaged: MessageReader<AiDamaged>,
+    people: Query<&AiActor, With<MwPerson>>,
+    died: Query<&AiActor, (Added<Dead>, With<MwPerson>)>,
+    player: Query<(), Or<(With<PlayerBody>, With<PlayerCharacter>)>>,
+    hostilities: Res<AiHostilities>,
+    pursuits: Res<CrimePursuits>,
+    view: Res<CrimeView>,
+    tick: Res<InteractionTick>,
+    cfg: Res<sf_ai_bevy::AiCombatConfig>,
+    fixed: Option<Res<bevy_time::Time<bevy_time::Fixed>>>,
+    mut fights: Local<BTreeMap<ActorKey, Fight>>,
+    mut out: MessageWriter<OffenceAttempted>,
+) {
+    let Some(me) = view.players.iter().find(|p| p.id == PlayerId::HOST) else {
+        damaged.clear();
+        return;
+    };
+    let now = tick.0.0;
+    let target = PerceptTarget::Player(me.key);
+    let mut file = |kind: MwOffence, victim: ActorKey| {
+        out.write(OffenceAttempted(OffenceAttempt {
+            offender: me.id,
+            kind: RecordId::new(kind.id()),
+            victim: Some(victim),
+            subject: None,
+            item: None,
+            arg: 0,
+            faction: None,
+            victim_aware: true,
+            place: me.place.clone(),
+            tick: now,
+        }));
+    };
+    for d in damaged.read() {
+        let Ok(actor) = people.get(d.victim) else { continue };
+        let by_player = d.by.is_some_and(|by| player.contains(by));
+        if !by_player {
+            if let Some(f) = fights.get_mut(&actor.0) {
+                f.by_player = false;
+            }
+            continue;
+        }
+        let fight = fights.entry(actor.0).or_insert_with(|| {
+            // `Attacked` is this very blow's answer (combat may have read it first): not hostile before.
+            let first = hostilities.get(actor.0).and_then(|h| h.get(target)).is_some_and(|h| h.reason != HostileReason::Attacked);
+            if !first {
+                file(MwOffence::Assault, actor.0);
+            }
+            Fight { murder: !first || pursuits.fights(actor.0, me.id), by_player, last: now }
+        });
+        fight.by_player = true;
+        fight.last = now;
+    }
+    for actor in &died {
+        if fights.remove(&actor.0).is_some_and(|f| f.murder && f.by_player) {
+            file(MwOffence::Murder, actor.0);
+        }
+    }
+    // The fight is over once its hostility is forgotten and as long passed since the last blow.
+    let hz = fixed.map_or(64.0, |f| 1.0 / f.timestep().as_secs_f32().max(1e-6)); // tunables: const (Bevy's default fixed rate)
+    fights.retain(|a, f| hostilities.hostile(*a, target) || to_f32(now.saturating_sub(f.last)) < cfg.0.forget_s * hz);
+}
+
+#[allow(clippy::cast_precision_loss)] // ticks of one fight
+const fn to_f32(x: u64) -> f32 {
+    x as f32
+}
+
+/// The content an assessment reads.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct AssessIn<'w> {
+    rules: Res<'w, CrimeLawRules>,
+    law: Res<'w, MwLaw>,
+    map: Res<'w, MwJurisdictions>,
+    reports: Res<'w, CrimeReportSettings>,
+    perception: Res<'w, AiPerceptionSettings>,
+    view: Res<'w, CrimeView>,
+    pursuits: Res<'w, CrimePursuits>,
+    hostilities: Res<'w, AiHostilities>,
+}
+
+/// Judges this tick's offences (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub fn assess_offences<G: GroundProbe + Resource>(
+    mut attempted: MessageReader<OffenceAttempted>,
+    c: AssessIn,
+    witnesses: AiWitnesses<G>,
+    people: Query<(&AiActor, &MwPerson, &Mover, Option<&FightSetting>, Option<&LawEnforcer>, Has<AiCannotReport>)>,
+    mut out: MessageWriter<OffenceAssessed>,
+) {
+    for OffenceAttempted(attempt) in attempted.read() {
+        let def = match c.rules.offences.get(&attempt.kind) {
+            Ok(def) => def,
+            Err(e) => {
+                warn!("crime: {e}");
+                continue;
+            }
+        };
+        let at = attempt.place.pos;
+        let mut stats = BTreeMap::new();
+        let mut laws: BTreeMap<ActorKey, (JurisdictionId, f32)> = BTreeMap::new();
+        for (actor, p, mover, fight, law, silent) in &people {
+            let off = mover.loco.position.delta_f32(at);
+            stats.insert(
+                actor.0,
+                MwWitnessStats {
+                    alarm: p.alarm,
+                    fight: fight.map_or(0, |f| f.fight),
+                    disposition: fight.map_or(0, |f| f.disposition),
+                    guard: p.guard,
+                    distance: aggro_distance_units(glam::Vec3::ZERO, off, false),
+                },
+            );
+            if let Some(l) = law.filter(|_| !silent) {
+                laws.insert(actor.0, (l.0.clone(), off.length()));
+            }
+        }
+        let key = |id: PlayerId| c.view.players.iter().find(|p| p.id == id).map(|p| p.key);
+        let query = WitnessRequest::for_attempt(attempt, def, c.perception.witness.radius_m);
+        let views: Vec<WitnessView> = witnesses
+            .crime(key)
+            .witnesses(&query)
+            .into_iter()
+            .filter(|w| stats.contains_key(&w.actor))
+            .map(|mut w| {
+                if w.saw {
+                    w.band = AwarenessBand::Alerted;
+                }
+                WitnessView { law: laws.get(&w.actor).map(|l| l.0.clone()), knows_offender: false, witness: w }
+            })
+            .collect();
+        let route = |reporter: ActorKey, j: &JurisdictionId| {
+            if laws.contains_key(&reporter) {
+                return Some(ReportTarget::Guard(reporter));
+            }
+            let nearest = laws.iter().min_by(|(_, a), (_, b)| (a.0 != *j).cmp(&(b.0 != *j)).then(a.1.total_cmp(&b.1)));
+            Some(nearest.map_or_else(|| ReportTarget::Post(attempt.place.clone()), |(g, _)| ReportTarget::Guard(*g)))
+        };
+        let classic = c.map.0.classic;
+        let victim = attempt.victim.and_then(|v| {
+            Some(MwVictim {
+                actor: v,
+                npc: true,
+                guard: stats.get(&v)?.guard,
+                pursuing: c.pursuits.chasing(v).is_some(),
+                fighting: key(attempt.offender).is_some_and(|k| c.hostilities.hostile(v, PerceptTarget::Player(k))),
+            })
+        });
+        let answer = mw_assess(
+            &OffenceCtx {
+                attempt,
+                def,
+                witnesses: &views,
+                disguise: 0.0,
+                jurisdictions: &*c.map.0,
+                reactions: &MwReactionRules { gmst: &c.law.gmst, stats: &stats, classic },
+                reports: &MwReportRules { stats: &stats, classic, route: &route },
+                recognition: &c.reports.recognition,
+            },
+            victim.as_ref(),
+        );
+        // An assault's victim fights or flees by its temperament (`sf_ai_bevy::answer_hits`), which read the same blow.
+        let a = answer.assessment;
+        let count = |r: Reaction| a.per_witness.iter().filter(|w| w.response.reaction == r).count();
+        let saw: Vec<ActorKey> = views.iter().filter(|w| w.witness.saw).map(|w| w.witness.actor).collect();
+        info!(
+            "crime: assessed {} in {}: {} near, saw {saw:?}, seen {}, reports {:?}, fight {}, pursue {}",
+            attempt.kind.as_str(),
+            a.jurisdiction.0.as_str(),
+            views.len(),
+            a.seen,
+            a.reports.0.iter().map(|r| (r.reporter, r.recognition)).collect::<Vec<_>>(),
+            count(Reaction::Fight),
+            count(Reaction::Pursue),
+        );
+        out.write(OffenceAssessed { attempt: attempt.clone(), assessment: a });
+    }
+}
+
+/// A toast when a crime reaches the law (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn tell_bounty(mut committed: MessageReader<OffenceCommitted>, l: Option<Res<UiLocalizer>>, mut toasts: Option<ResMut<Toasts>>) {
+    for c in committed.read().filter(|c| c.player == PlayerId::HOST && c.bounty_added > 0) {
+        let mut args = FluentArgs::new();
+        args.set("amount", FluentValue::from(c.bounty_added));
+        let key = "crime-reported";
+        if let Some(toasts) = toasts.as_mut() {
+            toasts.push(l.as_ref().map_or_else(|| key.to_owned(), |l| l.0.format(key, Some(&args)).into_owned()));
+        }
+    }
+}

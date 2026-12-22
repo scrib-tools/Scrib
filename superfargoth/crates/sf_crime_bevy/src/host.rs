@@ -59,6 +59,7 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 
+use crate::pursuit;
 use crate::reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, DESCRIBE_AT, IDENTIFY_AT, LawCommand, LawEffect, OffenceAssessed,
     OffenceCommitted, REPORT_TIMEOUT_S, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
@@ -657,6 +658,7 @@ impl Plugin for CrimeHostPlugin {
         let _ = app
             .add_tunable(&crate::jail::SCENE_S)
             .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
+        pursuit::add(app);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

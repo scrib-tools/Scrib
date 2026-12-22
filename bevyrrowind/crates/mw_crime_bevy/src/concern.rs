@@ -3,9 +3,7 @@
 //! (wanted where it stands, caught offending); [`mirror_concern`] keeps a marker on the player's body,
 //! the entity the AI's sight perceives (`mw_walkers_bevy` puts `Perceivable` on `PlayerBody`).
 //!
-//! The marker is `sf_ai_bevy::AiConcerning` in the game. That type exists only on the AI lane's branch
-//! until the merge, so [`crate::add`] registers [`log_concerns`] only; after the merge it adds
-//! `mirror_concern::<AiConcerning>` after `CrimeHostSystems::Concern` (one line).
+//! The marker is `sf_ai_bevy::AiConcerning` in the game. [`crate::add`] registers it.
 
 use bevy_ecs::prelude::*;
 use bevy_log::info;

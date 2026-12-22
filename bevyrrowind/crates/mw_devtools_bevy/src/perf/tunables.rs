@@ -114,6 +114,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
     ("sf_crime_bevy::reports", sf_crime_bevy::REPORT_TUNABLES),
+    ("sf_crime_bevy::pursuit", sf_crime_bevy::PURSUIT_TUNABLES),
     ("sf_crime_bevy::concern", sf_crime_bevy::CONCERN_TUNABLES),
     ("sf_crime_bevy::arrest", sf_crime_bevy::ARREST_TUNABLES),
     ("sf_crime_bevy::jail", sf_crime_bevy::JAIL_TUNABLES),

@@ -512,9 +512,11 @@ fn assess_inner(ctx: &OffenceCtx<'_>, reported: bool) -> Assessment {
         let q = ReportIn { def, attempt, witness: w, observed, jurisdiction: &jurisdiction };
         let Some(target) = ctx.reports.target(&q) else { continue };
         let target = if w.law.is_some() { ReportTarget::Guard(w.witness.actor) } else { target };
+        // A victim that knows was face to face with the offender: only a disguise hides who it was.
+        let faced = w.witness.is_victim && attempt.victim_aware;
         let recognition = ctx.recognition.tier(&RecognitionIn {
-            band: w.witness.band,
-            visibility: w.witness.visibility,
+            band: if faced { AwarenessBand::Alerted } else { w.witness.band },
+            visibility: if faced { 1.0 } else { w.witness.visibility },
             disguise: ctx.disguise,
             is_law: w.law.is_some(),
             knows_offender: w.knows_offender,

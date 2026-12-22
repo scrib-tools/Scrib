@@ -1,0 +1,198 @@
+//! Crimes in front of people, headless: the game's wiring over an open field ([`Open`]: no ray is ever blocked), people
+//! marked by hand (no install). The player stands at the origin; a guard 4 m off looks at it.
+
+use mw_walkers_bevy::physics::Dead;
+use sf_ai::{DirectiveKind, DirectiveStack, GameTime, HostileReason, PerceptTarget};
+use sf_ai_bevy::{
+    AiActor, AiCombatConfig, AiConcernPlugin, AiConcerning, AiDamaged, AiDirectives, AiHostilities, AiObserver, AiPerceptClock, AiSightPlugin,
+    Perceivable,
+};
+use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
+use sf_controller_bevy::Mover;
+use sf_crime::CrimeEffect;
+use sf_ids::PlayerKey;
+use sf_crime_bevy::{ArrestRequest, CrimePursuits, LawEffect, LawEnforcer, OffenceCommitted};
+use sf_tunables_bevy::{SetBy, SetTunable};
+
+use super::*;
+use crate::witness::{MwPerson, assess_offences};
+
+const GUARD: ActorKey = ActorKey(10);
+const CITIZEN: ActorKey = ActorKey(20);
+
+#[derive(Resource, Default)]
+struct Open;
+
+impl GroundProbe for Open {
+    fn probe(&self, _: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+        out.fill(None);
+    }
+}
+
+/// What came out: offences filed, crimes that reached the law, confrontations.
+#[derive(Resource, Default)]
+struct Seen {
+    filed: Vec<String>,
+    committed: Vec<(String, i32)>,
+    confronts: Vec<ActorKey>,
+    bounty: Option<(PlayerId, sf_crime::JurisdictionId, i32)>,
+}
+
+fn gather(
+    mut seen: ResMut<Seen>,
+    mut filed: MessageReader<OffenceAttempted>,
+    mut committed: MessageReader<OffenceCommitted>,
+    mut requests: MessageReader<ArrestRequest>,
+    mut effects: MessageReader<LawEffect>,
+) {
+    seen.filed.extend(filed.read().map(|o| o.0.kind.as_str().to_owned()));
+    seen.committed.extend(committed.read().map(|c| (c.cause.kind.as_str().to_owned(), c.bounty_added)));
+    seen.confronts.extend(requests.read().filter_map(|r| if let ArrestRequest::Confront { guard, .. } = r { Some(*guard) } else { None }));
+    for LawEffect(e) in effects.read() {
+        if let CrimeEffect::SetBounty { player, jurisdiction, value } = e {
+            seen.bounty = Some((*player, jurisdiction.clone(), *value));
+        }
+    }
+}
+
+/// The game's bounty stat, without a stat table here.
+fn bounty_stat(seen: Res<Seen>, mut view: ResMut<CrimeView>) {
+    if let Some((p, j, v)) = seen.bounty.clone() {
+        view.bounties.insert((p, j), v);
+    }
+}
+
+fn law() -> sf_crime::JurisdictionId {
+    mw_crime::jurisdiction_id(mw_crime::DEFAULT_JURISDICTION)
+}
+
+fn person(app: &mut App, key: ActorKey, z: f32, guard: bool) -> Entity {
+    let at = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, z));
+    let mover = Mover::new(at, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+    let alarm = if guard { 100 } else { 0 };
+    let e = app.world_mut().spawn((AiActor(key), AiObserver { eye_m: 1.6 }, mover, MwPerson { alarm, guard })).id();
+    if guard {
+        app.world_mut().entity_mut(e).insert(LawEnforcer(law()));
+    }
+    app.world_mut().resource_mut::<AiDirectives>().insert(DirectiveStack::new(key, GameTime::default()));
+    e
+}
+
+/// The game's crime wiring, the player's body and the AI's sight and combat.
+fn field() -> (App, Entity) {
+    let mut app = tests::app(Arc::new(RecordDb::default()));
+    app.insert_resource(ActiveWorldspace(Some(mw_world::ids::exterior())))
+        .init_resource::<Open>()
+        .init_resource::<Seen>()
+        .init_resource::<AiDirectives>()
+        .add_plugins((AiSightPlugin::<Open>::default(), AiConcernPlugin::<Open>::default()))
+        .add_systems(FixedUpdate, assess_offences::<Open>.in_set(CrimeHostSystems::Assess).run_if(sf_crime_bevy::witnesses_on))
+        .add_systems(FixedUpdate, bounty_stat.after(bounty::sync_bounties).before(CrimeHostSystems::Reports))
+        .add_systems(FixedUpdate, gather.after(CrimeHostSystems::Tags));
+    let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+    let target = PerceptTarget::Player(PlayerKey(1));
+    let me = app.world_mut().spawn((PlayerBody, Perceivable { target, chest_m: 1.2, head_m: 1.6 }, mover)).id();
+    (app, me)
+}
+
+fn run(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+}
+
+fn steal(app: &mut App) {
+    let attempt = sf_crime::OffenceAttempt {
+        offender: PlayerId::HOST,
+        kind: RecordId::new(MwOffence::Theft.id()),
+        victim: None,
+        subject: None,
+        item: None,
+        arg: 150,
+        faction: None,
+        victim_aware: false,
+        place: PlaceView { worldspace: Some(mw_world::ids::exterior()), pos: WorldPos::ORIGIN },
+        tick: 0,
+    };
+    app.world_mut().write_message(OffenceAttempted(attempt));
+}
+
+fn hit(app: &mut App, victim: Entity, by: Entity) {
+    app.world_mut().write_message(AiDamaged { victim, by: Some(by), at: WorldPos::ORIGIN, harm: 0.1 });
+    run(app, 2);
+}
+
+#[test]
+fn a_theft_a_guard_sees_raises_the_bounty_and_an_unseen_one_does_not() {
+    let (mut app, _) = field();
+    run(&mut app, 2);
+    steal(&mut app);
+    run(&mut app, 3);
+    assert!(app.world().resource::<Seen>().committed.is_empty(), "nobody was there");
+    person(&mut app, GUARD, -4.0, true);
+    run(&mut app, 2);
+    steal(&mut app);
+    run(&mut app, 4);
+    let Seen { committed, .. } = app.world().resource::<Seen>();
+    assert_eq!(committed.len(), 1);
+    assert!(committed[0].0 == MwOffence::Theft.id() && committed[0].1 > 0, "{committed:?}");
+}
+
+#[test]
+fn switched_off_nobody_reacts() {
+    let (mut app, me) = field();
+    let guard = person(&mut app, GUARD, -4.0, true);
+    app.world_mut().write_message(SetTunable::new("crime.witness.enabled", "false", SetBy::Console));
+    app.update();
+    steal(&mut app);
+    hit(&mut app, guard, me);
+    let seen = app.world().resource::<Seen>();
+    assert!(seen.committed.is_empty() && seen.filed == [MwOffence::Theft.id()], "{:?}", seen.filed);
+}
+
+#[test]
+fn a_fight_is_one_assault_its_death_a_murder_and_self_defence_neither() {
+    let (mut app, me) = field();
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    run(&mut app, 2);
+    for _ in 0..3 {
+        hit(&mut app, citizen, me);
+    }
+    assert_eq!(app.world().resource::<Seen>().filed, [MwOffence::Assault.id()], "one per fight, not per blow");
+    app.world_mut().entity_mut(citizen).insert(Dead);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Seen>().filed, [MwOffence::Assault.id(), MwOffence::Murder.id()]);
+
+    let bandit = person(&mut app, ActorKey(30), -3.0, false);
+    let (now, cfg) = (app.world().resource::<AiPerceptClock>().clock(), app.world().resource::<AiCombatConfig>().0);
+    let target = PerceptTarget::Player(PlayerKey(1));
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(ActorKey(30)).add(target, HostileReason::Rating, now, &cfg);
+    hit(&mut app, bandit, me);
+    app.world_mut().entity_mut(bandit).insert(Dead);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Seen>().filed.len(), 2, "it attacked first");
+}
+
+#[test]
+fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted() {
+    let (mut app, me) = field();
+    let guard = person(&mut app, GUARD, -4.0, true);
+    run(&mut app, 2);
+    steal(&mut app);
+    run(&mut app, 120);
+    assert!(app.world().get::<AiConcerning>(me).is_some(), "a wanted player concerns everyone");
+    assert_eq!(app.world().resource::<CrimePursuits>().chasing(GUARD), Some(PlayerId::HOST));
+    let stack = app.world().resource::<AiDirectives>().get(GUARD).expect("a stack");
+    assert!(matches!(stack.serving().map(|d| &d.spec.kind), Some(DirectiveKind::Investigate(_))), "walks to the player");
+    assert!(app.world().resource::<Seen>().confronts.is_empty(), "4 m is out of reach");
+
+    let near = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, -1.5));
+    app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = near;
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<Seen>().confronts, [GUARD], "once");
+    assert!(app.world().resource::<AiDirectives>().get(GUARD).expect("a stack").is_empty(), "the walk ended");
+
+    app.world_mut().write_message(LawEffect(CrimeEffect::GuardFights { guard: GUARD, player: PlayerId::HOST }));
+    run(&mut app, 2);
+    assert!(app.world().resource::<AiHostilities>().hostile(GUARD, PerceptTarget::Player(PlayerKey(1))), "resisted: it fights");
+}

@@ -423,7 +423,7 @@ pub(crate) fn drive_directives(
             (Has<AiLogicalBody>, Has<Scripted>),
         ),
         (
-            (Option<&Reaction>, &mut WalkerBody),
+            (Option<&Reaction>, &mut WalkerBody, Option<&sf_ai_bevy::body::AiHurry>),
             Option<&mut Walker>,
             Option<&mut NavCorridor>,
             &mut MoveIntent,
@@ -446,7 +446,7 @@ pub(crate) fn drive_directives(
     let (views, view_rules) = links.views();
     for (
         ((entity, actor, mover, space, mut drive, mut extras, dormant), (logical, scripted)),
-        ((reaction, mut body), mut walker, mut nav, mut intent, avoider, character),
+        ((reaction, mut body, hurry), mut walker, mut nav, mut intent, avoider, character),
     ) in &mut actors
     {
         if logical {
@@ -473,7 +473,8 @@ pub(crate) fn drive_directives(
         let speed = reaction
             .and_then(|r| r.walk_speed)
             .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
-            .or_else(|| nav.as_ref().map(|n| n.follower.speed));
+            .or_else(|| nav.as_ref().map(|n| n.follower.speed))
+            .map(|s| s * hurry.map_or(1.0, |h| h.0));
         if let Some((_, left)) = &mut drive.unrouted {
             *left -= dt;
         }

@@ -1,0 +1,373 @@
+//! What an assessed offence makes people do (`docs/specs/crime.md` "Reactions, arrest, jail"; AI29's notice and walk).
+//!
+//! - **Reactions** ([`apply_reactions`]): each [`OffenceAssessed`] witness that answers `Fight` becomes hostile to the
+//!   offender in [`AiHostilities`]; `Pursue` starts a chase.
+//! - **Chase** ([`pursue`]): a [`LawEnforcer`] that sees (Alerted) a player its own jurisdiction wants, or was told to
+//!   pursue, walks to it with an `Investigate` directive, re-planned when the player moved `crime.pursuit.replan_m`, at
+//!   `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
+//!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
+//!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
+//! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon` calms
+//!   everyone crime made hostile to that player and ends the chases.
+//! - **Reports** ([`carry_reports`]): a witness that is not the law delivers `crime.report.arrive_s` after the offence
+//!   unless it died first ([`AiCannotReport`]). Scaffold until `AI22` walks it: nothing is seen on screen.
+//! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a guard notices again.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::prelude::*;
+use bevy_time::{Fixed, Time};
+use sf_ai::{AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, HostileReason, ModernPolicy, PerceptTarget};
+use sf_ai_bevy::{
+    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiHostilities, AiPerceptClock,
+};
+use sf_ai_bevy::body::AiHurry;
+use sf_controller_bevy::{Dormant, Mover};
+use sf_coords::WorldPos;
+use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction, ReportEvent, ReportState, ReportTarget};
+use sf_ids::{ActorKey, PlayerId};
+use sf_interaction_bevy::InteractionTick;
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_world::Location;
+
+use crate::arrest::{ArrestRequest, CrimeArrests, LawQuery, ticks_of};
+use crate::host::{CrimeHostSystems, CrimePlayer, CrimeView};
+use crate::reports::{CrimeLaw, LawEffect, OffenceAssessed, ReportUpdate};
+
+const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
+    d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
+}
+
+pub const ENABLED: Def<bool> = gp(def!(bool "crime.witness.enabled" = true)
+    .help("People who see a crime react: reports, bounty, guards that come to arrest. Off: offences are only logged"));
+pub const REACH_M: Def<f32> = gp(def!(float "crime.pursuit.reach_m" = 2.0)
+    .range(1.0, 6.0)
+    .unit(Unit::Meters)
+    .help("A guard this close to a wanted player confronts them (OpenMW's AiPursue: 100 units, 1.4 m)"));
+pub const REPLAN_M: Def<f32> = gp(def!(float "crime.pursuit.replan_m" = 1.5)
+    .range(0.5, 10.0)
+    .unit(Unit::Meters)
+    .help("A pursuing guard takes a new path when the player moved this far from the last goal"));
+pub const GIVE_UP_S: Def<f32> = gp(def!(float "crime.pursuit.give_up_s" = 20.0)
+    .range(2.0, 300.0)
+    .unit(Unit::Seconds)
+    .help("Sim seconds a pursuing guard goes on without seeing or hearing the player"));
+pub const RETRY_S: Def<f32> = gp(def!(float "crime.pursuit.retry_s" = 5.0)
+    .range(1.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("Sim seconds before a guard confronts the same player again, and for a pursuit whose report charged nothing"));
+pub const HURRY: Def<f32> = gp(def!(float "crime.pursuit.hurry" = 2.0)
+    .range(1.0, 4.0)
+    .help("A pursuing guard's speed as a multiple of its walk (OpenMW's AiPursue runs)"));
+pub const REPORT_ARRIVE_S: Def<f32> = gp(def!(float "crime.report.arrive_s" = 20.0)
+    .range(0.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("Sim seconds a witness who is no guard needs to tell the law; killing it first stops the report"));
+
+/// The tunables of this module, bound by [`crate::CrimeHostPlugin`].
+pub const PURSUIT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &REACH_M, &REPLAN_M, &GIVE_UP_S, &RETRY_S, &HURRY, &REPORT_ARRIVE_S];
+
+/// The values of [`PURSUIT_TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct CrimePursuitSettings {
+    pub enabled: bool,
+    pub reach_m: f32,
+    pub replan_m: f32,
+    pub give_up_s: f32,
+    pub retry_s: f32,
+    pub hurry: f32,
+    pub report_arrive_s: f32,
+}
+
+impl Default for CrimePursuitSettings {
+    fn default() -> Self {
+        Self {
+            enabled: ENABLED.default_value(),
+            reach_m: REACH_M.default_value(),
+            replan_m: REPLAN_M.default_value(),
+            give_up_s: GIVE_UP_S.default_value(),
+            retry_s: RETRY_S.default_value(),
+            hurry: HURRY.default_value(),
+            report_arrive_s: REPORT_ARRIVE_S.default_value(),
+        }
+    }
+}
+
+/// Adds the systems and binds [`PURSUIT_TUNABLES`]; without the AI's combat and sight only the reports move.
+pub(crate) fn add(app: &mut App) {
+    type P = CrimePursuitSettings;
+    app.init_resource::<P>()
+        .init_resource::<CrimePursuits>()
+        .add_systems(
+            FixedUpdate,
+            (apply_reactions, apply_law_fights, pursue)
+                .chain()
+                .after(CrimeHostSystems::Arrest)
+                .before(CrimeHostSystems::Concern)
+                .run_if(resource_exists::<AiHostilities>)
+                .run_if(resource_exists::<AiPerceptClock>),
+        )
+        .add_systems(
+            FixedUpdate,
+            carry_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on),
+        );
+    let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut P, v| s.enabled = v);
+    let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut P, v| s.reach_m = v);
+    let _ = app.add_tunable(&REPLAN_M).bind_resource(|s: &mut P, v| s.replan_m = v);
+    let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|s: &mut P, v| s.give_up_s = v);
+    let _ = app.add_tunable(&RETRY_S).bind_resource(|s: &mut P, v| s.retry_s = v);
+    let _ = app.add_tunable(&HURRY).bind_resource(|s: &mut P, v| s.hurry = v);
+    let _ = app.add_tunable(&REPORT_ARRIVE_S).bind_resource(|s: &mut P, v| s.report_arrive_s = v);
+}
+
+/// Whether witnesses react at all (`crime.witness.enabled`).
+pub fn witnesses_on(s: Option<Res<CrimePursuitSettings>>) -> bool {
+    s.is_some_and(|s| s.enabled)
+}
+
+/// An actor that enforces a jurisdiction (the game marks its guards).
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct LawEnforcer(pub JurisdictionId);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Chase {
+    player: PlayerId,
+    started: u64,
+    seen: u64,
+    walk: Option<(DirectiveId, WorldPos)>,
+}
+
+/// Guards on their way, and whom crime made hostile (module docs).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct CrimePursuits {
+    chases: BTreeMap<ActorKey, Chase>,
+    not_before: BTreeMap<ActorKey, u64>,
+    fights: BTreeSet<(ActorKey, PlayerId)>,
+}
+
+impl CrimePursuits {
+    #[must_use]
+    pub fn chasing(&self, guard: ActorKey) -> Option<PlayerId> {
+        self.chases.get(&guard).map(|c| c.player)
+    }
+
+    /// Whether crime (not the actor's own nature) made `actor` hostile to `player`.
+    #[must_use]
+    pub fn fights(&self, actor: ActorKey, player: PlayerId) -> bool {
+        self.fights.contains(&(actor, player))
+    }
+
+    fn start(&mut self, guard: ActorKey, player: PlayerId, now: u64) {
+        self.chases.entry(guard).or_insert(Chase { player, started: now, seen: now, walk: None });
+    }
+}
+
+fn target_of(view: &CrimeView, player: PlayerId) -> Option<PerceptTarget> {
+    view.players.iter().find(|p| p.id == player).map(|p: &CrimePlayer| PerceptTarget::Player(p.key))
+}
+
+/// The hostility store with what an entry needs.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct Fights<'w> {
+    book: ResMut<'w, AiHostilities>,
+    clock: Res<'w, AiPerceptClock>,
+    cfg: Res<'w, AiCombatConfig>,
+}
+
+impl Fights<'_> {
+    fn add(&mut self, pursuits: &mut CrimePursuits, actor: ActorKey, player: PlayerId, target: PerceptTarget) {
+        if !self.book.hostile(actor, target) {
+            let _ = self.book.entry(actor).add(target, HostileReason::Host, self.clock.clock(), &self.cfg.0);
+            pursuits.fights.insert((actor, player));
+        }
+    }
+}
+
+/// Fights and pursuits of this tick's assessed offences (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn apply_reactions(
+    mut assessed: MessageReader<OffenceAssessed>,
+    view: Res<CrimeView>,
+    tick: Res<InteractionTick>,
+    mut pursuits: ResMut<CrimePursuits>,
+    mut fights: Fights,
+) {
+    for OffenceAssessed { attempt, assessment } in assessed.read() {
+        let Some(target) = target_of(&view, attempt.offender) else { continue };
+        for r in &assessment.per_witness {
+            match r.response.reaction {
+                Reaction::Fight => fights.add(&mut pursuits, r.witness, attempt.offender, target),
+                Reaction::Pursue => pursuits.start(r.witness, attempt.offender, tick.0.0),
+                Reaction::Flee | Reaction::Ignore => {}
+            }
+        }
+    }
+}
+
+/// A resisted arrest's fight and a pardon's calm (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn apply_law_fights(
+    mut effects: MessageReader<LawEffect>,
+    view: Res<CrimeView>,
+    mut pursuits: ResMut<CrimePursuits>,
+    mut fights: Fights,
+) {
+    for LawEffect(e) in effects.read() {
+        match e {
+            CrimeEffect::GuardFights { guard, player } => {
+                if let Some(target) = target_of(&view, *player) {
+                    fights.add(&mut pursuits, *guard, *player, target);
+                }
+            }
+            CrimeEffect::Pardon(p) => {
+                let Some(target) = target_of(&view, p.player) else { continue };
+                for (actor, _) in pursuits.fights.iter().filter(|(_, who)| *who == p.player) {
+                    fights.book.entry(*actor).drop_target(target);
+                }
+                pursuits.fights.retain(|(_, who)| *who != p.player);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What a guard decides from.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct PursuitIn<'w> {
+    settings: Res<'w, CrimePursuitSettings>,
+    law: LawQuery<'w>,
+    arrests: Res<'w, CrimeArrests>,
+    view: Res<'w, CrimeView>,
+    tick: Res<'w, InteractionTick>,
+    fixed: Option<Res<'w, Time<Fixed>>>,
+}
+
+/// Notice, walk up, confront (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub fn pursue(
+    q: PursuitIn,
+    mut commands: Commands,
+    guards: Query<(Entity, &AiActor, &LawEnforcer, &Mover, &AiAwareness, Has<AiHurry>), (Without<Dormant>, Without<AiCannotReport>)>,
+    mut pursuits: ResMut<CrimePursuits>,
+    mut fights: Fights,
+    mut stacks: Option<ResMut<AiDirectives>>,
+    mut requests: MessageWriter<ArrestRequest>,
+) {
+    let now = q.tick.0.0;
+    let ticks = |s: f32| ticks_of(s, q.fixed.as_deref());
+    let pursuits = &mut *pursuits;
+    let mut asked: BTreeSet<PlayerId> = BTreeSet::new();
+    let mut kept: BTreeSet<ActorKey> = BTreeSet::new();
+    // A resisted arrest or an attacked guard: the others of that law fight too, nobody opens a talk mid-fight.
+    let brawls: Vec<(JurisdictionId, PlayerId)> = q
+        .view
+        .players
+        .iter()
+        .flat_map(|p| guards.iter().map(move |g| (g, p)))
+        .filter(|((_, a, ..), p)| fights.book.hostile(a.0, PerceptTarget::Player(p.key)))
+        .map(|((_, _, law, ..), p)| (law.0.clone(), p.id))
+        .collect();
+    for (entity, actor, law, mover, meter, hurried) in &guards {
+        let guard = actor.0;
+        for p in q.view.players.iter().filter(|_| q.settings.enabled) {
+            let target = PerceptTarget::Player(p.key);
+            if fights.book.hostile(guard, target) {
+                continue;
+            }
+            let band = meter.0.band(target);
+            let sees = band == AwarenessBand::Alerted;
+            let stance = q.law.stance(p.id, guard, &law.0, true);
+            let wanted = matches!(stance, LawStance::Warn | LawStance::Arrest | LawStance::Pursue);
+            let brawl = wanted && stance != LawStance::Warn && brawls.iter().any(|(j, who)| *j == law.0 && *who == p.id);
+            if sees && (stance == LawStance::Attack || brawl) {
+                fights.add(pursuits, guard, p.id, target);
+                continue;
+            }
+            let free = q.arrests.session(p.id).is_none() && pursuits.not_before.get(&guard).is_none_or(|t| now >= *t);
+            if sees && wanted && free {
+                pursuits.start(guard, p.id, now);
+            }
+            let Some(chase) = pursuits.chases.get_mut(&guard).filter(|c| c.player == p.id) else { continue };
+            if band >= AwarenessBand::Searching {
+                chase.seen = now;
+            }
+            let innocent = !wanted && now > chase.started + ticks(q.settings.retry_s);
+            if !free || innocent || now > chase.seen + ticks(q.settings.give_up_s) {
+                continue;
+            }
+            if mover.loco.position.delta_f32(p.place.pos).length() <= q.settings.reach_m && sees && wanted {
+                let (player, jurisdiction) = (p.id, law.0.clone());
+                if stance != LawStance::Warn {
+                    if asked.insert(player) {
+                        requests.write(ArrestRequest::Confront { player, guard, jurisdiction });
+                    }
+                    pursuits.not_before.insert(guard, now + ticks(q.settings.retry_s));
+                    continue;
+                }
+                if q.arrests.warning(guard, player).is_none() {
+                    requests.write(ArrestRequest::Warn { player, guard, jurisdiction });
+                }
+            }
+            kept.insert(guard);
+            if !hurried {
+                commands.entity(entity).try_insert(AiHurry(q.settings.hurry));
+            }
+            let stack = stacks.as_mut().and_then(|s| s.get_mut(guard));
+            let (Some(stack), Some(space)) = (stack, p.place.worldspace.clone()) else { continue };
+            let stale = chase.walk.is_none_or(|(id, at)| {
+                stack.get(id).is_none() || at.delta_f32(p.place.pos).length() > q.settings.replan_m
+            });
+            if stale {
+                let clock = stack.clock();
+                let mut events = Vec::new();
+                if let Some((old, _)) = chase.walk {
+                    stack.cancel(old, clock, &ModernPolicy, &mut events);
+                }
+                let to = DirectiveKind::Investigate(Location::new(space, p.place.pos));
+                let id = stack.push(DirectiveSpec::new(to, DirectiveSource::Reaction), clock, &ModernPolicy, &mut events);
+                chase.walk = Some((id, p.place.pos));
+            }
+        }
+        if hurried && !kept.contains(&guard) {
+            commands.entity(entity).try_remove::<AiHurry>();
+        }
+    }
+    // Whoever stopped (gave up, confronted, fights, died, streamed out) goes back to its routine.
+    pursuits.chases.retain(|guard, chase| {
+        if kept.contains(guard) {
+            return true;
+        }
+        if let (Some((id, _)), Some(stack)) = (chase.walk, stacks.as_mut().and_then(|s| s.get_mut(*guard))) {
+            let clock = stack.clock();
+            stack.cancel(id, clock, &ModernPolicy, &mut Vec::new());
+        }
+        false
+    });
+}
+
+/// Reports of witnesses that are not the law themselves (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn carry_reports(
+    settings: Res<CrimePursuitSettings>,
+    law: Res<CrimeLaw>,
+    tick: Res<InteractionTick>,
+    fixed: Option<Res<Time<Fixed>>>,
+    silenced: Query<&AiActor, With<AiCannotReport>>,
+    mut updates: MessageWriter<ReportUpdate>,
+) {
+    let arrive = ticks_of(settings.report_arrive_s, fixed.as_deref());
+    for r in law.reports().filter(|r| r.state == ReportState::Pending) {
+        let guard = match r.target {
+            ReportTarget::Guard(g) if g == r.reporter => continue,
+            ReportTarget::Guard(g) => g,
+            ReportTarget::Post(_) => r.reporter,
+        };
+        if silenced.iter().any(|a| a.0 == r.reporter) {
+            updates.write(ReportUpdate { report: r.id, event: ReportEvent::ReporterDied });
+        } else if tick.0.0 >= r.born + arrive {
+            updates.write(ReportUpdate { report: r.id, event: ReportEvent::Arrived { guard } });
+        }
+    }
+}

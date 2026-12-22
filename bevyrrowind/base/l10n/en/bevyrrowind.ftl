@@ -439,6 +439,9 @@ lock-forced = The lock gives way.
 lock-uses = Uses left:
 lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. Esc leaves.
 
+## Crime (mw_crime_bevy witness.rs)
+crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
+
 ## Casting (mw_rpg_bevy cast/readied.rs)
 spell-readied = { $name }
 spell-none = You know no spell you can cast.

@@ -241,6 +241,28 @@ fn reactions_and_reports_in_actor_order_allies_and_dead_never_report() {
     assert_eq!(run(&attempt(-10.0), &reversed, false), a, "the query's order does not matter");
 }
 
+/// A victim that knows was face to face: it names the offender in the dark, unless a disguise hides them.
+#[test]
+fn an_aware_victim_recognises_the_offender_in_the_dark() {
+    let def = OffenceDef { witness: WitnessRule::SeenOrVictimAware, ..theft() };
+    let tier = |victim_aware, disguise| {
+        let a = assess(&OffenceCtx {
+            attempt: &OffenceAttempt { victim_aware, ..attempt(-1.0) },
+            def: &def,
+            witnesses: &[WitnessView { witness: Witness { saw: true, visibility: 0.0, ..witness(FARGOTH, false, true).witness }, ..witness(FARGOTH, false, true) }],
+            disguise,
+            jurisdictions: &TwoJurisdictions,
+            reactions: &FakeReactions,
+            reports: &FakeReports { classic: true },
+            recognition: &crate::StandardRecognition { identify_at: 0.6, describe_at: 0.25 },
+        });
+        a.reports.0[0].recognition
+    };
+    assert_eq!(tier(true, 0.0), Recognition::Identified);
+    assert_eq!(tier(true, 1.0), Recognition::Unknown, "a full disguise");
+    assert_eq!(tier(false, 0.0), Recognition::Unknown, "a pickpocketed victim that felt nothing");
+}
+
 #[test]
 fn unseen_offence_files_no_report() {
     let ws = [witness(PASSER, false, true), guard(false)];

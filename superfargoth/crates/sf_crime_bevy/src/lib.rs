@@ -34,6 +34,7 @@ pub mod concern;
 pub mod decay;
 pub mod host;
 pub mod jail;
+pub mod pursuit;
 pub mod reports;
 pub mod save;
 #[cfg(test)]
@@ -76,6 +77,7 @@ pub use host::{
     mirror_key_tags, mirror_lock_tags,
 };
 pub use jail::{CrimeJailSettings, CrimeSentences, JAIL_TUNABLES, JailRequest, Serving, advance_jail};
+pub use pursuit::{CrimePursuitSettings, CrimePursuits, LawEnforcer, PURSUIT_TUNABLES, witnesses_on};
 pub use reports::{
     CrimeLaw, CrimeLawRules, CrimeReportSettings, LawCommand, LawEffect, OffenceAssessed, OffenceCommitted,
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,

@@ -43,6 +43,7 @@
 //! - **Jail** ([`jail`], `LW15b`): `GoToJail`'s second step travels the player to the closest prison marker and
 //!   begins the host's sentence there; served, the days pass as a rest (Classic loses a skill a day) and
 //!   `GetPCInJail` clears; a saved sentence begins again on load.
+//! - **Witnesses** ([`witness`]): people see offences, report them and react; assaults and murders are filed.
 //! - **Locks** ([`locks`], `LW11a`): the lockpick or probe in the player's hand, Morrowind's lock rules, the tool's wear.
 //! - **Not yet**: NPC keys, actor conditions for inventories (pickpocket is Stage 4).
 
@@ -85,6 +86,7 @@ pub mod concern;
 pub mod jail;
 pub mod lock_view;
 pub mod locks;
+pub mod witness;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -99,6 +101,8 @@ mod tests_jail;
 mod tests_locks;
 #[cfg(test)]
 mod tests_lock_reach;
+#[cfg(test)]
+mod tests_witness;
 
 /// What the view reads of the content, found once at load.
 #[derive(Resource, Clone, Debug, Default)]
@@ -256,6 +260,31 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(Update, jail::begin_jail)
         .add_systems(FixedUpdate, jail::apply_jail_effects.after(CrimeHostSystems::Jail));
     lock_view::add(app);
+    app.add_systems(FixedUpdate, concern::mirror_concern::<sf_ai_bevy::AiConcerning>.after(CrimeHostSystems::Concern));
+    add_witnesses::<mw_walkers_bevy::walkers::MwGround>(app);
+}
+
+/// The offences seen by the game's people over ground probe `G` ([`witness`]); idle without the AI's sight and combat.
+pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
+    app.add_systems(
+        FixedUpdate,
+        (
+            (witness::mark_people, witness::silence_dead),
+            witness::file_violence.run_if(resource_exists::<sf_ai_bevy::AiHostilities>),
+        )
+            .chain()
+            .before(CrimeHostSystems::Assess)
+            .run_if(sf_crime_bevy::witnesses_on),
+    )
+    .add_systems(
+        FixedUpdate,
+        witness::assess_offences::<G>
+            .in_set(CrimeHostSystems::Assess)
+            .run_if(sf_crime_bevy::witnesses_on)
+            .run_if(resource_exists::<sf_ai_bevy::AiHostilities>)
+            .run_if(resource_exists::<sf_ai_bevy::AiPerceptClock>),
+    )
+    .add_systems(FixedUpdate, witness::tell_bounty.after(CrimeHostSystems::Reports));
 }
 
 /// One log line per filed offence (module docs).

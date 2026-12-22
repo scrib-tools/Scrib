@@ -5,12 +5,15 @@
 //!
 //! - **What counts**: an effect whose definition is harmful ([`EffectFlags::harmful`], data), applied to
 //!   someone other than its caster. A resisted effect or a missed touch says nothing.
+//! - **By whom**: the caster's body in the world. The player's effects live on its character, an entity nobody can
+//!   see; its target perceives, and blames, the player's body.
 //! - **Harm**: the magnitudes against the target's max health, the threat a stronger spell builds.
 //!
 //! [`EffectFlags::harmful`]: sf_effects_bevy::sf_effects::EffectFlags
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::AiDamaged;
 use sf_coords::WorldPos;
@@ -25,12 +28,15 @@ pub(super) fn add(app: &mut App) {
 
 /// This tick's harmful effects, reported to their targets' perception (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::too_many_arguments)] // system parameters
 pub fn report_harm(
     mut events: MessageReader<EffectMessage>,
     defs: Option<Res<EffectTableRes>>,
     table: Option<Res<StatTableRes>>,
     index: Option<Res<EffectIndex>>,
     actors: Query<(Option<&Stats>, Option<&ActionBody>)>,
+    characters: Query<(), With<PlayerCharacter>>,
+    player_body: Query<Entity, With<PlayerBody>>,
     mut out: MessageWriter<AiDamaged>,
 ) {
     let (Some(defs), Some(table), Some(index)) = (defs, table, index) else {
@@ -52,9 +58,10 @@ pub fn report_harm(
         let Some(victim) = index.get(target) else { continue };
         let Ok((stats, body)) = actors.get(victim) else { continue };
         let max = stats.and_then(|s| Some(s.view(&table.0).max(table.0.role(Role::Health)?))).unwrap_or(0.0);
+        let by = index.get(caster).map(|by| if characters.contains(by) { player_body.iter().next().unwrap_or(by) } else { by });
         out.write(AiDamaged {
             victim,
-            by: index.get(caster),
+            by,
             at: body.map_or(WorldPos::ORIGIN, |b| b.loco.position),
             harm: if max > 0.0 { (magnitude / max).max(0.0) } else { 0.0 },
         });

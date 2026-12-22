@@ -331,6 +331,14 @@ fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
     let hurt = app.world().resource::<Hurt>().0[0];
     assert_eq!((hurt.victim, hurt.by), (rat, Some(hero)));
     assert!(hurt.harm > 0.0, "a stronger spell angers more: {}", hurt.harm);
+
+    // In the world the player is its body: that is who the target turns to, not the unseen character sheet.
+    let body = app.world_mut().spawn(mw_game_core::player::PlayerBody).id();
+    cast(&mut app, PlayerId::HOST, HARM_SPELL, Some(owner));
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Hurt>().0.last().unwrap().by, Some(body));
 }
 
 /// BG-372: a heal cast while dead does nothing.

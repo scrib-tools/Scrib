@@ -156,7 +156,7 @@ specs; check each ROADMAP line for status before relying on them.
 and fires once. On the fixed tick it applies the gate's changes, `Bashed` blows as force, `LockRequest` (force, Open and
 Lock spells), script and scheduled `CrimeCommand::{Lock, Unlock}` (a level-less Lock: the adapter's `script_lock_level`,
 Morrowind 100; shop night locks are edges of these, crime-locks.md "Scheduled locks"), and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
-and files trespass, vandalism and theft as `OffenceAttempted` (nothing judges them yet: LW9a). It mirrors `locked` and
+and files trespass, vandalism and theft as `OffenceAttempted` (judged by the game: "Witnesses" below). It mirrors `locked` and
 `trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
 the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, `mw_crime_bevy::add`, called from
 `mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
@@ -182,8 +182,16 @@ jurisdiction, files one `Report` per reporter (`ReportFiled`, for AI22's walk), 
 started/arrived, reporter died/downed), `LawCommand::StopReport` and the `crime.report.timeout_s` tick (Modern cancels,
 Classic delivers), and on delivery charges once per crime in the report's jurisdiction from `CrimeView::bounties`:
 `LawEffect(SetBounty)` for the game's stat, `OffenceCommitted` the first time; `Description` reports hold their sum until
-`LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`. Not
-in the game yet: no witness query on this branch (the AI loop's `AiWitnesses`), so Bevyrrowind assesses nothing.
+`LawCommand::Identify`, `LawCommand::Pardon` pardons every id so far. Ledgers and open reports are saved in `sf/crime`.
+
+Witnesses in the game (`mw_crime_bevy/src/witness.rs`; switch `crime.witness.enabled`): `mark_people` puts `MwPerson` on spawned
+NPCs and `LawEnforcer` on guards; `file_violence` files one assault per fight from `AiDamaged` (none when the NPC was hostile
+first) and a murder at `Dead`; `assess_offences` (`AiWitnesses` + `mw_assess`) writes `OffenceAssessed` and a `crime: assessed`
+line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit.rs`): `Fight` = an `AiHostilities` entry
+(`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive, `AiHurry` pace), in reach `Warn` or
+`ArrestRequest::Confront`; a resisted arrest or kill on sight = the guards fight, a `Pardon` calms them. A non-guard's report
+arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). Not applied: disposition, barks, flight.
+
 The crime record (LW17, `sf_rpg_ui::crime_record`) turns a `PlayerLaw` and the game's bounty per jurisdiction into
 `BountyRow`s and per-crime `CrimeRow`s (offence, item, place, reporters, charged/held/paid) for the stats screen and the
 journal; no screen binds them yet.
@@ -197,7 +205,7 @@ jurisdiction's (the one at the player's place): a script's write lands in the cu
 Concern (`sf_crime_bevy/src/concern.rs`, LW-AI1): after the reports the host marks a player as concerning every observer
 while wanted in its current jurisdiction (`crime.concern.wanted_from`) or for `crime.concern.offending_s` after a seen
 offence (`CrimeConcerns`, `ConcernChanged`, `JurisdictionEntered`). `mw_crime_bevy::concern::mirror_concern::<M>` puts the
-AI's marker on `PlayerBody` (wired with `AiConcerning` once the AI branch is merged); log `crime: concern ... on/off`.
+AI's marker (`AiConcerning`) on `PlayerBody`; log `crime: concern ... on/off`.
 
 Arrest (`sf_crime_bevy/src/arrest.rs`, LW14a): `CrimeHostSystems::Arrest` after the reports. `LawQuery::stance(player,
 guard, jurisdiction, wanted_known)` is AI29's read: the ladder over the guard's own jurisdiction's bounty (a record in
