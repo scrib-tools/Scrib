@@ -644,7 +644,10 @@ fn a_creature_whose_rig_sheet_fails_stays_a_walker() {
 /// 4-12 takes the flat 10 off, 12 on (its max: no roll), 10 again.
 #[test]
 fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
-    let (mut app, player) = armed();
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins(TunablesPlugin);
+    });
     let blade = tests_weapon_class::hold(&mut app, player, "zorp_blade");
     assert!(app.world().get::<Character>(blade).is_some());
     let npc = walker(&mut app, player, 1.2);
@@ -653,7 +656,10 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     assert!(!app.world().resource::<combat::CombatTuning>().weapon_damage, "off by default");
     for (on, want) in [(false, 10.0), (true, 12.0), (false, 10.0)] {
         app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.vitals.health.cur = 25.0;
-        app.world_mut().resource_mut::<combat::CombatTuning>().weapon_damage = on;
+        // As the console sets it: through the store, not the tuning it is copied to.
+        app.world_mut().write_message(SetTunable::new("mw.combat.weapon_damage.enabled", on.to_string(), SetBy::Console));
+        frames(&mut app, 2);
+        assert_eq!(app.world().resource::<combat::CombatTuning>().weapon_damage, on);
         let before = app.world().resource::<Log>().hits.len();
         let hits = strike(&mut app, npc, before + 1, 6);
         let hit = hits.last().expect("a hit").1;
