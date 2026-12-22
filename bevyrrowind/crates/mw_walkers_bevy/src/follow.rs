@@ -10,6 +10,9 @@
 //!   the navmesh (jumping, on a table, swimming) keeps the last aim; a walk without a path tries again after
 //!   `mw.ai.travel.retry_s`. The routine is paused as under a `GoTo`; a reaction, a talk or a greeting has the body
 //!   first, and the walk starts again from where it hands back. Nobody who follows says Hello ([`crate::greeting`]).
+//! - **The stop**: behind a leader who stands it stops early by what its body still glides
+//!   ([`crate::door_pass::brake_m`]), and then keeps its place ([`Following::holds`]): the next follower coming up
+//!   behind would else push it on into the leader. For a leader who walks it steps aside.
 //! - **Beside the leader** it stands and turns to them once it looks more than `ai.follow.face_deg` away
 //!   ([`face_leaders`]). The second follower on stands farther out: first is who set off first.
 //! - **Setting off** (`OpenMW` `aifollow.cpp` @ 4e718b50, 143-158 `mActive`): a follow of the actor's own record
@@ -56,15 +59,22 @@ pub(crate) struct Following {
     facing: Option<f32>,
     /// The follower's walking speed, m/s.
     walk: f32,
+    /// Stands beside a leader who stands: the others go round it.
+    holds: bool,
 }
 
 impl Following {
     pub(crate) fn new(id: DirectiveId, walk: f32) -> Self {
-        Self { id, pace: FollowPace::Stand, aim: None, retry_left: 0.0, facing: None, walk }
+        Self { id, pace: FollowPace::Stand, aim: None, retry_left: 0.0, facing: None, walk, holds: false }
     }
 
     pub(crate) fn set_walk(&mut self, walk: f32) {
         self.walk = walk;
+    }
+
+    /// Whether it keeps its place while it stands (`Avoider::holds`).
+    pub(crate) fn holds(&self) -> bool {
+        self.holds
     }
 
     /// Something else has the body: the walk starts again from where it hands back.
@@ -173,6 +183,8 @@ pub(crate) fn reached(at: &Location, end: Option<&Location>, t: &FollowTuning) -
 pub(crate) struct Step<'a> {
     pub at: &'a Location,
     pub yaw: f32,
+    /// How far its body glides on once it stops walking, m.
+    pub glide_m: f32,
     pub leader: Option<&'a Leader>,
     /// The tunables for its place behind the leader.
     pub tuning: &'a FollowTuning,
@@ -184,18 +196,23 @@ pub(crate) struct Step<'a> {
 /// One tick of the walk after the leader (module docs).
 pub(crate) fn step(f: &mut Following, s: &Step<'_>, nav: &mut NavCorridor, mut queries: Option<&mut NavQueries>, avoider: Option<&mut Avoider>) {
     f.retry_left = (f.retry_left - s.dt).max(0.0);
+    f.holds = false;
     let Some(leader) = s.leader.filter(|l| l.at.worldspace == s.at.worldspace) else {
         f.facing = None;
         f.stand(nav, queries);
         return;
     };
     let distance = s.at.pos.delta_f32(leader.at.pos).length();
-    let pace = follow_step(distance, f.pace, leader.speed > f.walk, s.tuning);
+    let leader_stands = leader.speed < s.tuning.match_share * f.walk;
+    let pace_at = |distance| follow_step(distance, f.pace, leader.speed > f.walk, s.tuning);
+    let glides_in = leader_stands && f.pace != FollowPace::Stand && pace_at(distance - s.glide_m) == FollowPace::Stand;
+    let pace = if glides_in { FollowPace::Stand } else { pace_at(distance) };
     if nav.failed.is_some() && f.aim.is_some() {
         f.retry_left = s.retry_s;
     }
     if pace == FollowPace::Stand || f.retry_left > 0.0 {
         f.stand(nav, queries);
+        f.holds = leader_stands;
         turn(f, s, leader);
         return;
     }

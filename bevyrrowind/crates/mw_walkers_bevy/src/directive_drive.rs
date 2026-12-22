@@ -708,8 +708,16 @@ pub(crate) fn drive_directives(
                 resume_wander(walker.as_deref_mut(), yaw);
                 continue;
             }
-            let step =
-                follow::Step { at: &at, yaw, leader: leader.as_ref(), tuning: &tuning, retry_s: travel.retry_s, meshes: meshes.as_deref(), dt };
+            let step = follow::Step {
+                at: &at,
+                yaw,
+                glide_m: crate::door_pass::brake_m(mover),
+                leader: leader.as_ref(),
+                tuning: &tuning,
+                retry_s: travel.retry_s,
+                meshes: meshes.as_deref(),
+                dt,
+            };
             follow::step(f, &step, nav, queries.as_deref_mut(), avoider.as_deref_mut());
             continue;
         }

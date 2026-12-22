@@ -1010,8 +1010,10 @@ fn drive(
     ) in &mut walkers
     {
         let walker = &mut *walker;
-        // Somebody on post is not pushed off it: the others go round. A reaction's stands step aside, as before one had a post.
-        let holds = walker.driver.planner.keeps_post() && body.driver(Channel::Pose) != Some(Part::Reaction);
+        // Somebody on post is not pushed off it: the others go round, as round a follower beside its leader. A reaction's
+        // stands step aside, as before one had a post.
+        let beside_leader = directive.and_then(|d| d.following()).is_some_and(crate::follow::Following::holds);
+        let holds = (walker.driver.planner.keeps_post() || beside_leader) && body.driver(Channel::Pose) != Some(Part::Reaction);
         if avoider.holds != holds {
             avoider.holds = holds;
         }

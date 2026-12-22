@@ -219,7 +219,7 @@ fn path_crosses(door: &Doorway, feet: Vec3, corners: impl Iterator<Item = Vec3>,
 
 /// How far the mover glides once its intent stands: the speed over its braking velocity spring
 /// (exponential decay, `v * halflife / ln 2`, the upper bound of the critically damped spring).
-fn brake_m(mover: &Mover) -> f32 {
+pub(crate) fn brake_m(mover: &Mover) -> f32 {
     let springs = &mover.params.springs;
     let halflife = springs.halflife_brake.unwrap_or(springs.halflife_velocity);
     mover.loco.motion.velocity.with_y(0.0).length() * halflife / std::f32::consts::LN_2

@@ -420,3 +420,22 @@ fn the_escort_distances_are_live_tunables() {
     let behind = gap(&app, e, player);
     assert!(behind < 6.0 && speed(&app, e) < 0.01 && escorts(&app, 1), "7.9 m by default: {behind} m");
 }
+
+/// Coming from far, at a run, it stops near the stand distance: alone, and with a second follower coming up behind it.
+#[test]
+fn from_far_it_stops_near_the_stand_distance() {
+    for second in [false, true] {
+        let (mut app, player) = room(at(12.0, 0.0));
+        let (behind, _) = spawn(&mut app, 1, Vec::new());
+        let (e, _) = spawn(&mut app, 2, Vec::new());
+        tell(&mut app, 2, 0, "", None);
+        wait(&mut app, 1);
+        if second {
+            tell(&mut app, 1, 0, "", None);
+        }
+        wait(&mut app, 8);
+        let (d, other) = (gap(&app, e, player), gap(&app, behind, player));
+        println!("second {second}: stands {d:.2} m from the player, the other {other:.2} m");
+        assert!((d - (STAND_M - BAND_M)).abs() < 0.3, "second {second}: it stands {d} m from the player");
+    }
+}
