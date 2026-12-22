@@ -133,6 +133,8 @@ fn unbuilt_actions_are_not_offered() {
         DefaultAction::Bash,
         // A dead body's search (`mw_rpg_bevy::body_loot`).
         DefaultAction::Loot,
+        // Books, notes and scrolls (`mw_rpg_bevy::reading`).
+        DefaultAction::Read,
     ];
     for r in ROWS {
         match r.available {
