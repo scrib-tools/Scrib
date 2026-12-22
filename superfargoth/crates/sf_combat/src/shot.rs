@@ -9,6 +9,28 @@ use sf_action::{CharacterId, RuleKey, TagId};
 use crate::fighter::Fighter;
 use crate::sheet::{HitRow, HitSource, Movesets};
 
+/// What a shot's hit is worth, fixed as it left: nothing its shooter takes in hand afterwards changes it. The host fills
+/// it and its rules read it back ([`crate::Contact::shot`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShotPower {
+    /// Damage at motion value 1, the strength counted in.
+    pub damage: f32,
+    /// x the row's poise damage, and x the push: the weapon's own.
+    pub poise: f32,
+    /// x the push: the shooter's skill.
+    pub skill: f32,
+    /// The weapon's traits, bits the host's rules define (what it is made of).
+    pub traits: u32,
+}
+
+impl ShotPower {
+    /// This damage and nothing else to tell.
+    #[must_use]
+    pub const fn new(damage: f32) -> Self {
+        Self { damage, poise: 1.0, skill: 1.0, traits: 0 }
+    }
+}
+
 /// A shot in flight, as far as its hit goes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shot {
@@ -23,8 +45,7 @@ pub struct Shot {
     pub row: HitRow,
     /// How far it was drawn, 0..=1.
     pub strength: f32,
-    /// Damage at motion value 1, the strength counted in.
-    pub attack: f32,
+    pub power: ShotPower,
     /// The sheet's hit feel weight class and hit-stop ease.
     pub feel: TagId,
     pub ease: f32,
@@ -33,7 +54,7 @@ pub struct Shot {
 impl Shot {
     /// The shot of row `hit` of `by`'s move `mov` ([`crate::CombatEvent::ShotReleased`]). `None`: no such row, or no shot.
     #[must_use]
-    pub fn of(movesets: &Movesets, by: &Fighter, player: bool, (mov, hit): (RuleKey, u8), strength: f32, attack: f32) -> Option<Self> {
+    pub fn of(movesets: &Movesets, by: &Fighter, player: bool, (mov, hit): (RuleKey, u8), strength: f32, power: ShotPower) -> Option<Self> {
         let sheet = movesets.sheets.get(&by.moveset)?;
         let row = *sheet.moves.moves.get(&mov)?.hits.get(usize::from(hit))?;
         (row.source == HitSource::Shot).then(|| Self {
@@ -44,7 +65,7 @@ impl Shot {
             hit,
             row,
             strength,
-            attack,
+            power,
             feel: sheet.feel,
             ease: sheet.hit_stop.ease,
         })

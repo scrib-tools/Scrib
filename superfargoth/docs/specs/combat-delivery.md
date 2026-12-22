@@ -146,9 +146,17 @@ game sheet draws yet and nothing launches a shot.
 - A hit row with `source: Shot` is not swept: as its window opens, `CombatEvent::ShotReleased` (message `sf_combat_bevy::ShotReleased`) tells the host to
   launch. A stagger, a dodge or death before that: no event, no stamina paid.
 - `sf_combat::Shot` is what a flight carries (shooter as it let go, row, strength, damage, blame); the message `LandShot` lands it on the next combat
-  step: side and guard arc from the flight's direction, hit-stop on the victim alone, dead or gone shooters still credited. `Contact.attack` holds the
-  shot's own damage with the strength counted in. A shooter whose entity is gone gets no `HitLanded` message (the damage still lands).
+  step: side and guard arc from the flight's direction, hit-stop on the victim alone, dead or gone shooters still credited. `Contact.shot` holds the
+  shot's own numbers (`ShotPower`), the strength counted in. A shooter whose entity is gone gets no `HitLanded` message (the damage still lands).
 - `SheetDef.include: [(sheet, moves, reactions)]` takes named moves from another sheet, so rolls, the drink and casts are written once.
+
+**Built, the bow's sheet (S2, second half, 2026-12-22; decided by the agents, owner to confirm):** headless tests on made-up clips; no weapon class
+plays it, so a bow still swings as the sword does.
+- `bow.ron`: Light and Heavy both draw; roll, backstep, drink, casts and reactions are included from the sword's sheet. No guard: Guard will aim (S4).
+- The `Shoot` section is cut at `Max Attack` into `.draw`, `.hold` (one frame) and `.loose`; `cook_shot` takes the least and full draw and the release
+  from the clips' keys, and opens the loose's cancels after the release by the melee cook's `mw.combat.clips.cancel.*`.
+- `Shot.power` (`ShotPower`) fixes damage, poise, skill and the weapon's trait bits (normal, silver) at the release.
+- Sheathing waits for a running draw (as for a drink); only a dodge, a stagger or death breaks it off. This differs from "sheathing cancels" below.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

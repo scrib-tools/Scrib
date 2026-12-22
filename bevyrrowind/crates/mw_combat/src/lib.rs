@@ -107,20 +107,32 @@ pub fn parse_sheet(sheet: &str) -> Result<SheetDef, SheetError> {
     ron.from_str(sheet).map_err(|e| SheetError { sheet: "?".into(), mov: None, message: e.to_string() })
 }
 
-/// Every slot `sheet` names (moves and reactions), sorted and deduplicated: the host looks up a
-/// clip for each.
+/// [`parse_sheet`] with what the sheet includes filled in ([`SheetDef::resolve`]); `read`: the text of a sheet of
+/// `combat/movesets/`, by name.
 ///
 /// # Errors
-/// The sheet's RON doesn't parse.
+/// The RON doesn't parse, or an include names a sheet or a move that isn't there.
+pub fn read_sheet(sheet: &str, read: &dyn Fn(&str) -> Result<String, String>) -> Result<SheetDef, SheetError> {
+    let mut def = parse_sheet(sheet)?;
+    def.resolve(&|name| parse_sheet(&read(name)?).map_err(|e| e.message))?;
+    Ok(def)
+}
+
+/// The shipped text of the sheet file `name`, for tests and viewers.
+///
+/// # Errors
+/// None: a missing shipped file panics, as every shipped file does.
+#[allow(clippy::unnecessary_wraps)] // [`read_sheet`]'s reader
+pub fn shipped_sheet(name: &str) -> Result<String, String> {
+    Ok(mw_base::GAME.text(&weapon_classes::sheet_path(name)))
+}
+
+/// Every slot `sheet` names (moves and reactions, its includes from the shipped sheets), sorted and deduplicated.
+///
+/// # Errors
+/// [`read_sheet`]'s.
 pub fn sheet_slots(sheet: &str) -> Result<Vec<String>, SheetError> {
-    let def = parse_sheet(sheet)?;
-    let guard = def.guard_hit.into_iter().chain(def.guard_break);
-    // A knockdown's get-up (C2c) is a slot of its own.
-    let reactions = def.reactions.into_values().chain(guard).flat_map(|r| std::iter::once(r.slot).chain(r.get_up.map(|g| g.slot)));
-    let mut out: Vec<String> = def.moves.values().flat_map(|m| m.slots.iter().cloned()).chain(reactions).collect();
-    out.sort();
-    out.dedup();
-    Ok(out)
+    Ok(read_sheet(sheet, &shipped_sheet)?.slots())
 }
 
 /// A fighter with `sheet`'s weapon: full `health` and stamina from `fatigue`, a hurt capsule of
@@ -321,7 +333,7 @@ mod tests {
                 direction: Default::default(),
                 side: sf_combat::Side::Front,
                 defender_state: DefenderState { guarded: true, ..DefenderState::default() },
-                attack: None,
+                shot: None,
             };
             for n in 1..=20 {
                 let o = rules.resolve_contact(&c, &a, &d);

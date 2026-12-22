@@ -463,8 +463,10 @@ pub(crate) fn traversal(
         }
         (Some((p, key, clip)), current) => {
             let current = current.map(|t| *t);
-            // The next slot of the same move's chain starts where the previous clip ended.
+            // The next slot of the same move's chain starts where the previous clip ended (an upper-body move's playhead
+            // is its slot's own: it starts at 0 again).
             let offset = match current {
+                _ if upper => 0.0,
                 Some(t) if t.rule == out.rule && t.since == character.state.started && out.chain > t.chain => t.offset + slots.duration(t.clip),
                 _ => 0.0,
             };
@@ -527,6 +529,8 @@ fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32, mon
         root_motion: RootMotionMode::Progress,
         blend_in,
         blend_out: TRAVERSAL_BLEND_OUT,
+        // The move ends an upper-body clip, not the clip's end: a held draw stays bent on its one frame.
+        hold_end: montage == UPPER_SLOT,
         priority: 1,
         ..SlotRequest::new(MontageClip::Bound(clip))
     };

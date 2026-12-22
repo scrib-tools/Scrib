@@ -131,7 +131,7 @@ fn a_stagger_ends_a_draw_or_a_loose_before_its_shot() {
 }
 
 fn shot(w: &World, by: &Fighter, attack: f32) -> Shot {
-    Shot::of(&w.movesets, by, false, (w.key("loose"), 0), 0.25, attack).expect("the loose has a shot row")
+    Shot::of(&w.movesets, by, false, (w.key("loose"), 0), 0.25, sf_combat::ShotPower::new(attack)).expect("the loose has a shot row")
 }
 
 /// The shot carries its own numbers: the shooter has no swing, stands behind the victim, is dead or gone.

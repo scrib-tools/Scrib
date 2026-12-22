@@ -104,10 +104,9 @@ pub struct Contact {
     pub direction: Vec3,
     pub side: Side,
     pub defender_state: DefenderState,
-    /// A shot's damage at motion value 1, fixed as it left the hand and its strength counted in ([`crate::Shot`]);
-    /// `None`: the attacker's own numbers.
+    /// What a shot left with ([`crate::Shot`]); `None`: a blow, by the attacker's own numbers.
     #[serde(default)]
-    pub attack: Option<f32>,
+    pub shot: Option<crate::ShotPower>,
 }
 
 /// What a contact does.
@@ -227,7 +226,7 @@ impl CombatRules for StandardRules {
     }
 
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
-        let attack = c.attack.unwrap_or(attacker.offense.attack * c.strength);
+        let attack = c.shot.map_or(attacker.offense.attack * c.strength, |s| s.damage);
         let mut total = attack * c.mv * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
         let guarded = c.defender_state.guarded;
         if guarded {

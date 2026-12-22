@@ -77,5 +77,5 @@ pub use sheet::{
     At, CompiledSheet, Costs, Defaults, DrawDef, DrawSpec, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitSource, HitStopDef, IncludeDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError, UseItemDef,
     SlotSpan, WeaponDef, WindowDef, compile, load,
 };
-pub use shot::{Shot, ShotContact};
+pub use shot::{Shot, ShotContact, ShotPower};
 pub use step::{Body, CombatCtx, CombatEvent, CombatOutput, GuardResult, HOSTILE_RANGE, SocketSource, SocketTracks, Trail, Unit, WhiffReason, gate, hurt_pose, step};

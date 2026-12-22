@@ -755,7 +755,7 @@ struct Blow {
     move_key: RuleKey,
     hit: u8,
     strength: f32,
-    attack: Option<f32>,
+    shot: Option<crate::ShotPower>,
     row: HitRow,
     point: Vec3,
     limb: Option<u16>,
@@ -780,7 +780,7 @@ impl Blow {
             move_key: s.mov,
             hit: s.hit,
             strength: s.strength,
-            attack: Some(s.attack),
+            shot: Some(s.power),
             row: s.row,
             point: c.point,
             limb: None,
@@ -823,7 +823,7 @@ fn resolve<R: CombatRules + ?Sized>(
         move_key: sw.mov,
         hit: p.hit,
         strength: sw.plan.strength,
-        attack: None,
+        shot: None,
         row: p.row,
         point: p.point,
         limb: p.limb,
@@ -881,7 +881,7 @@ fn land<R: CombatRules + ?Sized>(
         direction: toward,
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
-        attack: p.attack,
+        shot: p.shot,
     };
     let mut outcome = rules.resolve_contact(&contact, &p.by, d.fighter);
     scale_by_difficulty(&mut outcome, ctx.difficulty, p.player, d.player);

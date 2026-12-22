@@ -523,6 +523,16 @@ pub fn strike_keys(clips: &PlayerClips, slot: &str) -> Option<mw_combat::windows
         .ok()
 }
 
+/// The keys of a launcher's draw and loose slots off their baked clips (C8b). `None`: a clip is missing or lacks them.
+pub fn shot_keys(clips: &PlayerClips, draw: &str, loose: &str) -> Option<mw_combat::windows::ShotKeys> {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_RELEASE};
+    let clip = |s: &str| clips.slots.iter().find(|c| c.slot == s).map(|c| &c.clip);
+    let (draw, loose) = (clip(draw)?, clip(loose)?);
+    let charge = draw.events.iter().find(|e| e.name == ATTACK_CHARGE)?;
+    let release = loose.events.iter().find(|e| e.name == ATTACK_RELEASE)?.time;
+    Some(mw_combat::windows::ShotKeys { min_attack: charge.time, max_attack: charge.end?, release, loose_len: loose.duration })
+}
+
 /// Compiles the sword sheet against `clips`' lengths, its Morrowind swings cooked from their clips' keys
 /// ([`strike_keys`], `mw_combat::windows::cook_sheet`; warnings and errors logged).
 pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
@@ -537,7 +547,7 @@ pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams
 /// [`load_sheet_with`] for the sheet `text`.
 fn compile_sheet(text: &str, clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    let mut def = match mw_combat::parse_sheet(text) {
+    let mut def = match clips.files.sheet(text) {
         Ok(def) => def,
         Err(e) => {
             warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);
@@ -545,7 +555,8 @@ fn compile_sheet(text: &str, clips: &PlayerClips, p: &mw_combat::windows::Window
         }
     };
     let cooked = mw_combat::windows::cook_sheet(&mut def, &|slot| strike_keys(clips, slot), p);
-    info!("combat: sheet {} cooks {cooked:?} from the clips' text keys", def.id);
+    let shots = mw_combat::windows::cook_shot(&mut def, &|draw, loose| shot_keys(clips, draw, loose), p);
+    info!("combat: sheet {} cooks {cooked:?} and shots {shots:?} from the clips' text keys", def.id);
     match sf_combat::compile(&def, &len) {
         Ok(sheet) => {
             for w in &sheet.warnings {
@@ -721,9 +732,13 @@ pub struct HeldPoints(pub std::sync::Arc<ReadPoints>);
 /// [`HeldPoints`]' reader: an item's model vertices in its mount's frame.
 pub type ReadPoints = dyn Fn(&sf_character::HeldItem) -> Option<Vec<bevy_math::Vec3>> + Send + Sync;
 
-/// Fitted blades by item model (each model read once).
+/// Fitted blades by sheet, item and model (each read once per sheet, whose segment they are fitted from), and the sheet
+/// each combatant's blade was last fitted from.
 #[derive(Resource, Default)]
-pub struct BladeFits(std::collections::HashMap<String, Option<WeaponShape>>);
+pub struct BladeFits {
+    fits: std::collections::HashMap<(sf_action::MovesetKey, String), WeaponShape>,
+    worn: std::collections::HashMap<Entity, sf_action::MovesetKey>,
+}
 
 /// The blade a combatant swings for what it holds: its sheet's segment refitted to the main-hand
 /// item's reach (`sf_combat::WeaponShape::fit`), the sheet's own when it holds none or no fit.
@@ -735,35 +750,41 @@ pub fn held_blade(sheet: WeaponShape, held: &[sf_character::HeldItem], points: i
 
 /// BG-136: each combatant's blade follows the weapon its character shows (`HeldProps`, on the
 /// combatant or on its avatar child): the main-hand item's model refitted from the sheet's
-/// segment once per model ([`BladeFits`]); one log line per fit.
+/// segment once per model ([`BladeFits`]); one log line per fit. A new sheet refits it too: [`arm`] puts the
+/// sheet's own blade back, and the props may have changed long before (BG-397).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn fit_blades(
     points: Option<Res<HeldPoints>>,
     data: Res<CombatData>,
     mut fits: ResMut<BladeFits>,
-    held: Query<(Entity, &sf_character_bevy::HeldProps, Option<&ChildOf>), Changed<sf_character_bevy::HeldProps>>,
+    held: Query<(Entity, Ref<sf_character_bevy::HeldProps>, Option<&ChildOf>)>,
     mut combatants: Query<&mut Combatant>,
 ) {
     let Some(points) = points else { return };
+    let BladeFits { fits, worn } = &mut *fits;
+    worn.retain(|&e, _| combatants.contains(e));
     for (entity, props, parent) in &held {
         let owner = if combatants.contains(entity) { entity } else if let Some(p) = parent.filter(|p| combatants.contains(p.parent())) { p.parent() } else { continue };
         let Ok(mut c) = combatants.get_mut(owner) else { continue };
-        let Some(sheet) = data.movesets.sheets.get(&c.fighter.moveset).map(|s| s.weapon) else { continue };
+        let moveset = c.fighter.moveset;
+        if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
+            continue;
+        }
+        let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
+        worn.insert(owner, moveset);
         let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
         let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
-        let weapon = match main {
-            Some(item) => *fits.0.entry(format!("{}|{}", item.item, item.model)).or_insert_with(|| {
+        let weapon = main.map_or(sheet, |item| {
+            *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
                 let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
                 if let Some(id) = fitted {
                     info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
                 } else {
                     info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
                 }
-                Some(w)
-            }),
-            None => None,
-        }
-        .unwrap_or(sheet);
+                w
+            })
+        });
         if c.fighter.weapon != weapon {
             c.fighter.weapon = weapon;
         }
