@@ -1,4 +1,4 @@
-//! `IN49b`: the touch lab as the player meets it. The shipped level, records and texts, the bodies `level::spawn` makes, the
+//! `IN49b`, `IN34`: the touch lab as the player meets it. The shipped level, records and texts, the bodies `level::spawn` makes, the
 //! game's focus ray and prompt, a tap of the interact button (CONTRIBUTING "A check is proven reachable first"). No install is
 //! needed: the items the records name are made up here under the real ids.
 
@@ -13,13 +13,18 @@ use mw_rpg_bevy::effects::test_records::spell_db;
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::stats::MwStats;
 use sf_audio_bevy::{AudioCues, PlaySound};
-use sf_interaction_bevy::OutcomeRequested;
+use sf_interaction_bevy::sf_interaction::DOOR_STATE_OWNER;
+use sf_interaction_bevy::{DoorPivots, Doors, LinkReport, OutcomeRequested};
+use sf_controller::ProbeQuery;
+use sf_physics_bevy::PhysicsPlugin;
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_script_bevy::ScriptsPlugin;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, Stats};
 use sf_tunables_bevy::TunablesPlugin;
 use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_world::PlacementId;
+use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 use tes3::esp::{Alchemy, Ingredient, MiscItem};
 
 use super::aim_tests::{look, stand};
@@ -78,8 +83,15 @@ fn items() -> Arc<RecordDb> {
 
 /// The player at the lab's start with an empty bag.
 fn lab() -> App {
+    lab_with(WorldOverlay::default())
+}
+
+/// As [`lab`], over what a save kept of its objects.
+fn lab_with(saved: WorldOverlay) -> App {
     let mut app = App::new();
-    app.add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin))
+    app.add_plugins((TimePlugin, PhysicsPlugin::default(), TunablesPlugin, ScriptsPlugin))
+        .insert_resource(ActiveWorldspace(Some(worldspace("touch-lab"))))
+        .insert_resource(saved)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .init_resource::<Toasts>()
@@ -105,8 +117,10 @@ fn lab() -> App {
     mw_interaction_bevy::add_with_defs(&mut app, FurnitureDefs::default());
     mw_rpg_bevy::use_outcome::add(&mut app);
     sf_level_bevy::points::add(&mut app, &level);
-    stand(&mut app, level);
+    link_names::add(&mut app, &level);
+    // As the game: the records are in before the level stands (the gate's def makes its body one that moves).
     mw_interaction_bevy::data::insert_records(&mut app, &records());
+    stand(&mut app, level);
     app.world_mut().spawn(PlayerBody);
     frames(&mut app, 6);
     app
@@ -186,7 +200,7 @@ fn drain(app: &mut App, name: &str, by: f32) {
 #[test]
 fn the_labs_records_and_texts_have_no_issue() {
     let app = lab();
-    let data = app.world().resource::<sf_interaction_bevy::InteractionData>();
+    let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
     assert_eq!(kit.checks.len(), 1);
@@ -263,6 +277,107 @@ fn the_shrine_says_why_it_does_not_bless_twice() {
     assert_eq!(prompt(&app), offers("Pray", "Shrine", None), "offered all the same");
     tap(&mut app, false);
     assert_eq!(noticed(&mut app), notice("You are still blessed. Come back later.", None));
+}
+
+fn gate_id() -> PlacementId {
+    link_names::names(&shipped()).find(|(n, _)| n == "level:touch-lab/gate").expect("the gate has a name").1
+}
+
+/// Whether a ray of 2 m meets the gate's body.
+fn meets_gate(app: &App, from: Vec3, dir: Vec3) -> bool {
+    let ws = worldspace("touch-lab");
+    let world = app.world().resource::<Physics>().world(&ws).expect("the level's bodies");
+    let hit = world.probe(Layer::STATIC).cast(&ProbeQuery::ray(WorldPos::from_f64(from.as_dvec3()), dir, 2.0));
+    hit.and_then(|(body, _)| app.world().resource::<FocusBodies>().get(&ws, body)).is_some_and(|b| b.placement == gate_id())
+}
+
+/// The gateway is blocked by the closed leaf; the open one stands along its west side.
+fn shut_open(app: &App) -> (bool, bool) {
+    (meets_gate(app, Vec3::new(8.0, 1.0, 1.0), Vec3::NEG_Z), meets_gate(app, Vec3::new(8.0, 1.0, -1.0), Vec3::NEG_X))
+}
+
+/// Where the gate's mesh is and how far it is turned, degrees.
+fn gate(app: &App) -> (Vec3, f32) {
+    let id = gate_id();
+    let entity = app.world().resource::<DoorPivots>().get(id).expect("the gate's mesh follows its leaf");
+    let (cell, t) = (app.world().get::<CellCoord>(entity).expect("a cell"), app.world().get::<Transform>(entity).expect("a pose"));
+    let at = sf_world_bevy::from_grid(cell, t);
+    (WorldPos::from_f64(bevy::math::DVec3::ZERO).delta_f32(at), t.rotation.to_euler(EulerRot::YXZ).0.to_degrees())
+}
+
+fn gate_open(app: &App) -> bool {
+    app.world().resource::<Doors>().get(gate_id()).expect("a door").state.open
+}
+
+#[test]
+fn the_lever_opens_the_gate_and_closes_it() {
+    let mut app = lab();
+    let (closed, turned) = gate(&app);
+    assert!(closed.distance(Vec3::new(8.0, 0.0, 0.0)) < 1e-3 && turned.abs() < 0.1, "{closed} {turned}");
+    assert_eq!(shut_open(&app), (true, false));
+    face(&mut app, "lever");
+    assert_eq!(prompt(&app), offers("Pull", "Lever", None));
+    tap(&mut app, false);
+    assert!(gate_open(&app));
+    assert_eq!(prompt(&app), offers("Push back", "Lever", None));
+    frames(&mut app, 3 * 60);
+    let (open, turned) = gate(&app);
+    assert!(open.distance(Vec3::new(7.0, 0.0, -1.0)) < 0.02, "turned about its west edge, away from the row: {open}");
+    assert!((turned - 90.0).abs() < 1.0, "{turned}");
+    assert_eq!(shut_open(&app), (false, true), "the way is free");
+
+    tap(&mut app, false);
+    assert!(!gate_open(&app));
+    frames(&mut app, 3 * 60);
+    let (shut, turned) = gate(&app);
+    assert!(shut.distance(closed) < 0.02 && turned.abs() < 1.0, "{shut} {turned}");
+    assert_eq!(shut_open(&app), (true, false));
+    assert_eq!(prompt(&app), offers("Pull", "Lever", None));
+    assert!(app.world().resource::<Messages<LinkReport>>().is_empty(), "every name is known");
+}
+
+/// The gate and its lever stand after a load as they were left.
+#[test]
+fn an_open_gate_is_in_the_save() {
+    let mut app = lab();
+    face(&mut app, "lever");
+    tap(&mut app, false);
+    let saved = app.world().resource::<WorldOverlay>().clone();
+    assert!(saved.0.read().unwrap().state(gate_id(), DOOR_STATE_OWNER).is_some());
+    let mut app = lab_with(saved);
+    assert!(gate_open(&app));
+    let (open, _) = gate(&app);
+    assert!(open.distance(Vec3::new(7.0, 0.0, -1.0)) < 0.02, "{open}");
+    assert_eq!(shut_open(&app), (false, true));
+    face(&mut app, "lever");
+    assert_eq!(prompt(&app), offers("Push back", "Lever", None));
+}
+
+#[test]
+fn the_button_rings_the_bell() {
+    let mut app = lab();
+    face(&mut app, "button");
+    assert_eq!(prompt(&app), offers("Press", "Button", None));
+    tap(&mut app, false);
+    let (told, heard) = noticed(&mut app);
+    assert_eq!(told, ["The bell rings out."]);
+    assert_eq!(heard, ["Item Misc Up", "Item Armor Heavy Down"].map(|s| RecordId::new(s).as_str().to_owned()));
+    assert_eq!(prompt(&app), None, "still in");
+    frames(&mut app, 2 * 60);
+    assert_eq!(prompt(&app), offers("Press", "Button", None), "out again");
+    face(&mut app, "bell");
+    assert_eq!(prompt(&app), None, "it still rings");
+}
+
+#[test]
+fn the_stuck_lever_says_why_it_does_not_move() {
+    let mut app = lab();
+    face(&mut app, "stuck lever");
+    assert_eq!(prompt(&app), offers("Pull", "Rusty lever", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("The lever has rusted in place. It does not move.", None));
+    assert!(app.world().resource::<Uses>().0.is_empty());
+    assert!(!gate_open(&app), "it works nothing");
 }
 
 /// The ids `touch.ron` names are the real game's. Only where there is an install.

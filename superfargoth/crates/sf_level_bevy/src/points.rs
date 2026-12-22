@@ -29,6 +29,14 @@ pub struct Point {
     pub def: RecordId,
 }
 
+impl Point {
+    /// What the data layers resolve its def by.
+    #[must_use]
+    pub fn facts(&self) -> ObjectFacts {
+        ObjectFacts { record: self.def.clone(), model: None, class: TagId::of("level") }
+    }
+}
+
 /// The level's hook objects and the data generation they were last indexed at.
 #[derive(Resource, Debug, Default)]
 pub struct LevelPoints {
@@ -73,8 +81,7 @@ pub fn index(world: &mut World) {
     };
     let points = world.resource::<LevelPoints>().points.clone();
     for p in &points {
-        let facts = ObjectFacts { record: p.def.clone(), model: None, class: TagId::of("level") };
-        let resolved = world.resource_mut::<InteractionData>().resolve(&facts, None);
+        let resolved = world.resource_mut::<InteractionData>().resolve(&p.facts(), None);
         let Resolved::Data(def) = resolved else {
             warn!("level interaction point {}: no data def {} (not loaded, or it removes every use)", p.placement.0, p.def);
             continue;

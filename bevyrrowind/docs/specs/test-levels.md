@@ -181,12 +181,13 @@ it is gone (BG-218). Kit `object-use.kit.ron`: `restart` (Alt+5: he puts back wh
 validates and the cup fills its role, clips and marks on the last bake, seat facing, where he stands for the cup from the spawn and
 from the chair, the walks on the level navmesh); the round on a drawn body is `mw_walkers_bevy` `activity_tests`.
 
-## Touch lab (built, IN49b, 2026-12-22)
+## Touch lab (built, IN49b, IN34, 2026-12-22)
 
-`levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH. Five
-greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`: bell, supply
-crate, basin (two uses), cookpot, shrine. What each does is its `sf.interact.outcome` record; there is no lab module and the kit has
-only the questions. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
+`levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH.
+Greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`, west to east:
+stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate. What each does is its `sf.interact.outcome`
+record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
+only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
 object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
 keys, the bag, pools, toasts and sounds after each).
 

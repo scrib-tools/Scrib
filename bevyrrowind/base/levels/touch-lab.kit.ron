@@ -4,10 +4,11 @@ Kit(
   title: "Touch lab",
   sections: [],
   checks: [
-    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key", questions: [
-      "Does each of the five objects show its name and what you can do with it when you aim at it?",
+    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key; pull the lever and push it back while you watch the gate, and press the button while the bell is still", questions: [
+      "Does each object show its name and what you can do with it when you aim at it?",
       "Is it clear after each use what happened (the message, the sound, the items in your bag)?",
-      "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice)?",
+      "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice, the stuck lever)?",
+      "Do the lever and the button do what you expect: the gate opens and closes, the bell rings?",
     ]),
   ],
 )

@@ -90,7 +90,7 @@ A chain of links ends after a tunable number of steps.
   toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
   and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
 - **Not yet**: `effect`, `clip`, `opens` (one logged issue per record).
-- **Test level `touch-lab`**: five objects, all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
+- **Test level `touch-lab`**: nine objects (four of them IN34's), all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
   exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
   the game's general one is told.
 - A timed state saved and loaded has the time left at its last change, not at the unload: the unload's blob is not
@@ -113,4 +113,11 @@ A chain of links ends after a tunable number of steps.
 - **Chains** end at a link passed already or after `interact.link.max_steps` (8, 1-32, Guess) links, one report per data rebuild.
 - **Absent target**: per link the last verb waits. `LinkPended` asks the host to save it (`PendingLinks`, overlay owner `link`,
   on the target), `LinkPendingRest` on the target's insert gives it back, `LinkSettled` clears it.
-- Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`.
+- **The game's part** (2026-12-22): `mw_interaction_bevy::links` saves the waiting uses (owner `link`, class `State`), hands them
+  back on each insert, warns each `LinkReport` and knows `ref:<content file>#<index>`; a level adds `level:<level>/<name>` for its
+  hook objects and named `placed` records (`mw_exterior_bevy` `level/link_names.rs`).
+- **A level's gate**: `level::spawn` gives an object whose def has a door slot a kinematic body in `DoorBodies` and a
+  `DoorPivot`. Its rest is saved as any door's (`door::save_rest`) and restored on its first insert (`object_states`). A def that
+  gets its door slot in a live reload swings after the next start.
+- **Shown in `touch-lab`**: a lever and its gate, a button and the bell, a stuck lever that says why; only records.
+- Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`; no link in the real game's data yet.

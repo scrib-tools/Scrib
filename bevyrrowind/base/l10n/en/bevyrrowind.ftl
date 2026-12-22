@@ -372,6 +372,10 @@ object-touch-supplies = Supply crate
 object-touch-basin = Basin
 object-touch-cookpot = Cookpot
 object-touch-shrine = Shrine
+object-touch-lever = Lever
+object-touch-gate = Gate
+object-touch-button = Button
+object-touch-stuck-lever = Rusty lever
 touch-bell-rung = The bell rings out.
 touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
 touch-basin-drunk = Cool water. You feel less tired.
@@ -379,6 +383,7 @@ touch-basin-filled = You fill the bottle.
 touch-cookpot-cooked = The brew thickens into a potion.
 touch-shrine-prayed = You feel blessed.
 touch-shrine-blessed = You are still blessed. Come back later.
+touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
 
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...

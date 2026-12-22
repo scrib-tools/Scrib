@@ -52,6 +52,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   objects when a use of its source counted (`sf_interaction_bevy/src/link.rs`, after the outcomes): a `ScriptActivate` by the same actor, so the target's gates run and its scripts
   do not; a verb the target does not offer now is silent. The lever's position is a state of its own outcome. Names are the host's (`LinkNames`). Loops and chains over
   `interact.link.max_steps` end with one report; an absent target owes each link's last verb (`PendingLinks`).
+  The game (`mw_interaction_bevy/src/links.rs`) keeps those in the overlay (owner `link`) and names references `ref:<content file>#<index>`; a level names its objects `level:<level>/<name>` (`mw_exterior_bevy/src/level/link_names.rs`).
+  A level object whose def has a door slot swings: kinematic body in `DoorBodies` and a `DoorPivot` from `level::spawn`, its rest saved by `door::save_rest`, restored in `object_states.rs`. Shown in `touch-lab`: lever and gate, button and bell, a stuck lever.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
