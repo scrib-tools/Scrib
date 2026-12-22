@@ -57,7 +57,7 @@ def locked():
     """Whether the lock-on dot is on somebody."""
     marks = named('lock marker')
     r = marks and call('world.get_components', {'entity': marks[0], 'components': [SHOWN]}).get('result')
-    return bool(r and flat(r['components'].get(SHOWN, [False]))[0])
+    return bool(r and one(r['components'].get(SHOWN, False)))
 
 
 def kill(name, seconds=90):

@@ -36,9 +36,9 @@ if __name__ == '__main__':
     step('the world is there', until(in_world, 60))
     step('the damaged file is still there', bad.exists())
     key('Escape')
-    step('the Load list opens', click('Load game', True) and until(lambda: find('Saved 20'), 10), words()[:30])
+    step('the Load list opens', click('Load game', True) and until(lambda: find('Damaged save'), 10), words()[:30])
     shot('damaged-list')
-    step('the newest row, the damaged save, is chosen', click('Saved 20'))
+    step('the newest row, the damaged save, is chosen', click('Damaged save'))
     if not find('instead?'):
         click('Load', True)
     line = said(r'instead\?', 10)
