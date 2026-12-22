@@ -4,7 +4,7 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 
 - 2026-12-22 People and animals no longer sink through a house's floor when you walk in through its door again (BG-424, likely BG-226).
 - 2026-12-22 You hear your own footsteps, and those of people in a fight, by the boots worn (BG-317; tests only, not heard yet).
-- 2026-12-22 Creatures hurt as much as their own record says: a rat a little, a daedroth a lot; before, every bite took the same 10 health (BG-423; tests only so far).
+- 2026-12-22 Creatures hit as hard as the maximum in their own record; before, every bite took the same 10 health (BG-423). A cave rat's maximum is 10 too, so it still kills a new character: open.
 - 2026-12-22 Creatures bite with the head or claw in front of them instead of a swinging tail, and only from where it reaches (BG-422). Step behind one in a fight and it still knows you are there (BG-419). Tests only so far.
 - 2026-12-22 A creature with a narrow attack turns to you when you stand at its side; before, it could stop attacking for good (BG-420; tests only). The dev build starts faster (BG-391).
 - 2026-12-22 The player no longer walks through people: they block him and he slides round them (BG-28).
