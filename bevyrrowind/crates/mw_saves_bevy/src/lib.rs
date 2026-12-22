@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(rpg.state.world.quests.stage(&quest), 100);
         // Three rats died, one of them unseen by its script (`mw/deaths`).
         rpg.state.deaths.counts.insert(RecordId::new("rat_cave_fgrh"), 3);
-        rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 11));
+        rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 0xB));
         let before = rpg.state.clone();
         let mut app = app(root.clone(), rpg);
         app.world().resource::<WorldOverlay>().0.write().unwrap().remove(TAKEN);
