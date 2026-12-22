@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use bevy_asset::{AssetServer, Handle, UntypedHandle};
 use bevy_camera::primitives::Aabb;
@@ -125,36 +125,53 @@ pub trait PlacementSpawner: Send + Sync + 'static {
 
 /// Hooks by class. Defaults: [`StaticSpawner`] for every class but
 /// `Marker` (nothing to draw); no uncooked hook.
+///
+/// A class has one base spawner ([`Self::set`]) and any number of wrappers around it ([`Self::wrap`]: an item's
+/// physics pivot, a door's). Every base hands models the bake didn't cook to the uncooked hook, so the wrappers
+/// wrap those too, whenever the hook is set (BG-384, BG-387). A clone shares the uncooked hook.
 #[derive(Resource, Clone)]
 pub struct PlacementSpawners {
     by_class: HashMap<PlacementClass, Arc<dyn PlacementSpawner>>,
     default: Option<Arc<dyn PlacementSpawner>>,
-    uncooked: Option<Arc<dyn PlacementSpawner>>,
-    /// [`Self::fold_uncooked`] ran: the class spawners serve uncooked models too.
-    folded: bool,
+    uncooked: UncookedSlot,
 }
 
-/// A class's spawner that hands uncooked models to the uncooked hook ([`PlacementSpawners::fold_uncooked`]).
+/// The uncooked hook, shared by every class's base spawner.
+#[derive(Clone, Default)]
+struct UncookedSlot(Arc<RwLock<Option<Arc<dyn PlacementSpawner>>>>);
+
+impl UncookedSlot {
+    fn get(&self) -> Option<Arc<dyn PlacementSpawner>> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// `cooked` as a class's base: it draws what the bake cooked, the hook the rest.
+    fn under(&self, cooked: Arc<dyn PlacementSpawner>) -> Arc<dyn PlacementSpawner> {
+        Arc::new(UncookedFallback { cooked, uncooked: self.clone() })
+    }
+}
+
+/// A class's base spawner that hands uncooked models to the uncooked hook; without one they spawn nothing.
 struct UncookedFallback {
     cooked: Arc<dyn PlacementSpawner>,
-    uncooked: Arc<dyn PlacementSpawner>,
+    uncooked: UncookedSlot,
 }
 
 impl UncookedFallback {
-    fn pick(&self, model: Option<&LoadedModel>) -> &Arc<dyn PlacementSpawner> {
-        if matches!(model, Some(LoadedModel::Uncooked(_))) { &self.uncooked } else { &self.cooked }
+    fn pick(&self, model: Option<&LoadedModel>) -> Option<Arc<dyn PlacementSpawner>> {
+        if matches!(model, Some(LoadedModel::Uncooked(_))) { self.uncooked.get() } else { Some(self.cooked.clone()) }
     }
 }
 
 impl PlacementSpawner for UncookedFallback {
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
-        self.pick(cx.model).spawn(world, cx, placement)
+        self.pick(cx.model).map_or(0, |s| s.spawn(world, cx, placement))
     }
     fn needs_model(&self, placement: &IndexedPlacement) -> bool {
         self.cooked.needs_model(placement)
     }
     fn prepare(&self, assets: &AssetServer, placement: &IndexedPlacement, model: Option<&LoadedModel>) -> Option<UntypedHandle> {
-        self.pick(model).prepare(assets, placement, model)
+        self.pick(model)?.prepare(assets, placement, model)
     }
     // Activation never went by the model: it stays the class's.
     fn activate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
@@ -168,18 +185,34 @@ impl PlacementSpawner for UncookedFallback {
 impl Default for PlacementSpawners {
     fn default() -> Self {
         let mut by_class: HashMap<PlacementClass, Arc<dyn PlacementSpawner>> = HashMap::new();
-        let statics: Arc<dyn PlacementSpawner> = Arc::new(StaticSpawner);
+        let uncooked = UncookedSlot::default();
+        let statics = uncooked.under(Arc::new(StaticSpawner));
         for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Actor, PlacementClass::Light, PlacementClass::Door] {
             by_class.insert(class, statics.clone());
         }
-        Self { by_class, default: Some(statics), uncooked: None, folded: false }
+        Self { by_class, default: Some(statics), uncooked }
     }
 }
 
 impl PlacementSpawners {
-    /// Replaces the hook of one class.
+    /// Replaces the base spawner of one class, and drops what wrapped the old one.
     pub fn set(&mut self, class: PlacementClass, spawner: Arc<dyn PlacementSpawner>) -> &mut Self {
-        self.by_class.insert(class, spawner);
+        self.by_class.insert(class, self.uncooked.under(spawner));
+        self
+    }
+
+    /// Wraps the hook of one class (the default's when it has none of its own); nothing for a class without
+    /// either. `wrapper` gets every placement of the class, cooked or not.
+    pub fn wrap(&mut self, class: PlacementClass, wrapper: impl FnOnce(Arc<dyn PlacementSpawner>) -> Arc<dyn PlacementSpawner>) -> &mut Self {
+        if let Some(inner) = self.for_class(class).cloned() {
+            self.by_class.insert(class, wrapper(inner));
+        }
+        self
+    }
+
+    /// Wraps the hook of the classes without their own.
+    pub fn wrap_default(&mut self, wrapper: impl FnOnce(Arc<dyn PlacementSpawner>) -> Arc<dyn PlacementSpawner>) -> &mut Self {
+        self.default = self.default.take().map(wrapper);
         self
     }
 
@@ -191,29 +224,13 @@ impl PlacementSpawners {
 
     /// The hook for classes without their own (`Custom` classes).
     pub fn set_default(&mut self, spawner: Option<Arc<dyn PlacementSpawner>>) -> &mut Self {
-        self.default = spawner;
+        self.default = spawner.map(|s| self.uncooked.under(s));
         self
     }
 
     /// The hook for models the bake didn't cook (the runtime importer).
     pub fn set_uncooked(&mut self, spawner: Option<Arc<dyn PlacementSpawner>>) -> &mut Self {
-        self.uncooked = spawner;
-        self
-    }
-
-    /// Puts the uncooked hook under every class's spawner and the default, so whatever wraps a class from here on
-    /// (an item's physics pivot, a door's) wraps its uncooked models too. Without it a wrapper never sees them:
-    /// an item with an uncooked model had a body and no pivot, and stayed drawn once taken (BG-384). Call it
-    /// after the base spawners are set and before the first wrapper; nothing happens without an uncooked hook.
-    pub fn fold_uncooked(&mut self) -> &mut Self {
-        let Some(uncooked) = self.uncooked.clone().filter(|_| !self.folded) else { return self };
-        let fold = |cooked: &Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> {
-            Arc::new(UncookedFallback { cooked: cooked.clone(), uncooked: uncooked.clone() })
-        };
-        for spawner in self.by_class.values_mut().chain(self.default.as_mut()) {
-            *spawner = fold(spawner);
-        }
-        self.folded = true;
+        *self.uncooked.0.write().unwrap_or_else(PoisonError::into_inner) = spawner;
         self
     }
 
@@ -224,16 +241,15 @@ impl PlacementSpawners {
         }
     }
 
-    pub fn uncooked(&self) -> Option<&Arc<dyn PlacementSpawner>> {
-        self.uncooked.as_ref()
+    pub fn uncooked(&self) -> Option<Arc<dyn PlacementSpawner>> {
+        self.uncooked.get()
     }
 
-    /// The hook for `placement` once its model resolved to `model`: the
-    /// uncooked hook for models the bake didn't cook (unless [`Self::fold_uncooked`]
-    /// put it under the classes), else its class's.
+    /// The hook for `placement` once its model resolved to `model`: its class's,
+    /// or `None` for a model the bake didn't cook when no uncooked hook would draw it.
     pub fn spawner_for(&self, placement: &IndexedPlacement, model: Option<&LoadedModel>) -> Option<&Arc<dyn PlacementSpawner>> {
         match model {
-            Some(LoadedModel::Uncooked(_)) if !self.folded => self.uncooked(),
+            Some(LoadedModel::Uncooked(_)) if self.uncooked.get().is_none() => None,
             _ => self.for_class(placement.placement.class),
         }
     }

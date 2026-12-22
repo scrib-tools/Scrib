@@ -1049,18 +1049,13 @@ impl PlacementSpawner for LampMarkSpawner {
 }
 
 /// Wraps every class's spawner and the default one (containers and activators are content-pack
-/// classes, served by the default) in [`LampMarkSpawner`]; the uncooked one (`NifSpawner`) marks
-/// its root itself.
+/// classes, served by the default) in [`LampMarkSpawner`].
 pub(crate) fn mark_lamp_shadow_statics(spawners: &mut PlacementSpawners) {
-    let wrap = |inner: &Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> { Arc::new(LampMarkSpawner(inner.clone())) };
+    let wrap = |inner: Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> { Arc::new(LampMarkSpawner(inner)) };
     for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Light, PlacementClass::Door] {
-        if let Some(s) = spawners.for_class(class).map(wrap) {
-            spawners.set(class, s);
-        }
+        spawners.wrap(class, wrap);
     }
-    // An unregistered class reads the default.
-    let default = spawners.for_class(PlacementClass::Custom(u16::MAX)).map(wrap);
-    spawners.set_default(default);
+    spawners.wrap_default(wrap);
 }
 
 impl PlacementSpawner for NifSpawner {
@@ -1186,8 +1181,6 @@ fn setup_spawners(
         spawners.set_default(Some(tint));
     }
     mw_devtools_bevy::perf::apply_off(&mut spawners, &off);
-    // Before the wrappers: an item, door or chair whose model runs from the NIF gets its pivot too.
-    spawners.fold_uncooked();
     mark_lamp_shadow_statics(&mut spawners);
     if walkers.is_some() {
         mw_walkers_bevy::walkers::hook_colliders(&mut spawners);

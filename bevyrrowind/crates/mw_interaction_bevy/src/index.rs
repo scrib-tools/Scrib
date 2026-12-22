@@ -289,9 +289,7 @@ pub(crate) fn deactivated(world: &mut World, placement: &IndexedPlacement) {
 pub(crate) fn hook_spawners(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
     for class in [PlacementClass::Static, mw_world::source::ACTIVATOR, mw_world::source::CONTAINER, PlacementClass::Dynamic] {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(FurnitureHook(inner)));
-        }
+        spawners.wrap(class, |inner| Arc::new(FurnitureHook(inner)));
     }
 }
 

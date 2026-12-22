@@ -464,15 +464,13 @@ pub fn apply_off(spawners: &mut PlacementSpawners, off: &Off) {
     if !near && !far {
         return;
     }
-    let wrap = |inner: &Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> { Arc::new(OffSpawner { inner: inner.clone(), near, far }) };
+    let wrap = |inner: Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> { Arc::new(OffSpawner { inner, near, far }) };
     for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Actor, PlacementClass::Light, PlacementClass::Door] {
-        if let Some(s) = spawners.for_class(class).map(wrap) {
-            spawners.set(class, s);
-        }
+        spawners.wrap(class, wrap);
     }
-    let default = spawners.for_class(PlacementClass::Custom(u16::MAX)).map(wrap);
+    // The uncooked hook too: scripts spawn through it directly.
     let uncooked = spawners.uncooked().map(wrap);
-    spawners.set_default(default).set_uncooked(uncooked);
+    spawners.wrap_default(wrap).set_uncooked(uncooked);
 }
 
 /// Env var choosing a benchmark's present mode: `immediate`, `mailbox`, `fifo`

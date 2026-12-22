@@ -240,9 +240,7 @@ fn parked_pivot(world: &World, id: PlacementId) -> Option<(Entity, Vec3, Quat)> 
 /// Wraps the Door class's spawner with [`DoorHook`].
 pub(crate) fn hook_spawners(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
-    if let Some(inner) = spawners.for_class(PlacementClass::Door).cloned() {
-        spawners.set(PlacementClass::Door, Arc::new(DoorHook(inner)));
-    }
+    spawners.wrap(PlacementClass::Door, |inner| Arc::new(DoorHook(inner)));
 }
 
 /// Drops a pivot's entry when it loses [`DoorPivot`] (its cell level despawned), unless a respawn

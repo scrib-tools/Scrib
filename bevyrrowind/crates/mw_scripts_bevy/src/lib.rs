@@ -173,7 +173,7 @@ fn live_spawn(world: &mut World, handle: Handle, record: &str, ws: &WorldspaceId
     };
     let lod = streaming.config().lod;
     let layers = world.resource::<WorldspaceRegistry>().get(ws).map_or_else(RenderLayers::default, |e| RenderLayers::layer(e.layer));
-    let Some(spawner) = world.get_resource::<PlacementSpawners>().and_then(|s| s.uncooked().cloned()) else { return };
+    let Some(spawner) = world.get_resource::<PlacementSpawners>().and_then(PlacementSpawners::uncooked) else { return };
     let holder = world.spawn((Transform::IDENTITY, Visibility::Inherited, ChildOf(cell_entity))).id();
     let t = &placement.transform;
     let cx = SpawnCx {
@@ -213,9 +213,7 @@ const HANDLE_CLASSES: [PlacementClass; 7] = [
 fn hook_placements(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
     for class in HANDLE_CLASSES {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(ScriptHandleHook(inner)));
-        }
+        spawners.wrap(class, |inner| Arc::new(ScriptHandleHook(inner)));
     }
 }
 

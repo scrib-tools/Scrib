@@ -270,13 +270,11 @@ pub(crate) fn hook_placed_objects(
         mw_world::source::ACTIVATOR,
     ];
     for class in classes {
-        if let Some(mut inner) = spawners.for_class(class).cloned() {
-            if class == PlacementClass::Actor {
-                // `AI10c3a`: an actor's body keeps its pose across its cell's unload.
-                inner = Arc::new(crate::poses::ActorPoseHook(inner));
-            }
-            spawners.set(class, Arc::new(PlacedObjectsHook(inner)));
+        if class == PlacementClass::Actor {
+            // `AI10c3a`: an actor's body keeps its pose across its cell's unload.
+            spawners.wrap(class, |inner| Arc::new(crate::poses::ActorPoseHook(inner)));
         }
+        spawners.wrap(class, |inner| Arc::new(PlacedObjectsHook(inner)));
     }
 }
 

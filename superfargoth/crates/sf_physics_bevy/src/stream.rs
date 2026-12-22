@@ -750,9 +750,7 @@ pub fn hook_items(spawners: &mut PlacementSpawners, classes: &[sf_world::Placeme
 
 fn hook(spawners: &mut PlacementSpawners, classes: &[sf_world::PlacementClass], statics: bool) {
     for &class in classes {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(PhysicsHook { inner, statics }));
-        }
+        spawners.wrap(class, |inner| Arc::new(PhysicsHook { inner, statics }));
     }
 }
 

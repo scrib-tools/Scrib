@@ -264,9 +264,7 @@ pub fn hook_colliders(spawners: &mut PlacementSpawners) {
         PlacementClass::Dynamic,
         PlacementClass::Door,
     ] {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(ColliderHook(inner)));
-        }
+        spawners.wrap(class, |inner| Arc::new(ColliderHook(inner)));
     }
 }
 

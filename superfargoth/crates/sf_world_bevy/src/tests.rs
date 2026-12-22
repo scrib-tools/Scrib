@@ -1788,13 +1788,24 @@ impl PlacementSpawner for PivotHook {
 /// that despawns the pivot left it drawn.
 #[test]
 fn a_wrapped_class_wraps_its_uncooked_models_too() {
+    for hook_first in [true, false] {
+        wrapped_uncooked_models(hook_first);
+    }
+}
+
+/// The uncooked hook set before or after the classes are wrapped: the same world (BG-387).
+fn wrapped_uncooked_models(hook_first: bool) {
     let dir = tempfile::tempdir().unwrap();
     let mut app = streaming_app(dir.path());
     let mut spawners = PlacementSpawners::default();
-    spawners.set_uncooked(Some(Arc::new(TagSpawner))).fold_uncooked();
+    if hook_first {
+        spawners.set_uncooked(Some(Arc::new(TagSpawner)));
+    }
     for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Door] {
-        let inner = spawners.for_class(class).cloned().unwrap();
-        spawners.set(class, Arc::new(PivotHook(inner)));
+        spawners.wrap(class, |inner| Arc::new(PivotHook(inner)));
+    }
+    if !hook_first {
+        spawners.set_uncooked(Some(Arc::new(TagSpawner)));
     }
     app.insert_resource(spawners);
     let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;

@@ -304,9 +304,7 @@ impl PlacementSpawner for LightHook {
 /// Wraps the spawners `exterior.rs` built (Startup) with [`LightHook`].
 fn hook_lights(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
-    if let Some(inner) = spawners.for_class(PlacementClass::Light).cloned() {
-        spawners.set(PlacementClass::Light, Arc::new(LightHook(inner)));
-    }
+    spawners.wrap(PlacementClass::Light, |inner| Arc::new(LightHook(inner)));
 }
 
 // --- Sky --------------------------------------------------------------------------------------

@@ -280,9 +280,7 @@ fn emitter_census(
 fn hook_emitters(spawners: Option<ResMut<PlacementSpawners>>, emitters: &Arc<HashMap<RecordId, RecordId>>) {
     let Some(mut spawners) = spawners else { return };
     for class in [PlacementClass::Light, mw_world::source::ACTIVATOR, PlacementClass::Static, PlacementClass::Dynamic] {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(EmitterHook { inner, emitters: emitters.clone() }));
-        }
+        spawners.wrap(class, |inner| Arc::new(EmitterHook { inner, emitters: emitters.clone() }));
     }
 }
 

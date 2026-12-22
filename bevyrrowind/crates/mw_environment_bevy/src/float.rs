@@ -170,9 +170,7 @@ pub(crate) fn add(app: &mut App, items: ItemRecords) {
 fn hook(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
     for class in [PlacementClass::Dynamic, PlacementClass::Light] {
-        if let Some(inner) = spawners.for_class(class).cloned() {
-            spawners.set(class, Arc::new(FloatItemsHook(inner)));
-        }
+        spawners.wrap(class, |inner| Arc::new(FloatItemsHook(inner)));
     }
 }
 

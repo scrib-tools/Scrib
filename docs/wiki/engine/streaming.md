@@ -39,8 +39,8 @@ the ~256 m pop of ST-2). A grid change still resets; `--off shiftrebase` restore
 **One placement into entities.** `spawn_item` (`stream.rs:1353`) spawns the far proxy, then the precombine buckets (see
 `statics-and-lod.md`), then 16 placements per item into a hidden batch under a hidden group under the cell. A
 `PlacementSpawner` is picked by class (`spawn.rs:123-186`): the game registers light, uncooked-NIF and actor spawners
-(`exterior.rs` `setup_spawners`); `PlacementSpawners::fold_uncooked` puts the uncooked-NIF one under every class before the hooks wrap
-them, so an uncooked item or door gets its pivot like a cooked one (BG-384); statics use `StaticSpawner` (`spawn.rs:303`). `lod_live::spawn_levels` (`lod_live.rs:210`) makes **one
+(`exterior.rs` `setup_spawners`). `PlacementSpawners::set` gives a class its base spawner, `wrap` puts a hook around it (physics pivot,
+door, scripts); every base hands uncooked models to the uncooked hook, so the hooks wrap those too, in any order (BG-384, BG-387); statics use `StaticSpawner` (`spawn.rs:303`). `lod_live::spawn_levels` (`lod_live.rs:210`) makes **one
 entity per LOD level per mesh part**: `Mesh3d`, `MeshMaterial3d`, local `Transform`, `VisibilityRange`, worldspace
 `RenderLayers`, `Aabb` + `NoAutoAabb`, `StaticPart`, `LodPart`, `ChildOf(batch)` (`lod_live.rs:222-234`); `NoCpuCulling` when GPU-culled
 (`lod_live.rs:246`); ray-tracing variants are not used in exteriors (`exterior.rs:1207`).

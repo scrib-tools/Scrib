@@ -219,9 +219,7 @@ fn def_facts(world: &World, placement: &IndexedPlacement) -> Option<LightFacts> 
 /// Wraps the Light class's spawner with [`LightHook`].
 pub(crate) fn hook_spawners(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
-    if let Some(inner) = spawners.for_class(PlacementClass::Light).cloned() {
-        spawners.set(PlacementClass::Light, Arc::new(LightHook(inner)));
-    }
+    spawners.wrap(PlacementClass::Light, |inner| Arc::new(LightHook(inner)));
 }
 
 /// Drops an anchor's entry when it loses [`LightAnchor`] (its cell level despawned), unless a

@@ -498,11 +498,11 @@ app.register_asset_source(BAKED_SOURCE, baked_source(store, manifest, exts)) // 
   refcounted per model; a loaded model becomes a template (LOD parts with
   meshes and materials, materials deduplicated by description). A model
   that fails to load or was skipped by `mesh.cook` is *uncooked*: the
-  `PlacementSpawners` uncooked hook (the content pack's runtime importer)
-  spawns it; without one it is counted and skipped.
+  `PlacementSpawners` uncooked hook (the content pack's runtime importer),
+  under its class's wrappers (`PlacementSpawners::wrap`), spawns it; without one it is counted and skipped.
 - **Prepared assets** (weather/distant-shadows.md bug B3, 2026-10-12): once a load's
   models resolve, the assets stage asks each placement's spawner
-  (`PlacementSpawners::spawner_for`: uncooked hook or class hook) for
+  (`PlacementSpawners::spawner_for`) for
   `PlacementSpawner::prepare(&AssetServer, placement, model)`, an asset the
   spawner will instance itself (the runtime-imported model), deduplicated
   per load and held until the work ends. The stage completes only when
