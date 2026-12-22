@@ -33,23 +33,25 @@ use sf_combat_bevy::projectile::ProjectileEnded;
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
-use sf_effects_bevy::sf_effects::{CastFailReason, EffectEvent, EffectKey, SourceClass};
+use sf_effects_bevy::sf_effects::{CastFailReason, EffectEntry, EffectEvent, EffectKey, SourceClass};
 use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, SourceTableRes};
 use sf_fx::{FxPlace, FxRequest, PlayFx, SpellFx, SpellPart};
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
-use super::bolt_look::{BoltLook, BoltLooks, NO_COLOUR, colour};
+use super::bolt_look::{BoltLook, NO_COLOUR, colour};
 use super::bolts::{BoltSettings, BoltsInFlight, land};
 use crate::effects::MwEffectsRes;
+use crate::flight_look::{FlightLook, NewLooks};
 use crate::stats::MwStats;
+use crate::worn::Enchantments;
 
 /// Registers the requests ([`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
     app.add_message::<FxRequest>()
         .add_systems(FixedUpdate, cast_and_hit.after(EffectSystems::Out))
-        .add_systems(FixedUpdate, trail.after(BoltLooks))
+        .add_systems(FixedUpdate, trail.after(NewLooks))
         .add_systems(FixedUpdate, burst.after(CombatSystems::Delivery).before(land));
 }
 
@@ -128,17 +130,27 @@ impl Bodies<'_, '_> {
 
 /// The cast at the caster's hand and the hit on whoever took it, from this tick's outcomes (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn cast_and_hit(mut events: MessageReader<EffectMessage>, sources: Option<Res<SourceTableRes>>, bolts: Res<BoltSettings>, bodies: Bodies, mut asks: Asks) {
+fn cast_and_hit(
+    mut events: MessageReader<EffectMessage>,
+    sources: Option<Res<SourceTableRes>>,
+    items: Option<Res<Enchantments>>,
+    bolts: Res<BoltSettings>,
+    bodies: Bodies,
+    mut asks: Asks,
+) {
+    let cast = |caster, first: Option<&EffectEntry>, asks: &Asks| {
+        let (first, body) = first.zip(bodies.of(caster))?;
+        let front = Vec3::new(body.looks.x, 0.0, body.looks.z).normalize_or_zero() * body.radius;
+        let at = body.hand.unwrap_or_else(|| body.feet.offset(Vec3::Y * (body.height * bolts.height_frac) + front));
+        Some(PlayFx { dir: body.looks, ..asks.of(&first.effect, SpellPart::Cast, FxPlace::World(at))? })
+    };
     let mut hits = BTreeSet::new();
     for EffectMessage(event) in events.read() {
         let play = match event {
             EffectEvent::CastSucceeded { caster, source, .. } | EffectEvent::CastFailed { caster, source, reason: CastFailReason::Fizzle, .. } => {
-                sources.as_ref().and_then(|s| s.0.get(source)?.effects.first()).zip(bodies.of(*caster)).and_then(|(first, body)| {
-                    let front = Vec3::new(body.looks.x, 0.0, body.looks.z).normalize_or_zero() * body.radius;
-                    let at = body.hand.unwrap_or_else(|| body.feet.offset(Vec3::Y * (body.height * bolts.height_frac) + front));
-                    Some(PlayFx { dir: body.looks, ..asks.of(&first.effect, SpellPart::Cast, FxPlace::World(at))? })
-                })
+                cast(*caster, sources.as_ref().and_then(|s| s.0.get(source)?.effects.first()), &asks)
             }
+            EffectEvent::ItemUsed { user, source, .. } => cast(*user, items.as_ref().and_then(|t| t.0.get(source)?.source.effects.first()), &asks),
             EffectEvent::Applied { target, effect, class, caster: Some(_), .. } if is_cast(*class) => bodies.of(*target).and_then(|body| {
                 let play = asks.of(effect, SpellPart::Hit, FxPlace::World(body.feet.offset(Vec3::Y * (body.height * 0.5))))?;
                 // A spell of three entries that look alike is one picture.
@@ -154,7 +166,7 @@ fn cast_and_hit(mut events: MessageReader<EffectMessage>, sources: Option<Res<So
 
 /// A trail behind every bolt that is first seen.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn trail(looks: Query<(Entity, &BoltLook), Added<BoltLook>>, flights: Res<BoltsInFlight>, mut asks: Asks) {
+fn trail(looks: Query<(Entity, &FlightLook), Added<BoltLook>>, flights: Res<BoltsInFlight>, mut asks: Asks) {
     for (entity, look) in &looks {
         let Some(first) = flights.get(look.token).and_then(|d| d.entries.first()) else { continue };
         if let Some(play) = asks.of(&first.effect, SpellPart::Trail, FxPlace::Follow { entity, offset: Vec3::ZERO }) {

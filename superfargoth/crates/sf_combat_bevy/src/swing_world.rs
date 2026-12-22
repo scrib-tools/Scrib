@@ -15,7 +15,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
 use sf_action::Tick;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_combat::SocketSource;
+use sf_combat::{HitSource, SocketSource};
 use sf_controller::{GroundProbe, ProbeQuery, SurfaceId};
 use sf_coords::WorldPos;
 
@@ -60,8 +60,8 @@ fn blade(data: &CombatData, who: &Combatant, character: &ActionCharacter, body: 
         return None;
     }
     let spec = data.movesets.spec(who.fighter.moveset, swing.mov)?;
-    // The tick a row closes in: where the blade was then, not after.
-    let t = spec.hits.iter().filter(|h| t1 >= h.start && t0 < h.end).map(|h| t1.min(h.end)).max()?;
+    // The tick a row closes in: where the blade was then, not after. A shot row has no blade.
+    let t = spec.hits.iter().filter(|h| h.source == HitSource::Blade && t1 >= h.start && t0 < h.end).map(|h| t1.min(h.end)).max()?;
     let (slot, clip_t) = spec.slot_at(t)?;
     let track = data.sockets.socket(slot)?;
     let w = who.fighter.weapon;

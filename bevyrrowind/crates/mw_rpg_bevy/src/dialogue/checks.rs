@@ -126,6 +126,11 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
             let (target, item) = (Target::Player, RecordId::new(crate::inventory::GOLD));
             Some(if *g >= 0 { ResultEffect::AddItem { target, item, count } } else { ResultEffect::RemoveItem { target, item, count } })
         }
+        DialogueEffect::Item { item, count: n } => {
+            let count = u32::try_from(n.unsigned_abs()).unwrap_or(u32::MAX);
+            let (target, item) = (Target::Player, item.clone());
+            Some(if *n >= 0 { ResultEffect::AddItem { target, item, count } } else { ResultEffect::RemoveItem { target, item, count } })
+        }
         DialogueEffect::Fact { key, value } => {
             #[expect(clippy::cast_precision_loss, reason = "script variables are f32 in Morrowind")]
             let value = *value as f32;

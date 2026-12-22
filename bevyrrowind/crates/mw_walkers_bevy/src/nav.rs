@@ -24,12 +24,16 @@ use sf_nav_bevy::{
     NavSystems,
 };
 use sf_nav_recast::{RecastBackend, RecastConfig};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
 
 /// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
+/// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
+pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
+pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;
 
 /// Whether the manifest holds any `nav.tiles` product.
 fn has_tiles(manifest: &Manifest) -> bool {
@@ -40,9 +44,18 @@ fn has_tiles(manifest: &Manifest) -> bool {
         .is_some_and(|(k, _)| k.step == sf_nav_bake::TILES)
 }
 
+/// Declares the lists no plugin of a run does: the bake's, read by `bevyrrowind bake`, and the link
+/// crossing's. A tunables file meant for the bake too must not be refused by the game.
+fn register(app: &mut App) {
+    app.register_tunables(LINK_BAKE_TUNABLES)
+        .register_tunables(ROUTE_BAKE_TUNABLES)
+        .register_tunables(sf_ai_bevy::link_cross::TUNABLES);
+}
+
 /// Adds the navmesh and its baked ring. Without baked tiles (an incomplete bake)
 /// it logs one line and adds nothing.
 pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>) {
+    register(app);
     if !has_tiles(&manifest) {
         info!("nav: the bake has no navmesh tiles: no navmesh this run");
         return;
@@ -83,6 +96,20 @@ mod tests {
     use sf_bake::Digest;
 
     use super::*;
+
+    #[test]
+    fn a_run_takes_a_tunables_file_written_for_the_bake() {
+        let mut app = App::new();
+        let set = |s: &str| sf_tunables_bevy::overrides::parse_set(s).unwrap();
+        let overrides = vec![set("ai.nav.link.enabled=true"), set("ai.nav.link.wait_s=3"), set("ai.nav.link.spacing_m=2")];
+        let sets = vec![sf_tunables_bevy::overrides::OverrideSet { origin: "a file".into(), overrides }];
+        app.add_plugins(sf_tunables_bevy::CommandLineOverrides(sets));
+        register(&mut app);
+        app.finish();
+        assert!(app.world().get_resource::<sf_tunables_bevy::OverrideRefusals>().is_none_or(|r| r.0.is_empty()));
+        let t = app.world().resource::<sf_tunables_bevy::Tunables>();
+        assert!(t.read(t.id_of(&sf_nav_bake::links::LINK_ENABLED).unwrap()));
+    }
 
     #[test]
     fn tiles_are_found_among_other_steps() {

@@ -30,7 +30,7 @@ pub use memory::{
 };
 pub use rule::{
     CmpOp, Concept, Cooldown, CooldownDef, Criterion, DialogueEffect, FactWrite, FollowUp, FollowUpDef, FollowWho, LineRef, Lock,
-    MissingIs, OncePer, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, Response, Rule, RuleDef, RuleError, Test,
+    MissingIs, OncePer, PRIORITY_CONTENT, PRIORITY_FALLBACK, PRIORITY_OVERRIDE, RULE_RECORD, Response, Rule, RuleDef, RuleError, Test,
     WriteDef, WriteOp, secs_to_ticks,
 };
 

@@ -98,7 +98,7 @@ struct Wide {
 fn widen_over(now: f32, last: Option<Wide>, widening: f32) -> (f32, Option<Wide>) {
     let own = last.filter(|w| w.written.to_bits() == now.to_bits()).map_or(now, |w| w.own);
     let written = widened(own, widening);
-    (written, (widening > 0.0).then_some(Wide { own, written }))
+    (written, (widening != 0.0).then_some(Wide { own, written }))
 }
 
 /// The wider view with speed ([`PlayerCamera::fov_widening`], of the last frame's rig) on the
@@ -108,7 +108,7 @@ fn widen(mut cameras: Query<(Entity, Option<&PlayerCamera>, &mut Projection)>, m
     for (camera, player, mut projection) in &mut cameras {
         let widening = player.map_or(0.0, PlayerCamera::fov_widening);
         let last = wide.get(&camera).copied();
-        if last.is_none() && widening <= 0.0 {
+        if last.is_none() && widening == 0.0 {
             continue;
         }
         let Projection::Perspective(now) = &*projection else { continue };

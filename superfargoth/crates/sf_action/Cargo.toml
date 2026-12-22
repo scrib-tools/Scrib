@@ -22,6 +22,8 @@ sf_anim.workspace = true
 # The shipped rule files, for tests and viewers (`BASE_RULES`); a host reads them through its VFS.
 sf_base.workspace = true
 sf_controller.workspace = true
+# `WorldPos` (`Command::aim`).
+sf_coords.workspace = true
 # `PlayerId` (shared with `sf_rpg`).
 sf_ids.workspace = true
 # `TAP_HOLD_S` (tunables.md).
@@ -30,8 +32,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 postcard.workspace = true
-# `WorldPos` for the real-mover jump test.
-sf_coords.workspace = true
 
 [lints]
 workspace = true

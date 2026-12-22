@@ -383,38 +383,49 @@ pub fn scatter(seed: u64, index: u64, p: &SpillParams) -> Scatter {
 pub const LOOSE_STATE_OWNER: &str = "mw.loose";
 /// [`LooseItem`]'s blob version.
 pub const LOOSE_VERSION: u8 = 1;
+/// The version of a blob that says how much charge is left.
+pub const LOOSE_VERSION_CHARGE: u8 = 2;
 const LOOSE_LEN: usize = 10;
+const LOOSE_CHARGE_LEN: usize = LOOSE_LEN + 4;
 
 /// What a spilled stack carries in its placement's overlay blob (`mw.loose` v1 = `[1, count u32 LE,
-/// owned u8, health i32 LE (-1 = full)]`): the take gives this instead of the reference's count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// owned u8, health i32 LE (-1 = full)]`; v2, a partly used enchantment, adds `charge f32 LE`): the take gives this
+/// instead of the reference's count.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LooseItem {
     pub count: u32,
     /// The container had an owner (theft comes with crime, `IN28`).
     pub owned: bool,
     /// Condition left; `None` = full.
     pub health: Option<i32>,
+    /// Enchantment charge left; `None` = full.
+    pub charge: Option<f32>,
 }
 
 impl LooseItem {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut blob = Vec::with_capacity(LOOSE_LEN);
-        blob.push(LOOSE_VERSION);
+        let mut blob = Vec::with_capacity(LOOSE_CHARGE_LEN);
+        blob.push(if self.charge.is_some() { LOOSE_VERSION_CHARGE } else { LOOSE_VERSION });
         blob.extend_from_slice(&self.count.to_le_bytes());
         blob.push(u8::from(self.owned));
         blob.extend_from_slice(&self.health.map_or(-1, |h| h.max(0)).to_le_bytes());
+        if let Some(charge) = self.charge {
+            blob.extend_from_slice(&charge.to_le_bytes());
+        }
         blob
     }
 
-    /// Reads a v1 blob; `None` for another version or length.
+    /// Reads a blob; `None` for another version or length.
     #[must_use]
     pub fn decode(blob: &[u8]) -> Option<Self> {
-        if blob.len() != LOOSE_LEN || blob[0] != LOOSE_VERSION {
-            return None;
-        }
+        let charge = match (blob.first()?, blob.len()) {
+            (&LOOSE_VERSION, LOOSE_LEN) => None,
+            (&LOOSE_VERSION_CHARGE, LOOSE_CHARGE_LEN) => Some(f32::from_le_bytes([blob[10], blob[11], blob[12], blob[13]])),
+            _ => return None,
+        };
         let count = u32::from_le_bytes([blob[1], blob[2], blob[3], blob[4]]);
         let health = i32::from_le_bytes([blob[6], blob[7], blob[8], blob[9]]);
-        Some(Self { count, owned: blob[5] != 0, health: (health >= 0).then_some(health) })
+        Some(Self { count, owned: blob[5] != 0, health: (health >= 0).then_some(health), charge })
     }
 }

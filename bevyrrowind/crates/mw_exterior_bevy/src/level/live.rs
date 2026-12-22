@@ -121,6 +121,7 @@ impl LiveLevel {
         };
         let spots = setup.actors.iter().map(|a| a.def.spawn.clone()).collect();
         let lab = crate::level::ai_lab::LabParts::of(&setup);
+        crate::level::nav::with_links(&mut app, &vfs, &[]);
         crate::level::add(&mut app, setup, &store);
         if let Some(lab) = &lab {
             crate::level::ai_lab::wire(app.world_mut(), &db, &vfs, lab);

@@ -487,7 +487,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     match options.level {
-        Some(level) => crate::level::add(&mut app, level, &options.store),
+        Some(level) => {
+            crate::level::nav::with_links(&mut app, &vfs, &perf.tunables);
+            crate::level::add(&mut app, level, &options.store);
+        }
         None => crate::level::kit::add(&mut app, None), // a cell scene's `kit:`
     }
     if let Some(w) = &options.worldgen {
@@ -889,6 +892,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
     crate::leave::add(&mut app, options.start_in_main_menu);
+    // The Display page (`display_page.rs`) first, for its place before Graphics; the release start opens the window as saved.
+    match crate::display_page::plugin(&vfs, options.start_in_main_menu && perf.resolution.is_none()) {
+        Ok(page) => _ = app.add_plugins(page),
+        Err(e) => warn!("display page: {e}"),
+    }
     crate::pause_menu::add(&mut app);
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.

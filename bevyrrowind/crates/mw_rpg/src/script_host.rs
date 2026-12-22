@@ -20,6 +20,8 @@
 //!   DQ-5b3). A global a local run starts without `ref->` takes the object's base id as its
 //!   target (saved targets are record ids: the reference's base, the stack's item), from
 //!   [`ScriptHost::with_ref_bases`]; without it, none.
+//! - **Uses** ([`crate::activation`]): `OnActivate` and `Activate` answer for a placement's own script only.
+//!   An inventory item's reads 0; a global's, and `ref->` ones, are unhandled.
 //! - `StartScript` / `StopScript` / `ScriptRunning` never reach this host inside a tick: the
 //!   instance set takes them (`mw_script::instances`, its `Scoped` host). Outside a tick they
 //!   read as unhandled.
@@ -36,6 +38,7 @@ use mw_script::{AiCall, InstanceHost, LocalKey, StatCall, WorldRead};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
 
+use crate::activation::{ActivationFlags, UseRule};
 use crate::api::{self, Checkpoint, GameOp, GameRun, GameView, Target};
 
 /// Something the host should log; [`ScriptReports`] keeps each one once.
@@ -51,6 +54,8 @@ pub enum ScriptReport {
     OutsideDialogue { script: String, function: String },
     /// `ShowMap` with an empty prefix: nothing marked (`OpenMW` ends the script there).
     EmptyShowMap { script: String },
+    /// The script reads its object's uses, but `missing` does not run yet: the object keeps its default use.
+    UseKept { script: String, missing: String },
 }
 
 impl fmt::Display for ScriptReport {
@@ -65,6 +70,9 @@ impl fmt::Display for ScriptReport {
                 write!(f, "global script {script}: {function} outside dialogue")
             }
             Self::EmptyShowMap { script } => write!(f, "global script {script}: ShowMap with an empty prefix ignored"),
+            Self::UseKept { script, missing } => {
+                write!(f, "local script {script}: {missing} not implemented yet, so using its object does the default")
+            }
         }
     }
 }
@@ -101,6 +109,8 @@ pub struct ScriptHost<'a> {
     checkpoint: Option<Checkpoint>,
     /// A local instance's base record id (its implicit `StartScript` target).
     ref_bases: Option<&'a dyn Fn(LocalKey) -> Option<String>>,
+    /// The placements' uses, and what each one's script may do with them.
+    uses: Option<(&'a mut ActivationFlags, &'a dyn Fn(u128) -> UseRule<'a>)>,
 }
 
 impl<'a> ScriptHost<'a> {
@@ -112,6 +122,7 @@ impl<'a> ScriptHost<'a> {
             self_target: None,
             checkpoint: None,
             ref_bases: None,
+            uses: None,
         }
     }
 
@@ -120,6 +131,13 @@ impl<'a> ScriptHost<'a> {
     #[must_use]
     pub fn with_ref_bases(mut self, bases: &'a dyn Fn(LocalKey) -> Option<String>) -> Self {
         self.ref_bases = Some(bases);
+        self
+    }
+
+    /// Local runs' `OnActivate` and `Activate` (module docs); without it they are unhandled.
+    #[must_use]
+    pub fn with_uses(mut self, flags: &'a mut ActivationFlags, rule: &'a dyn Fn(u128) -> UseRule<'a>) -> Self {
+        self.uses = Some((flags, rule));
         self
     }
 
@@ -375,6 +393,50 @@ impl Host for ScriptHost<'_> {
             _ => Some(Target::Player),
         };
         Some(of.map_or(f64::from(f32::MAX), |of| self.run.world_read(&of, read)))
+    }
+
+    fn on_activate(&mut self, target: &AstTarget) -> Option<bool> {
+        let (AstTarget::Implicit, Some((flags, rule)), Some(me)) = (target, &mut self.uses, &self.self_target) else {
+            return None;
+        };
+        match *me {
+            Target::Stack { .. } => Some(false),
+            Target::Ref(placement) => {
+                if let Some(missing) = rule(placement).blocked {
+                    self.reports.push(ScriptReport::UseKept { script: self.script.clone(), missing: missing.to_owned() });
+                    return Some(false);
+                }
+                Some(flags.on_activate(placement))
+            }
+            _ => None,
+        }
+    }
+
+    fn activate(&mut self, target: &AstTarget) -> Option<()> {
+        let (AstTarget::Implicit, Some((flags, rule)), Some(me)) = (target, &mut self.uses, &self.self_target) else {
+            return None;
+        };
+        match *me {
+            Target::Stack { .. } => Some(()),
+            Target::Ref(placement) => {
+                let rule = rule(placement);
+                let waiting = flags.activate(placement);
+                // A blocked script's conditions read neutral values: it must not open its object by itself.
+                if let Some(verb) = waiting.or((rule.always && rule.blocked.is_none()).then_some(None)) {
+                    self.run.activate(placement, verb);
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    /// Without a self or a `ref->` there is no bed: the player can only wait there (`OpenMW`
+    /// `mwscript/guiextensions.cpp` `OpShowRestMenu` @ 4e718b50).
+    fn show_rest_menu(&mut self, target: &AstTarget) -> Option<()> {
+        let bed = matches!(target, AstTarget::Explicit(_)) || self.self_target.is_some();
+        self.run.show_rest_menu(bed);
+        Some(())
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

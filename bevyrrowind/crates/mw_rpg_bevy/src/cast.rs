@@ -26,6 +26,8 @@
 //!   request from the player at the click-selected actor, learning the spell first if the book
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
+//! - **Items** ([`items`]): an item whose enchantment is cast by hand is readied and cast the same way, on its charge.
+//!
 //! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
 
 use bevy_app::prelude::*;
@@ -51,6 +53,7 @@ pub mod bolt_look;
 pub mod bolts;
 pub mod fx;
 pub mod harm;
+pub mod items;
 pub mod readied;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
@@ -79,6 +82,7 @@ pub fn add(app: &mut App) {
     bolt_look::add(app);
     fx::add(app);
     harm::add(app);
+    items::add(app);
     readied::add(app);
 }
 
@@ -139,6 +143,15 @@ pub fn spell_skill_uses(
     }
 }
 
+/// Whether `owner` has no health left; without stats nobody is dead.
+fn is_dead(owner: StatOwner, table: Option<&StatTableRes>, index: Option<&StatIndex>, sheets: &Query<&Stats>) -> bool {
+    let health = || {
+        let (table, sheet) = (table?, sheets.get(index?.get(owner)?).ok()?);
+        Some(sheet.view(&table.0).current(table.0.role(Role::Health)?))
+    };
+    health().is_some_and(|h| h <= 0.0)
+}
+
 /// Host side of [`CastRequest`] (see the module docs). Only the host player casts here, and only alive: a heal
 /// from a dead caster would bring them back (BG-372).
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -152,11 +165,7 @@ pub fn apply_cast_requests(
 ) {
     let tick = tick.map_or(0, |t| t.0);
     let owner = StatOwner::Player(HOST_KEY);
-    let dead = || {
-        let (table, sheet) = (table.as_ref()?, sheets.get(index.as_ref()?.get(owner)?).ok()?);
-        Some(sheet.view(&table.0).current(table.0.role(Role::Health)?) <= 0.0)
-    };
-    let dead = dead().unwrap_or(false);
+    let dead = is_dead(owner, table.as_deref(), index.as_deref(), &sheets);
     for (n, request) in requests.read().enumerate() {
         if request.player != PlayerId::HOST {
             warn!("cast: player {:?} is not on this host", request.player);
@@ -268,6 +277,8 @@ mod bolts_tests;
 #[cfg(test)]
 mod bolts_burst_tests;
 #[cfg(test)]
-mod bolt_look_tests;
+pub(crate) mod bolt_look_tests;
 #[cfg(test)]
 mod fx_tests;
+#[cfg(test)]
+mod items_tests;

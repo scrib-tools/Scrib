@@ -18,8 +18,9 @@ use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
+use crate::shot::{ShotContact, planar};
 use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
-use crate::sheet::{HitRow, MoveSpec, Movesets};
+use crate::sheet::{HitRow, HitSource, MoveSpec, Movesets};
 
 /// Baked socket tracks by slot (`sf_anim::sample_socket_track` at load).
 pub trait SocketSource {
@@ -68,6 +69,15 @@ impl SocketTracks {
     pub fn set_limbs(&mut self, moveset: MovesetKey, mut set: HurtSet) {
         for t in self.hurt.values() {
             set.grow_bound(t);
+        }
+        self.limbs.insert(moveset, set);
+    }
+
+    /// One more rig's limbs with its own slots' tracks: only those widen its bound.
+    pub fn insert_rig(&mut self, moveset: MovesetKey, mut set: HurtSet, tracks: impl IntoIterator<Item = (SlotKey, JointTracks)>) {
+        for (slot, track) in tracks {
+            set.grow_bound(&track);
+            self.hurt.insert(slot, track);
         }
         self.limbs.insert(moveset, set);
     }
@@ -130,11 +140,114 @@ fn reach_bound(sockets: &dyn SocketSource, spec: &MoveSpec, w: WeaponShape, body
     Some(socket + w.a.length().max(w.b.length()) + w.radius + body.pos.distance(body.prev_pos))
 }
 
+/// Unit `u`'s blade point after its lean ([`crate::lean`]; root space).
+fn bent(ctx: &CombatCtx<'_>, u: &Unit<'_>, point: Vec3, lean: f32) -> Vec3 {
+    let hurt = &u.fighter.hurt;
+    ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean).map_or(point, |l| l.bend(point, lean, hurt.top.y + hurt.radius))
+}
+
+/// Item 4b: every fighter's lean ([`crate::lean`]) toward its lock-on target, else the swing's soft-aim one.
+fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
+    #[allow(clippy::cast_precision_loss)]
+    let step = ctx.lean_rate / TICK_HZ as f32;
+    if step <= 0.0 {
+        for u in units.iter_mut() {
+            u.fight.lean = crate::Lean::default();
+        }
+        return;
+    }
+    let wants: SmallVec<[f32; 16]> = (0..units.len()).map(|i| lean_want(ctx, units, i)).collect();
+    for (u, want) in units.iter_mut().zip(wants) {
+        u.fight.lean.want = want;
+        u.fight.lean.advance(step);
+    }
+}
+
+/// The lean unit `ai`'s swing goes to: solved each tick until the first window opens, then held to the end of the last.
+fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
+    let u = &units[ai];
+    let t1 = u.output.clock.1;
+    let Some(sw) = u.fight.swing.as_ref().filter(|s| s.mov == u.action.mov && !u.fighter.dead()) else { return 0.0 };
+    let Some(def) = ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean) else { return 0.0 };
+    let Some(spec) = ctx.movesets.spec(u.fighter.moveset, u.action.mov) else { return 0.0 };
+    if spec.hits.iter().all(|h| t1 > h.end) {
+        return 0.0;
+    }
+    // Committed: held through the windows.
+    if spec.hits.iter().any(|h| t1 >= h.start) {
+        return u.fight.lean.want;
+    }
+    let chosen = u.action.lock.or(sw.aim).and_then(|t| units.iter().find(|d| d.fighter.id.0 == t.0));
+    chosen.or_else(|| ahead(units, ai, def)).map_or(0.0, |d| solve_lean(ctx, u, spec, def, d))
+}
+
+/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`.
+fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Option<&'a Unit<'u>> {
+    let u = &units[ai];
+    let facing = Quat::from_rotation_y(u.body.yaw) * Vec3::Z;
+    let to = |d: &Unit<'_>| (d.body.pos - u.body.pos).with_y(0.0);
+    units
+        .iter()
+        .enumerate()
+        .filter(|&(i, d)| i != ai && !d.fighter.dead() && to(d).length() <= def.seek && to(d).dot(facing) >= to(d).length() * def.cone.to_radians().cos())
+        .map(|(_, d)| d)
+        .min_by(|a, b| to(a).length_squared().total_cmp(&to(b).length_squared()))
+}
+
+/// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
+/// the trunk's pivot, against `d`'s hurt shape as it stands now. The lunge before the window is taken as done: `d` is no further
+/// away than the blade reaches. Nothing meets it: the lean that comes closest.
+fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
+    let w = u.fighter.weapon;
+    let mut blades: SmallVec<[(Vec3, Vec3); 32]> = SmallVec::new();
+    for row in &spec.hits {
+        for k in 0..LEAN_SAMPLES {
+            let t = ClockTime(row.start.0 + (row.end.0.saturating_sub(row.start.0)) * k / (LEAN_SAMPLES - 1));
+            if let Some((slot, clip_t)) = spec.slot_at(t)
+                && let Some(track) = ctx.sockets.socket(slot)
+            {
+                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b)));
+            }
+        }
+    }
+    let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
+    let reach = blades.iter().map(|(p, q)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
+    let to = d.body.pos - u.body.pos;
+    // `d` in `u`'s root space.
+    let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
+    let at = near.with_y(to.y);
+    let yaw = d.body.yaw - u.body.yaw;
+    let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
+        let mut pose = HurtPose::new();
+        hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, d.output.clock.1, &mut pose);
+        let mut limbs = PosedLimbs::new();
+        set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
+        let scale = d.fighter.hurt.rig_scale.max(1e-3);
+        for (a, b, r) in &mut limbs {
+            (*a, *b, *r) = (at + *a * scale, at + *b * scale, *r * scale);
+        }
+        limbs
+    });
+    let gap = |p: Vec3, q: Vec3| match &limbs {
+        Some(l) => HurtSet::nearest(l, p, q, w.radius).map_or(f32::INFINITY, |n| n.0),
+        None => d.fighter.hurt.gap(at, yaw, p, q, w.radius),
+    };
+    let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
+    def.least(w.radius * LEAN_DEPTH, |a| blades.iter().map(|(p, q)| gap(def.bend(*p, a, height), def.bend(*q, a, height))).fold(f32::INFINITY, f32::min))
+}
+
+/// Blade poses tried per hit window by [`solve_lean`].
+// tunables: const (sampling of a solver, not a feel value)
+const LEAN_SAMPLES: u32 = 9;
+/// How deep a leaned blade has to go into the body, a share of its radius: the target may still move a little.
+// tunables: const (safety margin of a solver)
+const LEAN_DEPTH: f32 = 1.0;
+
 /// A hurt volume's horizontal extent around its root (the limbs' bound when the rig has them),
 /// plus the root's travel this tick (m).
 fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, body: &Body) -> f32 {
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2);
+    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2 * hurt.rig_scale);
     extent + body.pos.distance(body.prev_pos)
 }
 
@@ -147,6 +260,10 @@ pub struct CombatCtx<'a> {
     /// The active difficulty row (C28): its damage scales apply to landed hits between a player
     /// character and a non-player. `None`: no scaling.
     pub difficulty: Option<&'a DifficultyRow>,
+    /// What struck someone in flight since the last step, in the bodies' frame.
+    pub shots: &'a [ShotContact],
+    /// How fast a fighter leans toward a lower or higher target, rad/s ([`crate::lean`]); 0: never.
+    pub lean_rate: f32,
     /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
     pub trace: bool,
 }
@@ -241,6 +358,9 @@ pub enum CombatEvent {
     CastRelease { who: CharacterId },
     /// The casting move ended before its release (a forced reaction, death): nothing is cast.
     CastCancelled { who: CharacterId },
+    /// A [`HitSource::Shot`] row's moment came: the host launches what leaves the hand. `mov`, `hit`: the row
+    /// ([`crate::Shot::of`]); `strength`: how far it was drawn, 0..=1 (1 without a draw).
+    ShotReleased { who: CharacterId, mov: RuleKey, hit: u8, strength: f32 },
     /// A swing ended with a hit row whose window opened and landed on no one, while a living
     /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
     /// one the blade came nearest.
@@ -314,6 +434,7 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
         vitals(ctx, u, rules, near, out);
         crate::item_use::track(ctx, u, out);
     }
+    lean(ctx, units);
     let (pending, probes) = sweep(ctx, units, &mut out.trails);
     for (ai, p) in probes {
         if let Some(sw) = units[ai].fight.swing.as_mut() {
@@ -323,6 +444,12 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     let mut stops: Vec<Option<HitStop>> = vec![None; units.len()];
     for p in pending {
         resolve(ctx, units, rules, &p, &mut stops, out);
+    }
+    for c in ctx.shots {
+        if let Some(defender) = units.iter().position(|u| u.fighter.id == c.defender) {
+            let attacker = units.iter().position(|u| u.fighter.id == c.shot.by.id);
+            land(ctx, units, rules, &Blow::of_shot(c, attacker, defender), &mut stops, out);
+        }
     }
     for (u, stop) in units.iter_mut().zip(stops) {
         match (stop, &mut u.fight.hit_stop) {
@@ -337,6 +464,18 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     }
 }
 
+/// The strength of the draw that let go into `u`'s move; `None`: no draw's. `drawn`: the draw move played last tick and
+/// how long.
+fn let_loose(ctx: &CombatCtx<'_>, u: &Unit<'_>, drawn: Option<(RuleKey, ClockTime)>) -> Option<f32> {
+    let of = |mov: &RuleKey| ctx.movesets.spec(u.fighter.moveset, *mov).and_then(|m| m.draw).filter(|d| d.loose == u.action.mov);
+    if let Some((d, held)) = drawn.and_then(|(mov, held)| Some((of(&mov)?, held))) {
+        return Some(d.strength(held));
+    }
+    let moves = &ctx.movesets.sheets.get(&u.fighter.moveset)?.moves.moves;
+    let least = moves.values().filter_map(|m| m.draw).filter(|d| d.loose == u.action.mov).map(|d| d.strength(d.min));
+    least.min_by(f32::total_cmp)
+}
+
 /// Item 4: a combat move start begins its swing and charges its start cost; an opening hit window
 /// charges its row's stamina; a jump (a launch start) and sprinting cost the sheet's `costs` while
 /// a hostile is `near`; regen while open (not in a combat move, or past its first `Cancel(Move)`;
@@ -344,15 +483,22 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
 fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules: &R, near: bool, out: &mut CombatOutput) {
     if u.fighter.dead() {
         end_swing(ctx, u, out);
+        u.fight.draw = None;
         u.fight.regen_open = false;
         return;
     }
     let spec = ctx.movesets.spec(u.fighter.moveset, u.action.mov);
     let (t0, t1) = u.output.clock;
+    // The draw this tick's move lets loose, held to the end of its last tick; one that nobody timed is the least draw.
+    let drawn = u.fight.draw.take();
+    let strength = if u.output.started { let_loose(ctx, u, drawn).unwrap_or(1.0) } else { 1.0 };
+    if spec.is_some_and(|s| s.draw.is_some()) {
+        u.fight.draw = Some((u.action.mov, t1));
+    }
     if u.output.started {
         end_swing(ctx, u, out);
-        if let Some(spec) = spec.filter(|s| !s.classes.is_empty()) {
-            let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength: 1.0, candidates: &[] });
+        if let Some(spec) = spec.filter(|s| !s.classes.is_empty() || !s.hits.is_empty()) {
+            let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength, candidates: &[] });
             if spec.cost > 0.0 {
                 let d = rules.cost(u.fighter, spec.cost, plan.strength);
                 u.fighter.vitals.apply(d);
@@ -372,6 +518,10 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
                 if row.stamina > 0.0 {
                     let d = rules.cost(u.fighter, row.stamina, sw.plan.strength);
                     u.fighter.vitals.apply(d);
+                }
+                if row.source == HitSource::Shot && sw.plan.connects {
+                    let hit = u8::try_from(i).unwrap_or(u8::MAX);
+                    out.events.push(CombatEvent::ShotReleased { who: u.fighter.id, mov: sw.mov, hit, strength: sw.plan.strength });
                 }
             }
         }
@@ -447,7 +597,10 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
         let g = d.fighter.hurt.gap(pos, yaw, p, q, r);
         return (g, None, if g <= 0.0 { d.fighter.hurt.touch(pos, yaw, p, q, r) } else { None });
     };
-    let broad = set.bound_gap(pos, p, q, r);
+    // A body larger or smaller than its rig: the blade is brought into the rig's size around the feet, the answer back out.
+    let scale = d.fighter.hurt.rig_scale.max(1e-3);
+    let (p, q, r) = ((p - pos) / scale, (q - pos) / scale, r / scale);
+    let broad = set.bound_gap(Vec3::ZERO, p, q, r) * scale;
     if broad > 0.0 {
         return (broad, None, None);
     }
@@ -457,8 +610,20 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
     let mut pose = HurtPose::new();
     hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, t, &mut pose);
     let mut limbs = PosedLimbs::new();
-    set.pose(&pose, pos, yaw, &mut limbs);
-    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g, Some(i), (g <= 0.0).then_some(point)))
+    set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
+    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g * scale, Some(i), (g <= 0.0).then_some(pos + point * scale)))
+}
+
+/// Farther than any gap inside one body's bound, m.
+// tunables: const (maths: ranks a sample outside the bound behind every limb gap)
+const OUTSIDE_BOUND: f32 = 1e3;
+
+/// Whether approach `a` (gap m, limb) came nearer than `b`. A limb's gap is the body's own; the bound's (`None` on a body
+/// with limbs) only says that the blade was still outside the space around it, so any limb gap beats it, however small it is.
+/// A touch beats both.
+fn nearer(a: (f32, Option<u16>), b: (f32, Option<u16>)) -> bool {
+    let rank = |(g, shape): (f32, Option<u16>)| if g <= 0.0 { 0 } else if shape.is_some() { 1 } else { 2 };
+    (rank(a), a.0) < (rank(b), b.0)
 }
 
 fn hurt_gap(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
@@ -479,12 +644,14 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
         let Some(sw) = a.fight.swing.as_ref().filter(|s| s.plan.connects && s.mov == a.action.mov) else { continue };
         let Some(spec) = ctx.movesets.spec(a.fighter.moveset, sw.mov) else { continue };
         let (t0, t1) = a.output.clock;
-        if t1 <= t0 || a.fighter.dead() {
+        if t1 <= t0 || a.fighter.dead() || spec.hits.iter().all(|r| r.source == HitSource::Shot) {
             continue;
         }
         let w = a.fighter.weapon;
         // Reach prefilter: defenders whose hurt shape can't meet the blade this tick are skipped.
-        let reach = reach_bound(ctx.sockets, spec, w, &a.body);
+        // Bent forward, what the blade held high comes out ahead: at most the body's height times the lean's sine.
+        let bend = a.fight.lean.now.abs().max(a.fight.lean.prev.abs()).sin() * (a.fighter.hurt.top.y + a.fighter.hurt.radius);
+        let reach = reach_bound(ctx.sockets, spec, w, &a.body).map(|r| r + bend);
         // Per unit: (planar distance, reach + its hurt extent) for the living others near the blade.
         let near: Vec<Option<(f32, f32)>> = units
             .iter()
@@ -504,7 +671,7 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
             attack.outside(&mut out);
             continue;
         }
-        for (n, row) in spec.hits.iter().enumerate() {
+        for (n, row) in spec.hits.iter().enumerate().filter(|(_, r)| r.source == HitSource::Blade) {
             attack.row(n, row, &mut out);
         }
     }
@@ -545,7 +712,8 @@ impl Attack<'_, '_, '_> {
         let Some((slot, clip_t)) = self.spec.slot_at(self.t1) else { return };
         let Some(track) = self.ctx.sockets.socket(slot) else { return };
         let rot = Quat::from_rotation_y(a.body.yaw);
-        let (p, q) = (a.body.pos + rot * track.point(clip_t, self.w.a), a.body.pos + rot * track.point(clip_t, self.w.b));
+        let at = |on: Vec3| a.body.pos + rot * bent(self.ctx, a, track.point(clip_t, on), a.fight.lean.now);
+        let (p, q) = (at(self.w.a), at(self.w.b));
         for (di, d) in self.units.iter().enumerate().filter(|&(di, _)| self.in_reach[di]) {
             let (g, shape) = hurt_gap(self.ctx, d, 1.0, p, q, self.w.radius);
             out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape));
@@ -563,7 +731,8 @@ impl Attack<'_, '_, '_> {
         let track = self.ctx.sockets.socket(slot)?;
         let (pos, yaw) = a.body.lerp(f);
         let rot = Quat::from_rotation_y(yaw);
-        Some((pos + rot * track.point(clip_t, self.w.a), pos + rot * track.point(clip_t, self.w.b), f))
+        let at = |on: Vec3| pos + rot * bent(self.ctx, a, track.point(clip_t, on), a.fight.lean.at(f));
+        Some((at(self.w.a), at(self.w.b), f))
     }
 
     /// Hit row `n` if its window overlaps the tick: sub-steps, then a refinement per defender
@@ -618,7 +787,7 @@ impl Attack<'_, '_, '_> {
                         found.push(di);
                         out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point, limb });
                     }
-                    (g, shape, None) if g < closest[di].0 => closest[di] = (g, k, shape),
+                    (g, shape, None) if nearer((g, shape), (closest[di].0, closest[di].2)) => closest[di] = (g, k, shape),
                     _ => {}
                 }
             }
@@ -636,7 +805,13 @@ impl Attack<'_, '_, '_> {
             if !g.is_finite() || !open(di, d) {
                 continue;
             }
-            let gap_at = |s: f32| blade(s).map_or(f32::INFINITY, |(p, q, f)| hurt_gap(self.ctx, d, f, p, q, w.radius).0);
+            // Near a limb, a sample outside the bound is no approach: farther than any limb's gap.
+            let gap_at = |s: f32| {
+                blade(s).map_or(f32::INFINITY, |(p, q, f)| match hurt_gap(self.ctx, d, f, p, q, w.radius) {
+                    (g, None) if g > 0.0 && shape.is_some() => g + OUTSIDE_BOUND,
+                    (g, _) => g,
+                })
+            };
             #[allow(clippy::cast_precision_loss)]
             let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
             let Some((p, q, f)) = blade(s) else { continue };
@@ -646,7 +821,7 @@ impl Attack<'_, '_, '_> {
                     out.probes.push(self.probe(hit, di, 0.0, None));
                 }
                 (rg, rshape, None) => {
-                    let (g, shape) = if rg < g { (rg, rshape) } else { (g, shape) };
+                    let (g, shape) = if nearer((rg, rshape), (g, shape)) { (rg, rshape) } else { (g, shape) };
                     out.probes.push(self.probe(hit, di, g, shape));
                 }
             }
@@ -660,7 +835,7 @@ fn note_probe(sw: &mut SwingState, p: Probe) {
         sw.probes.push(p);
         return;
     };
-    if p.gap < old.gap || (!old.gap.is_finite() && !p.gap.is_finite() && p.dist - p.reach < old.dist - old.reach) {
+    if nearer((p.gap, p.shape), (old.gap, old.shape)) || (!old.gap.is_finite() && !p.gap.is_finite() && p.dist - p.reach < old.dist - old.reach) {
         *old = p;
     }
 }
@@ -714,13 +889,60 @@ fn scale_by_difficulty(outcome: &mut crate::rules::Outcome, row: Option<&Difficu
     }
 }
 
-/// Items 6-8 for one contact: dead -> skip; open i-frames -> no landing, pair unspent; a raised
-/// guard with the attacker in its arc -> `guarded` (C2b: the guard move's `raise` time before this
-/// tick, the arc around the defender's facing toward the attacker's position); then the rules,
-/// pools, tier and side, death, the forced reaction and hit-stop on both sides. A guarded hit
-/// ([`Outcome::guarded`]) plays the guard reaction: held, tier `Additive` and the sheet's
-/// `guard_hit` move if any (the guard stays up otherwise); broken, the sheet's `guard_break` move
-/// (else the `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only.
+/// What one contact lands with, a blade's or a shot's.
+struct Blow {
+    /// The attacker as it struck (a shot: as it let go).
+    by: Fighter,
+    /// The attacker's unit, while it is still here.
+    attacker: Option<usize>,
+    defender: usize,
+    player: bool,
+    credit: Option<CharacterId>,
+    move_key: RuleKey,
+    hit: u8,
+    strength: f32,
+    /// [`Contact::luck`]: the swing's; 0 for a shot, whose numbers are fixed already.
+    luck: f32,
+    shot: Option<crate::ShotPower>,
+    row: HitRow,
+    point: Vec3,
+    limb: Option<u16>,
+    /// Planar unit direction the blow travels in.
+    direction: Vec3,
+    /// The sheet's hit feel class and hit-stop ease.
+    feel: TagId,
+    ease: f32,
+    /// A blade: the attacker freezes with its victim and spends the `(row, defender)` pair.
+    blade: bool,
+}
+
+impl Blow {
+    fn of_shot(c: &ShotContact, attacker: Option<usize>, defender: usize) -> Self {
+        let s = &c.shot;
+        Self {
+            by: s.by.clone(),
+            attacker,
+            defender,
+            player: s.player,
+            credit: s.credit,
+            move_key: s.mov,
+            hit: s.hit,
+            strength: s.strength,
+            luck: 0.0,
+            shot: Some(s.power),
+            row: s.row,
+            point: c.point,
+            limb: None,
+            direction: planar(c.direction),
+            feel: s.feel,
+            ease: s.ease,
+            blade: false,
+        }
+    }
+}
+
+/// A blade's contact: dead -> skip; open i-frames -> no landing, pair unspent; else it lands ([`land`]). A shot
+/// passed the defender's i-frames in flight.
 fn resolve<R: CombatRules + ?Sized>(
     ctx: &CombatCtx<'_>,
     units: &mut [Unit<'_>],
@@ -740,7 +962,51 @@ fn resolve<R: CombatRules + ?Sized>(
         return;
     }
     let Some(sw) = a.fight.swing.as_ref() else { return };
-    let toward = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).normalize_or_zero();
+    let sheet = ctx.movesets.sheets.get(&a.fighter.moveset);
+    let blow = Blow {
+        by: a.fighter.clone(),
+        attacker: Some(p.attacker),
+        defender: p.defender,
+        player: a.player,
+        credit: Some(aid),
+        move_key: sw.mov,
+        hit: p.hit,
+        strength: sw.plan.strength,
+        luck: crate::rules::swing_luck(aid, a.action.started),
+        shot: None,
+        row: p.row,
+        point: p.point,
+        limb: p.limb,
+        direction: planar(d.body.pos - a.body.pos),
+        feel: sheet.map_or(crate::feel::MEDIUM, |s| s.feel),
+        ease: sheet.map_or(0.0, |s| s.hit_stop.ease),
+        blade: true,
+    };
+    land(ctx, units, rules, &blow, stops, out);
+}
+
+/// Items 6-8 for one contact that reached a body: a raised guard with the blow in its arc -> `guarded` (C2b: the
+/// guard move's `raise` time before this tick, the arc around the defender's facing against the blow's direction); then
+/// the rules, pools, tier and side, death, the forced reaction and hit-stop, on both sides for a blade and on the victim
+/// alone for a shot. A guarded hit ([`crate::Outcome::guarded`]) plays the guard reaction: held, tier `Additive` and the
+/// sheet's `guard_hit` move if any (the guard stays up otherwise); broken, the sheet's `guard_break` move (else the
+/// `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only.
+#[allow(clippy::too_many_lines)]
+fn land<R: CombatRules + ?Sized>(
+    ctx: &CombatCtx<'_>,
+    units: &mut [Unit<'_>],
+    rules: &R,
+    p: &Blow,
+    stops: &mut [Option<HitStop>],
+    out: &mut CombatOutput,
+) {
+    let d = &units[p.defender];
+    let (aid, did) = (p.by.id, d.fighter.id);
+    if d.fighter.dead() {
+        return;
+    }
+    let dspec = ctx.movesets.spec(d.fighter.moveset, d.action.mov);
+    let toward = p.direction;
     let side = Side::of(d.body.yaw, -toward);
     let in_reaction = dspec.is_some_and(|s| s.category == sf_action::Category::Forced);
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
@@ -749,9 +1015,9 @@ fn resolve<R: CombatRules + ?Sized>(
     let contact = Contact {
         attacker: aid,
         defender: did,
-        move_key: sw.mov,
+        move_key: p.move_key,
         hit: p.hit,
-        strength: sw.plan.strength,
+        strength: p.strength,
         kind: p.row.kind,
         mv: p.row.mv,
         damage: p.row.damage,
@@ -764,14 +1030,19 @@ fn resolve<R: CombatRules + ?Sized>(
         direction: toward,
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), ..DefenderState::default() },
-        luck: crate::rules::swing_luck(aid, a.action.started),
+        luck: p.luck,
+        shot: p.shot,
     };
-    let mut outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
-    scale_by_difficulty(&mut outcome, ctx.difficulty, a.player, d.player);
-    if let Some(sw) = units[p.attacker].fight.swing.as_mut() {
-        sw.landed.push((p.hit, did));
+    let mut outcome = rules.resolve_contact(&contact, &p.by, d.fighter);
+    scale_by_difficulty(&mut outcome, ctx.difficulty, p.player, d.player);
+    if let Some(a) = p.attacker.map(|i| &mut units[i]) {
+        if let Some(sw) = a.fight.swing.as_mut().filter(|_| p.blade) {
+            sw.landed.push((p.hit, did));
+        }
+        if !a.fighter.dead() {
+            a.fighter.vitals.apply(outcome.attacker);
+        }
     }
-    units[p.attacker].fighter.vitals.apply(outcome.attacker);
     if !outcome.landed {
         out.events.push(CombatEvent::Missed { attacker: aid, defender: did, hit: p.hit });
         return;
@@ -819,15 +1090,16 @@ fn resolve<R: CombatRules + ?Sized>(
         victim.action.push = Some(Push { point: p.point - victim.body.pos, direction: toward, strength: p.row.mv, terminal: killed });
     }
     // Hit feel (C29): the hold by the attacker's weight class and the tier, never the material.
-    let sheet = ctx.movesets.sheets.get(&units[p.attacker].fighter.moveset);
-    let feel = outcome.feel.or(sheet.map(|s| s.feel)).unwrap_or(crate::feel::MEDIUM);
+    let feel = outcome.feel.unwrap_or(p.feel);
     let hold = ctx.movesets.feel.hit_stop(p.row.stop, feel, tier, guard != GuardResult::Unguarded);
-    let stop = HitStop::new(hold, sheet.map_or(0.0, |s| s.hit_stop.ease));
+    let stop = HitStop::new(hold, p.ease);
     if !stop.is_empty() {
-        stops[p.attacker] = Some(stop);
+        if let Some(a) = p.attacker.filter(|_| p.blade) {
+            stops[a] = Some(stop);
+        }
         stops[p.defender] = Some(stop);
     }
-    let credit = Some(aid);
+    let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
     out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push });
     if killed {

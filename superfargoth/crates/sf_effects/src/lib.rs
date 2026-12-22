@@ -16,7 +16,7 @@
 //! `Learn` / `Forget` / `Select`, cures, powers recharging on [`GameMinutes`], cooldowns, and the
 //! `Request` archetype ([`EffectRequest`]). Slice E4 (saves): [`EffectsSave`] with tick rebasing and
 //! drift reports, and [`reregister`] for loaded sheets; the Bevy shell is `sf_effects_bevy`.
-//! Items come later.
+//! Worn items: [`worn_ops`]; casting an item and its charge come later.
 
 mod active;
 mod book;
@@ -27,6 +27,7 @@ mod rules;
 mod save;
 mod standard;
 mod step;
+mod worn;
 
 pub use active::{
     ActiveEffect, ActiveSet, ActiveSource, ActorRef, EffectIdAlloc, InstanceFlags, InstanceId, ItemKey,
@@ -52,6 +53,7 @@ pub use standard::{
 };
 pub use save::{EffectsLoadReport, EffectsSave, reregister};
 pub use step::{EffectEnv, apply, apply_book, tick};
+pub use worn::{WornSource, worn_ops};
 
 #[cfg(test)]
 mod tests;
@@ -61,3 +63,5 @@ mod tests_rules;
 mod tests_book;
 #[cfg(test)]
 mod tests_save;
+#[cfg(test)]
+mod tests_worn;

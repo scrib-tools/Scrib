@@ -74,6 +74,7 @@ pub mod loading;
 pub mod main_menu;
 pub mod options;
 pub mod pause_menu;
+pub mod quest_line;
 pub mod death_screen;
 pub mod rest_screen;
 pub mod level_up_screen;
@@ -96,6 +97,8 @@ mod tests;
 #[cfg(test)]
 mod tests_services;
 #[cfg(test)]
+mod tests_quests;
+#[cfg(test)]
 mod tests_replies;
 
 use bevy_app::{App, Plugin, Update};
@@ -111,9 +114,9 @@ pub use container::{
     ContainerScreen, ContainerSide,
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
-pub use hud::{HudBar, HudMarks, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
+pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
-pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
+pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
@@ -126,6 +129,7 @@ pub use options::{
     OptionKind, OptionRow, OptionsChange, OptionsEvent, OptionsFocus, OptionsModel, OptionsPage,
     OptionsPart, OptionsParts, OptionsScreen,
 };
+pub use quest_line::{QuestLine, QuestLineParts, QuestLinePlugin, QuestLineSettings, QuestLineStyle, QuestLineView};
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
@@ -315,7 +319,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::sync_dialogue,
                     dialogue::scroll_dialogue,
-                    (hud::sync_hud, hud::sync_hud_marks),
+                    (hud::sync_hud, hud::sync_hud_marks, hud::sync_reticle),
                     replies::tick_reply_panel,
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,

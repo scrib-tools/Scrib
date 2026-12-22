@@ -53,7 +53,7 @@ use sf_ui_bevy::{
 };
 use sf_ui_screens::{
     DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource, JournalUi,
-    JournalUiPlugin, ScreenSystems, SfScreensPlugin,
+    JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world_bevy::StreamCell;
@@ -65,6 +65,11 @@ use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
+use sf_effects_bevy::sf_effects::SourceClass;
+use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
+
+use crate::cast::bolts::BoltSettings;
+use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::stats::MwStats;
 
 /// The player as dialogue filters and texts read them. Without an identity (an old save, no creation flow):
@@ -98,6 +103,9 @@ mod pin;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_uses;
+#[cfg(test)]
+mod script_uses_tests;
 mod services;
 pub mod service_list_screen;
 #[cfg(test)]
@@ -319,13 +327,19 @@ pub struct Rpg {
     /// Sheet changes result scripts asked for (stats.md S7), sent as `StatCommand`s by
     /// `send_stat_commands`; the next fixed tick applies them.
     stat_commands: Vec<StatCommand>,
+    /// Spells bought and not in the player's book yet ([`services::teach_spells`]; not saved).
+    paid_spells: Vec<services::PaidSpell>,
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
+    pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
     crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
     pub services: WorldServices,
+    /// The quest the host player follows ([`crate::quest_track`]), saved as `sf/quests` (`mw_saves_bevy`).
+    pub quests: sf_rpg::tracked::PlayerQuests,
     /// Open trade sessions, by id and player (not saved: staged items never moved).
     sessions: ServiceSessions,
     /// Service events for the screens since the last [`Rpg::take_service_events`].
@@ -366,6 +380,11 @@ pub struct Rpg {
 }
 
 impl Rpg {
+    /// The journal's quests and their names.
+    pub fn journal_db(&self) -> &mw_rpg::MwJournalDb {
+        &self.content.dialogue.journal
+    }
+
     /// The stats the showcase checks file tests, lowercase ids: what the talk lab's raise key
     /// lifts (DJ-11).
     pub fn lab_skills(&self) -> &[String] {
@@ -634,6 +653,18 @@ impl JournalSource for Rpg {
     fn labels(&self) -> &dyn JournalLabels {
         self
     }
+
+    fn tracked(&self) -> Option<&RecordId> {
+        self.quests.tracked()
+    }
+
+    fn is_tracked(&self, quest: &RecordId) -> bool {
+        self.quests.is_tracked(quest, self.journal_db())
+    }
+
+    fn can_track(&self, quest: &RecordId) -> bool {
+        sf_rpg::tracked::can_track(quest, &self.state.world, self.journal_db())
+    }
 }
 
 /// Journal labels: quest names from the journal's name INFO, topic names from DIAL, dates from the calendar.
@@ -734,9 +765,12 @@ impl Rpg {
             results: MwResults::new(),
             events: Vec::new(),
             stat_commands: Vec::new(),
+            paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
+            script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
+            quests: sf_rpg::tracked::PlayerQuests::default(),
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
@@ -863,6 +897,12 @@ impl Rpg {
         &self.content.records
     }
 
+    /// The same content with other records made in play over it (`created.rs`). What is built from the content
+    /// (dialogue, scripts, rules) stays.
+    pub(crate) fn set_records(&mut self, records: Arc<RecordDb>) {
+        self.content.records = records;
+    }
+
     /// The exterior cell name at a Morrowind grid (`None`: wilderness).
     pub fn exterior_name(&self, grid: (i32, i32)) -> Option<&str> {
         self.content.exterior_names.get(&grid).map(String::as_str)
@@ -931,6 +971,20 @@ impl Rpg {
     /// `ResMut<Rpg>` isn't marked changed every frame: the journal re-lays out on changes).
     pub fn has_events(&self) -> bool {
         !self.events.is_empty()
+    }
+
+    /// What waits here for its reader and what is open, by name: a long session must come back to the same counts.
+    pub fn held(&self) -> [(&'static str, usize); 8] {
+        [
+            ("events", self.events.len()),
+            ("stat commands", self.stat_commands.len()),
+            ("AI pushes", self.ai_pushes.len()),
+            ("trade sessions", self.sessions.len()),
+            ("service events", self.service_events.len()),
+            ("vetoed sales", self.vetoed_sales.len()),
+            ("open lists", self.lists.len()),
+            ("actors", self.content.actors.len()),
+        ]
     }
 
     /// Message boxes and sounds since the last call.
@@ -1232,6 +1286,8 @@ impl Rpg {
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
             ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
+            ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
+            ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1374,11 +1430,12 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     replies::add(app);
     checks::add(app);
     crime_hooks::add(app);
+    script_uses::add(app);
     talk_requests::add(app);
     look::add(app);
     words::add(app);
     register_tunables(app);
-    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
+    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
@@ -1407,6 +1464,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 keep_journal_seen,
                 show_events,
                 send_stat_commands,
+                services::teach_spells,
                 send_ai_pushes,
                 services::relist_services,
                 services::send_service_events,
@@ -1421,6 +1479,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     travel::add(app);
     pin::add(app);
     walk_away::add(app);
+    crate::quest_track::add(app);
     // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
     mw_boot_bevy::ui_theme::add(app);
 }
@@ -1446,9 +1505,38 @@ pub struct DialogueSheets<'w, 's> {
     rules: Option<Res<'w, StatRules>>,
     index: Option<Res<'w, StatIndex>>,
     sheets: Query<'w, 's, &'static Stats>,
+    books: Query<'w, 's, &'static Effects>,
+    sources: Option<Res<'w, SourceTableRes>>,
+    magic: Option<Res<'w, MwEffectsRes>>,
+    costs: Option<Res<'w, MwEffectGmstRes>>,
+    defs: Option<Res<'w, EffectTableRes>>,
+    bolts: Option<Res<'w, BoltSettings>>,
+}
+
+/// [`MwSheets::record_book`]: what a new character of record `base` knows.
+fn record_book(stats: &MwStats, base: &RecordId, magic: Option<&MwEffectsRes>, costs: Option<&MwEffectGmstRes>) -> Vec<RecordId> {
+    let magic = magic.zip(costs).map(|(fx, costs)| (&*fx.0, &costs.0));
+    stats.actor_ops(base).map_or_else(Vec::new, |init| stats.actor_spells(base, &init, magic))
+}
+
+/// [`MwSheets::spell_cost`]: of a spell one casts, not of a power, an ability or a disease.
+#[allow(clippy::cast_possible_truncation, reason = "a whole number already (`mw_effects::spell_cost`)")]
+fn cast_cost(sources: &SourceTableRes, spell: &RecordId) -> Option<i32> {
+    let def = sources.0.get(spell).filter(|d| d.class == SourceClass::Cast)?;
+    Some(def.cost.unwrap_or_default() as i32)
+}
+
+/// [`MwSheets::spell_idle`]: as the magic window says it.
+fn spell_idle(sources: &SourceTableRes, defs: &EffectTableRes, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
+    crate::magic_window::idle(sources.0.get(spell)?, &defs.0, bolts.is_some_and(|b| b.enabled))
 }
 
 impl DialogueSheets<'_, '_> {
+    fn book(&self, owner: StatOwner) -> Option<&[RecordId]> {
+        let e = self.index.as_ref()?.get(owner)?;
+        self.books.get(e).ok().map(|b| b.book.known())
+    }
+
     fn sheet(&self, owner: StatOwner) -> Option<&Sheet> {
         let e = self.index.as_ref()?.get(owner)?;
         self.sheets.get(e).ok().map(|s| &s.sheet)
@@ -1471,6 +1559,26 @@ impl MwSheets for DialogueSheets<'_, '_> {
     fn rules(&self) -> Option<&Rules> {
         self.rules.as_deref().map(|r| &*r.0)
     }
+
+    fn player_book(&self, player: PlayerId) -> Option<&[RecordId]> {
+        self.book(StatOwner::Player(player_key(player)?))
+    }
+
+    fn actor_book(&self, actor: ActorKey) -> Option<&[RecordId]> {
+        self.book(StatOwner::Actor(actor))
+    }
+
+    fn record_book(&self, base: &RecordId) -> Vec<RecordId> {
+        self.stats.as_deref().map_or_else(Vec::new, |s| record_book(s, base, self.magic.as_deref(), self.costs.as_deref()))
+    }
+
+    fn spell_cost(&self, spell: &RecordId) -> Option<i32> {
+        cast_cost(self.sources.as_deref()?, spell)
+    }
+
+    fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
+        spell_idle(self.sources.as_deref()?, self.defs.as_deref()?, self.bolts.as_deref(), spell)
+    }
 }
 
 /// [`DialogueSheets`] over a `&World` (the console runs with the world; take [`Rpg`] out with
@@ -1481,6 +1589,11 @@ impl WorldSheets<'_> {
     fn sheet(&self, owner: StatOwner) -> Option<&Sheet> {
         let e = self.0.get_resource::<StatIndex>()?.get(owner)?;
         self.0.get::<Stats>(e).map(|s| &s.sheet)
+    }
+
+    fn book(&self, owner: StatOwner) -> Option<&[RecordId]> {
+        let e = self.0.get_resource::<StatIndex>()?.get(owner)?;
+        self.0.get::<Effects>(e).map(|b| b.book.known())
     }
 }
 
@@ -1499,6 +1612,27 @@ impl MwSheets for WorldSheets<'_> {
 
     fn rules(&self) -> Option<&Rules> {
         self.0.get_resource::<StatRules>().map(|r| &*r.0)
+    }
+
+    fn player_book(&self, player: PlayerId) -> Option<&[RecordId]> {
+        self.book(StatOwner::Player(player_key(player)?))
+    }
+
+    fn actor_book(&self, actor: ActorKey) -> Option<&[RecordId]> {
+        self.book(StatOwner::Actor(actor))
+    }
+
+    fn record_book(&self, base: &RecordId) -> Vec<RecordId> {
+        let world = self.0;
+        world.get_resource::<MwStats>().map_or_else(Vec::new, |s| record_book(s, base, world.get_resource(), world.get_resource()))
+    }
+
+    fn spell_cost(&self, spell: &RecordId) -> Option<i32> {
+        cast_cost(self.0.get_resource()?, spell)
+    }
+
+    fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
+        spell_idle(self.0.get_resource()?, self.0.get_resource()?, self.0.get_resource(), spell)
     }
 }
 
@@ -1768,6 +1902,10 @@ fn host_dialogue(
         && *active.talk.session.state() != SessionState::Ended
     {
         rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
+    }
+    // The Persuasion odds follow the sheet as the option rows do (BG-130).
+    if *active.talk.session.state() != SessionState::Ended {
+        rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
     }
     if window.view.is_closed() {
         stack.0.close("dialogue");

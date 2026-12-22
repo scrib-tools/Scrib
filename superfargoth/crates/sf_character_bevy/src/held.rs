@@ -75,6 +75,14 @@ pub struct HeldProp {
 }
 
 impl HeldProp {
+    /// `item` on `entity`, on no mount: what a host's test needs of a held item.
+    #[must_use]
+    pub fn unmounted(item: HeldItem, entity: Entity) -> Self {
+        Self { item, entity, light: None, drawn: None, sheathed: None, parent: entity }
+    }
+}
+
+impl HeldProp {
     /// `item` as the prop `entity` on no rig, with no light slot: for hosts that only ask what is held.
     #[must_use]
     pub fn bare(item: HeldItem, entity: Entity) -> Self {

@@ -15,6 +15,7 @@ pub mod exterior;
 pub mod fog_ground;
 pub mod strike_land;
 pub mod advanced_page;
+pub mod display_page;
 pub mod graphics_page;
 mod gi_volume;
 pub mod groundcover;
@@ -36,6 +37,8 @@ pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
 mod come_back_tests;
+#[cfg(test)]
+mod long_life_tests;
 #[cfg(test)]
 mod npc_slots_reach_tests;
 mod shelter_casters;

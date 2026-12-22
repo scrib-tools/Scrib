@@ -59,6 +59,7 @@ use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_character_bevy::{ArmsReady, CharacterBody, RoleLayers, ViewArms, ViewModelSettings};
+use sf_combat_bevy::{CombatData, Combatant};
 use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode};
 use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover};
 
@@ -301,13 +302,15 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     mut probes: Local<FootProbes>,
     mut players: Query<
-        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed),
+        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed, Option<&Combatant>, Has<PlayerBody>),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<NpcFighter>)>,
     >,
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     rules: Option<Res<sf_action_bevy::ActionRules>>,
+    combat: Option<Res<CombatData>>,
+    view: Option<Res<crate::combat::PlayerView>>,
 ) {
     let slots = slots.as_deref().unwrap_or(&builtin);
     // Where each move plays (C32: an upper-body drink).
@@ -318,7 +321,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     let dt = time.delta_secs();
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     probes.clear();
-    for (body, character, aliases, transform, mut feed) in &mut players {
+    for (body, character, aliases, transform, mut feed, fighter, is_player) in &mut players {
         let feed = &mut *feed;
         let Some((entity, (mut animator, body_transform))) = feed.animator.and_then(|e| animators.get_mut(e).ok().map(|a| (e, a))) else {
             feed.last = None;
@@ -356,6 +359,14 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.drive.turn_rate = v.turn;
         // The same body in both views (others see it); the eye rig steadies what the lean does to the head.
         a.drive.sway = 1.0;
+        // The bend of a swing at a lower or higher target, as the blade's sweep has it. In first person the arms already
+        // follow the look.
+        let steady = is_player && view.as_deref().is_some_and(|v| v.first_person);
+        (a.drive.aim_pitch, a.drive.aim_sink) = fighter.filter(|_| !steady).map_or((0.0, 0.0), |k| {
+            let lean = k.fight.lean.at(alpha);
+            let def = combat.as_deref().and_then(|c| c.movesets.sheets.get(&k.fighter.moveset)).and_then(|s| s.lean);
+            (lean, def.map_or(0.0, |d| d.sunk(lean, k.fighter.hurt.top.y + k.fighter.hurt.radius)) * inv.y)
+        });
         let mut moved = moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);
@@ -463,8 +474,10 @@ pub(crate) fn traversal(
         }
         (Some((p, key, clip)), current) => {
             let current = current.map(|t| *t);
-            // The next slot of the same move's chain starts where the previous clip ended.
+            // The next slot of the same move's chain starts where the previous clip ended (an upper-body move's playhead
+            // is its slot's own: it starts at 0 again).
             let offset = match current {
+                _ if upper => 0.0,
                 Some(t) if t.rule == out.rule && t.since == character.state.started && out.chain > t.chain => t.offset + slots.duration(t.clip),
                 _ => 0.0,
             };
@@ -527,6 +540,8 @@ fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32, mon
         root_motion: RootMotionMode::Progress,
         blend_in,
         blend_out: TRAVERSAL_BLEND_OUT,
+        // The move ends an upper-body clip, not the clip's end: a held draw stays bent on its one frame.
+        hold_end: montage == UPPER_SLOT,
         priority: 1,
         ..SlotRequest::new(MontageClip::Bound(clip))
     };

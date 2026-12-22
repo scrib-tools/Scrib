@@ -183,6 +183,7 @@ mw_combat.workspace = true
 # `level/nav.rs` tests: a throwaway bake store.
 tempfile.workspace = true
 # `come_back_tests.rs`: the saved parts no other test here fills; already in the graph through `mw_saves_bevy`.
+# `sf_camera` also for `level/archery_tests.rs`: where the player's camera looks.
 sf_camera.workspace = true
 sf_crime.workspace = true
 sf_crime_bevy.workspace = true

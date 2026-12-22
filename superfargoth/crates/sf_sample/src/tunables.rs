@@ -27,8 +27,12 @@ pub const USE_REACH: Def<f32> = tunable!("sample.use.reach_m" = 0.9, 0.1..5.0, U
 pub const USE_ANGLE: Def<f32> = tunable!("sample.use.angle_deg" = 50.0, 5.0..85.0, Unit::Degrees, Net::Gameplay, "How far to either side of the facing an object can be used");
 pub const LAMP_LUMENS: Def<f32> = tunable!("sample.lamp.lumens" = 20_000.0, 0.0..1_000_000.0, Unit::None, Net::Presentation, "Lumens of a drawn lamp of intensity 1");
 
+pub const PUT_HEIGHT: Def<f32> = tunable!("sample.items.put_height_m" = 0.9, 0.2..2.0, Unit::Meters, Net::Gameplay, "How high above the feet an item is put down from: what is lower, it lands on");
+pub const PUT_GAP: Def<f32> = tunable!("sample.items.put_gap_m" = 0.2, 0.0..2.0, Unit::Meters, Net::Gameplay, "Room between the character and an item it puts down");
+pub const PUT_DEPTH: Def<f32> = tunable!("sample.items.put_depth_m" = 1.0, 0.0..10.0, Unit::Meters, Net::Gameplay, "How far below the feet an item can be put down");
+
 /// Every tunable of the sample, for a game's catalog and the tests.
-pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS, &PUT_HEIGHT, &PUT_GAP, &PUT_DEPTH];
 
 /// The live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -46,6 +50,9 @@ pub struct Feel {
     pub use_reach: f32,
     pub use_angle: f32,
     pub lamp_lumens: f32,
+    pub put_height: f32,
+    pub put_gap: f32,
+    pub put_depth: f32,
 }
 
 impl Default for Feel {
@@ -64,6 +71,9 @@ impl Default for Feel {
             use_reach: USE_REACH.default_value(),
             use_angle: USE_ANGLE.default_value(),
             lamp_lumens: LAMP_LUMENS.default_value(),
+            put_height: PUT_HEIGHT.default_value(),
+            put_gap: PUT_GAP.default_value(),
+            put_depth: PUT_DEPTH.default_value(),
         }
     }
 }
@@ -100,4 +110,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&USE_REACH).bind_resource(|f: &mut Feel, v| f.use_reach = v);
     let _ = app.add_tunable(&USE_ANGLE).bind_resource(|f: &mut Feel, v| f.use_angle = v);
     let _ = app.add_tunable(&LAMP_LUMENS).bind_resource(|f: &mut Feel, v| f.lamp_lumens = v);
+    let _ = app.add_tunable(&PUT_HEIGHT).bind_resource(|f: &mut Feel, v| f.put_height = v);
+    let _ = app.add_tunable(&PUT_GAP).bind_resource(|f: &mut Feel, v| f.put_gap = v);
+    let _ = app.add_tunable(&PUT_DEPTH).bind_resource(|f: &mut Feel, v| f.put_depth = v);
 }

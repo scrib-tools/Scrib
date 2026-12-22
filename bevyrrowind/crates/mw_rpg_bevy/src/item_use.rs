@@ -125,6 +125,7 @@ pub fn add(app: &mut App) {
         app.insert_resource(PcEquip(rules));
     }
     crate::item_drop::add(app);
+    crate::shot::add(app);
     app.add_message::<InventoryEvent>()
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()
@@ -293,7 +294,9 @@ pub fn apply_item_use(
             answer(request, refused());
             continue;
         };
-        let (source, notes) = map_potion(&fx.0, potion);
+        let (mut source, notes) = map_potion(&fx.0, potion);
+        // A potion made in play holds no id of its own (`created.rs`).
+        source.id = item.clone();
         if !notes.is_empty() {
             debug!("use {item}: mapped with {notes:?}");
         }

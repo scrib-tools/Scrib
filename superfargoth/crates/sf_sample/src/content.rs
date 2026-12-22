@@ -10,10 +10,14 @@ use sf_base::BaseFolder;
 use sf_level::Level;
 use sf_mods::{ContentAdapter, ModId, ModRepository, NativeRecords, Profile, load_profile};
 use sf_records::RecordDb;
+use sf_rpg::rules::{RULE_RECORD, RuleDef};
 use sf_tunables::presets::TunableRecord;
 use sf_ui::{Localizer, UiRegistry};
 use sf_ui_css::UiCssSourcePlugin;
 use sf_vfs::{Vfs, VfsPath};
+
+use crate::items::{ITEM_KIND, Item, Items};
+use crate::people::{PERSON_KIND, Person};
 
 /// The sample's own folder: `base/sample` beside the exe, else this crate's `base/`.
 pub static BASE: BaseFolder = BaseFolder::new("sample", concat!(env!("CARGO_MANIFEST_DIR"), "/base"));
@@ -30,8 +34,10 @@ pub struct Content {
     /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
     pub controls: BTreeMap<String, toml::Table>,
     pub rules: ActionRules,
-    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`) are read from it.
+    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say are read from it.
     pub records: RecordDb,
+    /// The kinds of item (`records/items.ron`).
+    pub items: Items,
     /// The words the player reads (`l10n/<locale>/sample.ftl`).
     pub strings: Localizer,
     /// The HUD screen and the theme (`records/ui.ron`).
@@ -50,6 +56,9 @@ impl ContentAdapter for Kinds {
     fn register_kinds(&self, db: &mut RecordDb) {
         sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
+        db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
+        db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
+        db.register_serde::<RuleDef>(RULE_RECORD).expect("no other adapter registers the dialogue rules");
         sf_ui::register_kinds(db).expect("no other adapter registers the UI kinds");
     }
 }
@@ -106,6 +115,7 @@ impl Content {
             tunables: sf_tunables_bevy::presets::mod_values(&loaded.records),
             controls: toml::from_str(&text(&loaded.vfs, "controls.toml")?).map_err(|e| format!("controls.toml: {e}"))?,
             rules: ActionRules { rules: RuleSet::from_ron(&BASE_RULES).map_err(|e| format!("base move rules: {e:?}"))?, slots: Box::new(slots) },
+            items: items(&loaded.records),
             records: loaded.records,
         })
     }
@@ -115,4 +125,10 @@ impl Content {
     pub fn styles(&self) -> UiCssSourcePlugin {
         UiCssSourcePlugin::new(sf_vfs::bevy::asset_source(Arc::clone(&self.vfs)))
     }
+}
+
+/// The items `records` define.
+#[must_use]
+pub fn items(records: &RecordDb) -> Items {
+    Items(records.iter::<Item>().map(|(id, item)| (id.clone(), item.clone())).collect())
 }

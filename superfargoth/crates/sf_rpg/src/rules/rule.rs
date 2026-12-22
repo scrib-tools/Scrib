@@ -288,6 +288,8 @@ pub enum DialogueEffect {
     /// Teaches the context player a topic or lead (dialogue-exchanges.md "Overhearing"); on an
     /// exchange line, once per player who hears it.
     Learn(RecordId),
+    /// Pieces of an item to the context player (negative: taken).
+    Item { item: RecordId, count: i64 },
 }
 
 impl Rule {
@@ -358,10 +360,15 @@ pub struct FollowUpDef {
     pub who: FollowWho,
 }
 
+/// The record kind of a [`RuleDef`].
+pub const RULE_RECORD: &str = "sf.dialogue.rule";
+
 /// The `sf.dialogue.rule` record (RON through `sf_records` / `sf_mods`, mod-patchable by id):
 /// criteria in text form, times in seconds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RuleDef {
+    /// Left out in a record file: the loader fills in the record's own.
+    #[serde(default = "no_id")]
     pub id: RecordId,
     pub concept: Concept,
     #[serde(default)]
@@ -401,6 +408,10 @@ pub struct RuleDef {
     /// Required on recall concepts: `Saw`, `Heard` or `Any`.
     #[serde(default)]
     pub voice: Option<RecallVoice>,
+}
+
+fn no_id() -> RecordId {
+    RecordId::new("")
 }
 
 impl RuleDef {

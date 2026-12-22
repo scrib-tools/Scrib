@@ -271,7 +271,10 @@ fn record(
             let Some(track) = data.sockets.socket(slot) else { continue };
             let (apos, ayaw) = (ppos.lerp(pos, f), lerp_yaw(pyaw, yaw, f));
             let rot = Quat::from_rotation_y(ayaw);
-            let (p, q) = (apos + rot * track.point(clip_t, w.a), apos + rot * track.point(clip_t, w.b));
+            let def = data.movesets.sheets.get(&k.fighter.moveset).and_then(|s| s.lean);
+            let bend = |p: Vec3| def.map_or(p, |l| l.bend(p, k.fight.lean.at(f), k.fighter.hurt.top.y + k.fighter.hurt.radius));
+            let at = |on: Vec3| apos + rot * bend(track.point(clip_t, on));
+            let (p, q) = (at(w.a), at(w.b));
             let (dpos, dyaw) = (oppos.lerp(opos, f), lerp_yaw(opyaw, oyaw, f));
             let g = truth_gap(&data, other_k, other_c, f, (dpos, dyaw), p, q, w.radius);
             gap_any = gap_any.min(g);
@@ -451,10 +454,33 @@ fn swings(samples: &[Sample], names: &HashMap<RuleKey, String>) -> Vec<Swing> {
 /// A scenario: the attacker presses `class` (mash every `every` ticks for `secs`), the defender stands `dist` m ahead
 /// facing it; `first_person`: the attacker faces its view (the defender).
 fn run(real: &Real, class: ActionClass, dist: f32, first_person: bool, attacker_is_player: bool, secs: f32) -> Vec<Swing> {
+    run_on(real, None, class, dist, first_person, attacker_is_player, secs)
+}
+
+/// [`run`] against the hurt volume of `on` instead of a second swordsman's.
+fn run_on(real: &Real, on: Option<&Target>, class: ActionClass, dist: f32, first_person: bool, attacker_is_player: bool, secs: f32) -> Vec<Swing> {
     let mut app = app(real);
     let (a_id, d_id) = if attacker_is_player { (1, 1_000) } else { (1_000, 1) };
     let attacker = spawn(&mut app, real, a_id, Vec3::ZERO, 0.0, attacker_is_player);
     let defender = spawn(&mut app, real, d_id, Vec3::new(0.0, 0.0, dist), std::f32::consts::PI, !attacker_is_player);
+    if let Some(target) = on {
+        let mut sheet = real.sheet.clone();
+        sheet.key = sf_action::MovesetKey::of("test.target");
+        let mut data = app.world_mut().resource_mut::<CombatData>();
+        if let Some(limbs) = &target.limbs {
+            data.sockets.insert_rig(sheet.key, limbs.clone(), []);
+        }
+        if let Some(def) = target.lean {
+            data.lean_rate = sf_combat::lean::RATE.default_value().to_radians();
+            let mut own = real.sheet.clone();
+            own.lean = Some(def);
+            data.movesets.insert(own);
+        }
+        let key = sheet.key;
+        data.movesets.insert(sheet);
+        let mut k = app.world_mut().get_mut::<Combatant>(defender).expect("a fighter");
+        (k.fighter.hurt, k.fighter.moveset) = (target.capsule, key);
+    }
     // Land and settle before the first press.
     let from = app.world().resource::<ActionTick>().0.0 + 30;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -469,6 +495,65 @@ fn run(real: &Real, class: ActionClass, dist: f32, first_person: bool, attacker_
     let names: HashMap<RuleKey, String> = real.sheet.moves.moves.iter().map(|(k, m)| (*k, m.id.rsplit('.').next().unwrap_or(&m.id).to_owned())).collect();
     let log = app.world().resource::<Log>();
     log.samples.get(&attacker).map(|s| swings(s, &names)).unwrap_or_default()
+}
+
+/// What a swing is aimed at in [`run_on`]: a body's capsule and, with a rig's limbs, those.
+struct Target {
+    capsule: HurtShape,
+    /// How the attacker leans to it (`combat.lean.enabled`); `None`: it does not.
+    lean: Option<sf_combat::LeanDef>,
+    limbs: Option<sf_combat::HurtSet>,
+}
+
+/// A baked creature standing (its attack's first frame) as its fighter is built: its limbs, and the capsule around them.
+fn creature(model: &str) -> Option<Target> {
+    use sf_physics_bevy::sf_ragdoll::{RAGDOLL_COOK, RagdollDef};
+    let baked = mw_testkit::bake()?;
+    let ragdoll = RagdollDef::from_bytes(&baked.store.get(&baked.manifest.get(RAGDOLL_COOK, model)?).ok()?).ok()?;
+    let (_, asset) = mw_testkit::last_creatures().into_iter().find(|(m, _)| m == model)?;
+    let files = mw_player_bevy::PlayerFiles::from_base();
+    let rig = mw_player_bevy::creature_fighters::build_rig(model, &asset, &files, Some(&ragdoll), &mw_combat::windows::WindowParams::default(), 0.0).ok()?;
+    let (limbs, _) = rig.limbs?;
+    let mut posed = sf_combat::PosedLimbs::new();
+    limbs.pose(&limbs.rest, Vec3::ZERO, 0.0, &mut posed);
+    let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for (a, b, r) in posed {
+        lo = lo.min(a.min(b) - r);
+        hi = hi.max(a.max(b) + r);
+    }
+    let p = sf_controller::MoverParams::from_bounds(lo, hi);
+    println!("{model}: limbs from {lo:.2} to {hi:.2}, capsule {:.2} m radius x {:.2} m high", p.radius, p.height);
+    Some(Target { capsule: HurtShape::from_capsule(p.radius, p.height), lean: None, limbs: Some(limbs) })
+}
+
+/// BG-433 (G10): the sword against the lowest common enemy, a rat that faces the player: what its capsule and what its limbs
+/// let through, per move and distance.
+#[test]
+#[ignore = "measurement: sword swings at a rat, its capsule against its limbs (prints)"]
+fn swings_at_a_rat() {
+    let (Some(real), Some(rat)) = (load(), creature("meshes/r/rust rat.nif")) else { return };
+    let own = real.sheet.lean.expect("the sword sheet leans");
+    // The drawn trunk turns about its chest joints (`AimPitch`), the blade's sweep about the pivot: the two should be level.
+    let height = mw_player_bevy::feel::mover_params().height;
+    for name in ["Bip01 Spine1", "Bip01 Spine2"] {
+        if let Some(j) = (0..real.skeleton.len()).find(|&j| real.skeleton.name(j) == name) {
+            println!("{name}: {:.2} m high at rest; the pivot: {:.2} m of {height:.2}", real.skeleton.rest_model()[j].translation.y, own.pivot * height);
+        }
+    }
+    let against = |lean, limbs| Target { capsule: rat.capsule, lean, limbs: if limbs { rat.limbs.clone() } else { None } };
+    let mut runs = vec![("capsule".to_owned(), against(None, false)), ("limbs".to_owned(), against(None, true))];
+    runs.push(("capsule, leaning".to_owned(), against(Some(own), false)));
+    runs.push(("limbs, leaning".to_owned(), against(Some(own), true)));
+    for (name, target) in &runs {
+        let mut total = (0, 0);
+        for dist in [0.8, 1.0, 1.2, 1.4, 1.6, 1.8] {
+            let swings = run_on(&real, Some(target), ActionClass::Light, dist, false, true, 1.5);
+            let each: Vec<String> = swings.iter().map(|s| format!("{} {}{:+.0} mm", s.mov, if s.contact.is_some() { "" } else { "MISS " }, s.gap_window * 1000.0)).collect();
+            println!("rat {name} from {dist} m: {}", each.join(", "));
+            total = (total.0 + swings.len(), total.1 + swings.iter().filter(|s| s.contact.is_some()).count());
+        }
+        println!("rat {name}: {} of {} swings land", total.1, total.0);
+    }
 }
 
 /// Prints every swing with its verdict; returns (swings, landed).
@@ -683,6 +768,43 @@ fn bg123_landing_reach_without_step() {
     }
     for (mov, (landed, missed)) in &table {
         println!("BG-123 reach {mov}: landed from {landed:?} cm, missed from {missed:?} cm");
+    }
+}
+
+/// BG-454: from how far each held blade lands on a standing body, per attack, beside the reach a fighter counts on
+/// (`sf_combat::npc::blade_reach` less `combat.npc.pick.reach_inset_m`): a move is chosen up to that
+/// distance, so it must land there.
+#[test]
+#[ignore = "measurement: BG-454 where swings land against the measured reach, dagger to longsword (prints)"]
+fn bg454_where_each_blade_lands() {
+    let (Some(mut real), Some(content)) = (load(), mw_testkit::vanilla()) else { return };
+    let params = mw_player_bevy::feel::mover_params();
+    let hurt = HurtShape::from_capsule(params.radius, params.height);
+    let inset = sf_combat::npc::REACH_INSET_M.default_value();
+    let sheet = real.sheet.weapon;
+    for id in ["chitin dagger", "iron shortsword", "iron longsword"] {
+        let Some((_, blade)) = sword_blade(&content.vfs, &content.db, id, sheet) else {
+            println!("BG-454 {id}: no blade fit, the sheet's stays");
+            continue;
+        };
+        real.sheet.weapon = blade;
+        let mut table: std::collections::BTreeMap<String, (Vec<u32>, Vec<u32>)> = std::collections::BTreeMap::new();
+        for cm in (40..=180).step_by(10) {
+            #[allow(clippy::cast_precision_loss)]
+            let d = cm as f32 / 100.0;
+            for class in [ActionClass::Light, ActionClass::Heavy] {
+                for s in run(&real, class, d, true, false, 1.5) {
+                    let e = table.entry(s.mov.clone()).or_default();
+                    if s.contact.is_some() { e.0.push(cm) } else { e.1.push(cm) }
+                }
+            }
+        }
+        let tracks = sockets(&real);
+        for (mov, (landed, missed)) in &table {
+            let spec = &real.sheet.moves.moves[&real.sheet.rule_key(mov)];
+            let reach = sf_combat::npc::blade_reach(spec, &tracks, &blade, &hurt, tracks.limbs(real.sheet.key));
+            println!("BG-454 {id} (tip {:.2}) {mov}: counts on {:?} m (measured {reach:?}); landed from {landed:?}, missed from {missed:?} cm", blade.tip(), reach.map(|r| r - inset));
+        }
     }
 }
 

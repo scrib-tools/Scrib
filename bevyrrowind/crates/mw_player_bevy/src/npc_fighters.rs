@@ -8,7 +8,7 @@
 //!   becomes an `ActionBody`, with `ActionCharacter` (the player's sheet as moveset), a `Combatant` (its own sheet's
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
-//!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
+//!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
@@ -40,6 +40,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Phy
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::{Dormant, Mover};
@@ -70,6 +71,10 @@ pub struct NpcFighter {
 /// A promoted fighter that died at this action tick: buried the tick after ([`bury`]).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dying(pub u32);
+
+/// A shot struck this walker: it becomes a fighter on the next tick, so the hit can land.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StruckByShot;
 
 /// The next promoted NPC's character id.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +144,7 @@ type Walkers = (
     Option<&'static CharacterPlacement>,
     Option<&'static WalkerSlotUse>,
     Option<&'static NpcEngage>,
+    Has<StruckByShot>,
 );
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
@@ -160,10 +166,10 @@ fn promote(
     let mut near: Vec<_> = walkers
         .iter()
         .filter(|w| matches!(w.1, Character::Record { kind, .. } if [NPC_KIND, CREATURE_KIND, LEVELED_CREATURE_KIND].contains(&&**kind)))
-        .filter(|w| w.7.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(w.3.loco.position, &weapons)))
+        .filter(|w| w.7.is_some_and(|e| e.target.is_some()) || w.8 || params.promotes(nearest(w.3.loco.position, &weapons)))
         .collect();
     near.sort_by_key(|w| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
-    for (root, character, body, mover, stats, _, slot, _) in near {
+    for (root, character, body, mover, stats, _, slot, ..) in near {
         // A creature fights with its rig's own sheet (C6f); an NPC with the player's.
         let creature_sheet;
         let sheet = if matches!(character, Character::Record { kind, .. } if &**kind == NPC_KIND) {
@@ -186,6 +192,7 @@ fn promote(
         character.state.mode.moveset = Some(sheet.key);
         let mut fighter = mw_combat::fighter(id, sheet, 1.0, 0.0, (p.radius, p.height), false);
         fighter.vitals = vitals;
+        fighter.hurt.rig_scale = mover.body_scale.y;
         let mut feed = PlayerFeed::default();
         feed.animator = Some(body.body);
         let mut loco = mover.loco.clone();
@@ -197,13 +204,14 @@ fn promote(
             // Mid turn clip: the drawn body catches up from where it is.
             action = action.drawn_at(Mover::yaw_of(mover.drawn().rotation));
         }
-        commands.entity(root).remove::<Mover>().insert((
+        commands.entity(root).remove::<(Mover, StruckByShot)>().insert((
             action,
             character,
             Combatant::new(fighter),
             NpcFighter::default(),
             ActionDriven,
             feed,
+            Lockable::of_height(p.height),
         ));
         if let Ok(mut lod) = lods.get_mut(body.body) {
             lod.forced = Some(AnimTier::A0);
@@ -246,7 +254,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable)>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -264,7 +272,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

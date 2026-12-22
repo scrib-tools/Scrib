@@ -24,6 +24,7 @@
 //!
 //! [`GroundProbe`]: sf_controller::GroundProbe
 
+pub mod aim;
 pub mod collision;
 pub mod comfort;
 pub mod edges;
@@ -57,6 +58,7 @@ pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice, ViewKic
 pub use edges::{EdgeInput, EdgeLook, EdgeParams, EdgeRig};
 pub use eye::{BodyPart, EyeParams, EyeRig, NearDisc, clear_depth, clear_of_body, enters_body};
 pub use feel::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig};
+pub use aim::{AimParams, AimRig, AimStage};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use stride::{Stride, StrideClock};

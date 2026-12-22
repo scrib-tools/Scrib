@@ -13,15 +13,16 @@
 //! each frame. The `settings` feature's `settings::SettingsAudioPlugin` feeds the volumes from
 //! the settings store (`sf_ui_bevy`), which persists them in the profile.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_app::{App, Plugin, Update};
-use bevy_asset::AssetServer;
+use bevy_asset::{AssetServer, Assets, Handle, LoadState};
 use bevy_audio::{
     AudioPlayer, AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialListener, SpatialScale,
     Volume,
 };
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::{info, warn};
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
@@ -33,17 +34,20 @@ use sf_audio::{
     reconcile_loops,
 };
 use sf_records::RecordId;
+use sf_vfs::SharedVfs;
 
 mod contacts;
 #[cfg(feature = "physics")]
 pub mod physics;
 #[cfg(feature = "settings")]
 pub mod settings;
+pub mod sound;
 pub mod surf;
 #[cfg(feature = "weather")]
 pub mod weather;
 
 pub use contacts::{ContactAudio, ContactSound, PlaySoundScaled, SlideVoice};
+pub use sound::Sound;
 
 /// One-shot voices allowed at once; plays over the budget are dropped (audio.md "Voice budget").
 pub const MAX_ONE_SHOTS: usize = 64;
@@ -201,14 +205,41 @@ pub struct MusicVoice(pub MusicVoiceId);
 struct EmitterStarted;
 
 /// Adds the audio systems. `playback: false` runs the voices and events without touching the
-/// asset server or an output device (tests, headless logs).
+/// asset server or an output device (tests, headless logs); `true` needs `AssetPlugin`, before or after.
 pub struct SfAudioPlugin {
     pub bank: SoundBank,
     pub playback: bool,
+    /// The files the sounds come from: a broken one is reported with its mod's name.
+    pub vfs: Option<SharedVfs>,
 }
 
 #[derive(Resource)]
 struct Playback(bool);
+
+/// Sounds that did not load, by path. Their handles are kept: the next play finds the failure
+/// instead of reading the file, and logging it, once more.
+#[derive(Resource, Default)]
+struct BrokenSounds(HashMap<String, Handle<Sound>>);
+
+/// Where voices get their sounds.
+#[derive(SystemParam)]
+struct Player<'w> {
+    playback: Res<'w, Playback>,
+    server: Option<Res<'w, AssetServer>>,
+    broken: Res<'w, BrokenSounds>,
+}
+
+impl Player<'_> {
+    /// The sound of a file; `None` when nothing is played (headless).
+    fn sound(&self, path: &str) -> Option<Handle<Sound>> {
+        let server = self.server.as_deref().filter(|_| self.playback.0)?;
+        Some(self.broken.0.get(path).cloned().unwrap_or_else(|| server.load(path.to_owned())))
+    }
+}
+
+/// A one-shot whose file was loaded last frame: it has started by now, or it never will.
+#[derive(Component)]
+struct Due;
 
 impl Plugin for SfAudioPlugin {
     fn build(&self, app: &mut App) {
@@ -223,6 +254,7 @@ impl Plugin for SfAudioPlugin {
             .init_resource::<ContactAudio>()
             .insert_resource(AudioBank(self.bank.clone()))
             .insert_resource(Playback(self.playback))
+            .init_resource::<BrokenSounds>()
             .add_message::<AudioEvent>()
             .add_message::<BusSound>()
             .add_message::<PlaySound>()
@@ -231,6 +263,7 @@ impl Plugin for SfAudioPlugin {
             .add_systems(
                 Update,
                 (
+                    end_silent_voices,
                     apply_volumes,
                     ease_outdoor,
                     route_bus_sounds,
@@ -248,6 +281,14 @@ impl Plugin for SfAudioPlugin {
                     .in_set(AudioSystems),
             );
     }
+
+    /// The sounds' asset type and loader need the asset server and Bevy's audio, which a game may add after this plugin:
+    /// here every plugin is in, and no frame has run.
+    fn finish(&self, app: &mut App) {
+        if self.playback {
+            sound::add(app, self.vfs.clone());
+        }
+    }
 }
 
 /// How to start a voice beyond its `Voice` data.
@@ -261,7 +302,7 @@ struct Start {
 
 fn spawn_voice<'a>(
     commands: &'a mut Commands,
-    server: Option<&AssetServer>,
+    player: &Player,
     path: &str,
     voice: Voice,
     mixer: &Mixer,
@@ -270,7 +311,7 @@ fn spawn_voice<'a>(
     let gain = mixer.gain(voice.bus, voice.level, voice.base) * start.distance_gain.unwrap_or(1.0);
     let looping = voice.looping;
     let mut e = commands.spawn(voice);
-    if let Some(server) = server {
+    if let Some(sound) = player.sound(path) {
         let mut settings = if looping { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
         settings = settings.with_volume(Volume::Linear(gain));
         if let Some(att) = start.spatial {
@@ -281,12 +322,49 @@ fn spawn_voice<'a>(
         if let Some(pitch) = start.pitch {
             settings = settings.with_speed(pitch);
         }
-        e.insert((AudioPlayer::<bevy_audio::AudioSource>::new(server.load(path.to_owned())), settings));
+        e.insert((AudioPlayer(sound), settings));
     }
     if let Some(att) = start.spatial {
         e.insert(SpatialVoice(att));
     }
     e
+}
+
+type Unstarted<'a> = (Entity, &'a AudioPlayer<Sound>, Option<&'a Voice>, Option<&'a MusicVoice>, Has<Due>);
+
+/// Ends what will never sound, so that it holds no voice slot, cap or duck: a one-shot or a track
+/// whose file is missing or broken, and any one-shot without a sound card (`bevy_audio` starts a
+/// voice in the frame its file is there, and only a started one-shot ends by itself). A loop stays,
+/// silent, until its owner stops it.
+fn end_silent_voices(
+    server: Option<Res<AssetServer>>,
+    sounds: Option<Res<Assets<Sound>>>,
+    voices: Query<Unstarted, (Without<AudioSink>, Without<SpatialAudioSink>)>,
+    mut broken: ResMut<BrokenSounds>,
+    mut music: ResMut<Music>,
+    mut commands: Commands,
+) {
+    let (Some(server), Some(sounds)) = (server, sounds) else { return };
+    for (e, player, voice, track, due) in &voices {
+        let one_shot = voice.is_some_and(|v| !v.looping);
+        // Not loaded: a path the server refused, so nothing is on its way.
+        if matches!(server.load_state(&player.0), LoadState::Failed(_) | LoadState::NotLoaded) {
+            if let Some(track) = track {
+                music.0.failed(track.0);
+            } else if one_shot {
+                commands.entity(e).try_despawn();
+            }
+            if let Some(path) = player.0.path() {
+                broken.0.entry(path.to_string()).or_insert_with(|| player.0.clone());
+            }
+        } else if one_shot && sounds.contains(&player.0) {
+            if due {
+                commands.entity(e).try_despawn();
+            } else {
+                commands.entity(e).try_insert(Due);
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -296,12 +374,10 @@ fn route_bus_sounds(
     mut voices: Query<&mut Voice>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     mut commands: Commands,
     mut missing: Local<Vec<RecordId>>,
 ) {
-    let server = if playback.0 { server.as_deref() } else { None };
     for s in sounds.read() {
         let (id, volume, bus, looping) = match s {
             BusSound::Loop { sound, volume, bus } => (sound, *volume, *bus, true),
@@ -333,7 +409,7 @@ fn route_bus_sounds(
         } else {
             AudioEvent::OneShot { sound: id.clone(), volume, bus }
         });
-        spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &Start::default());
+        spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default());
     }
 }
 
@@ -344,8 +420,7 @@ fn schedule_one_shot_sets(
     time: Res<Time<Real>>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     mut events: MessageWriter<AudioEvent>,
     mut commands: Commands,
     mut schedulers: Local<BTreeMap<u64, OneShotScheduler>>,
@@ -353,7 +428,6 @@ fn schedule_one_shot_sets(
     if mixer.0.outdoor < 0.5 {
         return;
     }
-    let server = if playback.0 { server.as_deref() } else { None };
     let on: Vec<_> = sets.0.iter().filter(|o| o.volume > 0.0).collect();
     schedulers.retain(|k, _| on.iter().any(|o| o.key == *k));
     for o in on {
@@ -364,7 +438,7 @@ fn schedule_one_shot_sets(
         let Some(file) = bank.0.get(id) else { continue };
         events.write(AudioEvent::OneShot { sound: id.clone(), volume: o.volume, bus: Bus::Ambience });
         let voice = Voice { sound: id.clone(), bus: Bus::Ambience, base: file.volume, level: o.volume, target: o.volume, looping: false };
-        spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &Start::default());
+        spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default());
     }
 }
 
@@ -374,8 +448,7 @@ fn reconcile_ambience(
     loops: Res<AmbienceLoops>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     mut beds: Query<&mut Voice, With<AmbienceBed>>,
     mut events: MessageWriter<AudioEvent>,
     mut commands: Commands,
@@ -385,14 +458,13 @@ fn reconcile_ambience(
     if wanted.is_empty() && playing.iter().all(|(_, t)| *t <= 0.0) {
         return;
     }
-    let server = if playback.0 { server.as_deref() } else { None };
     for change in reconcile_loops(&playing, &wanted) {
         match change {
             LoopChange::Start { sound, target } => {
                 let Some(file) = bank.0.get(&sound) else { continue };
                 events.write(AudioEvent::LoopStart { sound: sound.clone(), target });
                 let voice = Voice { sound, bus: Bus::Ambience, base: file.volume, level: 0.0, target, looping: true };
-                spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &Start::default()).insert(AmbienceBed);
+                spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default()).insert(AmbienceBed);
             }
             LoopChange::Retarget { sound, target } => {
                 beds.iter_mut().filter(|v| v.sound == sound).for_each(|mut v| v.target = target);
@@ -418,15 +490,13 @@ fn play_cues(
     mut cues: ResMut<AudioCues>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     places: Query<&GlobalTransform>,
     instances: Query<(&CueInstance, &Voice)>,
     mut events: MessageWriter<AudioEvent>,
     mut commands: Commands,
 ) {
-    let server = if playback.0 { server.as_deref() } else { None };
     let ear = listener_pos(&listener);
     let mut one_shots = instances.iter().filter(|(_, v)| !v.looping).count();
     let mut started: Vec<RecordId> = Vec::new();
@@ -454,7 +524,7 @@ fn play_cues(
         let Cue { cue: cue_id, sound, bus, volume, pitch, .. } = cue;
         let voice = Voice { sound, bus, base: file.volume * volume * scale, level: 1.0, target: 1.0, looping: false };
         let start = Start { spatial, pitch: Some(pitch), distance_gain: Some(distance_gain) };
-        let mut e = spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &start);
+        let mut e = spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &start);
         e.insert(CueInstance(cue_id));
         match play.at {
             SoundAt::Listener => {}
@@ -477,18 +547,16 @@ fn start_emitters(
     mut cues: ResMut<AudioCues>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     mut commands: Commands,
 ) {
-    let server = if playback.0 { server.as_deref() } else { None };
     for (entity, emitter) in &emitters {
         commands.entity(entity).insert(EmitterStarted);
         let Some(cue) = cues.0.resolve(&emitter.cue) else { continue };
         let Some(file) = bank.0.get(&cue.sound) else { continue };
         let voice = Voice { sound: cue.sound.clone(), bus: cue.bus, base: file.volume * cue.volume, level: 1.0, target: 1.0, looping: true };
         let start = Start { spatial: Some(cue.attenuation.unwrap_or_default()), pitch: Some(cue.pitch), distance_gain: Some(0.0) };
-        spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &start)
+        spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &start)
             .insert((CueInstance(cue.cue), Transform::IDENTITY, ChildOf(entity)));
     }
 }
@@ -499,8 +567,7 @@ fn drive_music(
     time: Res<Time<Real>>,
     mut music: ResMut<Music>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     mut voices: Query<(Entity, &MusicVoice, Option<&mut AudioSink>)>,
     mut events: MessageWriter<AudioEvent>,
     mut commands: Commands,
@@ -510,16 +577,15 @@ fn drive_music(
             music.0.finished(voice.0);
         }
     }
-    let server = if playback.0 { server.as_deref() } else { None };
     for cmd in music.0.tick(time.delta_secs()) {
         match cmd {
             MusicCommand::Start { voice, path } => {
                 events.write(AudioEvent::MusicStart { path: path.clone() });
                 let mut e = commands.spawn(MusicVoice(voice));
-                if let Some(server) = server {
+                if let Some(sound) = player.sound(&path) {
                     // Starts silent; the level below sets its gain from the next frame on.
                     let settings = PlaybackSettings::ONCE.with_volume(Volume::Linear(0.0));
-                    e.insert((AudioPlayer::<bevy_audio::AudioSource>::new(server.load(path)), settings));
+                    e.insert((AudioPlayer(sound), settings));
                 }
             }
             MusicCommand::Stop { voice } => {
@@ -649,5 +715,7 @@ fn log_events(mut events: MessageReader<AudioEvent>) {
     }
 }
 
+#[cfg(test)]
+mod long_life_tests;
 #[cfg(test)]
 mod tests;

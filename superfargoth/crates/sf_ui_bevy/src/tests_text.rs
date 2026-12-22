@@ -880,3 +880,87 @@ fn toast_queue_timing() {
     assert_eq!(views.len(), 1);
     assert!((views[0].1 - full).abs() < 1e-4);
 }
+
+/// `(glyphs, boxes)` of a laid-out text: glyph 0 is the font's "missing" box.
+fn glyphs_and_boxes(app: &App, text: Entity) -> (usize, usize) {
+    let block = app.world().get::<ComputedTextBlock>(text).unwrap();
+    let ids: Vec<u32> = block
+        .buffer()
+        .lines()
+        .flat_map(|line| line.items().collect::<Vec<_>>())
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+            parley::PositionedLayoutItem::InlineBox(_) => None,
+        })
+        .flat_map(|run| run.glyphs().map(|g| g.id).collect::<Vec<_>>())
+        .collect();
+    (ids.len(), ids.iter().filter(|id| **id == 0).count())
+}
+
+/// The font the framework ships for signs a theme's font lacks (`sf_ui_css::FALLBACK_FONT_DIR`).
+fn shipped_fallback() -> Font {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../base/framework/ui/fonts/fallback/DejaVuSans.ttf"
+    );
+    Font::from_bytes(std::fs::read(path).unwrap())
+}
+
+/// BG-427: Bevy's built-in font is ASCII only, as a theme's font may be. Whatever it lacks comes from a fallback font, on
+/// texts that were on screen before the font arrived too, and again after Bevy emptied its font collection.
+#[test]
+fn a_sign_the_font_lacks_comes_from_a_fallback_font() {
+    const LINE: &str = "1 p.m. · Played 2 min";
+    let mut app = ui_app(1.0);
+    let dotted = app.world_mut().spawn(Text::new(LINE)).id();
+    // Alone, the sign has no script of its own; Cyrillic has another than the rest.
+    let alone = app.world_mut().spawn(Text::new("·")).id();
+    let mixed = app.world_mut().spawn(Text::new("→ Žižka, Ελλάδα, Москва ▲ ✓ …")).id();
+    app.update();
+    assert_eq!(glyphs_and_boxes(&app, dotted), (LINE.chars().count(), 1));
+    assert_eq!(glyphs_and_boxes(&app, alone), (1, 1));
+    assert!(glyphs_and_boxes(&app, mixed).1 > 15);
+
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<Font>>()
+        .add(shipped_fallback());
+    app.world_mut()
+        .resource_mut::<FallbackFonts>()
+        .0
+        .push(handle);
+    app.update();
+    let none_missing = |app: &App| {
+        for text in [dotted, alone, mixed] {
+            let (glyphs, boxes) = glyphs_and_boxes(app, text);
+            assert!(glyphs > 0 && boxes == 0, "{boxes} of {glyphs} are boxes");
+        }
+    };
+    none_missing(&app);
+
+    // Only the missing sign changes font.
+    let block = app.world().get::<ComputedTextBlock>(dotted).unwrap();
+    let runs: Vec<(String, u64)> = block
+        .buffer()
+        .lines()
+        .flat_map(|l| l.runs().collect::<Vec<_>>())
+        .map(|r| (LINE[r.text_range()].to_owned(), r.font().data.id()))
+        .collect();
+    assert_eq!(
+        runs.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+        ["1 p.m. ", "·", " Played 2 min"]
+    );
+    assert!(runs[0].1 == runs[2].1 && runs[0].1 != runs[1].1);
+
+    // A font asset that goes empties Bevy's collection; the fallback is back the same frame.
+    let other = app
+        .world_mut()
+        .resource_mut::<Assets<Font>>()
+        .add(shipped_fallback());
+    app.update();
+    app.world_mut()
+        .resource_mut::<Assets<Font>>()
+        .remove(other.id());
+    app.update();
+    none_missing(&app);
+}

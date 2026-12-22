@@ -25,6 +25,8 @@ mod input;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_aim;
+#[cfg(test)]
 mod tests_mantle;
 
 use std::marker::PhantomData;
@@ -42,12 +44,14 @@ use big_space::prelude::{BigSpaceSystems, CellCoord};
 use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
-    ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
+    AimParams, AimRig, AimStage, ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
     RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, locked_look, recentre_behind,
 };
 use sf_controller::{Gait, GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
 
+/// The aiming camera's tunables (`camera.aim.*`), for the host to register.
+pub use sf_camera::aim::TUNABLES as AIM_TUNABLES;
 /// The edge cues' tunables (`camera.edges.*`), for the host to register.
 pub use sf_camera::edges::TUNABLES as EDGE_TUNABLES;
 /// The first-person eye rig's tunables (`camera.fp.*`), for the host to register.
@@ -122,6 +126,13 @@ impl Default for Lockable {
     }
 }
 
+impl Lockable {
+    /// The chest of a body `height` metres tall: the default's share of a person's 1.8 m.
+    pub fn of_height(height: f32) -> Self {
+        Self { aim_height: Self::default().aim_height * height / 1.8 }
+    }
+}
+
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
 /// (on the `ActionBody` entity). The host writes it each frame once the pose is final and before
 /// [`CameraSystems::Rig`], so the eye is on this frame's head. `None` (no pose yet) or no
@@ -187,6 +198,8 @@ pub struct CameraParams {
     /// The feel layers on that eye (design point 4); `None`: the plain eye.
     pub feel: Option<FeelParams>,
     pub zoom: ZoomParams,
+    /// Drawing and aiming ([`PlayerCamera::aim`]).
+    pub aim: AimParams,
 }
 
 /// The camera's pose this frame (read it for the body's dither fade, a centre dot, audio).
@@ -238,6 +251,10 @@ pub struct PlayerCamera {
     /// Landings and foot plants of the followed body since the last rig update, which takes them;
     /// the host adds to it.
     pub feel_events: FeelEvents,
+    /// How far the followed character aims; the host writes it each frame. The frame blends to it, and while it is
+    /// [`AimStage::Aim`] a lock frames nothing: the look is the player's.
+    pub aim: AimStage,
+    aiming: AimRig,
     look: Look,
     idle_look: f32,
     zoom: f32,
@@ -274,6 +291,8 @@ impl PlayerCamera {
             ignore_look: false,
             eye_follow: None,
             feel_events: FeelEvents::default(),
+            aim: AimStage::Off,
+            aiming: AimRig::default(),
             look: Look::default(),
             idle_look: 0.0,
             zoom: 1.0,
@@ -329,6 +348,7 @@ impl PlayerCamera {
             self.eye_arm.reset();
             (self.room, self.hidden) = (1.0, 0.0);
             self.feel.reset();
+            self.aiming = AimRig::default();
         }
     }
 
@@ -380,10 +400,10 @@ impl PlayerCamera {
         self.kick.offset_deg()
     }
 
-    /// How much wider the first-person view is now, as a share of its width (the speed layer); 0 in
-    /// third person. The host puts it on its projection ([`sf_camera::feel::widened`]).
+    /// How much wider the first-person view is now, as a share of its width (the speed layer; below 0 narrower, aiming); 0
+    /// in third person. The host puts it on its projection ([`sf_camera::feel::widened`]).
     pub fn fov_widening(&self) -> f32 {
-        self.feel.widening()
+        self.aiming.widening(self.feel.widening())
     }
 
     /// The room a wall leaves the first-person near plane, 1 all to 0 none, as of the last rig update.
@@ -526,7 +546,7 @@ fn update_look(
                     let eased = look.eased(goal, p.lock.framing_halflife, dt);
                     cam.recentring = sf_camera::wrap_angle(goal.yaw - eased.yaw).abs() > 1f32.to_radians();
                     eased
-                } else if cam.settings.auto_camera {
+                } else if cam.settings.auto_camera && cam.aim == AimStage::Off {
                     recentre_behind(look, body.loco.motion.velocity, cam.idle_look, &p.recentre, dt)
                 } else {
                     look
@@ -578,7 +598,7 @@ fn update_rig<G: GroundProbe + Resource>(
         let p = cam.params;
         // Lock framing on this frame's drawn bodies; the look it leaves is the aim the next
         // ticks' commands carry.
-        let target = lock_target(cam.settings.view, lock_on, &lockables, &positions);
+        let target = lock_target(cam.settings.view, lock_on, &lockables, &positions).filter(|_| cam.aim != AimStage::Aim);
         cam.locked = target.map(|(e, _)| e);
         if let Some((_, aim)) = target {
             let pivot = root.offset(Vec3::Y * p.orbit.pivot_height);
@@ -597,6 +617,8 @@ fn update_rig<G: GroundProbe + Resource>(
             (None, Some(Mode::FreeRun)) => RigMode::FreeRun,
             (None, _) => RigMode::Normal,
         };
+
+        cam.aiming.update(cam.aim, cam.settings.view == ViewChoice::FirstPerson, &p.aim, dt);
 
         // The feel layers live on the first-person rig only: anywhere else they rest.
         let events = std::mem::take(&mut cam.feel_events);
@@ -625,6 +647,7 @@ fn update_rig<G: GroundProbe + Resource>(
                     *d *= cam.zoom;
                 }
                 cam.orbit.set_lead(lead);
+                cam.orbit.set_aim(cam.aiming, p.aim.shoulder);
                 let pose = cam.orbit.update(&orbit, root, velocity, cam.look, mode, dt);
                 let arm = cam.arm.update(&probe, pose.pivot, pose.arm, &p.collision, dt);
                 (arm.eye, pose.look, arm.length, arm.blocked, arm.fade)

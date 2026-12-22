@@ -2,6 +2,25 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 People fight at the distance of the weapon they hold: someone with a dagger steps in close, before they swung at the air from where a longsword would reach (BG-454).
+- 2026-12-23 People and creatures can be locked on to, and swings turn to the foe in front: before, only training dummies could (BG-436). A guard now faces the foe you are locked on to and holds.
+- 2026-12-23 Bows: draw, aim over the shoulder, shoot; arrows fly with drop, are spent and deal bow plus arrow damage (C8b). Off: `mw.combat.ranged.enabled`. Drinks and casts hold their last frame until their move ends.
+- 2026-12-23 A body hit in the middle of a mantle or vault no longer ends inside the ledge; a falling body slides off an edge under it (NV9a). The bake can find mantle, vault, drop and jump links (NV9b, off: `ai.nav.link.enabled`).
+- 2026-12-23 Stairs of 45 degrees are on the navmesh: people can follow you up them (BG-407).
+- 2026-12-23 Using a scripted object reaches its script; scripted beds offer sleep (DQ-6, part of DQ-8).
+- 2026-12-23 Sample: items to pick up, list, hold and put down, and a person to talk to, all in text files. Dialogue rules can give and take items (`sf_rpg`).
+- 2026-12-23 Spell sellers no longer take gold for a spell that does nothing yet: it stays in their list, greyed, with why (BG-450).
+- 2026-12-23 Leaving for the main menu while a load or a rest fades no longer leaves the screen black. Long tests of the streaming (200 rounds) and of a session (40 rounds of new game, save, trip, rest, death, menu, Continue) find nothing left behind.
+- 2026-12-23 A sound file nobody can decode is one log line with its mod's name, not the end of the game; missing sounds no longer silence the game after 64 of them; a bad music track is skipped.
+- 2026-12-23 A text file can say what using an object does: needs, states, noise, and names for the game to carry out (IN49a, no visible change yet).
+- 2026-12-23 A blow that leaves you with less than one health now kills you; before, you stood frozen, neither dead nor able to fight (BG-444). `m2.py fair` plays the first job without extra health.
+- 2026-12-23 Spell sellers teach: the spells you lack with effects and price, paid once, castable at once. People whose stats are computed know the spells their skills can cast.
+- 2026-12-23 Items made in play are kept in the save (`sf/records`); nothing makes one yet.
+- 2026-12-23 Options has a Display page: borderless or windowed, window size, vertical sync; mode and size go back after 15 s unless kept, and survive a restart (OP-2).
+- 2026-12-23 Signs the theme's font lacks are drawn from a fallback font (DejaVu Sans), not as boxes (BG-427).
+- 2026-12-23 Follow a quest from the journal; the choice is saved, a finished quest hands over to the newest open one. The line on the HUD is off (DJ-17).
+- 2026-12-23 Ignored quick replies come back with a later greeting (BG-129); persuasion odds follow a raised skill at once (BG-130); the talk lab's voice buttons reach the nearest person (BG-134).
+- 2026-12-23 Items with a constant effect act while worn; items cast on use and scrolls are cast like spells, with charge that refills. Both off (`magic.worn.enabled`, `magic.items.enabled`).
 - 2026-12-23 The full-screen bench no longer animates every character in full (BG-437), and its report names the size it drew (BG-438).
 - 2026-12-22 A creature's blow is worth its damage times the chance the original would have given it to hit (`mw.combat.creature_damage.hit_roll`): bites of weak beasts hurt less (BG-433).
 - 2026-12-22 The rat hunt plays to the end twice with the scripted player on cheated health (owner; BG-433 stays open). Swords pass over low enemies: found, not fixed (BG-434).
