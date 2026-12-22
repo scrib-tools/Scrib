@@ -29,7 +29,7 @@ use std::sync::Arc;
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, gmst};
-use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, NaturalAttacks, POISON, SHOCK, WeaponStats, armour_rating};
+use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, NaturalAttacks, POISON, SHOCK, WeaponStats, armour_rating, hit_term};
 use mw_combat::poise::ArmourPart;
 use sf_combat::DamageType;
 use sf_combat_bevy::{CombatSystems, Combatant};
@@ -120,17 +120,20 @@ pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Characte
     state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
 }
 
-/// What each of a creature record's own attacks takes, least to most (`None`: not a creature, or no such record).
+/// What each of a creature record's own attacks takes, least to most, and how well it aims (`None`: not a creature, or no
+/// such record).
 #[must_use]
-pub fn natural_attacks(db: &RecordDb, character: &sf_character_bevy::Character) -> Option<NaturalAttacks> {
+pub fn natural_attacks(db: &RecordDb, fatigue_base: f32, character: &sf_character_bevy::Character) -> Option<NaturalAttacks> {
     let sf_character_bevy::Character::Record { kind, id, .. } = character else { return None };
     if ![mw_actors::CREATURE_KIND, mw_actors::LEVELED_CREATURE_KIND].contains(&&**kind) {
         return None;
     }
     let d = &db.get::<Creature>(&mw_actors::leveled_pick(db, id)?.1)?.data;
     #[allow(clippy::cast_precision_loss)] // small record numbers
-    Some(NaturalAttacks([d.attack1, d.attack2, d.attack3]
-        .map(|(min, max)| (min as f32, max as f32))))
+    Some(NaturalAttacks {
+        ranges: [d.attack1, d.attack2, d.attack3].map(|(min, max)| (min as f32, max as f32)),
+        accuracy: hit_term(d.combat as f32, d.agility as f32, d.luck as f32, fatigue_base),
+    })
 }
 
 /// Each combatant's held weapon and a creature's own attacks in the rules' table (module docs, "Attack", "Creatures"); none while its switch is off.
@@ -169,7 +172,7 @@ fn refresh_attack(
         if rules.0.stats.get(&id).and_then(|e| e.attack.as_ref()) != attack.as_ref() {
             rules.0.stats.entry(id).or_default().attack = attack;
         }
-        let natural = dressed.of(body).filter(|_| creatures).and_then(|(_, c)| natural_attacks(&records.db, c));
+        let natural = dressed.of(body).filter(|_| creatures).and_then(|(_, c)| natural_attacks(&records.db, records.fatigue_base, c));
         if rules.0.stats.get(&id).and_then(|e| e.natural) != natural {
             rules.0.stats.entry(id).or_default().natural = natural;
         }
@@ -188,6 +191,9 @@ struct DefenseStats {
     /// Strength and Agility, for the hit push (`mw_combat::push`).
     strength: Option<StatIdx>,
     agility: Option<StatIdx>,
+    /// Luck and Sanctuary, with Agility, for a creature's hit chance.
+    luck: Option<StatIdx>,
+    sanctuary: Option<StatIdx>,
 }
 
 impl DefenseStats {
@@ -201,6 +207,8 @@ impl DefenseStats {
             normal: (f("resistnormalweapons"), f("weaknesstonormalweapons")),
             strength: f("strength"),
             agility: f("agility"),
+            luck: f("luck"),
+            sanctuary: f("sanctuary"),
         }
     }
 }
@@ -214,6 +222,8 @@ pub struct DefenseRecords {
     pub silver_mult: f32,
     /// `fDamageStrengthBase`, `fDamageStrengthMult`.
     strength: (f32, f32),
+    /// `fFatigueBase`: what being rested multiplies both sides of the hit roll by.
+    fatigue_base: f32,
 }
 
 impl DefenseRecords {
@@ -221,7 +231,8 @@ impl DefenseRecords {
     pub fn new(db: Arc<RecordDb>, rules: EquipRules, silver_mult: f32) -> Self {
         // `OpenMW` `adjustWeaponDamage` (combat-adapter.md "Damage types"); the fallbacks are Morrowind.esm's values.
         let strength = (gmst(&db, "fDamageStrengthBase", 0.5), gmst(&db, "fDamageStrengthMult", 0.1));
-        Self { db, rules, silver_mult, strength }
+        let fatigue_base = gmst(&db, "fFatigueBase", 1.25);
+        Self { db, rules, silver_mult, strength, fatigue_base }
     }
 
     /// The game's records.
@@ -260,7 +271,7 @@ fn dress_armour(
 }
 
 /// A body's defence from its sheet's values (`value(stat)`: the modified value, 0 without the stat).
-fn defend_stats(rules: &EquipRules, s: &DefenseStats, worn: &[WornPiece], value: impl Fn(Option<StatIdx>) -> f32) -> DefendStats {
+fn defend_stats(rules: &EquipRules, fatigue_base: f32, s: &DefenseStats, worn: &[WornPiece], value: impl Fn(Option<StatIdx>) -> f32) -> DefendStats {
     let unarmored_skill = value(s.unarmored);
     let unarmored = (rules.unarmored_base1 * unarmored_skill) * (rules.unarmored_base2 * unarmored_skill);
     let pieces: Vec<(ArmourPart, f32)> = worn
@@ -278,6 +289,8 @@ fn defend_stats(rules: &EquipRules, s: &DefenseStats, worn: &[WornPiece], value:
         resist: s.resists.iter().map(|&(ty, r, w)| (ty, value(r) - value(w))).filter(|(_, p)| *p != 0.0).collect(),
         resist_normal: value(s.normal.0) - value(s.normal.1),
         werewolf: false,
+        // `OpenMW` `CreatureStats::getEvasion`: Sanctuary counts in full, 100 at most.
+        evasion: hit_term(0.0, value(s.agility), value(s.luck), fatigue_base) + value(s.sanctuary).min(100.0),
     }
 }
 
@@ -301,7 +314,7 @@ fn refresh_defense(
     for (combatant, link, worn) in &fighters {
         let Some(sheet) = index.get(link.owner).and_then(|e| sheets.get(e).ok()) else { continue };
         let view = sheet.view(&table.0);
-        let defend = defend_stats(&records.rules, &s, worn.map_or(&[][..], |w| &w.0), |i| i.map_or(0.0, |i| view.modified(i)));
+        let defend = defend_stats(&records.rules, records.fatigue_base, &s, worn.map_or(&[][..], |w| &w.0), |i| i.map_or(0.0, |i| view.modified(i)));
         let id = combatant.fighter.id;
         if rules.0.stats.get(&id).and_then(|e| e.defend.as_ref()) != Some(&defend) {
             rules.0.stats.entry(id).or_default().defend = Some(defend);
@@ -339,6 +352,8 @@ mod tests {
             normal: (i(6), i(7)),
             strength: None,
             agility: None,
+            luck: None,
+            sanctuary: None,
         }
     }
 
@@ -352,11 +367,11 @@ mod tests {
             WornPiece { part: ArmourPart::Cuirass, rating: 40.0, class: Some(WeightClass::Heavy) },
             WornPiece { part: ArmourPart::Helmet, rating: 10.0, class: None },
         ];
-        let d = defend_stats(&rules(), &stats(), &worn, |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
+        let d = defend_stats(&rules(), 1.25, &stats(), &worn, |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
         assert!((d.armor_rating - 26.56).abs() < 1e-4, "{d:?}");
         assert_eq!(d.resist, vec![(FIRE, 20.0)]);
         assert!((d.resist_normal + 25.0).abs() < 1e-6);
-        let bare = defend_stats(&rules(), &stats(), &[], |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
+        let bare = defend_stats(&rules(), 1.25, &stats(), &[], |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
         assert!((bare.armor_rating - 2.6).abs() < 1e-4, "{bare:?}");
     }
 
