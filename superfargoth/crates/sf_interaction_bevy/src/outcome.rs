@@ -80,20 +80,20 @@ pub(crate) fn build(app: &mut App) {
 }
 
 /// Keeps each command's user and tags for this frame's gate (`PendingUse` has neither).
-fn remember(mut commands: MessageReader<ActivateCommand>, mut used: ResMut<UsedBy>) {
+fn remember(mut commands: MessageReader<ActivateCommand>, mut recent: ResMut<UsedBy>) {
     for c in commands.read() {
-        used.0.insert((c.actor, Handle(c.target.0)), (c.user, c.tags.clone()));
+        recent.0.insert((c.actor, Handle(c.target.0)), (c.user, c.tags.clone()));
     }
 }
 
 /// The user of `actor`'s use of `target`, and the target's state tags with the user's.
 fn tags_of(
     (actor, target): (Handle, Handle),
-    used: &UsedBy,
+    recent: &UsedBy,
     users: &Query<&InteractionUser>,
     state: &InteractionStateTags,
 ) -> (Option<UserKey>, SmallVec<[TagId; 8]>) {
-    let user = used.0.get(&(actor, target)).map(|(u, t)| (*u, t.as_slice()));
+    let user = recent.0.get(&(actor, target)).map(|(u, t)| (*u, t.as_slice()));
     let user = user.or_else(|| users.iter().find(|u| u.actor == actor).map(|u| (u.user, u.tags.as_slice())));
     let own = user.map_or(&[][..], |(_, t)| t);
     (user.map(|(u, _)| u), state.tags(PlacementId(target.0)).iter().chain(own).copied().collect())
@@ -105,7 +105,7 @@ fn gate(
     data: Res<InteractionData>,
     defs: Res<InteractionDefs>,
     state: Res<InteractionStateTags>,
-    used: Res<UsedBy>,
+    recent: Res<UsedBy>,
     users: Query<&InteractionUser>,
     mut pending: ResMut<PendingUses>,
 ) {
@@ -113,7 +113,7 @@ fn gate(
         let Some(verb) = u.verb else { continue };
         let Some(def) = defs.get(PlacementId(u.activation.target.0)) else { continue };
         let Some(outcome) = data.outcome(def, verb) else { continue };
-        let (_, tags) = tags_of((u.activation.actor, u.activation.target), &used, &users, &state);
+        let (_, tags) = tags_of((u.activation.actor, u.activation.target), &recent, &users, &state);
         if let Some(need) = outcome.refusal(&tags) {
             u.refuse(need.reason);
         }
@@ -134,20 +134,20 @@ fn apply(
     (data, defs, frames): (Res<InteractionData>, Res<InteractionDefs>, Res<InteractionFrames>),
     (settings, fixed, tick): (Res<InteractionSettings>, Option<Res<Time<Fixed>>>, Res<InteractionTick>),
     users: Query<&InteractionUser>,
-    mut used: ResMut<UsedBy>,
+    mut recent: ResMut<UsedBy>,
     mut states: ResMut<InteractionObjectStates>,
     mut mirror: ResMut<InteractionStateTags>,
     mut noises: ResMut<NoiseInbox>,
     mut out: MessageWriter<OutcomeRequested>,
 ) {
-    let used = std::mem::take(&mut used.0);
-    let used = UsedBy(used);
+    let recent = std::mem::take(&mut recent.0);
+    let recent = UsedBy(recent);
     for a in approved.read() {
         let Some(verb) = a.verb else { continue };
         let target = PlacementId(a.activation.target.0);
         let Some(def) = defs.get(target) else { continue };
         let Some(outcome) = data.outcome(def, verb) else { continue };
-        let (user, tags) = tags_of((a.activation.actor, a.activation.target), &used, &users, &mirror);
+        let (user, tags) = tags_of((a.activation.actor, a.activation.target), &recent, &users, &mirror);
         if !offered(def, verb, a.slot, &tags) || outcome.refusal(&tags).is_some() {
             continue;
         }
