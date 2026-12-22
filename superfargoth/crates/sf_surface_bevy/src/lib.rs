@@ -47,6 +47,7 @@ pub mod puddle;
 pub mod kickup;
 mod render;
 mod shelter;
+mod shelter_slices;
 pub mod sky_visibility;
 pub mod trail;
 mod uniform;
@@ -87,6 +88,7 @@ pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
 pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
+pub use shelter_slices::{SHELTER_CASTERS_PER_FRAME, ShelterSlicing};
 pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage, UNDERSIDE_SUBVIEW};
 pub use sf_surface;
 pub use trail::{TrailDemand, TrailFrame, TrailPassSystems, TrailPlacement, TrailPressSettings, TrailStamp, TrailViews};
@@ -141,6 +143,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SHELTER_FAR_HALF_M,
     &SHELTER_FAR_RECENTER_M,
     &SHELTER_FAR_LOD_DISTANCE_M,
+    &SHELTER_CASTERS_PER_FRAME,
     &deform::DEFORM_ENABLED,
     &deform::DEFORM_WINDOW_M,
     &deform::DEFORM_TEXEL_M,
@@ -396,6 +399,7 @@ impl Plugin for SurfaceWeatherPlugin {
         exposure::build(app);
         sky_visibility::build(app);
         puddle::build(app);
+        shelter_slices::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::UndersideFrame>(app);
