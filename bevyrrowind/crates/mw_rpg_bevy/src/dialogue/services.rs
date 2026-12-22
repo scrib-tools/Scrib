@@ -847,15 +847,14 @@ impl Rpg {
             }
             Err(TradeRefusal::Vetoed(veto)) => {
                 self.note_vetoed(id, &veto, sheets);
-                self.sessions.close(id);
                 self.apply_service_effects(talk, ctx, veto.effects, sheets);
             }
             Err(e) => debug!("services: {request:?} refused: {e}"),
         }
     }
 
-    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), before its
-    /// session closes.
+    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), then the end of
+    /// its session if the veto ends the trade.
     fn note_vetoed(&mut self, id: SessionId, veto: &DealVeto, sheets: &dyn MwSheets) {
         let v = View {
             c: &self.content,
@@ -865,6 +864,9 @@ impl Rpg {
         };
         if let Some(session) = self.sessions.get(id) {
             self.vetoed_sales.push(SaleVetoed::of(session, &v, veto));
+        }
+        if veto.closes {
+            self.sessions.close(id);
         }
     }
 
@@ -1735,6 +1737,7 @@ pub(super) mod tests {
         ) -> Result<(), DealVeto> {
             Err(DealVeto {
                 reason: LabelRef(id("crime.stolen.confiscate")),
+                closes: true,
                 effects: Vec::new(),
             })
         }

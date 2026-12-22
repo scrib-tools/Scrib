@@ -115,11 +115,13 @@ pub struct HaggleOutcome {
     pub effects: Vec<ServiceEffect>,
 }
 
-/// The adapter's veto of a deal (stolen goods). Carries its own effects (confiscation); the
-/// host closes the session.
+/// The adapter's veto of a deal (stolen goods). Carries its own effects (confiscation).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DealVeto {
     pub reason: LabelRef,
+    /// Whether the provider ends the trade; else the session stays open with its offer, so the player can take the
+    /// refused pieces out and go on.
+    pub closes: bool,
     pub effects: Vec<ServiceEffect>,
 }
 

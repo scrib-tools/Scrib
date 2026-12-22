@@ -434,6 +434,10 @@ cooled goods sell anywhere. Classic: only the victim refuses, forever. `FenceRul
 fences (decision 11; Skyrim, KCD2), who buy hot goods at price × `crime.fence.fresh_price_mult`: framework on,
 Morrowind content none unless a mod flags a merchant.
 
+**The refusal as shown** (BG-144, decided by the agents, owner to confirm): a plain refusal leaves the trade open with
+its offer and says why on the deal bar, so the player takes the piece out and goes on. The victim's confiscation ends
+the trade back to the dialogue, as before, with the reason as a toast. Text: the label's Fluent key, `-` for `.`.
+
 ### Stealth and detection
 
 Decision 6: crime owns the concealment formula, AI owns detection. The sneak state is the `Sneak` mode flag in

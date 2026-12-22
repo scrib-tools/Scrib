@@ -195,7 +195,7 @@ the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, 
 load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
 owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
 (`apply_takes`, the container window's moves and Take all) write `inventory::ItemsTaken`, forwarded as `ItemTaken`; and
-the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept.
+the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept. A refusal keeps the window and its offer, a confiscation closes it (`DealVeto::closes`); `tell_vetoes` (`trade_screen.rs`) shows the reason (`crime-stolen-*` in the .ftl). Nobody is a fence yet (`NoFences`).
 `mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label
 `mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
 against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds

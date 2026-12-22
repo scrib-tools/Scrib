@@ -121,9 +121,9 @@ pub enum TradeRefusal {
 }
 
 impl TradeRefusal {
-    /// A veto closes the session; every other refusal keeps it open.
+    /// A veto that says so closes the session; every other refusal keeps it open.
     pub fn closes(&self) -> bool {
-        matches!(self, Self::Vetoed(_))
+        matches!(self, Self::Vetoed(veto) if veto.closes)
     }
 }
 

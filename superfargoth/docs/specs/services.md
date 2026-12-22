@@ -127,7 +127,7 @@ pub struct TradeSession {
      co-op guest's container move). No partial deals.
   3. `PlayerCantAfford` if `balance < 0` and the player's currency count < `-balance`;
      `MerchantCantAfford` if `balance > 0` and the purse < `balance` (purse mode `Unlimited` skips this).
-  4. `vet_deal` (adapter: stolen goods). A veto carries its own effects (confiscation) and closes the session.
+  4. `vet_deal` (adapter: stolen goods). A veto carries its own effects (confiscation) and says whether it closes the session (`DealVeto::closes`); else the offer stays.
   5. If `balance != merchant_offer`, `haggle(...)` with the caller's roll; `HaggleFailed` keeps the session open.
   6. `Settlement { commands: Vec<RpgCommand>, purse_delta: i64, effects: Vec<ServiceEffect> }`: one
      `MoveStack` per line (restocking Buy lines become `AddItem` copies to the player instead), the currency

@@ -540,6 +540,8 @@ lock-keys = Move the mouse to feel for the spot. Hold the left button to turn. E
 
 ## Crime (mw_crime_bevy witness.rs)
 crime-reported = Your crime has been reported. Bounty: +{ $amount } gold
+crime-stolen-refuse = Some of this is stolen, and the merchant will not buy it. Take it out of the offer to go on.
+crime-stolen-confiscate = You offered stolen goods to their owner, who takes them back.
 
 ## Casting (mw_rpg_bevy cast/readied.rs)
 spell-readied = { $name }

@@ -277,14 +277,15 @@ pub const CONFISCATE_LABEL: &str = "crime.stolen.confiscate";
 pub const REFUSE_LABEL: &str = "crime.stolen.refuse";
 
 impl StolenRefusal {
-    /// The services veto (`sf_rpg` `DealVeto`; no effects: the crime host applies the confiscation).
+    /// The services veto (`sf_rpg` `DealVeto`; no effects: the crime host applies the confiscation). A refusal leaves
+    /// the trade open; a confiscation ends it, as Morrowind does (`OpenMW` `tradewindow.cpp`).
     #[must_use]
     pub fn to_deal_veto(&self) -> DealVeto {
         let label = match self {
             Self::Confiscate(_) => CONFISCATE_LABEL,
             Self::Refuse(_) => REFUSE_LABEL,
         };
-        DealVeto { reason: LabelRef(RecordId::new(label)), effects: Vec::new() }
+        DealVeto { reason: LabelRef(RecordId::new(label)), closes: matches!(self, Self::Confiscate(_)), effects: Vec::new() }
     }
 }
 

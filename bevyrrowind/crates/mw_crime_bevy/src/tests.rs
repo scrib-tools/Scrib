@@ -89,6 +89,8 @@ fn a_synthetic_owned_take_files_theft_and_the_owner_confiscates() {
     assert_eq!(label(vet(&app, OWNER, "apple", 2)), Some(CONFISCATE_LABEL.to_owned()), "the owner takes it back");
     assert_eq!(label(vet(&app, ActorKey(99), "apple", 2)), Some(REFUSE_LABEL.to_owned()), "another merchant: hot");
     assert_eq!(vet(&app, ActorKey(99), "bread", 1), Ok(()), "honest goods pass");
+    let ends = |r: Result<(), DealVeto>| r.is_err_and(|v| v.closes);
+    assert_eq!((ends(vet(&app, OWNER, "apple", 2)), ends(vet(&app, ActorKey(99), "apple", 2))), (true, false), "only the owner ends the trade");
 }
 
 #[test]
