@@ -820,6 +820,37 @@ mod tests {
         loaded[0].0.as_ref().expect("loaded");
     }
 
+    /// F9 in the running game with the newest quicksave damaged: the one before it is loaded and the player is told.
+    #[test]
+    fn quickload_goes_past_a_damaged_quicksave_and_says_so() {
+        let root = temp_root("quickload-damaged");
+        let mut app = bare_app(root.clone());
+        app.init_resource::<GameClock>().init_resource::<sf_ui_bevy::Toasts>().add_systems(Update, (keys, notices).chain());
+        app.world_mut().resource_mut::<GameClock>().now = sf_sky_bevy::GameInstant(1000);
+        save(&mut app);
+        let good = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        app.world_mut().resource_mut::<GameClock>().now = sf_sky_bevy::GameInstant(2000);
+        save(&mut app);
+        let newest = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        let mut bytes = std::fs::read(&newest).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&newest, bytes).unwrap();
+
+        let key = app.world_mut().spawn((Action::<QuickLoadAction>::new(), ActionEvents::START)).id();
+        app.update();
+        app.world_mut().despawn(key);
+        app.update();
+        let done: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        assert_eq!(done.len(), 1);
+        let report = done[0].0.as_ref().expect("the good one loads");
+        assert_eq!((&report.path, report.passed_over.len(), report.passed_over[0].path == newest), (&good, 1, true));
+        assert_eq!(app.world().resource::<GameClock>().now, sf_sky_bevy::GameInstant(1000));
+        let told: Vec<_> = app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();
+        assert!(told.iter().any(|t| t == "saves-fell-back-damaged"), "{told:?}");
+        assert!(newest.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// D2: a door travel arrival asks for an autosave; a load's own move (`reload`) does not, even right
     /// after a door travel that a blackout's cut dropped (it never arrived).
     #[test]

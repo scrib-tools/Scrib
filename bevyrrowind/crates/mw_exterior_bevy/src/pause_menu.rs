@@ -944,7 +944,7 @@ pub(crate) mod tests {
 
     /// Player death, "reach": the player's death (what the sparring kit's "Next hit on me is lethal" ends in, proved in
     /// `mw_player_bevy` `the_armed_lethal_blow_kills_the_player_and_is_not_refilled`) brings up the death screen over the
-    /// game's real host; with a save it offers Load most recent save, which sends the load; no save: the entry is absent.
+    /// game's real host; with a save it offers Load most recent save, which loads the newest one that is not damaged; no save: the entry is absent.
     #[test]
     fn a_dead_player_reaches_the_death_screen_and_loads_the_most_recent_save() {
         use bevy::ecs::message::Messages;
@@ -971,6 +971,14 @@ pub(crate) mod tests {
         assert_eq!(*app.world().resource::<DeathTiming>(), DeathTiming { beat_s: 0.0, fade_s: 0.0 }, "the tunables are the knob");
         app.world_mut().write_message(SaveRequest::slot(sf_save_bevy::sf_save::SaveReason::Manual));
         frames(&mut app, 3);
+        let good = app.world().resource::<sf_save_bevy::SaveSession>().last_path.clone().expect("saved");
+        // A newer one, damaged behind a header that still reads.
+        app.world_mut().write_message(SaveRequest::quick());
+        frames(&mut app, 3);
+        let damaged = app.world().resource::<sf_save_bevy::SaveSession>().last_path.clone().expect("saved");
+        let mut bytes = std::fs::read(&damaged).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&damaged, bytes).unwrap();
         let fighter = Fighter {
             id: sf_action::CharacterId(1),
             moveset: sf_action::MovesetKey::of("test"),
@@ -998,7 +1006,8 @@ pub(crate) mod tests {
         app.update();
         app.update();
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
-        assert!(loaded.iter().any(|d| d.0.is_ok()), "the most recent save was loaded: {loaded:?}");
+        let report = loaded.iter().find_map(|d| d.0.as_ref().ok()).unwrap_or_else(|| panic!("the most recent save that loads: {loaded:?}"));
+        assert_eq!((&report.path, &report.passed_over[0].path), (&good, &damaged));
         let _ = std::fs::remove_dir_all(&root);
     }
 

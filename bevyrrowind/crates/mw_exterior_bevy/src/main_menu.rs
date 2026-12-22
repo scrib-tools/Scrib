@@ -825,7 +825,7 @@ mod tests {
         choose(&mut app, CONTINUE);
         frames(&mut app, 4);
         assert_eq!(app.world().resource::<Requests>().0, [(quick.clone(), false, 0)], "the good one, never the damaged one");
-        assert_eq!(app.world().resource::<Loads>().0, [quick.clone()]);
+        assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&quick));
         assert!(toasts(&app).iter().any(|t| t.starts_with("Your newest save is damaged")), "{:?}", toasts(&app));
 
         std::fs::write(&quick, b"not a save").expect("damage the save");
@@ -865,6 +865,39 @@ mod tests {
         assert!(!manual.exists() && quick.exists());
         send(&mut app, SaveLoadChoice::Load(id(&quick)));
         assert_eq!(app.world().resource::<Loads>().0, [quick]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An overwritten save, damaged: deleted from the list, its good backup takes its place and loads. Deleted again, it is gone.
+    #[test]
+    fn deleting_a_damaged_save_brings_back_its_good_backup() {
+        use sf_save_bevy::sf_save::with_suffix;
+        use sf_ui_screens::{SaveLoadChoice, SaveLoadEvent};
+        let root = temp_root("backup");
+        let (_, manual) = earlier_run(&root);
+        let bak = with_suffix(&manual, "bak");
+        std::fs::copy(&manual, &bak).expect("the backup an overwrite leaves");
+        std::fs::write(&manual, b"not a save").expect("damage the save");
+        let mut app = release_with_saves(&root);
+        choose(&mut app, LOAD);
+        frames(&mut app, 3);
+        let screen = app.world_mut().query_filtered::<Entity, With<SaveLoadScreen>>().single(app.world()).expect("save/load screen");
+        let row = |app: &App| {
+            let id = app.world().resource::<mw_saves_bevy::menu::SaveList>().0.iter().find(|(_, p)| **p == manual).map(|(id, _)| id.clone())?;
+            app.world().get::<SaveLoadScreen>(screen)?.model.entry(&id).cloned()
+        };
+        let delete = |app: &mut App, id: String| {
+            app.world_mut().write_message(SaveLoadEvent { screen, choice: SaveLoadChoice::Delete(id) });
+            frames(app, 2);
+        };
+        let damaged = row(&app).expect("listed");
+        assert!(damaged.damaged);
+        delete(&mut app, damaged.id.clone());
+        let restored = row(&app).expect("the backup, under the save's name");
+        assert!(!restored.damaged && !bak.exists() && manual.is_file());
+        assert!(sf_save_bevy::sf_save::verifies(&sf_save_bevy::sf_save::StdFs, &manual));
+        delete(&mut app, restored.id);
+        assert!(row(&app).is_none() && !manual.exists() && !bak.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

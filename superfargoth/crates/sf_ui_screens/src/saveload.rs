@@ -236,11 +236,10 @@ impl SaveLoadScreen {
     }
 
     fn primary_enabled(&self) -> bool {
-        match (self.model.mode, &self.selected) {
-            (SaveLoadMode::Load, Some(SaveLoadRow::Entry(_))) => true,
-            (SaveLoadMode::Save, Some(_)) => true,
-            _ => false,
-        }
+        matches!(
+            (self.model.mode, &self.selected),
+            (SaveLoadMode::Load, Some(SaveLoadRow::Entry(_))) | (SaveLoadMode::Save, Some(_))
+        )
     }
 }
 

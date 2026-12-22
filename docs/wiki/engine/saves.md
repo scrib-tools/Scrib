@@ -10,7 +10,7 @@ screen and Continue.
   LZ4 when it helps, blake3-hashed (`container.rs:300` `SaveWriter`, `:410` `SaveFile`). `sf/meta` first and raw so a
   list reads a few KiB (`read_meta` `:512`). `Registry` (`registry.rs:149`): current/oldest versions, stepwise
   `v -> v+1` migrations; newer versions refused by name.
-- **Write**: `write_atomic` (`fs.rs:196`): temp, fsync, read-back verify, optional `.bak`, rename. Slots: `SlotDir`
+- **Write**: `write_atomic` (`fs.rs:218`): temp, fsync, read-back verify, optional `.bak` (only of a file that verifies: a damaged save never replaces its good `.bak`), rename. Slots: `SlotDir`
   (`slots.rs:88`), `<n>-<reason>.sfsave`, automatic saves rotate. CLI `sf_save info|verify|dump`.
 - **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:392`) -> `SaveGate` (`:176`; transient blockers wait;
   `refuse(reason)`, the player is dead, answers every save at once while held; a refused autosave retries every

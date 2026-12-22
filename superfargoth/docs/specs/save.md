@@ -444,3 +444,5 @@ How it works: `docs/wiki/engine/saves.md` "A save that does not load". Choices (
   nearest later one. Continue looks through every playthrough.
 - The front end's Load lists every playthrough, also after leaving a game.
 - A newer build's automatic save still counts and rotates as a good one: rotation checks the container, not versions.
+- An overwrite copies the old file to `.bak` only if it verifies, so a damaged save never replaces its good backup. A newer
+  build's file, which this one cannot judge, is copied only when there is no `.bak` yet.

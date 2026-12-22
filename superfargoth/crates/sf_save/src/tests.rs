@@ -429,6 +429,26 @@ fn atomic_write_keeps_one_backup() {
     assert_eq!(fs.names(), ["x.sfsave", "x.sfsave.bak"]);
 }
 
+/// Good, overwritten, damaged, overwritten again: the backup is still the good one, whatever the damage.
+#[test]
+fn overwriting_a_damaged_save_keeps_its_good_backup() {
+    let path = Path::new("/s/000001-manual.sfsave");
+    let bak = with_suffix(path, "bak");
+    let mut flipped = sample(2);
+    *flipped.last_mut().unwrap() ^= 1;
+    for damaged in [flipped, sample(2)[..40].to_vec(), b"garbage".to_vec(), Vec::new()] {
+        let fs = MemFs::default();
+        write_atomic(&fs, path, &sample(1), true).unwrap();
+        write_atomic(&fs, path, &sample(2), true).unwrap();
+        fs.write_synced(path, &damaged).unwrap();
+        assert_eq!(write_atomic(&fs, path, &sample(3), true).unwrap().backup, None);
+        assert_eq!((fs.get(path), fs.get(&bak)), (Some(sample(3)), Some(sample(1))));
+        // The next overwrite of a good save moves the backup on.
+        assert_eq!(write_atomic(&fs, path, &sample(4), true).unwrap().backup, Some(bak.clone()));
+        assert_eq!(fs.get(&bak), Some(sample(3)));
+    }
+}
+
 #[test]
 fn std_fs_writes_atomically_on_disk() {
     let dir = tempfile::tempdir().unwrap();
