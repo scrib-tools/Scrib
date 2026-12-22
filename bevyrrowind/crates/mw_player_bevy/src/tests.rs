@@ -725,3 +725,24 @@ fn a_toggled_sprint_starts_on_the_press_and_ends_on_the_next() {
     let off = tap(40);
     assert!(off[2..].iter().all(|&s| !s), "ended by the next press: {off:?}");
 }
+
+/// Records made in play reach the focus prompt; a run without records stays without.
+#[test]
+fn the_focus_prompt_takes_the_replaced_records() {
+    let mut db = RecordDb::new();
+    db.register::<tes3::esp::Alchemy>("ALCH").unwrap();
+    let base = Arc::new(db);
+    let mut layer = RecordDb::over(base.clone());
+    let src = layer.add_source("play", &[]);
+    layer.define(src, RecordId::new("save:potion.0"), tes3::esp::Alchemy { name: "Tonic".into(), ..Default::default() }).unwrap();
+    let layer = Arc::new(layer);
+    let mut world = World::new();
+    set_focus_records(&mut world, layer.clone());
+    world.insert_resource(Activation { db: None, reach_m: 1.0 });
+    set_focus_records(&mut world, layer.clone());
+    assert!(world.resource::<Activation>().db.is_none());
+    world.insert_resource(Activation { db: Some(base), reach_m: 1.0 });
+    set_focus_records(&mut world, layer);
+    let (name, verb) = activatable(world.resource::<Activation>().db.as_deref().unwrap(), "save:potion.0").unwrap();
+    assert_eq!((name.as_str(), verb.is_some()), ("Tonic", true));
+}

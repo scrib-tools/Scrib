@@ -142,6 +142,8 @@ sf_world.workspace = true
 sf_world_bevy.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
+# The records made in play as the save keeps them (`created.rs`); tests: the automatic saves' options rows (`save.*`).
+sf_save_bevy.workspace = true
 
 [dev-dependencies]
 # A made-up baked map tile in a temporary store (`map_ui_tests.rs`).
@@ -149,8 +151,6 @@ sf_texture.workspace = true
 tempfile.workspace = true
 # The edge cues' tunables, for the options rows' test.
 sf_camera.workspace = true
-# `save.*`: the automatic saves' rows of the options (`player_options.rs` tests).
-sf_save_bevy.workspace = true
 # The moved tests: the RPG state round trip and the installed game's records.
 mw_install.workspace = true
 mw_vfs.workspace = true

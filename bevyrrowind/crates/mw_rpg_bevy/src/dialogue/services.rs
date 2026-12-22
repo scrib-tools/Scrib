@@ -1607,6 +1607,30 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_created_potion_can_be_sold() {
+        let mut db = records(None);
+        let src = db.add_source("potions", &[]);
+        db.patch::<Npc>(src, &id("arrille"), |n| n.ai_data.services = ServiceFlags::BARTERS_ALCHEMY).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(MERCHANT, &id("arrille"), "Balmora"));
+        let base = rpg.content.records.clone();
+        let mut world = World::new();
+        world.insert_resource(crate::created::CreatedRecords::new(base));
+        world.insert_resource(rpg);
+        let made = crate::created::get_or_create(&mut world, "ALCH", "potion", &crate::created_tests::brew("Tonic", 9)).unwrap();
+        let mut rpg = world.remove_resource::<Rpg>().unwrap();
+        rpg.state.pc.loadout.add(made.clone(), 1, Attrs::new()).unwrap();
+        let (mut talk, mut view) = rpg.open(MERCHANT, &NoSheets).unwrap();
+        let session = open_barter(&mut rpg, &mut talk, &mut view, &NoSheets);
+        let stack = stack_of(&rpg, PLAYER, made.as_str());
+        let stage = ServiceRequest::Stage { session, side: Side::Sell, source: PLAYER, stack, count: 1 };
+        request(&mut rpg, &mut talk, &mut view, &stage, &NoSheets);
+        request(&mut rpg, &mut talk, &mut view, &ServiceRequest::Accept { session }, &NoSheets);
+        assert_eq!((count(&rpg, PLAYER, made.as_str()), count(&rpg, SELLER, made.as_str())), (0, 1));
+        assert_eq!(count(&rpg, PLAYER, GOLD), 9, "its own value");
+    }
+
+    #[test]
     fn staging_and_accepting_moves_items_and_gold() {
         let (mut rpg, mut talk, mut view) = host(None, MERCHANT, &NoSheets);
         let session = open_barter(&mut rpg, &mut talk, &mut view, &NoSheets);

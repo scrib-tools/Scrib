@@ -870,6 +870,12 @@ impl Rpg {
         &self.content.records
     }
 
+    /// The same content with other records made in play over it (`created.rs`). What is built from the content
+    /// (dialogue, scripts, rules) stays.
+    pub(crate) fn set_records(&mut self, records: Arc<RecordDb>) {
+        self.content.records = records;
+    }
+
     /// The exterior cell name at a Morrowind grid (`None`: wilderness).
     pub fn exterior_name(&self, grid: (i32, i32)) -> Option<&str> {
         self.content.exterior_names.get(&grid).map(String::as_str)
