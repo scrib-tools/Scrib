@@ -513,8 +513,11 @@ have no action body on a link and their queries do not opt in.
   directions; a waiting body stands back and gives up after `ai.nav.link.wait_s`.
 - **Gravity**: a promoted walker keeps its mover's 9.81, the envelope's; the player's 18 is his alone. A body whose own
   running jump (`CharacterParams::running_jump`, also the envelope's source) is short of a jump link refuses it.
-- **Not done**: the walker borrowing an action body and the switch that opts walkers in; a body hit or killed on a link
-  (the claim is freed and the corridor replans, but that it ends outside solids is not tested).
+- **Taken on a link** (a blow, a knockdown, death): a warp moves without collision, so the mover puts a body whose traversal
+  is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
+  towards it), the drawn body glides after it, and a body falling with an edge under a part of it slides off that edge. In
+  the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
+- **Not done**: the walker borrowing an action body and the switch that opts walkers in.
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
@@ -522,7 +525,11 @@ the approach points, from the cooked defs the adapter places (`links()`); its `W
 **Tunables** (Guess): `ai.nav.link.timeout_s` 4 s (0.5-30), `ai.nav.link.timeout_per_m_s` 0.5 s/m (0-5),
 `ai.nav.link.fail_cost_m` 50 m (0-1000), `ai.nav.link.fail_decay_s` 60 s (5-600), `ai.nav.link.max_fails` 2 (1-10),
 `ai.nav.link.spacing_m` 1 m (0.1-10), `ai.nav.link.dedupe_m` 0.5 m (0-10), `ai.nav.link.max_per_tile` 256 (0-4096),
-`ai.nav.link.jump_margin` 0.2, `ai.nav.link.drop_margin` 0.05 (0-1).
+`ai.nav.link.jump_margin` 0.2, `ai.nav.link.drop_margin` 0.05 (0-1). Crossing: `ai.nav.link.start_s` 0.25 s (0.05-5),
+`ai.nav.link.presses` 2 (1-10), `ai.nav.link.line_up_m` 0.12 m (0.01-1), `ai.nav.link.run_up_m` 2 m (0-10),
+`ai.nav.link.land_m` 1 m (0.1-5), `ai.nav.link.wait_s` 8 s (0-60), `ai.nav.link.wait_back_m` 1.5 m (0-10),
+`ai.nav.link.clearance_m` 1 m (0-10), `ai.nav.link.body_wait_s` 2 s (0-60); the corridor's `ai.nav.link.reach_m` and
+`ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m.
 
 ## Doors
 

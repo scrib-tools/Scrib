@@ -28,6 +28,8 @@ mod input;
 mod tests;
 #[cfg(test)]
 mod tests_mantle;
+#[cfg(test)]
+mod tests_taken;
 
 use std::marker::PhantomData;
 
@@ -38,7 +40,7 @@ use bevy_time::{Fixed, Time, Virtual};
 use bevy_transform::components::Transform;
 use sf_action::{
     ActionClass, ActionOutput, ActionState, CharacterId, CharacterParams, ClassSet, ClipOutput, Command, Focus, LoadClass, Obstacle, ObstacleClass, RuleSet,
-    Aliased, Sense, SlotSource, StepCtx, SwimSense, Tick, WarpOutput,
+    Aliased, MoveKind, Sense, SlotSource, StepCtx, SwimSense, Tick, WarpOutput,
 };
 pub use sf_action::{EventKind, INPUT_TUNABLES, PlayerId, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatSense, SlotAliases, TICK_HZ, VIEW_FACING_TUNABLES};
 use sf_controller::{
@@ -260,6 +262,9 @@ pub struct ActionBody {
     curr: TickPose,
     /// A Warp move's start-tick feet: its root poses are relative to them.
     warp_anchor: Option<WorldPos>,
+    /// A traversal's destination feet while it warps: if it is stopped before, the body is put in
+    /// the clear between its two ends ([`sf_controller::clear_of_walls`]).
+    traversal_to: Option<WorldPos>,
     /// A Warp or Clip move's chain progress at the previous and current tick, beside `prev`/`curr`.
     warp_progress: Option<(f32, f32)>,
 }
@@ -277,6 +282,7 @@ impl ActionBody {
             prev: pose,
             curr: pose,
             warp_anchor: None,
+            traversal_to: None,
             warp_progress: None,
         }
     }
@@ -300,6 +306,7 @@ impl ActionBody {
         self.loco = loco;
         self.correction = RenderCorrection::default();
         self.warp_anchor = None;
+        self.traversal_to = None;
         self.warp_progress = None;
         self.curr = TickPose::of(&self.loco);
         self.prev = self.curr;
@@ -316,6 +323,20 @@ impl ActionBody {
         let shift = self.curr.position.delta_f32(pose.position);
         self.prev = TickPose { position: self.prev.position.offset(shift), rotation: pose.rotation };
         self.curr = pose;
+    }
+
+    /// The body of a traversal that stopped before its end: out of what it was crossing. The warp
+    /// moved it without collision, so it may be inside the lip or the wall. The drawn body glides
+    /// after it.
+    fn let_go(&mut self, from: WorldPos, probe: &dyn GroundProbe) {
+        let Some(to) = self.traversal_to.take() else { return };
+        let Some(feet) = sf_controller::clear_of_walls(&self.params, self.loco.position, from, to, probe) else { return };
+        let shift = self.loco.position.delta_f32(feet);
+        self.correction.absorb(shift, 0.0, &self.correction_params);
+        self.loco.position = feet;
+        self.prev.position = self.prev.position.offset(shift);
+        // What carried it on was the move's, into the thing it was crossing.
+        self.loco.motion.velocity = Vec3::ZERO;
     }
 
     /// The previous and current tick poses the interpolation blends.
@@ -576,6 +597,7 @@ type Holding = Or<(With<AwaitingGround>, With<PhysicsHeld>)>;
 fn move_bodies<G: GroundProbe + Resource>(
     time: Res<Time>,
     ground: Option<Res<G>>,
+    rules: Option<Res<ActionRules>>,
     others: Res<OtherBodies>,
     mut mover: Local<KinematicMover>,
     mut characters: Query<(&ActionCharacter, &mut ActionBody, Option<&NoClip>), Free>,
@@ -600,9 +622,13 @@ fn move_bodies<G: GroundProbe + Resource>(
         body.prev = body.curr;
         if let Some(warp) = &c.output.warp {
             place_warped(body, warp, c.output.started, dt);
+            let traverses = rules.as_ref().and_then(|r| r.rules.get(c.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Traversal);
+            body.traversal_to = if traverses { body.warp_target(&c.state) } else { None };
             continue;
         }
-        body.warp_anchor = None;
+        if let Some(from) = body.warp_anchor.take() {
+            body.let_go(from, &*ground);
+        }
         body.warp_progress = c.output.clip.map(|clip| match body.warp_progress {
             Some((_, curr)) if !c.output.started => (curr, clip.progress),
             _ => (0.0, clip.progress),

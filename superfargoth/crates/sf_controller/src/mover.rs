@@ -198,7 +198,7 @@ impl MoverParams {
 
     /// The wall sweep: an upright capsule from `step_up` to `height`, so
     /// anything lower is a step for the ground probe to climb.
-    fn sweep(&self, feet: WorldPos, d: Vec3) -> Option<ProbeQuery> {
+    pub(crate) fn sweep(&self, feet: WorldPos, d: Vec3) -> Option<ProbeQuery> {
         let len = d.length();
         if len < 1e-6 {
             return None;
@@ -1027,6 +1027,43 @@ fn fall(loco: &Locomotion, params: &MoverParams, dt: f32) -> (f32, f32) {
     (-(loco.vertical_speed + v1) * 0.5 * dt, v1)
 }
 
+/// The feet go `up` onto the ground under them, moving by `d`: what the drawn body makes of it later
+/// ([`Locomotion::height_offset`]).
+fn smooth_height(loco: &mut Locomotion, params: &MoverParams, up: f32, d: Vec3, was_traversing: bool) {
+    // The height change a planar continuation of the previous ground explains is slope, not a step:
+    // only the rest is smoothed.
+    if let Some(g) = loco.grounded {
+        let step = up + horizontal(g.normal).dot(d) / g.normal.y.max(0.05);
+        if step.abs() > 0.02 {
+            let limit = params.step_up + params.step_down;
+            loco.height_offset = (loco.height_offset - step).clamp(-limit, limit);
+        }
+    } else if up > 0.02 || (was_traversing && up < -0.02) {
+        // Landed with the feet under an edge, or let go a little over the ground halfway through a
+        // traversal: a step up or down, as drawn.
+        loco.height_offset -= up;
+    }
+}
+
+/// The way off an edge for a body falling `down` from `feet` with the edge under a part of it: the
+/// feet's ground cast is a ray, so it falls past the edge, and without this its body into the wall
+/// below. A slide along the edge's contact normal, horizontal only: the fall keeps its speed.
+fn slide_off(params: &MoverParams, feet: WorldPos, down: f32, probe: &dyn GroundProbe) -> Option<Vec3> {
+    if down <= 0.0 {
+        return None;
+    }
+    let h = probe.probe_one(params.sweep(feet, Vec3::NEG_Y * down)?)?;
+    let side = horizontal(h.normal);
+    let n = side.length();
+    // tunables: const (a flat contact has no side to slide to)
+    if h.normal.y <= 0.0 || n < 0.05 || h.distance >= down {
+        return None;
+    }
+    let off = side / n * ((down - h.distance) * h.normal.y / n).min(params.radius);
+    let free = params.sweep(feet.offset(Vec3::NEG_Y * down), off).and_then(|q| probe.probe_one(q));
+    Some(free.map_or(off, |f| off.normalize_or_zero() * (f.distance - params.skin).clamp(0.0, off.length())))
+}
+
 /// One step of a launched body that starts it rising ([`Locomotion::launch`]): gravity
 /// integrates the vertical speed, a ceiling sweep stops the head (and the upward speed),
 /// and the ground under the slid position (`hit`, from the step's own ground cast) only
@@ -1087,7 +1124,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
         finish_free(it, p, free, cast, probe, dt);
         return None;
     }
-    it.loco.traversing = false;
+    let was_traversing = std::mem::take(&mut it.loco.traversing);
     let params = it.params;
     let loco = &mut *it.loco;
     let min_ny = params.min_normal_y();
@@ -1109,6 +1146,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
         let hit = if let Cast::Done(hit) = cast { hit } else { None };
         feet = rise_ballistic(loco, params, feet, hit, probe, dt);
     } else if let Cast::Done(mut hit) = cast {
+        let above = loco.grounded.is_none().then_some(feet);
         let mut blocked = false;
         if loco.grounded.is_some()
             && let Some(h) = hit.filter(|h| climbs(h, d))
@@ -1144,15 +1182,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
                 if h.body.is_some() {
                     (up, lifted) = lift(params, feet, up, &h, pinned, dt, probe);
                 }
-                // The height change a planar continuation of the previous ground
-                // explains is slope, not a step: only the rest is smoothed.
-                if let Some(g) = loco.grounded {
-                    let step = up + horizontal(g.normal).dot(d) / g.normal.y.max(0.05);
-                    if step.abs() > 0.02 {
-                        let limit = params.step_up + params.step_down;
-                        loco.height_offset = (loco.height_offset - step).clamp(-limit, limit);
-                    }
-                }
+                smooth_height(loco, params, up, d, was_traversing);
                 feet = feet.offset(Vec3::Y * up);
                 loco.vertical_speed = 0.0;
                 // No room on the base: kept where the world holds it, not standing on the base
@@ -1191,6 +1221,11 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
                 loco.vertical_speed = v1;
                 loco.grounded = None;
             }
+        }
+        if let Some(off) = above.and_then(|a| slide_off(params, a, -a.delta_f32(feet).y, probe)) {
+            feet = feet.offset(off);
+            let n = off.normalize_or_zero();
+            loco.motion.velocity -= n * loco.motion.velocity.dot(n).min(0.0);
         }
     }
     // Moved into where the surface was (past a wall's end, off the slope):

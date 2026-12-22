@@ -165,7 +165,8 @@ fn a_new_goal_waits_for_the_crossing_and_a_dropped_tile_is_told() {
     assert!(!nav(&app, e).link_lost());
 
     let at_link = xyz(link.from.pos);
-    let gone = tiles.iter().find(|t| (t.0.x, t.0.z) == ((at_link.x / 8.0) as i32, (at_link.z / 8.0) as i32)).unwrap();
+    let holds = |t: i32, at: f32| (0.0..8.0).contains(&(f64::from(at) - 8.0 * f64::from(t)));
+    let gone = tiles.iter().find(|t| holds(t.0.x, at_link.x) && holds(t.0.z, at_link.z)).unwrap();
     app.world_mut().resource_mut::<NavMeshes>().0.remove_tile(&gone.0);
     app.update();
     assert!(nav(&app, e).link_lost() && nav(&app, e).at_link().is_some());
