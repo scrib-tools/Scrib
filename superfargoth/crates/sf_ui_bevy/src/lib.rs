@@ -39,6 +39,7 @@
 
 pub mod actions;
 pub mod device;
+pub mod display;
 pub mod font_fallback;
 pub mod keybinds;
 pub mod motion;
@@ -52,6 +53,8 @@ pub mod text_measure;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_display;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
@@ -85,6 +88,7 @@ pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
     MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
+pub use display::DisplaySettingsPlugin;
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
     sync_machine_settings,

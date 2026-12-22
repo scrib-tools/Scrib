@@ -277,6 +277,15 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   sticks out past the track. S2b1: a pane right of the rows shows the hovered (else focused) row: label, description,
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
 
+### OP-2: the Display page (ROADMAP 2.2b S3, 2026-12-22, awaiting owner; never run on a real window)
+- The game itself (no arguments, not `view` or `scene`: those ignore the saved window). Options, page Display.
+- Do: Window Mode to Windowed, Window Size a step or two, Apply, and answer nothing for 15 s. Apply again and Keep. Switch
+  Vertical Sync. Quit, start again. Then back to Borderless, Keep.
+- Look for: Window Size is grey while Borderless; a window in the middle of the monitor, its title bar on screen. Log: `display:`, one line a change.
+- Reach: `mw_exterior_bevy` `display_page_goes_from_esc_to_another_window_and_back`, `sf_ui_bevy` `tests_display`.
+- Questions: (1) Did the unanswered window go back to borderless by itself? (2) Did the kept one have the size you picked?
+  (3) Did the second start open in that window at once? (4) Is Borderless again exactly the whole monitor?
+
 ### LK-1: OpenMW frames on the stock screens (look pass L1a + L1b, 2026-11-11)
 - Release start on the real install (frames come from its `menu_*` pieces; log `ui.frames: ... skipped []`).
 - Windows (options, keybinds, pause, save/load, yes/no modal, inventory, container, trade, dialogue, journal index):

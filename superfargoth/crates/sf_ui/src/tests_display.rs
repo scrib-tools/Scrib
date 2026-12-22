@@ -129,6 +129,11 @@ fn display_a_size_too_big_for_the_monitor_is_automatic() {
     );
     assert_eq!(resolve(WindowSize::Auto, QHD), (1920, 1080));
     assert_eq!(
+        resolve(WindowSize::Auto, (1366, 768)),
+        (1280, 720),
+        "the smallest, over the share"
+    );
+    assert_eq!(
         resolve(WindowSize::Auto, (1280, 800)),
         (1024, 640),
         "no size of the list fits: the share itself"

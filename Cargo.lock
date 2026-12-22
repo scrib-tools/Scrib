@@ -10390,6 +10390,7 @@ dependencies = [
  "bevy_ui",
  "bevy_ui_widgets",
  "bevy_window",
+ "log",
  "parley",
  "semver",
  "sf_mods",

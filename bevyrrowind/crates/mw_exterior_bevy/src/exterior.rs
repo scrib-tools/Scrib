@@ -887,6 +887,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
     crate::leave::add(&mut app, options.start_in_main_menu);
+    // The Display page (`display_page.rs`) first, for its place before Graphics; the release start opens the window as saved.
+    match crate::display_page::plugin(&vfs, options.start_in_main_menu && perf.resolution.is_none()) {
+        Ok(page) => _ = app.add_plugins(page),
+        Err(e) => warn!("display page: {e}"),
+    }
     crate::pause_menu::add(&mut app);
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.

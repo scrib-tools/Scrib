@@ -131,10 +131,9 @@ impl WindowSizes {
         let share = |v: u32| (f64::from(v) * self.auto_share.clamp(0.0, 1.0)) as u32;
         let room = (share(monitor.0).max(1), share(monitor.1).max(1));
         let within = self.sizes.iter().filter(|s| s.0 <= room.0 && s.1 <= room.1);
-        within
-            .max_by_key(|s| u64::from(s.0) * u64::from(s.1))
-            .copied()
-            .unwrap_or(room)
+        let biggest = within.max_by_key(|s| u64::from(s.0) * u64::from(s.1));
+        let smallest = Some(self.smallest).filter(|s| self.fits(*s, monitor));
+        biggest.copied().or(smallest).unwrap_or(room)
     }
 
     /// The window to open with, before any monitor is known.
