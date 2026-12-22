@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 The full-screen bench no longer animates every character in full (BG-437), and its report names the size it drew (BG-438).
 - 2026-12-22 A creature's blow is worth its damage times the chance the original would have given it to hit (`mw.combat.creature_damage.hit_roll`): bites of weak beasts hurt less (BG-433).
 - 2026-12-22 The rat hunt plays to the end twice with the scripted player on cheated health (owner; BG-433 stays open). Swords pass over low enemies: found, not fixed (BG-434).
 - 2026-12-22 Console `ai.near [metres]`: what every actor nearby has noticed and whom it fights. A held guard is shown to work on bites (BG-429); the first job now kills a new character (BG-433).

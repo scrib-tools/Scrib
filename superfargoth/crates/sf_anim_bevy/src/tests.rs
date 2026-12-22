@@ -131,6 +131,30 @@ fn spawn(app: &mut App, asset: &Arc<AnimAsset>, tier: AnimTier) -> Entity {
     character
 }
 
+/// A 2D camera above the game's (a UI, a picture shown in a window) is not the viewer: characters are still graded by how
+/// large they stand in the 3D view, and one behind it is not posed.
+#[test]
+fn a_flat_camera_on_top_does_not_grade_the_characters() {
+    let mut app = app();
+    let asset = walk_asset();
+    let view = (Camera3d::default(), Projection::Perspective(PerspectiveProjection::default()), Transform::default());
+    let _ = app.world_mut().spawn(view);
+    let _ = app.world_mut().spawn((Camera2d, Camera { order: 1, ..default() }));
+    let mut stand = |z: f32| {
+        let e = spawn_plain(&mut app, &asset, AnimTier::A0);
+        let _ = app.world_mut().entity_mut(e).insert((Transform::from_xyz(0.0, 0.0, z), AnimLod::new(1.8)));
+        e
+    };
+    let (near, far, behind) = (stand(-3.0), stand(-400.0), stand(20.0));
+    for _ in 0..3 {
+        app.update();
+    }
+    let tier = |e| app.world().get::<AnimLod>(e).unwrap().tier;
+    assert_eq!(tier(near), AnimTier::A0);
+    assert_ne!(tier(far), AnimTier::A0, "far away");
+    assert_eq!(tier(behind), AnimTier::A3, "behind the view");
+}
+
 #[test]
 fn walk_writes_bones_root_motion_and_events() {
     let asset = walk_asset();
