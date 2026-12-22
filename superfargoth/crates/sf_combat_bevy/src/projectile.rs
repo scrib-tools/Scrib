@@ -9,6 +9,9 @@
 //!   (characters outside the action layer). An entity that is both is one target, its action body.
 //! - **Out**: [`ProjectileSpawned`], then exactly one [`ProjectileEnded`] with the same token. Between them the flight is in
 //!   [`Projectiles`].
+//! - **Bursts** (C8c, [`sf_combat::area`]): a launch with `burst_m` that ends on a character or the world names everyone else
+//!   its end reaches in [`ProjectileEnded::reached`], from the very targets of that tick (so the dead, the skipped and the
+//!   dodging are spared), whoever launched it included. What reaches whom is the launcher's: it has the distances.
 //! - **Tokens**: whoever launches takes its token from [`ProjectileTokens`], one count for all of them, so each finds its own
 //!   flights in its own store by the token alone.
 //! - A target's last feet come from its body's tick poses, which a teleport resets: a body that jumps across the map is
@@ -20,6 +23,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use sf_action::{CharacterId, HitMask, TICK_HZ};
 use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_combat::area::{self, Reach};
 use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target};
 use sf_combat::HurtShape;
 use sf_controller::{GroundProbe, ProbeQuery, TickPose};
@@ -43,12 +47,23 @@ pub struct ProjectileSpawned {
     pub launch: Launch,
 }
 
+/// Someone a burst reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reached {
+    pub entity: Entity,
+    pub id: CharacterId,
+    /// From the point of impact to the nearest point of its hurt shape, m.
+    pub distance: f32,
+}
+
 /// A flight ended.
-#[derive(Message, Clone, Copy, Debug, PartialEq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub struct ProjectileEnded {
     pub ended: Ended,
     /// The entity hit, for [`End::Character`].
     pub hit: Option<Entity>,
+    /// Who else its burst reaches, by id; never `hit` (module docs, "Bursts").
+    pub reached: Vec<Reached>,
 }
 
 /// Hands out the token of every launch, whoever launches (module docs, "Tokens"). Host state, not saved: no flight is either.
@@ -69,16 +84,25 @@ impl ProjectileTokens {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Projectiles(pub ProjectileSet);
 
-/// The live tunables (`combat.delivery.projectile.*`).
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+/// The live tunables (`combat.delivery.projectile.*`, `combat.delivery.area.*`).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ProjectileSettings {
     /// At most this many in the air; past it the oldest expires.
     pub max_live: u32,
+    /// The world shields from a burst.
+    pub area_los: bool,
+    pub area_los_lift_m: f32,
+    pub area_max_candidates: u32,
 }
 
 impl Default for ProjectileSettings {
     fn default() -> Self {
-        Self { max_live: MAX_LIVE.default_value() }
+        Self {
+            max_live: MAX_LIVE.default_value(),
+            area_los: area::LOS.default_value(),
+            area_los_lift_m: area::LOS_LIFT_M.default_value(),
+            area_max_candidates: area::MAX_CANDIDATES.default_value(),
+        }
     }
 }
 
@@ -128,6 +152,9 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
             .add_systems(FixedUpdate, launch.in_set(CombatSystems::Launch))
             .add_systems(FixedUpdate, step::<G>.in_set(CombatSystems::Delivery).run_if(in_flight));
         let _ = app.add_tunable(&MAX_LIVE).bind_resource(|s: &mut ProjectileSettings, v| s.max_live = v);
+        let _ = app.add_tunable(&area::LOS).bind_resource(|s: &mut ProjectileSettings, v| s.area_los = v);
+        let _ = app.add_tunable(&area::LOS_LIFT_M).bind_resource(|s: &mut ProjectileSettings, v| s.area_los_lift_m = v);
+        let _ = app.add_tunable(&area::MAX_CANDIDATES).bind_resource(|s: &mut ProjectileSettings, v| s.area_max_candidates = v);
     }
 }
 
@@ -167,13 +194,14 @@ fn launch(
     if clear {
         projectiles.0.clear(&mut out);
     }
-    ended.write_batch(out.into_iter().map(|ended| ProjectileEnded { ended, hit: None }));
+    ended.write_batch(out.into_iter().map(|ended| ProjectileEnded { ended, hit: None, reached: Vec::new() }));
 }
 
 /// One tick of every flight.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn step<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
+    settings: Res<ProjectileSettings>,
     data: Option<Res<CombatData>>,
     mut projectiles: ResMut<Projectiles>,
     mut others: ResMut<ProjectileTargets>,
@@ -210,14 +238,28 @@ fn step<G: GroundProbe + Resource>(
     #[allow(clippy::cast_precision_loss)]
     let dt = 1.0 / TICK_HZ as f32;
     let probe = ground.as_deref();
-    let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(|h| h.distance);
+    let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(|h| (h.distance, h.normal));
     let mut out = Vec::new();
     projectiles.0.step(dt, &targets, world, &mut out);
     ended.write_batch(out.into_iter().map(|ended| {
-        let hit = match ended.end {
-            End::Character(id) => targets.iter().position(|t| t.id == id).map(|i| who[i]),
+        let struck = match ended.end {
+            End::Character(id) => Some(id),
             _ => None,
         };
-        ProjectileEnded { ended, hit }
+        let hit = struck.and_then(|id| targets.iter().position(|t| t.id == id)).map(|i| who[i]);
+        let reached = burst(&ended, struck, &targets, &settings, probe).into_iter();
+        ProjectileEnded { ended, hit, reached: reached.map(|r| Reached { entity: who[r.index], id: targets[r.index].id, distance: r.distance }).collect() }
     }));
+}
+
+/// Who the burst of `ended` reaches besides the body it `struck`.
+fn burst<G: GroundProbe>(ended: &Ended, struck: Option<CharacterId>, targets: &[Target], settings: &ProjectileSettings, probe: Option<&G>) -> Vec<Reach> {
+    if ended.burst_m <= 0.0 {
+        return Vec::new();
+    }
+    let ray = |from: WorldPos, dir, len| probe?.probe_one(ProbeQuery::ray(from, dir, len)).map(|h| h.distance);
+    let sees = settings.area_los.then(|| area::lifted(ended.at, ended.normal, settings.area_los_lift_m, ray));
+    area::reach(ended.at, ended.burst_m, targets, struck, settings.area_max_candidates as usize, |core| {
+        sees.is_none_or(|from| area::clear(from, core, ray))
+    })
 }

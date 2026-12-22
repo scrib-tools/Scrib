@@ -92,7 +92,8 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 **Built, the game's wiring:** `mw_rpg_bevy/src/cast/bolts.rs`; `mw_player_bevy/src/combat.rs` adds the plugin on `Physics`. Headless tests only, not yet seen in
 the running game. All of it (decided by the agents, owner to confirm):
 - `EffectRequest::Launch(d)` keeps `d` under a token and launches along the command's view from `magic.bolt.height_frac` (0.75, OpenMW's `TorsoHeight`) of the
-  body's height. Every end removes the token; a character hit gets `d.inflict()` on the next tick; a wall, a miss, a clear land nothing.
+  body's height. Every end removes the token; a character hit gets `d.inflict()` on the next tick; around it and
+  around a wall hit, entries with an area burst ("C8c, bursts of flying spells" below); a miss and a clear land nothing.
 - How it flies: the `sf.combat.projectile` record named after the first target effect (`firedamage`), else `spell_bolt` (`bevyrrowind/base/records/projectiles.ron`),
   read at each launch from `LiveRecords`, then `MwStats.db`. A `speed` in the record wins; left out, it is Morrowind's: `fTargetSpellMaxSpeed` x the mean MGEF
   speed of all the spell's effects (`mw_effects::bolt_speed_units`), without OpenMW's race weight factor.
@@ -114,8 +115,7 @@ measured its cost. All of it (decided by the agents, owner to confirm):
   `CellCoord` + `Transform`; gone on the tick the flight is, so the last part of a tick up to the hit is not drawn. Launched and ended in one tick: no look.
 - A worldspace is not released while a bolt's look is under its root; leaving it ends the flight on the next tick, and the release is tried every frame.
 
-**Not built:** the bolt's sound and impact (the log says `cast: ... flies at` and `cast: ... ends:`), area bursts (C8c: only the character
-hit gets the entries), the refusal under water, leading a moving target. The plan:
+**Not built:** the bolt's sound and impact (the log says `cast: ... flies at` and `cast: ... ends:`), the look and sound of a burst, the refusal under water, leading a moving target. The plan:
 
 A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet rows, stick, bounce, block) come on top with C8b.
 
@@ -134,6 +134,9 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
 - **Look**: the MGEF bolt static's NIF as `WorldAssetRoot(assets.load(model))` (particles run at run time) plus a light in the MGEF colour.
 
 ## Ranged sheet (C8b)
+
+First step built (S1, 2026-12-22): the game picks a sheet per held weapon type from a data file (`combat-adapter.md` "Weapon
+classes as data"); bows still play the sword sheet. Draw, hold, loose and aim below are not built.
 
 - **Draw / charge** on the move (a `Heavy`-like hold, combat.md C3b): `MoveSpec.draw: Option<Draw { min_s, full_s, release:
   Hit(n) }>`; holding `Light` past `min_s` nocks, releasing fires with `strength = clamp((held − min_s) / (full_s − min_s))`
@@ -154,6 +157,27 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
   tells the adapter to spend one; ammo damage and on-strike enchantments come from its rules at resolve and its `payload`.
 
 ## Area and Beam (C8c)
+
+### C8c, bursts of flying spells (2026-12-22, by the agents, owner to confirm): built, behind `magic.bolt.enabled` (off), never seen
+
+**Built:** `sf_combat/src/area.rs` (`reach`, `lifted`, `clear`), `sf_combat_bevy/src/projectile.rs`, `mw_rpg_bevy/src/cast/bolts.rs`. Exact headless tests only.
+All of it (decided by the agents, owner to confirm):
+- **Asked for at the launch:** `Launch::burst_m`, one radius (a spell's: its farthest entry's). A flight that ends on a character or the world answers in the same
+  message, `ProjectileEnded::reached`: entity, id and distance of everyone else in it, from the very targets of that tick. No second request, no second token;
+  any launcher (an arrow) can use it. A nova or a ground area will call `area::reach` with its own targets.
+- **In reach:** nearest point of the hurt shape within the radius of the sphere's centre at impact, an open i-frame spares, by `CharacterId`. Past
+  `combat.delivery.area.max_candidates` (32) the **nearest** stay, before the rays, so it bounds their number.
+- **Line of sight:** `combat.delivery.area.los` (on), one ray to the core (middle of the body capsule) from `.area.los_lift_m` (0.3) off what was struck, along its
+  normal (`Ended::normal`; off a body: back along the flight), half way to anything nearer. OpenMW has none: its bursts go through walls. We follow the plan below.
+- **Entries:** the body hit gets every entry once, whatever its area; everyone else those with `area > 0` whose own radius reaches them, in full: no falloff
+  function, nothing would use it. As OpenMW's `explodeSpell` (`apps/openmw/mwmechanics/spellcasting.cpp:41-141`, ca5e2576), which measures to the feet.
+- **The caster is hit by its own burst** (`magic.bolt.burst_hits_caster`, on): the "Friendly fire" table below (owner Q4). OpenMW and Morrowind spare it: off.
+- **Expired in the air, or cleared: no burst.** OpenMW's bolts have no lifetime; one that leaves the processing range is removed without one
+  (`mwworld/projectilemanager.cpp` `cleanupMagicBolt`). It does burst on water, which we do not yet.
+- `area` is in metres: `mw_effects::map_effects` converts the record's feet (`FOOT_M` 0.3048; OpenMW rounds up to 22 units, 3 % more).
+- Known: rolls go by an entry's place in what is landed, so with a magnitude range a bystander's entry can roll differently from the body hit's. OpenMW rolls per target.
+
+Not built: `AreaSpec` as a record, `AtPoint`, `OnSelf`, `Contact`s of an area (combat damage), beams, the burst's look and sound, areas of touch spells. The plan:
 
 - **Area** `AreaSpec { radius, falloff: None | Linear { inner } | Smooth { inner }, los: bool, hits_owner: bool, row:
   HitPayload, placement: AtImpact | AtPoint { range_max } | OnSelf }`. `AtImpact` = a projectile's `Burst`; `AtPoint` =
@@ -262,7 +286,7 @@ All `Guess` unless noted; projectile speeds, drag, radii and areas are content d
   0.2-1, 0.6).
 - Aim (net `Presentation`, input side): `.aim.lock_lead_frac` (0-1, 1), `.aim.trace_max_m` (m, 50-500, 200),
   `.aim.min_point_m` (m, 0-5, 1.5).
-- Area and beam: `.area.los_lift_m` (m, 0-1, 0.3), `.area.max_candidates` (count, 8-128, 32), `.touch.reach_m` (m, 0.5-3,
+- Area and beam: `.area.los` (bool, true), `.area.los_lift_m` (m, 0-1, 0.3), `.area.max_candidates` (count, 8-128, 32), `.touch.reach_m` (m, 0.5-3,
   1.5), `.beam.rate_hz` (Hz, 2-30, 10; specs may override).
 - Ranged AI: `.ranged.los_every_ticks` (ticks, 1-30, 6), `.ranged.lead_iters` (count, 1-5, 3), `.ranged.lead_min_frac` (0-1,
   0.3), `.ranged.ally_clear_m` (m, 0-1, 0.4), `.ranged.big_area_m` (m, 1-10, 4).

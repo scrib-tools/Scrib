@@ -18,8 +18,16 @@ allies, sneak, props); numbers `Guess` until their slices; sheet windows wait fo
 
 ## Weapon classes as data (C3d)
 
-The equipped weapon's record type picks `ModeState::moveset` through `mw_combat/data/weapon_classes.ron` (type → sheet,
-directions). One sheet per Morrowind animation group, because the clips decide the moves (roadmap decision 6); a pack
+**As built (S1, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/base/combat/weapon_classes.ron`
+(`mw_combat::weapon_classes`, read through the VFS): rows of weapon types → sheet, draw clip, sheathe clip, and a `default`
+row for every other type. Today every type, bows and bare hands included, plays `sword_1h`. A missing or broken file, a
+missing default row or a missing sheet warns and falls back (the shipped file; the sword sheet). The player's `Wielded`
+(`mw_player_bevy::combat::arm`) follows the weapon its character holds, once no move of the old sheet, draw or sheathe
+runs. NPC fighters and dummies keep the sword sheet (their tactics are written for it). Known gap: a weapon whose
+class has another sheet, changed mid-move, keeps that sheet's own blade length until the held model changes again.
+The table below is the target.
+
+The equipped weapon's record type picks `ModeState::moveset` through that file. One sheet per Morrowind animation group, because the clips decide the moves (roadmap decision 6); a pack
 whose clips add OpenMW's extra groups (`shortbladeonehand`, `bluntonehand`, `blunttwohand`) maps those types to its own
 sheets there, no code. Groups: OpenMW `apps/openmw/mwworld/store.cpp` 887-922 (`Store<ESM::WeaponType>::setUp`) @ `4e718b5`.
 
@@ -174,8 +182,12 @@ so no weapon (below).
 - As built 2026-12-01 (C13b): `mw_player_bevy::defense`: `WornArmour` from the avatar's `NPC_` outfit; each tick a
   combatant with a sheet gets `DefendStats` (AR from the pieces' effective ratings + unarmored bare slots, resist −
   weakness from the sheet's effect magnitudes, normal weapons) and the GMST silver multiplier; `weapon_stats` maps a WEAP
-  record. `ModernRules` is now the game's rules resource. Attack stats wait for a gameplay equipment source (as C29w):
-  attackers keep `offense.attack`; the Shield effect (no sheet stat), held shields and werewolves add nothing yet.
+  record. `ModernRules` is now the game's rules resource. The Shield effect (no sheet stat), held shields and werewolves add nothing yet.
+
+- As built 2026-12-22 (S1; decided by the agents, owner to confirm): `defense::refresh_attack` writes `AttackStats` from the
+  held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **off**: off,
+  every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands, creatures and an NPC
+  that holds only its record's own loadout keep 10.
 
 ## Hit feel (C29)
 

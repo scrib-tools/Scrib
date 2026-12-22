@@ -330,7 +330,7 @@ fn locked_on_a_sideways_stick_strafes_round_the_dummy_facing_it() {
 }
 
 /// A cooked draw or sheathe clip of `length` seconds with the point event `event` at `key`.
-fn stance_clip(slot: &str, length: f32, event: &str, key: f32) -> SlotClip {
+pub(crate) fn stance_clip(slot: &str, length: f32, event: &str, key: f32) -> SlotClip {
     use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
     let skeleton = fixtures::biped();
     let mut src = fixtures::gait(&skeleton, slot, length, 0.0, 0.1, 0.6, &[("thigh_l", "foot_l", 0.0)]);
@@ -348,10 +348,11 @@ fn the_draw_and_sheathe_clips_move_the_weapon_at_their_keys_and_gate_the_attacks
     use sf_character::Readiness;
     use sf_character_bevy::CharacterReadiness;
     let (draw_key, sheathe_key, length) = (0.25, 0.375, 0.5);
+    let row = mw_combat::weapon_classes::WeaponClasses::shipped().default.unwrap();
     let clips = PlayerClips {
         slots: vec![
-            stance_clip(mw_combat::SWORD_1H_DRAW, length, mw_anim::events::EQUIP_ATTACH, draw_key),
-            stance_clip(mw_combat::SWORD_1H_SHEATHE, length, mw_anim::events::UNEQUIP_DETACH, sheathe_key),
+            stance_clip(&row.draw, length, mw_anim::events::EQUIP_ATTACH, draw_key),
+            stance_clip(&row.sheathe, length, mw_anim::events::UNEQUIP_DETACH, sheathe_key),
         ],
         skeleton: None,
         ..PlayerClips::default()
@@ -362,7 +363,7 @@ fn the_draw_and_sheathe_clips_move_the_weapon_at_their_keys_and_gate_the_attacks
     });
     app.world_mut().entity_mut(player).insert(PlayerBody);
     app.insert_resource(rules(&[], Some(&sheet)));
-    let timing = *app.world().resource::<combat::StanceClips>();
+    let timing = app.world().resource::<combat::PlayerCombat>().classes[0].clips;
     assert!((timing.draw.key - draw_key).abs() < 1e-4 && (timing.sheathe.key - sheathe_key).abs() < 1e-4, "{timing:?}");
     assert!(timing.draw.length > draw_key && timing.sheathe.length > sheathe_key, "{timing:?}");
     let avatar = app.world_mut().spawn((mw_game_core::player::PlayerAvatar, ChildOf(player))).id();

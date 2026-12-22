@@ -15,8 +15,11 @@
 //! - **Body** (same system): Strength and Agility (modified) as the rules' `BodyStats`, for the hit push
 //!   (`mw_combat::push`: the attacker's Strength, the defender's footing).
 //! - **GMSTs**: `fWereWolfSilverWeaponDamageMult` sets the rules' silver multiplier.
-//! - Not yet: attack stats (no gameplay equipment source: the player's `CarriedRight` loadout is empty and
-//!   dummies have none, as for C29w), so attackers keep `offense.attack`; the Shield effect (no sheet stat)
+//! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, off by default): the held weapon's
+//!   numbers with the sheet's Strength and weapon skill as the rules' `AttackStats`, for the player (its latched
+//!   [`crate::combat::Wielded`]) and any `NPC_` body given something to hold. Bare hands, an NPC with its record's own
+//!   loadout and creatures keep `offense.attack`.
+//! - Not yet: the Shield effect (no sheet stat)
 //!   and held shields (held items, not worn) add no rating; werewolves.
 
 use std::sync::Arc;
@@ -85,6 +88,75 @@ pub fn weapon_stats(w: &Weapon) -> WeaponStats {
     }
 }
 
+/// The file word of a weapon type ([`mw_combat::weapon_classes::WEAPON_TYPES`]).
+#[must_use]
+pub fn type_word(t: WeaponType) -> &'static str {
+    use WeaponType as W;
+    match t {
+        W::ShortBladeOneHand => "short_blade_1h",
+        W::LongBladeOneHand => "long_blade_1h",
+        W::LongBladeTwoClose => "long_blade_2h",
+        W::BluntOneHand => "blunt_1h",
+        W::BluntTwoClose => "blunt_2h_close",
+        W::BluntTwoWide => "blunt_2h_wide",
+        W::SpearTwoWide => "spear",
+        W::AxeOneHand => "axe_1h",
+        W::AxeTwoHand => "axe_2h",
+        W::MarksmanBow => "bow",
+        W::MarksmanCrossbow => "crossbow",
+        W::MarksmanThrown => "thrown",
+        W::Arrow => "arrow",
+        W::Bolt => "bolt",
+    }
+}
+
+/// The weapon a dressed character was given to hold: the first weapon record among its held items (`None`: bare hands,
+/// or its record's own loadout).
+#[must_use]
+pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<&'a Weapon> {
+    let sf_character_bevy::Character::Record { state, .. } = character else { return None };
+    state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
+}
+
+/// Each combatant's held weapon in the rules' table (module docs, "Attack"); none while the switch is off.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn refresh_attack(
+    records: Res<DefenseRecords>,
+    tuning: Option<Res<crate::combat::CombatTuning>>,
+    (table, index): (Option<Res<StatTableRes>>, Option<Res<StatIndex>>),
+    rules: Option<ResMut<crate::combat::ModernRules>>,
+    dressed: Dressed,
+    fighters: Query<(Entity, &Combatant, Option<&CombatSheet>, Option<&crate::combat::Wielded>)>,
+    sheets: Query<&Stats>,
+) {
+    let Some(mut rules) = rules else { return };
+    let on = tuning.is_some_and(|t| t.weapon_damage);
+    for (body, combatant, link, wielded) in &fighters {
+        let weapon = match wielded {
+            _ if !on => None,
+            Some(w) => w.weapon.as_ref().and_then(|id| records.db.get::<Weapon>(id)),
+            None => dressed.of(body).and_then(|(_, c)| {
+                let npc = matches!(c, sf_character_bevy::Character::Record { kind, .. } if &**kind == mw_actors::NPC_KIND);
+                held_weapon(&records.db, c).filter(|_| npc)
+            }),
+        };
+        let attack = weapon.map(|w| {
+            let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref());
+            let stat = |key: &str| sheet.and_then(|(s, t)| Some(s.view(&t.0).modified(t.0.find(key)?)));
+            let (base, mult) = records.strength;
+            mw_combat::modern::AttackStats {
+                weapon: weapon_stats(w),
+                str_term: stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)),
+                skill_term: stat(crate::skill_use::weapon_skill(w.data.weapon_type)).map_or(1.0, |s| rules.0.params.skill_term(s)),
+            }
+        });
+        let id = combatant.fighter.id;
+        if rules.0.stats.get(&id).and_then(|e| e.attack.as_ref()) != attack.as_ref() {
+            rules.0.stats.entry(id).or_default().attack = attack;
+        }
+    }
+}
+
 /// The sheet's stats the defence reads.
 #[derive(Clone, Copy, Debug)]
 struct DefenseStats {
@@ -121,12 +193,16 @@ pub struct DefenseRecords {
     pub rules: EquipRules,
     /// `fWereWolfSilverWeaponDamageMult`.
     pub silver_mult: f32,
+    /// `fDamageStrengthBase`, `fDamageStrengthMult`.
+    strength: (f32, f32),
 }
 
 impl DefenseRecords {
     #[must_use]
     pub fn new(db: Arc<RecordDb>, rules: EquipRules, silver_mult: f32) -> Self {
-        Self { db, rules, silver_mult }
+        // `OpenMW` `adjustWeaponDamage` (combat-adapter.md "Damage types"); the fallbacks are Morrowind.esm's values.
+        let strength = (gmst(&db, "fDamageStrengthBase", 0.5), gmst(&db, "fDamageStrengthMult", 0.1));
+        Self { db, rules, silver_mult, strength }
     }
 
     /// The game's records.
@@ -139,14 +215,14 @@ impl DefenseRecords {
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let Some(db) = db else { return };
     let silver_mult = gmst(&db, "fWereWolfSilverWeaponDamageMult", 1.0);
-    systems(app, DefenseRecords { rules: EquipRules::from_db(&db), silver_mult, db });
+    systems(app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), silver_mult));
 }
 
 /// [`add`] with these records (tests use an empty database).
 pub(crate) fn systems(app: &mut App, records: DefenseRecords) {
     app.insert_resource(records)
         .add_systems(Update, dress_armour.after(crate::poise::redress_on_change))
-        .add_systems(FixedUpdate, refresh_defense.in_set(CombatSystems::Stats));
+        .add_systems(FixedUpdate, (refresh_defense, refresh_attack).chain().in_set(CombatSystems::Stats));
 }
 
 /// A combatant without worn armour takes its avatar's (module docs, "Worn armour").

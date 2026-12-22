@@ -9,10 +9,10 @@
 //! - **Characters**: the segment runs in the target's own frame (`p0` moved by the target's step), so a fast target is
 //!   not tunnelled either. The distance to a capsule's axis along a line is convex, so [`entry`] finds the closest
 //!   approach, then bisects for the first touch: exact at any speed, caps included.
-//! - **World**: a closure of the host (a sphere cast on its probe).
+//! - **World**: a closure of the host (a sphere cast on its probe): how far, and the normal of what stopped it.
 //! - An evading target is passed through and stays passed; the owner is spared for `owner_grace_s`.
 //!
-//! Area bursts (C8c) start from an [`Ended`]: its point and `dir` are where the burst goes off.
+//! Area bursts (C8c, [`crate::area`]) start from an [`Ended`]: its `at`, `normal` and `burst_m`.
 
 use std::collections::BTreeMap;
 
@@ -89,6 +89,8 @@ pub struct Projectile {
     pub pos: WorldPos,
     /// m/s.
     pub vel: Vec3,
+    /// [`Launch::burst_m`].
+    pub burst_m: f32,
     pub age_s: f32,
     /// Evaded it: passed through for good.
     passed: SmallVec<[CharacterId; 2]>,
@@ -128,6 +130,10 @@ pub struct Ended {
     pub at: WorldPos,
     /// Flight direction, unit.
     pub dir: Vec3,
+    /// Off what ended it, unit: the world's surface, else back along the flight.
+    pub normal: Vec3,
+    /// How far a burst reaches around `at`, m; 0 where nothing was struck (expired, cleared).
+    pub burst_m: f32,
     pub end: End,
 }
 
@@ -140,6 +146,8 @@ pub struct Launch {
     pub from: WorldPos,
     /// m/s, direction included.
     pub vel: Vec3,
+    /// Where it strikes, it reaches everyone within this, m (0: only the body it hits).
+    pub burst_m: f32,
 }
 
 /// Every projectile in the air (host state).
@@ -165,15 +173,15 @@ impl ProjectileSet {
     pub fn launch(&mut self, l: Launch, max_live: usize, out: &mut Vec<Ended>) -> ProjectileId {
         let id = ProjectileId(self.next);
         self.next = self.next.wrapping_add(1);
-        let p = Projectile { token: l.token, owner: l.owner, spec: l.spec, pos: l.from, vel: l.vel, age_s: 0.0, passed: SmallVec::new() };
+        let p = Projectile { token: l.token, owner: l.owner, spec: l.spec, pos: l.from, vel: l.vel, burst_m: l.burst_m, age_s: 0.0, passed: SmallVec::new() };
         if !p.vel.is_finite() || p.vel.length_squared() <= f32::EPSILON {
-            out.push(ended(id, &p, End::Expired));
+            out.push(ended(id, &p, End::Expired, None));
             return id;
         }
         self.live.insert(id, p);
         while self.live.len() > max_live.max(1) {
             if let Some((id, p)) = self.live.pop_first() {
-                out.push(ended(id, &p, End::Expired));
+                out.push(ended(id, &p, End::Expired, None));
             }
         }
         id
@@ -181,12 +189,12 @@ impl ProjectileSet {
 
     /// Ends every flight without a hit.
     pub fn clear(&mut self, out: &mut Vec<Ended>) {
-        out.extend(std::mem::take(&mut self.live).iter().map(|(id, p)| ended(*id, p, End::Cleared)));
+        out.extend(std::mem::take(&mut self.live).iter().map(|(id, p)| ended(*id, p, End::Cleared, None)));
     }
 
-    /// One fixed tick of `dt` s. `world(from, dir, len, radius)` is how far a sphere gets before it touches the world,
-    /// `None` when it doesn't within `len`.
-    pub fn step(&mut self, dt: f32, targets: &[Target], mut world: impl FnMut(WorldPos, Vec3, f32, f32) -> Option<f32>, out: &mut Vec<Ended>) {
+    /// One fixed tick of `dt` s. `world(from, dir, len, radius)` is how far a sphere gets before it touches the world
+    /// and the unit normal there, `None` when it doesn't within `len`.
+    pub fn step(&mut self, dt: f32, targets: &[Target], mut world: impl FnMut(WorldPos, Vec3, f32, f32) -> Option<(f32, Vec3)>, out: &mut Vec<Ended>) {
         self.live.retain(|id, p| {
             p.vel += (Vec3::NEG_Y * GRAVITY * p.spec.gravity_scale - p.vel * p.spec.drag * p.vel.length()) * dt;
             let step = p.vel * dt;
@@ -205,25 +213,27 @@ impl ProjectileSet {
                     first = Some((s, t.id));
                 }
             }
-            let wall = (len > 0.0).then(|| world(p.pos, step / len, len, p.spec.radius)).flatten().map(|d| (d / len).clamp(0.0, 1.0));
+            let wall = (len > 0.0).then(|| world(p.pos, step / len, len, p.spec.radius)).flatten().map(|(d, normal)| ((d / len).clamp(0.0, 1.0), normal));
             let hit = match (first, wall) {
-                (Some((s, id)), wall) if wall.is_none_or(|w| s <= w) => Some((s, End::Character(id))),
-                (_, Some(w)) => Some((w, End::World)),
+                (Some((s, id)), wall) if wall.is_none_or(|(w, _)| s <= w) => Some((s, End::Character(id), None)),
+                (_, Some((w, normal))) => Some((w, End::World, Some(normal))),
                 _ => None,
             };
-            p.pos = p.pos.offset(step * hit.map_or(1.0, |(s, _)| s));
+            p.pos = p.pos.offset(step * hit.map_or(1.0, |(s, ..)| s));
             p.age_s += dt;
-            let end = hit.map(|(_, e)| e).or((p.age_s >= p.spec.life_s).then_some(End::Expired));
+            let end = hit.map(|(_, e, _)| e).or((p.age_s >= p.spec.life_s).then_some(End::Expired));
             if let Some(end) = end {
-                out.push(ended(*id, p, end));
+                out.push(ended(*id, p, end, hit.and_then(|(.., normal)| normal)));
             }
             end.is_none()
         });
     }
 }
 
-fn ended(id: ProjectileId, p: &Projectile, end: End) -> Ended {
-    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir: p.vel.normalize_or_zero(), end }
+fn ended(id: ProjectileId, p: &Projectile, end: End, surface: Option<Vec3>) -> Ended {
+    let dir = p.vel.normalize_or_zero();
+    let burst_m = if matches!(end, End::Character(_) | End::World) { p.burst_m } else { 0.0 };
+    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal: surface.and_then(Vec3::try_normalize).unwrap_or(-dir), burst_m, end }
 }
 
 /// The share of the way from `p0` to `p1` (relative to the feet) at which a sphere of `radius` first touches `hurt`

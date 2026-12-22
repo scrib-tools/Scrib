@@ -1,0 +1,17 @@
+// Which moves and which draw and sheathe clips a held weapon type plays (combat-adapter.md "Weapon classes as data").
+// One more class is one more row, no code:
+//     "zorp": (types: ["spear"], sheet: "zorp", draw: "Zorp@equip", sheathe: "Zorp@unequip"),
+// `sheet`: a file of `combat/movesets/`, by name. `draw`, `sheathe`: slot clips of the humanoid graph with an
+// `Equip Attach` / `Unequip Detach` key. Types: short_blade_1h, long_blade_1h, long_blade_2h, blunt_1h, blunt_2h_close,
+// blunt_2h_wide (staves), spear, axe_1h, axe_2h, bow, crossbow, thrown, arrow, bolt, and none (bare hands).
+(
+    // Every type without a row of its own: today the two-handers, the spear, bows, crossbows, throwing weapons and bare
+    // hands, which have no sheet yet and swing as the one-handed sword does.
+    default: (sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip"),
+    classes: {
+        "one_hand": (
+            types: ["short_blade_1h", "long_blade_1h", "blunt_1h", "axe_1h"],
+            sheet: "sword_1h", draw: "WeaponOneHand@equip", sheathe: "WeaponOneHand@unequip",
+        ),
+    },
+)

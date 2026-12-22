@@ -122,6 +122,12 @@ impl HurtShape {
         body.min(head)
     }
 
+    /// The middle of the body capsule's axis, placed at `pos` facing `yaw`.
+    #[must_use]
+    pub fn core(&self, pos: Vec3, yaw: f32) -> Vec3 {
+        pos + Quat::from_rotation_y(yaw) * self.bottom.midpoint(self.top)
+    }
+
     /// Where the blade `p`-`q` (world, swept by `blade_radius`) first touches this shape placed at
     /// `pos` facing `yaw`: the contact point, or `None`.
     pub fn touch(&self, pos: Vec3, yaw: f32, p: Vec3, q: Vec3, blade_radius: f32) -> Option<Vec3> {
