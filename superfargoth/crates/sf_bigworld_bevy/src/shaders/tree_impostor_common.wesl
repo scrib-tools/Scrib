@@ -12,14 +12,14 @@ import bevy_pbr::render::{mesh_functions, mesh_view_bindings::view, view_transfo
 struct TreeImpostorParams {
     // x: frames per side, y: mode (0 hemi, 1 full), z: frame texels, w: 1 = the pictures' own colour without light (tests)
     atlas: vec4<u32>,
-    // x: entries of `trees` per block (its header and its trees), y: cards per cluster, z: bits of a tag that hold the cluster
+    // x: entries of `trees` per cluster (its header and its trees), yzw: unused
     pool: vec4<u32>,
     // x: edge of a tile (m), y: alpha cutoff, z: roughness, w: unused
     look: vec4<f32>,
     // Metres from the camera. x, y: the trees leave for the far forest between them. z: how far a mesh reaches per metre of
     // the tree's height (0: no meshes), w: how far the meshes may lag the camera
     reach: vec4<f32>,
-    // x: share of the mesh's reach over which a card comes in under it, yzw: unused
+    // x: share of the mesh's reach over which a card comes in under it, y: metres within which no mesh is missing, zw: unused
     fade: vec4<f32>,
 }
 
@@ -29,7 +29,7 @@ struct TreeImpostorParams {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var albedo_atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var atlas_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var normal_depth_atlas: texture_2d_array<f32>;
-// Blocks of a header (lowest and highest foot over the box's centre as f32 bits, tree count, 0) and its trees.
+// Clusters of a header (lowest and highest foot of the tile over the box's centre as f32 bits, tree count, 0) and its trees.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<storage, read> trees: array<vec4<u32>>;
 
 struct Vertex {
@@ -60,15 +60,14 @@ fn card_vertex(v: Vertex) -> Card {
     var out: Card;
     out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 
-    let tag = mesh_functions::get_tag(v.instance_index);
-    let block = (tag >> params.pool.z) * params.pool.x;
-    let index = (tag & ((1u << params.pool.z) - 1u)) * params.pool.y + u32(v.card.x + 0.5);
-    let header = trees[block];
+    let cluster = mesh_functions::get_tag(v.instance_index) * params.pool.x;
+    let index = u32(v.card.x + 0.5);
+    let header = trees[cluster];
     if index >= header.z {
         return out;
     }
     let tile_m = params.look.x;
-    let tree = unpack_instance(trees[block + 1u + index], tile_m, bitcast<f32>(header.x), bitcast<f32>(header.y));
+    let tree = unpack_instance(trees[cluster + 1u + index], tile_m, bitcast<f32>(header.x), bitcast<f32>(header.y));
     if tree.species >= arrayLength(&species) {
         return out;
     }
@@ -76,7 +75,8 @@ fn card_vertex(v: Vertex) -> Card {
     let middle = mesh_functions::get_world_from_local(v.instance_index)[3].xyz;
     let foot = middle + tree.pos - vec3<f32>(0.5 * tile_m, 0.0, 0.5 * tile_m);
     let away = distance(view.world_position, foot);
-    out.level = canopy_fade_in_level(away, params.reach.z * shape.z * tree.scale, params.fade.x, params.reach.w);
+    let mesh_end = min(params.reach.z * shape.z * tree.scale, params.fade.y);
+    out.level = canopy_fade_in_level(away, mesh_end, params.fade.x, params.reach.w);
     if shape.y <= 0.0 || out.level <= -16 || canopy_rank(tree.seed) >= canopy_keep(away, params.reach.x, params.reach.y) {
         return out;
     }

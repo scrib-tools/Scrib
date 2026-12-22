@@ -18,7 +18,6 @@ use bevy::render::error_handler::RenderErrorHandler;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
-use bevy::render::storage::ShaderBuffer;
 use bevy::render::view::Msaa;
 use bevy::render::{RenderApp, RenderPlugin};
 use bevy::window::ExitCondition;
@@ -30,11 +29,9 @@ use sf_terrain_bevy::{CanopyLayer, TerrainCamera, TerrainDebug, TerrainPlugin, T
 use sf_tunables_bevy::sf_tunables::SetBy;
 use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 
-use crate::blocks::TreeBlock;
 use crate::impostor::TreeImpostors;
-use crate::upload::{SlotUploads, SlotWrite, WriteTarget};
 use crate::{CanopyForest, CanopyPlugin, CanopyStats, NearTreesPlugin, NearTreesSettings, NearTreesStats};
-use crate::{TreeImpostorMaterial, TreeImpostorsPlugin, TreeImpostorsSettings};
+use crate::{TreeImpostorsStats, TreeImpostorsPlugin, TreeImpostorsSettings};
 
 #[path = "tests_land.rs"]
 mod world;
@@ -125,7 +122,7 @@ fn picture(app: &mut App, canopy: bool) -> Picture {
             && world.resource::<CanopyLayer>().enabled == canopy
             && (!canopy || world.resource::<CanopyStats>().complete)
             && (!world.resource::<NearTreesSettings>().enabled || world.resource::<NearTreesStats>().complete)
-            && (!world.resource::<TreeImpostorsSettings>().enabled || world.resource::<TreeImpostors>().cards.is_some())
+            && (!world.resource::<TreeImpostorsSettings>().enabled || world.resource::<TreeImpostorsStats>().complete)
             && app.sub_app(RenderApp).world().resource::<PipelineCache>().waiting_pipelines().next().is_none();
         still = if ready { still + 1 } else { 0 };
         if still > 6 {
@@ -305,30 +302,9 @@ fn unlit(app: &mut App) {
     }
 }
 
-/// Draws `trees` of tile `key` as one block, the plugin's cards being there.
-fn stand(app: &mut App, key: TileKey, trees: &mut [Instance]) -> TreeBlock {
-    app.world_mut().resource_scope(|world, mut set: Mut<TreeImpostors>| {
-        let cards = set.cards.as_mut().expect("pictures");
-        cards.params.atlas.w = 1;
-        let block = TreeBlock::pack(key, TILE_M, trees, &cards.species);
-        // At the second of three places of the pool, with slots to spare.
-        world.resource_scope(|world, mut buffers: Mut<Assets<ShaderBuffer>>| {
-            cards.reserve((3, block.count + 9, TILE_M), &mut buffers, &mut world.resource_mut::<Assets<TreeImpostorMaterial>>());
-        });
-        let batch = world.spawn(cards.batch(block.clusters() + 5)).id();
-        let zero = world.resource::<sf_terrain_bevy::TerrainOrigin>().0.to_f64();
-        let mut slots = Vec::new();
-        for cluster in 0..block.clusters() {
-            block.push_slot(&mut slots, 1, cluster, zero);
-        }
-        slots.resize((block.clusters() as usize + 5) * crate::upload::SLOT_BYTES, 0);
-        let buffer = world.resource::<Assets<TreeImpostorMaterial>>().get(&cards.material).expect("kept").trees.id();
-        world.resource_mut::<SlotUploads>().0.extend([
-            SlotWrite { target: WriteTarget::Buffer(buffer), offset: cards.offset(1), bytes: block.bytes.clone() },
-            SlotWrite { target: WriteTarget::Batch(batch), offset: 0, bytes: slots },
-        ]);
-        block
-    })
+/// The cards in the pictures' own colour.
+fn cards_unlit(app: &mut App) {
+    app.world_mut().resource_mut::<TreeImpostors>().cards.as_mut().expect("pictures").params.atlas.w = 1;
 }
 
 #[test]
@@ -373,8 +349,8 @@ fn a_block_of_impostors_covers_what_the_meshes_cover() {
     set(&mut app, "bigworld.mesh.enabled", "false");
     set(&mut app, "bigworld.impostor.enabled", "true");
     picture(&mut app, false);
-    let block = stand(&mut app, key, &mut trees);
-    assert!(block.clusters() > 1);
+    cards_unlit(&mut app);
+    assert_eq!(app.world().resource::<TreeImpostorsStats>().drawn, trees.len());
     let cards = picture(&mut app, false);
 
     let shader = app.world().resource::<AssetServer>().load::<Shader>("embedded://sf_bigworld_bevy/shaders/tree_impostor.wesl").id();

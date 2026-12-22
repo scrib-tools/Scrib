@@ -4,12 +4,12 @@
 //! Each species is pictured from [`ImpostorSettings::frames`]² directions on a worker thread ([`capture_species`]), from the
 //! very shape the near trees draw. A tree is then one card that faces the camera and blends the three nearest pictures. Cards
 //! are drawn in clusters of [`CLUSTER_CARDS`]: a cluster is one slot of a GPU instance batch, its trees are 16-byte instances
-//! in a storage buffer ([`crate::blocks`]), and the vertex shader leaves out the trees that are still meshes or already the far
+//! in a storage buffer (`crate::blocks`), and the vertex shader leaves out the trees that are still meshes or already the far
 //! forest's. The cut-out is decided once, in the camera prepass ("Fill rules" 1 and 5).
 //!
-//! The plugin keeps the pictures and the material ([`TreeImpostors`]); who fills the batch is not built yet.
+//! This module keeps the pictures and the material ([`TreeImpostors`]); `crate::far_trees` fills the clusters.
 
-use bevy_app::{App, Plugin, PostUpdate};
+use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages, embedded_asset};
 use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
@@ -28,10 +28,13 @@ use bevy_transform::TransformSystems;
 use sf_bigworld::{CanopySpecies, StandInMesh, StandInShape, ViewScale, stand_in, tunables};
 use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, capture};
 use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass};
-use sf_terrain_bevy::TerrainCamera;
+use sf_diag_bevy::DiagCounters;
+use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 use crate::canopy::CanopyMathPlugin;
+use crate::far_trees::{self, TreeImpostorsStats};
+use crate::near::{self, NearTreesReach};
 use crate::upload::{self, SlotUploads};
 use crate::view::{self, MainPassHeights, ViewData};
 use crate::{CanopyForest, CanopySettings, NearTreesSettings};
@@ -40,12 +43,8 @@ const SHADER: &str = "embedded://sf_bigworld_bevy/shaders/tree_impostor.wesl";
 const PREPASS_SHADER: &str = "embedded://sf_bigworld_bevy/shaders/tree_impostor_prepass.wesl";
 
 /// Cards of one cluster.
-// tunables: const (layout of the cluster mesh and of a tile's block)
+// tunables: const (layout of the cluster mesh and of a place of the pool)
 pub(crate) const CLUSTER_CARDS: u32 = 128;
-
-/// Low bits of a slot's tag that hold the cluster's number in its block; the block is above them.
-// tunables: const (layout of a slot's tag: a tile of half a million trees, a million tiles)
-pub(crate) const CLUSTER_BITS: u32 = 12;
 
 /// The impostors' settings, each field one tunable of `sf_bigworld::tunables`. The size at which a mesh ends and the colours
 /// of a tree without a model are the near trees' ([`NearTreesSettings`]), the sizes at which trees leave the far forest's
@@ -58,6 +57,8 @@ pub struct TreeImpostorsSettings {
     pub alpha_cutoff: f32,
     pub depth_equal: bool,
     pub fade_band: f32,
+    pub max_clusters: u32,
+    pub clusters_per_frame: u32,
 }
 
 impl Default for TreeImpostorsSettings {
@@ -69,6 +70,8 @@ impl Default for TreeImpostorsSettings {
             alpha_cutoff: tunables::IMPOSTOR_ALPHA_CUTOFF.default_value(),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
             fade_band: tunables::FADE_BAND.default_value(),
+            max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
+            clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
         }
     }
 }
@@ -84,14 +87,14 @@ impl TreeImpostorsSettings {
 pub struct TreeImpostorParams {
     /// Frames per side, mode (0 hemi, 1 full), frame texels, 1 = the pictures' own colour without light (tests).
     pub atlas: UVec4,
-    /// Entries of `trees` per block, cards per cluster, bits of a tag that hold the cluster, unused.
+    /// Entries of `trees` per cluster (its header and its trees), yzw unused.
     pub pool: UVec4,
     /// Edge of a tile (m), alpha cutoff, roughness, unused.
     pub look: Vec4,
     /// Metres: the trees leave between x and y; z a mesh's reach per metre of its tree's height (0: no meshes), w how far the
     /// meshes may lag the camera.
     pub reach: Vec4,
-    /// x: share of the mesh's reach over which a card comes in under it.
+    /// x: share of the mesh's reach over which a card comes in under it; y metres within which no mesh is missing.
     pub fade: Vec4,
 }
 
@@ -111,7 +114,7 @@ pub struct TreeImpostorMaterial {
     /// Model-space normal + depth.
     #[texture(4, dimension = "2d_array")]
     pub normal_depth: Handle<Image>,
-    /// Blocks of trees (`crate::blocks`).
+    /// Clusters of trees (`crate::blocks`).
     #[storage(5, read_only)]
     pub trees: Handle<ShaderBuffer>,
     /// The main pass tests depth-equal and never discards ([`depth_equal_main_pass`]). Not a binding: the pipeline key.
@@ -242,8 +245,7 @@ pub(crate) struct TreeImpostors {
     pub cards: Option<TreeCards>,
 }
 
-/// What a batch of clusters is drawn with. `crate::blocks` puts trees into it.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by the impostors' tiles (slice S3); so far only by tests"))]
+/// What a batch of clusters is drawn with.
 pub(crate) struct TreeCards {
     pub mesh: Handle<Mesh>,
     pub material: Handle<TreeImpostorMaterial>,
@@ -266,7 +268,7 @@ impl TreeCards {
         let shapes: Vec<[f32; 4]> = species.iter().map(|s| [s.middle_m, s.radius_m, s.height_m, 0.0]).collect();
         let params = TreeImpostorParams {
             atlas: UVec4::new(settings.frames, u32::from(settings.mode == OctaMode::Full), settings.frame_px, 0),
-            pool: UVec4::new(1, CLUSTER_CARDS, CLUSTER_BITS, 0),
+            pool: UVec4::new(1 + CLUSTER_CARDS, 0, 0, 0),
             ..TreeImpostorParams::default()
         };
         let material = TreeImpostorMaterial {
@@ -274,7 +276,7 @@ impl TreeCards {
             species: buffers.add(ShaderBuffer::new(shapes, RenderAssetUsages::default())),
             albedo,
             normal_depth,
-            // One block without trees.
+            // One cluster without trees, until `TreeCards::pool`.
             trees: buffers.add(ShaderBuffer::new(vec![[0_u32; 4]], RenderAssetUsages::default())),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
         };
@@ -319,8 +321,15 @@ impl Plugin for TreeImpostorsPlugin {
             .init_resource::<NearTreesSettings>()
             .init_resource::<CanopySettings>()
             .init_resource::<TreeImpostors>()
+            .init_resource::<TreeImpostorsStats>()
+            .init_resource::<NearTreesReach>()
+            .init_resource::<TerrainOrigin>()
             .init_resource::<SlotUploads>()
-            .add_systems(PostUpdate, update.after(TransformSystems::Propagate));
+            .add_systems(
+                PostUpdate,
+                (update, far_trees::update).chain().after(near::update).after(TransformSystems::Propagate).after(TerrainSystems::Origin),
+            )
+            .add_systems(Last, far_trees::publish_counters.run_if(resource_exists::<DiagCounters>));
     }
 
     fn finish(&self, app: &mut App) {
@@ -337,6 +346,8 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::IMPOSTOR_ALPHA_CUTOFF).bind_resource(|s: &mut S, v| s.alpha_cutoff = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_DEPTH_EQUAL).bind_resource(|s: &mut S, v| s.depth_equal = v);
     let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
 }
 
 /// Where a view changes from meshes to cards to the far forest.
@@ -349,8 +360,9 @@ fn reach(view: ViewScale, crown_m: f32, near: &NearTreesSettings, canopy: &Canop
 
 /// See the module docs.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn update(
+pub(crate) fn update(
     (set, near, canopy): (Res<TreeImpostorsSettings>, Res<NearTreesSettings>, Res<CanopySettings>),
+    meshes: Res<NearTreesReach>,
     forest: Option<Res<CanopyForest>>,
     cameras: Query<ViewData, With<TerrainCamera>>,
     heights: Res<MainPassHeights>,
@@ -385,7 +397,7 @@ fn update(
     let params = TreeImpostorParams {
         look: Vec4::new(cards.params.look.x, set.alpha_cutoff, near.roughness, 0.0),
         reach: reach(view, crown_m, &near, &canopy),
-        fade: Vec4::new(set.fade_band, 0.0, 0.0, 0.0),
+        fade: Vec4::new(set.fade_band, meshes.all_within_m, 0.0, 0.0),
         ..cards.params
     };
     cards.show(params, set.depth_equal, &mut assets.3);

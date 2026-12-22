@@ -31,7 +31,7 @@ pub(crate) fn push_slot(out: &mut Vec<u8>, m: Mat3, at: Vec3, tag: u32) {
 pub(crate) enum WriteTarget {
     /// The slots of a `GpuBatchedMesh3d`.
     Batch(Entity),
-    #[cfg_attr(not(test), expect(dead_code, reason = "the impostors' tiles (S3) fill it; so far only a test does"))]
+    /// The trees of the impostors.
     Buffer(AssetId<ShaderBuffer>),
 }
 

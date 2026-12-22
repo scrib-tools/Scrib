@@ -17,7 +17,7 @@ use bevy_render::storage::ShaderBuffer;
 use bevy_shader::Shader;
 use bevy_transform::components::GlobalTransform;
 use naga::ShaderStage::{Fragment, Vertex};
-use sf_bigworld::{CanopySpecies, InstanceSource, PackedInstance, SpeciesDims, StandInShape, SyntheticForest, TileKey, canopy_math, stand_in};
+use sf_bigworld::{CanopySpecies, InstanceSource, SpeciesDims, StandInShape, SyntheticForest, TileKey, canopy_math, stand_in};
 use sf_lod::ImpostorSettings;
 use sf_lod_bevy::DEPTH_EQUAL_MAIN_DEF;
 use sf_terrain_bevy::TerrainCamera;
@@ -26,7 +26,7 @@ use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 use wesl::syntax::{ModulePath, PathOrigin};
 
 use crate::blocks::TreeBlock;
-use crate::impostor::{CLUSTER_BITS, CLUSTER_CARDS, TreeImpostors, capture_species, cluster_mesh};
+use crate::impostor::{CLUSTER_CARDS, TreeImpostors, capture_species, cluster_mesh};
 use crate::upload::SLOT_BYTES;
 use crate::{CanopyForest, TreeImpostorMaterial, TreeImpostorsPlugin};
 
@@ -245,15 +245,31 @@ fn a_block_holds_its_tile() {
     wood.tile(key, tile_m, &mut trees);
     let placed = trees.clone();
     let block = TreeBlock::pack(key, tile_m, &mut trees, &cards);
-    assert_eq!((block.count as usize, block.bytes.len()), (placed.len(), (1 + placed.len()) * PackedInstance::BYTES));
-    assert!(block.clusters() > 2 && block.clusters() == block.count.div_ceil(CLUSTER_CARDS));
+    let clusters = block.clusters_active(1.0);
+    assert_eq!((block.count as usize, clusters), (placed.len(), block.count.div_ceil(CLUSTER_CARDS)));
+    assert!(clusters > 2);
 
-    let words: Vec<u32> = block.bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
-    let (low, high) = (f32::from_bits(words[0]), f32::from_bits(words[1]));
-    assert_eq!((words[2], words[3]), (block.count, 0));
+    // As the vertex shader reads the clusters: a header each, then its trees.
+    let mut words: Vec<[u32; 4]> = Vec::new();
+    let (mut low, mut high) = (0.0, 0.0);
+    for i in 0..clusters {
+        let cluster: Vec<u32> = block.cluster(i as usize).as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+        (low, high) = (f32::from_bits(cluster[0]), f32::from_bits(cluster[1]));
+        let count = block.trees_in(i + 1) - block.trees_in(i);
+        assert_eq!((cluster[2], cluster[3], cluster.len()), (count, 0, 4 * (1 + count as usize)));
+        words.extend(cluster[4..].as_chunks::<4>().0);
+    }
+    assert_eq!(words.len(), placed.len());
+    // The clusters that are active hold every tree that stays, and none does without one.
+    for keep in [0.0, 0.01, 0.3, 0.77, 1.0] {
+        let stay = placed.iter().filter(|t| canopy_math::rank(t.seed) < keep).count();
+        assert_eq!(block.clusters_active(keep) as usize, stay.div_ceil(CLUSTER_CARDS as usize), "{keep}");
+    }
+    assert!(block.nearest(block.middle) <= 0.0 && (block.nearest(block.middle + DVec3::X * 200.0) - 72.0).abs() < 1e-9);
+
     let mut last = 0.0;
     let mut feet = Vec::new();
-    for w in words[4..].as_chunks::<4>().0 {
+    for w in &words {
         let rank = canopy_math::rank((w[2] >> 16) as u16);
         assert!(rank >= last, "sorted by rank");
         last = rank;
@@ -273,12 +289,12 @@ fn a_block_holds_its_tile() {
     }
 
     let mut slots = Vec::new();
-    block.push_slot(&mut slots, 5, 2, block.middle - DVec3::new(1.0, 2.0, 3.0));
+    block.push_slot(&mut slots, 5, block.middle - DVec3::new(1.0, 2.0, 3.0));
     let slot: Vec<u32> = slots.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
     assert_eq!(slots.len(), SLOT_BYTES);
     assert_eq!([slot[3], slot[7], slot[11]].map(f32::from_bits), [1.0, 2.0, 3.0]);
     assert_eq!([slot[0], slot[5], slot[10]].map(f32::from_bits), block.half.to_array());
-    assert_eq!((slot[12], slot[13]), (1, 5 << CLUSTER_BITS | 2));
+    assert_eq!((slot[12], slot[13]), (1, 5));
 }
 
 fn app() -> App {

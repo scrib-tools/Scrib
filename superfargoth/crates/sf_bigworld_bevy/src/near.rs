@@ -5,6 +5,8 @@
 //! shifted, the view or a setting has changed or a tile has come or gone, the trees tall enough on screen are picked and
 //! every batch's slots are written again. Until species have models, a tree is a stand-in ([`stand_in`]).
 
+use std::sync::Arc;
+
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::Projection;
@@ -81,6 +83,14 @@ pub struct NearTreesStats {
     pub complete: bool,
 }
 
+/// How far the meshes stand, for the impostors: a card leaves its tree to the mesh only there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct NearTreesReach {
+    /// Metres from the camera within which every tree tall enough on screen is drawn as a mesh, but for how far the slots lag the
+    /// camera. `f32::MAX` when none is missing, 0 without near trees.
+    pub all_within_m: f32,
+}
+
 /// On the instance batch of each species. The game adds what its own systems want of a caster to it.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct NearTreeBatch;
@@ -99,6 +109,7 @@ impl Plugin for NearTreesPlugin {
         view::add(app);
         app.init_resource::<NearTreesSettings>()
             .init_resource::<NearTreesStats>()
+            .init_resource::<NearTreesReach>()
             .init_resource::<SlotUploads>()
             .init_resource::<TerrainOrigin>()
             .add_systems(PostUpdate, update.after(TransformSystems::Propagate).after(TerrainSystems::Origin))
@@ -161,7 +172,7 @@ impl Written {
     }
 }
 
-struct Near {
+pub(crate) struct Near {
     species: Vec<CanopySpecies>,
     max_scale: f32,
     shape: StandInShape,
@@ -171,6 +182,8 @@ struct Near {
     material: Handle<StandardMaterial>,
     batches: Vec<Option<Batch>>,
     written: Option<Written>,
+    /// Metres to the nearest tree the last write left out for `max_instances`.
+    cut_m: f32,
     /// Another forest took over: the old slots stay until its tiles are all there.
     refilling: bool,
 }
@@ -184,14 +197,14 @@ fn mesh_of(species: &CanopySpecies, shape: &StandInShape) -> Mesh {
         .with_inserted_indices(Indices::U32(m.indices))
 }
 
-/// Each species' trees that are tall enough on screen from `at.eye`, as slot bytes; how many `at.max_instances` left out,
-/// the farthest ones.
+/// Each species' trees that are tall enough on screen from `eye`, as slot bytes; how many `max_instances` left out, the
+/// farthest ones, and how far away the nearest of those is (`f32::MAX`: none).
 pub(crate) fn mesh_slots<'a>(
     tiles: impl Iterator<Item = (TileKey, &'a Vec<Instance>)>,
     tile_m: f32,
     species: &[CanopySpecies],
     (eye, origin, view, switch_px, max_instances): (DVec3, WorldPos, ViewScale, f32, u32),
-) -> (Vec<Vec<u8>>, usize) {
+) -> (Vec<Vec<u8>>, usize, f32) {
     let ends: Vec<f32> = species
         .iter()
         .map(|s| if s.dims.crown_m > 0.0 { view.distance(s.dims.height_m, switch_px) } else { 0.0 })
@@ -214,8 +227,10 @@ pub(crate) fn mesh_slots<'a>(
     }
     let most = max_instances as usize;
     let overflow = picked.len().saturating_sub(most);
+    let mut cut_m = f32::MAX;
     if overflow > 0 {
-        picked.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0));
+        let (_, first_out, _) = picked.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0));
+        cut_m = first_out.0.sqrt();
         picked.truncate(most);
     }
     let mut slots = vec![Vec::new(); species.len()];
@@ -224,7 +239,7 @@ pub(crate) fn mesh_slots<'a>(
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(tree.yaw);
         upload::push_slot(&mut slots[usize::from(tree.species)], Mat3::from_quat(turn) * tree.scale, at, 0);
     }
-    (slots, overflow)
+    (slots, overflow, cut_m)
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "slots below max_instances, a u32")]
@@ -259,7 +274,7 @@ type DrawAssets<'w> = (ResMut<'w, Assets<Mesh>>, ResMut<'w, Assets<StandardMater
 
 /// See the module docs.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn update(
+pub(crate) fn update(
     mut commands: Commands,
     set: Res<NearTreesSettings>,
     forest: Option<Res<CanopyForest>>,
@@ -268,7 +283,7 @@ fn update(
     mut near: Local<Option<Near>>,
     assets: Option<DrawAssets>,
     mut uploads: ResMut<SlotUploads>,
-    mut stats: ResMut<NearTreesStats>,
+    (mut stats, mut reach): (ResMut<NearTreesStats>, ResMut<NearTreesReach>),
 ) {
     let shape = set.shape();
     let stale = |n: &Near| {
@@ -280,6 +295,7 @@ fn update(
             uploads.drop_target(WriteTarget::Batch(batch.entity));
         }
         *stats = NearTreesStats::default();
+        *reach = NearTreesReach::default();
     }
     let (true, Some(forest), Some((mut meshes, mut materials))) = (set.enabled, forest, assets) else { return };
     let Some((entity, camera, Projection::Perspective(lens), at)) = cameras.iter().next() else { return };
@@ -290,16 +306,17 @@ fn update(
         max_scale: forest.source.max_scale(),
         shape,
         tile_m: set.tile_m,
-        tiles: TreeTiles::new(forest.source.clone(), |_, trees| trees),
+        tiles: TreeTiles::new(forest.source.clone(), Arc::new(|_, trees| trees)),
         meshes: forest.species.iter().map(|s| meshes.add(mesh_of(s, &shape))).collect(),
         material: materials.add(StandardMaterial { perceptual_roughness: set.roughness, ..StandardMaterial::default() }),
         batches: forest.species.iter().map(|_| None).collect(),
         written: None,
+        cut_m: f32::MAX,
         refilling: false,
     });
     if !n.tiles.are_from(&forest.source) {
         n.max_scale = forest.source.max_scale();
-        n.tiles = TreeTiles::new(forest.source.clone(), |_, trees| trees);
+        n.tiles = TreeTiles::new(forest.source.clone(), Arc::new(|_, trees| trees));
         n.refilling = true;
     }
     if set.is_changed()
@@ -322,8 +339,9 @@ fn update(
         hysteresis_tiles: set.hysteresis_tiles,
         bounds: None,
     };
-    let changed = n.tiles.advance([now.eye.x, now.eye.z], &ring, set.tiles_in_flight);
-    let complete = n.tiles.is_complete();
+    let changed = n.tiles.advance([now.eye.x, now.eye.z], &ring, set.tiles_in_flight, f64::INFINITY);
+    let missing_m = n.tiles.missing_from([now.eye.x, now.eye.z], set.tile_m);
+    let complete = missing_m.is_infinite();
     let same_place = n.written.is_some_and(|w| w.origin == now.origin);
     let wait = n.refilling && !complete && same_place;
     let mut next = NearTreesStats { complete, upload_bytes: 0, ..*stats };
@@ -331,12 +349,17 @@ fn update(
         n.refilling &= !complete;
         n.written = Some(now);
         let place = (now.eye, now.origin, view, set.switch_px, set.max_instances);
-        let (slots, overflow) = mesh_slots(n.tiles.ready(), n.tile_m, &n.species, place);
+        let (slots, overflow, cut_m) = mesh_slots(n.tiles.ready(), n.tile_m, &n.species, place);
         next.drawn = slots.iter().map(|s| s.len() / SLOT_BYTES).sum();
         next.overflow = overflow;
+        n.cut_m = cut_m;
         next.tiles = n.tiles.ready().count();
         next.trees = n.tiles.ready().map(|(_, t)| t.len()).sum();
         next.upload_bytes = write_batches(n, slots, &mut commands, &mut uploads.0);
     }
     stats.set_if_neq(next);
+    // Of another forest's trees nothing is known until its slots are the ones drawn.
+    #[allow(clippy::cast_possible_truncation, reason = "metres")]
+    let all_within_m = if n.refilling { 0.0 } else { n.cut_m.min(missing_m as f32) };
+    reach.set_if_neq(NearTreesReach { all_within_m });
 }

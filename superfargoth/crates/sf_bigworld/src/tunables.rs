@@ -102,6 +102,22 @@ pub const IMPOSTOR_DEPTH_EQUAL: Def<bool> = def!(bool "bigworld.impostor.depth_e
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_MAX_CLUSTERS: Def<u32> = def!(count "bigworld.impostor.max_clusters" = 20_480)
+    .range(32, 131_072)
+    .unit(Unit::Count)
+    .help("Room on the graphics card for trees drawn as cards, in groups of 128 trees (2 KB each); past it the farthest ones are left out (counter bigworld/overflow/t1). A change fills them in again")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_CLUSTERS_PER_FRAME: Def<u32> = def!(count "bigworld.impostor.clusters_per_frame" = 512)
+    .range(1, 8192)
+    .unit(Unit::Count)
+    .help("Groups of 128 trees drawn as cards that are sent to the graphics card per frame at most (2 KB each); more fills a new place sooner and costs more of a frame")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const AGGREGATE_SWITCH_PX: Def<f32> = def!(float "bigworld.aggregate.switch_px" = 3.0)
     .range(1.0, 16.0)
     .unit(Unit::Pixels)
@@ -258,6 +274,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_FRAME_PX,
     &IMPOSTOR_ALPHA_CUTOFF,
     &IMPOSTOR_DEPTH_EQUAL,
+    &IMPOSTOR_MAX_CLUSTERS,
+    &IMPOSTOR_CLUSTERS_PER_FRAME,
     &AGGREGATE_SWITCH_PX,
     &AGGREGATE_END_PX,
     &DENSITY_SCALE,
