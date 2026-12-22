@@ -8,12 +8,14 @@
 //! nothing drawn follows). The host inserts the body as kinematic.
 //!
 //! - **Blocked sweeps** ([`block_sweeps`], `FixedUpdate`, between `DoorSystems::Plan` and
-//!   `::Commit`): a moving swing door whose leaf's next pose would overlap a character's capsule
-//!   (`Layer::CHARACTER`, strict overlap) is held for that tick (`DoorSweeps::block`): it pauses
-//!   while someone stands in its path and resumes from the same point when they leave, so its
-//!   kinematic body is never driven into a character (the core's rule, slice `IN33a`: blocked =
-//!   pause). Only characters block: static walls and frames overlap leaves all the time, and props
-//!   are pushed by the sweep.
+//!   `::Commit`): a moving swing door whose leaf's next pose would touch a character
+//!   (`Layer::CHARACTER`), or come nearer to one it touches, is held for that tick
+//!   (`DoorSweeps::block`): it pauses while someone stands in its path and resumes from the same
+//!   point when they leave, so its kinematic body is never driven into a character (the core's
+//!   rule, slice `IN33a`: blocked = pause). The capsule body is thinner than its mover (`PushParams::capsule_inset`), so touching
+//!   counts from the mover's own surface: a test of the capsule alone lets a slow leaf push its
+//!   character along. Only characters block: static walls and frames overlap leaves all the time,
+//!   and props are pushed by the sweep.
 //! - **Bodies** ([`move_bodies`], `FixedUpdate`, after `DoorSystems::Commit`, before
 //!   `PhysicsSystems::Step`): each `DoorMoved` of a resident swing door whose body is in sets the
 //!   body's kinematic target to the leaf pose (a swing step: the step sweeps it there and pushes
@@ -39,7 +41,7 @@ use bevy_transform::components::Transform;
 use glam::Vec3;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::Frame;
-use sf_physics_bevy::sf_physics::{BodyId, Layer};
+use sf_physics_bevy::sf_physics::{BodyId, Layer, PushParams};
 use sf_physics_bevy::{Physics, PhysicsStreaming, PhysicsSystems};
 use sf_world::{PlacementId, WorldspaceId};
 
@@ -167,12 +169,16 @@ fn block_sweeps(
     if sweeps.iter().next().is_none() {
         return;
     }
+    let push = PushParams::default();
+    let touch = push.capsule_inset + push.reach;
     for (id, sweep) in sweeps.iter() {
         let (Some(door), Some(shell)) = (bodies.0.get(&id), doors.get(id)) else { continue };
         let Some(body) = door.find(id, streaming.as_deref()) else { continue };
         let Some(world) = physics.world_mut(&door.worldspace) else { continue };
         world.refresh_queries();
-        if world.body_overlaps_at(body, leaf_pose(&door.closed, &shell.object, &sweep.next), Layer::CHARACTER) {
+        let gap = |leaf: &Frame| world.body_gap_at(body, leaf_pose(&door.closed, &shell.object, leaf), Layer::CHARACTER, touch);
+        // A leaf that leaves a character it touches is free to go.
+        if gap(&sweep.next).is_some_and(|next| next <= 0.0 || gap(&shell.leaf()).is_none_or(|now| next < now)) {
             blocked.push(id);
         }
     }

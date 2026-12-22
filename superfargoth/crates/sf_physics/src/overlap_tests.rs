@@ -173,3 +173,18 @@ fn rest_below_drops_a_body_onto_what_is_under_it() {
     assert!(w.remove(resting));
     assert!(w.rest_below(resting, 10.0, Layer::WORLD).is_none(), "a removed body");
 }
+
+#[test]
+fn the_gap_is_measured_from_the_asked_pose_and_only_within_reach() {
+    let (w, door) = door_world();
+    let gap = |back: f32, within: f32| {
+        let pose = at(onto_capsule().pos.offset(Vec3::NEG_X * back));
+        w.body_gap_at(door, pose, Layer::CHARACTER, within)
+    };
+    assert_eq!(gap(0.0, 1.0), Some(0.0), "overlapping");
+    // Its face `LEAF_MAX.x` ahead of the pose, the capsule's surface its radius short of the axis.
+    let expected = 0.5 - LEAF_MAX.x - RADIUS;
+    assert!(gap(0.5, 1.0).is_some_and(|g| (g - expected).abs() < 1e-3), "{:?}, expected {expected}", gap(0.5, 1.0));
+    assert_eq!(gap(0.5, 0.5 * expected), None, "farther than asked");
+    assert_eq!(w.body_gap_at(door, onto_capsule(), Layer::PROP, 1.0), None, "the capsule is not a prop");
+}
