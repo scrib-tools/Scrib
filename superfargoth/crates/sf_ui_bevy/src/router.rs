@@ -11,7 +11,10 @@
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::*;
+use bevy_input::ButtonInput;
+use bevy_input::keyboard::KeyCode;
 use bevy_input_focus::{FocusCause, InputFocus};
+use bevy_text::EditableText;
 use bevy_ui::GlobalZIndex;
 use bevy_ui::auto_directional_navigation::AutoDirectionalNavigation;
 use bevy_ui_widgets::Activate;
@@ -19,6 +22,7 @@ use sf_ui::{InputContextId, Layer, ScreenId};
 
 use crate::ScreenStackRes;
 use crate::actions::{UiAction, UiActionTag, UiBindings, spawn_actions};
+use crate::device::{Device, InputMode};
 use crate::nav::{UiDefaultFocus, UiFocusable, UiOwnsFocus};
 
 /// Evaluation priority of UI contexts: above any gameplay context.
@@ -370,10 +374,49 @@ pub(crate) fn clear_activations(mut seen: ResMut<ActivatedThisFrame>) {
     seen.0.clear();
 }
 
+/// Typing: a focused text field ([`EditableText`]) keeps the keyboard's typing keys, so a letter bound to a tab or
+/// context action, Backspace bound to Back, and left and right (its caret) do nothing else. Up, down, confirm and Back
+/// by another key pass; a pad's buttons always do.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Typing {
+    /// A text field has the focus and the keyboard is in use.
+    field: bool,
+    /// Backspace went down this frame.
+    erasing: bool,
+}
+
+impl Typing {
+    /// The field keeps `action`'s key.
+    pub(crate) fn keeps(self, action: UiAction) -> bool {
+        self.field
+            && match action {
+                UiAction::NavUp | UiAction::NavDown | UiAction::NavStick | UiAction::Confirm => false,
+                UiAction::Back | UiAction::OpenMenu => self.erasing,
+                _ => true,
+            }
+    }
+}
+
+/// The focus, device and keys → [`Typing`], before the actions go out.
+pub(crate) fn track_typing(
+    focus: Res<InputFocus>,
+    fields: Query<(), With<EditableText>>,
+    device: Res<InputMode>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    mut typing: ResMut<Typing>,
+) {
+    let now = Typing {
+        field: device.0 == Device::Kbm && focus.get().is_some_and(|e| fields.contains(e)),
+        erasing: keys.is_some_and(|k| k.just_pressed(KeyCode::Backspace)),
+    };
+    typing.set_if_neq(now);
+}
+
 /// Forwards the button-like UI actions that started this frame as
 /// [`UiActionEvent`]s. Confirm activates the focused entity (`Activate`, the
 /// headless widgets' contract); Back closes a menu or modal input target
 /// unless its root has [`UiHandlesBack`].
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch_actions(
     mut commands: Commands,
     mut stack: ResMut<ScreenStackRes>,
@@ -381,6 +424,7 @@ pub(crate) fn dispatch_actions(
     roots: Query<(Entity, &UiScreenRoot, Has<UiHandlesBack>)>,
     focus: Res<InputFocus>,
     activated: Res<ActivatedThisFrame>,
+    typing: Res<Typing>,
     mut out: MessageWriter<UiActionEvent>,
 ) {
     let Some(target) = stack.0.input_target().cloned() else {
@@ -398,6 +442,7 @@ pub(crate) fn dispatch_actions(
                     | UiAction::NavRight
                     | UiAction::NavStick
             )
+            || typing.keeps(action)
         {
             continue;
         }

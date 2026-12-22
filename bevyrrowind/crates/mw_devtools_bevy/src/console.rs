@@ -137,10 +137,10 @@ fn register_cheats(app: &mut App) {
             Ok(())
         },
     );
-    // character-creation.md: until the screen, the console shows and changes who the player is.
+    // character-creation.md: who the player is, its screen, or one pick changed.
     app.add_console_command(
         CommandSpec::new("chargen")
-            .help("Who the player is; `chargen class|race|sex|birthsign|name <value>` rebuilds the character with that pick")
+            .help("Who the player is; `chargen screen` opens character creation; `chargen class|race|sex|birthsign|name <value>` rebuilds the character with that pick")
             .param(Param::rest("pick").optional()),
         |inv| {
             let text = mw_rpg_bevy::chargen::console(inv.ctx, inv.args.str("pick").unwrap_or_default())?;

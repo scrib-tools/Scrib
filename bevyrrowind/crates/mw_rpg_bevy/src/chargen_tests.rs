@@ -15,7 +15,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use super::*;
 
 /// The install's records with the shipped flow file, `edit` applied to its text. `None`: no install.
-fn db(edit: impl Fn(String) -> String) -> Option<Arc<RecordDb>> {
+pub(crate) fn db(edit: impl Fn(String) -> String) -> Option<Arc<RecordDb>> {
     let mut db = mw_testkit::fresh_records()?;
     sf_rpg::chargen::register_kinds(&mut db).unwrap();
     let source = db.add_source("chargen-test", &[]);
@@ -25,7 +25,7 @@ fn db(edit: impl Fn(String) -> String) -> Option<Arc<RecordDb>> {
     Some(Arc::new(db))
 }
 
-fn game(db: Arc<RecordDb>) -> App {
+pub(crate) fn game(db: Arc<RecordDb>) -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -36,7 +36,7 @@ fn game(db: Arc<RecordDb>) -> App {
 }
 
 /// `(base, modified or a pool's max)` of `key` on the player's sheet.
-fn stat(app: &mut App, key: &str) -> (f32, f32) {
+pub(crate) fn stat(app: &mut App, key: &str) -> (f32, f32) {
     let table = app.world().resource::<StatTableRes>().0.clone();
     let idx = table.find(key).unwrap_or_else(|| panic!("no stat {key}"));
     let mut q = app.world_mut().query_filtered::<&Stats, With<PlayerCharacter>>();
@@ -45,7 +45,7 @@ fn stat(app: &mut App, key: &str) -> (f32, f32) {
     (v.base(idx), if pool { v.max(idx) } else { v.modified(idx) })
 }
 
-fn known(app: &mut App) -> Vec<String> {
+pub(crate) fn known(app: &mut App) -> Vec<String> {
     let mut q = app.world_mut().query_filtered::<&Effects, With<PlayerCharacter>>();
     q.single(app.world()).unwrap().book.known().iter().map(|s| s.as_str().to_ascii_lowercase()).collect()
 }

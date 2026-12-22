@@ -4295,5 +4295,7 @@ mod all_tests {
 #[path = "tests_wear_drag.rs"]
 mod wear_drag;
 
+#[path = "tests_chargen.rs"]
+mod tests_chargen;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;

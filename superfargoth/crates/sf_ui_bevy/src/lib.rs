@@ -16,6 +16,7 @@
 //!   (Bevy's navigation is layer-agnostic), held directions repeat; confirm triggers
 //!   `bevy_ui_widgets::Activate` on the focused entity. A screen whose view-model owns focus
 //!   (a virtual grid, text links) marks its root [`UiOwnsFocus`] and gets [`UiNavEvent`]s.
+//! - **Typing**: a focused `EditableText` keeps the typing keys (letters, Backspace, left and right).
 //! - **Draw order**: open screen roots get a global z-index from their layer and stack position
 //!   ([`screen_z`]), so menus draw over the HUD and modals over menus.
 //! - **Device** ([`device`]): last-used device switches [`InputMode`] the same frame, and the
@@ -237,6 +238,7 @@ impl Plugin for SfUiPlugin {
             .init_resource::<UiInputContexts>()
             .init_resource::<nav::NavState>()
             .init_resource::<router::FocusMemory>()
+            .init_resource::<router::Typing>()
             .init_resource::<router::ActivatedThisFrame>()
             .init_resource::<InputFocus>()
             .init_resource::<AutoNavigationConfig>()
@@ -283,6 +285,7 @@ impl Plugin for SfUiPlugin {
                 Update,
                 (
                     router::sync_navigable,
+                    router::track_typing,
                     router::dispatch_actions.run_if(ui_input_open),
                     nav::navigate.run_if(ui_input_open),
                 )

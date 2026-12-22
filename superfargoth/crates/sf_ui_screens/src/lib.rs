@@ -39,6 +39,7 @@
 //!   choices go out as [`RestScreenEvent`]s.
 //! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
 //!   the picks go out as a [`LevelUpScreenEvent`].
+//! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
 //!   player's moves go out as [`SweetSpotEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
@@ -58,6 +59,7 @@
 //! Nothing here names a game: content packs bring names, icons, themes and the host logic.
 
 mod carry;
+pub mod chargen_screen;
 pub mod container;
 pub mod dialogue;
 pub mod hud;
@@ -97,6 +99,9 @@ use bevy_ecs::prelude::*;
 use sf_ui_bevy::{ScreenStackRes, UiScreenRoot, UiSystems, UiTextSystems};
 
 pub use carry::CarryView;
+pub use chargen_screen::{
+    ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
+};
 pub use container::{
     ContainerButton, ContainerEvent, ContainerIntent, ContainerPane, ContainerParts,
     ContainerScreen, ContainerSide,
@@ -152,7 +157,8 @@ pub enum ScreenSystems {
 }
 
 /// The stock screens (not the journal, which needs the game's [`JournalSource`]: add
-/// [`JournalUiPlugin`] for it). Needs `SfUiPlugin` and `UiTextPlugin`.
+/// [`JournalUiPlugin`] for it). Needs `SfUiPlugin` and `UiTextPlugin`; the creation screen's text field needs Bevy's
+/// `TextInputPlugin` (in `DefaultPlugins`; it needs windows).
 pub struct SfScreensPlugin;
 
 impl Plugin for SfScreensPlugin {
@@ -180,6 +186,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<DeathScreenEvent>()
             .add_message::<RestScreenEvent>()
             .add_message::<LevelUpScreenEvent>()
+            .add_message::<ChargenScreenEvent>()
             .add_message::<SweetSpotEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
@@ -194,6 +201,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(death_screen::on_death_screen_part)
             .add_observer(rest_screen::on_rest_screen_part)
             .add_observer(level_up_screen::on_level_up_screen_part)
+            .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
@@ -266,7 +274,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, sweet_spot_screen::spawn_sweet_spot),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen, chargen_screen::spawn_chargen_screen, sweet_spot_screen::spawn_sweet_spot),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -283,7 +291,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, sweet_spot_screen::sweet_spot_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input, chargen_screen::chargen_screen_input, sweet_spot_screen::sweet_spot_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -306,7 +314,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, sweet_spot_screen::sync_sweet_spot),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen, chargen_screen::sync_chargen_screen, sweet_spot_screen::sync_sweet_spot),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

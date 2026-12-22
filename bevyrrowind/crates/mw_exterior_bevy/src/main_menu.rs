@@ -4,7 +4,9 @@
 //!
 //! - **Open**: on entering `AppPhase::Frontend` when `ExteriorOptions::start_in_main_menu` is set
 //!   (running `bevyrrowind` with no subcommand). Dev runs (`view`, `scene`) never open it.
-//! - **Leaving**: New game restores the new-game baseline (`sf_save_bevy::apply_baseline`,
+//! - **New game** asks who the player is first (`mw_rpg_bevy::chargen_screen` over the menu; Back returns to it), unless the
+//!   content has no creation flow or says `skip`. The confirmed character replaces the baseline's.
+//! - **Leaving**: a new game restores the new-game baseline (`sf_save_bevy::apply_baseline`,
 //!   captured on the first `Frontend` entry), closes the menu and enters `Loading` (the world
 //!   builds at the new-game start). Continue, or a save chosen in the save/load screen, closes
 //!   the menus and enters `Loading` with a [`LoadingSave`]: the world builds at the save's place
@@ -43,6 +45,10 @@
 //!   menu background, `mainmenu.cpp` @ 97722d48), and the video carries the title art.
 
 use bevy::prelude::*;
+use mw_game_core::player::HOST_KEY;
+use mw_rpg_bevy::chargen::PlayerIdentity;
+use mw_rpg_bevy::chargen_screen::{self, ChargenConfirmed, OpenChargen};
+use mw_rpg_bevy::stats::MwStats;
 use mw_saves_bevy::menu::{DeferLoads, LoadChosen};
 use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
@@ -86,6 +92,7 @@ pub fn add(app: &mut App, open: bool) {
     registry.0.extend_screens(&screens());
     // Load's screen and its choices (the save menu and `pause_menu` register them too).
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
+    app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
     // The backdrop: candidates (the app may insert its own first), a failed video's fall-through
     // after the players run (`VideoPlugin`, added by the app), and the cover fit before UI layout.
     app.init_resource::<MenuBackdropCandidates>().add_message::<VideoFinished>();
@@ -98,7 +105,7 @@ pub fn add(app: &mut App, open: bool) {
         .add_systems(
             Update,
             (
-                (host_main_menu, load_chosen, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
+                (host_main_menu, start_confirmed, load_chosen, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
                 leave_without_menu.run_if(in_state(AppPhase::Frontend)),
             )
                 .chain()
@@ -407,6 +414,8 @@ fn host_main_menu(
     localizer: Option<Res<UiLocalizer>>,
     saves: (Option<Res<SaveStorage>>, Option<Res<SaveConfig>>),
     mut phase: ResMut<NextState<AppPhase>>,
+    stats: Option<Res<MwStats>>,
+    mut open_chargen: MessageWriter<OpenChargen>,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -421,14 +430,11 @@ fn host_main_menu(
                 }
             }
             NEW_GAME => {
-                // Pristine game state and a new save session through the load path (menus.md
-                // "App phases"): after Main menu from a game, its state would carry on otherwise.
-                commands.queue(|world: &mut World| match sf_save_bevy::apply_baseline(world) {
-                    Ok(()) => info!("main menu: new game from baseline"),
-                    Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
-                });
-                stack.0.close(MAIN_MENU);
-                phase.set(AppPhase::Loading);
+                if chargen_screen::available(stats.as_deref()) {
+                    open_chargen.write(OpenChargen { new_game: true });
+                } else {
+                    start_new_game(&mut commands, &mut stack, &mut phase, None);
+                }
             }
             LOAD => {
                 info!("main menu: load (the save list over the menu)");
@@ -441,6 +447,31 @@ fn host_main_menu(
             }
             other => warn!("main menu: unknown entry {other}"),
         }
+    }
+}
+
+/// Pristine game state and a new save session through the load path (menus.md "App phases"): after Main menu from a
+/// game, its state would carry on otherwise. Then the player as `identity` (`None`: the baseline's).
+fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &mut NextState<AppPhase>, identity: Option<PlayerIdentity>) {
+    commands.queue(move |world: &mut World| {
+        match sf_save_bevy::apply_baseline(world) {
+            Ok(()) => info!("main menu: new game from baseline"),
+            Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
+        }
+        if let Some(identity) = identity
+            && let Err(e) = mw_rpg_bevy::stats::apply_identity(world, HOST_KEY, identity)
+        {
+            error!("main menu: new game: the character did not apply: {e}");
+        }
+    });
+    stack.0.close(MAIN_MENU);
+    phase.set(AppPhase::Loading);
+}
+
+/// The creation screen's confirmed character starts the new game.
+fn start_confirmed(mut commands: Commands, mut confirmed: MessageReader<ChargenConfirmed>, mut stack: ResMut<ScreenStackRes>, mut phase: ResMut<NextState<AppPhase>>) {
+    if let Some(c) = confirmed.read().filter(|c| c.new_game).last() {
+        start_new_game(&mut commands, &mut stack, &mut phase, Some(c.identity.clone()));
     }
 }
 

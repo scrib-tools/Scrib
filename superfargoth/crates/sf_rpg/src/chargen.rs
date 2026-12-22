@@ -15,6 +15,9 @@ pub const FLOW_RECORD: &str = "sf.chargen.flow";
 #[serde(deny_unknown_fields)]
 pub struct ChargenFlow {
     pub steps: Vec<ChargenStep>,
+    /// A new game takes the defaults without asking.
+    #[serde(default)]
+    pub skip: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

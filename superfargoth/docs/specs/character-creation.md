@@ -1,6 +1,6 @@
 # Character creation
 
-Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slice 1 built (rules, identity, quick start). Research, sources and the
+Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slices 1 (rules, identity, quick start) and 2 (the screen, New Game) built. Research, sources and the
 comparison with shipped games: [`../research/character-creation-2026-12-22.md`](../research/character-creation-2026-12-22.md).
 
 ## Decision
@@ -39,6 +39,8 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
   defaults are the quick start (a Dark Elf spellsword under The Lady). `sf.chargen.option` and grants: slice 2.
 - `new_player` (`mw_rpg_bevy/src/stats.rs`) takes the `PlayerIdentity` (`chargen.rs`), saved with the character;
   `apply_identity` replaces the living player. Without one (older save, no flow): the `player` record.
+- The screen: `sf_ui_screens/src/chargen_screen.rs`; its host `mw_rpg_bevy/src/chargen_screen.rs` (providers, option texts, preview
+  through `stats::preview`, names suggested from the people of that race and sex). `skip: true` on the flow: no screen.
 - New Game: `mw_exterior_bevy/src/main_menu.rs`. Dev runs (`view`, `scene`) skip creation (owner, DECISIONS 2026-10-26).
 
 ## Slices
@@ -46,8 +48,8 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
 1. **Rules, headless (built).** `ChargenChoices` + a `PlayerIdentity` (name, race, sex, class, birthsign) saved with the character;
    `new_player` takes it; applying it to the living player replaces sheet and book. Tests: a high elf mage under the Apprentice has
    the numbers and spells of OpenMW's rules; an old save without identity loads as today.
-2. **The flow and the screen.** The records, the screen, the host. New Game opens it; dev runs open it by console (`chargen`).
-   Tests: a made-up step and option added by file reach the sheet; keyboard and pad alone get through.
+2. **The flow and the screen (built).** New Game opens it; dev runs open it by console (`chargen screen`). Option records
+   (`sf.chargen.option`) and their grants moved to slice 4: an option that gives nothing is not worth a tab.
 3. **Everything that reads who the player is**: dialogue filters (race, class, sex), the avatar's body and head, first-person
    voice and height. Check each against the identity, not the `player` record.
 4. Item grants and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the

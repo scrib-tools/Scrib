@@ -410,6 +410,27 @@ chargen-step-sex = Sex
 chargen-step-class = Class
 chargen-step-birthsign = Birthsign
 chargen-step-review = Review
+# The creation screen (mw_rpg_bevy::chargen_screen). Records' own names and descriptions are shown as they are.
+chargen-heading = Who are you?
+chargen-confirm = Begin
+chargen-confirm-change = Become this character
+chargen-note-ready = Change anything, in any order.
+chargen-note-missing = Still to choose:
+chargen-text-hint = Type a name, or take a suggested one. Suggestions follow your race and sex.
+chargen-suggest = Suggest a name
+chargen-sex-female = Female
+chargen-sex-male = Male
+chargen-skills = Skills
+chargen-gives = Gives
+chargen-specialization = Specialization
+chargen-attributes = Favoured attributes
+chargen-major = Major skills
+chargen-minor = Minor skills
+chargen-health = Health
+chargen-magicka = Magicka
+chargen-fatigue = Fatigue
+chargen-best-skills = Best skills
+chargen-spells = Spells and powers
 
 # The level-up (mw_rpg_bevy::level_up): the screen, the HUD mark and the one message when it becomes ready.
 level-up-heading = Level { $level }

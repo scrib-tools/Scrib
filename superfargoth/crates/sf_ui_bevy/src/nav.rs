@@ -15,7 +15,7 @@ use bevy_ui::auto_directional_navigation::AutoDirectionalNavigator;
 
 use crate::ScreenStackRes;
 use crate::actions::{UiAction, UiActionTag};
-use crate::router::UiScreenRoot;
+use crate::router::{Typing, UiScreenRoot};
 
 /// A UI entity that can take focus. Navigable while its screen
 /// ([`crate::UiScreenRoot`] ancestor) is the input target.
@@ -134,10 +134,11 @@ pub(crate) fn navigate(
     mut events: MessageWriter<UiNavEvent>,
     mut navigator: AutoDirectionalNavigator,
     focus_visible: Option<ResMut<InputFocusVisible>>,
+    typing: Res<Typing>,
 ) {
     let (mut up, mut down, mut left, mut right) = (false, false, false, false);
     let mut stick = bevy_math::Vec2::ZERO;
-    for (tag, value) in &actions {
+    for (tag, value) in actions.iter().filter(|(t, _)| !typing.keeps(t.0)) {
         match tag.0 {
             UiAction::NavUp => up |= value.as_bool(),
             UiAction::NavDown => down |= value.as_bool(),

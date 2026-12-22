@@ -79,12 +79,17 @@ pub fn quick_start(db: &RecordDb) -> Option<PlayerIdentity> {
         .ok()
 }
 
-/// The console's `chargen`: who the player is, or (`<field> <value>`) one pick changed and applied.
+/// The console's `chargen`: who the player is, `screen` (the creation screen over this character), or (`<field> <value>`)
+/// one pick changed and applied.
 pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     let current = world.get_resource::<PlayerIdentity>().cloned();
     let line = line.trim();
     if line.is_empty() {
         return Ok(current.map_or_else(|| "no identity: the `player` record".to_owned(), |i| describe(&i)));
+    }
+    if line == "screen" {
+        world.write_message(crate::chargen_screen::OpenChargen { new_game: false });
+        return Ok("the creation screen, over the player as they are".to_owned());
     }
     let (field, value) = line.split_once(char::is_whitespace).ok_or(USAGE)?;
     let value = value.trim().trim_matches('"');
@@ -103,9 +108,9 @@ pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     Ok(text)
 }
 
-const USAGE: &str = "usage: chargen [name|race|sex|class|birthsign <value>]";
+const USAGE: &str = "usage: chargen [screen | name|race|sex|class|birthsign <value>]";
 
-fn describe(i: &PlayerIdentity) -> String {
+pub(crate) fn describe(i: &PlayerIdentity) -> String {
     let sex = if i.female { "female" } else { "male" };
     let sign = i.birthsign.as_ref().map_or("none", RecordId::as_str);
     format!("{}: {sex} {} {}, born under {sign}", i.name, i.race.as_str(), i.class.as_str())
@@ -113,4 +118,4 @@ fn describe(i: &PlayerIdentity) -> String {
 
 #[cfg(test)]
 #[path = "chargen_tests.rs"]
-mod tests;
+pub(crate) mod tests;

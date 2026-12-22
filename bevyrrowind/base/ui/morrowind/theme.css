@@ -282,6 +282,8 @@
     color: var(--mw-normal);
 }
 
+.sf-chargen-tab.selected,
+.sf-chargen-option.picked,
 .sf-journal-tab.selected,
 .sf-journal-filter.selected,
 .sf-journal-row.selected {
