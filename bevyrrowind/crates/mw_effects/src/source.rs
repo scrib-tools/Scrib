@@ -239,12 +239,12 @@ pub fn map_effects(fx: &MwEffects, effects: &[Effect], self_only: bool, notes: &
 /// `0.5 (min + max) · 0.1 base · duration + 0.05 area · base`, times `fEffectCostMult`.
 #[must_use]
 pub fn effect_cost(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst) -> f32 {
-    cost_from(info, e, g, 1)
+    cost_from(info, e, *g, 1)
 }
 
 /// [`effect_cost`] with magnitudes of at least `floor` (enchantments: 0, [`crate::enchant`]).
 #[allow(clippy::cast_precision_loss, reason = "ESM magnitudes, durations and areas are far below 2^24")]
-pub(crate) fn cost_from(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst, floor: u32) -> f32 {
+pub(crate) fn cost_from(info: &MwEffectInfo, e: &Effect, g: MwEffectGmst, floor: u32) -> f32 {
     let has_magnitude = !info.has(flag::NO_MAGNITUDE);
     let has_duration = !info.has(flag::NO_DURATION);
     let applied_once = info.has(flag::APPLIED_ONCE);

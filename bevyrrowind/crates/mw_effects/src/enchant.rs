@@ -106,7 +106,7 @@ pub fn map_enchantment(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, e
             .effects
             .iter()
             .filter_map(|e| Some((info_of(fx, e).ok()?, e)))
-            .map(|(info, e)| cost_from(info, e, g, 0).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
+            .map(|(info, e)| cost_from(info, e, *g, 0).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
             .sum();
         (total, total.round() * charge.of(trigger) as f32)
     } else {
