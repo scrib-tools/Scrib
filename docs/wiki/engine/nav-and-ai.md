@@ -77,9 +77,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   speed `sf_ai/src/follow.rs`, tunables `ai.follow.*` in `sf_ai_bevy/src/follow.rs`): stands within 3.66 m and turns to them, runs past
   6.43 m and as long as the leader is faster than its walk, at most 7.5 m/s; the second follower on 2.74 m farther out. The corridor
   re-aims with `NavCorridor::move_goal`, which walks on along the old path until the new one is in. It ends by its hours or at its
-  end point (`PackageExtra::FollowUntil`: in the named cell, or outside when none is named). A follower minds no crowding or
-  tailing by its leader (`personal_space.rs`) and says no Hello. Not yet: load doors, paid trips, escorts, catching up from tier 0,
-  a script's end point after a load or respawn.
+  end point (`PackageExtra::FollowUntil`: in the named cell, or outside when none is named; a script's is kept by actor and directive in
+  `follow_ends.rs` `FollowEnds`, saved as `mw/follow_ends`, not on the body). A follower minds no crowding or
+  tailing by its leader (`personal_space.rs`) and says no Hello. Not yet: load doors, paid trips, escorts, catching up from tier 0.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
   `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
   walks back when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the

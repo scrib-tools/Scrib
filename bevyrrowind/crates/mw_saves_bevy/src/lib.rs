@@ -32,6 +32,10 @@
 //!     (`mw_walkers_bevy::script_ai::AiRuns`: `GetAIPackageDone`, `GetCurrentAIPackage`), as
 //!     `OpenMW` saves `AiSequence::mDone` / `mLastAiPackage`; placement-id actors only. A save from
 //!     before the section loads with none (not done, no package until the next AI tick).
+//!   - `mw/follow_ends` ([`FollowEndsSave`]): where the follow orders scripts gave end
+//!     (`mw_walkers_bevy::follow_ends::FollowEnds`), by actor and the directive id `sf/ai` saves; placement-id actors
+//!     only. In a save from before the section such an order has no end point: it runs until its hours are over or a
+//!     script gives another.
 //!   - `mw/scripts` (DQ-4b2b, v2 DQ-5c): the global script instances, running or stopped, and the
 //!     local (object) ones, live and parked, with their locals by name and type
 //!     (`mw_rpg_bevy::dialogue::GlobalScripts::snapshot`; a v1 save loads with no local). Load replaces
@@ -79,6 +83,7 @@ use mw_rpg_bevy::chargen::PlayerIdentity;
 use serde::{Deserialize, Serialize};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
+use sf_ai::DirectiveId;
 use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
@@ -101,6 +106,7 @@ use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::RestoreBody;
 use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
+use mw_walkers_bevy::follow_ends::FollowEnds;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
@@ -125,6 +131,9 @@ pub const DEATHS_VERSION: u32 = 1;
 /// `mw/ai_runs`: [`AiRunsSave`].
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
+/// `mw/follow_ends`: [`FollowEndsSave`].
+pub const FOLLOW_ENDS: &str = "follow_ends";
+pub const FOLLOW_ENDS_VERSION: u32 = 1;
 /// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
 /// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
@@ -205,6 +214,22 @@ impl AiRunsSave {
 
     pub fn into_runs(self) -> AiRuns {
         AiRuns(self.runs.into_iter().map(|(k, r)| (k, AiRun { done: r.done, last: r.last.map(AiPackageKind::from) })).collect())
+    }
+}
+
+/// `mw/follow_ends`: the end point of each follow order a script gave a placement-id actor.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FollowEndsSave {
+    pub ends: BTreeMap<(ActorKey, DirectiveId), Location>,
+}
+
+impl FollowEndsSave {
+    pub fn of(ends: &FollowEnds) -> Self {
+        Self { ends: ends.iter().filter(|(k, ..)| stable(*k)).map(|(k, id, end)| ((k, id), end.clone())).collect() }
+    }
+
+    pub fn into_ends(self) -> FollowEnds {
+        self.ends.into_iter().map(|((k, id), end)| (k, id, end)).collect()
     }
 }
 
@@ -314,6 +339,17 @@ fn deaths_section() -> SaveSection {
     )
 }
 
+fn follow_ends_section() -> SaveSection {
+    SaveSection::value(
+        SectionKey::new(OWNER, FOLLOW_ENDS).expect("valid key"),
+        FOLLOW_ENDS_VERSION,
+        |w: &World| w.get_resource::<FollowEnds>().map(FollowEndsSave::of).filter(|s| !s.ends.is_empty()),
+        |w: &mut World, v: FollowEndsSave| {
+            *w.get_resource_or_insert_with(FollowEnds::default) = v.into_ends();
+        },
+    )
+}
+
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
 /// identity sync from [`GameProfile`].
 pub fn register(app: &mut App) {
@@ -400,6 +436,8 @@ pub fn register(app: &mut App) {
             *w.get_resource_or_insert_with(AiRuns::default) = v.into_runs();
         },
     ))
+    // Where the follow orders scripts gave end, by the directive ids of the stacks above.
+    .add_save_section(follow_ends_section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
@@ -1594,6 +1632,52 @@ mod tests {
         assert_eq!(runs.get(BARREL), AiRun { done: false, last: Some(AiPackageKind::Travel) });
         assert_eq!(runs.0.len(), 2, "the entity-bits key is not saved");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `mw/follow_ends` through the game's registration: the end points of script follows come back under the ids of
+    /// their directives, a load replaces them, an entity-bits key is left out. A save made before the section existed
+    /// holds none (an empty store writes no section) and loads without one.
+    #[test]
+    fn the_end_points_of_script_follows_round_trip_and_an_older_save_loads_none() {
+        let root = temp_root("follow-ends");
+        let mut app = bare_app(root.clone());
+        let end = |x: f64| Location::new(WorldspaceId::new("made_up_hall"), WorldPos::from_f64(bevy_math::DVec3::new(x, 1.5, -4.0)));
+        let ends: FollowEnds =
+            [(FARGOTH, DirectiveId(3), end(12.0)), (BARREL, DirectiveId(1), end(-7.25))].into_iter().collect();
+        let mut live = ends.clone();
+        live.insert(ActorKey(42), DirectiveId(1), end(0.0));
+
+        save(&mut app);
+        app.insert_resource(live.clone());
+        load(&mut app);
+        assert!(app.world().resource::<FollowEnds>().is_empty(), "an older save has no end points");
+
+        app.insert_resource(live);
+        save(&mut app);
+        app.insert_resource([(FARGOTH, DirectiveId(9), end(1.0))].into_iter().collect::<FollowEnds>());
+        load(&mut app);
+        assert_eq!(*app.world().resource::<FollowEnds>(), ends);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bytes of a `mw/follow_ends` v1 section: what saves on disk hold. A change of its shape needs a new version and
+    /// a migration, not a new array here.
+    #[test]
+    fn the_first_version_of_the_follow_ends_still_reads() {
+        #[rustfmt::skip]
+        let v1: &[u8] = &[
+            1, 5, 3, // one end point: the actor, the directive
+            12, 109, 97, 100, 101, 95, 117, 112, 95, 104, 97, 108, 108, // the worldspace's name
+            0, 0, 0, 0, 0, 64, 65, 0, 0, 192, 63, 0, 0, 128, 192, // where in it
+        ];
+        let save = FollowEndsSave {
+            ends: BTreeMap::from([(
+                (ActorKey(5), DirectiveId(3)),
+                Location::new(WorldspaceId::new("made_up_hall"), WorldPos::from_f64(bevy_math::DVec3::new(12.0, 1.5, -4.0))),
+            )]),
+        };
+        assert_eq!(sf_save_bevy::sf_save::encode(&save), v1);
+        assert_eq!(sf_save_bevy::sf_save::decode::<FollowEndsSave>(v1).expect("v1 reads"), save);
     }
 
     #[test]

@@ -1507,6 +1507,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .init_resource::<AiExecTick>()
     .init_resource::<WanderModes>()
     .init_resource::<crate::script_ai::AiRuns>()
+    .init_resource::<crate::follow_ends::FollowEnds>()
     .add_message::<crate::script_ai::ScriptAiPush>()
     // AI12e2: the GoTo drive writes its door crossings, the host moves the bodies.
     .add_message::<sf_ai_bevy::AiLinkCrossed>()
@@ -1526,6 +1527,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             crate::link_cross::cross_bodies.after(crate::directive_drive::drive_directives),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
             crate::script_ai::clear_dead_runs.after(crate::directive_drive::drive_directives),
+            crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
             // MA2d2: the directive stack's serving directive, between the reactions and the wander.
             crate::directive_drive::drive_directives
                 .in_set(ControllerSystems::Drive)

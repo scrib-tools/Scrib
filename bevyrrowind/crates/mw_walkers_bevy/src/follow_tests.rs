@@ -4,24 +4,28 @@
 use bevy_app::App;
 use bevy_ecs::entity::Entity;
 use bevy_math::Vec3;
+use mw_ai::MorrowindPolicy;
 use mw_ai::packages::{NOWHERE, PackageExtra};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
-use sf_ai::{DirectiveKind, yaw_toward};
+use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, yaw_toward};
+use sf_ai_bevy::AiActor;
 use sf_controller::Locomotion;
 use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_world::Location;
 use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::{AiFollowPackage, AiPackage, FixedString};
 
 use super::Walker;
 use super::directive_drive_tests::{HZ, spawn, stack, units};
-use super::drive_tests::{SPEED, app_with, home, nav_ws, wrap};
+use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer, wrap};
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::AiPackageExtras;
+use crate::follow_ends::FollowEnds;
 use crate::performer::WalkerBody;
 use crate::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 
@@ -220,4 +224,59 @@ fn a_follower_by_record_sets_off_once_the_player_was_near() {
     go(&mut app, player, at(16.0, 0.0), 4.5, |_| {});
     wait(&mut app, 6);
     assert!(gap(&app, e, player) <= STAND_M + BAND_M, "it came along: {} m", gap(&app, e, player));
+}
+
+/// The end point of a script's follow is kept by actor and directive: a body that despawned and came back walks to the
+/// same end; an order that repeats takes it along; one that ended, or another order, drops it.
+#[test]
+fn the_end_point_of_a_script_follow_outlives_the_body() {
+    let ends = |app: &App| app.world().resource::<FollowEnds>().iter().map(|(k, id, _)| (k, id)).collect::<Vec<_>>();
+    let (mut app, player) = room(at(2.0, 0.0));
+    let (e, _) = spawn(&mut app, 1, Vec::new());
+    tell(&mut app, 1, 0, "nav_room", Some(at(14.0, 0.0)));
+    wait(&mut app, 1);
+    let id = stack(&app, 1).serving().expect("the follow").id;
+    assert_eq!(ends(&app), [(ActorKey(1), id)]);
+    assert!(app.world().get::<AiPackageExtras>(e).unwrap().get(id).is_none(), "not on the body");
+
+    app.world_mut().despawn(e);
+    wait(&mut app, 1);
+    let body = spawn_wanderer(&mut app, &nav_ws(), home(), 1, 11);
+    app.world_mut().entity_mut(body).insert((AiActor(ActorKey(1)), AiPackageExtras::default(), DirectiveDrive::default()));
+    go(&mut app, player, at(16.0, 0.0), 1.2, |_| {});
+    assert!(stack(&app, 1).is_empty(), "it ended at its end point");
+    assert!(ends(&app).is_empty());
+
+    tell(&mut app, 1, 0, "nav_room", Some(at(-14.0, 0.0)));
+    wait(&mut app, 1);
+    assert_eq!(ends(&app).len(), 1);
+    tell(&mut app, 1, 0, "", None);
+    wait(&mut app, 1);
+    assert!(ends(&app).is_empty(), "the next order has no end point");
+}
+
+/// `AIFollow` with its reset flag: when the hours are over it follows again, to the same end point.
+#[test]
+fn a_repeating_follow_keeps_its_end_point() {
+    let actor = ActorKey(1);
+    let who = DirectiveKind::Follow(ActorKey::player(HOST_KEY));
+    let order = || DirectiveSpec::new(who.clone(), DirectiveSource::Script);
+    let end = Location::new(nav_ws(), at(14.0, 0.0));
+    for repeats in [true, false] {
+        let mut stack = DirectiveStack::new(actor, GameTime::default());
+        let mut events = Vec::new();
+        let spec = if repeats { order().repeating() } else { order() };
+        let id = stack.push(spec, GameTime::default(), &MorrowindPolicy, &mut events);
+        let mut ends: FollowEnds = [(actor, id, end.clone())].into_iter().collect();
+        stack.finish(id, GameTime::default(), &MorrowindPolicy, &mut events);
+        ends.settle(actor, Some(&stack));
+        let again = stack.top().map(|d| d.id);
+        assert_eq!((again.is_some(), again.and_then(|id| ends.get(actor, id))), (repeats, repeats.then_some(&end)));
+        assert_eq!(ends.is_empty(), !repeats);
+        // A new order without an end point never gets the old one's.
+        stack.push(order().repeating(), GameTime::default(), &MorrowindPolicy, &mut events);
+        ends.pushed(actor, &[], &stack);
+        ends.settle(actor, Some(&stack));
+        assert!(ends.is_empty());
+    }
 }

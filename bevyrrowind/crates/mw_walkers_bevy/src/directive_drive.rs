@@ -387,13 +387,13 @@ impl DirectiveDrive {
     }
 }
 
-/// Moves `extras` and `drive`'s homes to the new ids of what `policy` saw repeat.
+/// Moves `extras` and `drive`'s homes to the new ids of what `policy` saw repeat; returns those (old, new).
 pub(crate) fn follow_renewals(
     policy: &Renewing,
     drive: Option<&mut DirectiveDrive>,
     extras: Option<&mut Mut<'_, AiPackageExtras>>,
     stack: &DirectiveStack,
-) {
+) -> Vec<(DirectiveId, DirectiveId)> {
     let renewed = policy.take();
     if !renewed.is_empty()
         && let Some(extras) = extras
@@ -403,6 +403,7 @@ pub(crate) fn follow_renewals(
     if let Some(drive) = drive {
         drive.follow(&renewed, stack);
     }
+    renewed
 }
 
 /// What one `GoTo` step decided.
@@ -675,7 +676,7 @@ pub(crate) fn drive_directives(
             }
             let end = match extras.as_deref().and_then(|e| e.get(id)) {
                 Some(PackageExtra::FollowUntil(end)) => Some(end),
-                _ => None,
+                _ => leaders.end(actor.0, id),
             };
             if follow::reached(&at, end, &tuning) {
                 f.end(nav, queries.as_deref_mut());

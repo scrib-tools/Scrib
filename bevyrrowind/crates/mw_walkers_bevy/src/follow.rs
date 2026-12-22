@@ -16,7 +16,7 @@
 //!   waits for the leader to come near once. Ours: one a script gave starts at once (`OpenMW` asks for the same
 //!   distance and a line of sight; who is told is nearly always beside the player, and a walk lost on a load goes on).
 //! - **The end** (:174-191): its hours are the directive's `Limit`; at its end point
-//!   ([`mw_ai::packages::PackageExtra::FollowUntil`]), within the distance it stands from the leader, it is finished.
+//!   ([`mw_ai::packages::PackageExtra::FollowUntil`], a script's in [`FollowEnds`]), within the distance it stands from the leader, it is finished.
 //!
 //! A flyer (or any actor without a corridor) does not follow: the routine keeps it.
 
@@ -40,6 +40,7 @@ use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_world::{Location, WorldspaceId};
 
 use crate::directive_drive::DirectiveDrive;
+use crate::follow_ends::FollowEnds;
 use crate::performer::{Part, WalkerBody};
 use crate::walkers::{ActorSpace, clear_corridor_goal};
 
@@ -105,6 +106,7 @@ pub(crate) struct Leaders<'w, 's> {
     settings: Option<Res<'w, AiFollowSettings>>,
     players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
     others: Query<'w, 's, (&'static AiActor, &'static Mover, &'static ActorSpace)>,
+    ends: Option<Res<'w, FollowEnds>>,
     /// How many followers have set off.
     set_off: Local<'s, u64>,
 }
@@ -123,6 +125,11 @@ impl Leaders<'_, '_> {
         }
         let (_, m, space) = self.others.iter().find(|(a, ..)| a.0 == who)?;
         Some(of(space.0.clone(), m.loco.position, m.loco.motion.velocity))
+    }
+
+    /// The end point a script gave the follow `id` of `follower`.
+    pub(crate) fn end(&self, follower: ActorKey, id: DirectiveId) -> Option<&Location> {
+        self.ends.as_deref()?.get(follower, id)
     }
 
     /// The number of a follower that sets off now.

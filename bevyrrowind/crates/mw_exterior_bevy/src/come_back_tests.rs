@@ -19,6 +19,7 @@ use mw_rpg::NoSheets;
 use mw_rpg_bevy::chargen::PlayerIdentity;
 use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg};
 use mw_rpg_bevy::effects::test_records;
+use mw_walkers_bevy::follow_ends::FollowEnds;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
@@ -69,6 +70,7 @@ fn game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
             .insert_resource(WeatherRecords(Arc::default()))
             .init_resource::<AiDirectives>()
             .init_resource::<AiRuns>()
+            .init_resource::<FollowEnds>()
             .insert_resource(sf_crime_bevy::CrimeView { players: vec![thief()], ..default() })
             .add_plugins(sf_map_bevy::MapPlugin)
             .insert_resource(sf_map_bevy::MapBookRes(map_book()))
@@ -234,11 +236,13 @@ fn play(app: &mut App) {
     w.resource_mut::<sf_map_bevy::MapMarks>().here = Some(sf_map_bevy::MapSpot { layer: valley_map(), at: MILL });
     w.resource_mut::<sf_map_bevy::MapExplorers>().set(PlayerId::HOST, valley_map(), MILL);
 
-    // `sf/ai`, `mw/ai_runs`.
+    // `sf/ai`, `mw/ai_runs`, `mw/follow_ends`.
     let now = sf_ai::GameTime { day: 3, minute: 600 };
     let mut stack = DirectiveStack::new(MILLER, now);
-    stack.push(DirectiveSpec::new(DirectiveKind::GoTo(Location::new(valley(), feet)), DirectiveSource::Script), now, &ModernPolicy, &mut Vec::new());
+    let walk = DirectiveSpec::new(DirectiveKind::GoTo(Location::new(valley(), feet)), DirectiveSource::Script);
+    let told = stack.push(walk, now, &ModernPolicy, &mut Vec::new());
     w.resource_mut::<AiDirectives>().insert(stack);
+    w.resource_mut::<FollowEnds>().insert(MILLER, told, Location::new(valley(), feet));
     w.resource_mut::<AiRuns>().0.insert(MILLER, AiRun { done: false, last: Some(AiPackageKind::Travel) });
 
     // `sf/crime`: a stolen sack, a chest picked open.
