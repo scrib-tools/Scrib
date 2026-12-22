@@ -4,8 +4,7 @@
 //! `isAggressive` with the `engageCombat` gates) and who has noticed the player (its awareness band is
 //! `Alerted`, the sight check passed) becomes hostile to the player with [`HostileReason::Rating`]. `AI15c`'s fighter
 //! glue then makes it engage. Modern and Classic rules share this rule (bandits, creatures and daedra are hostile by
-//! content intent); only the flight differs, and morale (bravery from the Flee rating, `MA4f`'s `wants_to_flee`) waits
-//! for `AI37a`, so nothing here reads Flee.
+//! content intent). Who runs instead is [`crate::flee_rating`]'s; an actor in flight from the player is not made hostile again.
 //!
 //! - **On watch** ([`watch_whom_it_would_fight`]): sight and footsteps of a target an actor has no concern about never
 //!   raise its awareness, so an actor that would attack the player from where it stands is [`AiWatchful`] ([`Aggressive`]
@@ -32,7 +31,7 @@ use mw_ai::settings::{EngageGates, FightGmst, FightInput, aggro_distance_units, 
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiHostilities, AiPerceptClock, AiPerceptionSystems, AiWatchful, Perceivable,
+    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiFlight, AiHostilities, AiPerceptClock, AiPerceptionSystems, AiWatchful, Perceivable,
     PerceivablePose,
 };
 use sf_controller_bevy::Mover;
@@ -47,6 +46,8 @@ pub struct FightSetting {
     /// The Fight rating: the record's at spawn (AIDT, 0..=255 as the ESM stores it), then the modified one of the
     /// actor's stats sheet, which the RPG layer writes (module docs, "Input"); a script may take it out of that range.
     pub fight: i32,
+    /// AIDT Flee, 0..=255 ([`crate::flee_rating`]).
+    pub flee: i32,
     /// The disposition toward the player, 0..=100 (a creature counts as 50): the record's value at spawn, then the
     /// derived one the RPG layer writes (module docs, "Disposition").
     pub disposition: i32,
@@ -81,6 +82,7 @@ pub fn add(app: &mut App) {
         .configure_sets(FixedUpdate, FightSettingSystems.before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, watch_whom_it_would_fight.after(FightSettingSystems).before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
+    crate::flee_rating::add(app);
 }
 
 /// One actor's on-sight verdict toward the player at `distance_units`, `noticed` its sight check passed.
@@ -139,7 +141,7 @@ fn hostile_on_sight(
     mut hostilities: ResMut<AiHostilities>,
     mut gmst: Local<Option<FightGmst>>,
     players: Query<(&Perceivable, &PerceivablePose)>,
-    actors: Query<(&AiActor, &AiAwareness, Body, &FightSetting), Without<Dead>>,
+    actors: Query<(&AiActor, &AiAwareness, Body, &FightSetting, Option<&AiFlight>), Without<Dead>>,
 ) {
     let Some((target, pose)) = players.iter().find(|(p, _)| matches!(p.target, PerceptTarget::Player(_))).map(|(p, pose)| (p.target, pose))
     else {
@@ -147,8 +149,8 @@ fn hostile_on_sight(
     };
     let gmst = *gmst.get_or_insert_with(|| content.as_ref().map_or_else(FightGmst::default, |c| FightGmst::from_db(&c.db)));
     let now = clock.clock();
-    for (actor, meter, body, setting) in &actors {
-        if meter.0.band(target) != AwarenessBand::Alerted || hostilities.hostile(actor.0, target) {
+    for (actor, meter, body, setting, flight) in &actors {
+        if flight.is_some_and(|f| f.flees(target)) || meter.0.band(target) != AwarenessBand::Alerted || hostilities.hostile(actor.0, target) {
             continue;
         }
         let Some(at) = feet(body) else { continue };

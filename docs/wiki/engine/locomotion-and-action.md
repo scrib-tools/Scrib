@@ -62,7 +62,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_player_bevy/src/fp_eye.rs` and `fp_feel.rs`. Steps per frame: `RunFixedMainLoop` Gather: `combat.rs` `face_view` sets
   `Command::turn_with_view` in first person; `FixedUpdate`: `fp_eye::tune_facing` writes `move.view.*`, `sf_action` `step.rs`
   `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `tune`,
-  `near_plane`, `widen`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
+  `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token), shell
@@ -183,6 +183,9 @@ running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refre
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
+- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/player_view.rs` `tune` ->
+  `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
+  `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

@@ -214,7 +214,7 @@ fn world_with_sheets(rpg: Rpg, fight: i32) -> (App, Entity, Entity) {
     let east = std::f32::consts::FRAC_PI_2;
     for (e, key, x, yaw) in [(npc, ROWDY, 4.0, -east), (creature, beast(), -4.0, east)] {
         let at = WorldPos::ORIGIN.offset(Vec3::new(x, 0.0, 0.0));
-        let setting = FightSetting { fight, disposition: if e == npc { 0 } else { 50 }, npc: e == npc, ignore_height: false };
+        let setting = FightSetting { fight, flee: 0, disposition: if e == npc { 0 } else { 50 }, npc: e == npc, ignore_height: false };
         app.world_mut().entity_mut(e).insert((
             Mover::new(at, yaw, MoverParams::default(), WorldPos::ORIGIN),
             setting,

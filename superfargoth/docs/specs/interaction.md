@@ -609,6 +609,10 @@ pad's d-pad; the owner line in the header; `Empty` when empty. No pause, no scre
 | Open the full screen | I (the inventory key) | North (the inventory button) | the inventory key aimed at a container opens it on the shared screen (INV10); before INV10, today's window |
 | Grab the container | hold E | hold West | rule 2, carryable containers only |
 
+The full window differs (decided by the agents, owner to confirm): there Take all stays in an owned container and reads "Steal all" in the
+owned colour, under a heading that says "(owned)"; the player opened it on purpose, and OpenMW's window allows it. Only this
+crosshair loot refuses it.
+
 While the loot rows show, their keys outrank combat's (R heavy attack, the wheel's zoom), so the rows do not show
 with a weapon drawn unless `interact.loot.in_combat` is on (default off: QuickLootIE's on-by-default has no attack on
 its R). A locked container shows its verb rows (Open, red Bash), never its items. Bodies use the same rows once the

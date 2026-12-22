@@ -117,6 +117,13 @@ fn verb_word(localizer: Option<&UiLocalizer>, verb: &str) -> String {
     localized(localizer, &format!("hud-use-{}", verb.to_lowercase().replace(' ', "-")), verb)
 }
 
+/// [`verb_word`] on something whose taking would be a theft: `hud-use-<verb>-owned` where the words have one (Take is
+/// "Steal"), else the plain word.
+fn owned_word(localizer: Option<&UiLocalizer>, verb: &str, owned: bool) -> String {
+    let plain = verb_word(localizer, verb);
+    if owned { localized(localizer, &format!("hud-use-{}-owned", verb.to_lowercase().replace(' ', "-")), &plain) } else { plain }
+}
+
 /// The prompt while the player carries something (IN-CARRY-KEYS; interaction-carry.md "Keys"):
 /// `<attack> Throw  <interact> Put down` (the guard puts down too, unprompted).
 fn carry_prompt(localizer: Option<&UiLocalizer>) -> UsePrompt {
@@ -139,9 +146,10 @@ const RING_STEPS: f32 = 20.0;
 fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
     use mw_controls_bevy::Control;
     let e = &t.extras;
+    let word = |verb: &str| owned_word(localizer, verb, e.state.contains(&"owned"));
     let mut prompt = match t.verb.as_deref() {
         Some(verb) => UsePrompt {
-            verb: verb_word(localizer, verb),
+            verb: word(verb),
             target: (!t.name.is_empty()).then(|| t.name.clone()),
             ready: true,
             action: Some(Control::Use.id()),
@@ -149,9 +157,9 @@ fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
         },
         None => UsePrompt { verb: t.name.clone(), ready: true, ..UsePrompt::default() },
     };
-    prompt.secondary = e.secondary.as_deref().map(|verb| SecondaryPrompt { verb: verb_word(localizer, verb), action: Control::UseSecondary.id(), commit: e.commit });
+    prompt.secondary = e.secondary.as_deref().map(|verb| SecondaryPrompt { verb: word(verb), action: Control::UseSecondary.id(), commit: e.commit });
     prompt.commit_progress = e.commit_progress.map(|p| (p.clamp(0.0, 1.0) * RING_STEPS).round() / RING_STEPS);
-    prompt.rows = e.rows.iter().map(|r| verb_word(localizer, r)).collect();
+    prompt.rows = e.rows.iter().map(|r| word(r)).collect();
     prompt.highlight = e.highlight;
     prompt.state = e.state.iter().map(|s| (*s).to_owned()).collect();
     prompt
@@ -440,11 +448,11 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         assert_eq!((text(&app, glyph2), text(&app, words2)), ("Q".to_owned(), "Snuff".to_owned()), "glyphs from the two actions");
         assert!(shown(&app, row) && shown(&app, glyph2) && !shown(&app, ring) && !shown(&app, list), "no ring, no list");
 
-        // Owned: no primary (the name alone), Take held on Q, the ring half full.
+        // Owned: no primary (the name alone), Take (its word is Steal) held on Q, the ring half full.
         let owned = crate::PromptExtras { secondary: Some("Take".into()), commit: true, commit_progress: Some(0.5), state: vec!["owned"], ..Default::default() };
         app.world_mut().resource_mut::<Focus>().target = Some(candle(owned, None));
         frames(&mut app, 2);
-        assert_eq!((text(&app, words), text(&app, words2)), ("Candle".to_owned(), "Take".to_owned()));
+        assert_eq!((text(&app, words), text(&app, words2)), ("Candle".to_owned(), "Steal".to_owned()));
         assert!(!shown(&app, glyph) && shown(&app, ring), "no E, the ring");
         let fill = app.world().get::<Children>(ring).expect("ring fill")[0];
         assert_eq!(app.world().get::<Node>(fill).map(|n| n.width), Some(Val::Percent(50.0)));
@@ -457,6 +465,34 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         let rows: Vec<String> = app.world().get::<Children>(list).expect("rows").iter().map(|c| text(&app, c)).collect();
         assert_eq!(rows, ["Take", "Snuff"]);
         assert_eq!(app.world().resource::<HudView>().prompt.as_ref().map(|p| p.highlight), Some(None), "highlight none");
+    }
+
+    /// Where taking is a theft the words say so, on whichever key the take sits; a verb without such a word keeps its own.
+    #[test]
+    fn an_owned_take_reads_steal() {
+        let words = mw_controls_bevy::strings();
+        let target = |verb: &'static str, secondary: &'static str, owned: bool| FocusTarget {
+            handle: sf_script::Handle(9),
+            record: "test_cup".into(),
+            name: "Cup".into(),
+            verb: Some(verb.into()),
+            distance: 1.0,
+            extras: crate::PromptExtras {
+                secondary: Some(secondary.into()),
+                rows: vec![verb.into(), secondary.into()],
+                state: if owned { vec!["owned"] } else { Vec::new() },
+                ..Default::default()
+            },
+        };
+        let said = |t: &FocusTarget| {
+            let p = use_prompt(t, Some(&words));
+            assert_eq!(p.rows, [p.verb.clone(), p.secondary.clone().unwrap().verb]);
+            p.rows
+        };
+        assert_eq!(said(&target("carry", "Take", true)), ["Carry", "Steal"]);
+        assert_eq!(said(&target("Take", "carry", false)), ["Take", "Carry"]);
+        assert_eq!(said(&target("Open", "Sit", true)), ["Open owned", "Sit"]);
+        assert_eq!(said(&target("Open", "Sit", false)), ["Open", "Sit"]);
     }
 
     /// One reticle: while the lock marker is on the target the centre crosshair hides, and the

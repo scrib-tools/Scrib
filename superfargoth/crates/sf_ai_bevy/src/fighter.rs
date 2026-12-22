@@ -20,6 +20,9 @@
 //!   the host's [`AiWalks`] while it has no fight: its [`MoveIntent`] becomes the [`NpcSteer`] (a run a full stick, a walk
 //!   its share of the stick under the run threshold), a facing asked for on the spot the [`NpcLook`]. It minds no
 //!   noticing meanwhile; a fight takes over the tick it starts, and the walk goes on when it ends.
+//! - **Flight** (`AI37`, [`crate::flight`]): a fighter in flight is engaged with nobody and steered from one point of its way
+//!   to the next, full stick up to the last; with no point left (the end, cornered) it stands and looks at the threat. It
+//!   notices nothing else meanwhile. A walker in flight is the walkers' own.
 //! - **The target**: a [`Perceivable`] body (the player) or an [`AiActor`] that is an action character, by its
 //!   `CharacterId`; a target that is not a fighter (a walker) leaves the NPC engaged with nobody.
 //! - **Order**: [`AiFighterSystems`], `FixedUpdate`, after [`crate::AiCombatSystems`]; combat's command step reads it on
@@ -43,6 +46,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use crate::AiActor;
 use crate::body::{AiBody, loco};
 use crate::combat::{AiCombat, AiCombatSystems};
+use crate::flight::AiFlight;
 use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
 use crate::sight::AiPerceptClock;
 
@@ -101,13 +105,14 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&ARRIVE_M).bind_resource(|c: &mut AiFighterConfig, v| c.arrive_m = v);
 }
 
+// tunables: const (a full stick: how fast that is, walk or run, is the character's rules, not the AI's)
+const FULL_STICK: f32 = 1.0;
+
 /// The steer toward `to` from `from`, slowing inside `arrive_m` (module docs).
 #[must_use]
 pub fn arrive(from: WorldPos, to: WorldPos, arrive_m: f32) -> NpcSteer {
     let d = from.delta_f32(to).with_y(0.0).length();
-    // tunables: const (a full stick: how fast that is, walk or run, is the character's rules, not the AI's)
-    let full = 1.0;
-    NpcSteer { to, gait: if arrive_m > 0.0 { (d / arrive_m).min(full) } else { full } }
+    NpcSteer { to, gait: if arrive_m > 0.0 { (d / arrive_m).min(FULL_STICK) } else { FULL_STICK } }
 }
 
 /// The point `standoff_m` from `target` on the line toward `from` (the target itself when they meet).
@@ -126,6 +131,7 @@ type Actors = (
     Option<&'static NpcSteer>,
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
+    (Option<&'static AiFlight>, Option<&'static NpcLook>),
 );
 
 type Wary = (
@@ -137,6 +143,7 @@ type Wary = (
     Option<&'static NpcEngage>,
     Has<NpcLook>,
     Option<&'static mut AiWary>,
+    Option<&'static AiFlight>,
 );
 
 /// Turns a fighter with no fight to what it noticed (module docs, "Noticing").
@@ -148,9 +155,10 @@ pub fn wary_fighters(
     mut actors: Query<Wary, Or<(With<ActionCharacter>, With<AiWary>)>>,
     mut commands: Commands,
 ) {
-    for (entity, meter, body, fighter, (fighting, walks), engage, looking, wary) in &mut actors {
-        // A fight (the drive's, a level's, a script's), its routine's walk or the walkers' own reaction takes over.
-        if !fighter || fighting || walks || engage.is_some_and(|e| e.target.is_some()) {
+    for (entity, meter, body, fighter, (fighting, walks), engage, looking, wary, flight) in &mut actors {
+        // A fight (the drive's, a level's, a script's), a flight, its routine's walk or the walkers' own reaction takes over.
+        let fleeing = flight.is_some_and(|f| !f.over);
+        if !fighter || fighting || walks || fleeing || engage.is_some_and(|e| e.target.is_some()) {
             if wary.is_some() {
                 commands.entity(entity).remove::<(AiWary, NpcLook)>();
             }
@@ -191,11 +199,32 @@ pub fn wary_fighters(
     }
 }
 
-/// [`AiCombat`] to [`NpcEngage`] and [`NpcSteer`] (module docs).
+/// A fleeing fighter's steer to its next point, or its look at the threat (module docs, "Flight").
+fn flee(e: &mut EntityCommands, flight: &AiFlight, pos: WorldPos, arrive_m: f32, steer: Option<&NpcSteer>, look: Option<&NpcLook>) {
+    let Some(to) = flight.next() else {
+        if steer.is_some() {
+            e.remove::<NpcSteer>();
+        }
+        let at = NpcLook(flight.threat_at);
+        if look != Some(&at) {
+            e.insert(at);
+        }
+        return;
+    };
+    let want = if flight.way.len() > 1 { NpcSteer { to, gait: FULL_STICK } } else { arrive(pos, to, arrive_m) };
+    if steer != Some(&want) {
+        e.insert(want);
+    }
+    if look.is_some() {
+        e.remove::<NpcLook>();
+    }
+}
+
+/// [`AiCombat`] and [`AiFlight`] to [`NpcEngage`] and [`NpcSteer`] (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::implicit_hasher)] // system parameters
 pub fn engage_fighters(
     cfg: Res<AiFighterConfig>,
-    actors: Query<Actors, Or<(With<AiCombat>, With<AiEngaged>)>>,
+    actors: Query<Actors, Or<(With<AiCombat>, With<AiEngaged>, With<AiFlight>)>>,
     perceivable: Query<(&Perceivable, &ActionCharacter, &ActionBody)>,
     npcs: Query<(&AiActor, &ActionCharacter, &ActionBody)>,
     mut commands: Commands,
@@ -211,13 +240,27 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look)) in &actors {
+        let pos = loco(body).position;
+        if let Some(flight) = flight.filter(|f| fighter && !f.over) {
+            let mut e = commands.entity(entity);
+            if !ours || engage.is_none_or(|g| g.target.is_some()) {
+                e.insert((NpcEngage { target: None }, AiEngaged));
+            }
+            flee(&mut e, flight, pos, cfg.arrive_m, steer, look);
+            continue;
+        }
         let Some(fight) = fight else {
-            // The drive dropped: only what this module wrote goes.
-            commands.entity(entity).remove::<(NpcEngage, NpcSteer, AiEngaged)>();
+            // The drive dropped, or the flight ended: only what this module wrote goes.
+            if ours {
+                let mut e = commands.entity(entity);
+                e.remove::<(NpcEngage, NpcSteer, AiEngaged)>();
+                if flight.is_some() {
+                    e.remove::<NpcLook>();
+                }
+            }
             continue;
         };
-        let pos = loco(body).position;
         let target = targets.get(&fight.target.target).copied();
         let (want, want_steer) = if fighter {
             match fight.method {

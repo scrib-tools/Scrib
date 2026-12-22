@@ -756,18 +756,19 @@ pub(crate) fn attach(
 fn fight_setting_of(content: &WalkerContent, id: &RecordId, ignore_height: bool) -> Option<crate::fight_sight::FightSetting> {
     let picked = mw_actors::leveled_pick(&content.db, id).map(|(_, picked)| picked);
     let id = picked.as_ref().unwrap_or(id);
-    // `tes3` reads Fight signed; the ESM field is a byte.
+    // `tes3` reads Fight and Flee signed; the ESM field is a byte.
     #[allow(clippy::cast_sign_loss)]
     let fight = |f: i8| i32::from(f as u8);
     if let Some(npc) = content.db.get::<Npc>(id) {
         return Some(crate::fight_sight::FightSetting {
             fight: fight(npc.ai_data.fight),
+            flee: fight(npc.ai_data.flee),
             disposition: i32::from(npc.data.disposition),
             npc: true,
             ignore_height,
         });
     }
-    content.db.get::<Creature>(id).map(|c| crate::fight_sight::FightSetting { fight: fight(c.ai_data.fight), disposition: 50, npc: false, ignore_height })
+    content.db.get::<Creature>(id).map(|c| crate::fight_sight::FightSetting { fight: fight(c.ai_data.fight), flee: fight(c.ai_data.flee), disposition: 50, npc: false, ignore_height })
 }
 
 /// A wanderer's [`Walker`] and its [`Avoider`] as [`attach`] gives them at spawn (and the

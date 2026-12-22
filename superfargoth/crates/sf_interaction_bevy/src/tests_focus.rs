@@ -264,6 +264,11 @@ fn an_owned_target_holds_its_commit_verb_on_the_secondary() {
     }
     assert_eq!(fired, [sleep()], "once, at 1 s");
     assert_eq!(state(&app, P1).commit_progress(), None);
+    // A crime system's own answer beats the bare owner: a member's bed is no offence, and per player.
+    app.insert_resource(TakeOffences([(P2, BED)].into()));
+    tick(&mut app, vec![candidates(P1, &[(BED, 1.0)], false), candidates(P2, &[(BED, 1.0)], false)]);
+    assert_eq!((state(&app, P1).owned(), state(&app, P1).slots().secondary_commit), (false, false));
+    assert_eq!((state(&app, P2).owned(), state(&app, P2).slots().secondary_commit), (true, true));
 }
 
 #[test]

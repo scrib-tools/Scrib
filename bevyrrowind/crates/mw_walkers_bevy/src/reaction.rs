@@ -33,6 +33,10 @@
 //!   `ai.combat.reposition_wait_s` and tries again. Search: the search above runs it (Searching band); once it
 //!   gives up, and for Hold: stand facing the last known position. When the drive drops (no [`AiCombat`]) the
 //!   Return walks it back. A fighter (combat C17a promotion) is not a walker: the fighter glue moves it (`AI15c`).
+//! - **Flee** (`AI37`, `sf_ai_bevy::flight`): the actor carries an [`AiFlight`]: it runs (`ai.morale.hurry` times its walk)
+//!   to the flight's refuge through its corridor, then stands facing the threat; no search and no reaction meanwhile. When
+//!   the flight is over the Return walks it to its anchor, or to where the flight began if it has none (a fighter that ran
+//!   and became a walker again), and the component goes.
 //! - **Return**: the search gave up (ttl), the band left Searching, or a React goal went idle: walk back to the anchor
 //!   (`MoveTo`, through the same corridor) and turn to its yaw (`Face`); a fresh Searching episode
 //!   (or a new React goal) on the way pre-empts the return. When it finishes (or its walk fails) the routine gets the
@@ -60,7 +64,7 @@ use sf_ai::{
     OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
 };
 use sf_ai::{CombatConfig, CombatMethod};
-use sf_ai_bevy::{AiActor, AiAwareness, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiWalks};
+use sf_ai_bevy::{AiActor, AiAwareness, AiFlight, AiFlightConfig, AiCombat, AiCombatConfig, AiEffectivePerception, AiExecSettings, AiPerceptionSettings, AiWalks};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -105,6 +109,8 @@ pub enum Phase {
     React,
     /// A fight (`AI15b`): approach, stand facing, or wait after a failed approach.
     Combat,
+    /// Running from someone (`AI37`), or standing at the end of the way facing them.
+    Flee,
     /// Walking back to the anchor, then turning to its yaw.
     Return,
 }
@@ -124,6 +130,8 @@ pub struct ReactionStats {
     pub reacts: u32,
     /// Fights entered (`AI15b`).
     pub fights: u32,
+    /// Flights entered (`AI37`).
+    pub flights: u32,
     /// Approaches that found no path and waited (`AI15b` reposition).
     pub repositions: u32,
 }
@@ -259,6 +267,42 @@ impl Reaction {
         ExecOutput {
             nav: NavCommand::MoveTo { goal: Location::new(ctx.location.worldspace.clone(), goal), gait: ExecGait::Walk, speed },
             facing: face,
+            ..ExecOutput::default()
+        }
+    }
+
+    /// One flight tick (module docs): a run to the refuge, or a stand facing the threat.
+    fn step_flee(&mut self, flight: &AiFlight, retry_s: f32, nav: &NavCorridor, ctx: &ExecContext, speed: f32, dt: f32) -> ExecOutput {
+        // Not where it stands now: a fighter that became a walker on the run has been running for a while.
+        self.preempt(flight.home.0, flight.home.1);
+        if self.phase != Phase::Flee {
+            self.phase = Phase::Flee;
+            self.stats.flights += 1;
+            self.runner = OpRunner::default();
+            self.react_rev = None;
+            self.held = None;
+            self.chase = None;
+            self.reposition_s = 0.0;
+        }
+        let face = sf_ai::yaw_toward(ctx.location.pos, flight.threat_at).or(Some(ctx.yaw));
+        let stand = ExecOutput { nav: NavCommand::Stop, facing: face, ..ExecOutput::default() };
+        if self.reposition_s > 0.0 {
+            self.reposition_s = (self.reposition_s - dt).max(0.0);
+            return stand;
+        }
+        let Some(refuge) = flight.refuge() else {
+            self.chase = None;
+            return stand;
+        };
+        if self.chase == Some(refuge) && nav.failed.is_some() {
+            // The corridor found no way there: wait, then try again.
+            self.chase = None;
+            self.reposition_s = retry_s;
+            return stand;
+        }
+        self.chase = Some(refuge);
+        ExecOutput {
+            nav: NavCommand::MoveTo { goal: Location::new(ctx.location.worldspace.clone(), refuge), gait: ExecGait::Run, speed },
             ..ExecOutput::default()
         }
     }
@@ -399,7 +443,7 @@ fn react(
     time: Res<Time>,
     exec_settings: Option<Res<AiExecSettings>>,
     perception: Option<Res<AiPerceptionSettings>>,
-    combat_cfg: Option<Res<AiCombatConfig>>,
+    (combat_cfg, flight_cfg): (Option<Res<AiCombatConfig>>, Option<Res<AiFlightConfig>>),
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     search_world: SearchWorld,
@@ -408,7 +452,7 @@ fn react(
         (
             (Entity, &Mover, &ActorSpace, Option<&AiActor>),
             (&mut MoveIntent, &mut NavCorridor, (&mut Reaction, &mut WalkerBody), &mut Searcher),
-            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>),
+            (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>, Option<&AiFlight>),
         ),
         Without<Dormant>,
     >,
@@ -416,11 +460,12 @@ fn react(
     let exec_cfg = exec_settings.map_or_else(ExecConfig::default, |s| s.config);
     let react_cfg = perception.map_or_else(ReactConfig::default, |s| s.react);
     let combat_cfg = combat_cfg.map_or_else(CombatConfig::default, |c| c.0);
+    let hurry = flight_cfg.map_or_else(AiFlightConfig::default, |c| *c).hurry;
     let dt = time.delta_secs().min(0.1);
     for (
         (entity, mover, space, actor),
         (mut intent, mut nav, (mut reaction, mut body), mut searcher),
-        (mut awareness, eff, mut walker, avoider, fight),
+        (mut awareness, eff, mut walker, avoider, fight, flight),
     ) in &mut actors
     {
         let key = actor.map_or(ActorKey(u128::from(entity.to_bits())), |a| a.0);
@@ -442,7 +487,8 @@ fn react(
         };
         let reacts = react_goal != ReactGoal::None;
         // Fast path: nothing to react to and nothing running (no navmesh query).
-        let on_navmesh = (wants || reacts || fight.is_some() || reaction.owns())
+        let fleeing = flight.filter(|f| !f.over);
+        let on_navmesh = (wants || reacts || fight.is_some() || flight.is_some() || reaction.owns())
             && matches!(mover.loco.mode, MoverMode::Ground)
             && meshes.as_ref().is_some_and(|m| m.0.nearest(&loc, nav.class, DEFAULT_EXTENT, &nav.filter).is_some());
         let mut out = None;
@@ -453,8 +499,17 @@ fn react(
                 .or_else(|| walker.as_ref().map(|w| w.driver.walk_speed))
                 .unwrap_or(nav.follower.speed);
             let ctx = ExecContext { location: loc.clone(), yaw, dt, nav: nav_move_state(&nav), decide: true };
+            if let Some(flight) = fleeing {
+                searcher.abort();
+                out = Some(reaction.step_flee(flight, combat_cfg.reposition_wait_s, &nav, &ctx, speed * hurry, dt));
+            } else if flight.is_some() || reaction.phase == Phase::Flee {
+                // Safe again: back to where it was.
+                let _ = reaction.anchor.get_or_insert(flight.map_or((pos, yaw), |f| f.home));
+                reaction.start_return(&loc, speed, &exec_cfg);
+            }
             let mode = awareness
                 .as_deref()
+                .filter(|_| fleeing.is_none())
                 .zip(setup.as_ref())
                 .map_or(SearchMode::Off, |(aw, setup)| searcher.arbitrate(&aw.0, setup));
             if mode == SearchMode::Run {
@@ -482,7 +537,7 @@ fn react(
                 // The drive dropped (forgotten, or the band fell below Searching): back to the anchor.
                 reaction.start_return(&loc, speed, &exec_cfg);
             }
-            if !matches!(reaction.phase, Phase::Search | Phase::Combat) {
+            if !matches!(reaction.phase, Phase::Search | Phase::Combat | Phase::Flee) {
                 if reacts {
                     out = reaction.step_react(react_goal, &ctx, &exec_cfg, search_world.vocab().0.operators, speed);
                     if out.is_none() && reaction.held.is_none() {
@@ -526,6 +581,9 @@ fn react(
                 reaction.hand_back();
                 resume_wander(walker.as_deref_mut(), yaw);
             }
+        }
+        if flight.is_some_and(|f| f.over) {
+            commands.entity(entity).try_remove::<AiFlight>();
         }
         body.set(Part::Reaction, reaction.owns().then_some(REACTING));
         let walks = out.as_ref().is_some_and(|o| matches!(o.nav, NavCommand::MoveTo { .. }));

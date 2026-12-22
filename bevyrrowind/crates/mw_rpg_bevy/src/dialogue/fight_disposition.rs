@@ -72,8 +72,8 @@ mod tests {
         db.define(src, RecordId::new("fd_townsman"), npc).unwrap();
         let mut rpg = Rpg::new(Arc::new(db)).unwrap();
         let mut app = App::new();
-        let e = app.world_mut().spawn(FightSetting { fight: 70, disposition: 10, npc: true, ignore_height: false }).id();
-        let creature = app.world_mut().spawn(FightSetting { fight: 90, disposition: 50, npc: false, ignore_height: false }).id();
+        let e = app.world_mut().spawn(FightSetting { fight: 70, flee: 0, disposition: 10, npc: true, ignore_height: false }).id();
+        let creature = app.world_mut().spawn(FightSetting { fight: 90, flee: 0, disposition: 50, npc: false, ignore_height: false }).id();
         let k: ActorKey = key(e, None);
         assert!(rpg.add_actor(k, &RecordId::new("fd_townsman"), "Balmora"));
         rpg.state.npcs.set(k, 10, 80);

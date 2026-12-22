@@ -739,8 +739,8 @@ impl AwarenessMeter {
         })
     }
 
-    /// Forgets `target` outright, a notify about it still on its way included (a fight called off: no search, no
-    /// reaction is left of it). True if there was anything.
+    /// Forgets `target` outright, a notify about it still on its way included (a fight called off, a flight that
+    /// ended: no search, no reaction is left of it). True if there was anything.
     pub fn forget(&mut self, target: PerceptTarget) -> bool {
         let before = self.entries.len() + self.pending.len();
         self.entries.retain(|e| e.target != target);
