@@ -282,7 +282,7 @@ with trigger, cost and full charge; `mw_rpg_bevy/src/worn.rs` makes constant one
 item key is the loadout's `StackId`. `magic.worn.enabled` is off until tried (decided by the agents, owner to confirm).
 The table follows records made in play, a load and a reloaded record file (`worn::follow_records`, called by `created`,
 which also builds the equip rules `PcEquip` again, else nothing made in play could be worn); a worn item keeps its running effect until it is put on again. Worn healing does not revive (stats.md "Operations").
-Left: on strike, breaking Invisibility, NPCs (no `Loadout` while alive).
+Left: breaking Invisibility, NPCs (no `Loadout` while alive).
 
 ## As built (A6, items cast by hand)
 
@@ -298,6 +298,23 @@ Decided by the agents, owner to confirm: `magic.items.enabled` off until tried; 
 at once); the key passes over items not worn, so it never swaps rings; the choice is not saved, a load goes back to the
 book's spell (stack ids mean nothing in another bag). The magic window lists them (ui-adapter.md "Magic window"). Left: items in containers and on the ground
 refilling (OpenMW refills loaded ones), breaking Invisibility, a failure sound.
+
+## As built (A6, weapons that cast when they strike)
+
+2026-12-22, headless tests (`mw_rpg_bevy::cast::strikes_tests`), not run in game. `mw_rpg_bevy/src/cast/strikes.rs`: a
+landed melee blow (`HitLanded`) of the player, an NPC or a creature pays the weapon's charge (`cast_charge`, the attacker's
+own Enchant) and casts its "cast on strike" enchantment: self entries on the attacker, touch and target entries on the
+victim, no bolt. The player trains Enchant (`CastOnStrike` 3) and is told once per weapon that the charge is short. A guarded blow
+casts too, a miss or a dodge does not. OpenMW `ca5e2576`: `mwmechanics/combat.cpp` 49-69, `spellcasting.cpp` 221-313,
+`mwclass/npc.cpp` 573-675. The weapon: the player's `Wielded`; another's store, else what it holds after dark, else its record's. A living
+NPC keeps the charge on its body (`StrikeCharge`), and its corpse holds the weapon as it was left. What lands on someone the blow killed
+still lands (a soul trap will need it), but is no new attack (`cast/harm.rs`), else each such kill added an assault to the murder.
+
+Decided by the agents, owner to confirm: `magic.strikes.enabled` off until tried; a blow that strikes several bodies casts on each and
+pays for each while the charge lasts (OpenMW has one victim per swing); an NPC's weapon is full again after an unload or a load.
+Left: arrows, bolts and thrown weapons (the combat lane calls `strikes::lands(.., ammunition: true)` and pays nothing), an entry's
+area (only the victim is hit, as with touch spells), a failure sound, elemental shields, weapons enchanted in play (the
+player's `DefenseRecords` do not follow records made in play, so such a weapon strikes as bare hands).
 
 ## Open questions (owner)
 

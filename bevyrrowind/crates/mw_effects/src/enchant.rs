@@ -1,6 +1,6 @@
 //! ENCH records as effect sources (effects-adapter.md "Records -> `SourceDef`", slice A6): all four types mapped with
 //! their cost and charge, what a use costs and how fast charge comes back, and which enchantment an item carries. The host
-//! runs constant ones (`mw_rpg_bevy::worn`) and those cast by hand (`mw_rpg_bevy::cast::items`); strikes come later.
+//! runs constant ones (`mw_rpg_bevy::worn`) and those cast by hand (`mw_rpg_bevy::cast::items`) or by a blow (`mw_rpg_bevy::cast::strikes`).
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`: `apps/openmw/mwmechanics/spellutil.cpp`
 //! (`calcEffectCost` 42-79 and `getTotalCost` 23-39 with `EffectCostMethod::GameEnchantment`: as a spell's, but a

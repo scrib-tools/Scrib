@@ -27,6 +27,7 @@
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
 //! - **Items** ([`items`]): an item whose enchantment is cast by hand is readied and cast the same way, on its charge.
+//! - **Strikes** ([`strikes`]): a landed blow casts what its weapon carries.
 //!
 //! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
 
@@ -55,6 +56,7 @@ pub mod fx;
 pub mod harm;
 pub mod items;
 pub mod readied;
+pub mod strikes;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
 // tunables: const (record format fact)
@@ -83,6 +85,7 @@ pub fn add(app: &mut App) {
     fx::add(app);
     harm::add(app);
     items::add(app);
+    strikes::add(app);
     readied::add(app);
 }
 
@@ -280,5 +283,7 @@ mod bolts_burst_tests;
 mod bolt_look_tests;
 #[cfg(test)]
 mod fx_tests;
+#[cfg(test)]
+mod strikes_tests;
 #[cfg(test)]
 pub(crate) mod items_tests;
