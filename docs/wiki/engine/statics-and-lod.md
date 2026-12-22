@@ -39,7 +39,7 @@ not resident (no holes).
 **Near trees of a scattered forest (`sf_bigworld_bevy/src/near.rs`, `bigworld.mesh.enabled`, off).** With a `CanopyForest`
 (only a test level has one) the trees at least `bigworld.mesh.switch_px` tall on screen are slots of one `GpuBatchedMesh3d` per
 species, written from the CPU when the camera moved; no entities, no models yet (`sf_bigworld/src/stand_in.rs`). The far
-forest is in `terrain.md`; nothing draws between the two yet.
+forest is in `terrain.md`; the middle trees stand between the two.
 
 **Middle trees (`sf_bigworld_bevy/src/far_trees.rs`, `impostor.rs`, `bigworld.impostor.enabled`, off).** From the end of those
 meshes to `bigworld.aggregate.end_px` the same trees are cards with a picture of the stand-in. A slot draws a cluster of 128, whose

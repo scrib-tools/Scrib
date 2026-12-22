@@ -505,7 +505,8 @@ slices append their detail there and keep a few lines here.
   the ranks), not whole tiles: 26 MB instead of 43 at High, 400/ha. Place in the pool = number of the slot, both written together, so a
   slot never shows old trees; a place is one cluster, so tiles of any density leave no gaps. The pool is held to the adapter's
   binding limit; full, it leaves out the farthest (`bigworld/overflow/t1`) and places no tile past them. An origin shift
-  writes the slots once (0.8 MB), no trees. Another forest, look or tile size starts a new batch.
+  writes the slots once (0.8 MB), no trees. The choice is made again after `impostor.update_m` of movement, every tile counted that
+  much nearer. Another forest, look or tile size starts a new batch.
 - **T1 under T0:** a card leaves its tree to the mesh only as far as no mesh is missing (`NearTreesReach`: the nearest tree
   `mesh.max_instances` left out, the nearest tile not placed yet). Known gap: the first time meshes are switched on live, they
   are missing until their pipelines are compiled, and the cards do not wait for that.
