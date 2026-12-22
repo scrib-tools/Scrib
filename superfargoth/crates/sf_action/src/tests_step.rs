@@ -33,6 +33,11 @@ enum Aim {
 /// Runs one move from its press to its end; returns the attacker's final planar position (it starts at
 /// the origin facing +Z) and its yaw. `face_view`: first person, with the view at `view_yaw`.
 fn run(press: ActionClass, aim: Aim, view: Option<f32>, held_at: Option<u32>) -> (Vec2, f32) {
+    run_held(press, aim, view, held_at, None)
+}
+
+/// [`run`] with a weapon in the hand that lands from `held_stop` ([`Sense::held_stop`]).
+fn run_held(press: ActionClass, aim: Aim, view: Option<f32>, held_at: Option<u32>, held_stop: Option<f32>) -> (Vec2, f32) {
     let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), RULES).build().unwrap();
     let slots = slots();
     let params = CharacterParams::default();
@@ -60,7 +65,7 @@ fn run(press: ActionClass, aim: Aim, view: Option<f32>, held_at: Option<u32>) ->
             Aim::Lock(t) => (rel(t), None),
             Aim::Soft(t) => (None, rel(t)),
         };
-        let sense = Sense { grounded: true, yaw, lock_target, soft_target, ..Sense::default() };
+        let sense = Sense { grounded: true, yaw, lock_target, soft_target, held_stop, ..Sense::default() };
         let before = pos;
         step(&ctx, &mut state, &cmd, &sense, &mut out);
         if n == 0 {
@@ -90,6 +95,15 @@ fn a_close_target_gets_no_step() {
 fn a_near_target_is_closed_to_the_stop_distance() {
     let (pos, _) = run(ActionClass::Light, Aim::Lock(ahead(1.5)), None, None);
     assert!(pos.x.abs() < 1e-6 && (pos.y - 0.4).abs() < 1e-3, "{pos}");
+}
+
+/// BG-455: a dagger's swing goes on to where the dagger lands; a longer blade than the clip's own does not stop earlier.
+#[test]
+fn a_shorter_weapon_steps_to_where_it_lands() {
+    for (held, ends) in [(Some(0.9), 0.9), (Some(1.6), 1.1), (None, 1.1)] {
+        let (pos, _) = run_held(ActionClass::Light, Aim::Lock(ahead(1.5)), None, None, held);
+        assert!((1.5 - pos.y - ends).abs() < 1e-3, "{held:?}: {pos}");
+    }
 }
 
 #[test]

@@ -90,16 +90,17 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
   the nearest body within `seek` and `cone`). The blade is
-  refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). A row that lands on no one logs one `combat whiff:` line
+  refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). An NPC picks a move from as far as that blade lands on its
+  target's limbs (`sf_combat/src/npc.rs` `blade_reach`, less `combat.npc.pick.reach_inset_m`; a tactics row's own `reach` wins). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
-  (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
+  (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`: every character with `Lockable` (the game's `npc_fighters.rs` gives it to each promoted fighter), one who fights before a bystander, the cone from the camera's distance (`combat.lock.view_back`); soft aim `sf_combat/src/aim.rs:61`, never a bystander; Morrowind sheets
   `bevyrrowind/base/combat/movesets/sword_1h.ron` (windows live on the slot: moves share a slot only with the
   same timing there, else the sheet is a load error, `sf_combat/src/sheet.rs` `merge_slots`, BG-121), player glue
   `mw_player_bevy/src/combat.rs`. Morrowind
   attack text keys cook into sheet windows in `mw_combat/src/windows.rs` (AN33; strike + one follow slot, cut by the
   `mw_graphs` reference forms `<G>@<s>.strike` / `.small|.medium|.large`, `source.rs` `attack_part`); the sword's
   attacks play only these (C4: game-clip slots in `sources.ron`), re-cooked at load from the baked clips' keys
-  (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`); Morrowind's cook sets `stop` per swing kind where its blade already lands (slash 1.4, thrust 1.7, chop 1.1 m) and `max` 0.4 m, its speed cap (BG-123). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
+  (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`); Morrowind's cook sets `stop` per swing kind where its blade already lands (slash 1.4, thrust 1.7, chop 1.1 m), and a blade that lands from nearer ends it there (`Sense::held_stop`: the measured `blade_reach` less `combat.step.reach_inset_m`, `sf_combat_bevy/src/lock.rs`, BG-455), and `max` 0.4 m, its speed cap (BG-123). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
   the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
   guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
   first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).

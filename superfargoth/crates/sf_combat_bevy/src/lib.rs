@@ -383,6 +383,8 @@ fn step<R: CombatRules + Resource>(
         .collect();
     let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
+    // What each fighter was doing as the blow came (a hit's log line): the step forces its reaction over it.
+    let doing: HashMap<_, _> = units.iter().map(|u| (u.fighter.id, (u.action.mov, u.output.clock.0, u.action.lock.is_some()))).collect();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
     let mut ids = shooters;
     ids.extend(units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)));
@@ -398,13 +400,18 @@ fn step<R: CombatRules + Resource>(
         data.trails.clear();
     }
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
+    let movesets = &data.movesets;
+    let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
     for e in &out.events {
         match *e {
             CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, .. } => {
+                let state = doing.get(&defender).map_or_else(String::new, |&(mov, at, lock)| {
+                    format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
+                });
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
-                    bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}", name(attacker), name(defender), damage.total());
+                    bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}{state}", name(attacker), name(defender), damage.total());
                     hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
                 }
             }
@@ -440,8 +447,7 @@ fn step<R: CombatRules + Resource>(
             }
             CombatEvent::Whiff { attacker, defender, move_key, hit, reason } => {
                 if let (Some(&a), Some(&d)) = (ids.get(&attacker), ids.get(&defender)) {
-                    let mov = data.movesets.sheets.values().find_map(|s| s.moves.moves.get(&move_key)).map_or_else(|| format!("{move_key:?}"), |m| m.id.clone());
-                    bevy_log::info!("{}", whiff_line(&name(a), &mov, hit, &name(d), reason));
+                    bevy_log::info!("{}", whiff_line(&name(a), &move_name(move_key), hit, &name(d), reason));
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}
