@@ -1592,7 +1592,7 @@ fn cell_name(rpg: &Rpg, e: Entity, parents: &Query<&ChildOf>, cells: &Query<&Str
     }
 }
 
-/// NPCs that appear become talkable.
+/// Characters that appear get their record's name; NPCs become talkable.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 fn track_actors(
     mut commands: Commands,
@@ -1604,9 +1604,10 @@ fn track_actors(
     for (e, character, placement) in &fresh {
         let Character::Record { id, .. } = character else { continue };
         let cell = cell_name(&rpg, e, &parents, &cells);
+        // The console's `find` and `prid` go by name, creatures too.
+        commands.entity(e).try_insert(Name::new(id.as_str().to_owned()));
         if rpg.add_actor(key(e, placement), id, &cell) {
-            // The console's `find` and `prid` go by name.
-            commands.entity(e).try_insert((Talkable, Name::new(id.as_str().to_owned())));
+            commands.entity(e).try_insert(Talkable);
         }
     }
 }

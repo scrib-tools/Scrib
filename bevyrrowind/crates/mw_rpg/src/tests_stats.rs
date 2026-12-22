@@ -136,8 +136,8 @@ impl MwView for View {
         100
     }
 
-    fn rank_name(&self, _faction: &RecordId, _rank: i32) -> Option<String> {
-        None
+    fn rank_name(&self, _faction: &RecordId, rank: i32) -> Option<String> {
+        Some(format!("rank {rank}"))
     }
 
     fn function(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
@@ -253,4 +253,13 @@ fn no_sheet_is_neutral_not_a_default_character() {
     let rules = MwDialogueRules::new(&dlg, &none);
     assert!(rules.accepts(&ctx(PlayerId::HOST), &id("t"), &response_id("t", "i")));
     assert_eq!(rules.neutral_functions(), [FilterFunction::PcLevel]);
+}
+
+/// A joining line ("You are now `%PCName` the `%PCRank`") is read before its result script joins the player.
+#[test]
+fn an_outsider_reads_the_first_rank() {
+    let dlg = MwDialogue::from_topics([]).unwrap();
+    let line = |view: &View| MwDialogueRules::new(&dlg, view).expand(&ctx(PlayerId::HOST), "%PCRank, then %PCNextRank");
+    assert_eq!(line(&View::with_sheet()), "rank 3, then rank 4");
+    assert_eq!(line(&View::new(Sheets { table: Some(table()), host: None })), "rank 0, then rank 0");
 }
