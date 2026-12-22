@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Your own swings do the same: with a dagger or a short sword the step toward the foe goes on to where that blade lands, before it stopped at a longsword's distance (BG-455).
+- 2026-12-23 People fight at the distance of the weapon they hold: someone with a dagger steps in close, before they swung at the air from where a longsword would reach (BG-454).
 - 2026-12-23 People and creatures can be locked on to, and swings turn to the foe in front: before, only training dummies could (BG-436). A guard now faces the foe you are locked on to and holds.
 - 2026-12-23 Bows: draw, aim over the shoulder, shoot; arrows fly with drop, are spent and deal bow plus arrow damage (C8b). Off: `mw.combat.ranged.enabled`. Drinks and casts hold their last frame until their move ends.
 - 2026-12-23 A body hit in the middle of a mantle or vault no longer ends inside the ledge; a falling body slides off an edge under it (NV9a). The bake can find mantle, vault, drop and jump links (NV9b, off: `ai.nav.link.enabled`).

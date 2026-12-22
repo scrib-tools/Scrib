@@ -49,7 +49,8 @@ impl Default for LockParams {
         Self {
             acquire_range: 15.0,
             acquire_cone: 35f32.to_radians(),
-            view_back: 3.2, // tunables: const (the default of the declared, live tunable `combat.lock.view_back`)
+            // tunables: const (default of combat.lock.view_back, bound by the host)
+            view_back: 3.2,
             break_range: 20.0,
             los_timeout: 1.5,
             reacquire_window: 1.0,
