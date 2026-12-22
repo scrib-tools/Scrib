@@ -28,6 +28,7 @@
 //!   rolls by `roll` (the "pelvis plus chest" extension of Johansen 2009);
 //!   `keep_length` raises either toward the mean at which the legs have
 //!   their animated length ([`crate::body`]).
+//! - `AimPitch`: the host's own trunk bend (a swing at something lower or higher);
 //! - `LookAt`: aim chain toward a smoothed target with a smoothed weight;
 //!   lets go of a target past `release` behind the head (hysteresis `rejoin`).
 //! - `SpineBend` / `Lean`: yaw into turns spread over the spine; roll by
@@ -629,6 +630,12 @@ pub(crate) fn run_ops(cx: &mut ProceduralCx<'_>, states: &mut [OpState], local: 
                     continue;
                 }
                 lean_pose(s, local, model, joints, counter, (*roll, *pitch));
+            }
+            (Op::AimPitch { joints, counter }, _) => {
+                let pitch = cx.inputs.aim_pitch;
+                if pitch.is_finite() && pitch.abs() >= 1e-5 {
+                    lean_pose(s, local, model, joints, counter, (0.0, pitch));
+                }
             }
             (Op::LimbIk { limb, target, weight, rotation }, _) => {
                 let w = cx.params.value(*weight).clamp(0.0, 1.0);

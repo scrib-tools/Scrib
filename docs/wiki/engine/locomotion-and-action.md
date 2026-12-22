@@ -82,7 +82,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. The blade is
+  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
+  moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
+  smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
+  the nearest body within `seek` and `cone`). The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
   (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets

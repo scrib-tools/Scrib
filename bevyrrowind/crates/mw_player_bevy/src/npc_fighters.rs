@@ -191,6 +191,7 @@ fn promote(
         character.state.mode.moveset = Some(sheet.key);
         let mut fighter = mw_combat::fighter(id, sheet, 1.0, 0.0, (p.radius, p.height), false);
         fighter.vitals = vitals;
+        fighter.hurt.rig_scale = mover.body_scale.y;
         let mut feed = PlayerFeed::default();
         feed.animator = Some(body.body);
         let mut loco = mover.loco.clone();

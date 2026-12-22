@@ -1264,6 +1264,9 @@ impl Compiler<'_> {
                     };
                     (Op::SpringBones(op), *max_lod)
                 }
+                OpSpec::AimPitch { joints, counter, max_lod } => {
+                    (Op::AimPitch { joints: weights(self, joints)?, counter: counters(weights(self, counter)?, "AimPitch")? }, *max_lod)
+                }
             };
             self.out.ops.push(OpEntry { op, max_lod });
         }

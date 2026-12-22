@@ -73,6 +73,15 @@ impl SocketTracks {
         self.limbs.insert(moveset, set);
     }
 
+    /// One more rig's limbs with its own slots' tracks: only those widen its bound.
+    pub fn insert_rig(&mut self, moveset: MovesetKey, mut set: HurtSet, tracks: impl IntoIterator<Item = (SlotKey, JointTracks)>) {
+        for (slot, track) in tracks {
+            set.grow_bound(&track);
+            self.hurt.insert(slot, track);
+        }
+        self.limbs.insert(moveset, set);
+    }
+
     pub fn insert(&mut self, slot: SlotKey, track: SocketTrack) {
         let reach = track.frames.iter().map(|f| Vec3::new(f.translation.x, 0.0, f.translation.z).length()).fold(0.0, f32::max);
         self.tracks.insert(slot, (track, reach));
@@ -131,11 +140,114 @@ fn reach_bound(sockets: &dyn SocketSource, spec: &MoveSpec, w: WeaponShape, body
     Some(socket + w.a.length().max(w.b.length()) + w.radius + body.pos.distance(body.prev_pos))
 }
 
+/// Unit `u`'s blade point after its lean ([`crate::lean`]; root space).
+fn bent(ctx: &CombatCtx<'_>, u: &Unit<'_>, point: Vec3, lean: f32) -> Vec3 {
+    let hurt = &u.fighter.hurt;
+    ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean).map_or(point, |l| l.bend(point, lean, hurt.top.y + hurt.radius))
+}
+
+/// Item 4b: every fighter's lean ([`crate::lean`]) toward its lock-on target, else the swing's soft-aim one.
+fn lean(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]) {
+    #[allow(clippy::cast_precision_loss)]
+    let step = ctx.lean_rate / TICK_HZ as f32;
+    if step <= 0.0 {
+        for u in units.iter_mut() {
+            u.fight.lean = crate::Lean::default();
+        }
+        return;
+    }
+    let wants: SmallVec<[f32; 16]> = (0..units.len()).map(|i| lean_want(ctx, units, i)).collect();
+    for (u, want) in units.iter_mut().zip(wants) {
+        u.fight.lean.want = want;
+        u.fight.lean.advance(step);
+    }
+}
+
+/// The lean unit `ai`'s swing goes to: solved each tick until the first window opens, then held to the end of the last.
+fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
+    let u = &units[ai];
+    let t1 = u.output.clock.1;
+    let Some(sw) = u.fight.swing.as_ref().filter(|s| s.mov == u.action.mov && !u.fighter.dead()) else { return 0.0 };
+    let Some(def) = ctx.movesets.sheets.get(&u.fighter.moveset).and_then(|s| s.lean) else { return 0.0 };
+    let Some(spec) = ctx.movesets.spec(u.fighter.moveset, u.action.mov) else { return 0.0 };
+    if spec.hits.iter().all(|h| t1 > h.end) {
+        return 0.0;
+    }
+    // Committed: held through the windows.
+    if spec.hits.iter().any(|h| t1 >= h.start) {
+        return u.fight.lean.want;
+    }
+    let chosen = u.action.lock.or(sw.aim).and_then(|t| units.iter().find(|d| d.fighter.id.0 == t.0));
+    chosen.or_else(|| ahead(units, ai, def)).map_or(0.0, |d| solve_lean(ctx, u, spec, def, d))
+}
+
+/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`.
+fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Option<&'a Unit<'u>> {
+    let u = &units[ai];
+    let facing = Quat::from_rotation_y(u.body.yaw) * Vec3::Z;
+    let to = |d: &Unit<'_>| (d.body.pos - u.body.pos).with_y(0.0);
+    units
+        .iter()
+        .enumerate()
+        .filter(|&(i, d)| i != ai && !d.fighter.dead() && to(d).length() <= def.seek && to(d).dot(facing) >= to(d).length() * def.cone.to_radians().cos())
+        .map(|(_, d)| d)
+        .min_by(|a, b| to(a).length_squared().total_cmp(&to(b).length_squared()))
+}
+
+/// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
+/// the trunk's pivot, against `d`'s hurt shape as it stands now. The lunge before the window is taken as done: `d` is no further
+/// away than the blade reaches. Nothing meets it: the lean that comes closest.
+fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
+    let w = u.fighter.weapon;
+    let mut blades: SmallVec<[(Vec3, Vec3); 32]> = SmallVec::new();
+    for row in &spec.hits {
+        for k in 0..LEAN_SAMPLES {
+            let t = ClockTime(row.start.0 + (row.end.0.saturating_sub(row.start.0)) * k / (LEAN_SAMPLES - 1));
+            if let Some((slot, clip_t)) = spec.slot_at(t)
+                && let Some(track) = ctx.sockets.socket(slot)
+            {
+                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b)));
+            }
+        }
+    }
+    let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
+    let reach = blades.iter().map(|(p, q)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
+    let to = d.body.pos - u.body.pos;
+    // `d` in `u`'s root space.
+    let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
+    let at = near.with_y(to.y);
+    let yaw = d.body.yaw - u.body.yaw;
+    let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
+        let mut pose = HurtPose::new();
+        hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, d.output.clock.1, &mut pose);
+        let mut limbs = PosedLimbs::new();
+        set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
+        let scale = d.fighter.hurt.rig_scale.max(1e-3);
+        for (a, b, r) in &mut limbs {
+            (*a, *b, *r) = (at + *a * scale, at + *b * scale, *r * scale);
+        }
+        limbs
+    });
+    let gap = |p: Vec3, q: Vec3| match &limbs {
+        Some(l) => HurtSet::nearest(l, p, q, w.radius).map_or(f32::INFINITY, |n| n.0),
+        None => d.fighter.hurt.gap(at, yaw, p, q, w.radius),
+    };
+    let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
+    def.least(w.radius * LEAN_DEPTH, |a| blades.iter().map(|(p, q)| gap(def.bend(*p, a, height), def.bend(*q, a, height))).fold(f32::INFINITY, f32::min))
+}
+
+/// Blade poses tried per hit window by [`solve_lean`].
+// tunables: const (sampling of a solver, not a feel value)
+const LEAN_SAMPLES: u32 = 9;
+/// How deep a leaned blade has to go into the body, a share of its radius: the target may still move a little.
+// tunables: const (safety margin of a solver)
+const LEAN_DEPTH: f32 = 1.0;
+
 /// A hurt volume's horizontal extent around its root (the limbs' bound when the rig has them),
 /// plus the root's travel this tick (m).
 fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, body: &Body) -> f32 {
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2);
+    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2 * hurt.rig_scale);
     extent + body.pos.distance(body.prev_pos)
 }
 
@@ -150,6 +262,8 @@ pub struct CombatCtx<'a> {
     pub difficulty: Option<&'a DifficultyRow>,
     /// What struck someone in flight since the last step, in the bodies' frame.
     pub shots: &'a [ShotContact],
+    /// How fast a fighter leans toward a lower or higher target, rad/s ([`crate::lean`]); 0: never.
+    pub lean_rate: f32,
     /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
     pub trace: bool,
 }
@@ -320,6 +434,7 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
         vitals(ctx, u, rules, near, out);
         crate::item_use::track(ctx, u, out);
     }
+    lean(ctx, units);
     let (pending, probes) = sweep(ctx, units, &mut out.trails);
     for (ai, p) in probes {
         if let Some(sw) = units[ai].fight.swing.as_mut() {
@@ -476,7 +591,10 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
         let g = d.fighter.hurt.gap(pos, yaw, p, q, r);
         return (g, None, if g <= 0.0 { d.fighter.hurt.touch(pos, yaw, p, q, r) } else { None });
     };
-    let broad = set.bound_gap(pos, p, q, r);
+    // A body larger or smaller than its rig: the blade is brought into the rig's size around the feet, the answer back out.
+    let scale = d.fighter.hurt.rig_scale.max(1e-3);
+    let (p, q, r) = ((p - pos) / scale, (q - pos) / scale, r / scale);
+    let broad = set.bound_gap(Vec3::ZERO, p, q, r) * scale;
     if broad > 0.0 {
         return (broad, None, None);
     }
@@ -486,8 +604,8 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
     let mut pose = HurtPose::new();
     hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, t, &mut pose);
     let mut limbs = PosedLimbs::new();
-    set.pose(&pose, pos, yaw, &mut limbs);
-    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g, Some(i), (g <= 0.0).then_some(point)))
+    set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
+    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g * scale, Some(i), (g <= 0.0).then_some(pos + point * scale)))
 }
 
 fn hurt_gap(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
@@ -513,7 +631,9 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
         }
         let w = a.fighter.weapon;
         // Reach prefilter: defenders whose hurt shape can't meet the blade this tick are skipped.
-        let reach = reach_bound(ctx.sockets, spec, w, &a.body);
+        // Bent forward, what the blade held high comes out ahead: at most the body's height times the lean's sine.
+        let bend = a.fight.lean.now.abs().max(a.fight.lean.prev.abs()).sin() * (a.fighter.hurt.top.y + a.fighter.hurt.radius);
+        let reach = reach_bound(ctx.sockets, spec, w, &a.body).map(|r| r + bend);
         // Per unit: (planar distance, reach + its hurt extent) for the living others near the blade.
         let near: Vec<Option<(f32, f32)>> = units
             .iter()
@@ -574,7 +694,8 @@ impl Attack<'_, '_, '_> {
         let Some((slot, clip_t)) = self.spec.slot_at(self.t1) else { return };
         let Some(track) = self.ctx.sockets.socket(slot) else { return };
         let rot = Quat::from_rotation_y(a.body.yaw);
-        let (p, q) = (a.body.pos + rot * track.point(clip_t, self.w.a), a.body.pos + rot * track.point(clip_t, self.w.b));
+        let at = |on: Vec3| a.body.pos + rot * bent(self.ctx, a, track.point(clip_t, on), a.fight.lean.now);
+        let (p, q) = (at(self.w.a), at(self.w.b));
         for (di, d) in self.units.iter().enumerate().filter(|&(di, _)| self.in_reach[di]) {
             let (g, shape) = hurt_gap(self.ctx, d, 1.0, p, q, self.w.radius);
             out.probes.push(self.probe(Probe::OUTSIDE, di, g, shape));
@@ -592,7 +713,8 @@ impl Attack<'_, '_, '_> {
         let track = self.ctx.sockets.socket(slot)?;
         let (pos, yaw) = a.body.lerp(f);
         let rot = Quat::from_rotation_y(yaw);
-        Some((pos + rot * track.point(clip_t, self.w.a), pos + rot * track.point(clip_t, self.w.b), f))
+        let at = |on: Vec3| pos + rot * bent(self.ctx, a, track.point(clip_t, on), a.fight.lean.at(f));
+        Some((at(self.w.a), at(self.w.b), f))
     }
 
     /// Hit row `n` if its window overlaps the tick: sub-steps, then a refinement per defender
