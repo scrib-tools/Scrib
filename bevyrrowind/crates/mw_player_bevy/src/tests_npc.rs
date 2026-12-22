@@ -672,3 +672,35 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
         frames(&mut app, 60);
     }
 }
+
+/// A creature's bite takes what its record says (a made-up beast of 1-3), live with `mw.combat.creature_damage.enabled`:
+/// off, the flat 10.
+#[test]
+fn a_creatures_bite_deals_its_records_damage() {
+    let bite = |on: bool| {
+        let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+        let mut db = RecordDb::new();
+        db.register::<tes3::esp::Creature>("CREA").unwrap();
+        let src = db.add_source("test", &[]);
+        let data = tes3::esp::CreatureData { attack1: (1, 3), ..Default::default() };
+        db.define(src, RecordId::new("zorp"), tes3::esp::Creature { id: "zorp".into(), data, ..Default::default() }).unwrap();
+        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
+        app.world_mut().resource_mut::<combat::CombatTuning>().creature_damage = on;
+        let beast = creature(&mut app, player, 1.2, "zorp", creature_asset(&["Attack1", "Hit1"]));
+        wait_rig(&mut app, "zorp");
+        app.world_mut().entity_mut(beast).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+        tap_f(&mut app);
+        frames(&mut app, 5);
+        strike(&mut app, beast, 1, 6);
+        for _ in 0..300 {
+            frames(&mut app, 1);
+            if let Some((_, h)) = app.world().resource::<Log>().hits.iter().find(|(_, h)| h.attacker == beast && h.defender == player) {
+                return h.damage.total();
+            }
+        }
+        panic!("no bite landed");
+    };
+    assert!((bite(true) - 3.0).abs() < 1e-3);
+    assert!((bite(false) - 10.0).abs() < 1e-3);
+}

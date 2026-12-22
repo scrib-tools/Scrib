@@ -1441,6 +1441,8 @@ mod tests_pose_families;
 #[cfg(test)]
 mod tests_feel;
 #[cfg(test)]
+mod tests_creature_strikes;
+#[cfg(test)]
 mod tests_files;
 #[cfg(test)]
 mod tests_combat;

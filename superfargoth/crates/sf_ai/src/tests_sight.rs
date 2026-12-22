@@ -31,6 +31,7 @@ fn check(d: f32, angle_deg: f32, seen_before: bool) -> SightCheck {
         facing: Vec3::X,
         target: at(d * a.cos(), d * a.sin(), 0.0),
         seen_before,
+        kept: false,
         visibility: 1.0,
         alertness: 1.0,
     }
@@ -75,6 +76,8 @@ fn cone_central_peripheral_behind() {
     assert!(close(gain(&p, &check(3.0, 75.0, false), 1.0).unwrap(), 2.0 * 0.35));
     assert_eq!(gain(&p, &check(3.0, 100.0, false), 1.0), None);
     assert_eq!(gain(&p, &check(3.0, 180.0, false), 1.0), None);
+    // One it still keeps contact with is sensed behind its back, as at the edge of its sight.
+    assert!(close(gain(&p, &SightCheck { kept: true, ..check(3.0, 180.0, false) }, 1.0).unwrap(), 2.0 * 0.35));
     // A zero facing sees nothing; a target at the eye counts as central.
     let mut c = check(3.0, 0.0, false);
     c.facing = Vec3::ZERO;

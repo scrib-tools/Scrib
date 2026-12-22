@@ -34,7 +34,7 @@ use bevy_app::{App, PostStartup, Update};
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_audio::SpatialListener;
 use bevy_ecs::prelude::*;
-use bevy_log::info;
+use bevy_log::{debug, info};
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
@@ -42,7 +42,9 @@ use mw_audio::{Footwear, MusicMood};
 use mw_interaction::{DefaultAction, runs_default};
 use sf_audio::{FootstepMap, Foot, StrideTimer};
 use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, Music, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
+use sf_action_bevy::ActionBody;
 use sf_anim_bevy::AnimEvent;
+use sf_character_bevy::ViewArms;
 use sf_controller_bevy::Mover;
 use sf_records::{RecordDb, RecordId};
 use sf_vfs::Vfs;
@@ -71,7 +73,8 @@ struct MwAudio {
 #[derive(Resource, Default)]
 struct Mood(MusicMood);
 
-/// A mover's distance-driven footsteps.
+/// A walking body's footsteps: a mover's or an action body's (the player, fighters). The distance ones are a mover's
+/// without an animator.
 #[derive(Component, Default)]
 pub struct Footsteps {
     timer: StrideTimer,
@@ -182,37 +185,55 @@ fn is_load_door(links: &DoorLinks, door: sf_script::Handle) -> bool {
     links.0.iter().flat_map(DoorLink::exits).any(|(from, _)| from.door == Some(id))
 }
 
-fn add_footsteps(mut commands: Commands, movers: Query<Entity, Added<Mover>>) {
-    for e in &movers {
-        commands.entity(e).insert(Footsteps::default());
+/// Kept through a fight: a walker that turns fighter and back swaps its [`Mover`] for an [`ActionBody`] and stays shod.
+#[allow(clippy::type_complexity)] // system parameters
+fn add_footsteps(mut commands: Commands, bodies: Query<Entity, Or<(Added<Mover>, Added<ActionBody>)>>) {
+    for e in &bodies {
+        commands.entity(e).insert_if_new(Footsteps::default());
     }
 }
 
-/// Animated movers step on their clips' `SoundGen: Left/Right` text keys
+/// The body whose steps `animator`'s events are: itself or its nearest parent with [`Footsteps`]. A first-person view's
+/// own arms ([`ViewArms`]) beside the body are nobody's: their clips step along with the body's.
+fn stepper<S>(animator: Entity, parents: &Query<&ChildOf>, arms: &Query<(), With<ViewArms>>, steps: impl Fn(Entity) -> Option<S>) -> Option<S> {
+    let mut at = animator;
+    loop {
+        if arms.contains(at) {
+            return None;
+        }
+        if let Some(s) = steps(at) {
+            return Some(s);
+        }
+        at = parents.get(at).ok()?.parent();
+    }
+}
+
+/// Animated bodies step on their clips' `SoundGen: Left/Right` text keys
 /// (`mw_anim::events::FOOTSTEP`, payload the foot), as the graph's leading clip
 /// fires them at its playback rate: the sound lands on the plant (AN-3). Only
 /// a dominant clip's keys count (weight ≥ 0.5), so a crossfade doesn't step twice.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn anim_footsteps(
     audio: Res<MwAudio>,
     mut events: MessageReader<AnimEvent>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
-    movers: Query<(Entity, &Mover, &GlobalTransform, &Footsteps)>,
+    bodies: Query<(Entity, Option<&Mover>, Option<&ActionBody>, &GlobalTransform, &Footsteps)>,
+    (parents, arms): (Query<&ChildOf>, Query<(), With<ViewArms>>),
     mut play: MessageWriter<PlaySound>,
 ) {
     let ear = listener.iter().next().map(GlobalTransform::translation);
-    let mut by_animator: Option<HashMap<Entity, Entity>> = None;
     for e in events.read() {
         if &*e.name != mw_anim::events::FOOTSTEP || e.weight < 0.5 {
             continue;
         }
         let (Some(ear), Some(foot)) = (ear, e.payload.as_deref()) else { continue };
-        let map = by_animator.get_or_insert_with(|| movers.iter().filter_map(|(m, mover, ..)| Some((mover.animator?, m))).collect());
-        let Some((entity, mover, global, steps)) = map.get(&e.entity).and_then(|&m| movers.get(m).ok()) else { continue };
-        if mover.loco.grounded.is_none() || global.translation().distance(ear) > STEP_RANGE_M {
+        let Some((entity, mover, action, global, steps)) = stepper(e.entity, &parents, &arms, |b| bodies.get(b).ok()) else { continue };
+        let grounded = mover.map(|m| &m.loco).or(action.map(|a| &a.loco)).is_some_and(|l| l.grounded.is_some());
+        if !grounded || global.translation().distance(ear) > STEP_RANGE_M {
             continue;
         }
         if let Some(cue) = audio.footsteps.resolve(foot, Some(steps.footwear.surface())) {
+            debug!("audio: {entity} steps {foot} ({:?})", steps.footwear);
             play.write(PlaySound { cue: cue.clone(), at: SoundAt::Entity(entity) });
         }
     }
@@ -326,7 +347,7 @@ impl Boots {
     /// What an NPC record wears on its feet: the same auto-equip pick that dresses it
     /// (`MwActors::default_equipment`: levelled lists rolled by record, beast races without boots).
     fn of(&self, id: &RecordId) -> Footwear {
-        use mw_actors::equip::{EquipSlot, Item, WeightClass, auto_equip, npc_skills};
+        use mw_actors::equip::{EquipSlot, auto_equip, npc_skills};
         let Some(npc) = self.db.get::<tes3::esp::Npc>(id) else { return Footwear::Bare };
         let beast = self
             .db
@@ -335,8 +356,21 @@ impl Boots {
         let inventory = npc.inventory.iter().map(|(count, item)| (*count, item.as_str()));
         let items = mw_actors::held::inventory_items(&self.db, id, inventory, mw_actors::held::LevelledSeed::BY_RECORD);
         let worn = auto_equip(&self.db, &self.rules, items.iter().map(RecordId::as_str), &npc_skills(&self.db, npc), beast);
-        match worn.iter().find(|(slot, _)| *slot == EquipSlot::Boots) {
-            Some((_, Item::Armor(boots))) => match self.rules.weight_class(boots) {
+        self.class(worn.iter().find(|(slot, _)| *slot == EquipSlot::Boots).map(|(_, i)| i))
+    }
+
+    /// What a character wears on its feet now: the state equipment wrote over its record, else its record's own pick.
+    fn worn_by(&self, id: &RecordId, worn: Option<&[RecordId]>) -> Footwear {
+        use mw_actors::equip::{EquipSlot, Item};
+        let Some(worn) = worn else { return self.of(id) };
+        let items = worn.iter().filter_map(|i| Item::find(&self.db, &RecordId::new(i.as_str().split('#').next()?)));
+        self.class(items.into_iter().find(|i| i.slots().contains(&EquipSlot::Boots)).as_ref())
+    }
+
+    fn class(&self, boots: Option<&mw_actors::equip::Item<'_>>) -> Footwear {
+        use mw_actors::equip::{Item, WeightClass};
+        match boots {
+            Some(Item::Armor(boots)) => match self.rules.weight_class(boots) {
                 WeightClass::Light => Footwear::Light,
                 WeightClass::Medium => Footwear::Medium,
                 WeightClass::Heavy => Footwear::Heavy,
@@ -346,13 +380,23 @@ impl Boots {
     }
 }
 
-/// New movers that are NPC records step in the boots they wear.
+/// Bodies step in the boots their character wears, also after a change of boots. The character is the body itself (a
+/// walker) or its child (the player's avatar).
 #[cfg(feature = "dev")]
 #[allow(clippy::needless_pass_by_value)]
-fn boots_footwear(boots: Res<Boots>, mut steps: Query<(&mut Footsteps, &sf_character_bevy::Character), Added<Footsteps>>) {
-    for (mut steps, character) in &mut steps {
-        if let sf_character_bevy::Character::Record { id, .. } = character {
-            steps.footwear = boots.of(id);
+fn boots_footwear(
+    boots: Res<Boots>,
+    characters: Query<(Entity, Ref<sf_character_bevy::Character>, Option<&ChildOf>)>,
+    mut steps: Query<&mut Footsteps>,
+) {
+    for (e, character, parent) in &characters {
+        let body = if steps.contains(e) { Some(e) } else { parent.map(ChildOf::parent) };
+        let Some(mut steps) = body.and_then(|b| steps.get_mut(b).ok()) else { continue };
+        if !character.is_changed() && !steps.is_added() {
+            continue;
+        }
+        if let sf_character_bevy::Character::Record { id, state, .. } = &*character {
+            steps.footwear = boots.worn_by(id, state.worn.as_deref());
         }
     }
 }
@@ -979,3 +1023,6 @@ mod tests {
         assert_eq!(boots.of(&id("nobody")), Footwear::Bare);
     }
 }
+
+#[cfg(test)]
+mod step_tests;

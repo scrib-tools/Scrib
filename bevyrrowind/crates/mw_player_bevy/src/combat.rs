@@ -217,6 +217,8 @@ pub struct CombatTuning {
     pub knockdown_impulse_per_mv: f32,
     /// A hit deals the held weapon's own damage ([`mw_combat::modern::WEAPON_DAMAGE`]; `crate::defense`).
     pub weapon_damage: bool,
+    /// A creature's attack deals its record's own damage ([`mw_combat::modern::CREATURE_DAMAGE`]; `crate::defense`).
+    pub creature_damage: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
     pub npc: mw_combat::npc::NpcParams,
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
@@ -240,6 +242,7 @@ impl Default for CombatTuning {
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
+            creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
             tint: mw_combat::tint::HitTintParams::default(),
@@ -336,8 +339,9 @@ pub fn read_tunables(
     }
     let mut next = *tuning;
     next.read_tunables(read);
-    let on = &mw_combat::modern::WEAPON_DAMAGE;
-    next.weapon_damage = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
+    let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
+    next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
+    next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     if next != *tuning {
         *tuning = next;
     }
