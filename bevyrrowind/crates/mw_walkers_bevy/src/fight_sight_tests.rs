@@ -70,3 +70,27 @@ fn an_aggressive_actor_that_sees_the_player_turns_hostile_and_engages_a_peaceful
     assert!(app.world().get::<AiCombat>(a).is_some_and(|c| c.target.target == TARGET), "the combat drive engages");
     assert!(app.world().get::<AiCombat>(p).is_none());
 }
+
+/// BG-428: nobody put these actors on watch, as in the game: the rating alone makes one notice the player and attack, as a walker
+/// and as a fighter (an action body without a mover). The peaceful one stays off watch.
+#[test]
+fn an_aggressive_actor_nobody_put_on_watch_attacks_on_sight() {
+    for fighter in [false, true] {
+        let mut app = app();
+        let facing = std::f32::consts::FRAC_PI_2;
+        let a = spawn_stationary_at(&mut app, home(), facing, AGGRESSIVE);
+        let p = spawn_stationary_at(&mut app, home(), facing, PEACEFUL);
+        app.world_mut().entity_mut(a).remove::<sf_ai_bevy::AiWatchful>().insert(setting(100));
+        app.world_mut().entity_mut(p).remove::<sf_ai_bevy::AiWatchful>().insert(setting(0));
+        if fighter {
+            let m = app.world().get::<sf_controller_bevy::Mover>(a).unwrap();
+            let body = sf_action_bevy::ActionBody::new(m.loco.clone(), m.params, m.frame_origin);
+            app.world_mut().entity_mut(a).remove::<sf_controller_bevy::Mover>().insert(body);
+        }
+        run(&mut app, 8);
+        let h = app.world().resource::<AiHostilities>();
+        assert!(h.hostile(ActorKey(AGGRESSIVE), TARGET), "fighter {fighter}: it never noticed the player");
+        assert!(!h.hostile(ActorKey(PEACEFUL), TARGET));
+        assert!(app.world().get::<sf_ai_bevy::AiWatchful>(p).is_none());
+    }
+}

@@ -6,12 +6,41 @@ use serde::{Deserialize, Serialize};
 use sf_coords::{WorldPos, WorldTransform};
 
 /// Surface material of a hit (stone, wood, sand…), for footsteps and foot
-/// placement. Values are adapter-defined; 0 is the default surface.
+/// placement: a number of this run's [`SurfaceNames`]; 0 is the default surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SurfaceId(pub u16);
 
 impl SurfaceId {
     pub const DEFAULT: Self = Self(0);
+}
+
+/// The names behind the [`SurfaceId`]s of this run, 0 being [`Self::DEFAULT`]. Only ever added to, so an id stays good; the
+/// numbers depend on who asked first, so what is written to disk is the name, never the id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SurfaceNames(Vec<Box<str>>);
+
+impl SurfaceNames {
+    /// The name of [`SurfaceId::DEFAULT`]: whatever has no surface of its own.
+    pub const DEFAULT: &'static str = "default"; // content: code (format word)
+
+    /// The id of `name` (case does not matter), a new one if it is new. Out of ids: the default's.
+    pub fn id(&mut self, name: &str) -> SurfaceId {
+        if name.eq_ignore_ascii_case(Self::DEFAULT) {
+            return SurfaceId::DEFAULT;
+        }
+        let at = self.0.iter().position(|n| n.eq_ignore_ascii_case(name)).unwrap_or(self.0.len());
+        let Some(id) = u16::try_from(at + 1).ok() else { return SurfaceId::DEFAULT };
+        if at == self.0.len() {
+            self.0.push(name.to_ascii_lowercase().into());
+        }
+        SurfaceId(id)
+    }
+
+    /// The name of `id`; the default's for one nobody named.
+    #[must_use]
+    pub fn name(&self, id: SurfaceId) -> &str {
+        usize::from(id.0).checked_sub(1).and_then(|i| self.0.get(i)).map_or(Self::DEFAULT, |n| n)
+    }
 }
 
 /// One cast. `radius` 0 is a ray, `half_height` 0 a sphere, otherwise an
@@ -262,5 +291,22 @@ impl<T: HeightSurface> GroundProbe for TerrainProbe<T> {
         for (q, o) in queries.iter().zip(out.iter_mut()) {
             *o = self.probe_query(q);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_surface_keeps_its_id_and_its_name() {
+        let mut names = SurfaceNames::default();
+        let ids = ["zorpstuff", "default", "goo", "ZorpStuff"].map(|n| names.id(n));
+        assert_eq!(ids, [SurfaceId(1), SurfaceId::DEFAULT, SurfaceId(2), SurfaceId(1)]);
+        assert_eq!([0, 1, 2, 3].map(|n| names.name(SurfaceId(n))), ["default", "zorpstuff", "goo", "default"]);
+        for i in 0..70_000 {
+            names.id(&format!("s{i}"));
+        }
+        assert_eq!((names.id("one too many"), names.id("goo")), (SurfaceId::DEFAULT, SurfaceId(2)), "full");
     }
 }

@@ -56,6 +56,9 @@ problem at once (sizes > 0 and finite, ramp angle, step count, unique
 camera/spawn/object names, cameras with eye ≠ target, at least one camera
 and one object).
 
+`surface: "stone"` on an object: what its static collider is made of, an open word the host has records for (its collision triangles
+carry the `SurfaceId` of that name); left out: the host's default. An error on a prop (`dynamic`) or with `collide: false`.
+
 ### Actors and props (TS1 part 2, 2026-10-18)
 
 ```ron
@@ -181,6 +184,11 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   host's own equip rules choose the slots. Validation: no empty ids, counts > 0.
 - `player_known` (2026-12-22, flying-spell scene): abilities the player knows on top of their own when the level starts, once
   (host ids, e.g. spells); the first is the one readied. Left out: the player's own. Validation: no empty ids.
+- `effects` (`EffectStands`, 2026-12-22, particle level): `effects: (per_row: 5, spacing: (3.0, 3.0), every_s: 2.5)`, a stand for
+  every particle effect the host has loaded. No list: one more effect is one more stand. More fields, all with defaults: `at` (middle of
+  the front row, on the ground; rows go toward -z), `size` (front stand), `rise` (each row higher), `lift` (effect over its stand), `speed`
+  and `circle` (the upright circle an effect born by the metre is carried on). All play every `every_s`, one that never ends the first half
+  of it. Validation: `per_row` 1..=64, sizes and times > 0, `spacing` wider than a stand.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

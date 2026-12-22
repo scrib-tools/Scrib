@@ -1,0 +1,21 @@
+// A blow on something nobody said what it is made of: a faint puff, no chips, no colour of its own.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "hit_dust", value: (
+    max_distance_m: 25.0,
+    emitters: [
+      (
+        spawn: Burst(6),
+        shape: Cone(radius: 0.03, angle_deg: 60.0),
+        speed: (0.2, 0.8),
+        life_s: (0.3, 0.7),
+        gravity: -0.02,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.04), (1.0, 0.18)],
+        color: [(0.0, (0.42, 0.41, 0.39, 0.22)), (1.0, (0.42, 0.41, 0.39, 0.0))],
+        capacity: 64,
+      ),
+    ],
+  )),
+]

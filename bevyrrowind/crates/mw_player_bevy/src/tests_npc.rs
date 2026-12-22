@@ -21,7 +21,7 @@ use sf_stats_bevy::sf_stats::{ActorKey, StatOwner};
 use super::*;
 use crate::combat::PlayerCombat;
 use crate::npc_fighters::{NPC_FIGHTER_IDS, NpcFighter};
-use crate::tests::{action, app_setup, hold_key, mock};
+use crate::tests::{action, app_on, hold_key, mock};
 use crate::vitals::CombatSheet;
 use crate::vitals::testing::{HEALTH, add_stats, pool_of, sheet};
 
@@ -30,11 +30,11 @@ const NPC_POOLS: [f32; 3] = [25.0, 0.0, 100.0];
 
 /// Hits and deaths, per fixed tick.
 #[derive(Resource, Default)]
-struct Log {
-    hits: Vec<(u32, HitLanded)>,
-    died: Vec<Entity>,
+pub(crate) struct Log {
+    pub(crate) hits: Vec<(u32, HitLanded)>,
+    pub(crate) died: Vec<Entity>,
     /// (tick, mover, move) for every move start.
-    starts: Vec<(u32, Entity, RuleKey)>,
+    pub(crate) starts: Vec<(u32, Entity, RuleKey)>,
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -57,8 +57,13 @@ fn armed() -> (App, Entity) {
 
 /// [`armed`], with `more` in the app.
 pub(crate) fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
+    armed_on(&mw_base::GAME.text("levels/flat-slopes.ron"), more)
+}
+
+/// [`armed_with`] on the level `text`.
+pub(crate) fn armed_on(text: &str, more: impl FnOnce(&mut App)) -> (App, Entity) {
     let sheet_def = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
-    let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
+    let (mut app, player) = app_on(&sf_level::Level::parse(text).expect("the level parses"), 60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
         combat::add(app, Some(sheet_def.clone()), &PlayerClips::default());
         app.init_resource::<Log>()
@@ -495,7 +500,7 @@ fn a_struck_npc_that_fights_back_engages_and_swings_at_the_player() {
 
 /// A creature rig on the biped fixture: one walk clip (1.4 m/s, 1 s) under the full-body slot, played as each of
 /// `slot_clips` with an `attack.hit` key at 0.4 s (the rig's own `Hit` key; 0.56 m of travel to it, under the lunge).
-fn creature_asset(slot_clips: &[&str]) -> Arc<sf_anim_bevy::AnimAsset> {
+pub(crate) fn creature_asset(slot_clips: &[&str]) -> Arc<sf_anim_bevy::AnimAsset> {
     struct OneClip(Clip);
     impl sf_anim_graph::CompileSource for OneClip {
         fn clip(&mut self, reference: &str) -> Result<(sf_bake::ProductKey, Clip), String> {
@@ -521,7 +526,7 @@ fn creature_asset(slot_clips: &[&str]) -> Arc<sf_anim_bevy::AnimAsset> {
 }
 
 /// A wandering creature walker of `skeleton` `dist` m ahead of the player, facing it, its rig `asset` on its body.
-fn creature(app: &mut App, player: Entity, dist: f32, skeleton: &str, asset: Arc<sf_anim_bevy::AnimAsset>) -> Entity {
+pub(crate) fn creature(app: &mut App, player: Entity, dist: f32, skeleton: &str, asset: Arc<sf_anim_bevy::AnimAsset>) -> Entity {
     let root = walker(app, player, dist);
     let body = app.world().get::<CharacterBody>(root).unwrap().body;
     let mut character = app.world().get::<CharacterBody>(root).unwrap().clone();
@@ -532,7 +537,7 @@ fn creature(app: &mut App, player: Entity, dist: f32, skeleton: &str, asset: Arc
 }
 
 /// Waits (a few seconds at most) until `skeleton`'s rig sheet is no longer building off the frame.
-fn wait_rig(app: &mut App, skeleton: &str) {
+pub(crate) fn wait_rig(app: &mut App, skeleton: &str) {
     for _ in 0..2000 {
         frames(app, 1);
         if !app.world().resource::<creature_fighters::CreatureRigs>().building(skeleton) {

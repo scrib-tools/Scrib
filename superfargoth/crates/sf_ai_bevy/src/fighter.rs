@@ -13,6 +13,9 @@
 //!   (Reynolds' arrival: the stick is the distance over the radius, full beyond it), so a fighter at its point stands.
 //! - **The drive drops** (no [`AiCombat`]): the components this module wrote go ([`AiEngaged`] marks them; an engage a
 //!   test level or a script wrote is never touched), and the host may demote the fighter when it is idle.
+//! - **Noticing** ([`wary_fighters`], BG-428): a fighter with no fight reacts to what it hears or half sees by the rule the
+//!   walkers use ([`sf_ai::ReactState`]): Curious turns it to the place, Suspicious also steps toward it, Searching faces it ([`NpcLook`],
+//!   [`NpcSteer`], engaged with nobody). Without it a fighter with its back turned never sees who stands there.
 //! - **The target**: a [`Perceivable`] body (the player) or an [`AiActor`] that is an action character, by its
 //!   `CharacterId`; a target that is not a fighter (a walker) leaves the NPC engaged with nobody.
 //! - **Order**: [`AiFighterSystems`], `FixedUpdate`, after [`crate::AiCombatSystems`]; combat's command step reads it on
@@ -24,9 +27,9 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
-use sf_ai::{CombatMethod, PerceptTarget};
+use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcSteer};
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_coords::WorldPos;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -34,7 +37,8 @@ use sf_tunables_bevy::TunablesAppExt;
 use crate::AiActor;
 use crate::body::{AiBody, loco};
 use crate::combat::{AiCombat, AiCombatSystems};
-use crate::perception::Perceivable;
+use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
+use crate::sight::AiPerceptClock;
 
 pub const ARRIVE_M: Def<f32> = def!(float "ai.combat.arrive_m" = 0.75)
     .range(0.05, 5.0)
@@ -65,6 +69,11 @@ impl Default for AiFighterConfig {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AiEngaged;
 
+/// A fighter's reaction to something noticed ([`wary_fighters`]); while it holds a goal, the [`NpcEngage`], [`NpcLook`] and
+/// [`NpcSteer`] on this entity are the reaction's.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiWary(pub ReactState);
+
 /// The fighter glue on `FixedUpdate`, after [`AiCombatSystems`].
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AiFighterSystems;
@@ -73,7 +82,7 @@ pub struct AiFighterSystems;
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<AiFighterConfig>()
         .configure_sets(FixedUpdate, AiFighterSystems.after(AiCombatSystems))
-        .add_systems(FixedUpdate, engage_fighters.in_set(AiFighterSystems));
+        .add_systems(FixedUpdate, (wary_fighters, engage_fighters).chain().in_set(AiFighterSystems));
     let _ = app.add_tunable(&ARRIVE_M).bind_resource(|c: &mut AiFighterConfig, v| c.arrive_m = v);
 }
 
@@ -103,6 +112,69 @@ type Actors = (
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
 );
+
+type Wary = (
+    Entity,
+    &'static AiAwareness,
+    AiBody,
+    Has<ActionCharacter>,
+    Has<AiCombat>,
+    Option<&'static NpcEngage>,
+    Has<NpcLook>,
+    Option<&'static mut AiWary>,
+);
+
+/// Turns a fighter with no fight to what it noticed (module docs, "Noticing").
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub fn wary_fighters(
+    cfg: Res<AiFighterConfig>,
+    perception: Res<AiPerceptionSettings>,
+    clock: Res<AiPerceptClock>,
+    mut actors: Query<Wary, Or<(With<ActionCharacter>, With<AiWary>)>>,
+    mut commands: Commands,
+) {
+    for (entity, meter, body, fighter, fighting, engage, looking, wary) in &mut actors {
+        // A fight (the drive's, a level's, a script's) or the walkers' own reaction takes over.
+        if !fighter || fighting || engage.is_some_and(|e| e.target.is_some()) {
+            if wary.is_some() {
+                commands.entity(entity).remove::<(AiWary, NpcLook)>();
+            }
+            continue;
+        }
+        let Some(mut wary) = wary else {
+            if meter.0.strongest().is_some() {
+                commands.entity(entity).insert(AiWary::default());
+            }
+            continue;
+        };
+        let pos = loco(body).position;
+        let top = meter.0.strongest();
+        let goal = wary.0.update(&perception.react, top.map(Into::into), pos, clock.clock());
+        let mut e = commands.entity(entity);
+        let (look, to) = match goal {
+            // Past Suspicious a walker searches; a fighter has no search of its own and faces the place.
+            ReactGoal::None => {
+                let Some(top) = top.filter(|t| t.band >= AwarenessBand::Searching) else {
+                    if looking {
+                        e.remove::<(NpcEngage, NpcLook, NpcSteer)>();
+                    }
+                    continue;
+                };
+                (top.last_seen.pos, None)
+            }
+            ReactGoal::Face { toward } => (toward, None),
+            ReactGoal::Investigate { to, then_face } => (then_face, Some(to)),
+        };
+        if engage.is_none() {
+            e.insert(NpcEngage { target: None });
+        }
+        e.insert(NpcLook(look));
+        match to {
+            Some(to) => e.insert(arrive(pos, to, cfg.arrive_m)),
+            None => e.remove::<NpcSteer>(),
+        };
+    }
+}
 
 /// [`AiCombat`] to [`NpcEngage`] and [`NpcSteer`] (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::implicit_hasher)] // system parameters

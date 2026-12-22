@@ -89,6 +89,7 @@ fn range() -> Range {
         .init_asset::<WorldAsset>()
         .init_resource::<WorldspaceRegistry>()
         .init_resource::<Physics>()
+        .init_resource::<sf_controller_bevy::Surfaces>()
         .init_resource::<Ends>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
         .add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))

@@ -14,7 +14,7 @@ use glam::Vec3;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcSteer};
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::MoverParams;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -154,5 +154,39 @@ fn a_target_that_steps_behind_a_fighter_stays_its_target() {
         steps(&mut app, 3600);
         let engaged = app.world().get::<NpcEngage>(npc).is_some_and(|e| e.target == Some(PLAYER_ID));
         assert_eq!(engaged, kept, "keep_m {keep_m}: {:?}", app.world().get::<AiCombat>(npc));
+    }
+}
+
+/// BG-428: a fighter without a fight that hears steps behind its back looks there; one that has no concern about them does not.
+#[test]
+fn a_fighter_with_its_back_turned_looks_to_the_steps_it_hears() {
+    for watchful in [true, false] {
+        let mut app = app();
+        let npc = fighter(&mut app, 1);
+        if watchful {
+            app.world_mut().entity_mut(npc).insert(crate::AiWatchful);
+        }
+        let behind = wpos(Vec3::new(0.0, 0.0, -2.0));
+        player(&mut app, Vec3::new(0.0, 0.0, -2.0));
+        for _ in 0..60 {
+            app.world_mut().write_message(crate::NoiseEvent {
+                kind: sf_ai::NoiseKindId(0),
+                at: behind,
+                loudness_m: 12.0,
+                source: Some(PLAYER),
+                reveals_source: true,
+                notify: None,
+                space: None,
+                tick: 0,
+            });
+            step(&mut app);
+        }
+        let w = app.world();
+        assert_eq!(w.get::<NpcLook>(npc), watchful.then_some(&NpcLook(behind)), "watchful {watchful}");
+        assert_eq!(w.get::<NpcEngage>(npc).is_some(), watchful);
+        // Let the noise be forgotten: only what the reaction wrote goes.
+        steps(&mut app, 60 * 90);
+        let w = app.world();
+        assert!(w.get::<NpcLook>(npc).is_none() && w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none());
     }
 }

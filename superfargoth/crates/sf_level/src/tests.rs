@@ -53,6 +53,17 @@ fn validation_lists_every_problem() {
     assert_eq!(problems.len(), 5, "{problems:#?}");
 }
 
+/// Any word, on whatever stands still and is solid.
+#[test]
+fn a_surface_is_an_open_word_of_a_static_collider() {
+    let with = |words: &str| Level::parse(&SAMPLE.replace("material: Orange", &format!("material: Orange, {words}")));
+    assert_eq!(with("surface: \"zorpstuff\"").unwrap().objects[1].surface.as_deref(), Some("zorpstuff"));
+    assert_eq!(with("").unwrap().objects[1].surface, None);
+    for bad in ["surface: \" \"", "surface: \"goo\", collide: false", "surface: \"goo\", dynamic: 3.0"] {
+        assert!(matches!(with(bad), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1), "{bad}");
+    }
+}
+
 #[test]
 fn normals_follow_the_winding() {
     for shape in shapes() {
@@ -369,5 +380,42 @@ fn equipped_items_parse_default_to_none_and_are_checked() {
     for wrong in [r#"("zz_stick", 0)"#, r#"(" ", 1)"#] {
         let Err(LevelError::Invalid { problems, .. }) = with(wrong) else { panic!("{wrong} accepted") };
         assert_eq!(problems, ["empty player_equipped item or zero count"]);
+    }
+}
+
+/// `effects` needs no list and no number; what would lay stands on each other or never play is refused.
+#[test]
+fn effect_stands_parse_with_defaults_and_are_checked() {
+    let with = |fields: &str| Level::parse(&SAMPLE.replace("objects:", &format!("effects: ({fields}),\n    objects:")));
+    assert_eq!(Level::parse(SAMPLE).unwrap().effects, None);
+    let stands = with("").expect("all defaults").effects.expect("stands");
+    assert_eq!(with("per_row: 5, every_s: 2.5").unwrap().effects, Some(stands), "what the spec says");
+    for bad in ["per_row: 0", "every_s: 0.0", "speed: 0.0", "circle: 0.0", "size: (0.8, 0.0, 0.8)", "rise: -1.0", "spacing: (0.8, 3.0)", "spacing: (3.0, 0.5)"] {
+        assert!(matches!(with(bad), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+    assert!(matches!(with("ids: []"), Err(LevelError::Parse(_))), "no list");
+}
+
+#[test]
+fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
+    let level = Level::parse(&SAMPLE.replace("objects:", "effects: (at: (1.0, 0.0, 2.0)),\n    objects:")).unwrap();
+    let stands = level.effects.unwrap();
+    let boxes: Vec<(Vec3, Vec3)> = (0..12).map(|i| stands.stand(i)).collect();
+    assert_eq!(boxes[2].0, stands.at, "the front row is about its middle");
+    for (i, (foot, size)) in boxes.iter().enumerate() {
+        for (other, theirs) in &boxes[..i] {
+            let (apart, both) = ((*foot - *other).abs(), 0.5 * (*size + *theirs));
+            assert!(apart.x > both.x || apart.z > both.z, "{foot} on {other}");
+        }
+        if let Some((behind, higher)) = boxes.get(i + 5) {
+            assert!(behind.z < foot.z && higher.y > size.y);
+        }
+        assert!(stands.place(i).y > size.y && (stands.place(i) - *foot).x.abs() < 1e-6, "over its stand");
+    }
+    // The way starts at the place, never dips under it, and goes at the speed asked.
+    assert_eq!(stands.way(0.0), Vec3::ZERO);
+    for k in 0..200_u8 {
+        let (a, b) = (stands.way(f32::from(k) * 0.01), stands.way(f32::from(k) * 0.01 + 0.001));
+        assert!(a.y >= 0.0 && ((b - a).length() / 0.001 - stands.speed).abs() < 0.05, "{a} {b}");
     }
 }

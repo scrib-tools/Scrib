@@ -35,11 +35,15 @@
     objects: [
         (name: "floor", shape: Ground(size: (40.0, 40.0))),
         // A 2 m scale post beside the sparring dummy.
-        (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (1.5, 0.0, 1.0), material: White),
+        (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (1.5, 0.0, 1.0), material: White, surface: "wood"),
         // D4 (CB-23): a 0.4 m ledge (x 1.5-4.5, z 4-6; walk up from the west) under townsperson-1, and a wall
         // (west face at x 4.75) 0.75 m behind townsperson-2.
         (name: "ledge", shape: Box(size: (3.0, 0.4, 2.0)), at: (3.0, 0.0, 5.0), material: Blue),
-        (name: "wall", shape: Box(size: (0.3, 2.5, 3.0)), at: (4.9, 0.0, 8.0), material: Grey),
+        (name: "wall", shape: Box(size: (0.3, 2.5, 3.0)), at: (4.9, 0.0, 8.0), material: Grey, surface: "stone"),
+        // To strike (`records/surface_fx.ron`), 6 m behind the start and to its left, clear of every fighter: one of metal, one nobody
+        // named. The wall is stone, the post wood.
+        (name: "strike-metal", shape: Box(size: (0.6, 1.8, 0.6)), at: (-4.0, 0.0, 9.0), material: Dark, surface: "metal"),
+        (name: "strike-unnamed", shape: Box(size: (0.6, 1.8, 0.6)), at: (-6.0, 0.0, 9.0), material: Orange),
         // SK-1 (falls): far from the fighters, 50 stairs of 0.16 / 0.30 (28 deg, under the controller's step-up and
         // slope limits) climb north from z 19 to an 8 m deck (x -17..-11, z -2..4); its sides are open, an 8 m drop
         // (fall damage from ~5.7 m, `fFallDamageDistanceMin`). Reach: `sparring_lab` test `the_fall_ledge_is_climbable_and_hurts`.

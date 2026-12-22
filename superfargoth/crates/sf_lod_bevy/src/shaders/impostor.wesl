@@ -9,7 +9,8 @@
 // prepass, or the switch off) this pass tests alpha and dither itself.
 
 import super::impostor_common;
-import super::impostor_common::{params, rotate_y, far_map, far_sampler};
+import super::impostor_common::{params, far_map, far_sampler};
+import super::octa::rotate_y;
 import super::far_shadow_map::far_map_shadow;
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},

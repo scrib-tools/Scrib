@@ -138,7 +138,7 @@ light one; does the camera shake support the hit without blurring the target.
 
 - VFX tags play since CHAIN-2b slice 4 ([particles](particles.md) "Who asks"). Rows are `sf.combat.hit_feel` records; one without a `tier`
   counts for all, field by field under the rows that name one.
-- Morrowind's blood type per creature (sparks for some creatures) is not sourced here: the adapter starts with one `blood` tag.
+- Morrowind's blood type per creature: built 2026-12-22, a struck material of its own (`combat-adapter.md` "Material").
 
 ## As built (C29, 2026-12-01)
 

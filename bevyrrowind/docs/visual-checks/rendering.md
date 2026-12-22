@@ -1,6 +1,6 @@
 # Visual checks: rendering
 
-Open visual checks: far field, ghostfence, DLSS, render order, synthetic scenes (FF, GF, DL, RO). Index and how-to: [`../visual-checks.md`](../visual-checks.md).
+Open visual checks: far field, ghostfence, DLSS, render order, synthetic scenes, particles (FF, GF, DL, RO, FX). Index and how-to: [`../visual-checks.md`](../visual-checks.md).
 
 ## Far field (superfargoth `far-field.md`, "Measured on Morrowind")
 
@@ -454,3 +454,15 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   Balmora: "different tonemappings had advantages and inconvenients, I liked ACES as it brings contrast but it lacks color a bit (and tends
   to crush a bit the blacks). I guess finetuning will be for later." Look sliders not used.
 - Status: switches confirmed; defaults unchanged until the fine-tuning sitting (in a real place, never the grey level).
+
+## Particle effects (superfargoth `particles.md`)
+
+### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
+- Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
+  in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.
+- Do: Insert: Go to camera `left`, `middle`, `right`; Particle effects on / off; How many particles. The first round waits for the shaders.
+  Spell effects are white here (in play the spell's colour), splashes play without water.
+- Questions: (1) Does each read as what it is meant to be? (2) Right size against its 0.8 m wide stand? (3) No glare, and smoke, dust and
+  drops fit the light? (4) Does each end softly, no popping or flicker?
+- Log: `level: <n> particle effects on stands`, no `particle effects:` warning or error. Cost: console, camera still: `ab fx.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/effects_tests.rs`. Not proven: the look. Status: awaiting owner.

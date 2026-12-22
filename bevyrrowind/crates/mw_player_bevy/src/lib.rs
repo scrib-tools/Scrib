@@ -68,6 +68,7 @@ pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;
 pub mod shot_aim;
+mod surface_fx;
 pub mod swim_keys;
 pub mod takeover;
 pub mod vitals;
@@ -369,6 +370,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     let reach_m = activate_reach_m(db.as_deref());
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
+    surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
     poise::add(app, db.clone());
@@ -1468,6 +1470,8 @@ mod tests_files;
 mod tests_combat;
 #[cfg(test)]
 mod tests_hit_fx;
+#[cfg(test)]
+mod tests_surface_fx;
 #[cfg(test)]
 mod tests_npc;
 #[cfg(test)]

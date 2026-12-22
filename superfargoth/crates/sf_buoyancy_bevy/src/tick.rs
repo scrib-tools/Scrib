@@ -38,6 +38,8 @@ pub(crate) struct Entry {
     pub point: WorldPos,
     /// Downward speed relative to the water, m/s (before this tick's forces).
     pub speed: f32,
+    /// Its own downward speed, m/s.
+    pub fall: f32,
     pub mass: f32,
 }
 
@@ -100,8 +102,8 @@ pub(crate) fn run<F: DerefMut<Target = Floater>>(world: &mut PhysicsWorld, cx: &
         stats.active += 1;
         let was_wet = b.wet;
         let id = b.id;
-        if let Some((point, speed, mass)) = float(world, cx, b, dt, g, scratch, &mut stats).filter(|_| !was_wet) {
-            scratch.entries.push(Entry { floater: c.floater, body: id, point, speed, mass });
+        if let Some(Wet { point, speed, fall, mass }) = float(world, cx, b, dt, g, scratch, &mut stats).filter(|_| !was_wet) {
+            scratch.entries.push(Entry { floater: c.floater, body: id, point, speed, fall, mass });
         }
     }
     scratch.candidates = candidates;
@@ -132,10 +134,17 @@ fn in_water(world: &PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, stats: &mut Bu
     Some(cx.focus.map_or(0.0, |f| f.delta(centre).length_squared()))
 }
 
-/// Samples `b`'s pontoons, keeps it awake while the water moves, and pushes it if awake. Returns
-/// where it touches the water, its downward speed relative to the water and its mass when some
+/// Where a body touches the water, its downward speed against it and its own, m/s, and its mass, kg.
+struct Wet {
+    point: WorldPos,
+    speed: f32,
+    fall: f32,
+    mass: f32,
+}
+
+/// Samples `b`'s pontoons, keeps it awake while the water moves, and pushes it if awake. `Some` when some
 /// pontoon was submerged this tick (the caller keeps the ones that were dry the tick before).
-fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f32, scratch: &mut Scratch, stats: &mut BuoyancyStats) -> Option<(WorldPos, f32, f32)> {
+fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f32, scratch: &mut Scratch, stats: &mut BuoyancyStats) -> Option<Wet> {
     let (Some(pose), Some((com, _)), Some((lin, spin)), Some(mass)) = (world.pose(b.id), world.mass_center(b.id), world.velocity(b.id), world.mass(b.id)) else {
         return None;
     };
@@ -214,5 +223,5 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
     let up = (wet_height / f64::from(wet_volume) - centre.to_f64().y) as f32;
     // The real mass when the host gave a density (simulated masses are clamped).
     let real_mass = b.density.map_or(mass, |d| d * volume);
-    Some((centre.offset(Vec3::Y * up), (wet_vy / wet_volume - lin.y).max(0.0), real_mass))
+    Some(Wet { point: centre.offset(Vec3::Y * up), speed: (wet_vy / wet_volume - lin.y).max(0.0), fall: (-lin.y).max(0.0), mass: real_mass })
 }
