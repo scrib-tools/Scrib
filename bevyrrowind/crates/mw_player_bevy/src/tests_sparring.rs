@@ -880,6 +880,29 @@ fn a_load_saved_while_knocked_down_gets_up_and_walks() {
     assert!(walked > 0.5, "the player walks after the load: {walked:.2} m");
 }
 
+/// BG-404: continued from the main menu, a save's body found no player to go on and waited for the first door, which put
+/// the player at the save's coordinates in the world behind it. A door goes to its own marker.
+#[test]
+fn a_door_never_takes_a_saved_body_left_over_from_a_load() {
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(5);
+    let w = s.app.world();
+    let saved = (w.get::<ActionCharacter>(s.player).unwrap().state.clone(), w.get::<ActionBody>(s.player).unwrap().loco.clone());
+    let behind = saved.1.position.offset(Vec3::new(300.0, 9.0, -240.0));
+    s.app
+        .insert_resource(PlayerMode { on: true, paused: false, body: Some(s.player), last_ground: None })
+        .init_resource::<ArrivalSpot>()
+        .insert_resource(RestoreBody(Some(saved)))
+        .add_message::<TravelArrived>()
+        .add_systems(Update, arrive);
+    let to = sf_world::Location::new(mw_world::ids::exterior(), behind.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
+    s.app.world_mut().write_message(TravelArrived { traveler: s.cam, to, rotation: Quat::IDENTITY, reload: false });
+    s.app.update();
+    let feet = s.app.world().get::<ActionBody>(s.player).unwrap().loco.position;
+    assert!(feet.delta_f32(behind).length() < 0.5, "at the door's marker: {:?}", feet.to_f64());
+    assert!(s.app.world().resource::<RestoreBody>().0.is_none(), "and nothing is left for the next door");
+}
+
 /// C2c2: a killing blow on a fighter that refills (the sparring bout) goes down the knockdown's way (a death has no
 /// entry of its own; terminal) and gets up once its clip has played, alive again.
 #[test]

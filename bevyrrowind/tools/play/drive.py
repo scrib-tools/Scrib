@@ -138,13 +138,17 @@ def find(word, exact=False):
     return same or (None if exact else next((t for t in all_ if w in t[2].lower()), None))
 
 
+def click_at(x, y):
+    ex('move_mouse', position=[x, y])
+    time.sleep(.1)
+    ex('click_mouse', button='Left')
+    time.sleep(.25)
+
+
 def click(word, exact=False, wait=8):
     f = until(lambda: find(word, exact), wait)
     if f:
-        ex('move_mouse', position=[f[1], f[0]])
-        time.sleep(.25)
-        ex('click_mouse', button='Left')
-        time.sleep(.5)
+        click_at(f[1], f[0])
     return bool(f)
 
 
@@ -155,8 +159,8 @@ def press(*keys, ms=120):
 
 def boxes():
     """Tutorial messages come at their own time and hold the keys: a player clicks Ok."""
-    while click('Ok', True, wait=.3):
-        pass
+    while (ok := find('Ok', True)):
+        click_at(ok[1], ok[0])
 
 
 def key(k, wait=1.0):
@@ -295,10 +299,15 @@ def through(door, behind, seconds=300):
     """Walks to a door, opens it with E, and waits until the player stands on its other side."""
     if not walk(door, 1.4, seconds):
         return False
-    for up in (0, .6, -.6):
+    for up in (0, .6, -.6, 0, .6):
         look([door[0], door[1] + up, door[2]])
         key('KeyE', .5)
-        if until(lambda: in_world() and math.dist(feet(), behind) < 6, 25):
+        there = lambda: in_world() and math.dist(feet(), behind) < 6
+        until(lambda: there() or find('Goodbye', True), 25)
+        if there():
             time.sleep(1)
             return True
+        if click('Goodbye', True, wait=.5):  # somebody stands in the doorway: step aside and try again
+            press('KeyA' if up else 'KeyD', ms=500)
+            walk(door, 1.4, 10)
     return False
