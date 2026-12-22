@@ -104,7 +104,7 @@ mod tests {
         assert!((over - EYE_M).abs() < 1e-6 && (eye.x, eye.z) == (x, -y) && target.y > eye.y, "{eye} {target}");
 
         let prm = Params { focus: Some([x, y]), ..Params::default() };
-        let clear = Params { start_clear_m: prm.start_clear_m + 60.0, ..prm };
+        let roomy = Params { start_clear_m: prm.start_clear_m + 60.0, ..prm };
         let libs = Arc::new(libs());
         let content = own_scatter(&dir, &shown, Some([x, y]), &prm, Some(libs.clone())).expect("content");
         assert!(content.placements.is_empty() && content.extra.len() == 4 && content.extra.iter().all(|(_, l)| !l.is_empty()));
@@ -115,8 +115,8 @@ mod tests {
             c.all().map(|p| p.transform.pos.to_f64()).filter(|p| (p.x - eye.x).hypot(p.z - eye.z) < r).count()
         };
         assert_eq!(near(&content, prm.start_clear_m), 0);
-        let wide = own_scatter(&dir, &shown, Some([x, y]), &clear, Some(libs)).unwrap();
-        assert!(near(&content, clear.start_clear_m) > 0 && near(&wide, clear.start_clear_m) == 0, "the clear radius is read");
+        let wide = own_scatter(&dir, &shown, Some([x, y]), &roomy, Some(libs)).unwrap();
+        assert!(near(&content, roomy.start_clear_m) > 0 && near(&wide, roomy.start_clear_m) == 0, "the clear radius is read");
 
         let bake = HashMap::new();
         let index = content_index(&ext, Some(&content), &content_models(Some(&content), &bake));
@@ -126,8 +126,8 @@ mod tests {
         assert!(line.contains(&format!("canopy {}", content.extra[1].1.len())), "{line}");
 
         // No rock libraries: the plants alone.
-        let bare = own_scatter(&dir, &shown, None, &prm, None).unwrap();
-        assert!(bare.extra[0].1.is_empty() && !bare.extra[1].1.is_empty());
+        let rockless = own_scatter(&dir, &shown, None, &prm, None).unwrap();
+        assert!(rockless.extra[0].1.is_empty() && !rockless.extra[1].1.is_empty());
         std::fs::remove_dir_all(dir.join("scatter")).unwrap();
         assert!(own_scatter(&dir, &shown, None, &prm, None).is_none());
     }

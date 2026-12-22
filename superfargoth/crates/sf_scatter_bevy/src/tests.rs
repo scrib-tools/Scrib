@@ -136,7 +136,7 @@ fn drawn(app: &mut App) -> ([usize; 3], std::collections::HashSet<PlacementId>) 
     let mut out = [0; 3];
     for r in app.world_mut().query_filtered::<&VisibilityRange, With<Mesh3d>>().iter(app.world()) {
         let end = r.end_margin.start;
-        out[if end < 200.0 { 2 } else if end < 600.0 { 1 } else { 0 }] += 1;
+        out[usize::from(end < 600.0) + usize::from(end < 200.0)] += 1;
     }
     (out, app.world().resource::<Solid>().0.clone())
 }

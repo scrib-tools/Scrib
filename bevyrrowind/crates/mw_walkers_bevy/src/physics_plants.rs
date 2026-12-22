@@ -16,12 +16,12 @@ use sf_worldgen::standin::{StandinLook, trunk};
 
 /// A shape loader that answers the model ids of `looks` with their trunks (`None` for one without) and passes every
 /// other id to `inner`.
-pub fn plant_shapes(inner: ShapeLoader, looks: HashMap<VfsPath, StandinLook>) -> ShapeLoader {
+pub fn plant_shapes(inner: ShapeLoader, looks: impl IntoIterator<Item = (VfsPath, StandinLook)>) -> ShapeLoader {
     let looks: HashMap<String, StandinLook> = looks.into_iter().map(|(id, l)| (id.as_str().to_owned(), l)).collect();
     Arc::new(move |model: &str| match looks.get(model) {
         Some(look) => {
             let m = trunk(look)?;
-            let triangles: Vec<[u32; 3]> = m.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+            let triangles = m.indices.as_chunks::<3>().0.to_vec();
             let surfaces = vec![SurfaceId::DEFAULT; triangles.len()];
             StaticShape::new(&CollisionMesh { positions: m.positions, triangles, surfaces }).map(Arc::new)
         }
@@ -30,7 +30,7 @@ pub fn plant_shapes(inner: ShapeLoader, looks: HashMap<VfsPath, StandinLook>) ->
 }
 
 /// Makes the plants of `class` solid by the trunks of `looks`. Call after [`super::add`]; without physics nothing.
-pub fn add_plant_shapes(app: &mut App, class: PlacementClass, looks: HashMap<VfsPath, StandinLook>) {
+pub fn add_plant_shapes(app: &mut App, class: PlacementClass, looks: impl IntoIterator<Item = (VfsPath, StandinLook)>) {
     let Some(inner) = app.world().get_resource::<PhysicsShapeSource>().map(|s| s.0.clone()) else { return };
     let hook = move |spawners: Option<ResMut<PlacementSpawners>>| {
         if let Some(mut s) = spawners {

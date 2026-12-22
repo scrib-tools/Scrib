@@ -69,24 +69,9 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         eprintln!("warning: world:{dir}: guide sea level {} m, the game's sea is at 0 m", g.sea_level_m);
     }
     let [sx, sh, sz] = tiles.summit();
-    let [x0, z0, x1, z1] = tiles.extent_m();
     let prm = *tiles.params();
     let lift = CLOUD_BASE_LIFT_M.default_value();
-    let label = format!(
-        "worldgen world: {dir}, {}x{} @ {} m, x {x0:.0}..{x1:.0} m, z {z0:.0}..{z1:.0} m, sea {} m, summit {sh:.0} m at \
-         ({sx:.0}, {sz:.0}); runtime filter {} octaves {}..{} m, max {} m, band {:?} samples/wavelength; clouds +{lift:.0} m; \
-         terrain fill {}",
-        g.w,
-        g.h,
-        g.spacing_m,
-        g.sea_level_m,
-        prm.octaves,
-        prm.wavelength_m,
-        prm.wavelength_m / prm.lacunarity.powi(i32::try_from(prm.octaves).unwrap_or(1) - 1),
-        prm.max_amplitude_m,
-        tiles.settings().band_samples,
-        if gpu { format!("GPU (CPU twin on {} threads)", tiles.settings().twin_threads) } else { "CPU tiles (G1 arm)".into() },
-    );
+    let label = world_label(&tiles, dir, lift, gpu);
     println!("{label}");
     let mut ground = |x: f64, z: f64| f64::from(tiles.height(x, z, 0));
     // The filter the world is shown with: see `base` below.
@@ -173,6 +158,28 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         roads,
     });
     mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
+}
+
+/// The start line of [`WorldgenSetup::label`].
+fn world_label(tiles: &GuideTiles, dir: &str, lift: f32, gpu: bool) -> String {
+    let (g, prm) = (tiles.guide(), tiles.params());
+    let [sx, sh, sz] = tiles.summit();
+    let [x0, z0, x1, z1] = tiles.extent_m();
+    format!(
+        "worldgen world: {dir}, {}x{} @ {} m, x {x0:.0}..{x1:.0} m, z {z0:.0}..{z1:.0} m, sea {} m, summit {sh:.0} m at \
+         ({sx:.0}, {sz:.0}); runtime filter {} octaves {}..{} m, max {} m, band {:?} samples/wavelength; clouds +{lift:.0} m; \
+         terrain fill {}",
+        g.w,
+        g.h,
+        g.spacing_m,
+        g.sea_level_m,
+        prm.octaves,
+        prm.wavelength_m,
+        prm.wavelength_m / prm.lacunarity.powi(i32::try_from(prm.octaves).unwrap_or(1) - 1),
+        prm.max_amplitude_m,
+        tiles.settings().band_samples,
+        if gpu { format!("GPU (CPU twin on {} threads)", tiles.settings().twin_threads) } else { "CPU tiles (G1 arm)".into() },
+    )
 }
 
 /// GR-1b: the road ribbons' textures, from the content's road `LTEX` records (`worldgen-site.toml` `[roads]`,
