@@ -306,7 +306,7 @@ fn a_game_saved_with_the_bow_drawn_loads_without_a_shot() {
     rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
     rig.ticks(90);
     let saved = rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.clone();
-    let mut fresh = Rig::new(true, "blunt_twig");
+    let fresh = Rig::new(true, "blunt_twig");
     let loco = fresh.app.world().get::<ActionCharacter>(fresh.body).unwrap().state.mov;
     assert_ne!(saved.mov, loco);
     rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler = sf_action::InputSampler::new();
