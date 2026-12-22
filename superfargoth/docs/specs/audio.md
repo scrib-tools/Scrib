@@ -95,14 +95,23 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   Wwise caps stacking with a maximum ducking volume); a duck on a bus ducks its children. The
   framework ships no rules; the content adds them (`AudioDucking`). Activity is read from voice
   levels, not output gains, so a duck can never trigger itself.
-- **Music** (`sf_audio::MusicPlayer`): playlists keyed by generic mood tags (the content names them,
-  e.g. explore and battle); `request(Some(tag))` each frame from game state. A mood change
-  crossfades over `crossfade_s` (default `MUSIC_FADE_S` = 3 s) with the equal-power law
-  (`equal_power`, tonal material would dip with a linear one); a finished track starts the next from
-  a shuffle bag (each track once per bag, no repeat across bags); `min_hold_s` stops mood flicker
-  (debouncing combat start/end is the game's rule, e.g. hold battle a few seconds after the last
-  hostile). Pure: the plugin plays `MusicCommand::{Start, Stop}`, sets gains from `voices()`, and
-  reports a drained sink with `finished`. Music runs on real time (plays in menus).
+- **Music** (`sf_audio::MusicPlayer`): playlists keyed by generic mood tags; `request(Some(tag))` each frame. A mood
+  change crossfades over `crossfade_s` (`audio.music.crossfade_s`, 3 s) with the equal-power law (`equal_power`, tonal
+  material would dip with a linear one); a finished track starts the next from a shuffle bag (each track once per bag, no
+  repeat across bags); `min_hold_s` stops mood flicker. A mood without a playable track changes nothing. Pure: the plugin
+  plays `MusicCommand::{Start, Stop}`, sets gains from `voices()`, and reports a drained sink with `finished`. Music runs
+  on real time (plays in menus).
+- **Moods** (`sf_audio::MusicMoods`, records `sf.audio.music`, id = the mood's name): `folders` and `tracks` it plays, `when`
+  it applies (`Always`, `Fighting`, `Dead`), `priority`, `once` (one track, then the next mood that applies; again once it
+  stopped applying). Of the moods that apply and have a track, the highest priority is wanted; none: silence. `Fighting`
+  applies until `audio.music.battle_hold_s` (5 s) after the last enemy stopped, so a fight's short breaks do not switch the
+  music. The game only says what is true (`sf_audio_bevy::MusicFacts`). `audio.music.battle` (off) switches `Fighting` and
+  `Dead`. Compared with OpenMW (`files/data-mw/scripts/omw/music/{music,helpers}.lua`, `files/data/scripts/omw/music/actor.lua` at
+  4e718b50): the same playlists by priority, a fighter counts until it is dead or out of processing range, the death track
+  plays once over everything and then the active playlist goes on, an empty playlist never counts. Ours adds the hold (OpenMW
+  has none) and keeps moods in records. No layers or stingers (Wwise, FMOD): a later step.
+  Decided by the agents, owner to confirm: one switch for fight and death, the 5 s hold, the death track over a fight's, then
+  whatever applies; only fights against the player count.
 - **Footsteps** (`sf_audio::FootstepMap`, `StrideTimer`): (animation event, surface tag) -> cue,
   falling back to the event's any-surface entry; event names come from animation text keys /
   notifies, surface tags from the host's ground query; both are content strings. `StrideTimer` is

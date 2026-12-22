@@ -57,6 +57,8 @@ pub mod sparring_lab;
 pub mod steps;
 pub mod street_life;
 #[cfg(test)]
+mod fight_music_tests;
+#[cfg(test)]
 mod live;
 #[cfg(test)]
 mod turns_tests;

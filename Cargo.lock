@@ -5098,6 +5098,7 @@ dependencies = [
 name = "mw_audio_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_audio",
@@ -5111,26 +5112,36 @@ dependencies = [
  "mw_actors",
  "mw_anim",
  "mw_audio",
+ "mw_base",
+ "mw_boot_bevy",
  "mw_doors_bevy",
+ "mw_game_core",
  "mw_interaction",
+ "mw_records",
  "mw_rpg",
  "mw_walkers_bevy",
  "mw_world",
  "sf_action_bevy",
+ "sf_ai",
+ "sf_ai_bevy",
  "sf_anim",
  "sf_anim_bevy",
  "sf_audio",
  "sf_audio_bevy",
  "sf_character",
  "sf_character_bevy",
+ "sf_combat_bevy",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_death_bevy",
+ "sf_ids",
  "sf_interaction_bevy",
  "sf_records",
  "sf_rpg",
  "sf_script",
  "sf_script_bevy",
+ "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",
@@ -5486,6 +5497,7 @@ dependencies = [
  "sf_anim",
  "sf_app_bevy",
  "sf_atmos_bevy",
+ "sf_audio",
  "sf_bigworld",
  "sf_calendar",
  "sf_camera_bevy",
@@ -5940,6 +5952,7 @@ dependencies = [
  "mw_world",
  "semver",
  "sf_ai",
+ "sf_audio",
  "sf_base",
  "sf_calendar",
  "sf_combat",
@@ -8558,7 +8571,9 @@ dependencies = [
 name = "sf_audio"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sf_records",
+ "sf_tunables",
 ]
 
 [[package]]
@@ -8580,6 +8595,7 @@ dependencies = [
  "sf_diag_bevy",
  "sf_physics_bevy",
  "sf_records",
+ "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_vfs",

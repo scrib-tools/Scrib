@@ -1,0 +1,19 @@
+// The controls of the fight music level (scene `level-fight-music`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Fight music",
+  sections: [
+    ( name: "Music", rows: [
+      Toggle( id: "battle", label: "Music follows the fight", tunable: "audio.music.battle" ),
+      Slider( id: "hold", label: "Plays on after the fight", tunable: "audio.music.battle_hold_s", min: 0, max: 60, step: 1, unit: "s" ),
+      Slider( id: "crossfade", label: "Crossfade", tunable: "audio.music.crossfade_s", min: 0, max: 30, step: 0.5, unit: "s" ),
+      Slider( id: "min-hold", label: "Each mood plays at least", tunable: "audio.music.min_hold_s", min: 0, max: 120, step: 5, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "AU-7", look_for: "F draws the sword; strike the guard until it fights, then kill it; again, and let it kill you", questions: [
+      "Does the music change to battle music soon after the guard starts to fight?",
+      "Does it go back to calm music a few seconds after the guard is dead, without a hard cut?",
+      "When you die, does the death music play once?",
+    ]),
+  ],
+)

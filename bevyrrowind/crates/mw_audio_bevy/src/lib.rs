@@ -10,8 +10,8 @@
 //!   get a `LoopEmitter` child when their cell's near level spawns (a placement-spawner hook,
 //!   like `scripts.rs`'s); they unload with the cell. `emitter_census` logs how many are loaded
 //!   and audible.
-//! - Music: explore by default; battle while [`CombatMusic`] says a hostile fights the player,
-//!   held 5 s after (`mw_audio::MusicMood`). Nothing sets the flag before Phase 3 combat.
+//! - Music ([`music`]): the moods of the `sf.audio.music` records, by whether somebody fights the player and whether the
+//!   player is dead.
 //! - Footsteps: animated movers near the listener step on their clips' `SoundGen` text keys (the
 //!   graph's `footstep` events); movers without an animator fall back to a `StrideTimer`. The
 //!   sound follows the vanilla boots weight rule (`Footwear`).
@@ -27,6 +27,8 @@
 //!   straight to Done).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
+mod music;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -38,10 +40,10 @@ use bevy_log::{debug, info};
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
-use mw_audio::{Footwear, MusicMood};
+use mw_audio::Footwear;
 use mw_interaction::{DefaultAction, runs_default};
 use sf_audio::{FootstepMap, Foot, StrideTimer};
-use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, Music, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
+use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
 use sf_action_bevy::ActionBody;
 use sf_anim_bevy::AnimEvent;
 use sf_character_bevy::ViewArms;
@@ -56,22 +58,12 @@ const STEP_RANGE_M: f32 = 15.0;
 /// Per-frame travel above this is a teleport or an origin shift, not a step.
 const STEP_JUMP_M: f32 = 3.0;
 
-/// The hook for the battle music rule: combat sets it while any hostile is in combat with the
-/// player (Phase 3). Until then it stays false and the music explores.
-#[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct CombatMusic {
-    pub hostile_in_combat: bool,
-}
-
 /// What the glue systems need from `mw_audio`.
 #[derive(Resource)]
 struct MwAudio {
     doors: HashMap<RecordId, mw_audio::DoorSounds>,
     footsteps: FootstepMap,
 }
-
-#[derive(Resource, Default)]
-struct Mood(MusicMood);
 
 /// A walking body's footsteps: a mover's or an action body's (the player, fighters). The distance ones are a mover's
 /// without an animator.
@@ -93,28 +85,19 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
         sounds.doors.len(),
         sounds.emitters.len()
     );
-    let mut music = Music::default();
-    for (tag, tracks) in mw_audio::vfs_playlists(vfs) {
-        info!("audio: playlist {tag}: {} tracks", tracks.len());
-        music.0.set_playlist(tag, tracks);
-    }
     let emitters = Arc::new(sounds.emitters);
     // The volume sliders of the options screen (`sf_ui` audio page) feed the mixer live.
     let files = Some(sf_vfs::SharedVfs::new(Arc::clone(vfs)));
     app.add_plugins((SfAudioPlugin { bank: sounds.bank, playback: true, vfs: files }, sf_audio_bevy::settings::SettingsAudioPlugin))
         .insert_resource(AudioCues(sounds.cues))
-        .insert_resource(music)
         .insert_resource(MwAudio { doors: sounds.doors, footsteps: sounds.footsteps })
         .add_message::<sf_interaction_bevy::UseApproved>()
         .add_message::<sf_interaction_bevy::DoorChanged>()
-        .init_resource::<CombatMusic>()
-        .init_resource::<Mood>()
         .add_systems(PostStartup, move |spawners: Option<ResMut<PlacementSpawners>>| hook_emitters(spawners, &emitters))
         .add_systems(
             Update,
             (
                 attach_listener,
-                music_mood,
                 door_sounds.after(sf_interaction_bevy::ActivationSystems::Default),
                 swing_door_sounds.after(sf_interaction_bevy::DoorSystems::Default),
                 add_footsteps,
@@ -124,6 +107,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
             )
                 .before(sf_audio_bevy::AudioSystems),
         );
+    if let Some(db) = &db {
+        music::add(app, db, vfs);
+    }
     #[cfg(feature = "dev")]
     if let Some(db) = db {
         app.insert_resource(Boots { rules: mw_actors::equip::EquipRules::from_db(&db), db: Arc::clone(&db) })
@@ -146,13 +132,6 @@ pub fn merge_bank(app: &mut App, bank: &sf_audio::SoundBank) {
 fn attach_listener(mut commands: Commands, cams: Query<Entity, (With<mw_doors_bevy::DoorUser>, Without<SpatialListener>)>) {
     for cam in &cams {
         commands.entity(cam).insert(SpatialListener::new(0.2));
-    }
-}
-
-fn music_mood(time: Res<Time<Real>>, combat: Res<CombatMusic>, mut mood: ResMut<Mood>, mut music: ResMut<Music>) {
-    let tag = mood.0.update(time.delta_secs(), combat.hostile_in_combat);
-    if music.0.playing() != Some(tag) {
-        music.0.request(Some(tag));
     }
 }
 
@@ -779,6 +758,8 @@ pub mod voices {
     }
 }
 
+#[cfg(test)]
+mod music_tests;
 #[cfg(test)]
 mod door_tests;
 

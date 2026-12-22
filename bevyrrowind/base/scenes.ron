@@ -1144,6 +1144,15 @@
             checks: ["CB-26"],
         ),
         (
+            name: "level-fight-music",
+            level: "fight-music",
+            hour: 12.0,
+            description: "Greybox for the music of a fight: the player with a sword 6 m in front of a guard who fights back (camera: behind; F draws the sword, Insert kit panel: on / off, how long it plays on, crossfade)",
+            look_for: "the log says `audio: music music/battle/...` once the guard fights, `music/explore/...` about 5 s after the fight, `music/special/mw_death.mp3` when the player dies",
+            flags: ["--weather", "clear", "--set", "audio.music.battle=true"],
+            checks: ["AU-7"],
+        ),
+        (
             name: "level-particles",
             level: "particles",
             hour: 19.0,

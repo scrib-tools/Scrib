@@ -31,7 +31,11 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_actors = { workspace = true, optional = true }
 mw_anim.workspace = true
 mw_audio.workspace = true
+# The records as last saved (dev builds): the music's moods.
+mw_boot_bevy.workspace = true
 mw_doors_bevy.workspace = true
+# The player's key: who fights the player.
+mw_game_core.workspace = true
 # Door sounds play on approved uses (IN32c2b).
 mw_interaction.workspace = true
 mw_rpg = { workspace = true, optional = true }
@@ -40,12 +44,17 @@ mw_walkers_bevy = { workspace = true, optional = true }
 mw_world.workspace = true
 # The player and fighters walk as action bodies, everybody else as movers.
 sf_action_bevy.workspace = true
+# Who fights whom, and the player's death: the music's moods.
+sf_ai.workspace = true
+sf_ai_bevy.workspace = true
 sf_anim_bevy.workspace = true
 sf_audio.workspace = true
 sf_audio_bevy = { workspace = true, features = ["settings"] }
 # Whose step an animator's event is: a first-person view's own arms step for nobody.
 sf_character_bevy.workspace = true
+sf_combat_bevy.workspace = true
 sf_controller_bevy.workspace = true
+sf_death_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg = { workspace = true, optional = true }
@@ -58,6 +67,11 @@ tes3 = { workspace = true, features = ["esp"], optional = true }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+bevy = { workspace = true }
+mw_base.workspace = true
+mw_records.workspace = true
+sf_ids.workspace = true
+sf_tunables_bevy.workspace = true
 bevy_camera.workspace = true
 sf_anim.workspace = true
 sf_controller.workspace = true

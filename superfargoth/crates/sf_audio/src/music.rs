@@ -6,9 +6,6 @@ use std::collections::HashMap;
 
 use crate::{Rng, fade_toward};
 
-/// Seconds of a mood-change crossfade (old track out, new track in).
-pub const MUSIC_FADE_S: f32 = 3.0;
-
 /// Identifies one playing track instance.
 pub type MusicVoiceId = u32;
 
@@ -34,6 +31,9 @@ struct Playlist {
     tracks: Vec<String>,
     bag: Vec<usize>,
     last: Option<usize>,
+    /// One track, then the list is [`Playlist::spent`].
+    once: bool,
+    spent: bool,
 }
 
 /// Mood-driven music state machine.
@@ -65,17 +65,42 @@ impl MusicPlayer {
             since_switch_s: 0.0,
             rng: Rng::new(seed),
             out: Vec::new(),
-            crossfade_s: MUSIC_FADE_S,
-            min_hold_s: 0.0,
+            crossfade_s: crate::MUSIC_CROSSFADE_S.default_value(),
+            min_hold_s: crate::MUSIC_MIN_HOLD_S.default_value(),
         }
     }
 
     /// Sets a mood's tracks (VFS paths). Replacing a playlist does not stop what is playing.
     pub fn set_playlist(&mut self, tag: &str, tracks: Vec<String>) {
-        self.playlists.insert(tag.to_owned(), Playlist { tracks, bag: Vec::new(), last: None });
+        self.playlists.insert(tag.to_owned(), Playlist { tracks, ..Playlist::default() });
     }
 
-    /// The mood the game wants now (`None` = silence). Cheap to call every frame.
+    /// Whether `tag` plays one track and then no more until [`Self::rearm`].
+    pub fn set_once(&mut self, tag: &str, once: bool) {
+        if let Some(list) = self.playlists.get_mut(tag) {
+            list.once = once;
+        }
+    }
+
+    /// A list that played its one track may play again.
+    pub fn rearm(&mut self, tag: &str) {
+        if let Some(list) = self.playlists.get_mut(tag) {
+            list.spent = false;
+        }
+    }
+
+    /// `tag` has a track to play now.
+    pub fn can_play(&self, tag: &str) -> bool {
+        self.playlists.get(tag).is_some_and(|l| !l.tracks.is_empty() && !l.spent)
+    }
+
+    /// Forgets every mood's tracks. What is playing plays on.
+    pub fn clear_playlists(&mut self) {
+        self.playlists.clear();
+    }
+
+    /// The mood the game wants now (`None` = silence). A mood that [cannot play](Self::can_play) changes nothing. Cheap to
+    /// call every frame.
     pub fn request(&mut self, tag: Option<&str>) {
         if self.wanted.as_deref() != tag {
             self.wanted = tag.map(str::to_owned);
@@ -99,7 +124,13 @@ impl MusicPlayer {
         self.voices.remove(i);
         self.out.push(MusicCommand::Stop { voice });
         if was_current && let Some(tag) = self.playing.clone() {
-            self.start(&tag, 1.0);
+            match self.playlists.get_mut(&tag).filter(|l| l.once) {
+                Some(list) => {
+                    list.spent = true;
+                    self.playing = None;
+                }
+                None => self.start(&tag, 1.0),
+            }
         }
     }
 
@@ -123,7 +154,8 @@ impl MusicPlayer {
     pub fn tick(&mut self, dt: f32) -> Vec<MusicCommand> {
         self.since_switch_s += dt.max(0.0);
         let held = self.playing.is_none() || self.wanted.is_none() || self.since_switch_s >= self.min_hold_s;
-        if self.wanted != self.playing && held {
+        let playable = self.wanted.as_deref().is_none_or(|tag| self.can_play(tag));
+        if self.wanted != self.playing && held && playable {
             for v in &mut self.voices {
                 v.target = 0.0;
             }
@@ -177,6 +209,8 @@ impl MusicPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MUSIC_FADE_S: f32 = crate::MUSIC_CROSSFADE_S.default_value();
 
     fn player() -> MusicPlayer {
         let mut p = MusicPlayer::new(5);
@@ -286,6 +320,23 @@ mod tests {
         assert_eq!(p.playing(), None);
         p.tick(MUSIC_FADE_S);
         assert_eq!(p.voices().count(), 0);
+    }
+
+    #[test]
+    fn an_empty_mood_keeps_the_old_track() {
+        let mut p = player();
+        p.set_playlist("tavern", Vec::new());
+        p.request(Some("explore"));
+        let explore = started(&p.tick(0.0))[0].0;
+        p.tick(MUSIC_FADE_S);
+        for tag in ["tavern", "nobody named this"] {
+            p.request(Some(tag));
+            assert!(p.tick(MUSIC_FADE_S).is_empty());
+            assert_eq!((p.playing(), p.voices().collect::<Vec<_>>()), (Some("explore"), vec![(explore, 1.0)]), "{tag}");
+        }
+        // It ends as ever: its own mood's next track.
+        p.finished(explore);
+        assert!(started(&p.tick(0.1))[0].1.starts_with('e'));
     }
 
     #[test]

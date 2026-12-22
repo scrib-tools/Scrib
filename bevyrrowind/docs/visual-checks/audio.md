@@ -32,3 +32,13 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
 - Note: shipped third-person games often put the listener at the camera and take distance attenuation from the
   character (a hybrid); research and pick in `audio` spec before changing.
 - Status: known bug (owner pass 2026-10-30).
+
+### AU-7: Battle music starts and ends with a fight (`scene level-fight-music`, with `--sound`)
+- Kind: test level. Start 6 m from a guard; F draws the sword, strike the guard until it fights back, kill it; again, and
+  let it kill you. Panel (Insert): on / off, how long it plays on, crossfade. Needs Morrowind's `Music` folder.
+- Asks: does battle music start soon after the guard fights; does calm music come back a few seconds after its death without
+  a hard cut; does the death music play once?
+- Log: `audio: music music/battle/...`, then `music/explore/...`, `music/special/mw_death.mp3` at the player's death.
+- Reach: the music rules, scene, switch and panel are tested headless (`mw_audio_bevy` `music_tests`, `fight_music_tests`);
+  that this guard fights back when struck was not run.
+- Status: awaiting owner.
