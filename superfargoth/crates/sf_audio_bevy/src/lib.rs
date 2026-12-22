@@ -33,17 +33,20 @@ use sf_audio::{
     reconcile_loops,
 };
 use sf_records::RecordId;
+use sf_vfs::SharedVfs;
 
 mod contacts;
 #[cfg(feature = "physics")]
 pub mod physics;
 #[cfg(feature = "settings")]
 pub mod settings;
+pub mod sound;
 pub mod surf;
 #[cfg(feature = "weather")]
 pub mod weather;
 
 pub use contacts::{ContactAudio, ContactSound, PlaySoundScaled, SlideVoice};
+pub use sound::Sound;
 
 /// One-shot voices allowed at once; plays over the budget are dropped (audio.md "Voice budget").
 pub const MAX_ONE_SHOTS: usize = 64;
@@ -201,10 +204,12 @@ pub struct MusicVoice(pub MusicVoiceId);
 struct EmitterStarted;
 
 /// Adds the audio systems. `playback: false` runs the voices and events without touching the
-/// asset server or an output device (tests, headless logs).
+/// asset server or an output device (tests, headless logs); `true` needs `AssetPlugin` first.
 pub struct SfAudioPlugin {
     pub bank: SoundBank,
     pub playback: bool,
+    /// The files the sounds come from: a broken one is reported with its mod's name.
+    pub vfs: Option<SharedVfs>,
 }
 
 #[derive(Resource)]
@@ -212,6 +217,9 @@ struct Playback(bool);
 
 impl Plugin for SfAudioPlugin {
     fn build(&self, app: &mut App) {
+        if self.playback {
+            sound::add(app, self.vfs.clone());
+        }
         app.init_resource::<AudioMixer>()
             .init_resource::<ListenerOutdoors>()
             .init_resource::<AudioVolumes>()
@@ -281,7 +289,7 @@ fn spawn_voice<'a>(
         if let Some(pitch) = start.pitch {
             settings = settings.with_speed(pitch);
         }
-        e.insert((AudioPlayer::<bevy_audio::AudioSource>::new(server.load(path.to_owned())), settings));
+        e.insert((AudioPlayer::<Sound>(server.load(path.to_owned())), settings));
     }
     if let Some(att) = start.spatial {
         e.insert(SpatialVoice(att));
@@ -519,7 +527,7 @@ fn drive_music(
                 if let Some(server) = server {
                     // Starts silent; the level below sets its gain from the next frame on.
                     let settings = PlaybackSettings::ONCE.with_volume(Volume::Linear(0.0));
-                    e.insert((AudioPlayer::<bevy_audio::AudioSource>::new(server.load(path)), settings));
+                    e.insert((AudioPlayer::<Sound>(server.load(path)), settings));
                 }
             }
             MusicCommand::Stop { voice } => {

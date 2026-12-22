@@ -8566,15 +8566,18 @@ dependencies = [
  "bevy_reflect",
  "bevy_time",
  "bevy_transform",
+ "rodio",
  "sf_audio",
  "sf_coords",
  "sf_physics_bevy",
  "sf_records",
  "sf_ui",
  "sf_ui_bevy",
+ "sf_vfs",
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
+ "thiserror 2.0.21",
  "workspace-hack",
 ]
 

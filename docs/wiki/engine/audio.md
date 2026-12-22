@@ -11,12 +11,16 @@ is an event and an `info!` line.
   Voice, Movie), `Mixer` (`:85`), `SoundBank`/`SoundFile`, `OneShotScheduler`, `attenuation.rs`, sound groups (cues
   with variants), `music.rs` player, `footsteps.rs`, `impacts.rs` (physics impacts and slides), `ambience.rs` layers,
   `volume.rs` (`VolumeSettings`, perceptual slider curve, mutes, ducking rules: speech ducks music).
-- **Bevy plugin** (`sf_audio_bevy`): `SfAudioPlugin` (`lib.rs:197`): bus loops and one-shots (`BusSound`),
+- **Bevy plugin** (`sf_audio_bevy`): `SfAudioPlugin` (`lib.rs:208`): bus loops and one-shots (`BusSound`),
   random sets (`OneShotSets`), cue one-shots 2D or positional, looping emitters, ambience beds, music. Positional
   voices take their curve from `sf_audio::Attenuation`; `SpatialListener` only pans. Features: `physics`
   (`PhysicsAudioPlugin`, `physics.rs:19`), `weather` (`WeatherAudioPlugin`, `weather.rs:15`: beds, thunder),
   `settings` (`SettingsAudioPlugin`, `settings.rs:17`: volumes from the settings store, persisted in the profile).
   `AudioVolumes` and `AudioDucking` write the mixer each frame; `AudioEvent` messages for every start/stop.
+- **Broken files** (`sf_audio_bevy/src/sound.rs`): voices play `Sound`, not Bevy's `AudioSource`, whose player unwraps the
+  decoder and ends the game. `SoundLoader` opens the decoder once at load: a file no decoder takes is a failed asset and
+  one error line with the file and its mod (`SfAudioPlugin::vfs`), never a sound. A wav cut off inside its samples plays
+  what is left, with a warning. A cut mp3 or ogg just ends early.
 - **Morrowind content** (`mw_audio`, Bevy-free): every `SOUN` is a bank entry and a one-variant positional cue
   (range bytes in metres via `fAudio*` GMSTs); `SNDG` creature cues `<creature>/<kind>`; door sounds; loop emitters
   from lights with a sound and the vanilla `PlayLoopSound3D` activator idiom (`loop_script`, a named scaffold until

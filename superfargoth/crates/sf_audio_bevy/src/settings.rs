@@ -77,7 +77,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(TimePlugin)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
-            .add_plugins((SfAudioPlugin { bank: SoundBank::default(), playback: false }, SettingsAudioPlugin));
+            .add_plugins((SfAudioPlugin { bank: SoundBank::default(), playback: false, vfs: None }, SettingsAudioPlugin));
         let (registry, _) = UiRegistry::build(&RecordDb::new());
         app.insert_resource(UiSettingsStore(SettingsStore::new(&registry)));
         app.update();
@@ -108,7 +108,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(TimePlugin)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)))
-            .add_plugins((SfAudioPlugin { bank: SoundBank::default(), playback: false }, SettingsAudioPlugin))
+            .add_plugins((SfAudioPlugin { bank: SoundBank::default(), playback: false, vfs: None }, SettingsAudioPlugin))
             .insert_resource(crate::SessionMute(true));
         let (registry, _) = UiRegistry::build(&RecordDb::new());
         let store = SettingsStore::new(&registry);
