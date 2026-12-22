@@ -315,6 +315,12 @@ enum Command {
         /// With `--only-map`: write the assembled whole-map pictures into this folder.
         #[arg(long, requires = "only_map")]
         map_png: Option<PathBuf>,
+        /// Set a tunable the bake reads, `name=value` (repeatable), e.g. `ai.nav.link.enabled=true`.
+        #[arg(long = "set", value_name = "NAME=VALUE", conflicts_with = "only_map")]
+        set: Vec<String>,
+        /// Tunables file (TOML), applied before `--set` (repeatable).
+        #[arg(long = "tunables", value_name = "FILE", conflicts_with = "only_map")]
+        tunables: Vec<PathBuf>,
     },
     /// Resolved data tables for offline tools (`data export object-use <file>`, interaction-object-use.md OU4).
     Data {
@@ -1023,8 +1029,11 @@ fn run(cli: Cli) -> Result {
             unreachable!()
         }
         Command::Info { conflicts } => info(&install, &origin, conflicts),
-        Command::Bake { cache, only_map: false, .. } => mw_boot_bevy::bake::run(&install, cache),
-        Command::Bake { cache, only_map: true, map_out, map_png } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
+        Command::Bake { cache, only_map: false, set, tunables, .. } => {
+            use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
+            mw_boot_bevy::bake::run(&install, cache, &store_with(&run_overrides(&set, &tunables, true, None)?)?)
+        }
+        Command::Bake { cache, only_map: true, map_out, map_png, .. } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),
         Command::Mods { command } => mods::run(&install, command),
         Command::Data { command } => data_export::run(&install, command),

@@ -30,6 +30,7 @@
 
 mod avoid;
 mod body_turn;
+mod clear;
 mod context;
 mod correction;
 mod frame;
@@ -53,6 +54,7 @@ pub use body_turn::{
     BODY_TURN_TUNABLES, BodyTurn, BodyTurnParams, TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG, TURN_STEP_DEG, TurnClip, TurnInput,
     TurnSteps,
 };
+pub use clear::clear_of_walls;
 pub use context::{Affordance, ContextHit, ContextParams, ContextProbes, ContextQuery, ContextRequest, Side};
 pub use correction::{CorrectionParams, RenderCorrection};
 pub use frame::{CharacterFrame, TickPose};

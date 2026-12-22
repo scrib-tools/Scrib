@@ -32,9 +32,12 @@
 mod build;
 mod corridor;
 mod filter;
+mod links;
 mod refs;
 mod search;
 
+#[cfg(test)]
+mod links_tests;
 #[cfg(test)]
 mod tests;
 
@@ -45,10 +48,10 @@ use glam::{Vec2, Vec3};
 use navmesh_rs::detour::{self, DetachedQuery, NavMesh, NavMeshParams, NavMeshQuery};
 use sf_coords::WorldPos;
 use sf_nav::{
-    AgentClassId, AreaId, AreaTable, BlobPoly, BlobTile, BuildConfig, DebugPoly, DebugTri,
-    JobState, NavBackend, NavError, NavPoint, NavRay, PathJob, PolyEdge, PolyFlags, PolyRef,
-    PolyState, QueryFilter, SliceBudget, SurfaceMove, TileGeometry, TileInput, TileKey, TileRef,
-    TileSide, TileSummary,
+    AgentClassId, AreaId, AreaTable, BakedLink, BlobPoly, BlobTile, BuildConfig, DebugPoly,
+    DebugTri, JobState, LinkReport, NavBackend, NavError, NavPoint, NavRay, PathJob, PolyEdge,
+    PolyFlags, PolyRef, PolyState, QueryFilter, SliceBudget, SurfaceMove, TileGeometry, TileInput,
+    TileKey, TileRef, TileSide, TileSummary, TraverseKind,
 };
 use sf_world::{Location, WorldspaceId};
 
@@ -57,7 +60,7 @@ use crate::refs::MeshTag;
 
 /// Names this backend's tile format and bake settings for the bake's cache key (`sf_nav_bake`
 /// `NavBakeConfig::backend_tag`). Bump the suffix when `build.rs` changes what a tile holds.
-pub const BAKE_TAG: &str = "navmesh-rs 0.2.2 dnav7 poly64; sf_nav_recast build 1";
+pub const BAKE_TAG: &str = "navmesh-rs 0.2.2 dnav7 poly64; sf_nav_recast build 2";
 
 /// Most tiles one mesh holds at once (Detour slots): 2^13 = 8,192 tiles, ~120 MiB of humanoid
 /// tiles at NV0's ~15 KiB each, past the High residency budget (nav.md "Budgets").
@@ -449,6 +452,13 @@ fn debug_tris(
         .collect()
 }
 
+/// A tile's off-mesh connection as the link it was baked from (its kind is the user id).
+pub(crate) fn baked_link(c: &detour::OffMeshConnection) -> Option<BakedLink> {
+    let kind = TraverseKind::from_code(u8::try_from(c.user_id).ok()?)?;
+    let end = |i: usize| Vec3::new(c.pos[i], c.pos[i + 1], c.pos[i + 2]);
+    Some(BakedLink::new(kind, end(0), end(3)))
+}
+
 fn bad_tile(key: &TileKey, reason: impl Into<String>) -> NavError {
     NavError::InvalidTile {
         key: Box::new(key.clone()),
@@ -466,7 +476,30 @@ impl NavBackend for RecastBackend {
         cfg: &BuildConfig,
         areas: &AreaTable,
     ) -> Result<Vec<u8>, NavError> {
-        build::build_tile(input, cfg, areas)
+        build::build_tile(input, cfg, areas, &mut LinkReport::default())
+    }
+
+    fn link_report(
+        &self,
+        input: &TileInput,
+        cfg: &BuildConfig,
+        areas: &AreaTable,
+    ) -> Result<LinkReport, NavError> {
+        let mut report = LinkReport::default();
+        build::build_tile(input, cfg, areas, &mut report)?;
+        Ok(report)
+    }
+
+    fn poly_link(&self, poly: PolyRef) -> Option<BakedLink> {
+        let (m, r) = self.resolve(poly)?;
+        m.nav.off_mesh_connection_by_ref(r).and_then(baked_link)
+    }
+
+    fn link_ends(&self, poly: PolyRef) -> Option<(Location, Location)> {
+        let (m, _) = self.resolve(poly)?;
+        let l = self.poly_link(poly)?;
+        let at = |p: Vec3| m.world(&m.key.ws, p.to_array());
+        Some((at(l.a), at(l.b)))
     }
 
     /// Decodes the DNAV bytes (navmesh-rs `MeshTile::parse`, which validates every index). Edge
@@ -498,6 +531,7 @@ impl NavBackend for RecastBackend {
         let polys = t
             .polys
             .iter()
+            .filter(|p| p.poly_type() != detour::POLYTYPE_OFFMESH_CONNECTION)
             .map(|p| {
                 let n = usize::from(p.vert_count);
                 BlobPoly {
@@ -510,7 +544,12 @@ impl NavBackend for RecastBackend {
                 }
             })
             .collect();
-        Ok(BlobTile { verts, polys })
+        let links = t.off_mesh_cons.iter().filter_map(baked_link).collect();
+        Ok(BlobTile {
+            verts,
+            polys,
+            links,
+        })
     }
 
     fn add_tile(&mut self, key: TileKey, blob: &[u8]) -> Result<TileRef, NavError> {

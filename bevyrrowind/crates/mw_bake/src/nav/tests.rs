@@ -525,7 +525,7 @@ fn nav_bake_cost_over_real_cells() {
     let started = Instant::now();
     let explicit = std::env::var_os("MORROWIND_DIR").map(std::path::PathBuf::from);
     let (install, _) = mw_install::MorrowindInstall::detect(explicit.as_deref()).expect("Morrowind install");
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("vfs").vfs;
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).expect("vfs").vfs;
     let content = mw_records::load(&vfs, &install.game_files()).expect("records");
     let root = std::env::var_os("SF_NAV_CACHE").map_or_else(|| crate::default_cache_root().expect("cache root"), std::path::PathBuf::from);
     let mut models = crate::referenced_models(&content.db);
@@ -803,4 +803,29 @@ fn an_activator_blocks_the_floor_but_one_without_collision_does_not() {
     }
     assert!(counter.iter().all(|&y| y > 0.5), "no floor polygon under the counter: {counter:?}");
     assert!(trigger.iter().any(|&y| y.abs() < 0.5), "the trigger leaves the floor walkable: {trigger:?}");
+}
+
+/// The shipped move rules, `traversal` in the mantle and vault file's place.
+fn rule_files(traversal: &str) -> Vfs {
+    let files = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
+    Vfs::builder().mount(files.with(sf_action::TRAVERSAL_RULES_PATH, traversal)).build()
+}
+
+/// the game's bake finds links only when the tunable says so, for the class with moves, by the rule files' bands.
+#[test]
+fn links_come_from_the_rule_files_and_only_when_switched_on() {
+    let vfs = rule_files(&sf_action::TRAVERSAL_RULES);
+    let mut t = Tunables::default();
+    t.register_all(sf_nav_bake::links::TUNABLES).unwrap();
+    assert_eq!(NavSetup::new(&vfs, &t).unwrap().classes, classes());
+    t.set_text_by(t.id("ai.nav.link.enabled").unwrap(), "true", sf_tunables::SetBy::CommandLine).unwrap();
+    let on = NavSetup::new(&vfs, &t).unwrap().classes;
+    let of = |c: &[BuildConfig], id| c.iter().find(|c| c.class.id == id).unwrap().class.links;
+    assert!(of(&on, LARGE).is_none() && !of(&on, HUMANOID).is_none());
+    let height = classes()[0].class.height;
+    assert_eq!(of(&on, HUMANOID).envelope.mantle, (0.3 * height, 1.25 * height));
+    // A mod that lowers the high mantle's band lowers the links with it.
+    let low = rule_files(&sf_action::TRAVERSAL_RULES.replace("(0.85, 1.25)", "(0.85, 1.1)"));
+    assert_eq!(of(&linked_classes(&low, &t).unwrap(), HUMANOID).envelope.mantle, (0.3 * height, 1.1 * height));
+    assert!(linked_classes(&Vfs::builder().build(), &t).is_err());
 }
