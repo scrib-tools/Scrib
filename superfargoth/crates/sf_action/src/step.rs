@@ -553,6 +553,10 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                 let fresh = started.contains(&i);
                 // A hold move lasts while one of its classes is held.
                 let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
+                // While one is down, what another of them did before (an old click, a second button) is no letting go.
+                if r.holds() && !cmd.buttons.held.intersection(r.classes).is_empty() {
+                    state.let_go = ClassSet(state.let_go.0 & !r.classes.0);
+                }
                 // The player let go. A button that is just gone (the controls went away, a load) only makes it lapse.
                 // A committed move remembers it.
                 let edges = if r.rule.commit { state.let_go } else { cmd.buttons.released };
