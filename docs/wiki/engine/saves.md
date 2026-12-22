@@ -106,11 +106,13 @@ back unchanged until the player has an identity again; the player is told once. 
   `.bak` then takes its place.
 
 ## No game, no save
-Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished.
+Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished. A fade under way ends with the world, its black node too (`FadeTransition::reset`).
 
 ## The round-trip test
 `bevyrrowind/crates/mw_exterior_bevy/src/come_back_tests.rs`: leave, Continue in a fresh run, every registered section equal. A new section
 gets data in its `play`, or the test names it. The door fade is stood in for; the player's `arrive` is the real one.
+`long_life_tests.rs` beside it plays the same evening for 40 rounds of New game, death, menu and Continue; `sf_diag_bevy::Levels` names
+what grows (a saved part by its size).
 
 ## Known limits
 No load-side identity check or mod diff (save.md S3); no save during dialogue; host `PlayerKey` is
