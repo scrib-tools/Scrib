@@ -5475,6 +5475,7 @@ dependencies = [
  "sf_anim",
  "sf_app_bevy",
  "sf_atmos_bevy",
+ "sf_bigworld",
  "sf_calendar",
  "sf_camera_bevy",
  "sf_character_bevy",
