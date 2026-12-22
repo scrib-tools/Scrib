@@ -266,7 +266,7 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks, the camera's heading (the compass's) and what the player discovered.
+/// The open map follows the marks, the camera's heading (the compass's) and what the player explored and discovered.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show(
     marks: Res<MapMarks>,
@@ -283,6 +283,10 @@ fn show(
         let (here, target) = (on(&marks.here).map(|at| (at, heading)), on(&marks.target));
         if screen.here != here || screen.target != target {
             (screen.here, screen.target) = (here, target);
+        }
+        if known.is_changed() || screen.is_added() {
+            let layer = screen.layer.id.clone();
+            screen.set_explored(known.0.player(ME).and_then(|p| p.fog.get(&layer)));
         }
         // The names change with the zoom (a kind's range), a discovery or the language.
         let zoomed = screen.view().zoom.to_bits() != zoom.to_bits();

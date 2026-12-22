@@ -1,7 +1,8 @@
-//! A full-screen map: baked tiles, the player's arrow, one target mark, names. The app fills [`MapScreen`]; where the
-//! camera is and which tiles it needs is `sf_map::MapView`'s work, so another surface (a paper in the hands) can show the
-//! same map without this screen. Drag, the directions and the left stick move the map; the wheel zooms at the pointer,
-//! the tab actions at the middle. Back closes it like any stack screen. Nothing runs while it is closed.
+//! A full-screen map: baked tiles, a cover over the land nobody explored, the player's arrow, one target mark, names. The
+//! app fills [`MapScreen`]; where the camera is and which tiles it needs is `sf_map::MapView`'s work, so another surface (a
+//! paper in the hands) can show the same map without this screen. Drag, the directions and the left stick move the map; the
+//! wheel zooms at the pointer, the tab actions at the middle. Back closes it like any stack screen. Nothing runs while it is
+//! closed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -10,7 +11,7 @@ use bevy_asset::{AssetServer, Assets, Handle};
 use bevy_camera::visibility::Visibility;
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
-use bevy_image::Image;
+use bevy_image::{Image, ImageSampler};
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_math::{CompassOctant, Rot2, Vec2};
 use bevy_picking::Pickable;
@@ -19,7 +20,7 @@ use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_text::TextLayout;
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, UiScale};
-use sf_map::{MapLayer, MapLayerId, MapParams, MapView, TileId, TileSource, VisibleTile, declutter};
+use sf_map::{MapLayer, MapLayerId, MapParams, MapView, RevealGrid, TileId, TileSource, VisibleTile, declutter};
 use sf_records::RecordId;
 use sf_ui_bevy::{UiAction, UiActionEvent, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
@@ -78,6 +79,10 @@ pub struct MapScreen {
     pub labels: Vec<MapLabel>,
     /// One line over the map ("no map was made yet").
     pub notice: String,
+    /// What the cover leaves open ([`Self::set_explored`]).
+    explored: RevealGrid,
+    /// Counts the changes of `explored`: the cover's picture is made again only then.
+    explored_changes: u32,
     view: MapView,
     viewport: Vec2,
 }
@@ -86,7 +91,23 @@ impl MapScreen {
     #[must_use]
     pub fn new(layer: MapLayer, params: MapParams) -> Self {
         let view = MapView { layer: layer.id.clone(), centre: layer.bounds_m.centre(), zoom: 0.0 };
-        Self { layer, params, tiles: None, here: None, target: None, labels: Vec::new(), notice: String::new(), view, viewport: Vec2::ZERO }
+        let explored = unexplored(&layer, &params);
+        Self { layer, params, tiles: None, here: None, target: None, labels: Vec::new(), notice: String::new(), explored, explored_changes: 0, view, viewport: Vec2::ZERO }
+    }
+
+    /// What the player explored of this layer; the rest is covered. `None`: nothing yet, all of it is.
+    pub fn set_explored(&mut self, grid: Option<&RevealGrid>) {
+        self.explored = match grid {
+            Some(grid) if self.explored != *grid => grid.clone(),
+            None if self.explored.count() > 0 => unexplored(&self.layer, &self.params),
+            _ => return,
+        };
+        self.explored_changes = self.explored_changes.wrapping_add(1);
+    }
+
+    #[must_use]
+    pub fn explored(&self) -> &RevealGrid {
+        &self.explored
     }
 
     /// The camera.
@@ -128,12 +149,21 @@ impl MapScreen {
     }
 }
 
+/// The layer with nothing explored, in the cells its grid will have.
+fn unexplored(layer: &MapLayer, params: &MapParams) -> RevealGrid {
+    RevealGrid::new(&layer.bounds_m, layer.reveal_cell_m.unwrap_or(params.reveal_cell_m))
+}
+
 /// The screen's parts.
 #[derive(Component)]
 pub struct MapScreenParts {
     /// The map's surface (the drag's target).
     pub surface: Entity,
     tiles: Entity,
+    /// The cover over unexplored land, one texel a cell.
+    pub cover: Entity,
+    /// [`MapScreen::explored_changes`] the cover's picture was made at.
+    covered: u32,
     names: Entity,
     /// The player's arrow.
     pub arrow: Entity,
@@ -176,10 +206,25 @@ fn arrow_picture() -> Image {
         let inside = u.abs() <= v * 0.36 && v <= 0.98 - (0.36 - u.abs()).max(0.0) * 0.7;
         [255, 255, 255, if inside { 255 } else { 0 }]
     };
-    // The default picture is one white RGBA texel; this one is larger.
+    picture(n, n, (0..n).flat_map(|y| (0..n).flat_map(move |x| texel(x, y))).collect())
+}
+
+/// The default picture is one white RGBA texel; this one is `w` x `h` of them.
+fn picture(w: u32, h: u32, texels: Vec<u8>) -> Image {
     let mut image = Image::default();
-    (image.texture_descriptor.size.width, image.texture_descriptor.size.height) = (n, n);
-    image.data = Some((0..n).flat_map(|y| (0..n).flat_map(move |x| texel(x, y))).collect());
+    (image.texture_descriptor.size.width, image.texture_descriptor.size.height) = (w, h);
+    image.data = Some(texels);
+    image
+}
+
+/// A white texel for every unexplored cell, a clear one for every explored one; the theme colours it. The grid's first row
+/// is the map's north, so the picture's top. Linear whatever the game's default: a cell is up to hundreds of pixels wide,
+/// and its middle keeps its own value (an unexplored one is opaque there) while the edge between two fades over one cell.
+fn cover_picture(grid: &RevealGrid) -> Image {
+    let texel = |i, j| [255, 255, 255, if grid.is_set(i, j) { 0 } else { 255 }];
+    let (w, h) = (grid.width(), grid.height());
+    let mut image = picture(w, h, (0..h).flat_map(|j| (0..w).flat_map(move |i| texel(i, j))).collect());
+    image.sampler = ImageSampler::linear();
     image
 }
 
@@ -192,6 +237,17 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
         commands.entity(root).insert((part("sf-map"), cover(), BackgroundColor(colors.panel.with_alpha(1.0))));
         let surface = commands.spawn((part("sf-map-surface"), cover(), ChildOf(root))).id();
         let tiles = commands.spawn((part("sf-map-tiles"), cover(), Pickable::IGNORE, ChildOf(surface))).id();
+        // Above the tiles, below what the player knows: a name or a mark on unexplored land is still read.
+        let cover_image = ImageNode { image: images.add(cover_picture(screen.explored())), color: colors.map_cover, ..ImageNode::default() };
+        let covering = commands
+            .spawn((
+                part("sf-map-cover"),
+                Node { position_type: PositionType::Absolute, ..Node::default() },
+                cover_image,
+                Pickable::IGNORE,
+                ChildOf(surface),
+            ))
+            .id();
         let names = commands.spawn((part("sf-map-names"), cover(), Pickable::IGNORE, ChildOf(surface))).id();
         let size = screen.params.mark_px;
         let mark = Node { position_type: PositionType::Absolute, width: Val::Px(size), height: Val::Px(size), display: Display::None, ..Node::default() };
@@ -216,10 +272,14 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
             ))
             .id();
         let notice = commands.spawn((label("sf-map-notice", "", &colors), Pickable::IGNORE, ChildOf(root))).id();
-        commands.entity(notice).insert(Node { position_type: PositionType::Absolute, left: Val::Percent(5.0), bottom: Val::Percent(5.0), ..Node::default() });
+        // On a plate: the cover behind it is as light as its text.
+        let plate = Node { position_type: PositionType::Absolute, left: Val::Percent(5.0), bottom: Val::Percent(5.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() };
+        commands.entity(notice).insert((plate, BackgroundColor(colors.panel)));
         commands.entity(root).insert(MapScreenParts {
             surface,
             tiles,
+            cover: covering,
+            covered: screen.explored_changes,
             names,
             arrow,
             target,
@@ -349,8 +409,9 @@ pub(crate) fn sync_map_screen(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     server: Res<AssetServer>,
-    images: Res<Assets<Image>>,
+    mut images: ResMut<Assets<Image>>,
     computed: Query<&ComputedNode>,
+    pictures: Query<&ImageNode>,
     mut nodes: Query<(&mut Node, &mut UiTransform)>,
     mut seen: Query<&mut Visibility>,
     mut screens: Query<(&mut MapScreen, &mut MapScreenParts)>,
@@ -358,6 +419,12 @@ pub(crate) fn sync_map_screen(
     for (mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
         set_label(&mut commands, parts.notice, screen.notice.clone(), colors.text);
+        if let Ok((mut node, ..)) = nodes.get_mut(parts.notice) {
+            let display = if screen.notice.is_empty() { Display::None } else { Display::Flex };
+            if node.display != display {
+                node.display = display;
+            }
+        }
         let size = computed.get(parts.surface).map_or(Vec2::ZERO, |c| c.size() * c.inverse_scale_factor());
         if size.min_element() <= 0.0 {
             continue;
@@ -383,6 +450,16 @@ pub(crate) fn sync_map_screen(
                 let bundle = (part("sf-map-tile"), node, ImageNode::new(handle.clone()), ZIndex(-i32::from(v.tile.level)), Pickable::IGNORE, ChildOf(parts.tiles));
                 parts.drawn.insert(v.tile, commands.spawn(bundle).id());
             }
+        }
+        if parts.covered != screen.explored_changes
+            && let Ok(node) = pictures.get(parts.cover)
+            && images.insert(node.image.id(), cover_picture(&screen.explored)).is_ok()
+        {
+            parts.covered = screen.explored_changes;
+        }
+        if let Ok((mut node, ..)) = nodes.get_mut(parts.cover) {
+            let rect = screen.view.fog_rect(&screen.explored, screen.viewport);
+            put(&mut node, rect.min, Some(rect.max - rect.min));
         }
         let at = |world: Vec2| screen.view.world_to_screen(world, screen.viewport);
         let half = Vec2::splat(screen.params.mark_px * 0.5);

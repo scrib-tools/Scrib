@@ -1,6 +1,6 @@
 //! The map (`map_screen.rs`): the arrow and the target sit where the world says, tiles fill the screen, drag and zoom move it.
 
-use sf_map::{MapLayer, MapLayerId, MapParams, Rect2, TileId};
+use sf_map::{MapLayer, MapLayerId, MapParams, Rect2, RevealGrid, TileId};
 
 use super::*;
 use crate::{MapLabel, MapScreen, MapScreenParts, MapTiles};
@@ -189,4 +189,96 @@ fn names_that_would_overlap_give_way_and_come_back_with_room() {
     });
     ui.frames(3);
     assert!(read(&ui, root).contains(&"Old Mill by the River".to_owned()), "{:?}", read(&ui, root));
+}
+
+/// How opaque the cover's picture is under a place on the map, going through the node's rectangle on screen; `None`: not
+/// under the cover's node.
+fn covered(ui: &Ui, root: Entity, world: Vec2) -> Option<u8> {
+    let s = ui.world().get::<MapScreen>(root).unwrap();
+    let cover = parts(ui, root).cover;
+    let image = ui.world().resource::<Assets<Image>>().get(&ui.world().get::<ImageNode>(cover).unwrap().image).unwrap();
+    let node = ui.world().get::<ComputedNode>(cover).unwrap();
+    let size = node.size() * node.inverse_scale_factor();
+    let part = (s.view().world_to_screen(world, s.viewport()) - (middle(ui, cover) - size * 0.5)) / size;
+    let inside = part.min_element() >= 0.0 && part.max_element() < 1.0;
+    let texel = (part * image.size_f32()).as_uvec2();
+    inside.then(|| image.data.as_ref().unwrap()[((texel.y * image.width() + texel.x) * 4 + 3) as usize])
+}
+
+#[test]
+fn unexplored_land_is_covered_and_an_explored_cell_is_clear_where_it_lies() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    let (inside, beside) = (Vec2::new(310.0, -210.0), Vec2::new(310.0, -280.0));
+    assert_eq!((covered(&ui, root, inside), covered(&ui, root, beside)), (Some(255), Some(255)), "no grid: all of it");
+    for corner in [Vec2::splat(-2047.0), Vec2::splat(2047.0)] {
+        assert_eq!(covered(&ui, root, corner), Some(255), "the whole layer: {corner}");
+    }
+    let mut grid = RevealGrid::new(&layer().bounds_m, 64.0);
+    let (i, j) = grid.cell_of(inside).unwrap();
+    grid.set(i, j);
+    change(&mut ui, root, |s| s.set_explored(Some(&grid)));
+    assert_eq!((covered(&ui, root, inside), covered(&ui, root, beside)), (Some(0), Some(255)));
+    change(&mut ui, root, |s| {
+        s.zoom(3.0, None);
+        s.pan(Vec2::new(-40.0, 25.0));
+    });
+    assert_eq!((covered(&ui, root, inside), covered(&ui, root, beside)), (Some(0), Some(255)), "it moves with the land");
+    change(&mut ui, root, |s| s.set_explored(None));
+    assert_eq!(covered(&ui, root, inside), Some(255));
+    let image = ui.world().get::<ImageNode>(parts(&ui, root).cover).unwrap().image.clone();
+    let sampler = &ui.world().resource::<Assets<Image>>().get(&image).unwrap().sampler;
+    assert_eq!(*sampler, bevy::image::ImageSampler::linear(), "soft edges whatever the game's default is");
+    // Over the tiles, under the names and the marks.
+    let p = parts(&ui, root);
+    let order: Vec<Entity> = ui.world().get::<Children>(p.surface).unwrap().iter().collect();
+    let place = |e: Entity| order.iter().position(|o| *o == e).unwrap();
+    assert_eq!(place(p.cover), 1, "the tiles are first");
+    assert!(place(p.cover) < place(p.arrow) && place(p.cover) < place(p.target));
+}
+
+#[test]
+fn the_cover_is_made_again_only_when_other_land_is_explored() {
+    let mut ui = Ui::new();
+    let root = ui.open("lockpick", screen());
+    let id = ui.world().get::<ImageNode>(parts(&ui, root).cover).unwrap().image.id();
+    // Messages last two frames: counted after each.
+    let made = |ui: &mut Ui, f: &dyn Fn(&mut MapScreen)| {
+        f(&mut ui.world_mut().get_mut::<MapScreen>(root).unwrap());
+        let mut count = 0;
+        for _ in 0..4 {
+            ui.frames(1);
+            count += ui.world_mut().resource_mut::<Messages<AssetEvent<Image>>>().drain().filter(|e| e.is_modified(id)).count();
+        }
+        count
+    };
+    let mut grid = RevealGrid::new(&layer().bounds_m, 64.0);
+    grid.set(3, 3);
+    assert_eq!(made(&mut ui, &|s| s.set_explored(Some(&grid))), 1);
+    let same = |s: &mut MapScreen| {
+        s.set_explored(Some(&grid.clone()));
+        s.zoom(1.0, None);
+    };
+    assert_eq!(made(&mut ui, &same), 0, "the same land");
+    // One cell less and one more: a loaded game's grid may count its changes from anywhere.
+    let mut other = RevealGrid::new(&layer().bounds_m, 64.0);
+    other.set(4, 3);
+    assert_eq!(other.revision(), grid.revision());
+    assert_eq!(made(&mut ui, &|s| s.set_explored(Some(&other))), 1);
+}
+
+/// The notice has its own dark plate; without a notice there is none.
+#[test]
+fn the_notice_stands_on_a_plate_and_an_empty_one_is_gone() {
+    let mut ui = Ui::new();
+    let mut s = screen();
+    s.notice = "Nobody drew this map".into();
+    let root = ui.open("lockpick", s);
+    let plate = |ui: &mut Ui| {
+        let (node, color) = ui.world_mut().query_filtered::<(&Node, &BackgroundColor), With<Text>>().iter(ui.world()).find(|(_, c)| c.0.alpha() > 0.0).unwrap();
+        (node.display, color.0)
+    };
+    assert_eq!(plate(&mut ui), (Display::Flex, ScreenColors::default().panel));
+    change(&mut ui, root, |s| s.notice.clear());
+    assert_eq!(plate(&mut ui).0, Display::None);
 }
