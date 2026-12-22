@@ -209,7 +209,7 @@ pub(crate) fn start_rig_builds(
         let (skeleton, asset, files) = (body.skeleton.clone(), Arc::clone(&animator.asset), Arc::clone(&clips.0.files));
         let tuning = tuning.as_deref().copied().unwrap_or_default();
         let (params, lunge_m) = (tuning.cook_params(), tuning.lunge_m);
-        let ragdolls = ragdolls.as_deref().cloned();
+        let ragdolls = ragdolls.as_deref().filter(|_| tuning.creature_limbs).cloned();
         let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
         let task = {
             let skeleton = skeleton.clone();

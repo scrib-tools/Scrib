@@ -206,6 +206,7 @@ impl ClipSource {
 /// change re-cooks the sheet ([`retune_sheet`]) and copies the hit feel into `HitFeelSettings`; the
 /// accents read it each tick. Default: the declared defaults, retimed, hit feel as `HitFeelSettings`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one tunable each
 pub struct CombatTuning {
     pub source: ClipSource,
     pub hit_feel: bool,
@@ -219,6 +220,8 @@ pub struct CombatTuning {
     pub weapon_damage: bool,
     /// A creature's attack deals its record's own damage ([`mw_combat::modern::CREATURE_DAMAGE`]; `crate::defense`).
     pub creature_damage: bool,
+    /// Creatures are hit on their own limbs instead of a capsule ([`mw_combat::modern::CREATURE_LIMBS`]; `crate::creature_fighters`).
+    pub creature_limbs: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
     pub npc: mw_combat::npc::NpcParams,
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
@@ -243,6 +246,7 @@ impl Default for CombatTuning {
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
             creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
+            creature_limbs: mw_combat::modern::CREATURE_LIMBS.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
             tint: mw_combat::tint::HitTintParams::default(),
@@ -349,6 +353,7 @@ pub fn read_tunables(
     }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
+    next.creature_limbs = switch(&mw_combat::modern::CREATURE_LIMBS);
     if next != *tuning {
         *tuning = next;
     }
