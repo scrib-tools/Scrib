@@ -1,0 +1,45 @@
+[package]
+name = "sf_sample"
+description = "The engine's plain starter sample (sample.md): grey boxes, ground, sky and one walking, running, jumping character behind a third-person camera, on the framework crates alone; the level, speeds and keys are text files under base/"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "sf_sample"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { workspace = true, features = ["3d"] }
+bevy_enhanced_input.workspace = true
+ron.workspace = true
+semver.workspace = true
+serde.workspace = true
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_base.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+sf_level.workspace = true
+sf_mods.workspace = true
+sf_physics.workspace = true
+sf_physics_bevy.workspace = true
+sf_records.workspace = true
+sf_sky_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+sf_ui.workspace = true
+sf_ui_bevy.workspace = true
+sf_vfs.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+toml.workspace = true
+workspace-hack.workspace = true
+
+[lints]
+workspace = true

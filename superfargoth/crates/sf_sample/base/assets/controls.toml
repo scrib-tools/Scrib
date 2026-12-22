@@ -1,0 +1,12 @@
+# Keys and pad buttons per action (names: superfargoth/crates/sf_ui_bevy/src/profile.rs `parse_inputs`).
+[gameplay]
+move_forward = { kbm = ["key:KeyW"] }
+move_back = { kbm = ["key:KeyS"] }
+move_left = { kbm = ["key:KeyA"] }
+move_right = { kbm = ["key:KeyD"] }
+move = { gamepad = ["stick:Left"] }
+look = { kbm = ["mouse_motion"], gamepad = ["stick:Right"] }
+zoom = { kbm = ["mouse_wheel"] }
+jump = { kbm = ["key:Space"], gamepad = ["pad:South"] }
+sprint = { kbm = ["key:ShiftLeft"], gamepad = ["pad:East"] }
+walk = { kbm = ["key:CapsLock"] }

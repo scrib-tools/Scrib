@@ -9581,6 +9581,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_sample"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_enhanced_input",
+ "ron",
+ "semver",
+ "serde",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_base",
+ "sf_camera",
+ "sf_camera_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_level",
+ "sf_mods",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "toml",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_save"
 version = "0.1.0"
 dependencies = [

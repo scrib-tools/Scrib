@@ -1,0 +1,85 @@
+//! The sample's text files, read through the engine's mod pipeline: `base/` is a mod like any other.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+
+use sf_action::{BASE_RULES, RuleSet, SlotInfo, SlotTable};
+use sf_action_bevy::ActionRules;
+use sf_base::BaseFolder;
+use sf_level::Level;
+use sf_mods::{ContentAdapter, ModId, ModRepository, NativeRecords, Profile, load_profile};
+use sf_records::RecordDb;
+use sf_tunables::presets::TunableRecord;
+use sf_vfs::{Vfs, VfsPath};
+
+/// The sample's own folder: `base/sample` beside the exe, else this crate's `base/`.
+pub static BASE: BaseFolder = BaseFolder::new("sample", concat!(env!("CARGO_MANIFEST_DIR"), "/base"));
+
+const MOD_ID: &str = "sample";
+
+/// Everything the sample reads from disk.
+pub struct Content {
+    pub level: Level,
+    /// `sf.tunable` records: name, record, the mod that wrote it.
+    pub tunables: Vec<(String, TunableRecord, String)>,
+    /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
+    pub controls: BTreeMap<String, toml::Table>,
+    pub rules: ActionRules,
+}
+
+/// The record kinds the sample's files use.
+struct Kinds;
+
+impl ContentAdapter for Kinds {
+    fn name(&self) -> &'static str {
+        "sample-kinds"
+    }
+
+    fn register_kinds(&self, db: &mut RecordDb) {
+        sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
+    }
+}
+
+/// How long a slot's clip lasts (`animation/slots.ron`).
+#[derive(serde::Deserialize)]
+enum SlotTime {
+    Loop,
+    Once(f32),
+}
+
+fn text(vfs: &Vfs, path: &str) -> Result<String, Box<dyn Error>> {
+    let bytes = vfs.read(&VfsPath::new(path)?).map_err(|e| format!("{path}: {e}"))?;
+    Ok(String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?)
+}
+
+impl Content {
+    /// Loads the level `levels/<level>.ron` and the files beside it.
+    ///
+    /// # Errors
+    /// A file is missing or wrong; the message names it.
+    pub fn load(level: &str) -> Result<Self, Box<dyn Error>> {
+        let mut repo = ModRepository::new();
+        repo.add_folder(BASE.dir()?);
+        let adapters: [&dyn ContentAdapter; 2] = [&NativeRecords, &Kinds];
+        let profile = Profile::new(MOD_ID, [ModId::new(MOD_ID)?]);
+        let loaded = load_profile(&repo, &profile, &adapters, &semver::Version::new(0, 1, 0));
+        if loaded.report.has_errors() {
+            return Err(loaded.render_report(None, usize::MAX).into());
+        }
+        let path = format!("levels/{level}.ron");
+        let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
+        let slots: BTreeMap<String, SlotTime> = ron::from_str(&text(&loaded.vfs, "animation/slots.ron")?).map_err(|e| format!("animation/slots.ron: {e}"))?;
+        let slots = slots.iter().fold(SlotTable::new(), |table, (name, time)| {
+            table.with(name, match time {
+                SlotTime::Loop => SlotInfo::looping(),
+                SlotTime::Once(seconds) => SlotInfo::once(*seconds),
+            })
+        });
+        Ok(Self {
+            level,
+            tunables: sf_tunables_bevy::presets::mod_values(&loaded.records),
+            controls: toml::from_str(&text(&loaded.vfs, "controls.toml")?).map_err(|e| format!("controls.toml: {e}"))?,
+            rules: ActionRules { rules: RuleSet::from_ron(&BASE_RULES).map_err(|e| format!("base move rules: {e:?}"))?, slots: Box::new(slots) },
+        })
+    }
+}
