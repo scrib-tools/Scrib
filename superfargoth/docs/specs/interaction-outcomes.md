@@ -120,4 +120,6 @@ A chain of links ends after a tunable number of steps.
   `DoorPivot`. Its rest is saved as any door's (`door::save_rest`) and restored on its first insert (`object_states`). A def that
   gets its door slot in a live reload swings after the next start.
 - **Shown in `touch-lab`**: a lever and its gate, a button and the bell, a stuck lever that says why; only records.
+- **Known limit** (by reading): a level's own objects never leave the index (`sf_level_bevy::points` only inserts), so what a save
+  kept of them comes back at a start of the game, not at a load inside a running one. Cells of the world are not affected.
 - Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`; no link in the real game's data yet.
