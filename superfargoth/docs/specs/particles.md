@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; built: `sf_fx`. (D) = decided by the agents, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; built: slice 2, in no game yet. (D) = decided by the agents, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only: gameplay never
 reads it; clients play it from events.
 
@@ -32,16 +32,15 @@ reads it; clients play it from events.
 ```
 - `deny_unknown_fields`: a wrong record is an error at its line, the rest applies (`sf_mods/src/native.rs:14`). `EffectDef::check`
   refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A faulty reload keeps the last good one.
-- Numbers are effect properties; only blend, light, facing, texture and capacity class (64, 512, 4096) pick an `EffectAsset`: a new
-  file rarely compiles a shader. Round soft edge, no depth fade (D: only if a look asks).
+- Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
+  new file rarely compiles a shader. `texture` = an asset server path. Round soft edge, no depth fade (D: only if a look asks).
 
 ## Crates
 - `sf_fx` (Bevy-free): `EffectDef`, `Emission::tick(def, amount, dt, moved_m)`, `Budget`, `Library`, `register_kinds`, `TUNABLES`. `sf_fx_bevy`: `FxPlugin`, pool, shaders.
-- **Shared light** moves to `sf_render_order_bevy/src/light.rs` (it holds the fog): `light_of` (`W/lib.rs:168`); from `sf_water_bevy`
-  (re-exported there) `LightItem`, `light_pairs` (`caustics.rs:478`), `view_ambient`, `WaterLightTransmittance`.
-- **Shared fog**: the fog lines of `drops_vertex` and `mist_fragment` become `fog_point.wgsl`, `fog_pixel.wgsl` in `sf_fx_bevy`, on
-  which `sf_water_fx_bevy` then depends. `Add` takes the transmittance only.
-- Game: `register_kinds` twice in `mw_mods/src/lib.rs`; `CATALOG`; `FxLibrary` from `MwStats.db`, `LiveRecords`.
+- **Shared** in `sf_render_order_bevy`: `light.rs` (`light_of`, `light_pairs`, `view_ambient`, `LightTransmittance`) and
+  `particle_fog_text`, which `sf_water_fx_bevy` uses too. `Add` takes the
+  transmittance only.
+- Game: `register_kinds` twice in `mw_mods/src/lib.rs`; `CATALOG`; `FxLibrary` refilled from `MwStats.db`, `LiveRecords`.
 
 ## Request
 ```rust
@@ -49,19 +48,22 @@ reads it; clients play it from events.
 enum FxPlace { World(WorldPos), Follow { entity: Entity, offset: Vec3 } }
 #[derive(Message)] struct StopFx(FxKey); // u64, the caller's
 ```
-Emission stops on `StopFx` or with the followed entity; particles live on. `Rate` at `World` without a key: refused, logged.
+Emission stops on `StopFx` or with the followed entity; particles live on. A key asked for again stops what it named. A frame's plays
+come before its stops. `Rate` or `PerMetre` at `World` without a key: refused, logged. `size` scales cards, shape and speeds.
 
 ## Running
-- **Origin shift**: a shift breaks hanabi's `Global` space. So `Local`: the instance is a still anchor at
-  `to_grid(pos)` (`sf_world_bevy/src/coords.rs:38`), the emitter's last and current place are properties. Past `fx.anchor_reach_m`: a new anchor.
-- **Spawning**: spawner inactive; we write `spawn_count` after `EffectSystems::TickSpawners` (`H/spawn.rs:662`), a burst only once
-  `CompiledParticleEffect::is_ready`, else it is lost.
-- **Pool** per `EffectAsset` and texture: idle = hidden, reused once its particles are dead; respawned on a new fog volume.
-- Off screen it simulates on, undrawn (`Aabb`). `DrawBand::Sorted`. Beyond `max_distance_m`: not started.
-- **Over budget** the lowest `size / distance` goes first, then the oldest.
+- **Origin shift** breaks hanabi's `Global` space. So `Local`: particles count from a still anchor, the entity stands at the emitter's
+  current place (hanabi sorts by it) and the shader takes the difference off. Past `fx.anchor_reach_m`: a new anchor, new instance.
+- Only the eye's worldspace.
+- **Spawning**: spawner inactive; we write `spawn_count` after `EffectSystems::TickSpawners` (`H/spawn.rs:662`), only once
+  `CompiledParticleEffect::is_ready`. A shader's first burst waits for the drawing pipeline too (`ready.rs`).
+- **Pool** per asset and texture: idle = hidden, reused once its particles are dead. A new fog volume: new instances, particles lost.
+- Off screen it simulates on, undrawn (`Aabb`). `DrawBand::Sorted`. Beyond `max_distance_m`: never starts.
+- **Over budget** the lowest `size / distance` goes at once, then the oldest.
+- **Reload**: what runs takes new numbers; another asset: a new instance, the old one drains.
 
 Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the level sets it), `fx.amount` 1, `fx.distance_scale` 1,
-`fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500.
+`fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25.
 
 ## Who asks
 Kinds in `sf_fx`; no own record = id `default`.
@@ -75,9 +77,7 @@ Kinds in `sf_fx`; no own record = id `default`.
   `person` (`mw_environment_bevy/src/reactive_bodies.rs:36`), new `water_fx.rs`.
 
 ## Slices and tests
-2. **Files, pool**: `example_reads`, `bad_values_are_refused`, `per_metre_ignores_frame_rate`, `budget_drops_far_small_old`;
-   `every_variant_compiles_and_draws`, `stays_put_when_the_origin_moves`, `trail_outlives_its_emitter`, `reload_applies`,
-   `switch_off_clears`: as `W/app_tests.rs`, but accept llvmpipe (it skips CPUs, `:170`).
+2. **Files, pool**: built; `sf_fx/src/tests.rs`, `sf_fx_bevy/src/app_tests.rs` (real renderer, on llvmpipe too).
 3. **Spells** (after C8c): `cast_trail_burst_ask_once`, `own_record_then_default`, `expired_flight_bursts_nothing`.
 4. **Hits**: `feel_row_picks_the_effect`, `guard_uses_its_material`. Along attacker to defender.
 5. **Splashes**: `one_splash_per_entry`, `harder_is_bigger`.
