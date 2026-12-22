@@ -1559,6 +1559,13 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .before(crate::reaction::ReactionSystems::Apply),
         ),
     )
+    // BG-408: a fighter in a swinging leaf's arc steps out, over what its fight or its reaction steers.
+    .add_systems(
+        FixedUpdate,
+        crate::door_pass::fighters_make_way
+            .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
+            .after(sf_ai_bevy::AiFighterSystems),
+    )
     .add_systems(Update, (report_modes, crate::link_cross::report_links));
     // AI10c2: tier 0 in the game (enter the store, step, promote and place the bodies).
     crate::logical::add(app);
