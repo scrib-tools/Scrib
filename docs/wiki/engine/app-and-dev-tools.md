@@ -140,7 +140,8 @@ note says "applies on restart"). F3 shows the level.
 
 Shaders in a dev build: the framework's WGSL files are embedded (`embedded_asset!` / `load_shader_library!`) and the app's
 `dev` feature turns on `bevy/embedded_watcher`, so saving a `.wgsl` file should reload it without a rebuild (added
-2026-12-13, not yet tried in a live game: the first shader session confirms it here).
+2026-12-13, not yet tried in a live game: the first shader session confirms it here). `run_dev.ps1` points
+the watcher (`BEVY_ASSET_ROOT`) at `superfargoth/crates`: by default it is the exe's folder, which made the start slow (BG-391).
 
 ## Tests over the real install: `mw_testkit`
 A test that needs the Morrowind install, its bake or its records asks `mw_testkit` (dev-dependency, `bevyrrowind/crates/mw_testkit`),

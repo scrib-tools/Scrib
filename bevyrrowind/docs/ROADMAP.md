@@ -109,8 +109,10 @@ The player can: make a character, wake up in the world, save, quit, come back to
   Left: a look in the running game (WALK-0 can be judged with it).
 - [~] 2.5 **Saves** (step 20): exit save, thumbnails, place label, autosave policy, corrupt fallback; then one "leave, come back" pass with
   every saved part. Wiki `saves.md`, `superfargoth/docs/specs/save.md`.
-  Merged 2026-12-22: save on quit, saves named by place, autosave options (SV-3 to SV-5 wait); left: damaged save fallback, thumbnails, the "leave, come back" pass.
+  Merged 2026-12-22: save on quit, saves named by place, autosave options (SV-3 to SV-5 wait); damaged save fallback, thumbnails (off) and the
+  headless "leave, come back" test (SV-6, SV-7 wait). Left: the owner's own "leave, come back" pass.
 - [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
+  MF-5 Apply/Revert built 2026-12-22, headless; its look comes with the display page (S3), next.
 - [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
 
 ### 2. A job from start to finish

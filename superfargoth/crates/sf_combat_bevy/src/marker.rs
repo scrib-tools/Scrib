@@ -108,6 +108,7 @@ fn spawn_marker(mut commands: Commands) {
     // The look comes from `style_marker` (its first run sees the style as changed).
     commands.spawn((
         LockMarker,
+        Name::new("lock marker"),
         Node { position_type: PositionType::Absolute, ..Node::default() },
         BackgroundColor::default(),
         BorderColor::default(),

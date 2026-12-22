@@ -216,6 +216,7 @@ impl ClipSource {
 /// change re-cooks the sheet ([`retune_sheet`]) and copies the hit feel into `HitFeelSettings`; the
 /// accents read it each tick. Default: the declared defaults, retimed, hit feel as `HitFeelSettings`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one tunable each
 pub struct CombatTuning {
     pub source: ClipSource,
     pub hit_feel: bool,
@@ -227,6 +228,8 @@ pub struct CombatTuning {
     pub knockdown_impulse_per_mv: f32,
     /// A hit deals the held weapon's own damage ([`mw_combat::modern::WEAPON_DAMAGE`]; `crate::defense`).
     pub weapon_damage: bool,
+    /// A creature's attack deals its record's own damage ([`mw_combat::modern::CREATURE_DAMAGE`]; `crate::defense`).
+    pub creature_damage: bool,
     /// Launchers play their own sheet and shoot ([`mw_combat::ranged::ENABLED`]). A draw or a flight under way when it goes
     /// off is finished.
     pub ranged: bool,
@@ -253,6 +256,7 @@ impl Default for CombatTuning {
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
             weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
+            creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
             ranged: mw_combat::ranged::ENABLED.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
@@ -350,8 +354,9 @@ pub fn read_tunables(
     }
     let mut next = *tuning;
     next.read_tunables(read);
-    let switch = |on: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
+    let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
+    next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
     next.ranged = switch(&mw_combat::ranged::ENABLED);
     if next != *tuning {
         *tuning = next;

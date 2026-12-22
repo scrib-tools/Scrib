@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn the_catalog_lists_the_ai_perception_light_and_noise_tunables() {
         const PERCEPTION: &[&str] = &[
-            "sight_range_m", "lose_sight_range_m", "near_m", "central_half_deg", "peripheral_half_deg",
+            "sight_range_m", "lose_sight_range_m", "near_m", "keep_m", "central_half_deg", "peripheral_half_deg",
             "peripheral_mul", "rate", "skip_gain", "sight_period_s", "tier1_period_s", "max_rays_per_tick",
             "sight_cache_s", "cache_move_m", "search_ttl_s", "search_error_m", "search_widen_mps",
             "search_ring_points", "search_look_half_deg", "search_uncertain_mul", "search_inner_frac",

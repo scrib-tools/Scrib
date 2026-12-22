@@ -53,8 +53,15 @@ def dead(record):
     return max((int(n) for n in re.findall(re.escape(record) + r' dead: (\d+)', log)), default=0)
 
 
-def kill(name, seconds=60):
-    """Fights the nearest `name` still up with the drawn weapon until one more is dead."""
+def locked():
+    """Whether the lock-on dot is on somebody."""
+    marks = named('lock marker')
+    r = marks and call('world.get_components', {'entity': marks[0], 'components': [SHOWN]}).get('result')
+    return bool(r and one(r['components'].get(SHOWN, False)))
+
+
+def kill(name, seconds=90):
+    """Fights the nearest `name` still up with the drawn weapon until one more is dead, locked on as a player would be."""
     before, end = dead(name), time.time() + seconds
     while time.time() < end:
         if dead(name) > before:
@@ -62,15 +69,23 @@ def kill(name, seconds=60):
         up = min((n for e in named(name) if e not in down and (p := place(e)) and (n := (math.dist(feet(), p), e, p))), default=None)
         if not up:
             return False
-        if up[0] > 1.9:
+        if up[0] > 1.9 and not locked():
             walk(up[2], 1.4, 4)
         p = place(up[1]) or up[2]
-        look([p[0], p[1] + .3, p[2]], 2)
+        if not locked():
+            look([p[0], p[1] + .3, p[2]], 2)
+            ex('click_mouse', button='Middle')
+        # Up to the target; not locked, a swing goes where one walks, not where one looks.
+        far = max(0, math.dist(feet(), p) - 1.6)
+        ex('send_keys', keys=['KeyW'], duration_ms=int(min(1000, 150 + far * 300)))
+        time.sleep(min(1, far * .3))
         ex('click_mouse', button='Left')
         time.sleep(.45)
         if dead(name) > before:
             down.add(up[1])
             return True
+        ex('send_mouse_button', button='Right', duration_ms=700)  # guard until the next swing: a new character has 45 health
+        time.sleep(.75)
     return False
 
 

@@ -183,4 +183,18 @@ mod tests {
             assert!(frames.contains(&&role), "no frame draws {role}");
         }
     }
+
+    /// A row that cannot be picked is grey (BG-131): its rule comes after every other `.sf-button` rule. A question over a
+    /// menu's rows is opaque (BG-389).
+    #[test]
+    fn dead_rows_are_grey_and_questions_opaque() {
+        let sheet = &shipped_rules();
+        let dead = sheet.find(".sf-button.disabled {").expect("a rule for dead rows");
+        assert!(!sheet[dead + 1..].contains("\n.sf-button"), "a later button rule wins over it");
+        let opaque = sheet.split('}').find(|r| r.contains(".sf-dialogue-submenu-panel")).expect("the opaque popups");
+        for question in [".sf-main-menu-confirm", ".sf-options-confirm", ".sf-pause-confirm", ".sf-saveload-confirm", ".sf-service-confirm"] {
+            assert!(opaque.contains(question), "{question} shows the rows behind it");
+        }
+        assert!(opaque.contains("background-color: rgb(0, 0, 0)"));
+    }
 }

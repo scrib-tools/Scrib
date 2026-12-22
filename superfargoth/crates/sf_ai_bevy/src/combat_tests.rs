@@ -117,15 +117,17 @@ fn an_unknown_source_makes_no_one_hostile() {
 fn an_unseen_hostile_is_forgotten_after_forget_s_and_a_seen_one_is_kept() {
     let mut app = combat_app(&[(1, "fight"), (2, "fight")]);
     app.world_mut().resource_mut::<AiCombatConfig>().0.forget_s = 1.0;
-    // NPC 1 has the player 1.5 m behind it; NPC 2 faces the player 5 m ahead of it (both face +Z).
+    // NPC 1 has the player 1.5 m behind it; NPC 2 faces the player 13 m ahead of it (both face +Z).
     let blind = npc(&mut app, 1, Vec3::ZERO);
-    let watcher = npc(&mut app, 2, Vec3::new(0.0, 0.0, -6.5));
+    let watcher = npc(&mut app, 2, Vec3::new(0.0, 0.0, -14.5));
     let player = target(&mut app, Vec3::new(0.0, 0.0, -1.5));
     step(&mut app);
     hit(&mut app, blind, player, 0.1);
     hit(&mut app, watcher, player, 0.1);
     step(&mut app);
     assert!(book(&app).hostile(ActorKey(1), PLAYER) && book(&app).hostile(ActorKey(2), PLAYER));
+    // It slips away behind NPC 1's back, past `ai.perception.keep_m` of where that one last knew it, in NPC 2's sight.
+    app.world_mut().get_mut::<sf_controller_bevy::Mover>(player).unwrap().loco.position = wpos(Vec3::new(0.0, 0.0, -8.0));
     // 1 s at 60 Hz, plus slack for the first sight period.
     for _ in 0..70 {
         step(&mut app);

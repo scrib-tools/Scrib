@@ -2413,3 +2413,10 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   `UiMaterial`.
 - 2026-12-22 (decided by the agents, owner to confirm) Particles: a fizzled cast still shows the cast effect, a refused one does not; a bolt that
   strikes a body shows burst and hit; our own effect file format, as hanabi's cannot be written by hand.
+- 2026-12-22 (decided by the agents, owner to confirm) A save snapshots first, then waits at most 0.5 s for its picture and is written without one if
+  none comes; the picture is the finished 3D view shrunk on the GPU before the UI, not Bevy's `Screenshot` (it has the UI in it).
+- 2026-12-22 (decided by the agents, owner to confirm) Settings on trial live in `SettingsStore`; the files keep the old value until Keep; one Apply has
+  one answer (menus.md section 7).
+- 2026-12-22 (decided by the agents, owner to confirm) Loads that pick "the newest" pass over any save that does not load and name it; a save chosen by
+  hand is never replaced without a yes; inside a world the save number decides what is newest, dates only compare worlds; rotation goes by the save's
+  own kind and counts only saves that verify.

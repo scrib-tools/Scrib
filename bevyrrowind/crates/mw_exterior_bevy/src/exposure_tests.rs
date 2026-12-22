@@ -189,7 +189,7 @@ fn entering_the_game_and_loading_a_save_are_cuts() {
     assert!(lab.took_reset(), "in the game");
     lab.app.update();
     assert!(!lab.took_reset(), "once");
-    let report = sf_save_bevy::LoadReport {
+    let report = sf_save_bevy::LoadReport { passed_over: Vec::new(),
         path: "a.sfsave".into(),
         meta: sf_save_bevy::sf_save::SaveMeta::default(),
         migrated: Vec::new(),

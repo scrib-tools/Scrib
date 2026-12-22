@@ -2,18 +2,19 @@
 //!
 //! A save is never written in place: write `<file>.tmp` beside the target, `fsync` it, read it
 //! back and open it as a [`SaveFile`] (preamble, TOC, every section hash), optionally copy the
-//! old file to `<file>.bak`, rename the temp file over the target in one step, then `fsync` the
+//! old file to `<file>.bak` if it is worth keeping (a damaged one never replaces a good backup, one with only an optional
+//! section bad never a whole one), rename the temp file over the target in one step, then `fsync` the
 //! directory (LWN 323076: `rename` is atomic for the name, not the data). The target name always
 //! holds a complete save: the backup is a copy, never a move (as POSIX `link` + `rename` or Win32
 //! `ReplaceFileW` do). On Windows `std::fs::rename` replaces atomically (`MoveFileExW` with
-//! `MOVEFILE_REPLACE_EXISTING`), a sharing violation (antivirus, sync clients) is retried a few
-//! times with backoff, and directories aren't synced. The file layer is a trait so tests can
-//! fail each step.
+//! `MOVEFILE_REPLACE_EXISTING`), and directories aren't synced. A file another program holds for a
+//! moment (antivirus, sync clients) is retried a few times with backoff, for the rename and for reading an old
+//! save; one that stays unreadable is not overwritten. The file layer is a trait so tests can fail each step.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use thiserror::Error;
 
@@ -41,6 +42,10 @@ pub trait SaveFs: Send + Sync {
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn exists(&self, path: &Path) -> bool;
     fn create_dir_all(&self, dir: &Path) -> io::Result<()>;
+    /// When `path` was last written: the age of a save whose own date can't be read.
+    fn modified(&self, _path: &Path) -> io::Result<SystemTime> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Files (not directories) directly in `dir`; empty when `dir` doesn't exist.
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>>;
     /// Subdirectories directly in `dir`; empty when `dir` doesn't exist.
@@ -114,6 +119,10 @@ impl SaveFs for StdFs {
         fs::create_dir_all(dir)
     }
 
+    fn modified(&self, path: &Path) -> io::Result<SystemTime> {
+        fs::metadata(path)?.modified()
+    }
+
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>> {
         entries(dir, false)
     }
@@ -144,7 +153,7 @@ pub enum WriteFileError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
     pub path: PathBuf,
-    /// Where the previous file was copied (`keep_backup` and a previous file existed).
+    /// Where the previous file was copied (`keep_backup` and a previous file worth keeping existed).
     pub backup: Option<PathBuf>,
     /// The directory sync succeeded: the rename survives a power loss. When false the new file
     /// is in place but callers must not delete older saves on its strength.
@@ -159,36 +168,74 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// How often the final rename is tried when Windows reports a sharing violation.
-const RENAME_ATTEMPTS: u32 = 5;
+/// How often a file another program holds is tried.
+const LOCK_ATTEMPTS: u32 = 5;
 /// The first wait between attempts; it doubles (10 + 20 + 40 + 80 ms at most).
-const RENAME_BACKOFF: Duration = Duration::from_millis(10);
+const LOCK_BACKOFF: Duration = Duration::from_millis(10);
 
-/// A transient Windows lock on the file (`ERROR_ACCESS_DENIED` 5, `ERROR_SHARING_VIOLATION` 32):
-/// an antivirus or sync client holding it open for a moment.
-fn is_sharing_violation(e: &io::Error) -> bool {
-    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+/// Another program holds the file for a moment (an antivirus, a sync client): the system says busy, or on Windows
+/// `ERROR_ACCESS_DENIED` 5 or `ERROR_SHARING_VIOLATION` 32.
+fn is_locked(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::ResourceBusy || cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
 }
 
-/// `fs.rename`, retried with backoff on a sharing violation.
-fn rename_retrying(fs: &dyn SaveFs, from: &Path, to: &Path) -> io::Result<()> {
-    let mut wait = RENAME_BACKOFF;
-    for _ in 1..RENAME_ATTEMPTS {
-        match fs.rename(from, to) {
-            Err(e) if is_sharing_violation(&e) => {
+/// `op`, retried with backoff while its file is locked.
+fn retrying<T>(op: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let mut wait = LOCK_BACKOFF;
+    for _ in 1..LOCK_ATTEMPTS {
+        match op() {
+            Err(e) if is_locked(&e) => {
                 std::thread::sleep(wait);
                 wait *= 2;
             }
             r => return r,
         }
     }
-    fs.rename(from, to)
+    op()
+}
+
+/// `fs.read`, retried while another program holds the file.
+pub fn read_retrying(fs: &dyn SaveFs, path: &Path) -> io::Result<Vec<u8>> {
+    retrying(|| fs.read(path))
+}
+
+/// What is left of a save file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Health {
+    /// Every section checks out.
+    Whole,
+    /// Only optional sections are bad: it loads.
+    Loads,
 }
 
 /// Opens `bytes` as a save file and checks every section (hash and decompression).
-fn verify_container(bytes: Vec<u8>) -> Result<(), ContainerError> {
-    let file = SaveFile::open(bytes)?;
-    file.verify().into_iter().next().map_or(Ok(()), Err)
+fn health(bytes: Vec<u8>) -> Result<Health, ContainerError> {
+    let lost = SaveFile::open(bytes)?.verify_needed()?;
+    Ok(if lost.is_empty() { Health::Whole } else { Health::Loads })
+}
+
+/// The save file at `path` reads and every section a load needs checks out: a bad optional one (its picture) alone makes
+/// no save a damaged one.
+pub fn verifies(fs: &dyn SaveFs, path: &Path) -> bool {
+    read_retrying(fs, path).is_ok_and(|bytes| health(bytes).is_ok())
+}
+
+/// The file at `path` is worth a backup over what is at `bak`: it is whole, or it loads and the backup is not whole, or a
+/// newer build wrote it and there is none.
+/// Errors: it is there and cannot be read, so nobody knows.
+fn worth_keeping(fs: &dyn SaveFs, path: &Path, bak: &Path) -> io::Result<bool> {
+    match read_retrying(fs, path).map(health) {
+        Ok(Ok(Health::Whole)) => Ok(true),
+        // A backup that cannot be read now may be whole.
+        Ok(Ok(Health::Loads)) => Ok(match read_retrying(fs, bak) {
+            // A newer build's, which this one cannot judge, stays too.
+            Ok(old) => health(old).map_or_else(|e| !e.is_newer(), |h| h == Health::Loads),
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }),
+        Ok(Err(e)) => Ok(e.is_newer() && !fs.exists(bak)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Replaces `path` with the save file `bytes` atomically (module docs). On any error the previous
@@ -203,14 +250,16 @@ pub fn write_atomic(fs: &dyn SaveFs, path: &Path, bytes: &[u8], keep_backup: boo
     };
     fs.write_synced(&tmp, bytes).map_err(|e| cleanup(WriteFileError::Write(tmp.clone(), e)))?;
     let back = fs.read(&tmp).map_err(|e| cleanup(WriteFileError::ReadBack(tmp.clone(), e)))?;
-    verify_container(back).map_err(|e| cleanup(WriteFileError::Verify(tmp.clone(), e)))?;
+    let whole = SaveFile::open(back).and_then(|f| f.verify().into_iter().next().map_or(Ok(()), Err));
+    whole.map_err(|e| cleanup(WriteFileError::Verify(tmp.clone(), e)))?;
     let mut backup = None;
-    if keep_backup && fs.exists(path) {
-        let previous = with_suffix(path, "bak");
-        fs.copy(path, &previous).map_err(|e| cleanup(WriteFileError::Backup(path.to_owned(), e)))?;
+    let previous = with_suffix(path, "bak");
+    let unkept = |e| cleanup(WriteFileError::Backup(path.to_owned(), e));
+    if keep_backup && fs.exists(path) && worth_keeping(fs, path, &previous).map_err(unkept)? {
+        retrying(|| fs.copy(path, &previous)).map_err(unkept)?;
         backup = Some(previous);
     }
-    rename_retrying(fs, &tmp, path).map_err(|e| cleanup(WriteFileError::Rename(path.to_owned(), e)))?;
+    retrying(|| fs.rename(&tmp, path)).map_err(|e| cleanup(WriteFileError::Rename(path.to_owned(), e)))?;
     let durable = fs.sync_dir(dir).is_ok();
     Ok(Written { path: path.to_owned(), backup, durable })
 }

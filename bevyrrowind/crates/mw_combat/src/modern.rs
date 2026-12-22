@@ -5,7 +5,8 @@
 //! - **Physical damage**: `max[swing] × condition × str_term × skill_term × mv × strength`. `swing` is the
 //!   hit row's `kind` (chop / slash / thrust) when the weapon offers it (its max ≥ [`DIR_MIN_FRAC`] × the
 //!   best max), else the weapon's best ("always use best attack" as a rule). The max, not a roll: modern
-//!   has no hit roll. Without the attacker's stats, the fighter's `offense.attack` as in `StandardRules`.
+//!   has no hit roll. A creature's own attack (a hit row of `kind` `attack1`..`attack3`) deals a value inside that range of
+//!   its record, picked by the swing's luck, no Strength or skill term ([`NaturalAttacks`]). Without the attacker's stats, the fighter's `offense.attack` as in `StandardRules`.
 //! - **Armour** (physical only): absorb `.absorb_max × AR / (AR + .ar_half)` ([`armour_absorb`]); without
 //!   the defender's stats, its flat `defense.absorb` on every type as in `StandardRules`.
 //! - **Resistances** ([`resist_mult`]: `1 − clamp(resist − weakness, −100, 100) / 100`): Resist Normal
@@ -96,6 +97,11 @@ pub const BLUNT_MULT: Def<f32> = def!(float "mw.combat.poise.blunt_mult" = 1.25)
 /// `mw.combat.weapon_damage.enabled`: the held weapon's record decides the damage of a hit.
 pub const WEAPON_DAMAGE: Def<bool> = def!(bool "mw.combat.weapon_damage.enabled" = false)
     .help("A hit deals the held weapon's own chop, slash or thrust damage (with Strength, skill and weight); off: every weapon deals the same flat 10")
+    .net(Net::Gameplay);
+
+/// `mw.combat.creature_damage.enabled`: a creature's record decides what its own attacks take.
+pub const CREATURE_DAMAGE: Def<bool> = def!(bool "mw.combat.creature_damage.enabled" = true)
+    .help("A creature's bite or claw deals its record's own attack damage (a rat a little, a daedroth a lot); off: every creature deals the same flat 10")
     .net(Net::Gameplay);
 
 /// The modern rules' tunables, for live registration.
@@ -196,6 +202,24 @@ impl WeaponStats {
     }
 }
 
+/// What each of a creature's own attacks takes, least to most: its record's `attack1`, `attack2`, `attack3`. The hit row's
+/// `kind` names which one a move deals.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NaturalAttacks(pub [(f32, f32); 3]);
+
+impl NaturalAttacks {
+    /// The damage of a row of `kind` at `luck` (`0..1`); `None` for any other kind. `OpenMW` deals
+    /// `min + (max - min) x strength` (`mwclass/creature.cpp` 315) and its AI draws an even strength per attack
+    /// (`mwmechanics/aicombat.cpp` 673, commit 47de293c). A range the record leaves at 0 takes its best one: the rig
+    /// plays an attack the record has no number for.
+    #[must_use]
+    pub fn damage(&self, kind: TagId, luck: f32) -> Option<f32> {
+        let own = ["attack1", "attack2", "attack3"].iter().zip(self.0).find(|(name, _)| TagId::of(name) == kind)?.1;
+        let (min, max) = if own.1 > 0.0 { own } else { self.0.into_iter().fold((0.0, 0.0), |b, r| if r.1 > b.1 { r } else { b }) };
+        Some(min + (max - min) * luck.clamp(0.0, 1.0))
+    }
+}
+
 /// What an attacker brings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttackStats {
@@ -231,6 +255,8 @@ impl DefendStats {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CombatStats {
     pub attack: Option<AttackStats>,
+    /// A creature's own attacks, for the hits no weapon deals.
+    pub natural: Option<NaturalAttacks>,
     pub defend: Option<DefendStats>,
     /// The attributes the hit push reads ([`crate::push`]), attacker and defender side.
     pub body: Option<crate::push::BodyStats>,
@@ -370,24 +396,22 @@ impl CombatRules for ModernRules {
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
         let attack = self.stats.get(&c.attacker).and_then(|s| s.attack.as_ref());
         let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
-        let swing = SwingType::of_kind(c.kind);
-        let (base, swing) = match (attack, swing) {
-            (Some(a), Some(t)) => {
-                let t = a.weapon.swing(t, self.params.dir_min_frac);
-                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
-            }
-            _ => (attacker.offense.attack, swing),
-        };
         let guarded = c.defender_state.guarded;
-        // A shot brings its own numbers, whatever its shooter holds by now.
-        let blow = c.shot.unwrap_or_else(|| sf_combat::ShotPower {
-            damage: base * c.strength,
-            poise: match (attack, swing) {
-                (Some(a), Some(t)) => self.params.poise_mult(&a.weapon, t),
-                _ => 1.0,
-            },
-            skill: attack.map_or(1.0, |a| a.skill_term),
-            traits: attack.map_or(0, |a| a.weapon.traits()),
+        // A shot brings its own numbers, whatever its shooter holds or is by now; only a blow asks for the attacker's.
+        let blow = c.shot.unwrap_or_else(|| {
+            let (base, poise) = if let (Some(a), Some(t)) = (attack, SwingType::of_kind(c.kind)) {
+                let t = a.weapon.swing(t, self.params.dir_min_frac);
+                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, self.params.poise_mult(&a.weapon, t))
+            } else {
+                let natural = self.stats.get(&c.attacker).and_then(|s| s.natural?.damage(c.kind, c.luck));
+                (natural.unwrap_or(attacker.offense.attack), 1.0)
+            };
+            sf_combat::ShotPower {
+                damage: base * c.strength,
+                poise,
+                skill: attack.map_or(1.0, |a| a.skill_term),
+                traits: attack.map_or(0, |a| a.weapon.traits()),
+            }
         });
         let mut total = blow.damage * c.mv;
         if defend.is_none() {
@@ -468,6 +492,7 @@ mod tests {
             direction: Vec3::Z,
             side: Side::Front,
             defender_state: DefenderState { guarded, ..DefenderState::default() },
+            luck: 0.25,
             shot: None,
         }
     }
@@ -481,14 +506,38 @@ mod tests {
     /// fire 25.
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
         let mut r = ModernRules::default();
-        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, body: None });
+        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, natural: None, body: None });
         let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf };
-        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), body: None });
+        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), natural: None, body: None });
         r
     }
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
+    }
+
+    /// A creature's own attack deals its record's range for that attack, the best one where the record has none; another
+    /// kind and a creature without numbers deal the flat attack.
+    #[test]
+    fn a_creatures_attack_deals_a_value_inside_its_records_range() {
+        let (a, d) = fighters();
+        let mut r = ModernRules::default();
+        let deals = |r: &ModernRules, kind: &str| -r.resolve_contact(&contact(kind, DamageSplit::single(PHYSICAL), false), &a, &d).defender.health / (1.5 * 0.5);
+        let flat = deals(&r, "attack1");
+        r.stats.insert(A, CombatStats { natural: Some(NaturalAttacks([(3.0, 3.0), (1.0, 9.0), (0.0, 0.0)])), ..Default::default() });
+        let near = |x: f32, y: f32| (x - y).abs() < 1e-3;
+        assert!(near(deals(&r, "attack1") / flat, 3.0 / a.offense.attack), "{} of {flat}", deals(&r, "attack1"));
+        assert!(near(deals(&r, "attack2") / flat, 3.0 / a.offense.attack), "1 + 8 x the swing's luck of 0.25");
+        assert!(near(deals(&r, "attack3") / flat, 3.0 / a.offense.attack), "no number of its own: the best");
+        assert!(near(deals(&r, "chop"), flat));
+        let bite = r.stats[&A].natural.unwrap();
+        let of = |luck| bite.damage(TagId::of("attack2"), luck).unwrap();
+        assert!(near(of(0.0), 1.0) && near(of(1.0), 9.0));
+        // Over many swings: even over the range, not the top of it.
+        let swings: Vec<f32> = (0..2000).map(|t| of(sf_combat::swing_luck(A, sf_action::Tick(t * 37)))).collect();
+        let mean = swings.iter().sum::<f32>() / 2000.0;
+        assert!((mean - 5.0).abs() < 0.3, "{mean}");
+        assert!(swings.iter().any(|d| *d < 1.5) && swings.iter().any(|d| *d > 8.5));
     }
 
     #[test]

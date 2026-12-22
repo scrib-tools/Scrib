@@ -21,6 +21,8 @@
 //!   a rest), each trigger behind its switch (`save.autosave.on_travel`, `save.autosave.on_rest`); quicksave/quickload are `SaveRequest::quick()` and
 //!   [`LoadRequest::latest`] with [`SaveReason::Quick`].
 //! - **Leaving** ([`leave`]): [`LeaveRequest`] writes an exit save and holds the exit until it is done.
+//! - **Pictures** ([`SavePictures`]): a save may hold a small picture from a source outside, waited for between snapshot
+//!   and write; off unless `save.thumbnail.on`.
 //! - Counters `save/snapshot_ms`, `save/encode_ms`, `save/write_ms`, `save/bytes/<owner>`,
 //!   `load/total_ms` when the app runs `SfDiagPlugin`.
 //!
@@ -29,6 +31,7 @@
 
 mod baseline;
 pub mod leave;
+pub mod picture;
 mod section;
 pub mod sections;
 
@@ -51,17 +54,21 @@ mod tests_formats;
 #[cfg(test)]
 mod tests_leave;
 #[cfg(test)]
+mod tests_picture;
+#[cfg(test)]
 mod tests_services;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
+use bevy_platform::cell::SyncCell;
 use bevy_platform::time::Instant;
 use bevy_tasks::futures_lite::future;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
@@ -71,11 +78,12 @@ use sf_diag_bevy::sf_diag::unit;
 pub use sf_save;
 use sf_save::{
     ContainerError, FileKind, Limits, MigrateError, ModRef, PartyMember, Registry, RotationPolicy, SaveFile, SaveFs, SaveMeta,
-    SaveMode, SaveReason, SaveWriter, SectionFlags, SectionKey, SlotDir, StdFs, TocEntry, write_atomic,
+    SaveMode, SaveReason, SaveWriter, SectionFlags, SectionKey, SlotDir, StdFs, TocEntry, list_worlds, newest_first, read_retrying, write_atomic,
 };
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
 pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, abandon_session, leaving_saves};
+pub use picture::{Picture, PictureAsk, SavePictures, read_picture};
 pub use section::{SaveSection, read, write};
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -296,7 +304,7 @@ fn kept(n: u32) -> usize {
 }
 
 /// This crate's tunables, for the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&INTERVAL_MIN, &AUTO_KEEP, &QUICK_KEEP, &ON_TRAVEL, &ON_REST, &ON_EXIT, &EXIT_WAIT_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&INTERVAL_MIN, &AUTO_KEEP, &QUICK_KEEP, &ON_TRAVEL, &ON_REST, &ON_EXIT, &EXIT_WAIT_S, &picture::ON, &picture::WIDTH, &picture::COLOR_BITS, &picture::WAIT_S];
 
 /// Sections of the loaded save that no provider knows (a missing mod's), written back unchanged.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -413,8 +421,10 @@ impl SaveRequest {
 pub enum LoadSource {
     Path(PathBuf),
     /// The newest readable save of the current world (of `reason` if given): quickload is
-    /// `Latest(Some(Quick))`.
+    /// `Latest(Some(Quick))`. One that does not load is passed over for the next ([`LoadReport::passed_over`]).
     Latest(Option<SaveReason>),
+    /// As `Latest`, over every world of the user folder (a front end's "Continue").
+    Newest(Option<SaveReason>),
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -428,6 +438,38 @@ impl LoadRequest {
     pub fn latest(reason: Option<SaveReason>) -> Self {
         Self(LoadSource::Latest(reason))
     }
+}
+
+/// Asks whether a load would work, changing nothing: read, verified, migrated and decoded, not applied. A front end asks
+/// before it builds a world, a save list before it leaves the running one.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct VerifyRequest(pub LoadSource);
+
+/// The answer to a [`VerifyRequest`] (a newer request replaces one still being read: match `source`).
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct VerifyDone {
+    pub source: LoadSource,
+    pub result: Result<Verified, LoadError>,
+}
+
+/// A save that loads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verified {
+    pub path: PathBuf,
+    pub meta: SaveMeta,
+    pub passed_over: Vec<PassedOver>,
+}
+
+/// A newer save a load went past, for the app to name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassedOver {
+    pub path: PathBuf,
+    /// The file name's number and kind.
+    pub sequence: u64,
+    pub reason: SaveReason,
+    /// `None`: not even that reads.
+    pub meta: Option<SaveMeta>,
+    pub error: LoadError,
 }
 
 /// A finished save.
@@ -480,6 +522,8 @@ pub struct LoadReport {
     pub migrated: Vec<(SectionKey, u32, u32)>,
     /// Kept dormant (no provider).
     pub dormant: Vec<SectionKey>,
+    /// Newer saves that do not load, newest first (`Latest`, `Newest`): the player must be told.
+    pub passed_over: Vec<PassedOver>,
     /// Optional sections skipped as corrupt.
     pub skipped: Vec<(SectionKey, String)>,
     /// Off-thread: read, verify, migrate, decode.
@@ -488,7 +532,7 @@ pub struct LoadReport {
     pub apply: Duration,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum LoadError {
     #[error("no save to load")]
     NotFound,
@@ -516,6 +560,9 @@ pub enum LoadError {
     /// the chosen save's `.bak`) that verifies, for the UI to offer.
     #[error("{error} (an earlier save verifies: {})", fallback.display())]
     Corrupt { error: Box<LoadError>, fallback: PathBuf },
+    /// There are saves and none of them loads (newest first, never empty).
+    #[error("none of {} saves loads, the newest because: {}", passed.len(), passed.first().map_or_else(String::new, |p| p.error.to_string()))]
+    NoneLoads { passed: Vec<PassedOver> },
     /// The player is leaving the game ([`LeaveRequest`]): its exit save comes first.
     #[error("the game is being left")]
     Leaving,
@@ -528,6 +575,24 @@ impl LoadError {
     /// Every other error refused the load with nothing changed.
     pub fn partly_loaded(&self) -> bool {
         matches!(self, Self::Apply { .. })
+    }
+
+    /// The file is damaged. One that could not be read (locked by another program, gone) is not: nobody knows.
+    pub fn is_damage(&self) -> bool {
+        match self {
+            Self::Corrupt { .. } => true,
+            Self::Container(e) => !e.is_newer(),
+            _ => false,
+        }
+    }
+
+    /// A newer build wrote the save: whole, but not for this one.
+    pub fn is_newer(&self) -> bool {
+        match self {
+            Self::Container(e) => e.is_newer(),
+            Self::Migrate(e) => matches!(e, MigrateError::TooNew { .. }),
+            _ => false,
+        }
     }
 }
 
@@ -560,6 +625,9 @@ impl Plugin for SfSavePlugin {
             .add_message::<LoadRequest>()
             .add_message::<SaveDone>()
             .add_message::<LoadDone>()
+            .add_message::<VerifyRequest>()
+            .add_message::<VerifyDone>()
+            .init_resource::<Verifying>()
             .add_message::<AutosaveTrigger>()
             .add_message::<LeaveRequest>()
             .add_message::<LeaveEvent>()
@@ -574,10 +642,11 @@ impl Plugin for SfSavePlugin {
             .init_resource::<DormantSections>()
             .init_resource::<sections::BlobVersions>()
             .init_resource::<LoadTransition>()
+            .init_resource::<SavePictures>()
             .init_resource::<Runner>()
             .add_systems(First, ((tick_play_time, autosave_triggers).chain(), leave::exit_app))
             .add_systems(FixedLast, count_tick)
-            .add_systems(Last, drive.in_set(SaveSystems));
+            .add_systems(Last, (verify, drive).chain().in_set(SaveSystems));
         app.register_tunables(TUNABLES);
         let _bound = app.add_tunable(&INTERVAL_MIN).bind_resource(|a: &mut Autosave, v| a.interval = minutes(v));
         let _bound = app.add_tunable(&AUTO_KEEP).bind_resource(|c: &mut SaveConfig, v| c.rotation.auto = kept(v));
@@ -586,6 +655,10 @@ impl Plugin for SfSavePlugin {
         let _bound = app.add_tunable(&ON_REST).bind_resource(|a: &mut Autosave, v| a.on_rest = v);
         let _bound = app.add_tunable(&ON_EXIT).bind_resource(|s: &mut SaveOnExit, v| s.on = v);
         let _bound = app.add_tunable(&EXIT_WAIT_S).bind_resource(|s: &mut SaveOnExit, v| s.max_wait = Duration::from_secs_f32(v));
+        let _bound = app.add_tunable(&picture::ON).bind_resource(|p: &mut SavePictures, v| p.on = v);
+        let _bound = app.add_tunable(&picture::WIDTH).bind_resource(|p: &mut SavePictures, v| p.width = v);
+        let _bound = app.add_tunable(&picture::COLOR_BITS).bind_resource(|p: &mut SavePictures, v| p.color_bits = v);
+        let _bound = app.add_tunable(&picture::WAIT_S).bind_resource(|p: &mut SavePictures, v| p.wait = Duration::from_secs_f32(v));
     }
 }
 
@@ -681,17 +754,20 @@ struct SaveJob {
     last_sequence: u64,
     sections: Vec<(SectionKey, u32, SectionFlags, Encoder)>,
     dormant: DormantSections,
+    picture: Option<(Picture, picture::Stored)>,
     target: Resolved,
 }
 
 impl SaveJob {
     fn run(self) -> Result<SaveOutcome, SaveError> {
-        let SaveJob { fs, mut meta, last_sequence, sections, dormant, target } = self;
+        let SaveJob { fs, mut meta, last_sequence, sections, dormant, picture, target } = self;
         let t0 = Instant::now();
-        meta.sequence = match &target {
-            Resolved::Slot(slot) => slot.next_sequence(&*fs).max(last_sequence + 1),
-            Resolved::Path(_) => last_sequence + 1,
+        // An overwrite too: after loading an older save the session's own count is behind the folder's.
+        let folder = match &target {
+            Resolved::Slot(slot) => slot.clone(),
+            Resolved::Path(path) => SlotDir::at(path.parent().unwrap_or(std::path::Path::new("")).to_owned()),
         };
+        meta.sequence = folder.next_sequence(&*fs).max(last_sequence + 1);
         let mut writer = SaveWriter::new(FileKind::World, &meta);
         let live: BTreeSet<SectionKey> = sections.iter().map(|(k, ..)| k.clone()).collect();
         for (key, version, flags, encode) in sections {
@@ -702,6 +778,9 @@ impl SaveJob {
         }
         for (key, version, raw) in dormant.raw.into_iter().filter(|(k, ..)| !live.contains(k)) {
             writer.add(key, version, SectionFlags::DORMANT, &raw).map_err(|e| SaveError::Encode(e.to_string()))?;
+        }
+        if let Some((picture, stored)) = picture {
+            picture::add(&mut writer, &picture, stored);
         }
         let bytes = writer.finish();
         let file = SaveFile::open(bytes).map_err(|e| SaveError::Encode(e.to_string()))?;
@@ -741,6 +820,7 @@ struct Loaded {
     values: Vec<(usize, SectionKey, Decoded)>,
     dormant: Vec<(TocEntry, Vec<u8>)>,
     migrated: Vec<(SectionKey, u32, u32)>,
+    passed_over: Vec<PassedOver>,
     skipped: Vec<(SectionKey, String)>,
     prepare: Duration,
 }
@@ -749,6 +829,8 @@ struct LoadJob {
     fs: Arc<dyn SaveFs>,
     source: LoadSource,
     slot: SlotDir,
+    root: PathBuf,
+    mode: SaveMode,
     limits: Limits,
     registry: Registry,
     /// The providers' families and decoders, by index into `SaveSections::sections`.
@@ -778,19 +860,6 @@ fn check_identity(meta: &SaveMeta, running: &SaveIdentity) -> Result<(), LoadErr
     Ok(())
 }
 
-fn bad_key(e: &ContainerError) -> Option<&SectionKey> {
-    match e {
-        ContainerError::SectionHash { key } | ContainerError::Decompress { key, .. } => Some(key),
-        _ => None,
-    }
-}
-
-/// The file is unreadable or fails its integrity checks (as opposed to a version or decode
-/// refusal that an older save would likely hit too).
-fn is_corrupt(e: &LoadError) -> bool {
-    matches!(e, LoadError::Read(_) | LoadError::Container(_))
-}
-
 impl LoadJob {
     fn run(self) -> Result<Loaded, LoadError> {
         let t0 = Instant::now();
@@ -799,68 +868,60 @@ impl LoadJob {
                 Some(fallback) => LoadError::Corrupt { error: Box::new(error), fallback },
                 None => error,
             }),
-            LoadSource::Latest(reason) => self.load_latest(*reason, t0),
+            LoadSource::Latest(reason) => self.load_newest([self.slot.clone()], *reason, t0),
+            LoadSource::Newest(reason) => self.load_newest(list_worlds(&*self.fs, &self.root, self.mode).into_iter().map(|(_, d)| d), *reason, t0),
         }
     }
 
-    /// The newest save (of `reason`) that fully verifies; corrupt ones are skipped and logged
-    /// (save.md "Corruption safety" 4). With none, the newest one's error.
-    fn load_latest(&self, reason: Option<SaveReason>, t0: Instant) -> Result<Loaded, LoadError> {
-        let mut first_err = None;
-        let candidates = self.slot.list(&*self.fs).into_iter().rev().filter(|e| e.meta.is_ok() && reason.is_none_or(|r| r == e.reason));
-        for entry in candidates {
+    /// The newest save of `dirs` (of `reason`) that loads; those it goes past are logged and reported (save.md
+    /// "Corruption safety" 4).
+    fn load_newest(&self, dirs: impl IntoIterator<Item = SlotDir>, reason: Option<SaveReason>, t0: Instant) -> Result<Loaded, LoadError> {
+        let mut passed = Vec::new();
+        for entry in newest_first(&*self.fs, dirs).into_iter().filter(|e| reason.is_none_or(|r| r == e.reason)) {
             match self.load(entry.path.clone(), t0) {
-                Err(e) if is_corrupt(&e) => {
-                    log::warn!("sf_save_bevy: skipping corrupt save {}: {e}", entry.path.display());
-                    first_err.get_or_insert(e);
+                Ok(loaded) => return Ok(Loaded { passed_over: passed, ..loaded }),
+                Err(error) => {
+                    log::warn!("sf_save_bevy: passing over {}: {error}", entry.path.display());
+                    passed.push(PassedOver { path: entry.path, sequence: entry.sequence, reason: entry.reason, meta: entry.meta.ok(), error });
                 }
-                r => return r,
             }
         }
-        Err(first_err.unwrap_or(LoadError::NotFound))
+        Err(if passed.is_empty() { LoadError::NotFound } else { LoadError::NoneLoads { passed } })
     }
 
-    /// For an explicit `path` that failed integrity: the newest earlier save of the same world
-    /// (same folder, and same world id when the bad file's meta reads) that fully verifies, else
-    /// its `.bak` if that verifies.
+    /// For an explicit `path` that is damaged: the save of the same world (same folder, and same world id when the bad
+    /// file's meta reads) nearest before it that loads, its own `.bak` included, else the nearest after it.
     fn fallback_for(&self, path: &std::path::Path, error: &LoadError, t0: Instant) -> Option<PathBuf> {
-        if !is_corrupt(error) {
+        if !error.is_damage() {
             return None;
         }
         let world = self.fs.open(path).ok().and_then(|mut r| sf_save::read_meta(&mut r, &self.limits).ok()).map(|(_, m)| m.world_id);
-        let own_seq = sf_save::parse_file_name(path).map(|(seq, _)| seq);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty())?;
-        let earlier = SlotDir::at(dir.to_owned()).list(&*self.fs).into_iter().rev().filter(|e| {
-            e.path != path
-                && own_seq.is_none_or(|s| e.sequence < s)
-                && e.meta.as_ref().is_ok_and(|m| world.is_none_or(|w| w == m.world_id))
-        });
-        let bak = sf_save::with_suffix(path, "bak");
-        earlier
+        let mut newer = newest_first(&*self.fs, [SlotDir::at(dir.to_owned())]);
+        let at = newer.iter().position(|e| e.path == path);
+        let older = newer.split_off(at.unwrap_or(0));
+        older
+            .into_iter()
+            .chain(newer.into_iter().rev())
+            .filter(|e| e.path != path && e.meta.as_ref().is_ok_and(|m| world.is_none_or(|w| w == m.world_id)))
             .map(|e| e.path)
-            .chain(self.fs.exists(&bak).then_some(bak))
             .find(|candidate| self.load(candidate.clone(), t0).is_ok())
     }
 
     /// Reads, verifies and decodes one file.
     fn load(&self, path: PathBuf, t0: Instant) -> Result<Loaded, LoadError> {
-        let bytes = self.fs.read(&path).map_err(|e| LoadError::Read(format!("{}: {e}", path.display())))?;
+        let bytes = read_retrying(&*self.fs, &path).map_err(|e| LoadError::Read(format!("{}: {e}", path.display())))?;
         let file = SaveFile::open_with(bytes, &self.limits)?;
         if file.kind() != FileKind::World {
             return Err(LoadError::NotAWorld(path.display().to_string()));
         }
         let meta = file.meta()?;
         check_identity(&meta, &self.identity)?;
-        let mut skipped = Vec::new();
-        for err in file.verify() {
-            match bad_key(&err).and_then(|k| file.entry(k)) {
-                Some(e) if e.flags.contains(SectionFlags::OPTIONAL) => skipped.push((e.key.clone(), err.to_string())),
-                _ => return Err(err.into()),
-            }
-        }
-        let mut out = Loaded { path, meta, values: Vec::new(), dormant: Vec::new(), migrated: Vec::new(), skipped, prepare: Duration::ZERO };
+        let skipped = file.verify_needed()?.into_iter().map(|(k, e)| (k, e.to_string())).collect();
+        let mut out = Loaded { path, meta, values: Vec::new(), dormant: Vec::new(), migrated: Vec::new(), passed_over: Vec::new(), skipped, prepare: Duration::ZERO };
         for e in file.entries().iter().skip(1) {
-            if out.skipped.iter().any(|(k, _)| *k == e.key) {
+            // The save list's, like `sf/meta`: not the world's, and no later save's.
+            if e.key == picture::picture_key() || out.skipped.iter().any(|(k, _)| *k == e.key) {
                 continue;
             }
             let Some(spec) = self.registry.spec(&e.key) else {
@@ -882,12 +943,22 @@ impl LoadJob {
 
 /// A save in flight, with its main-thread snapshot times.
 struct Saving {
+    /// Nothing yet while `held`.
     job: Job<Result<SaveOutcome, SaveError>>,
+    /// The snapshot is taken, its picture is not here yet.
+    held: Option<Held>,
     reason: SaveReason,
     /// The playthrough it belongs to.
     world_id: u128,
     snapshot: Duration,
     by_family: BTreeMap<String, Duration>,
+}
+
+/// A save waiting for its picture ([`SavePictures`]).
+struct Held {
+    job: SyncCell<SaveJob>,
+    ask: u64,
+    since: Instant,
 }
 
 /// Queued requests and the job in flight.
@@ -938,7 +1009,9 @@ fn drive(world: &mut World, requests: &mut Requests) {
         runner.auto_retry = None;
     }
     let play_time = world.resource::<SaveSession>().play_time;
-    if runner.auto_retry.is_some_and(|since| play_time >= since + AUTOSAVE_RETRY) {
+    // Not while one is under way: held for its picture, it can take longer than the retry.
+    let autosaving = runner.saving.as_ref().is_some_and(|s| s.reason == SaveReason::Auto);
+    if !autosaving && runner.auto_retry.is_some_and(|since| play_time >= since + AUTOSAVE_RETRY) {
         runner.auto_retry = Some(play_time);
         saves.push(SaveRequest::slot(SaveReason::Auto));
     }
@@ -1043,10 +1116,29 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         last_sequence: session.sequence,
         sections,
         dormant: world.resource::<DormantSections>().clone(),
+        picture: None,
         target,
     };
     let snapshot = t0.elapsed();
-    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, world_id: session.world_id, snapshot, by_family });
+    let (job, held) = match world.resource_mut::<SavePictures>().ask() {
+        Some(ask) => (Job::Done(None), Some(Held { job: SyncCell::new(job), ask, since: Instant::now() })),
+        None => (Job::start(config.background, move || job.run()), None),
+    };
+    runner.saving = Some(Saving { job, held, reason: req.reason, world_id: session.world_id, snapshot, by_family });
+}
+
+/// Starts the write of a held save once its picture is here, or `now` or its wait is over: then without one.
+fn start_held(world: &mut World, runner: &mut Runner, now: bool) {
+    let Some(saving) = &mut runner.saving else { return };
+    let Some(held) = &saving.held else { return };
+    let background = world.resource::<SaveConfig>().background;
+    let mut pictures = world.resource_mut::<SavePictures>();
+    let give_up = now || held.since.elapsed() >= pictures.wait;
+    let Poll::Ready(picture) = pictures.collect(held.ask, give_up) else { return };
+    let stored = pictures.stored();
+    let Some(mut job) = saving.held.take().map(|h| SyncCell::to_inner(h.job)) else { return };
+    job.picture = picture.map(|p| (p, stored));
+    saving.job = Job::start(background, move || job.run());
 }
 
 fn build_meta(world: &World, reason: SaveReason) -> SaveMeta {
@@ -1087,6 +1179,8 @@ fn ms(d: Duration) -> f64 {
 }
 
 fn finish_save(world: &mut World, runner: &mut Runner) {
+    let hurry = leave::hurried(world, runner);
+    start_held(world, runner, hurry);
     let Some(saving) = &mut runner.saving else { return };
     let Some(result) = saving.job.poll() else { return };
     let Saving { reason, world_id, snapshot, by_family, .. } = runner.saving.take().expect("polled above");
@@ -1132,6 +1226,24 @@ fn finish_save(world: &mut World, runner: &mut Runner) {
     answer(world, runner, reason, report);
 }
 
+/// The [`VerifyRequest`] being read.
+#[derive(Resource, Default)]
+struct Verifying(Option<(LoadSource, Job<Result<Loaded, LoadError>>)>);
+
+/// Answers the last [`VerifyRequest`], off-thread as a load.
+fn verify(world: &mut World, requests: &mut SystemState<MessageReader<'static, 'static, VerifyRequest>>) {
+    let asked = requests.get_mut(world).ok().and_then(|mut r| r.read().last().cloned());
+    if let Some(VerifyRequest(source)) = asked {
+        let job = start_load(world, LoadRequest(source.clone()));
+        world.resource_mut::<Verifying>().0 = Some((source, job));
+    }
+    let mut verifying = world.resource_mut::<Verifying>();
+    let Some(result) = verifying.0.as_mut().and_then(|(_, job)| job.poll()) else { return };
+    let Some((source, _)) = verifying.0.take() else { return };
+    let result = result.map(|l| Verified { path: l.path, meta: l.meta, passed_over: l.passed_over });
+    world.write_message(VerifyDone { source, result });
+}
+
 fn start_load(world: &mut World, req: LoadRequest) -> Job<Result<Loaded, LoadError>> {
     let config = world.resource::<SaveConfig>().clone();
     let providers = world.resource::<SaveSections>();
@@ -1139,6 +1251,8 @@ fn start_load(world: &mut World, req: LoadRequest) -> Job<Result<Loaded, LoadErr
         fs: world.resource::<SaveStorage>().0.clone(),
         source: req.0,
         slot: SlotDir::world(&config.root, config.mode, world.resource::<SaveSession>().world_id),
+        root: config.root,
+        mode: config.mode,
         limits: config.limits,
         registry: providers.registry.clone(),
         providers: providers.sections.iter().map(|s| (s.spec.family().clone(), s.io.clone())).collect(),
@@ -1189,7 +1303,7 @@ pub fn load_pending(world: &World) -> bool {
 /// Checks, resets, then applies every provider in order (save.md "Loading" step 4).
 fn apply(world: &mut World, loaded: Loaded) -> Result<LoadReport, LoadError> {
     let t0 = Instant::now();
-    let Loaded { path, meta, values, dormant, migrated, skipped, prepare } = loaded;
+    let Loaded { path, meta, values, dormant, migrated, passed_over, skipped, prepare } = loaded;
     // The tick count is the meta's unless `sf/clock` restores it.
     world.resource_mut::<SaveSession>().sim_tick = meta.sim_tick;
     let providers = world.remove_resource::<SaveSections>().unwrap_or_default();
@@ -1223,7 +1337,7 @@ fn apply(world: &mut World, loaded: Loaded) -> Result<LoadReport, LoadError> {
         c.0.add_named("load/total_ms", unit::MS, ms(prepare + apply));
     }
     let dormant = dormant.into_iter().map(|(e, _)| e.key).collect();
-    Ok(LoadReport { path, meta, migrated, dormant, skipped, prepare, apply })
+    Ok(LoadReport { path, meta, migrated, dormant, passed_over, skipped, prepare, apply })
 }
 
 fn apply_with(

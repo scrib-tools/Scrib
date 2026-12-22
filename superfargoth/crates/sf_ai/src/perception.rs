@@ -607,6 +607,12 @@ impl AwarenessMeter {
         }
     }
 
+    /// Whether the actor is Alerted to `target` and `at` (its feet now) is within `keep_m` of where it was last seen:
+    /// one who fights somebody knows when that one steps around it ([`crate::SightConfig::keep_m`]).
+    pub fn keeps(&self, target: PerceptTarget, at: WorldPos, keep_m: f32) -> bool {
+        self.get(target).is_some_and(|a| a.band == AwarenessBand::Alerted && a.last_seen.pos.delta_f32(at).length() < keep_m)
+    }
+
     /// Advances every entry to `now` (hold, decay), drops entries decayed to 0 and expires an
     /// old distraction. Call once per perception tick; [`Self::apply`] settles its own entry.
     /// Delivers due notifies too, discarding the reports ([`Self::update_with`] keeps them).

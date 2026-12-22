@@ -140,6 +140,7 @@ pub(crate) fn expected_gain_seen(app: &App, obs: Entity, obs_at: Vec3, tgt_at: V
         facing: sf_controller::forward(0.0),
         target: wpos(tgt_at).offset(Vec3::Y * CHEST),
         seen_before: seen_recently(meter, PLAYER, tick, period),
+        kept: meter.keeps(PLAYER, wpos(tgt_at), s.sight.keep_m),
         visibility,
         alertness: meter.alertness(&eff.cfg, PLAYER, now),
     };
@@ -283,7 +284,7 @@ fn tunable_defaults_match_the_core_defaults() {
     let (a, v, b, q) = (settings.awareness, settings.sight, settings.budget, settings.search);
     assert_eq!(
         [
-            p::SIGHT_RANGE_M, p::LOSE_SIGHT_RANGE_M, p::NEAR_M, p::CENTRAL_HALF_DEG, p::PERIPHERAL_HALF_DEG,
+            p::SIGHT_RANGE_M, p::LOSE_SIGHT_RANGE_M, p::NEAR_M, p::KEEP_M, p::CENTRAL_HALF_DEG, p::PERIPHERAL_HALF_DEG,
             p::PERIPHERAL_MUL, p::RATE, p::SKIP_GAIN, p::SIGHT_PERIOD_S, p::TIER1_PERIOD_S, p::SIGHT_CACHE_S,
             p::CACHE_MOVE_M, p::SEARCH_TTL_S, p::SEARCH_ERROR_M, p::SEARCH_WIDEN_MPS, p::CURIOUS, p::SUSPICIOUS,
             p::SEARCHING, p::BAND_HYSTERESIS, p::ALERT_HOLD_S, p::DECAY_DELAY_S, p::DECAY_CURIOUS,
@@ -293,7 +294,7 @@ fn tunable_defaults_match_the_core_defaults() {
         ]
         .map(|d| d.default_value()),
         [
-            v.sight_range_m, v.lose_sight_range_m, v.near_m, v.central_half_deg, v.peripheral_half_deg,
+            v.sight_range_m, v.lose_sight_range_m, v.near_m, v.keep_m, v.central_half_deg, v.peripheral_half_deg,
             v.peripheral_mul, v.rate, b.skip_gain, b.sight_period_s, b.tier1_period_s, b.sight_cache_s,
             b.cache_move_m, q.search_ttl_s, q.search_error_m, q.search_widen_mps, a.curious, a.suspicious,
             a.searching, a.band_hysteresis, a.alert_hold_s, a.decay_delay_s, a.decay_curious, a.decay_suspicious,

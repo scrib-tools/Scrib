@@ -35,6 +35,8 @@ pub mod main_menu;
 pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
+mod come_back_tests;
+#[cfg(test)]
 mod npc_slots_reach_tests;
 mod shelter_casters;
 #[cfg(test)]

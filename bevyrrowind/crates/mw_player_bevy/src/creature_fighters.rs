@@ -5,7 +5,7 @@
 //!   creature walker of it is in the world with its animation asset, never inside the fixed tick: from the walker's own
 //!   [`AnimAsset`], the template `combat/movesets/creature.ron` cut to the rig's graph clips (`sf_combat::rig::for_rig`),
 //!   each attack cooked from its clip's own `Start`/`Hit`/`Stop` keys (`mw_combat::creature::build_rig_sheet`), the
-//!   strike volume on the joint that moves furthest to the hit (`sf_combat_bevy::strike::measure_strike`), the tactics
+//!   strike volume on the joint that moves most ahead of the body to the hit (`sf_combat_bevy::strike::measure_strike`), the tactics
 //!   from the species file or generated from the clips' root travel. Content is data: the template, a species'
 //!   `combat/creatures/<skeleton>.ron`.
 //! - **Registered** when its task ends ([`finish_rig_builds`], `Update`): the moveset and socket tracks in `CombatData`,
@@ -157,15 +157,21 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
             Some((a.secs(), b.secs().max(a.secs())))
         });
         let w = &sheet.weapon;
-        let Some(strike) = sf_combat_bevy::strike::measure_strike(&asset.skeleton, clip, &sf_combat_bevy::strike::StrikeSpec { hit_s: at, window, segment: (w.a, w.b), radius_m: w.radius, travel_m: mv.travel_m, turn_deg_per_s: template.defaults.turn, hz }) else {
+        let Some(strike) = sf_combat_bevy::strike::measure_strike(&asset.skeleton, clip, &sf_combat_bevy::strike::StrikeSpec { hit_s: at, window, segment: (w.a, w.b), radius_m: w.radius, target_m: sf_controller::MoverParams::default().radius, travel_m: mv.travel_m, turn_deg_per_s: template.defaults.turn, hz }) else {
             notes.push(format!("{id}: {slot} has no strike joint"));
             continue;
         };
         if let Some(g) = strike.geometry {
             (mv.sweep_m, mv.arc_deg) = (g.sweep_m, g.arc_deg);
+        } else {
+            notes.push(format!("{id}: {slot} lands nowhere ahead of it ({} strikes), so it is not used", asset.skeleton.name(strike.joint)));
         }
         let track = strike.track;
         sockets.push((SlotKey::of(slot), track));
+    }
+    // An attack that lands nowhere ahead is never picked: the fighter would close in for it and hit nobody.
+    if moves.iter().any(|m| m.sweep_m > 0.0) {
+        moves.retain(|m| m.sweep_m > 0.0);
     }
     let tactics = tactics_for(&id, &moves, lunge_m, files.creature_tactics.get(&id).map(String::as_str)).map_err(|e| format!("tactics {id}: {e}"))?;
     Ok(RigBuild { sheet, clips, tactics, sockets, names, notes })
@@ -244,7 +250,8 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         for (slot, track) in build.sockets {
             data.sockets.insert(slot, track);
         }
-        book.insert(&sheet, build.tactics);
+        let tactics = build.tactics;
+        book.insert(&sheet, tactics.clone());
         if let Some(avatar) = avatar.as_deref_mut() {
             for (slot, clip, secs) in &build.names {
                 avatar.with_clip(slot, clip, *secs);
@@ -252,7 +259,8 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         }
         rig_rules.sheets.push(sheet.clone());
         rig_rules.clips.extend(build.clips);
-        info!("combat: creature {skeleton} fights: sheet {} with {} moves", sheet.id, sheet.moves.moves.len());
+        let reach: Vec<String> = tactics.rows.iter().map(|r| r.reach.map_or_else(|| r.mov.clone(), |g| format!("{} {:.2} m {:.0} deg", r.mov, g.travel_m + g.sweep_m, g.arc_deg))).collect();
+        info!("combat: creature {skeleton} fights: sheet {} with {} moves ({})", sheet.id, sheet.moves.moves.len(), reach.join(", "));
         rigs.by_skeleton.insert(skeleton, RigState::Ready(Box::new(sheet)));
         joined = true;
     }

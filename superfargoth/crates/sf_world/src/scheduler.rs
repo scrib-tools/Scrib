@@ -644,11 +644,27 @@ impl Scheduler {
             .unwrap_or(Level::Unloaded)
     }
 
+    /// The level `cell` has *and keeps*: [`Self::level`], except that an unload whose work has
+    /// begun already counts as done. A stage is sliced over frames, and [`Self::level`] drops only
+    /// after its last item: a cell on its way out of [`Level::Active`] has lost part of its
+    /// colliders while it still reads Active (BG-424: a rat fell through a floor that way). What
+    /// needs the cell whole (simulating there) asks this one.
+    pub fn whole_level(&self, ws: &WorldspaceId, cell: IVec3) -> Level {
+        let Some(state) = self.worlds.get(ws).and_then(|w| w.directory.find(cell).map(|i| &w.state[i])) else {
+            return Level::Unloaded;
+        };
+        match state.request.and_then(|id| self.requests.get(&id)) {
+            Some(r) if r.kind == RequestKind::Unload && (r.running || r.progress > 0 || r.step > 0) => r.to,
+            _ => state.level,
+        }
+    }
+
     /// Whether every streaming cell touched by the horizontal square of half
     /// size `margin` around `pos` is at `level` or above in `ws`: the
     /// processing-range test (streaming.md "Processing range"). An actor
     /// simulates only where this holds for [`Level::Active`], so it never
-    /// moves without the colliders R0 activation builds around it. Cells
+    /// moves without the colliders R0 activation builds around it (a cell
+    /// that began to give them up fails: [`Self::whole_level`]). Cells
     /// with no content (not in the directory) count as unloaded, except
     /// above and below: of the cells within `margin` of `pos` in height, one
     /// must have content and all that have are tested. A floor can lie on a
@@ -670,7 +686,7 @@ impl Scheduler {
                 let cell = IVec3::new(low.x, y, low.z);
                 if dir.find(cell).is_some() {
                     content = true;
-                    if self.level(ws, cell) < level {
+                    if self.whole_level(ws, cell) < level {
                         return false;
                     }
                 }

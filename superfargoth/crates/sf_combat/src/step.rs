@@ -755,6 +755,8 @@ struct Blow {
     move_key: RuleKey,
     hit: u8,
     strength: f32,
+    /// [`Contact::luck`]: the swing's; 0 for a shot, whose numbers are fixed already.
+    luck: f32,
     shot: Option<crate::ShotPower>,
     row: HitRow,
     point: Vec3,
@@ -780,6 +782,7 @@ impl Blow {
             move_key: s.mov,
             hit: s.hit,
             strength: s.strength,
+            luck: 0.0,
             shot: Some(s.power),
             row: s.row,
             point: c.point,
@@ -823,6 +826,7 @@ fn resolve<R: CombatRules + ?Sized>(
         move_key: sw.mov,
         hit: p.hit,
         strength: sw.plan.strength,
+        luck: crate::rules::swing_luck(aid, a.action.started),
         shot: None,
         row: p.row,
         point: p.point,
@@ -862,7 +866,6 @@ fn land<R: CombatRules + ?Sized>(
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
     let guarded = dspec.and_then(|s| s.guard).is_some_and(|g| g.covers(d.output.clock.0, facing.dot(-toward)));
     let armor = dspec.map_or(1.0, |s| s.armor_at(d.output.clock.1));
-    let poise_broken = d.fight.poise_broken(ctx.tick);
     let contact = Contact {
         attacker: aid,
         defender: did,
@@ -880,7 +883,8 @@ fn land<R: CombatRules + ?Sized>(
         region: region_of(ctx, d.fighter.moveset, p.limb),
         direction: toward,
         side,
-        defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
+        defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), ..DefenderState::default() },
+        luck: p.luck,
         shot: p.shot,
     };
     let mut outcome = rules.resolve_contact(&contact, &p.by, d.fighter);

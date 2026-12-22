@@ -25,8 +25,8 @@
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
 //!   Continue (ours, no art) stays text. The version text (`Bevyrrowind <version>`) sits
 //!   bottom-right; the theme sheet sizes and places both (`theme.css` "main menu").
-//!   Continue loads the newest save of any reason (`mw_saves_bevy::newest_save`, quickload's
-//!   search; `OpenMW`'s "return" does the same); Load opens the save/load screen in Load mode
+//!   Continue takes the newest save of any reason (`OpenMW`'s "return" does the same) that loads, checked before the
+//!   world is built ([`continue_checked`]); Load opens the save/load screen in Load mode
 //!   over the menu (`mw_saves_bevy::menu`; its Back pops it, back to the menu), whose Load
 //!   choices come back as `LoadChosen` while the front end holds `DeferLoads`. New game closes the
 //!   menu and play begins; Options opens the options screen on top as the pause menu does
@@ -54,7 +54,7 @@ use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, NextState, OnEnter, OnExit, in_state};
 use sf_records::RecordDb;
-use sf_save_bevy::{SaveConfig, SaveStorage};
+use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
 
 use crate::phase::LoadingSave;
 use sf_ui::{BackdropCandidate, BackdropKind, UiRegistry, cover_size, resolve_backdrop};
@@ -92,6 +92,7 @@ pub fn add(app: &mut App, open: bool) {
     registry.0.extend_screens(&screens());
     // Load's screen and its choices (the save menu and `pause_menu` register them too).
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
+    app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
     // The backdrop: candidates (the app may insert its own first), a failed video's fall-through
     // after the players run (`VideoPlugin`, added by the app), and the cover fit before UI layout.
@@ -105,7 +106,7 @@ pub fn add(app: &mut App, open: bool) {
         .add_systems(
             Update,
             (
-                (host_main_menu, start_confirmed, load_chosen, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
+                (host_main_menu, start_confirmed, load_chosen, continue_checked, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
                 leave_without_menu.run_if(in_state(AppPhase::Frontend)),
             )
                 .chain()
@@ -114,9 +115,49 @@ pub fn add(app: &mut App, open: bool) {
         );
 }
 
-/// The newest save of any world and reason (Continue's target); none without the save plugin.
-fn newest(storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> Option<std::path::PathBuf> {
-    mw_saves_bevy::newest_save(storage?, config?, None)
+/// A save file exists, readable or not (Continue and Load are listed); none without the save plugin.
+fn any_save(storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> bool {
+    storage.zip(config).is_some_and(|(s, c)| mw_saves_bevy::any_save(s, c))
+}
+
+/// Continue's search: the newest save that loads.
+const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
+
+/// Continue was the player's last choice and its check has not answered yet: any other choice takes it back.
+#[derive(Resource, Default)]
+struct ContinuePending(bool);
+
+/// Continue's check is done (`host_main_menu` asked): the world builds at the save it found, or the menu stays; either way
+/// the player is told what does not load. Nothing when the player chose something else meanwhile.
+fn continue_checked(
+    mut commands: Commands,
+    mut done: MessageReader<VerifyDone>,
+    mut pending: ResMut<ContinuePending>,
+    mut stack: ResMut<ScreenStackRes>,
+    mut phase: ResMut<NextState<AppPhase>>,
+    (localizer, calendar): (Option<Res<UiLocalizer>>, Option<Res<sf_calendar::CalendarView>>),
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
+) {
+    for done in done.read().filter(|d| d.source == CONTINUE_FROM) {
+        if !std::mem::take(&mut pending.0) || !matches!(*phase, NextState::Unchanged) {
+            continue;
+        }
+        let (l, cal) = (localizer.as_ref().map(|l| &l.0), calendar.as_deref());
+        let told = match &done.result {
+            Ok(found) => {
+                info!("main menu: continue from {}", found.path.display());
+                load_save(&mut commands, &mut stack, &mut phase, found.path.clone());
+                mw_saves_bevy::menu::fell_back(l, cal, &found.passed_over, &found.meta)
+            }
+            Err(e) => {
+                warn!("main menu: nothing to continue: {e}");
+                Some(mw_saves_bevy::menu::load_failed(l, cal, e, false))
+            }
+        };
+        if let (Some(toasts), Some(told)) = (toasts.as_mut(), told) {
+            toasts.push(told);
+        }
+    }
 }
 
 fn screens() -> UiRegistry {
@@ -199,7 +240,7 @@ fn open_main_menu(
     config: Option<Res<SaveConfig>>,
     backdrop: (Res<MenuBackdropCandidates>, Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
 ) {
-    let saves = newest(storage.as_deref(), config.as_deref()).is_some();
+    let saves = any_save(storage.as_deref(), config.as_deref());
     let (candidates, vfs, assets) = backdrop;
     let art = match (vfs.as_deref(), assets.as_deref()) {
         (Some(vfs), Some(assets)) => MenuArt::find(&vfs.0, assets),
@@ -412,7 +453,7 @@ fn host_main_menu(
     registry: Res<UiRegistryRes>,
     store: Option<Res<UiSettingsStore>>,
     localizer: Option<Res<UiLocalizer>>,
-    saves: (Option<Res<SaveStorage>>, Option<Res<SaveConfig>>),
+    (mut verify, mut pending): (MessageWriter<VerifyRequest>, ResMut<ContinuePending>),
     mut phase: ResMut<NextState<AppPhase>>,
     stats: Option<Res<MwStats>>,
     mut open_chargen: MessageWriter<OpenChargen>,
@@ -420,14 +461,10 @@ fn host_main_menu(
     mut exit: MessageWriter<AppExit>,
 ) {
     for event in choices.read() {
+        pending.0 = event.id == CONTINUE;
         match event.id.as_str() {
             CONTINUE => {
-                if let Some(path) = newest(saves.0.as_deref(), saves.1.as_deref()) {
-                    info!("main menu: continue from {}", path.display());
-                    load_save(&mut commands, &mut stack, &mut phase, path);
-                } else {
-                    warn!("main menu: no save to continue");
-                }
+                verify.write(VerifyRequest(CONTINUE_FROM));
             }
             NEW_GAME => {
                 if chargen_screen::available(stats.as_deref()) {
@@ -494,7 +531,7 @@ fn refresh_saves(
     if !closed || menus.is_empty() {
         return;
     }
-    let saves = newest(storage.as_deref(), config.as_deref()).is_some();
+    let saves = any_save(storage.as_deref(), config.as_deref());
     for (mut menu, art) in &mut menus {
         let next = model(localizer.as_deref(), saves, art);
         if menu.model != next {
@@ -544,7 +581,7 @@ fn load_chosen(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Headless, on the pause menu's test app (`pause_menu.rs` tests).
     use std::path::PathBuf;
 
@@ -644,7 +681,7 @@ mod tests {
         mut seen: ResMut<Requests>,
     ) {
         for request in requests.read() {
-            if let sf_save_bevy::LoadSource::Path(path) = &request.0 {
+            if let LoadSource::Path(path) = &request.0 {
                 seen.0.push((path.clone(), streaming.in_burst(), runs.0));
             }
         }
@@ -654,6 +691,11 @@ mod tests {
     /// phases of `phase.rs` over streaming resources (no streaming plugin: nothing streams, the
     /// `Drive` set only counts its runs).
     fn release_with_saves(root: &std::path::Path) -> App {
+        release_with(root, |_| {})
+    }
+
+    /// [`release_with_saves`] and `extra`, added before the app finishes.
+    pub(crate) fn release_with(root: &std::path::Path, extra: impl FnOnce(&mut App)) -> App {
         let config = SaveConfig { root: root.to_path_buf(), background: false, ..default() };
         app_with(|app| {
             app.add_plugins(SfSavePlugin { config })
@@ -674,6 +716,7 @@ mod tests {
                     Update,
                     (|mut runs: ResMut<DriveRuns>| runs.0 += 1).in_set(sf_world_bevy::StreamingSystems::Drive),
                 );
+            extra(app);
         })
     }
 
@@ -706,7 +749,7 @@ mod tests {
         root
     }
 
-    fn choose(app: &mut App, id: &str) {
+    pub(crate) fn choose(app: &mut App, id: &str) {
         let mut q = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>();
         let screen = q.single(app.world()).expect("one main menu");
         app.world_mut().write_message(MainMenuEvent { screen, id: id.into() });
@@ -731,8 +774,6 @@ mod tests {
         assert!(quick.is_file() && manual.is_file());
         let mut app = release_with_saves(&root);
         assert_eq!(phase(&app), AppPhase::Frontend);
-        let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
-        assert_eq!(mw_saves_bevy::newest_save(storage, config, Some(SaveReason::Quick)), Some(quick), "quickload's target");
         let screen = menu(&mut app);
         assert_eq!(screen.model.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT], "OpenMW order, Continue first");
         assert!(open(&app, MAIN_MENU) && paused(&app));
@@ -767,7 +808,7 @@ mod tests {
         let (_, manual) = earlier_run(&root);
         let mut app = release_with_saves(&root);
         choose(&mut app, CONTINUE);
-        app.update();
+        frames(&mut app, 2);
         assert_eq!(app.world().get_resource::<LoadingSave>().map(LoadingSave::path), Some(manual.as_path()));
         // Corrupted after the choice, before the load reads it.
         std::fs::write(&manual, b"not a save").expect("overwrite the save");
@@ -781,6 +822,140 @@ mod tests {
         assert_eq!(app.world().resource::<DriveRuns>().0, 0, "streaming never ran");
         assert!(!app.world().resource::<sf_world_bevy::Streaming>().in_burst());
         assert!((fade_secs(&app) - sf_world_bevy::FadeTransition::default().fade_secs).abs() < f32::EPSILON, "the fade-out restored");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The newest save is damaged: Continue builds the world at the one before it and says so. With both damaged the menu
+    /// stays, says so, and both files are still there.
+    #[test]
+    fn continue_goes_past_a_damaged_save_and_never_dead_ends() {
+        let root = temp_root("damaged");
+        let (quick, manual) = earlier_run(&root);
+        let toasts = |app: &App| app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect::<Vec<_>>();
+        std::fs::write(&manual, b"not a save").expect("damage the save");
+        let mut app = release_with_saves(&root);
+        choose(&mut app, CONTINUE);
+        frames(&mut app, 4);
+        assert_eq!(app.world().resource::<Requests>().0, [(quick.clone(), false, 0)], "the good one, never the damaged one");
+        assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&quick));
+        assert!(toasts(&app).iter().any(|t| t.starts_with("Your newest save is damaged")), "{:?}", toasts(&app));
+
+        std::fs::write(&quick, b"not a save").expect("damage the save");
+        let mut app = release_with_saves(&root);
+        assert_eq!(menu(&mut app).model.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT], "files exist: still offered");
+        choose(&mut app, CONTINUE);
+        frames(&mut app, 4);
+        assert_eq!(phase(&app), AppPhase::Frontend, "no world was built");
+        assert!(open(&app, MAIN_MENU) && app.world().resource::<Requests>().0.is_empty());
+        assert!(toasts(&app).iter().any(|t| t.starts_with("None of your saves")), "{:?}", toasts(&app));
+        assert!(quick.is_file() && manual.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Continue still reads the saves when the player chooses something else: its late answer starts nothing under the
+    /// screen that is open now, and Continue asked again works.
+    #[test]
+    fn a_late_continue_answer_does_nothing_over_another_screen() {
+        #[derive(Resource, Default)]
+        struct Answers(usize);
+        let root = temp_root("late");
+        let (_, manual) = earlier_run(&root);
+        for (other, screen) in [(NEW_GAME, chargen_screen::CHARGEN), (LOAD, SAVELOAD), (OPTIONS, OPTIONS_SCREEN)] {
+            let mut app = release_with(&root, |app| {
+                let mut db = std::sync::Arc::into_inner(mw_rpg_bevy::effects::test_records::db(&[])).expect("the only handle");
+                let src = db.add_source("test", &[]);
+                sf_rpg::chargen::register_kinds(&mut db).expect("the flow kind");
+                let flow = sf_records::RecordId::new(mw_rpg_bevy::chargen::NEW_GAME_FLOW);
+                db.define(src, flow, sf_rpg::chargen::ChargenFlow::default()).expect("a flow");
+                mw_rpg_bevy::stats::add(app, Some(std::sync::Arc::new(db)));
+                chargen_screen::add(app);
+                app.init_resource::<Answers>()
+                    .add_systems(First, |mut done: MessageReader<VerifyDone>, mut answers: ResMut<Answers>| answers.0 += done.read().count());
+            });
+            app.world_mut().resource_mut::<SaveConfig>().background = true;
+            // Continue's read starts at the end of this frame; the other choice comes before its answer.
+            choose(&mut app, CONTINUE);
+            frames(&mut app, 1);
+            choose(&mut app, other);
+            for _ in 0..2_000 {
+                frames(&mut app, 1);
+                if app.world().resource::<Answers>().0 > 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(app.world().resource::<Answers>().0, 1, "{other}: Continue was answered");
+            frames(&mut app, 3);
+            assert_eq!(phase(&app), AppPhase::Frontend, "{other}: nothing loads");
+            assert!(open(&app, screen) && open(&app, MAIN_MENU), "{other}: its screen stays");
+            assert!(app.world().resource::<Requests>().0.is_empty());
+
+            app.world_mut().resource_mut::<SaveConfig>().background = false;
+            choose(&mut app, CONTINUE);
+            frames(&mut app, 4);
+            assert_eq!(app.world().resource::<Loads>().0, std::slice::from_ref(&manual), "{other}: asked again");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A damaged save chosen by hand: nothing loads until the player takes the good one the screen names; deleted, it is gone.
+    #[test]
+    fn a_damaged_save_chosen_by_hand_asks_before_loading_another() {
+        use sf_ui_screens::{SaveLoadChoice, SaveLoadEvent};
+        let root = temp_root("offer");
+        let (quick, manual) = earlier_run(&root);
+        std::fs::write(&manual, b"not a save").expect("damage the save");
+        let mut app = release_with_saves(&root);
+        choose(&mut app, LOAD);
+        frames(&mut app, 3);
+        let screen = app.world_mut().query_filtered::<Entity, With<SaveLoadScreen>>().single(app.world()).expect("save/load screen");
+        let list = app.world().resource::<mw_saves_bevy::menu::SaveList>().0.clone();
+        let id = |path: &PathBuf| list.iter().find(|(_, p)| *p == path).map(|(id, _)| id.clone()).expect("listed");
+        let send = |app: &mut App, choice| {
+            app.world_mut().write_message(SaveLoadEvent { screen, choice });
+            frames(app, 4);
+        };
+        send(&mut app, SaveLoadChoice::Load(id(&manual)));
+        assert_eq!(phase(&app), AppPhase::Frontend, "asked, not loaded");
+        let offered = app.world().get::<SaveLoadScreen>(screen).and_then(|s| s.pending().cloned());
+        assert_eq!(offered, Some(SaveLoadChoice::Load(id(&quick))));
+        send(&mut app, SaveLoadChoice::Delete(id(&manual)));
+        assert!(!manual.exists() && quick.exists());
+        send(&mut app, SaveLoadChoice::Load(id(&quick)));
+        assert_eq!(app.world().resource::<Loads>().0, [quick]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An overwritten save, damaged: deleted from the list, its good backup takes its place and loads. Deleted again, it is gone.
+    #[test]
+    fn deleting_a_damaged_save_brings_back_its_good_backup() {
+        use sf_save_bevy::sf_save::with_suffix;
+        use sf_ui_screens::{SaveLoadChoice, SaveLoadEvent};
+        let root = temp_root("backup");
+        let (_, manual) = earlier_run(&root);
+        let bak = with_suffix(&manual, "bak");
+        std::fs::copy(&manual, &bak).expect("the backup an overwrite leaves");
+        std::fs::write(&manual, b"not a save").expect("damage the save");
+        let mut app = release_with_saves(&root);
+        choose(&mut app, LOAD);
+        frames(&mut app, 3);
+        let screen = app.world_mut().query_filtered::<Entity, With<SaveLoadScreen>>().single(app.world()).expect("save/load screen");
+        let row = |app: &App| {
+            let id = app.world().resource::<mw_saves_bevy::menu::SaveList>().0.iter().find(|(_, p)| **p == manual).map(|(id, _)| id.clone())?;
+            app.world().get::<SaveLoadScreen>(screen)?.model.entry(&id).cloned()
+        };
+        let delete = |app: &mut App, id: String| {
+            app.world_mut().write_message(SaveLoadEvent { screen, choice: SaveLoadChoice::Delete(id) });
+            frames(app, 2);
+        };
+        let damaged = row(&app).expect("listed");
+        assert!(damaged.damaged);
+        delete(&mut app, damaged.id.clone());
+        let restored = row(&app).expect("the backup, under the save's name");
+        assert!(!restored.damaged && !bak.exists() && manual.is_file());
+        assert!(sf_save_bevy::sf_save::verifies(&sf_save_bevy::sf_save::StdFs, &manual));
+        delete(&mut app, restored.id);
+        assert!(row(&app).is_none() && !manual.exists() && !bak.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
