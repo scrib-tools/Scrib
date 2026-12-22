@@ -27,7 +27,8 @@ use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin, UiCssSystems};
 use sf_ui_screens::ThemePlugin;
 use sf_vfs::{MemSource, Vfs};
 
-/// The game theme's stylesheet, as its record in `base/records/ui_themes.ron` names it.
+/// The game theme's stylesheet, made here with the install's colours (a further theme's sheet is just a file under
+/// `base/ui/themes/`, which is mounted with the base folder), as its record in `base/records/ui_themes.ron` names it.
 pub const STYLESHEET: &str = "ui/themes/morrowind/theme.css";
 /// The font, beside the sheet.
 const FONT: &str = "ui/themes/morrowind/MysticCards.ttf";
@@ -155,6 +156,10 @@ fn live_looks(live: Option<Res<crate::hot_reload::LiveRecords>>, mut registry: R
 #[cfg(test)]
 #[path = "ui_theme_mod_tests.rs"]
 mod mod_tests;
+
+#[cfg(test)]
+#[path = "ui_theme_quiet_tests.rs"]
+mod quiet_tests;
 
 #[cfg(test)]
 mod tests {

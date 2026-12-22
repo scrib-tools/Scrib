@@ -37,6 +37,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
 | A font for signs the theme's font lacks | none (a font file each) | `superfargoth/base/framework/ui/fonts/fallback/`, or a mod's `framework/ui/fonts/fallback/` |
+| One more UI theme the player can pick | `ui.theme` | `bevyrrowind/base/records/ui_themes.ron`, its sheet in `base/ui/themes/<id>/theme.css` |
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |

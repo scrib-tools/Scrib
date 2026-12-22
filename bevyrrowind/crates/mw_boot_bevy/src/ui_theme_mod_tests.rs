@@ -16,7 +16,7 @@ use super::*;
 const KEY: &str = "ui.theme.active";
 
 /// A default profile with the mod `dusk_pack`, loaded.
-fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
+pub(super) fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     fs::create_dir_all(dir.join("Data Files")).unwrap();
     fs::write(dir.join("Data Files/Morrowind.esm"), "").unwrap();
     fs::write(dir.join("Morrowind.ini"), "[Game Files]\n").unwrap();
@@ -46,7 +46,7 @@ fn with_the_mod(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     Mods::open(adapter, user, DEFAULT_PROFILE).unwrap().load(&sf_script::API_VERSION)
 }
 
-fn app(loaded: &sf_mods::LoadedProfile, stored: Option<&str>) -> App {
+pub(super) fn app(loaded: &sf_mods::LoadedProfile, stored: Option<&str>) -> App {
     let mut options = RecordDb::new();
     sf_ui::register_kinds(&mut options).unwrap();
     let base = options.add_source("base", &[]);
@@ -85,7 +85,7 @@ fn set(app: &mut App, theme: &str, by: SetBy) {
     tunables.set_noted(id, Value::Str(theme.into()), by, None).unwrap();
 }
 
-fn pick(app: &mut App, theme: &str) {
+pub(super) fn pick(app: &mut App, theme: &str) {
     set(app, theme, SetBy::User);
     app.update();
     app.update();
@@ -113,7 +113,7 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
     let mut app = app(&loaded, None);
     let ids: Vec<_> = choices(&app);
     let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
-    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
+    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
 
     // The default look: one theme sheet, no ring of the framework's.
     let own = "@import url(\"sf_ui_content://ui/themes/morrowind/theme.css\") layer(theme);\n";

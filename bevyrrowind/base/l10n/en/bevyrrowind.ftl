@@ -428,6 +428,7 @@ inventory-refuse-no-model = It would lie there unseen and could not be picked up
 set-theme = Interface theme
 set-theme-desc = How menus and the HUD are drawn. Mods can add more themes. A theme whose mod is missing shows as Classic until the mod is back.
 theme-morrowind = Classic
+theme-quiet = Quiet
 theme-not-installed = { $name } (not installed)
 set-menu-look = Main menu style
 set-menu-look-classic = Classic

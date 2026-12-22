@@ -211,6 +211,10 @@ pub struct ThemeDef {
     /// it is based on, else the ring shows.
     #[serde(default)]
     pub shows_focus: Option<bool>,
+    /// The sheet also draws the loading screen (`.sf-loading`, `.sf-loading-backdrop`, ...), which keeps the framework's plain
+    /// look without this. Not said: as the theme it is based on, else no.
+    #[serde(default)]
+    pub styles_loading: Option<bool>,
     /// Font family lists with fallbacks, by role (`body`, `display`, `mono`).
     #[serde(default)]
     pub fonts: BTreeMap<String, Vec<String>>,

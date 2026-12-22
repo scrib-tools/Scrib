@@ -270,6 +270,7 @@ SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: 
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
 MM-1 | awaiting owner (new look 2026-12-22; flow confirmed 2026-11-11) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
+TH-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | The Quiet theme: no enlarged original pictures, drawn pages, focus in amber with a bar; release start, Options > Interface > Theme (2026-12-22)
 OP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Display page: windowed, size, 15 s back by itself, kept over a restart, vsync; the game itself, Options > Display (2026-12-22)
 LK-1 | owner: issues (submenus overlap) | [player-ui](visual-checks/player-ui.md) | Look pass L1: OpenMW frames on windows, boxes, framed buttons
 LK-2 | owner: issues (Continue style) | [player-ui](visual-checks/player-ui.md) | Look pass L2: title menu as OpenMW image buttons, version text

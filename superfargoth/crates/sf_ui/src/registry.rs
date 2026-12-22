@@ -511,6 +511,11 @@ impl UiRegistry {
         self.theme_chain(id).iter().rev().find_map(|t| t.def.shows_focus).unwrap_or(false)
     }
 
+    /// The theme draws the loading screen too ([`ThemeDef::styles_loading`], its own word before its bases').
+    pub fn theme_styles_loading(&self, id: &str) -> bool {
+        self.theme_chain(id).iter().rev().find_map(|t| t.def.styles_loading).unwrap_or(false)
+    }
+
     fn base_conflict(&self, theme: &Def<ThemeId, ThemeDef>) -> Option<UiConflict> {
         let base = theme.def.based_on.clone()?;
         // The chain of the base holds the theme itself only in a circle.

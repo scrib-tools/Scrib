@@ -338,6 +338,7 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
 - `based_on`: the base's sheets first, then this one's, all in layer `theme`; high contrast sheets after all of them. The root
   class is the picked theme's only (`theme-dusk`).
 - `shows_focus`: the sheet lights the focused part, so no framework ring; not said: as the base, else the ring.
+- `styles_loading`: the sheet draws the loading screen too (`.sf-loading*`); not said: as the base, else its plain look.
 - `ui.theme.active` holds the pick, live. The game names its own with an `sf.tunable` record. An unknown id shows the game's own,
   stays stored and is offered as "(not installed)".
 - A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.

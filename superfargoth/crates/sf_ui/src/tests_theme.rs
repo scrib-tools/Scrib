@@ -11,7 +11,7 @@ fn a_theme_builds_on_its_base_and_a_wrong_base_is_left_out() {
     let source = db.add_source("zoo", &[]);
     let row = |id: &str, base: &str| format!("define(kind: \"ui.theme\", id: \"{id}\", value: (name: \"{id}\", stylesheet: \"{id}.css\"{base})),");
     let rows = [
-        row("plain", ", shows_focus: true"),
+        row("plain", ", shows_focus: true, styles_loading: true"),
         row("warm", ", based_on: \"plain\""),
         row("red", ", based_on: \"warm\", shows_focus: false"),
         row("lost", ", based_on: \"nowhere\""),
@@ -29,6 +29,7 @@ fn a_theme_builds_on_its_base_and_a_wrong_base_is_left_out() {
     assert_eq!(chain("chick"), ["egg", "hen", "chick"]);
     assert!(chain("nobody").is_empty());
     assert_eq!(["plain", "warm", "red", "lost"].map(|t| registry.theme_shows_focus(t)), [true, true, false, false]);
+    assert_eq!(["plain", "red", "lost"].map(|t| registry.theme_styles_loading(t)), [true, true, false]);
     let told: Vec<_> = conflicts
         .iter()
         .map(|c| match c {

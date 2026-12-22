@@ -1,8 +1,13 @@
 // The looks the player picks from in Options, Interface (`ui.theme`, superfargoth/docs/specs/ui.md "Themes from mods"). A mod
 // adds one with a `define` in a record file of its own and a style sheet in its assets; with `based_on: "morrowind"` the sheet
 // holds only what differs. `name` is a key in `l10n/`, or the name itself. `shows_focus`: the sheet lights the focused part.
+// `styles_loading`: the sheet draws the loading screen too. A sheet in `base/ui/themes/<id>/` is served at the same path.
 [
   define(kind: "ui.theme", id: "morrowind", value: (
     name: "theme-morrowind", stylesheet: "ui/themes/morrowind/theme.css", fonts: { "body": ["Mystic Cards"] }, shows_focus: true,
+  )),
+  // No small picture enlarged: plates, thin lines and drawn pages.
+  define(kind: "ui.theme", id: "quiet", value: (
+    name: "theme-quiet", stylesheet: "ui/themes/quiet/theme.css", based_on: "morrowind", shows_focus: true, styles_loading: true,
   )),
 ]

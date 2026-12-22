@@ -9,9 +9,10 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
 use sf_ui::{FluentArgs, Localizer, SettingOption, SettingValue, THEME_ACTIVE, THEME_TUNABLES, THEMES, ThemeId, UiRegistry};
-use sf_ui_bevy::{UiLocalizer, UiRegistryRes, UiSettings, UiSettingsStore};
+use sf_ui_bevy::{UiLocalizer, UiRegistryRes, UiSettings, UiSettingsStore, UiStyleRoot};
 use sf_ui_css::UiCssSystems;
 
+use crate::loading::LoadingScreen;
 use crate::options::readable;
 use crate::{ScreenColors, ScreenSystems};
 
@@ -25,7 +26,7 @@ impl Plugin for ThemePlugin {
             .init_resource::<UiSettings>()
             .init_resource::<UiRegistryRes>()
             .init_resource::<ScreenColors>()
-            .add_systems(Update, (follow_theme.before(UiCssSystems), offer_themes.before(ScreenSystems::Spawn)));
+            .add_systems(Update, ((follow_theme, style_loading).chain().before(UiCssSystems), offer_themes.before(ScreenSystems::Spawn)));
     }
 }
 
@@ -61,6 +62,21 @@ fn apply(registry: &UiRegistry, theme: &str, settings: &mut ResMut<UiSettings>, 
     let shows_focus = registry.theme_shows_focus(theme);
     if colors.theme_shows_focus != shows_focus {
         colors.theme_shows_focus = shows_focus;
+    }
+}
+
+/// The loading screen takes the sheet only of a theme that says it draws it ([`sf_ui::ThemeDef::styles_loading`]).
+fn style_loading(
+    mut commands: Commands,
+    registry: Res<UiRegistryRes>,
+    settings: Res<UiSettings>,
+    plain: Query<Entity, (With<LoadingScreen>, Without<UiStyleRoot>)>,
+) {
+    if plain.is_empty() || !registry.0.theme_styles_loading(settings.theme.as_str()) {
+        return;
+    }
+    for screen in &plain {
+        commands.entity(screen).insert(UiStyleRoot);
     }
 }
 
