@@ -68,11 +68,12 @@ use mw_game_core::player::PlayerAvatar;
 use sf_character_bevy::{Character, CharacterSystems};
 use mw_rpg::{MwEquipRules, MwSlot};
 use sf_rpg::Loadout;
-use tes3::esp::{Alchemy, Ingredient};
+use tes3::esp::{Alchemy, Book, Ingredient};
 
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
+use crate::reading::{ReadFrom, ReadOpen};
 use crate::stats::MwStats;
 
 /// Morrowind's equip rules over the item records, built once (`add`).
@@ -128,6 +129,7 @@ pub fn add(app: &mut App) {
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()
         .add_message::<IngredientFizzled>()
+        .add_message::<ReadOpen>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
         .add_systems(
@@ -195,6 +197,7 @@ pub fn apply_item_use(
     mut commands: MessageWriter<EffectCommand>,
     mut used: MessageWriter<ItemUsed>,
     mut fizzled: MessageWriter<IngredientFizzled>,
+    mut reads: MessageWriter<ReadOpen>,
     stats: Option<Res<MwStats>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut screens: Query<&mut InventoryScreen>,
@@ -266,6 +269,11 @@ pub fn apply_item_use(
             used.write(ItemUsed { player: request.player, item, sound: Some(RecordId::new(SWALLOW_SOUND)) });
             continue;
         }
+        if records.0.get::<Book>(&item).is_some() {
+            answer(request, InventoryOutcome::Used);
+            reads.write(ReadOpen { item, from: ReadFrom::Bag });
+            continue;
+        }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
             match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack, request.slot.as_ref())) {
                 Some(Ok(on)) => {
@@ -273,7 +281,7 @@ pub fn apply_item_use(
                     answer(request, if on { InventoryOutcome::Equipped } else { InventoryOutcome::TakenOff });
                 }
                 Some(Err(e)) => {
-                    debug!("use {item}: {e:?} (books, ingredients: later)");
+                    debug!("use {item}: {e:?}");
                     answer(request, refused());
                 }
                 None => warn!("use {item}: no equip rules"),

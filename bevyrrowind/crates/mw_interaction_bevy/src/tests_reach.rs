@@ -198,7 +198,7 @@ fn owned_books(db: &RecordDb) -> Option<(&'static str, Vec<(PlacementId, String)
 }
 
 #[test]
-fn an_owned_book_in_a_shop_holds_its_read_to_commit() {
+fn an_owned_book_in_a_shop_is_read_with_a_tap() {
     let Some(db) = install_db() else { return };
     let (room, books) = owned_books(&db).expect("a shop holds an owned book");
     eprintln!("{room}: {} owned books: {:?}", books.len(), books.iter().map(|b| b.1.as_str()).collect::<Vec<_>>());
@@ -214,24 +214,12 @@ fn an_owned_book_in_a_shop_holds_its_read_to_commit() {
     app.insert_resource(Ray(target)).add_systems(Update, ray.in_set(FocusRay));
     frame(&mut app, key(IDLE, IDLE), 1);
 
-    // E carries (the verb id without loaded data); Q holds Read, ring shown.
-    assert_eq!(keys(&app), strings((Some("carry"), Some("Read"), true)), "{base}");
+    // E reads: no ring, reading takes nothing. Q carries (the verb id without loaded data).
+    assert_eq!(keys(&app), strings((Some("Read"), Some("carry"), false)), "{base}");
     assert!(shown(&app).extras.state.contains(&"owned"), "{base}");
-
-    // A tap of Q and a half hold take nothing; the ring fills while Q is down; a full hold takes it once.
-    let commit = usize::try_from(app.world().resource::<sf_interaction_bevy::InteractionClaims>().0.params().focus_commit_hold_ticks())
-        .expect("ticks fit");
-    frame(&mut app, key(IDLE, TAP), 1);
-    frame(&mut app, key(IDLE, PRESS), 1);
-    frame(&mut app, key(IDLE, HELD), commit / 2);
-    let progress = shown(&app).extras.commit_progress;
-    assert!(progress.is_some_and(|p| p > 0.0 && p < 1.0), "{base}: the ring fills: {progress:?}");
-    frame(&mut app, key(IDLE, RELEASE), 1);
-    assert!(app.world().resource::<crate::tests::Seen>().commands.is_empty(), "{base}: a tap or early release took it");
-    frame(&mut app, key(IDLE, PRESS), 1);
-    frame(&mut app, key(IDLE, HELD), commit + 1);
+    frame(&mut app, key(TAP, IDLE), 1);
     let seen = &app.world().resource::<crate::tests::Seen>().commands;
-    assert_eq!(seen.iter().map(|c| c.target).collect::<Vec<_>>(), [id], "{base}: the held Q takes it once");
+    assert_eq!(seen.iter().map(|c| c.target).collect::<Vec<_>>(), [id], "{base}: a tap of E uses it once");
 }
 
 // IN48e: the pack's example mod (`mw_mods/data/examples/interact_example.ron`) over the real records.

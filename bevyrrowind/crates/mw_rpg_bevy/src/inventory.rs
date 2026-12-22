@@ -262,8 +262,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 }
 
 /// Approved player uses (`UseApproved`) of takeable records become [`TakeRequest`]s: a container
-/// on its primary use or `open`, an item on its primary use, `take` or `read` (a book is taken
-/// until the reader exists), [`mw_interaction::runs_default`]. A pose verb (`sit` on a def'd chest)
+/// on its primary use or `open`, an item on its primary use or `take`, [`mw_interaction::runs_default`]; a book only on
+/// `take` (its primary use reads it, `reading.rs`). A pose verb (`sit` on a def'd chest)
 /// opens nothing: the seat default runs it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn request_takes(
@@ -284,7 +284,8 @@ fn request_takes(
             TakeKind::Item => DefaultAction::Take,
             TakeKind::Container => DefaultAction::OpenContainer,
         };
-        if runs_default(action, a.verb) {
+        let read = a.verb.is_none() && records.0.get::<Book>(&record).is_some();
+        if !read && runs_default(action, a.verb) {
             out.write(TakeRequest { player: PlayerId::HOST, target: PlacementId(a.activation.target.0), record, kind });
         }
     }
@@ -527,10 +528,12 @@ mod tests {
         const APPLE: PlacementId = PlacementId(1);
         const CHEST: PlacementId = PlacementId(2);
         const ROCK: PlacementId = PlacementId(3);
+        const TOME: PlacementId = PlacementId(4);
         let objects: Vec<TES3Object> = vec![
             Header { file_type: FileType::Esm, ..Header::default() }.into(),
             MiscItem { id: "apple".into(), ..MiscItem::default() }.into(),
             Container { id: "chest".into(), ..Container::default() }.into(),
+            Book { id: "tome".into(), ..Book::default() }.into(),
         ];
         let bytes = Plugin { objects }.save_bytes().unwrap();
         let vfs = sf_vfs::Vfs::builder().mount(sf_vfs::MemSource::new("data").with("Master.esm", bytes)).build();
@@ -545,7 +548,7 @@ mod tests {
             .add_systems(Update, request_takes.after(ActivationSystems::Default));
         let placed = |record: &str| Placed { record: record.into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.5 };
         let mut p = app.world_mut().resource_mut::<ScriptPlacements>();
-        for (h, record) in [(APPLE, "apple"), (CHEST, "chest"), (ROCK, "rock")] {
+        for (h, record) in [(APPLE, "apple"), (CHEST, "chest"), (ROCK, "rock"), (TOME, "tome")] {
             p.loaded.insert(Handle(h.0), placed(record));
         }
         let uses = |app: &mut App, target: PlacementId, verb: Option<&str>| -> Vec<(PlacementId, TakeKind)> {
@@ -560,6 +563,8 @@ mod tests {
         assert_eq!(uses(&mut app, CHEST, Some(verb::OPEN)), [(CHEST, TakeKind::Container)]);
         assert!(uses(&mut app, CHEST, Some(verb::SIT)).is_empty(), "a sit opened the chest");
         assert!(uses(&mut app, ROCK, None).is_empty(), "a static is not takeable");
+        assert!(uses(&mut app, TOME, None).is_empty() && uses(&mut app, TOME, Some(verb::READ)).is_empty(), "a book is read");
+        assert_eq!(uses(&mut app, TOME, Some(verb::TAKE)), [(TOME, TakeKind::Item)]);
         app.world_mut().resource_mut::<Locked>().0 = true;
         assert!(uses(&mut app, APPLE, None).is_empty(), "a refused take");
         assert!(uses(&mut app, CHEST, None).is_empty(), "a refused open");

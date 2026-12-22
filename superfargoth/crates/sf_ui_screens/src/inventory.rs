@@ -2006,19 +2006,24 @@ pub(crate) fn inventory_input(
     }
 }
 
-/// Holding the main verb does it again on the same stack, after a pause, until the stack is empty, the focus moves or the
-/// input is let go.
+/// Holding the main verb does it again on the same stack, after a pause, until the stack is empty, the focus moves, the
+/// input is let go or another screen covers this one (its cell never sees the release then).
 pub(crate) fn repeat_held_verb(
     time: Res<Time<Real>>,
     style: Res<InventoryGridStyle>,
     confirm: Query<(&UiActionTag, &ActionValue)>,
     pressed: Query<&InventoryCell, With<Pressed>>,
-    mut screens: Query<(Entity, &mut InventoryScreen)>,
+    stack_of: Res<ScreenStackRes>,
+    mut screens: Query<(Entity, &UiScreenRoot, &mut InventoryScreen)>,
     mut out: MessageWriter<InventoryEvent>,
 ) {
     let key = confirm.iter().any(|(tag, value)| tag.0 == UiAction::Confirm && value.as_bool());
-    for (entity, mut screen) in &mut screens {
+    for (entity, root, mut screen) in &mut screens {
         let Some((stack, left)) = screen.repeat else { continue };
+        if !is_target(&stack_of, root) {
+            screen.repeat = None;
+            continue;
+        }
         let held = key || pressed.iter().any(|c| c.0 == Some(stack));
         if !held || screen.view.focus() != Some(stack) || screen.view.row(stack).is_none() {
             screen.repeat = None;

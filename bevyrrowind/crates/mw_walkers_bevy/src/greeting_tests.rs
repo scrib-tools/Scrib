@@ -11,8 +11,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
-use sf_ai::{AwarenessBand, DirectiveKind, LastSeen, PerceptClock, PerceptTarget, Stimulus};
-use sf_ai_bevy::{AiAwareness, AiPerceptClock, AiPerceptionSettings};
+use sf_ai::{AwarenessBand, DirectiveKind, LastSeen, PerceptClock, PerceptTarget, Pin, Stimulus};
+use sf_ai_bevy::{AiAwareness, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_controller::Locomotion;
 use sf_controller_bevy::{MoveIntent, Mover, MoverMode, MoverParams};
 use sf_coords::WorldPos;
@@ -293,4 +293,48 @@ fn gates_fight_swimming_package_unseen_dead_player_not_alerted() {
     let e = npc(&mut app, 1, 0.0, vec![]);
     follow(&mut app, player, e, Vec3::NEG_Z * 0.3, 3 * HZ);
     assert_eq!(asks(&app), 0, "Hello 0");
+}
+
+/// BG-152: the time runs on in a talk, so the partner is held: it stands, faces the player, and wanders on afterwards.
+#[test]
+fn the_partner_of_a_talk_stands_and_faces_the_player() {
+    let (mut app, player) = app(true);
+    let e = npc(&mut app, 1, 0.0, vec![]);
+    let to_player = Vec3::X * NEAR_M;
+    follow(&mut app, player, e, to_player, HZ);
+    app.world_mut().entity_mut(e).insert(AiPin(Pin::Dialogue));
+    follow(&mut app, player, e, to_player, 2 * HZ);
+    let (at, arrivals) = (mover(&app, e).loco.position, app.world().get::<Walker>(e).unwrap().driver.arrival_count());
+    let stuck = app.world().get::<Walker>(e).unwrap().driver.stuck_count();
+    // The player stays where they are now: the partner may not leave them.
+    let there = at.offset(to_player);
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = there;
+    for _ in 0..20 * HZ {
+        app.update();
+    }
+    let m = mover(&app, e);
+    let moved = at.delta_f32(m.loco.position).length();
+    assert!(moved < 0.05, "it walked {moved} m away in a talk");
+    assert!(angle_diff(m.loco.motion.yaw, FRAC_PI_2) < 0.1, "it faces {}", m.loco.motion.yaw);
+    assert_eq!(asks(&app), 0, "no Hello in a talk");
+
+    // The talk ends: it goes on with its wander.
+    app.world_mut().entity_mut(e).remove::<AiPin>();
+    let resumed = (0..40 * HZ).any(|_| {
+        app.update();
+        app.world().get::<Walker>(e).unwrap().driver.arrival_count() > arrivals
+    });
+    assert!(resumed, "it stood on after the talk");
+    assert_eq!(app.world().get::<Walker>(e).unwrap().driver.stuck_count(), stuck);
+}
+
+/// A fight wins over the talk's hold.
+#[test]
+fn a_talk_does_not_hold_someone_who_fights() {
+    let fight = DirectiveKind::Fight(ActorKey(99));
+    let (mut app, player) = app(true);
+    let e = npc(&mut app, 1, 0.0, vec![fight]);
+    app.world_mut().entity_mut(e).insert(AiPin(Pin::Dialogue));
+    follow(&mut app, player, e, Vec3::X * NEAR_M, HZ);
+    assert!(!greeting(&app, e).holds());
 }

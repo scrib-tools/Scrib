@@ -197,6 +197,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
+            .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
             .add_observer(dialogue::on_link_click)
             .add_observer(dialogue::on_dialogue_hover)
@@ -349,6 +350,14 @@ pub(crate) fn screen_of(
             return Some(current);
         }
         current = parents.get(current).ok()?.parent();
+    }
+}
+
+/// A part spawned without classes (`sf_ui_bevy`'s readers know no theme) gets its name as its class, as
+/// [`widgets::part`] gives.
+fn class_bare_parts(add: On<Add<sf_ui_bevy::UiPart>>, bare: Query<&sf_ui_bevy::UiPart, Without<sf_ui_css::UiClass>>, mut commands: Commands) {
+    if let Ok(part) = bare.get(add.entity) {
+        commands.entity(add.entity).insert(sf_ui_css::UiClass::new(part.0));
     }
 }
 

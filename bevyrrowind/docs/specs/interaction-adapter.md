@@ -40,7 +40,7 @@ to `pick` (`probe`), IN33. Rows in focus order (files in `mwclass/` unless named
 | `CONT` | open (organic harvest later) | none | `TakeRequest` → `ContainerOpened` | `container.cpp:140-200` | same |
 | `DOOR` with destination | open | none (not a door slot) | fade travel (`mw_doors_bevy`); NPC use AI12 | `door.cpp:118-124, 183-199` | same |
 | `DOOR` without | open / close | `Door` (IN33) | swing; "Locked" from crime's `LockState` | `door.cpp:202-229`, `mwworld/worldimp.cpp:1427-1440` | same |
-| `BOOK` | read | none | reader (UI lane; until then take) | `book.cpp:55-62` | same |
+| `BOOK` | read | none | reader (`reading.rs`); its page takes | `book.cpp:55-62` | same |
 | `ALCH INGR MISC WEAP ARMO CLOT APPA LOCK PROB REPA` | take | none (NPC: IN16) | `TakeRequest`, theft by owner | `misc.cpp:63-66` | same |
 | `LIGH` carryable | take; snuff / relight | `Light` | take; `Lit` | `light.cpp:93-103` | take |
 | `LIGH` fixed flame | snuff / relight (verb-only prompt) | `Light` | `Lit` (IN19) | none, no tooltip (`light.cpp:150`) | inert |

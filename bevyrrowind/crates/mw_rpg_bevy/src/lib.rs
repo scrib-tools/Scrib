@@ -25,6 +25,9 @@ pub mod item_use;
 pub mod level_up;
 pub mod place;
 pub mod player_options;
+pub mod reading;
+#[cfg(test)]
+mod reading_tests;
 pub mod rest;
 pub mod stage_idle;
 pub mod stats;

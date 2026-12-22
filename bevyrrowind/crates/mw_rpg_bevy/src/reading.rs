@@ -1,0 +1,187 @@
+//! Reading books and scrolls: the text of a `BOOK` record on `sf_ui_bevy`'s reader (`RichReader`), over the menu the
+//! player came from.
+//!
+//! - **Ask** ([`ReadOpen`]): an approved use of a book in the world on its primary use or `read` ([`request_reads`];
+//!   `take` still picks it up, `inventory.rs`), or Use on one in the bag (`item_use.rs`).
+//! - **Text**: the record's, with the dialogue macros expanded for the reader (`%PCName`; nobody speaks, so the speaker's
+//!   are empty), then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
+//! - **Images**: the first path of `image_candidates` the VFS has, from the UI content source.
+//! - **Take** (a book in the world only): the same [`TakeRequest`] as a plain take, so theft and quest hooks see it.
+//!
+//! Behaviour from `OpenMW` `4e718b5` `apps/openmw/mwworld/actionread.cpp` (every book opens, enchanted scrolls too) and
+//! `mwgui/bookwindow.cpp`, `scrollwindow.cpp` (Take only from the world). Not here: skill books teaching their skill, the
+//! refusal in a fight, page sounds, reading inside a container.
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::{info, warn};
+use bevy_ui::prelude::*;
+use mw_interaction::{DefaultAction, runs_default};
+use mw_ui::book;
+use sf_interaction_bevy::{ActivationSystems, UseApproved};
+use sf_records::RecordId;
+use sf_rpg::PlayerId;
+use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
+use sf_ui::{ImageRef, UiRegistry};
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::ScreenSystems;
+use sf_ui_screens::widgets::part;
+use sf_vfs::VfsPath;
+use sf_world::PlacementId;
+use tes3::esp::{Book, BookType};
+
+use crate::dialogue::{DialogueSheets, Rpg};
+use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
+
+/// The reading screen's id.
+pub const READING: &str = "reading";
+
+const SCREENS: &str = r#"
+[[define]]
+kind = "ui.screen"
+id = "reading"
+value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "reading" } }
+"#;
+
+/// Where the text being read is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadFrom {
+    /// Lying in the world: it can be taken from the page.
+    World(PlacementId),
+    /// Already carried.
+    Bag,
+}
+
+/// The host player opens a book or scroll.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOpen {
+    pub item: RecordId,
+    pub from: ReadFrom,
+}
+
+/// On the reading screen's root: what is open.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct OpenText(pub ReadOpen);
+
+/// After the UI registry and `inventory::add` (`inventory_ui::add`).
+pub fn add(app: &mut App) {
+    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+        registry.0.extend_screens(&screens());
+    }
+    if let (Some(vfs), Some(mut images)) =
+        (app.world().get_resource::<mw_assets::SharedVfs>().map(|v| v.0.clone()), app.world_mut().get_resource_mut::<RichImages>())
+    {
+        images.resolver = Some(Box::new(move |source, assets| assets.load(image_url(source, |p| VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))))));
+    }
+    app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
+        Update,
+        (
+            request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
+            open_text.before(ScreenSystems::Spawn),
+            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync),
+        )
+            .run_if(resource_exists::<UiRegistryRes>),
+    );
+}
+
+fn screens() -> UiRegistry {
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
+    let base = db.add_source("bevyrrowind", &[]);
+    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("reading screen");
+    assert!(outcome.errors.is_empty(), "reading screen: {:?}", outcome.errors);
+    UiRegistry::build(&db).0
+}
+
+/// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the
+/// parser's own path when none does: the loader then names it).
+pub(crate) fn image_url(source: &str, exists: impl Fn(&str) -> bool) -> String {
+    if source.contains("://") {
+        return source.to_owned();
+    }
+    let path = book::image_candidates(&ImageRef::new(source)).into_iter().find(|p| exists(p)).unwrap_or_else(|| source.to_owned());
+    format!("sf_ui_content://{path}")
+}
+
+/// Approved player uses of books become [`ReadOpen`]s (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn request_reads(mut approved: MessageReader<UseApproved>, placements: Option<Res<ScriptPlacements>>, records: Res<ItemRecords>, mut out: MessageWriter<ReadOpen>) {
+    for a in approved.read().filter(|a| a.activation.actor == PLAYER && runs_default(DefaultAction::Read, a.verb)) {
+        let Some(placed) = placements.as_ref().and_then(|p| p.get(a.activation.target)) else { continue };
+        let item = RecordId::new(&placed.record);
+        if records.0.get::<Book>(&item).is_some() {
+            out.write(ReadOpen { item, from: ReadFrom::World(PlacementId(a.activation.target.0)) });
+        }
+    }
+}
+
+/// The reader for `record`'s text, read by the host player.
+fn reader(record: &Book, text: &str, from: ReadFrom) -> RichReader {
+    let doc = book::parse(text).0;
+    let reader = if record.data.book_type == BookType::Scroll { RichReader::scroll(doc) } else { RichReader::book(doc) };
+    reader.takeable(matches!(from, ReadFrom::World(_)))
+}
+
+/// A [`ReadOpen`] → the reading screen, over whatever is open.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+fn open_text(
+    mut commands: Commands,
+    mut asks: MessageReader<ReadOpen>,
+    mut stack: ResMut<ScreenStackRes>,
+    registry: Res<UiRegistryRes>,
+    records: Res<ItemRecords>,
+    rpg: Res<Rpg>,
+    sheets: DialogueSheets,
+    localizer: Option<Res<UiLocalizer>>,
+    mut labels: ResMut<ReaderLabels>,
+) {
+    let Some(ask) = asks.read().last().cloned() else { return };
+    if stack.0.is_open(READING) {
+        return;
+    }
+    let Some(record) = records.0.get::<Book>(&ask.item) else { return };
+    if let Some(l) = localizer.as_deref().map(|l| &l.0) {
+        let word = |key: &str, or: &str| if l.has(key) { l.format(key, None).into_owned() } else { or.to_owned() };
+        *labels = ReaderLabels {
+            prev: word("reading-prev", "Previous"),
+            next: word("reading-next", "Next"),
+            take: word("reading-take", "Take"),
+            close: word("reading-close", "Close"),
+        };
+    }
+    let text = rpg.text_for(PlayerId::HOST, &record.text, &sheets);
+    let reader = reader(record, &text, ask.from);
+    let paper = if record.data.book_type == BookType::Scroll { "sf-reading-scroll" } else { "sf-reading-book" };
+    info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
+    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
+    commands.spawn((
+        UiScreenRoot(READING.into()),
+        OpenText(ask),
+        part("sf-reading"),
+        fill,
+        children![(
+            part(paper),
+            Node { flex_direction: FlexDirection::Column, ..Node::default() },
+            children![(reader, Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..Node::default() })],
+        )],
+    ));
+    if let Err(e) = stack.0.push(&registry.0, READING) {
+        warn!("reading screen: {e:?}");
+    }
+}
+
+/// Take asks the host for the item and closes; Close closes.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn host_reading(mut events: MessageReader<ReaderEvent>, open: Query<&OpenText>, mut stack: ResMut<ScreenStackRes>, mut takes: MessageWriter<TakeRequest>) {
+    for event in events.read() {
+        let Some(OpenText(text)) = open.iter().next() else { continue };
+        match (event.action, text.from) {
+            (ReaderAction::Take, ReadFrom::World(target)) => {
+                takes.write(TakeRequest { player: PlayerId::HOST, target, record: text.item.clone(), kind: TakeKind::Item });
+            }
+            (ReaderAction::Close, _) => {}
+            _ => continue,
+        }
+        stack.0.close(READING);
+    }
+}
