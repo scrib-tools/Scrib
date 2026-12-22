@@ -6,7 +6,7 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_time::{Fixed, Time};
 use sf_crime::{
     ActorTargetState, LockOutcome, LockState, MerchantView, ObjectLaw, OffenceAttempt, Owner, Ownership, PlaceView,
-    REASON_LOCKED, REASON_TRAP_SPRUNG, StolenLedger, StolenRefusal, TrapState, VetoPolicy,
+    REASON_LOCKED, REASON_TRAP_SPRUNG, StolenLedger, StolenRefusal, TrapState, VerbClass, VetoPolicy,
 };
 use sf_records::RecordId;
 use sf_world::PlacementId;
@@ -336,4 +336,52 @@ fn the_host_defaults_are_the_tunable_defaults() {
     assert_eq!(s.lock.tier_levels, [20, 40, 60, 80]);
     assert_eq!((s.lock.hp_per_level, s.cool_days), (2, 7));
     assert_eq!(HOST_TUNABLES.len(), 8);
+}
+
+/// `IN49b`: an object whose use needs something (`sf.interact.outcome`) and is locked says it is locked, not what is
+/// missing; unlocked, it says that.
+#[test]
+fn a_lock_speaks_before_the_need_of_a_uses_record() {
+    use sf_interaction::data::{ObjectFacts, Vocabulary, register_kinds};
+    use sf_interaction_bevy::{IndexChange, InteractionData, Resolved, rebuild_interaction_data};
+    use sf_records::{RecordDb, RecordFormat, apply_record_file};
+    const RECORDS: &str = r#"[
+        define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring")),
+        define(kind: "sf.interact.def", id: "box", value: (verbs: { "ring": () })),
+        define(kind: "sf.interact.bind", id: "box", value: (match: (record: "strongbox"), def: "box")),
+        define(kind: "sf.interact.outcome", id: "ring", value: (
+            verb: "ring", needs: [(tags: (all: ["polished"]), say: "not-polished")], adds: { "polished": UntilRemoved },
+        )),
+    ]"#;
+    let mut app = app();
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let source = db.add_source("made_up", &[]);
+    let done = apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses");
+    assert!(done.errors.is_empty(), "{:?}", done.errors);
+    rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
+    // A lock stops the verbs that open; any other passes it (one may knock on a locked door).
+    app.world_mut().resource_mut::<CrimeHostRules>().verbs.insert(TagId::of("ring"), VerbClass::Open);
+    let facts = ObjectFacts { record: rid("strongbox"), model: None, class: TagId::of("box") };
+    let Resolved::Data(def) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else { panic!("bound") };
+    let owner = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(IndexChange::Insert {
+        placement: STRONGBOX,
+        def: Arc::new(def.def.clone()),
+        object: sf_interaction::Frame::default(),
+        owner,
+        disabled: [].into_iter().collect(),
+    });
+    tick(&mut app);
+    let ring = |app: &mut App| {
+        let _ = take_seen(app);
+        app.world_mut().write_message(ScriptActivate { target: Handle(STRONGBOX.0), actor: PLAYER, verb: Some(TagId::of("ring")) });
+        app.update();
+        take_seen(app).refused.iter().map(|r| r.2).collect::<Vec<TagId>>()
+    };
+    assert_eq!(ring(&mut app), vec![TagId::of(REASON_LOCKED)]);
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(STRONGBOX, ObjectLaw::default());
+    let reasons = ring(&mut app);
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(app.world().resource::<InteractionData>().reason_text(reasons[0]), Some("not-polished"));
 }

@@ -1,24 +1,27 @@
 //! The game's part of a use's record (`IN49b`; superfargoth `interaction-outcomes.md`): what `sf.interact.outcome`
-//! asks of the host for the player, and why a use was refused.
+//! asks of the host, and why a use was refused.
 //!
 //! - **Pay first** ([`afford`], the last gate): a use whose `takes` the player cannot pay is refused; nothing changes.
-//!   Two uses of one frame share what is in the bag.
-//! - **Carry out** ([`carry_out`]): `takes`, `gives`, `stats` (pools only), `say` as a toast, `sound`. An item, pool or
-//!   sound nobody knows is logged once and left out.
+//!   Two uses of one frame share what is in the bag. A script's use skips the gates: unpaid, it gives nothing.
+//! - **The player's part** ([`exchange`]): `takes`, `gives`, `stats` (pools only), `say` as a toast. Anyone else's use:
+//!   nothing of these.
+//! - **For all to notice** ([`present`]), whoever used it: `sound`, at the object.
 //! - **Refusals** ([`tell`]): the record's text, else the game's for a lock, a trap and an unpaid price.
-//! - Anyone but the player: nothing here (states and noise are the shell's). Not built: `effect`, `clip`, `opens`
-//!   (logged once per record).
+//! - A name nobody knows is logged once per record and left out; an unknown item in `takes` can never be paid.
+//! - Not built: `effect`, `clip`, `opens` (logged once per record).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
+use bevy_math::IVec3;
 use mw_game_core::player::HOST_KEY;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
-use sf_interaction_bevy::sf_interaction::TagId;
+use sf_coords::WorldPos;
+use sf_interaction_bevy::sf_interaction::{HostEffects, TagId};
 use sf_interaction_bevy::{
-    ActivationSystems, InteractionData, InteractionDefs, OutcomeRequested, OutcomeSystems, PendingUses, UseRefused,
+    ActivationSystems, InteractionData, InteractionDefs, InteractionFrames, OutcomeRequested, OutcomeSystems, PendingUses, UseRefused,
 };
 use sf_records::RecordId;
 use sf_rpg::{Attrs, Holder, PlayerId, RpgCommand};
@@ -27,6 +30,8 @@ use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatKind, StatOp, StatOwner};
 use sf_ui_bevy::{Toasts, UiLocalizer};
 use sf_world::PlacementId;
+use sf_world_bevy::WorldOrigin;
+use sf_world_bevy::coords::origin_relative;
 
 use crate::dialogue::Rpg;
 use crate::inventory::{ItemRecords, TakeKind, give, gold_as_001};
@@ -41,21 +46,50 @@ pub fn add(app: &mut App) {
     app.add_message::<PlaySound>()
         .add_message::<StatCommand>()
         .add_systems(Update, afford.in_set(ActivationSystems::Gates).after(OutcomeSystems::Gate))
-        .add_systems(Update, (carry_out.after(OutcomeSystems::Apply), tell.after(ActivationSystems::Default)));
+        .add_systems(Update, ((exchange, present).after(OutcomeSystems::Apply), tell.after(ActivationSystems::Default)));
+}
+
+/// What was logged already, by record.
+type Logged<'s> = Local<'s, BTreeSet<(RecordId, String)>>;
+
+fn issue(logged: &mut BTreeSet<(RecordId, String)>, outcome: &RecordId, what: String) {
+    if logged.insert((outcome.clone(), what.clone())) {
+        warn!("interact: sf.interact.outcome {outcome}: {what}");
+    }
+}
+
+/// What `effects` takes, by item: two names of one item (gold) are one price.
+fn price(effects: &HostEffects) -> BTreeMap<RecordId, u32> {
+    let mut price = BTreeMap::new();
+    for (item, n) in &effects.takes {
+        let sum = price.entry(gold_as_001(&RecordId::new(item))).or_insert(0_u32);
+        *sum = sum.saturating_add(*n);
+    }
+    price
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn afford(data: Res<InteractionData>, defs: Res<InteractionDefs>, rpg: Option<Res<Rpg>>, mut pending: ResMut<PendingUses>) {
+fn afford(
+    (data, defs, items): (Res<InteractionData>, Res<InteractionDefs>, Option<Res<ItemRecords>>),
+    rpg: Option<Res<Rpg>>,
+    mut pending: ResMut<PendingUses>,
+    mut logged: Logged,
+) {
     let mut spent: BTreeMap<RecordId, u64> = BTreeMap::new();
     for u in pending.uses_mut().iter_mut().filter(|u| u.activation.actor == PLAYER && u.refused().is_none()) {
         let Some((def, verb)) = defs.get(PlacementId(u.activation.target.0)).zip(u.verb) else { continue };
         let Some(outcome) = data.outcome(def, verb) else { continue };
-        let takes = || outcome.host.takes.iter().map(|(item, n)| (gold_as_001(&RecordId::new(item)), u64::from(*n)));
+        let price = price(&outcome.host);
+        for item in price.keys().filter(|i| items.as_ref().is_some_and(|r| r.kind(i) != Some(TakeKind::Item))) {
+            issue(&mut logged, &outcome.id, format!("takes: no item \"{item}\""));
+        }
         let has = |item: &RecordId| rpg.as_ref().map_or(0, |r| r.state.pc.loadout.count(item));
-        if takes().any(|(item, n)| has(&item) < n + spent.get(&item).copied().unwrap_or(0)) {
+        if price.iter().any(|(item, n)| has(item) < u64::from(*n) + spent.get(item).copied().unwrap_or(0)) {
             u.refuse(TagId::of(UNPAID));
         } else {
-            takes().for_each(|(item, n)| *spent.entry(item).or_default() += n);
+            for (item, n) in price {
+                *spent.entry(item).or_default() += u64::from(n);
+            }
         }
     }
 }
@@ -78,29 +112,29 @@ fn tell(mut refused: MessageReader<UseRefused>, data: Res<InteractionData>, mut 
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
-fn carry_out(
+/// The player's part (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn exchange(
     mut asked: MessageReader<OutcomeRequested>,
-    (items, stats, cues, bank): (Option<Res<ItemRecords>>, Option<Res<MwStats>>, Option<Res<AudioCues>>, Option<Res<AudioBank>>),
+    (items, stats): (Option<Res<ItemRecords>>, Option<Res<MwStats>>),
     mut rpg: Option<ResMut<Rpg>>,
     mut texts: Texts,
-    mut sounds: MessageWriter<PlaySound>,
     mut pools: MessageWriter<StatCommand>,
-    mut logged: Local<BTreeSet<(RecordId, String)>>,
+    mut logged: Logged,
 ) {
     for o in asked.read().filter(|o| o.actor == PLAYER) {
-        let mut issue = |what: String| {
-            if logged.insert((o.outcome.clone(), what.clone())) {
-                warn!("interact: sf.interact.outcome {}: {what}", o.outcome);
-            }
-        };
         let e = &o.effects;
-        if let Some(rpg) = rpg.as_mut() {
-            for (item, count) in &e.takes {
-                let item = gold_as_001(&RecordId::new(item));
+        let price = price(e);
+        if !price.is_empty() || !e.gives.is_empty() {
+            let Some(rpg) = rpg.as_mut() else { continue };
+            if price.iter().any(|(item, n)| rpg.state.pc.loadout.count(item) < u64::from(*n)) {
+                issue(&mut logged, &o.outcome, "a script's use the player cannot pay does nothing for them".into());
+                continue;
+            }
+            for (item, count) in price {
                 let holder = Holder::Player(PlayerId::HOST);
-                if let Err(e) = rpg.state.pc.apply(RpgCommand::RemoveItem { holder, item, count: *count }) {
-                    issue(format!("takes: {e:?}"));
+                if let Err(e) = rpg.state.pc.apply(RpgCommand::RemoveItem { holder, item, count }) {
+                    issue(&mut logged, &o.outcome, format!("takes: {e:?}"));
                 }
             }
             for (name, count) in &e.gives {
@@ -108,7 +142,7 @@ fn carry_out(
                 if items.as_ref().is_some_and(|r| r.kind(&item) == Some(TakeKind::Item)) {
                     give(&mut rpg.state, PlayerId::HOST, &item, *count, Attrs::new());
                 } else {
-                    issue(format!("gives: no item {name:?}"));
+                    issue(&mut logged, &o.outcome, format!("gives: no item {name:?}"));
                 }
             }
         }
@@ -117,7 +151,7 @@ fn carry_out(
             let table = stats.as_ref().map(|s| &s.table.table);
             match table.and_then(|t| t.find(name).filter(|i| matches!(t.def(*i).kind, StatKind::Pool { .. }))) {
                 Some(pool) => ops.push(StatOp::PoolAdjust { pool, delta: *delta, below_zero: false, above_max: false }),
-                None => issue(format!("stats: no pool {name:?}")),
+                None => issue(&mut logged, &o.outcome, format!("stats: no pool {name:?}")),
             }
         }
         if !ops.is_empty() {
@@ -126,18 +160,39 @@ fn carry_out(
         if let Some(key) = &e.say {
             toast(&mut texts, key);
         }
+    }
+}
+
+/// What anyone near notices (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn present(
+    mut asked: MessageReader<OutcomeRequested>,
+    (cues, bank): (Option<Res<AudioCues>>, Option<Res<AudioBank>>),
+    (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
+    mut sounds: MessageWriter<PlaySound>,
+    mut logged: Logged,
+) {
+    for o in asked.read() {
+        let e = &o.effects;
+        let place = frames.current(o.target).map(|f| WorldPos::from_f64(f.translation.as_dvec3()));
         if let Some(name) = &e.sound {
             let cue = RecordId::new(name);
-            if cues.as_ref().is_some_and(|c| c.0.groups.contains_key(&cue)) || bank.as_ref().is_some_and(|b| b.0.get(&cue).is_some()) {
-                sounds.write(PlaySound { cue, at: SoundAt::Listener });
-            } else {
-                issue(format!("sound: no cue {name:?}"));
+            let known = cues.as_ref().is_some_and(|c| c.0.groups.contains_key(&cue)) || bank.as_ref().is_some_and(|b| b.0.get(&cue).is_some());
+            if !known {
+                issue(&mut logged, &o.outcome, format!("sound: no cue {name:?}"));
+            } else if let Some(place) = place {
+                let cell = origin.as_ref().map_or(IVec3::ZERO, |o| o.cell);
+                sounds.write(PlaySound { cue, at: SoundAt::Point(origin_relative(cell, place)) });
             }
         }
         for (field, value) in [("effect", &e.effect), ("clip", &e.clip), ("opens", &e.opens)] {
             if let Some(name) = value {
-                issue(format!("{field}: {name:?} is not carried out by the game yet"));
+                issue(&mut logged, &o.outcome, format!("{field}: {name:?} is not carried out by the game yet"));
             }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "use_outcome_tests.rs"]
+mod tests;
