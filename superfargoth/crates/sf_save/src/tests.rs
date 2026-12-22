@@ -615,7 +615,7 @@ fn slots_rotate_automatic_saves_only() {
     assert_eq!(slots.latest(&fs, None).unwrap().sequence, 11);
     // A non-durable write never rotates.
     fs.fail(Some(Fault::SyncDir));
-    let w = slots.write(&fs, 12, SaveReason::Quick, &sample(12)).unwrap();
+    let w = slots.write(&fs, 12, SaveReason::Quick, &sample_of(12, SaveReason::Quick)).unwrap();
     assert!(w.rotated.is_empty() && !w.written.durable);
     fs.fail(None);
     assert_eq!(slots.list(&fs).iter().filter(|e| e.reason == SaveReason::Quick).count(), 3);
@@ -655,6 +655,28 @@ fn rotation_never_deletes_a_manual_save_written_over_an_automatic_one() {
     }
     assert_eq!(rotated, [slots.path_of(3, SaveReason::Auto)], "three automatic saves are kept");
     assert_eq!(fs.get(&row), Some(dated(2, SaveReason::Manual, 2)));
+}
+
+/// The kind is what the save says it is, not the row it was written over; the quicksave under it is still the last one.
+#[test]
+fn a_manual_save_over_a_quicksave_is_manual() {
+    let fs = MemFs::default();
+    let slots = SlotDir::at(PathBuf::from("/w"));
+    let (quick, manual) = (SaveReason::Quick, SaveReason::Manual);
+    let row = slots.path_of(2, quick);
+    for n in 1..=2 {
+        fs.write_synced(&slots.path_of(n, quick), &dated(n, quick, 1)).unwrap();
+    }
+    write_atomic(&fs, &row, &dated(3, manual, 1), true).unwrap();
+    assert_eq!(slots.list(&fs).iter().map(|e| e.reason).collect::<Vec<_>>(), [quick, manual]);
+    assert_eq!(slots.latest(&fs, Some(manual)).unwrap().path, row);
+    let last_quick = |fs: &MemFs| slots.latest(fs, Some(quick)).unwrap().path;
+    assert_eq!(last_quick(&fs), with_suffix(&row, "bak"));
+    // Its backup gone, the one before; what does not read is what its name says.
+    fs.remove(&with_suffix(&row, "bak")).unwrap();
+    assert_eq!(last_quick(&fs), slots.path_of(1, quick));
+    fs.write_synced(&row, b"garbage").unwrap();
+    assert_eq!(slots.list(&fs)[1].reason, quick);
 }
 
 /// A date no clock has reached.

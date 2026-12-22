@@ -4,11 +4,11 @@
 //! - **Open**: [`OpenSaveLoad`] (the pause menu's Save and Load entries, the main menu's Load).
 //!   The screen ("saveload", Menu layer, pauses) goes on top of the menu that opened it; its Back
 //!   pops it off the screen stack, so that menu (pause or main) is the top again.
-//! - **Listing**: one [`SaveEntryView`] per file of the world's folder (`SlotDir::list`, meta-only
-//!   reads): id = file name, order = sequence, title = the place (`sf/meta` `location_label`),
+//! - **Listing**: one [`SaveEntryView`] per save of the world's folder (`newest_first`, meta-only
+//!   reads; a backup beside its save is no row): id = file name, order = its place there, title = the place (`sf/meta` `location_label`),
 //!   subtitle = in-game date, level, time played and the date saved, reason label for quick and
 //!   auto saves, `damaged` when the meta read failed. A fresh run (no world yet) lists every
-//!   world's saves in Load mode (ids `<world folder>/<file>`, newest by wall clock), as quickload
+//!   world's saves in Load mode (ids `<world folder>/<file>`), as quickload
 //!   takes the newest of any world. Listed again after a save or a delete.
 //! - **Pictures** ([`crate::pictures`]): a row's thumbnail comes a little later; until then, and for a save without one, the
 //!   screen's empty frame stands there.
@@ -43,7 +43,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
-use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, read_meta, verifies, with_suffix};
+use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, newest_first, read_meta, verifies, with_suffix};
 use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
@@ -148,31 +148,28 @@ impl Folder<'_> {
         let cal = self.calendar();
         let mut files = BTreeMap::new();
         let mut wanted = BTreeMap::new();
-        let mut want = |id: &str, e: &SlotEntry| {
-            if let Ok(meta) = &e.meta {
-                wanted.insert(id.to_owned(), SavePicture { path: e.path.clone(), save: meta.save_id });
-            }
-        };
         let mut entries = Vec::new();
         // The front end lists every playthrough, also after leaving one: its own saves may all be damaged.
-        if self.session.world_id != 0 && self.defer.is_none() {
-            for e in SlotDir::world(&self.config.root, self.config.mode, self.session.world_id).list(fs) {
-                let id = file_name(&e.path);
-                entries.push(entry_view(l, cal, id.clone(), e.sequence, &e));
-                want(&id, &e);
-                files.insert(id, e.path);
+        let front = self.session.world_id == 0 || self.defer.is_some();
+        let dirs = match (front, mode) {
+            (false, _) => vec![SlotDir::world(&self.config.root, self.config.mode, self.session.world_id)],
+            (true, SaveLoadMode::Load) => list_worlds(fs, &self.config.root, self.config.mode).into_iter().map(|(_, dir)| dir).collect(),
+            (true, SaveLoadMode::Save) => Vec::new(),
+        };
+        // Oldest first: the place is the order.
+        for (order, e) in (0..).zip(newest_first(fs, dirs).into_iter().rev()) {
+            if e.path.extension().is_some_and(|x| x == "bak") && fs.exists(&e.path.with_extension("")) {
+                continue;
             }
-        } else if mode == SaveLoadMode::Load {
-            for (_, dir) in list_worlds(fs, &self.config.root, self.config.mode) {
-                let folder = file_name(dir.dir());
-                for e in dir.list(fs) {
-                    let id = format!("{folder}/{}", file_name(&e.path));
-                    let order = e.meta.as_ref().map_or(0, |m| u64::try_from(m.wall_clock).unwrap_or(0));
-                    entries.push(entry_view(l, cal, id.clone(), order, &e));
-                    want(&id, &e);
-                    files.insert(id, e.path);
-                }
+            let id = match e.path.parent().filter(|_| front) {
+                Some(folder) => format!("{}/{}", file_name(folder), file_name(&e.path)),
+                None => file_name(&e.path),
+            };
+            entries.push(entry_view(l, cal, id.clone(), order, &e));
+            if let Ok(meta) = &e.meta {
+                wanted.insert(id.clone(), SavePicture { path: e.path.clone(), save: meta.save_id });
             }
+            files.insert(id, e.path);
         }
         let mut model = SaveLoadModel { mode, entries, can_delete: true, new_name: default_name(l, cal, self.display.game_days) };
         shots.show(wanted, &mut model, self);
@@ -680,5 +677,51 @@ mod tests {
         assert_eq!(time_played(None, 3725), "saves-duration-hour saves-duration-minute saves-duration-second");
         assert_eq!(utc_stamp(0), "1970.01.01 00:00");
         assert_eq!(utc_stamp(1_793_017_500), "2026.10.26 12:25");
+    }
+
+    /// In the game and in the front end: the save numbers order, whatever the clock said, an overwritten row is where its
+    /// new save belongs and says what that is, and a backup kept beside its save is no row.
+    #[test]
+    fn both_lists_order_by_save_number_not_by_the_clock() {
+        use sf_save_bevy::sf_save::{FileKind, SaveMode, SaveWriter, StdFs, write_atomic};
+        let dir = tempfile::tempdir().unwrap();
+        let config = SaveConfig { root: dir.path().to_owned(), background: false, ..SaveConfig::default() };
+        let mut app = App::new();
+        app.add_plugins(sf_save_bevy::SfSavePlugin { config });
+        app.init_resource::<UiRegistryRes>().init_resource::<ScreenStackRes>().add_message::<SaveLoadEvent>();
+        add(&mut app);
+        app.update();
+        let write = |world_id: u128, file: u64, reason: SaveReason, sequence: u64, says: SaveReason, wall_clock: i64| {
+            let meta = SaveMeta { world_id, sequence, reason: says, wall_clock, ..SaveMeta::default() };
+            let path = SlotDir::world(dir.path(), SaveMode::Single, world_id).path_of(file, reason);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            write_atomic(&StdFs, &path, &SaveWriter::new(FileKind::World, &meta).finish(), true).unwrap();
+        };
+        let (quick, manual) = (SaveReason::Quick, SaveReason::Manual);
+        // The clock was far ahead for the second save; then the first one's row was written over.
+        write(7, 1, quick, 1, quick, 1000);
+        write(7, 2, manual, 2, manual, 1 << 40);
+        write(7, 3, quick, 3, quick, 1001);
+        write(7, 1, quick, 4, manual, 1002);
+        let rows = |app: &mut App, mode: SaveLoadMode| {
+            app.world_mut().write_message(OpenSaveLoad(mode));
+            app.update();
+            let (screen, model) = app.world_mut().query::<(Entity, &SaveLoadScreen)>().single(app.world()).map(|(e, s)| (e, s.model.clone())).unwrap();
+            app.world_mut().despawn(screen);
+            app.insert_resource(ScreenStackRes::default());
+            let mut rows = model.entries;
+            rows.sort_by_key(|r| std::cmp::Reverse(r.order));
+            rows.into_iter().map(|r| (r.id.rsplit('/').next().unwrap().to_owned(), r.reason_label)).collect::<Vec<_>>()
+        };
+        let row = |file: &str, label: &str| (file.to_owned(), label.to_owned());
+        let expected = [row("000001-quick.sfsave", ""), row("000003-quick.sfsave", "saves-reason-quick"), row("000002-manual.sfsave", "")];
+        app.world_mut().resource_mut::<SaveSession>().world_id = 7;
+        assert_eq!(rows(&mut app, SaveLoadMode::Save), expected);
+        app.insert_resource(DeferLoads);
+        assert_eq!(rows(&mut app, SaveLoadMode::Load), expected);
+        // An older playthrough comes after it.
+        write(8, 1, manual, 1, manual, 900);
+        let all = rows(&mut app, SaveLoadMode::Load);
+        assert_eq!((all.len(), &all[..3], all[3].0.as_str()), (4, &expected[..], "000001-manual.sfsave"));
     }
 }

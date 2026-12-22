@@ -54,7 +54,7 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
@@ -97,6 +97,8 @@ back unchanged until the player has an identity again; the player is told once. 
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
   went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
   meta's `sequence` (unreadable: the file number), a save before its `.bak`, never the clock; between worlds the dates.
+  A save's kind (`SlotEntry::reason`: the label, F9, rotation) is its meta's too: a manual save over a quicksave's row is
+  manual, and F9 then loads that quicksave from its `.bak`.
   `is_damage` / `is_newer`: a newer build's file, or one that could not be read, is refused, not called damaged.
 - `VerifyRequest` -> `VerifyDone`: the same read without applying. Continue asks before `Loading` (`main_menu.rs`
   `continue_checked`; any other choice drops the answer, `ContinuePending`); the Load screen asks for every

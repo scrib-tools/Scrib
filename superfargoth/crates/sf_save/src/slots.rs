@@ -71,6 +71,7 @@ impl RotationPolicy {
 pub struct SlotEntry {
     pub path: PathBuf,
     pub sequence: u64,
+    /// What the save says it is; an unreadable one, what its file name says (a row written over keeps its name).
     pub reason: SaveReason,
     /// The meta-only read (preamble, TOC, `sf/meta`); an error for an unreadable file.
     pub meta: Result<SaveMeta, ContainerError>,
@@ -88,11 +89,11 @@ fn unix_seconds(t: SystemTime) -> i64 {
 type Age = (i64, i64, u64, bool);
 
 impl SlotEntry {
-    fn read(fs: &dyn SaveFs, path: PathBuf, (sequence, reason): (u64, SaveReason)) -> Self {
+    fn read(fs: &dyn SaveFs, path: PathBuf, (sequence, named): (u64, SaveReason)) -> Self {
         let meta = fs.open(&path).map_err(ContainerError::from).and_then(|mut r| read_meta(&mut r, &Limits::default()).map(|(_, m)| m));
-        let written = match &meta {
-            Ok(m) => m.wall_clock,
-            Err(_) => fs.modified(&path).map_or(0, unix_seconds),
+        let (reason, written) = match &meta {
+            Ok(m) => (m.reason, m.wall_clock),
+            Err(_) => (named, fs.modified(&path).map_or(0, unix_seconds)),
         };
         Self { path, sequence, reason, meta, written }
     }
@@ -277,10 +278,9 @@ impl SlotDir {
         let mut rotated = Vec::new();
         if let (true, Some((group, keep))) = (written.durable, self.policy.group(reason)) {
             let kind = |e: &SlotEntry| match &e.meta {
-                Ok(m) => Some(m.reason),
                 // Not read now: nobody knows, so it stays.
                 Err(ContainerError::Io(_)) => None,
-                Err(_) => Some(e.reason),
+                _ => Some(e.reason),
             };
             let same: Vec<SlotEntry> = self.list(fs).into_iter().filter(|e| kind(e).is_some_and(|k| group.contains(&k)) && e.path != path).collect();
             // The new save is one of `keep`; with no more files than that there is nothing to check.

@@ -390,9 +390,10 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
 - **Registry** keys specs by owner (or any) and **family** (name before the first `/`: `character`,
   `script`); gaps in steps are refused. **Rotation**: `Auto` + `GuestLeft` keep 3, `Quick` 2, `Exit` 1,
   `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); the kind is the meta's, not the file name's, so a
-  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded.
+  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded. The label and
+  F9 read the same kind (`SlotEntry::reason`; the file name's only for an unreadable save).
 - **Newest**: inside a world the highest `sequence` (an unreadable save: its file number, never below its own `.bak`), so a
-  clock set back cannot bring an old save forward. Every write, an overwrite too, takes the folder's next number. Dates only
+  clock set back cannot bring an old save forward; the save lists show that order. Every write, an overwrite too, takes the folder's next number. Dates only
   compare worlds, each raised to those before it in its world; one the clock has not reached yet decides only between
   saves that have no better date.
 - **Plugin**: one exclusive system in `Last` (a tick boundary) polls jobs, applies a finished load, then
