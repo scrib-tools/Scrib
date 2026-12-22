@@ -121,3 +121,39 @@ fn a_carry_class_gates_sprint_roll_and_speed_until_put_down() {
     assert_eq!(app.world().get::<ActionCharacter>(body).unwrap().params.normal, base.normal);
     assert_eq!(press(&mut app, body, ActionClass::Sprint), (true, true));
 }
+
+/// IN6: a dragged thing slows the player's body by its weight, and with its carry class once that is linked; letting go
+/// gives the pace back.
+#[test]
+fn a_drag_slows_the_body_by_weight_and_class() {
+    use sf_interaction_bevy::HeldProp;
+    use sf_interaction_bevy::sf_interaction::object_use::CarryGates;
+
+    let (mut app, body) = holding();
+    let base = app.world().get::<ActionCharacter>(body).unwrap().params.normal;
+    let mass = {
+        app.world_mut().write_message(CarryInput::Drop(body));
+        app.update();
+        let mut h = app.world_mut().get_mut::<Holder>(body).unwrap();
+        h.carrier.limits.carry_mass = 0.01;
+        app.world_mut().write_message(CarryInput::Grab(body));
+        app.update();
+        app.update();
+        let h = app.world().get::<Holder>(body).unwrap();
+        assert!(h.carrier.held().is_some());
+        h.speed_scale()
+    };
+    assert!(mass < 1.0);
+    let scale = |app: &App| app.world().get::<ActionCharacter>(body).unwrap().params.normal.speed_scale / base.speed_scale;
+    assert!((scale(&app) - mass).abs() < 1e-5, "{} {mass}", scale(&app));
+    let prop = app.world_mut().spawn_empty().id();
+    let gates = CarryGates { speed_mul: 0.5, can_sprint: false, can_roll: false };
+    app.world_mut().entity_mut(body).insert(HeldProp { prop, class: None, gates });
+    app.update();
+    app.update();
+    assert!((scale(&app) - 0.5 * mass).abs() < 1e-5, "{} {mass}", scale(&app));
+    app.world_mut().write_message(CarryInput::Drop(body));
+    app.update();
+    app.update();
+    assert_eq!(app.world().get::<ActionCharacter>(body).unwrap().params.normal, base);
+}

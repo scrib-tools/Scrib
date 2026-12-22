@@ -701,22 +701,21 @@ pub(crate) fn carry_commands(
     use sf_action::ActionClass;
     for (e, h, mut character, held, gated) in &mut bodies {
         let gates = held.filter(|_| h.carrier.held().is_some()).map(|p| p.gates);
-        let speed = gates.map_or(1.0, |g| g.speed_mul);
-        match (gated, (speed - 1.0).abs() > 1e-6) {
-            (None, true) => {
-                let p = &mut character.params;
-                let base = GatedProfiles([p.normal, p.sneak, p.free_run]);
+        // What it holds slows it by its carry class, and a dragged thing by its weight too.
+        let speed = gates.map_or(1.0, |g| g.speed_mul) * h.speed_scale();
+        let applied = gated.map_or(1.0, |g| g.speed);
+        if (speed - applied).abs() > 1e-6 {
+            let p = &mut character.params;
+            let base = gated.map_or([p.normal, p.sneak, p.free_run], |g| g.base);
+            [p.normal, p.sneak, p.free_run] = base;
+            if (speed - 1.0).abs() > 1e-6 {
                 for profile in [&mut p.normal, &mut p.sneak, &mut p.free_run] {
                     profile.speed_scale *= speed;
                 }
-                commands.entity(e).insert(base);
-            }
-            (Some(base), false) => {
-                let p = &mut character.params;
-                [p.normal, p.sneak, p.free_run] = base.0;
+                commands.entity(e).insert(GatedProfiles { base, speed });
+            } else {
                 commands.entity(e).remove::<GatedProfiles>();
             }
-            _ => {}
         }
         if h.carrier.held().is_none() {
             continue;
@@ -744,7 +743,11 @@ type CarryBody<'a> = (Entity, &'a Holder, &'a mut ActionCharacter, Option<&'a He
 
 /// A carry-gated character's mode profiles before [`carry_commands`] scaled their speed.
 #[derive(Component, Clone, Copy, Debug)]
-pub struct GatedProfiles(pub [sf_action::ModeProfile; 3]);
+pub struct GatedProfiles {
+    pub base: [sf_action::ModeProfile; 3],
+    /// The factor on them now.
+    pub speed: f32,
+}
 
 /// Logs grab results; a drag slows the camera by the holder's speed scale.
 #[allow(clippy::needless_pass_by_value)]

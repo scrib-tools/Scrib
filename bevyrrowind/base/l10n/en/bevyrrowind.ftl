@@ -366,6 +366,10 @@ pause-confirm-quit-saves = Quit the game? Your game is saved first.
 use-refused-locked = It is locked.
 use-refused-trap = A trap went off.
 use-refused-unpaid = You do not have what this needs.
+use-refused-move-seated = Stand up first.
+use-refused-move-in-use = Someone is using it.
+use-refused-move-heavy = It is too heavy to move.
+use-refused-move-stuck = It does not move.
 ## The touch lab's objects (records/touch.ron): a name is `object-` and the def's id.
 object-touch-bell = Bell
 object-touch-supplies = Supply crate

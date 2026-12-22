@@ -391,6 +391,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
   IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state
   `Loose`; a loose piece not held (`HELD` layer) or carried (kinematic) that sleeps rests as above (`rest_loose`).
+  **The player moves furniture** (IN6, `mw_interaction_bevy/src/furniture_carry.rs`; `mw.rules.interaction.move_furniture`, off): the
+  `move` verb (priority -1, needs the user tag `moves.furniture`) on the def layers of `base/records/object_use.ron` ->
+  `LoosenFurniture` -> `GrabBody`; carried or dragged by the class's `mass_kg`; refused while seated, in use, too heavy or stuck
+  (words: `mw_rpg_bevy` `use_outcome.rs` `REASONS`); its slots are off until `FurnitureRested`. A record bound to a prop class
+  stays out of the near precombine (`mw_bake/src/far.rs` `movable_furniture`, BG-208).
   An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
   carry use on its hands; `LetGo { at }` puts it down there.
 

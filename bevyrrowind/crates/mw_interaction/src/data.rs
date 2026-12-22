@@ -52,13 +52,13 @@ pub const VERB_PROBE: &str = "probe";
 /// `sf.interact.def` record names, and each kind's fallback (`sf.interact.clip_fallback` records: the builtin mod's
 /// `seat` -> `seat.chair`, `counter` -> `counter.bar`). The issues are the fallbacks skipped (not of their kind).
 #[must_use]
-pub fn clip_families(db: &sf_records::RecordDb) -> (ClipFamilies, Vec<DataIssue>) {
+pub fn clip_families(db: &RecordDb) -> (ClipFamilies, Vec<DataIssue>) {
     ClipFamilies::from_db(db, &vocabulary())
 }
 
 /// Each census furniture shape's clip family (`crate::defs::Shape`; the records' `measured` maps), for the bake.
 #[must_use]
-pub fn measured_families(db: &sf_records::RecordDb) -> std::collections::BTreeMap<String, String> {
+pub fn measured_families(db: &RecordDb) -> std::collections::BTreeMap<String, String> {
     sf_interaction::data::measured_families(db)
 }
 
@@ -96,7 +96,7 @@ pub fn vocabulary() -> Vocabulary {
     }
     v.tags.extend(TAGS.iter().map(|t| (*t).to_owned()));
     // Kept by crime and by the users themselves: an outcome may test them, never set them.
-    v.owned.extend(["locked", "trapped", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY].map(sf_interaction::TagId::of));
+    v.owned.extend(["locked", "trapped", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY].map(TagId::of));
     v.materials.extend(Material::ALL.iter().map(|m| m.name().to_owned()));
     v
 }

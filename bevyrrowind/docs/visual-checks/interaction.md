@@ -87,6 +87,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: grey shapes, no gesture of the hand, no particles; the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
 - Status: awaiting owner (2026-12-22; never run in the game).
 
+### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
+- Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
+- Reachable (headless): `mw_interaction_bevy` `tests_furniture_carry` (the shipped records, taps of the interact buttons: chair carried, put down, at rest, saved, its seat moved; table dragged; counter refused); the slower walk `mw_walkers_bevy` `physics_carry_tests`. Not run on real data: the pieces' real shapes, and the table's height in the level is a guess.
+- Do: aim at the chair and take the **Move** action (second key, `Q`; `E` stays Sit), walk, `E` to let go, sit on it. The same with the stool, the bench and the table, then try the counter.
+- Ask (yes/no): (1) Do the stool and the chair come up in front of you and stay where you put them? (2) Do the bench and the table drag along the floor, and do you walk slower with them? (3) Is it clear why the counter does not move? (4) Can you sit on the chair and the bench at their new places?
+- Known, not part of this check: no hands on the piece and no drag animation; a chair can be thrown with the attack button; things on a dragged table slide or fall.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
 ### IN-THROW: A thrown thing hurts whom it hits (`owner_launch.sh scene level-perception-throw`; IN36)
 - Kind: test scene `level-perception-throw`, noon, clear, `interact.impact.hurts_people` on (off in the game until this look). A guard; a bottle, a cup and a bucket on the ground on his right.
 - Reachable (headless): `mw_exterior_bevy` `level::throw_tests` (the shipped level: the things lie within a throw of him, an average throw of each is over the gates); the grab, throw and strike `sf_interaction_bevy` `tests_strike`; health and blame `mw_rpg_bevy` `struck`. Not run on real data: the guard's reaction, and Carry on these three items.

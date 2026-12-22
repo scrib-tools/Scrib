@@ -173,7 +173,7 @@ fn far_light(light: &Light) -> FarLight {
     #[allow(clippy::cast_possible_truncation)]
     let radius = (f64::from(d.radius) * UNIT_METERS_F64) as f32;
     // A dot stands for a source one could fly to: a record with no model (an invisible fill light) has none.
-    let visible_source = mw_world::model_path(&light.mesh).is_some();
+    let visible_source = model_path(&light.mesh).is_some();
     FarLight { color, intensity: if off { 0.0 } else { (radius / 4.0).clamp(0.3, 2.0) }, radius: radius.clamp(1.0, 12.0), offset: [0.0; 3], visible_source }
 }
 

@@ -100,6 +100,7 @@ pub mod carry;
 pub mod data;
 pub mod debris;
 pub mod door;
+pub mod furniture_carry;
 pub mod held;
 pub mod index;
 pub mod input;
@@ -129,6 +130,8 @@ mod tests_debris;
 mod tests_door_body;
 #[cfg(test)]
 mod tests_furniture;
+#[cfg(test)]
+mod tests_furniture_carry;
 #[cfg(test)]
 mod tests_held;
 #[cfg(test)]
@@ -184,6 +187,7 @@ pub fn forget_world(world: &mut World) {
     index::forget(world);
     light::forget(world);
     door::forget(world);
+    furniture_carry::forget(world);
 }
 
 /// The baked furniture defs, by base record.
@@ -290,6 +294,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
             report::log_reports.after(sf_interaction_bevy::SeatSystems::Request).after(sf_interaction_bevy::RestSystems),
         );
     noise::add(app);
+    furniture_carry::add(app);
     object_states::add(app);
     links::add(app);
     debris::add(app);

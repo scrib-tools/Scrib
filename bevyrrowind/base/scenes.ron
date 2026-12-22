@@ -1518,6 +1518,16 @@
             flags: ["--weather", "clear"],
             checks: ["IN-TOUCH"],
         ),
+        // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
+        (
+            name: "level-furniture-lab",
+            level: "furniture-lab",
+            hour: 12.0,
+            description: "Furniture lab (IN6): a stool, a chair, a bench, a table and a bar counter in a row; the player takes the Move action on each: light ones are carried, heavy ones dragged, the counter is too heavy; noon, clear",
+            look_for: "each piece offers Move after its first action; it follows the player, stays where it is let go and can be sat on there; the counter says it is too heavy",
+            flags: ["--weather", "clear", "--set", "mw.rules.interaction.move_furniture=true"],
+            checks: ["IN-MOVE"],
+        ),
         // ---- Pose lab (levels/pose-lab.ron; controls levels/pose-lab.kit.ron) ----
         (
             name: "level-pose-lab",

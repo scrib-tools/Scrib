@@ -14,7 +14,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::held::{HeldPresent, held_prop};
-use sf_interaction_bevy::{HeldProp, InteractionData, ObjectUseData};
+use sf_interaction_bevy::{Furniture, FurniturePivot, HeldProp, InteractionData, ObjectUseData};
 use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 
@@ -30,6 +30,7 @@ pub(crate) fn link(
     streaming: Option<Res<PhysicsStreaming>>,
     bodies: Query<LinkBody, With<PlayerBody>>,
     items: Query<(Entity, &ItemPivot, Option<&ItemBase>)>,
+    (furniture, pieces): (Option<Res<Furniture>>, Query<(Entity, &FurniturePivot)>),
 ) {
     let Some(physics) = physics else { return };
     let table = uses.table();
@@ -43,8 +44,15 @@ pub(crate) fn link(
                 let item = ws.zip(streaming.as_deref()).and_then(|(ws, s)| {
                     items.iter().find(|(_, p, _)| &p.worldspace == ws && s.body(ws, p.id) == Some(body))
                 });
-                // A carried body that is no item placement: held, with no class and no gates.
-                let Some((prop, _, base)) = item else {
+                // A piece of furniture (`crate::furniture_carry`): its placement's record gives the class.
+                let piece = ws.zip(streaming.as_deref()).zip(furniture.as_deref()).and_then(|((ws, s), f)| {
+                    let (e, p) = pieces.iter().find(|(_, p)| &p.worldspace == ws && s.body(ws, p.id) == Some(body))?;
+                    let of = &f.get(p.id)?.placement;
+                    Some((e, ItemBase { base: of.base.clone(), model: of.model.as_ref().map(|m| m.as_str().to_owned()) }))
+                });
+                let found = item.map(|(e, _, base)| (e, base)).or_else(|| piece.as_ref().map(|(e, base)| (*e, Some(base))));
+                // A carried body that is no placement: held, with no class and no gates.
+                let Some((prop, base)) = found else {
                     commands.entity(e).insert(HeldPresent::default());
                     continue;
                 };

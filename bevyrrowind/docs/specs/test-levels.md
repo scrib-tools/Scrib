@@ -193,6 +193,13 @@ only the questions. An object whose def has a door slot (the gate) swings: `leve
 object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
 keys, the bag, pools, toasts and sounds after each).
 
+## Furniture lab (built, IN6, 2026-12-22)
+
+`levels/furniture-lab.ron`, scene `level-furniture-lab` (noon, clear, Move switched on), visual check IN-MOVE. A stool, a chair, a
+bench, a table and a bar counter as `placed` records, lightest first. No lab module; the kit has only the questions. One more piece: a
+`placed` line, and a bind in `records/object_use.ron` if its record has none. The mechanism is tested headless in `mw_interaction_bevy`
+`tests_furniture_carry.rs`; the table's `at.y` is not measured.
+
 ## Grip lab (built, OU5a, 2026-12-03)
 
 `levels/grip-lab.ron`, scene `level-grip-lab` (noon, clear, player at `start` facing the table; camera `table`),
