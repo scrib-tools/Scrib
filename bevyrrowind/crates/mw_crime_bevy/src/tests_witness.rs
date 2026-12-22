@@ -2,6 +2,7 @@
 //! marked by hand (no install). The player stands at the origin; a guard 4 m off looks at it.
 
 use mw_walkers_bevy::physics::Dead;
+use mw_walkers_bevy::walkers::ActorSpace;
 use sf_ai::{DirectiveKind, DirectiveStack, GameTime, HostileReason, PerceptTarget};
 use sf_ai_bevy::{
     AiActor, AiCombatConfig, AiConcernPlugin, AiConcerning, AiDamaged, AiDirectives, AiHostilities, AiObserver, AiPerceptClock, AiSightPlugin,
@@ -304,6 +305,33 @@ fn a_theft_in_the_dark_is_charged_once_the_guard_who_saw_it_is_close() {
     assert!(app.world().resource::<Seen>().bounty.as_ref().is_some_and(|b| b.2 > 0), "face to face it knows the thief");
 }
 
+/// Whom the citizen of [`field`], 3 m off, tells of a theft, with a sleeping guard and one of another cell nearer than the
+/// one awake here (`near` metres off).
+fn told(near: Option<f32>) -> sf_crime::ReportTarget {
+    let (mut app, _) = field();
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    app.world_mut().entity_mut(citizen).insert(MwPerson { alarm: 100, guard: false });
+    let asleep = person(&mut app, ActorKey(11), -4.0, true);
+    app.world_mut().entity_mut(asleep).insert(sf_controller_bevy::Dormant);
+    let elsewhere = person(&mut app, ActorKey(12), -5.0, true);
+    app.world_mut().entity_mut(elsewhere).insert(ActorSpace(mw_world::ids::interior("a cellar")));
+    run(&mut app, 2);
+    if let Some(z) = near {
+        let guard = person(&mut app, GUARD, z, true);
+        app.world_mut().entity_mut(guard).insert(ActorSpace(mw_world::ids::exterior()));
+    }
+    steal(&mut app);
+    run(&mut app, 1);
+    let law = app.world().resource::<sf_crime_bevy::CrimeLaw>();
+    law.reports().find(|r| r.reporter == CITIZEN).expect("the citizen saw it").target.clone()
+}
+
+#[test]
+fn a_witness_tells_a_guard_who_is_awake_in_the_same_place() {
+    assert_eq!(told(Some(-40.0)), sf_crime::ReportTarget::Guard(GUARD), "not the nearer two");
+    assert!(matches!(told(None), sf_crime::ReportTarget::Post(_)), "nobody to walk to");
+}
+
 /// The chain's two ends on the real records: a town guard enforces the law, a smith does not, and shop goods are owned.
 #[test]
 fn a_real_guard_enforces_the_law_and_real_shop_goods_are_owned() {
@@ -313,7 +341,7 @@ fn a_real_guard_enforces_the_law_and_real_shop_goods_are_owned() {
     let mut spawn = |key: ActorKey, id: &str| {
         let who = sf_character_bevy::Character::record("npc", RecordId::new(id));
         let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
-        app.world_mut().spawn((AiActor(key), who, mover, mw_walkers_bevy::walkers::ActorSpace(mw_world::ids::exterior()))).id()
+        app.world_mut().spawn((AiActor(key), who, mover, ActorSpace(mw_world::ids::exterior()))).id()
     };
     let (guard, smith) = (spawn(GUARD, "hlaalu guard"), spawn(CITIZEN, "meldor"));
     app.world_mut().run_system_cached(mark_people).expect("people are marked");

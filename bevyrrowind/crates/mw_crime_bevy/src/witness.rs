@@ -7,11 +7,12 @@
 //!   murder when it was assaulted, or when crime itself made it hostile (`actorKilled`, MM 1570-1601).
 //! - **Assess** ([`assess_offences`]): `AiWitnesses` and `mw_assess` turn each `OffenceAttempted` into `OffenceAssessed`, with
 //!   one `crime: assessed ...` line. Seeing the act itself alerts, so a seer's recognition reads the band `Alerted`.
-//!   A witness tells the nearest loaded guard, else the word gets out from the place (`ReportTarget::Post`).
+//!   A witness tells the nearest guard who is awake in the same worldspace (each has its own origin: distances across them
+//!   mean nothing), else the word gets out from the place (`ReportTarget::Post`).
 //! - **Feedback** ([`tell_bounty`]): a toast when a crime reaches the law.
 //! - Not applied yet: disposition changes, the `thief` / `intruder` barks, flight. MM = `mechanicsmanagerimp.cpp`, `ca5e2576`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
@@ -25,7 +26,7 @@ use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses};
 use sf_character_bevy::Character;
 use sf_controller::GroundProbe;
-use sf_controller_bevy::Mover;
+use sf_controller_bevy::{Dormant, Mover};
 use sf_crime::{
     JurisdictionId, JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, PlaceView, Reaction, ReportTarget, WitnessQuery,
     WitnessRequest, WitnessView,
@@ -183,6 +184,8 @@ pub fn assess_offences<G: GroundProbe + Resource>(
     c: AssessIn,
     witnesses: AiWitnesses<G>,
     people: Query<(&AiActor, &MwPerson, &Mover, Option<&FightSetting>, Option<&LawEnforcer>, Has<AiCannotReport>)>,
+    asleep: Query<&AiActor, With<Dormant>>,
+    spaces: Query<(&AiActor, &ActorSpace)>,
     mut out: MessageWriter<OffenceAssessed>,
 ) {
     for OffenceAttempted(attempt) in attempted.read() {
@@ -212,6 +215,13 @@ pub fn assess_offences<G: GroundProbe + Resource>(
                 laws.insert(actor.0, (l.0.clone(), off.length()));
             }
         }
+        // Whom a witness can walk to: never someone in another cell or too far off to be simulated.
+        let elsewhere: BTreeSet<ActorKey> = spaces
+            .iter()
+            .filter(|(_, s)| attempt.place.worldspace.as_ref().is_some_and(|here| *here != s.0))
+            .map(|(a, _)| a.0)
+            .chain(asleep.iter().map(|a| a.0))
+            .collect();
         let key = |id: PlayerId| c.view.players.iter().find(|p| p.id == id).map(|p| p.key);
         let query = WitnessRequest::for_attempt(attempt, def, c.perception.witness.radius_m);
         let views: Vec<WitnessView> = witnesses
@@ -230,7 +240,8 @@ pub fn assess_offences<G: GroundProbe + Resource>(
             if laws.contains_key(&reporter) {
                 return Some(ReportTarget::Guard(reporter));
             }
-            let nearest = laws.iter().min_by(|(_, a), (_, b)| (a.0 != *j).cmp(&(b.0 != *j)).then(a.1.total_cmp(&b.1)));
+            let reachable = laws.iter().filter(|(g, _)| !elsewhere.contains(g));
+            let nearest = reachable.min_by(|(_, a), (_, b)| (a.0 != *j).cmp(&(b.0 != *j)).then(a.1.total_cmp(&b.1)));
             Some(nearest.map_or_else(|| ReportTarget::Post(attempt.place.clone()), |(g, _)| ReportTarget::Guard(*g)))
         };
         let classic = c.map.0.classic;
