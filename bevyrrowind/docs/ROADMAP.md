@@ -242,7 +242,8 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.3 **Physics follow-ups**: PH-11, PH-18 wait; slice 13. `specs/physics-fix-plan.md`.
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
-- [ ] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
+- [~] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
+  IN49a, what a use does as data, merged 2026-12-23. Next IN49b: the game's host and the test level `touch-lab` (BG-449 first).
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
 - [~] **Groundcover**: blades accepted and on; the rest of its build plan in `superfargoth/docs/specs/groundcover.md`.

@@ -2435,3 +2435,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (decided by the agents, owner to confirm) Missing signs come from fonts the framework ships, never from system fonts (`ui.md` "Fallback fonts").
 - 2026-12-22 (decided by the agents, owner to confirm) Worn effects are compared with what is worn each tick, so no way of losing an item leaves its effect
   behind. An item cast plays the cast move; the next-spell key skips items that are not worn.
+- 2026-12-22 (decided by the agents, owner to confirm) What a data verb does is a record of its own (`sf.interact.outcome`), matched like a binding; the
+  framework runs states and noise, the host the rest (`interaction-outcomes.md`).

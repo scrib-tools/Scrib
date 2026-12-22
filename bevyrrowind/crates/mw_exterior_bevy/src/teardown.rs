@@ -12,7 +12,7 @@
 //!   scene (`sf_scene_bevy::reset_scene`: its batches are not under the roots, and its cells
 //!   would stay committed, since replacing `Streaming` streams nothing out),
 //!   `ActiveWorldspace` and the player's start (as the app built them), `WorldOverlay`,
-//!   `FadeTransition`, the player's mode (no body), `RestoreBody`, `ArrivalSpot`, `Focus`; and
+//!   `FadeTransition` (a fade under way ends, with its black node), the player's mode (no body), `RestoreBody`, `ArrivalSpot`, `Focus`; and
 //!   `Settled` is removed, so the next world settles again.
 //! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
 //!   save would keep the last playthrough's character over an empty world, and two quicksaves would
@@ -95,7 +95,7 @@ fn tear_down(world: &mut World) {
     sf_scene_bevy::reset_scene(world);
     world.insert_resource(WorldspaceRegistry::default());
     world.insert_resource(WorldOverlay::default());
-    world.insert_resource(FadeTransition::default());
+    FadeTransition::reset(world);
     world.remove_resource::<mw_game_core::exterior::Settled>();
     let fresh = world.resource::<FreshWorld>();
     let (active, player_start, player_on) = (fresh.active.clone(), fresh.player_start.clone(), fresh.player_on);

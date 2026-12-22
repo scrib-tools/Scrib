@@ -16,7 +16,9 @@ use crate::def::{
     CarryDef, ClipFamily, Control, DestructibleDef, DoorDef, Entrance, Frame, Grip, IkTargets, InteractableDef,
     LadderDef, LeverDef, Occupancy, SlotDef, SlotKind, TagFilter, TagId, VerbDef, WorkstationDef,
 };
-use crate::light::LightDef;
+use crate::door::DOOR_OPEN;
+use crate::light::{LIT, LightDef};
+use crate::outcome::OutcomeData;
 
 /// Record kind of a def layer ([`DefData`]).
 pub const DEF_KIND: &str = "sf.interact.def";
@@ -29,8 +31,8 @@ pub const CLIP_FALLBACK_KIND: &str = "sf.interact.clip_fallback";
 /// Record kind of how a pose family's clips play ([`ClipFamilyData`]).
 pub const CLIP_FAMILY_KIND: &str = "sf.interact.clip_family";
 
-/// Registers this module's kinds, the activities' and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
-/// calls this from its `ContentAdapter::register_kinds`.
+/// Registers this module's kinds, the outcomes' ([`crate::outcome`]), the activities' and the object-use kinds
+/// ([`crate::object_use::register_kinds`]); the adapter calls this from its `ContentAdapter::register_kinds`.
 ///
 /// # Errors
 /// A kind name already registered with another type.
@@ -40,6 +42,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<VerbData>(VERB_KIND)?;
     db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
     db.register_serde::<ClipFamilyData>(CLIP_FAMILY_KIND)?;
+    db.register_serde::<OutcomeData>(crate::outcome::OUTCOME_KIND)?;
     crate::activity::register_kinds(db)?;
     crate::mannerism::register_kinds(db)?;
     crate::object_use::register_kinds(db)
@@ -149,7 +152,7 @@ pub struct DefData {
     pub prop_class: Option<String>,
 }
 
-/// What a binding matches: exactly one key.
+/// What a binding matches: exactly one key (an `sf.interact.outcome` may have none).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MatchData {
@@ -375,6 +378,8 @@ pub struct Vocabulary {
     names: HashMap<TagId, String>,
     /// State and user tags (filters).
     pub tags: BTreeSet<String>,
+    /// Tags one of the host's systems keeps itself (a lock's): data may test them, never set them ([`Self::owns`]).
+    pub owned: BTreeSet<TagId>,
     /// Material tags.
     pub materials: BTreeSet<String>,
     /// Pose and surface families.
@@ -392,7 +397,8 @@ impl Vocabulary {
 
     /// Adds every `sf.interact.verb` record of `db` (a record relabels a verb added before), and the families of its
     /// `sf.interact.clip_family` records: each record's kind is a pose family, a record of a family (`seat.chair`) and
-    /// every family its `measured` shapes give are clip families. A new kind of base is one record, no code.
+    /// every family its `measured` shapes give are clip families. A new kind of base is one record, no code. The states
+    /// its `sf.interact.outcome` records add are state tags: adding one is what declares it.
     pub fn add_records(&mut self, db: &RecordDb) {
         for (id, data) in db.iter::<VerbData>() {
             self.add_verb(id.as_str(), data.clone());
@@ -408,6 +414,15 @@ impl Vocabulary {
             }
             self.clip_families.extend(data.measured.values().cloned());
         }
+        for (_, data) in db.iter::<OutcomeData>() {
+            self.tags.extend(data.adds.keys().filter(|t| !t.is_empty()).cloned());
+        }
+    }
+
+    /// Whether a system keeps `tag` itself: a light its [`LIT`], a door its [`DOOR_OPEN`], or one of [`Self::owned`].
+    #[must_use]
+    pub fn owns(&self, tag: TagId) -> bool {
+        tag == LIT || tag == DOOR_OPEN || self.owned.contains(&tag)
     }
 
     #[must_use]
@@ -450,6 +465,8 @@ pub enum Problem {
     UnknownClass,
     /// Object use: `then` names a use nobody defined.
     UnknownUse,
+    /// An outcome the player could not notice (no word, sound, gesture, effect, state or screen).
+    Unnoticed,
     /// A value out of range or malformed (an axis, a bounds expression, grips that don't match `hands`).
     BadValue,
 }
@@ -500,17 +517,19 @@ pub struct ResolvedDef {
     pub slot_keys: Vec<String>,
 }
 
-struct Checker<'a> {
-    vocab: &'a Vocabulary,
-    record: &'a RecordId,
-    issues: Vec<DataIssue>,
+/// Checks one record's names against the vocabulary, one issue per bad entry.
+pub(crate) struct Checker<'a> {
+    pub vocab: &'a Vocabulary,
+    pub record_kind: &'static str,
+    pub record: &'a RecordId,
+    pub issues: Vec<DataIssue>,
 }
 
 impl Checker<'_> {
-    fn issue(&mut self, kind: Problem, field: &str, message: String) {
+    pub fn issue(&mut self, kind: Problem, field: &str, message: String) {
         self.issues.push(DataIssue {
             kind,
-            record_kind: DEF_KIND,
+            record_kind: self.record_kind,
             record: self.record.clone(),
             source: None,
             field: field.to_owned(),
@@ -518,7 +537,7 @@ impl Checker<'_> {
         });
     }
 
-    fn key(&mut self, field: &str, key: &str) -> bool {
+    pub fn key(&mut self, field: &str, key: &str) -> bool {
         if key.contains('.') {
             self.issue(Problem::DottedKey, field, format!("key {key:?} has a '.': field paths could never reach it"));
             return false;
@@ -526,7 +545,7 @@ impl Checker<'_> {
         true
     }
 
-    fn verb(&mut self, field: &str, name: &str) -> bool {
+    pub fn verb(&mut self, field: &str, name: &str) -> bool {
         if self.vocab.verbs.contains_key(name) {
             return true;
         }
@@ -534,7 +553,7 @@ impl Checker<'_> {
         false
     }
 
-    fn filter(&mut self, field: &str, f: &FilterData) -> Option<TagFilter> {
+    pub fn filter(&mut self, field: &str, f: &FilterData) -> Option<TagFilter> {
         let bad = f.all.iter().chain(&f.any).chain(&f.none).find(|t| !self.vocab.tags.contains(*t)).cloned();
         if let Some(bad) = bad {
             self.issue(Problem::UnknownTag, field, format!("unknown tag {bad:?}"));
@@ -607,7 +626,7 @@ impl Checker<'_> {
 /// Validates `data` (the layer `record`) against `vocab`: every bad entry is dropped with one issue.
 #[must_use]
 pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer, Vec<DataIssue>) {
-    let mut c = Checker { vocab, record, issues: Vec::new() };
+    let mut c = Checker { vocab, record_kind: DEF_KIND, record, issues: Vec::new() };
     let material = data.material.as_deref().and_then(|m| {
         if vocab.materials.contains(m) {
             return Some(TagId::of(m));
@@ -776,29 +795,73 @@ pub fn overlay_keyed(base: Option<(&InteractableDef, Vec<String>)>, layer: &Laye
     (!empty).then_some(ResolvedDef { def, slot_keys })
 }
 
-/// One binding, ranked within its key: later load order, then the greater binding id.
+/// One matching record, ranked within its key: later load order, then the greater record id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Bound {
+pub(crate) struct Bound {
     order: u32,
     id: RecordId,
-    def: RecordId,
+    /// What a match gives: a binding's def layer, an outcome's own id.
+    pub to: RecordId,
 }
 
-/// Every binding, indexed by its key.
+impl Bound {
+    /// Record `id` of type `T` in `db`, giving `to`.
+    pub fn of<T: Send + Sync + 'static>(db: &RecordDb, id: &RecordId, to: RecordId) -> Self {
+        Self { order: db.entry::<T>(id).map_or(0, |e| e.last_touched_by().0), id: id.clone(), to }
+    }
+}
+
+/// Records by the objects they match, the best one per key: what `sf.interact.bind` and `sf.interact.outcome` share.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Bindings {
+pub(crate) struct MatchIndex {
     by_record: HashMap<RecordId, Bound>,
     by_model: HashMap<String, Bound>,
     /// Longest prefix first.
     prefixes: Vec<(String, Bound)>,
     by_class: HashMap<TagId, Bound>,
+}
+
+impl MatchIndex {
+    pub fn insert(&mut self, matcher: Matcher, b: Bound) {
+        match matcher {
+            Matcher::Record(r) => keep_best(&mut self.by_record, r, b),
+            Matcher::Model(p) => keep_best(&mut self.by_model, p, b),
+            Matcher::Prefix(p) => match self.prefixes.iter_mut().find(|(old, _)| *old == p) {
+                Some((_, old)) if *old >= b => {}
+                Some((_, old)) => *old = b,
+                None => {
+                    self.prefixes.push((p, b));
+                    self.prefixes.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+                }
+            },
+            Matcher::Class(c) => keep_best(&mut self.by_class, c, b),
+        }
+    }
+
+    /// What the record naming exactly `facts`' own record gives.
+    pub fn exact(&self, facts: &ObjectFacts) -> Option<&RecordId> {
+        self.by_record.get(&facts.record).map(|b| &b.to)
+    }
+
+    /// What the most specific record matching a group `facts` is in gives: model > longest prefix > class.
+    pub fn group(&self, facts: &ObjectFacts) -> Option<&RecordId> {
+        let by_model = facts.model.as_ref().and_then(|m| self.by_model.get(&m.to_ascii_lowercase()));
+        let by_prefix = || self.prefixes.iter().find(|(p, _)| facts.record.as_str().starts_with(p.as_str())).map(|(_, b)| b);
+        by_model.or_else(by_prefix).or_else(|| self.by_class.get(&facts.class)).map(|b| &b.to)
+    }
+}
+
+/// Every binding, indexed by its key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bindings {
+    index: MatchIndex,
     /// The bindings that add their layer ([`BindData::adds`]), in the order they apply.
     adds: Vec<(Matcher, Bound)>,
 }
 
-/// A binding's one key.
+/// A match's one key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Matcher {
+pub(crate) enum Matcher {
     Record(RecordId),
     Model(String),
     Prefix(String),
@@ -806,7 +869,8 @@ enum Matcher {
 }
 
 impl Matcher {
-    fn of(m: &MatchData) -> Option<Self> {
+    /// `None` for no key, or more than one.
+    pub fn of(m: &MatchData) -> Option<Self> {
         Some(match (&m.record, &m.model, &m.prefix, &m.class) {
             (Some(r), None, None, None) => Self::Record(RecordId::new(r)),
             (None, Some(p), None, None) => Self::Model(p.to_ascii_lowercase()),
@@ -848,7 +912,6 @@ impl Bindings {
     pub fn from_db(db: &RecordDb) -> (Self, Vec<DataIssue>) {
         let mut out = Self::default();
         let mut issues = Vec::new();
-        let mut prefixes: HashMap<String, Bound> = HashMap::new();
         for (id, bind) in db.iter::<BindData>() {
             let mut issue = |kind, field: &str, message: String| {
                 issues.push(DataIssue {
@@ -864,8 +927,7 @@ impl Bindings {
                 issue(Problem::MissingDef, "def", format!("no {DEF_KIND} record {:?}", bind.def.as_str()));
                 continue;
             }
-            let order = db.entry::<BindData>(id).map_or(0, |e| e.last_touched_by().0);
-            let b = Bound { order, id: id.clone(), def: bind.def.clone() };
+            let b = Bound::of::<BindData>(db, id, bind.def.clone());
             let Some(matcher) = Matcher::of(&bind.matcher) else {
                 issue(Problem::MatchKeys, "match", "a match needs exactly one of record, model, prefix, class".into());
                 continue;
@@ -874,34 +936,20 @@ impl Bindings {
                 out.adds.push((matcher, b));
                 continue;
             }
-            match matcher {
-                Matcher::Record(r) => keep_best(&mut out.by_record, r, b),
-                Matcher::Model(p) => keep_best(&mut out.by_model, p, b),
-                Matcher::Prefix(p) => keep_best(&mut prefixes, p, b),
-                Matcher::Class(c) => keep_best(&mut out.by_class, c, b),
-            }
+            out.index.insert(matcher, b);
         }
         out.adds.sort_by(|a, b| a.1.cmp(&b.1));
-        out.prefixes = prefixes.into_iter().collect();
-        out.prefixes.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
         (out, issues)
     }
 
     /// The def layers added to `facts` ([`BindData::adds`]), in the order they apply: load order, then binding id.
-    pub fn added<'a>(&'a self, facts: &'a ObjectFacts) -> impl Iterator<Item = &'a RecordId> {
-        self.adds.iter().filter(|(m, _)| m.matches(facts)).map(|(_, b)| &b.def)
+    pub fn added<'a>(&'a self, facts: &'a ObjectFacts) -> impl DoubleEndedIterator<Item = &'a RecordId> {
+        self.adds.iter().filter(|(m, _)| m.matches(facts)).map(|(_, b)| &b.to)
     }
 
     /// The def layer the most specific binding gives `facts`: record > model > longest prefix > class.
     #[must_use]
     pub fn resolve(&self, facts: &ObjectFacts) -> Option<&RecordId> {
-        let by_model = || facts.model.as_ref().and_then(|m| self.by_model.get(&m.to_ascii_lowercase()));
-        let by_prefix = || self.prefixes.iter().find(|(p, _)| facts.record.as_str().starts_with(p.as_str())).map(|(_, b)| b);
-        self.by_record
-            .get(&facts.record)
-            .or_else(by_model)
-            .or_else(by_prefix)
-            .or_else(|| self.by_class.get(&facts.class))
-            .map(|b| &b.def)
+        self.index.exact(facts).or_else(|| self.index.group(facts))
     }
 }

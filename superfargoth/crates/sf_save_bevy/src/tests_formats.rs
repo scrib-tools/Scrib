@@ -130,6 +130,10 @@ fn saved_shapes_match_their_goldens() {
     );
     check_golden(&v(sections::SERVICES, sections::SERVICES_VERSION), &shape::<sf_rpg::service::WorldServices>(None, &[]));
     check_golden(
+        &v(sections::QUESTS, sections::QUESTS_VERSION),
+        &shape::<std::collections::BTreeMap<sf_rpg::PlayerKey, sf_rpg::tracked::PlayerQuests>>(None, &[]),
+    );
+    check_golden(
         &v(sections::DIALOGUE, sections::DIALOGUE_VERSION),
         &shape::<sf_rpg::rules::DialogueMemorySave>(None, &[&traced::<sf_rpg::rules::MemScopeKey>]),
     );

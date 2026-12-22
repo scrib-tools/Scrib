@@ -175,6 +175,16 @@ impl Default for FadeTransition {
 }
 
 impl FadeTransition {
+    /// The world goes (the host's teardown): the transition under way ends with it, its black node too, which hangs under
+    /// no worldspace and which nothing takes away once the transition no longer runs. Settings are the defaults again.
+    pub fn reset(world: &mut World) {
+        let old = world.remove_resource::<Self>().unwrap_or_default();
+        if let Some(black) = old.overlay {
+            let _ = world.try_despawn(black);
+        }
+        world.insert_resource(Self::default());
+    }
+
     /// Keeps the screen black one more frame (call each frame, before
     /// [`crate::StreamingSystems::Transition`], while something the arrival
     /// needs isn't ready: shadow maps, GPU caches). Honoured only during the

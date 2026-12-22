@@ -94,6 +94,8 @@ sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# Long tests: what the world holds more of after every round.
+sf_diag_bevy.workspace = true
 # The last bake's real body (`fp_eye.rs`).
 mw_testkit.workspace = true
 # The shipped records, for tests.
