@@ -200,7 +200,8 @@ As built (MA2d3, 2026-11-26): `player` = `ActorKey::player(HOST_KEY)` (`sf_ids`:
 directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `StartCombat`/`StopCombat` (as built 2026-12-22: `GameOp::Fight` -> `ScriptFight`), `GetTarget`,
 `GetAttacked`, `Face` (MA2/MA10); `GetDetected` (awareness) and `GetLineOfSight` (perception via `portal_query`)
 (MA5); `Get/Set/ModHello|Fight|Flee|Alarm` on the sheet (MA4; as built MA4b 2026-11-26: Get = modified, Set/Mod write
-this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).
+this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0;
+as built 2026-12-22: the on-sight check reads the modified Fight, NPC or creature: `fight_disposition.rs` -> `FightSetting`); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).
 
 As built (MA2d2, 2026-11-26): `mw_walkers_bevy/src/directive_drive.rs` `drive_directives` (FixedUpdate, after
 `ReactionSystems::React`, before `walkers::drive` and `NavSystems::Corridor`): `advance(now, &MorrowindPolicy)` on

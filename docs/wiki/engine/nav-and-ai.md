@@ -184,7 +184,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   widening rings) while the band is held, until the ttl gives up, then decays and wanders again.
 - **Who attacks on sight** (BG-428): only a *concerned* observer's awareness rises (`AiWatchful`, `AiConcerning`, or hostile already). The game puts an actor on watch
   while its Fight rating would make it attack from where it stands (`mw_walkers_bevy/src/fight_sight.rs` `watch_whom_it_would_fight`, mark `Aggressive`); once Alerted,
-  `hostile_on_sight` makes it hostile. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
+  `hostile_on_sight` makes it hostile. The rating is the *modified* Fight of the actor's sheet, a creature's too, so `SetFight`, `ModFight` and a taunt count from
+  the next tick on (`mw_rpg_bevy/src/dialogue/fight_disposition.rs`, set `FightSettingSystems`, before Sight); no sheet = the record's. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
   the walkers' `ReactState` rule, through `NpcLook`).
 - **Fights by script** (`StartCombat` / `StopCombat`; `mw_walkers_bevy/src/script_fights.rs`, one message `ScriptFight`, after Damage and before the
   combat decision): a start is a `Script` entry in `AiHostilities` plus Alerted at the target's feet, as a blow does, so someone looking away engages;

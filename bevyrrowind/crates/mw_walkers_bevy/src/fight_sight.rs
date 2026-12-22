@@ -12,12 +12,14 @@
 //!   marks the ones this rule put on watch; a guard's own watch is not touched).
 //! - **Fighters**: an actor near a drawn weapon is an action character without a `Mover`; the rule reads either body.
 //! - **Input**: [`FightSetting`], put on a placed actor by [`crate::walkers`]'s `attach` from its record (`AiData`
-//!   Fight, creature or NPC, the record's disposition as a start). The game's modified Fight (scripts' `SetFight`,
-//!   persuasion) lives in the stats sheet; reading it here is left (the record is the base value).
+//!   Fight, creature or NPC, the record's disposition as a start). From then on the RPG layer keeps
+//!   [`FightSetting::fight`] at the *modified* Fight of the actor's stats sheet (scripts' `SetFight` and `ModFight`, a
+//!   taunt), in [`FightSettingSystems`], so whom a script angers is put on watch and attacks on sight, a creature too.
+//!   The sheets apply their commands later in the tick than sight runs, so a change counts from the next tick on.
 //! - **Disposition**: an NPC's is its *derived* disposition toward the player, a creature's is 50, as `OpenMW`'s
 //!   aggression check reads it (`apps/openmw/mwmechanics/combat.cpp` `getFightTerm`, called by `isAggressive`, master
 //!   34994ca6: `isNpc() ? getDerivedDisposition(actor) : 50`, clamped 0..=100). The RPG layer keeps
-//!   [`FightSetting::disposition`] derived each tick before [`FightSightSystems`] (`mw_rpg_bevy` `fight_disposition`):
+//!   [`FightSetting::disposition`] derived each tick in [`FightSettingSystems`] (`mw_rpg_bevy` `fight_disposition`):
 //!   race, Personality, faction standing, bounty and `ModDisposition` count, so a town NPC with a low record value
 //!   and a well-liked player does not attack on sight.
 //! - **Gates not modelled yet**: followers and escorts (`observer_player_side`), a magically hidden player, a dead
@@ -39,10 +41,11 @@ use sf_coords::WorldPos;
 use crate::physics::Dead;
 use crate::walkers::WalkerContent;
 
-/// An actor's record values the on-sight rule reads.
+/// What the on-sight rule reads of an actor.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FightSetting {
-    /// AIDT Fight, 0..=255 as the ESM stores it.
+    /// The Fight rating: the record's at spawn (AIDT, 0..=255 as the ESM stores it), then the modified one of the
+    /// actor's stats sheet, which the RPG layer writes (module docs, "Input"); a script may take it out of that range.
     pub fight: i32,
     /// The disposition toward the player, 0..=100 (a creature counts as 50): the record's value at spawn, then the
     /// derived one the RPG layer writes (module docs, "Disposition").
@@ -64,14 +67,19 @@ pub(crate) fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Op
     mover.map(|m| m.loco.position).or_else(|| action.map(|a| a.loco.position))
 }
 
-/// The on-sight rule's system: what writes [`FightSetting`] runs before it.
+/// What writes [`FightSetting`]: before the rule puts anyone on watch, so before the tick's sight checks.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FightSettingSystems;
+
+/// The on-sight rule's verdict: after sight, before the combat drive.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FightSightSystems;
 
 /// Adds the on-sight rule, after sight and before the combat drive reads the hostilities.
 pub fn add(app: &mut App) {
     app.configure_sets(FixedUpdate, FightSightSystems.after(AiPerceptionSystems::Sight).before(AiCombatSystems))
-        .add_systems(FixedUpdate, watch_whom_it_would_fight.before(AiPerceptionSystems::Sight))
+        .configure_sets(FixedUpdate, FightSettingSystems.before(AiPerceptionSystems::Sight))
+        .add_systems(FixedUpdate, watch_whom_it_would_fight.after(FightSettingSystems).before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
 }
 

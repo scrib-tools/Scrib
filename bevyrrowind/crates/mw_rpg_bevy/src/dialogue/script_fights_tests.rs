@@ -1,5 +1,6 @@
 //! `StartCombat` and `StopCombat` from a script to the fight (`mw_walkers_bevy::script_fights`): the talk, the message and
-//! `sf_ai_bevy`'s real sight and combat decision over made-up records on open ground.
+//! `sf_ai_bevy`'s real sight and combat decision over made-up records on open ground. And what makes someone attack on
+//! sight (`fight_disposition`, `mw_walkers_bevy::fight_sight`): `SetFight`, `ModFight` and a taunt, over real sheets.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,23 +10,29 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{Fixed, Time, TimeUpdateStrategy};
 use mw_game_core::player::HOST_KEY;
-use mw_rpg::NoSheets;
+use mw_rpg::{MwSheets, NoSheets, PersuasionKind};
+use mw_stats::{MwGmst, MwTable, SkillInfo, openmw_rules};
+use mw_walkers_bevy::fight_sight::{Aggressive, FightSetting};
 use mw_walkers_bevy::script_fights::ScriptFight;
 use sf_ai::{HostileReason, PerceptTarget};
 use sf_ai_bevy::{AiActor, AiCombat, AiConcernPlugin, AiHostilities, AiObserver, AiSightPlugin, Perceivable, PerceivablePose};
+use sf_character_bevy::CharacterPlacement;
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_records::RecordDb;
 use sf_rpg::ActorKey;
+use sf_stats_bevy::sf_stats::{Inputs, StatOp, StatOwner};
+use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::DialogueScreen;
 use tes3::esp::{Cell, Creature, Dialogue, DialogueInfo, DialogueType2, Npc, Reference, Script, StartScript};
 
 use super::{
     ActiveTalk, DialogueClose, DialogueRequestEvent, Rpg, add_ui_router, close_dialogue, end_closed_talk, global_scripts, host_dialogue, id,
-    registry, send_ai_pushes,
+    registry, send_ai_pushes, send_stat_commands,
 };
+use crate::stats::MwStats;
 
 const ROWDY: ActorKey = ActorKey(1);
 /// `beast`'s reference in its cell.
@@ -40,8 +47,11 @@ impl GroundProbe for Open {
     fn probe(&self, _: &[ProbeQuery], _: &mut [Option<GroundHit>]) {}
 }
 
-/// `rowdy`, whose greeting picks a fight and ends the talk; `beast`, a creature; `script` as a global started with the game.
-fn records(script: Option<&str>) -> RecordDb {
+/// A greeting's result that picks a fight and ends the talk.
+const PICKS_A_FIGHT: &str = "StartCombat player\nGoodbye";
+
+/// `rowdy`, whose greeting runs `greeting`; `beast`, a creature; `script` as a global started with the game.
+fn records(greeting: &str, script: Option<&str>) -> RecordDb {
     let mut db = RecordDb::new();
     mw_records::register_kinds(&mut db).unwrap();
     let src = db.add_source("test", &[]);
@@ -56,7 +66,7 @@ fn records(script: Option<&str>) -> RecordDb {
         id: "g1".into(),
         text: "Enough talk!".into(),
         speaker_id: "rowdy".into(),
-        script_text: "StartCombat player\nGoodbye".into(),
+        script_text: greeting.into(),
         ..DialogueInfo::default()
     };
     info.data.speaker_rank = -1;
@@ -75,8 +85,8 @@ fn beast() -> ActorKey {
     ActorKey(mw_world::ids::placement_id("test", BEAST_REF).0)
 }
 
-fn rpg(script: Option<&str>) -> Rpg {
-    let mut rpg = Rpg::new(Arc::new(records(script))).unwrap();
+fn rpg(greeting: &str, script: Option<&str>) -> Rpg {
+    let mut rpg = Rpg::new(Arc::new(records(greeting, script))).unwrap();
     assert!(rpg.add_actor(ROWDY, &id("rowdy"), "Balmora"));
     rpg
 }
@@ -114,7 +124,10 @@ fn world(rpg: Rpg) -> (App, Entity, Entity) {
 
 /// [`world`] with the global script `text` running.
 fn scripted(text: &str) -> (App, Entity, Entity) {
-    let (mut app, npc, creature) = world(rpg(Some(text)));
+    run_globals(world(rpg("", Some(text))))
+}
+
+fn run_globals((mut app, npc, creature): (App, Entity, Entity)) -> (App, Entity, Entity) {
     let mut rpg = app.world_mut().remove_resource::<Rpg>().unwrap();
     global_scripts::add(&mut app, &mut rpg);
     app.insert_resource(rpg);
@@ -128,7 +141,7 @@ fn fights(app: &App, e: Entity) -> Option<PerceptTarget> {
 /// The whole way: the greeting says it, the window closes on Goodbye, and the person is in a fight with the player.
 #[test]
 fn a_talk_that_starts_combat_ends_with_the_person_attacking() {
-    let mut rpg = rpg(None);
+    let mut rpg = rpg(PICKS_A_FIGHT, None);
     let (talk, view) = rpg.open(ROWDY, &NoSheets).unwrap();
     let (mut app, npc, creature) = world(rpg);
     app.add_message::<DialogueRequestEvent>()
@@ -181,4 +194,123 @@ fn an_order_may_name_another_actor() {
     }
     assert_eq!(app.world().resource::<Sent>().0, [ScriptFight::Start { actor: ROWDY, target: PerceptTarget::Actor(beast()) }]);
     assert!(app.world().resource::<AiHostilities>().hostile(ROWDY, PerceptTarget::Actor(beast())));
+}
+
+/// [`world`] with sheets for the player and both actors, their Fight at `fight`, who now look at the player: nobody put
+/// them on watch, the game's own rule does.
+fn world_with_sheets(rpg: Rpg, fight: i32) -> (App, Entity, Entity) {
+    let (mut app, npc, creature) = world(rpg);
+    let skills = std::array::from_fn(|_| SkillInfo { governing: 0, specialization: 0, use_values: [1.0, 0.0, 0.0, 0.0] });
+    let table = Arc::new(MwTable::with_skills(skills).unwrap());
+    let rules = openmw_rules(&table, &MwGmst::vanilla());
+    let sheet = |owner, inputs: Inputs, ops: &[StatOp]| {
+        let sheet = mw_stats::new_sheet(&table, &rules, owner, &inputs, ops).0;
+        Stats::new(owner, sheet, inputs)
+    };
+    app.add_plugins(SfStatsPlugin);
+    app.world_mut().spawn(sheet(StatOwner::Player(HOST_KEY), Inputs { is_player: true, ..Inputs::default() }, &[]));
+    #[allow(clippy::cast_precision_loss)]
+    let rating = [StatOp::SetBase { stat: table.idx.ai_settings[1], value: fight as f32 }];
+    let east = std::f32::consts::FRAC_PI_2;
+    for (e, key, x, yaw) in [(npc, ROWDY, 4.0, -east), (creature, beast(), -4.0, east)] {
+        let at = WorldPos::ORIGIN.offset(Vec3::new(x, 0.0, 0.0));
+        let setting = FightSetting { fight, disposition: if e == npc { 0 } else { 50 }, npc: e == npc, ignore_height: false };
+        app.world_mut().entity_mut(e).insert((
+            Mover::new(at, yaw, MoverParams::default(), WorldPos::ORIGIN),
+            setting,
+            CharacterPlacement(sf_world::PlacementId(key.0)),
+            sheet(StatOwner::Actor(key), Inputs::default(), &rating),
+        ));
+    }
+    app.insert_resource(StatTableRes(Arc::new(table.table.clone())))
+        .insert_resource(StatRules(Arc::new(rules)))
+        .insert_resource(MwStats { table, gmst: MwGmst::vanilla(), db: Arc::new(records("", None)) })
+        .add_systems(Update, send_stat_commands);
+    mw_walkers_bevy::fight_sight::add(&mut app);
+    super::fight_disposition::add(&mut app);
+    (app, npc, creature)
+}
+
+/// [`world_with_sheets`], everyone's Fight 0, with the global script `text` running.
+fn scripted_with_sheets(text: &str) -> (App, Entity, Entity) {
+    run_globals(world_with_sheets(rpg("", Some(text)), 0))
+}
+
+fn fight(app: &App, e: Entity) -> i32 {
+    app.world().get::<FightSetting>(e).unwrap().fight
+}
+
+fn updates(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+fn why(app: &App, actor: ActorKey) -> Option<HostileReason> {
+    app.world().resource::<AiHostilities>().get(actor).and_then(|h| h.get(PLAYER)).map(|h| h.reason)
+}
+
+/// A script raises the Fight of a person or a creature: the check reads it, and whoever it is attacks when it sees the
+/// player, without an order. The other one stays calm.
+#[test]
+fn whom_a_script_angers_attacks_on_sight() {
+    for (order, reads) in [("SetFight 100", 100), ("ModFight 90", 90)] {
+        for name in ["rowdy", "beast"] {
+            let (mut app, npc, creature) = scripted_with_sheets(&format!("Begin sf_go\n\"{name}\"->{order}\nStopScript sf_go\nEnd\n"));
+            let (angry, calm) = if name == "beast" { ((creature, beast()), (npc, ROWDY)) } else { ((npc, ROWDY), (creature, beast())) };
+            updates(&mut app, 5);
+            assert_eq!((fight(&app, angry.0), fight(&app, calm.0)), (reads, 0), "{name} {order}");
+            assert!(app.world().get::<Aggressive>(angry.0).is_some(), "{name} {order}: on watch");
+            updates(&mut app, 8 * 60);
+            assert_eq!(why(&app, angry.1), Some(HostileReason::Rating), "{name} {order}");
+            assert_eq!(fights(&app, angry.0), Some(PLAYER), "{name} {order}");
+            assert_eq!((why(&app, calm.1), fights(&app, calm.0)), (None, None), "{name} {order}: the other one");
+            assert!(app.world().resource::<Sent>().0.is_empty(), "nobody ordered it");
+        }
+    }
+}
+
+/// `SetFight 0` and `StopCombat` in one script end a fight for good; `StopCombat` alone leaves the rating, which starts the next.
+#[test]
+fn a_fight_ended_with_its_rating_does_not_start_again() {
+    for (calm, again) in [("\"beast\"->SetFight 0\n", false), ("", true)] {
+        let text = format!(
+            "Begin sf_go\nshort n\nset n to n + 1\nif ( n == 1 )\n\"beast\"->SetFight 100\nelseif ( n == 480 )\n{calm}\"beast\"->StopCombat\nStopScript sf_go\nendif\nEnd\n"
+        );
+        let (mut app, _, creature) = scripted_with_sheets(&text);
+        updates(&mut app, 470);
+        assert_eq!(fights(&app, creature), Some(PLAYER));
+        updates(&mut app, 12);
+        assert_eq!(app.world().resource::<Sent>().0, [ScriptFight::Stop { actor: beast() }]);
+        let mut restarted = false;
+        for _ in 0..8 * 60 {
+            app.update();
+            restarted |= why(&app, beast()).is_some() || fights(&app, creature).is_some();
+        }
+        assert_eq!(restarted, again, "calmed: {}", !again);
+        assert_eq!(app.world().get::<Aggressive>(creature).is_some(), again);
+    }
+}
+
+/// Taunts raise a person's Fight on its sheet until it attacks; at 70 it does not yet.
+#[test]
+fn a_taunted_person_attacks() {
+    let mut rpg = rpg("", None);
+    let (mut talk, _) = rpg.open(ROWDY, &NoSheets).unwrap();
+    let (mut app, npc, creature) = world_with_sheets(rpg, 70);
+    updates(&mut app, 8 * 60);
+    assert_eq!((fight(&app, npc), why(&app, ROWDY)), (70, None), "not angry enough");
+    for tick in 0..60 {
+        let taunted = app.world_mut().resource_scope(|world, mut rpg: Mut<Rpg>| {
+            let sheets = super::WorldSheets(world);
+            assert!(sheets.actor(ROWDY).is_some());
+            rpg.persuade(&mut talk, PersuasionKind::Taunt, &sheets, tick)
+        });
+        assert!(taunted.is_ok());
+        updates(&mut app, 5);
+    }
+    assert!(fight(&app, npc) > 80, "{}", fight(&app, npc));
+    updates(&mut app, 8 * 60);
+    assert_eq!((why(&app, ROWDY), fights(&app, npc)), (Some(HostileReason::Rating), Some(PLAYER)));
+    assert_eq!((fight(&app, creature), fights(&app, creature)), (70, None));
 }
