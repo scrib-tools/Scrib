@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **Books, notes and scrolls can be read**: from the bag (Use) or where they lie; Take is on the page. Reading somebody's book is no theft, taking it is. Skill books teach nothing yet.
 - 2026-12-22 **WG-G1**: `scrib-worldgen world` bakes a whole world with its rocks, trees and plants from one text recipe and a seed; two made-up worlds ship (fjord coast, dry tableland). No level to walk in yet.
 - 2026-12-22 Flying spells burst over their area (behind `magic.bolt.enabled`, off). The held weapon's type picks its moves from a data file; its own damage can be switched on (`mw.combat.weapon_damage.enabled`, off).
 - 2026-12-22 **A closing door waits for whoever stands in it** instead of pushing them aside, in every game. The engine sample has a door (SAMPLE-1 slice 3); door bodies moved to `sf_interaction_bevy::door_body`.

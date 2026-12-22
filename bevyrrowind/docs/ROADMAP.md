@@ -146,7 +146,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 
 - [~] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
   Merged 2026-12-22: the character window (pause menu, Character). Left: a run in the game, the magic window (U-P6).
-- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects, reading books and scrolls.
+- [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books and page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Next: repair, spell
   merchants, spellmaking, enchanting, alchemy; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
