@@ -653,7 +653,7 @@ fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
 
 /// Gives dressed characters their mover (and wanderers their walker); not the player's avatar
 /// (the action layer moves it).
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value, clippy::type_complexity)]
 pub(crate) fn attach(
     mut commands: Commands,
     content: Res<WalkerContent>,
@@ -672,6 +672,7 @@ pub(crate) fn attach(
     >,
     bodies: Query<&Transform>,
     links: Query<(Option<&sf_world_bevy::StreamCell>, Option<&ChildOf>)>,
+    link_moves: crate::moves::MoveSource,
 ) {
     for (entity, character, body, transform, parent, placement) in &fresh {
         let Character::Record { id, .. } = character else {
@@ -741,7 +742,8 @@ pub(crate) fn attach(
         // perception reactions (search, walk back to its post), with or without a wander.
         if matches!(setup.mode, MoverMode::Ground) && (wanders || placement.is_some()) {
             let actor_key = ActorKey(placement.map_or(u128::from(entity.to_bits()), |p| p.0.0));
-            let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+            let mut filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+            filter.links.limits = Some(link_moves.limits(&content.db, id, body));
             e.insert((
                 NavCorridor::new(actor_key, mw_bake::nav::HUMANOID, location.worldspace.clone(), walk_speed)
                     .with_filter(filter),
@@ -1398,6 +1400,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     if !sf_ai_bevy::load_drives(app.world_mut(), &db) {
         warn!("walkers: no drive records loaded (none, or refused); NPCs keep the framework drives");
     }
+    crate::moves::load(app.world_mut(), &db);
+    crate::moves::add(app);
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);

@@ -446,7 +446,7 @@ impl Ctx<'_> {
         };
         let link = |r: &detour::PolyRef| {
             let l = self.m.nav.off_mesh_connection_by_ref(*r).and_then(crate::baked_link)?;
-            Some(self.filter.links.cost(l.kind, || l.id))
+            Some(self.filter.links.cost(&l))
         };
         let links: f32 = polys.iter().filter_map(link).sum();
         let cost = links + pts

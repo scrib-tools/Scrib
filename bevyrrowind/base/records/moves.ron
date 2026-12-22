@@ -1,0 +1,12 @@
+// Who may make which move where the navmesh has a link (`sf.ai.moves_of`; nav.md "Links"): the highest ledge climbed onto
+// (`mantle_m`), the deepest fall taken (`drop_m`), the longest jump from takeoff to landing (`jump_m`), and whether it
+// vaults low walls (`vault`). What a row leaves out, it cannot do.
+// Keys, the first with a row decides alone: `npc:<record id>`, `class:<class id>`, `npc`; for creatures
+// `creature:<record id>`, `flag:biped` (the record's Biped flag), `creature`. All lowercase.
+// A mantle or a vault also needs its clip on the body's own skeleton: without it that move is barred whatever a row says.
+[
+  // Guess: people do all that the navmesh finds for a human body; its own limits (2.25 m, 3.9 m, a 2.8 m gap) are tighter.
+  define(kind: "sf.ai.moves_of", id: "npc", value: (mantle_m: 2.5, drop_m: 4.5, jump_m: 5.0, vault: true)),
+  // Creatures walk around. One that should not gets a row of its own.
+  define(kind: "sf.ai.moves_of", id: "creature", value: ()),
+]

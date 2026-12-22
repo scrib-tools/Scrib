@@ -278,6 +278,8 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
 - Generated links between ledges (`superfargoth/crates/sf_nav_recast/src/links.rs`, limits from the move rules in
   `sf_nav_bake/src/links.rs`): in every synthetic level, in the game only after `bevyrrowind bake --set
   ai.nav.link.enabled=true`. No walker's query opts in (`QueryFilter::with_links`) yet.
+- Who may cross what: `sf.ai.moves_of` rows (`bevyrrowind/base/records/moves.ron`; person > class > `npc`, creatures none),
+  put in each walker's filter by `mw_walkers_bevy/src/moves.rs`, less a mantle or vault its body has no root-motion clip for.
 - Crossing a link (`sf_nav_bevy/src/corridor.rs` `at_link` / `answer_link`, `sf_ai_bevy/src/link_cross.rs`): the corridor
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
   ledge at a time. Framework only: the game does not add `LinkCrossPlugin` yet (nav.md "Links").

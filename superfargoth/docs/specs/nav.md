@@ -506,6 +506,9 @@ have no action body on a link and their queries do not opt in.
 - **Costs per query** (`QueryFilter::links`): `ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m on top of the link's
   length, infinite bars a kind for that mover; failures (`sf_nav::LinkFails`) add per link and actor. No re-bake, no area
   ids: a live tunable and a mover's own abilities both change it.
+- **Who may** (`LinkCosts::limits`, `sf_nav::LinkLimits`; decided by the agents, owner to confirm): highest mantle, deepest
+  drop, longest jump (start to landing, as the operator measures it), vault yes or no (a link has no wall height). Rows
+  `sf.ai.moves_of` (`sf_ai::MovesOf`): the first host key with a row decides alone, no row is no move.
 - **Operator** (`sf_ai::link_cross`, `sf_ai_bevy::link_cross`): on an `ActionBody` it writes commands only (stick, Up for a
   mantle or vault so a refusal is no hop, Jump after a run-up), checks that a traversal rule began, waits for the ground
   and checks the landing. `sf_action_bevy::Operated` marks the body; combat's NPC driver leaves its command alone.

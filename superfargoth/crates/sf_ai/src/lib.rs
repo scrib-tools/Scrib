@@ -78,6 +78,7 @@ pub mod ids;
 pub mod light;
 pub mod link_cross;
 pub mod logical;
+pub mod moves;
 pub mod notice;
 pub mod perception;
 pub mod place;
@@ -110,6 +111,7 @@ pub use concern_feed::{
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
+pub use moves::{MOVES_OF_KIND, MovesOf, register_move_kinds};
 pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{

@@ -156,6 +156,17 @@ fn a_dear_link_loses_to_a_walk_and_no_opt_in_means_no_link() {
 }
 
 #[test]
+fn a_ledge_above_a_walkers_reach_is_walked_around() {
+    for (mantle_m, climbs) in [(0.95, false), (1.05, true)] {
+        let (mut app, e, _) = shelf(true);
+        let limits = sf_nav::LinkLimits { mantle_m, ..sf_nav::LinkLimits::NONE };
+        nav_mut(&mut app, e).filter.links.limits = Some(limits);
+        let (far, link) = arrive(&mut app, e);
+        assert_eq!((link, far > 14.0), (climbs, !climbs), "reach {mantle_m}: z {far}");
+    }
+}
+
+#[test]
 fn a_new_goal_waits_for_the_crossing_and_a_dropped_tile_is_told() {
     let (mut app, e, tiles) = shelf(true);
     let link = reach(&mut app, e);

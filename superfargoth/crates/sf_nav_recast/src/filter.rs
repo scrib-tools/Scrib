@@ -22,7 +22,7 @@ impl DtFilter<'_> {
             .checked_sub(base)
             .and_then(|v| tile.off_mesh_cons.get(v / 2))
             .and_then(baked_link);
-        link.map_or(0.0, |l| costs.cost(l.kind, || l.id))
+        link.map_or(0.0, |l| costs.cost(&l))
     }
 }
 
