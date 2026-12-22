@@ -10,4 +10,5 @@ zoom = { kbm = ["mouse_wheel"] }
 jump = { kbm = ["key:Space"], gamepad = ["pad:South"] }
 sprint = { kbm = ["key:ShiftLeft"], gamepad = ["pad:East"] }
 use = { kbm = ["key:KeyE"], gamepad = ["pad:West"] }
+items = { kbm = ["key:KeyI"], gamepad = ["pad:North"] }
 walk = { kbm = ["key:CapsLock"] }

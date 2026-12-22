@@ -55,7 +55,7 @@ use mw_rpg::{
 };
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::service::{
-    Currency, DealVeto, EntryId, Holdings, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
+    Currency, DealVeto, EntryId, Holdings, LabelRef, MerchantMoney, OpenError, Purchase, ServiceCtx, ServiceEffect,
     ServiceEntry, ServiceEvent, ServiceEventKind, ServiceKind, ServiceOffer, ServiceRequest,
     ServiceRules, ServiceShape, SessionId, Settlement, Side, TradeConfig, TradeEnv, TradeLine, TradeRefusal,
     TradeSession, haggle_roll, open, pane_prices, payment_command, purchase,
@@ -424,8 +424,10 @@ impl Rpg {
         let taught = open.map_or_else(|| Cow::Owned(sheets.record_book(base)), |l| Cow::Borrowed(&*l.taught));
         let stock = sheets.actor_book(provider).unwrap_or_default().iter().chain(&*taught);
         let paid = self.paid_spells.iter().filter(|p| p.player == player).map(|p| &p.spell);
+        let stock: Vec<(RecordId, i32)> = stock.filter_map(|s| Some((s.clone(), sheets.spell_cost(s)?))).collect();
         SpellSale {
-            stock: stock.filter_map(|s| Some((s.clone(), sheets.spell_cost(s)?))).collect(),
+            idle: stock.iter().filter_map(|(s, _)| Some((s.clone(), LabelRef(id(sheets.spell_idle(s)?))))).collect(),
+            stock,
             known: book.iter().chain(paid).cloned().collect(),
         }
     }
@@ -1732,7 +1734,7 @@ pub(super) mod tests {
             _: &dyn Fn(&RecordId) -> u32,
         ) -> Result<(), DealVeto> {
             Err(DealVeto {
-                reason: sf_rpg::service::LabelRef(id("crime.stolen.confiscate")),
+                reason: LabelRef(id("crime.stolen.confiscate")),
                 effects: Vec::new(),
             })
         }

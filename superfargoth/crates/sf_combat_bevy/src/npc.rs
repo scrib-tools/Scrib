@@ -23,7 +23,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
 use bevy_math::{Quat, Vec2, Vec3};
 use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lead::{LeadTuning, turned};
 use sf_combat::lint::{TelegraphFloors, telegraph};
 use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, pick, shooting_m};
@@ -302,7 +302,7 @@ fn fight(
     data: Res<CombatData>,
     mut ledger: ResMut<TokenLedger>,
     mut hits: MessageReader<HitLanded>,
-    mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>>)>,
+    mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>, Without<Operated>>)>,
 ) {
     let now = tick.0;
     let mut shown: HashMap<Entity, Shown> = HashMap::new();

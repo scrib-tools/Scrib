@@ -59,6 +59,7 @@ fn cfg(id: AgentClassId) -> BuildConfig {
             max_climb: 0.4,
             max_slope_deg: 45.0,
             can_swim: false,
+            links: sf_nav::LinkRules::NONE,
         },
         cell_size: 0.2,
         cell_height: 0.1,

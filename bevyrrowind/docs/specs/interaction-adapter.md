@@ -273,8 +273,8 @@ escalation, crime-locks.md). `with_bash(def)` appends it; it goes on every non-o
   the game's input and prompt for it are not (no row yet: the next PLAN adds one). (2) **Combat prop hits** for the
   shell's Hits path: no game crate writes `PropDamage` today. IN37c's tests write `UseApproved` / `PropDamage` by hand.
 - **Scripts** (review): every `Activated`, a `bash` one included, reaches the script slot (`sf_script_bevy`
-  `update_slot`). MWScript `OnActivate` is not wired yet; when it is, a verb-tagged `bash` activation must not count as
-  `OnActivate` (Morrowind has no bash; a quest door's script must not run on a blow). Scripting-adapter's row, noted here.
+  `update_slot`). MWScript `OnActivate` (`script_uses.rs` `classic_use`) hears no `bash`, nor another verb of ours
+  (Morrowind has no bash; a quest door's script must not run on a blow). Scripting-adapter's row, noted here.
 - **Material.** The shell's threshold reads `def.material`. `bash_def` and the door def take `material::classify(base)`
   only when it is `metal` or `stone` (no fuel row: a dwemer door clangs and resists, a wooden door never becomes fire
   fuel, material.rs "Doors and lights ... stay `None`"); wood stays `None`, whose threshold is wood's own 0.

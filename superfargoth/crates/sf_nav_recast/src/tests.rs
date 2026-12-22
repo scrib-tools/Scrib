@@ -25,29 +25,29 @@ use sf_world::{Location, WorldspaceId};
 
 use crate::{RecastBackend, RecastConfig};
 
-const H: AgentClassId = AgentClassId(0);
-const L: AgentClassId = AgentClassId(1);
-const GROUND: AreaId = AreaId(1);
-const WATER: AreaId = AreaId(2);
-const DOOR: AreaId = AreaId(3);
-const SHUT: AreaId = AreaId(4);
+pub(crate) const H: AgentClassId = AgentClassId(0);
+pub(crate) const L: AgentClassId = AgentClassId(1);
+pub(crate) const GROUND: AreaId = AreaId(1);
+pub(crate) const WATER: AreaId = AreaId(2);
+pub(crate) const DOOR: AreaId = AreaId(3);
+pub(crate) const SHUT: AreaId = AreaId(4);
 
-fn ws() -> WorldspaceId {
+pub(crate) fn ws() -> WorldspaceId {
     WorldspaceId::new("test")
 }
 
-fn loc(x: f32, y: f32, z: f32) -> Location {
+pub(crate) fn loc(x: f32, y: f32, z: f32) -> Location {
     Location::new(
         ws(),
         WorldPos::from_f64(DVec3::new(x.into(), y.into(), z.into())),
     )
 }
 
-fn xyz(l: &Location) -> Vec3 {
+pub(crate) fn xyz(l: &Location) -> Vec3 {
     l.pos.to_f64().as_vec3()
 }
 
-fn table() -> AreaTable {
+pub(crate) fn table() -> AreaTable {
     let mut water = [1.0; MAX_CLASSES];
     water[H.index()] = 10.0;
     let mut shut = [1.0; MAX_CLASSES];
@@ -67,7 +67,7 @@ fn table() -> AreaTable {
     .unwrap()
 }
 
-fn class(id: AgentClassId) -> AgentClass {
+pub(crate) fn class(id: AgentClassId) -> AgentClass {
     AgentClass {
         id,
         radius: if id == H { 0.3 } else { 0.8 },
@@ -75,11 +75,12 @@ fn class(id: AgentClassId) -> AgentClass {
         max_climb: 0.4,
         max_slope_deg: 45.0,
         can_swim: false,
+        links: sf_nav::LinkRules::NONE,
     }
 }
 
 /// 0.2 m voxels, 0.1 m high, 40 per tile: 8 m tiles (tests); erosion 2 cells = 0.4 m.
-fn cfg(id: AgentClassId) -> BuildConfig {
+pub(crate) fn cfg(id: AgentClassId) -> BuildConfig {
     BuildConfig {
         class: class(id),
         cell_size: 0.2,
@@ -88,11 +89,11 @@ fn cfg(id: AgentClassId) -> BuildConfig {
     }
 }
 
-fn backend() -> RecastBackend {
+pub(crate) fn backend() -> RecastBackend {
     RecastBackend::new(RecastConfig::new(vec![cfg(H), cfg(L)])).unwrap()
 }
 
-fn key(x: i32, z: i32) -> TileKey {
+pub(crate) fn key(x: i32, z: i32) -> TileKey {
     TileKey {
         ws: ws(),
         class: H,
@@ -102,17 +103,17 @@ fn key(x: i32, z: i32) -> TileKey {
     }
 }
 
-fn filter() -> QueryFilter {
+pub(crate) fn filter() -> QueryFilter {
     QueryFilter::for_class(&table(), H)
 }
 
-fn query(from: Location, goal: Goal) -> PathQuery {
+pub(crate) fn query(from: Location, goal: Goal) -> PathQuery {
     PathQuery::new(H, from, goal, filter())
 }
 
 /// A triangle soup in region-local meters.
 #[derive(Clone, Default)]
-struct Soup {
+pub(crate) struct Soup {
     verts: Vec<Vec3>,
     tris: Vec<[u32; 3]>,
     areas: Vec<AreaId>,
@@ -129,7 +130,7 @@ impl Soup {
         self.areas.extend([area, area]);
     }
 
-    fn floor(&mut self, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
+    pub(crate) fn floor(&mut self, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
         self.ramp(x0, z0, x1, z1, y, y);
     }
 
@@ -147,7 +148,7 @@ impl Soup {
     }
 
     /// A closed box: walkable top, walls and bottom.
-    fn block(&mut self, lo: Vec3, hi: Vec3) {
+    pub(crate) fn block(&mut self, lo: Vec3, hi: Vec3) {
         self.floor(lo.x, lo.z, hi.x, hi.z, hi.y);
         let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         let (a, b) = (lo, hi);
@@ -212,7 +213,7 @@ impl Soup {
         });
     }
 
-    fn input(&self, x: i32, z: i32) -> TileInput {
+    pub(crate) fn input(&self, x: i32, z: i32) -> TileInput {
         TileInput {
             tile_x: x,
             tile_z: z,
@@ -225,7 +226,7 @@ impl Soup {
 }
 
 /// Bakes and loads tiles `0..nx × 0..nz` of `soup` for class H; returns how many had polygons.
-fn load(b: &mut RecastBackend, soup: &Soup, nx: i32, nz: i32) -> usize {
+pub(crate) fn load(b: &mut RecastBackend, soup: &Soup, nx: i32, nz: i32) -> usize {
     let mut n = 0;
     for z in 0..nz {
         for x in 0..nx {
@@ -240,14 +241,14 @@ fn load(b: &mut RecastBackend, soup: &Soup, nx: i32, nz: i32) -> usize {
 }
 
 /// Floor `0..16 × 0..8` (two tiles).
-fn strip() -> Soup {
+pub(crate) fn strip() -> Soup {
     let mut s = Soup::default();
     s.floor(0.0, 0.0, 16.0, 8.0, 0.0);
     s
 }
 
 /// Floor `0..16 × 0..16` cut by a wall at x 7.5..8.5 with gaps at z 2..4 (a door) and 12..14.
-fn two_rooms() -> Soup {
+pub(crate) fn two_rooms() -> Soup {
     let mut s = Soup::default();
     s.floor(0.0, 0.0, 16.0, 16.0, 0.0);
     for (z0, z1) in [(0.0, 2.0), (4.0, 12.0), (14.0, 16.0)] {
@@ -257,7 +258,7 @@ fn two_rooms() -> Soup {
     s
 }
 
-fn backend_with(soup: &Soup, nx: i32, nz: i32) -> RecastBackend {
+pub(crate) fn backend_with(soup: &Soup, nx: i32, nz: i32) -> RecastBackend {
     let mut b = backend();
     assert_eq!(
         load(&mut b, soup, nx, nz),
@@ -266,12 +267,12 @@ fn backend_with(soup: &Soup, nx: i32, nz: i32) -> RecastBackend {
     b
 }
 
-fn path(b: &RecastBackend, from: Location, goal: Goal) -> PathResult {
+pub(crate) fn path(b: &RecastBackend, from: Location, goal: Goal) -> PathResult {
     b.find_path_now(query(from, goal)).unwrap()
 }
 
 /// Finite, every waypoint on the mesh (it snaps to itself within a few centimeters).
-fn assert_sane(b: &RecastBackend, r: &PathResult) {
+pub(crate) fn assert_sane(b: &RecastBackend, r: &PathResult) {
     assert!(r.cost.is_finite() && r.cost >= 0.0, "cost {}", r.cost);
     assert!(!r.polys.is_empty() && !r.waypoints.is_empty());
     for w in &r.waypoints {
@@ -288,7 +289,7 @@ fn assert_sane(b: &RecastBackend, r: &PathResult) {
     }
 }
 
-fn close(a: f32, b: f32, tol: f32) -> bool {
+pub(crate) fn close(a: f32, b: f32, tol: f32) -> bool {
     (a - b).abs() <= tol
 }
 
@@ -1161,7 +1162,9 @@ fn recast_corridor_steps_repairs_and_shortcuts_visibility() {
 
     let start = loc(2.0, 0.0, 8.0);
     let goal = loc(14.0, 0.0, 8.0);
-    let path = b.find_path_now(query(start.clone(), Goal::Point(goal.clone()))).unwrap();
+    let path = b
+        .find_path_now(query(start.clone(), Goal::Point(goal.clone())))
+        .unwrap();
     assert_eq!(path.status, PathStatus::Complete);
     assert!(path.polys.len() >= 3, "polys: {}", path.polys.len());
 
@@ -1211,8 +1214,12 @@ fn recast_corridor_steps_repairs_and_shortcuts_visibility() {
     let a = loc(2.0, 0.0, 2.0);
     let mid = loc(14.0, 0.0, 2.0);
     let c = loc(14.0, 0.0, 14.0);
-    let leg1 = open_b.find_path_now(query(a.clone(), Goal::Point(mid.clone()))).unwrap();
-    let leg2 = open_b.find_path_now(query(mid, Goal::Point(c.clone()))).unwrap();
+    let leg1 = open_b
+        .find_path_now(query(a.clone(), Goal::Point(mid.clone())))
+        .unwrap();
+    let leg2 = open_b
+        .find_path_now(query(mid, Goal::Point(c.clone())))
+        .unwrap();
     let mut dogleg_polys = leg1.polys;
     dogleg_polys.extend_from_slice(&leg2.polys[1..]);
     let dogleg = PathResult {
@@ -1223,12 +1230,21 @@ fn recast_corridor_steps_repairs_and_shortcuts_visibility() {
     };
     let mut open_corr = PathCorridor::from_result(H, filter(), c.clone(), &dogleg).unwrap();
     let open_step = open_corr.step(&open_b, a, 1.0 / 60.0, &cfg).unwrap();
-    assert_eq!(open_step.corners.len(), 1, "expected straight shortcut to goal: {:?}", open_step.corners);
+    assert_eq!(
+        open_step.corners.len(),
+        1,
+        "expected straight shortcut to goal: {:?}",
+        open_step.corners
+    );
     assert!(xyz(&open_step.corners[0]).distance(xyz(&c)) < 0.2);
 
     // Around the pillar on `b`, the initial corridor keeps its intermediate corner around the
     // pillar and never cuts through [6..10, 6..10].
     let mut pillar_corr = PathCorridor::from_result(H, filter(), goal, &path).unwrap();
     let pillar_step = pillar_corr.step(&b, start, 1.0 / 60.0, &cfg).unwrap();
-    assert!(pillar_step.corners.len() >= 2, "must steer around pillar: {:?}", pillar_step.corners);
+    assert!(
+        pillar_step.corners.len() >= 2,
+        "must steer around pillar: {:?}",
+        pillar_step.corners
+    );
 }

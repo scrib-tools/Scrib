@@ -66,8 +66,9 @@ use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
 
 use sf_effects_bevy::sf_effects::SourceClass;
-use sf_effects_bevy::{Effects, SourceTableRes};
+use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
 
+use crate::cast::bolts::BoltSettings;
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::stats::MwStats;
 
@@ -102,6 +103,9 @@ mod pin;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_uses;
+#[cfg(test)]
+mod script_uses_tests;
 mod services;
 pub mod service_list_screen;
 #[cfg(test)]
@@ -328,6 +332,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
+    pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
     crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
@@ -761,6 +767,7 @@ impl Rpg {
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
+            script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
             quests: sf_rpg::tracked::PlayerQuests::default(),
@@ -1279,6 +1286,8 @@ impl Rpg {
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
             ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
+            ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
+            ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1421,6 +1430,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     replies::add(app);
     checks::add(app);
     crime_hooks::add(app);
+    script_uses::add(app);
     talk_requests::add(app);
     look::add(app);
     words::add(app);
@@ -1499,6 +1509,8 @@ pub struct DialogueSheets<'w, 's> {
     sources: Option<Res<'w, SourceTableRes>>,
     magic: Option<Res<'w, MwEffectsRes>>,
     costs: Option<Res<'w, MwEffectGmstRes>>,
+    defs: Option<Res<'w, EffectTableRes>>,
+    bolts: Option<Res<'w, BoltSettings>>,
 }
 
 /// [`MwSheets::record_book`]: what a new character of record `base` knows.
@@ -1512,6 +1524,11 @@ fn record_book(stats: &MwStats, base: &RecordId, magic: Option<&MwEffectsRes>, c
 fn cast_cost(sources: &SourceTableRes, spell: &RecordId) -> Option<i32> {
     let def = sources.0.get(spell).filter(|d| d.class == SourceClass::Cast)?;
     Some(def.cost.unwrap_or_default() as i32)
+}
+
+/// [`MwSheets::spell_idle`]: as the magic window says it.
+fn spell_idle(sources: &SourceTableRes, defs: &EffectTableRes, bolts: Option<&BoltSettings>, spell: &RecordId) -> Option<&'static str> {
+    crate::magic_window::idle(sources.0.get(spell)?, &defs.0, bolts.is_some_and(|b| b.enabled))
 }
 
 impl DialogueSheets<'_, '_> {
@@ -1557,6 +1574,10 @@ impl MwSheets for DialogueSheets<'_, '_> {
 
     fn spell_cost(&self, spell: &RecordId) -> Option<i32> {
         cast_cost(self.sources.as_deref()?, spell)
+    }
+
+    fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
+        spell_idle(self.sources.as_deref()?, self.defs.as_deref()?, self.bolts.as_deref(), spell)
     }
 }
 
@@ -1608,6 +1629,10 @@ impl MwSheets for WorldSheets<'_> {
 
     fn spell_cost(&self, spell: &RecordId) -> Option<i32> {
         cast_cost(self.0.get_resource()?, spell)
+    }
+
+    fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
+        spell_idle(self.0.get_resource()?, self.0.get_resource()?, self.0.get_resource(), spell)
     }
 }
 

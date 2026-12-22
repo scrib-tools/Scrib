@@ -315,10 +315,12 @@ schedules them. Reference OpenMW `apps/openmw/mwscript/globalscripts.cpp`, `mwwo
   flag on the target's instance before the tick; the function returns 1 once (cleared on read). The `OnPC*`
   special locals (equip, drop, soul gem use, repair) are set as variables instead. Sources: the interaction lane's
   `Activated`, `sf_rpg` commands applied for the player, combat and AI lanes (Stage 2; until then never fire).
-- **Activation** (DQ-6). The resolver marks scripts that contain `OnActivate`; for those the default action is
-  suppressed and the edge set; `Activate` runs the default action (door travel, pick-up) through the same
-  pipeline that Luau mod handlers use (`handled` blocks the default, scripting.md L3). Scripts without
-  `OnActivate` leave the default action alone.
+- **Activation** (DQ-6, built 2026-12-22; OpenMW `refdata.cpp`, `miscextensions.cpp` @ 4e718b50). Reading `OnActivate`
+  takes the default action away; the player's next use waits for the script, which reads 1 once; `Activate` runs the
+  default (door travel, pick-up) through the gates, so a lock judges the script's `Activate`, not the press. On containers
+  and actors `Activate` always runs. On purpose unlike OpenMW: a waiting use runs once, not on every later `Activate`.
+  A script outside `ACTI` with a call that does not run yet keeps the default (it could stop before its `Activate`).
+  `mw_rpg::ActivationFlags`, `mw_rpg_bevy/src/dialogue/script_uses.rs`. Open: `ref->Activate`, uses by NPCs.
 - **Message boxes** (DQ-8): a `MessageBox` with buttons opens a modal; the pending choice lives with the
   instance, so `GetButtonPressed` reads −1 until chosen, then the index once, and survives a save.
 - **Saves.** Global instances (id, running, target, locals), GLOB values, pending choices, and inventory instances
@@ -373,10 +375,12 @@ Today, by family:
 | Family | Today | Next |
 |---|---|---|
 | Control flow, locals, globals, `Return` | live in results and console | object/global scripts: DQ-4/DQ-5 |
+| `OnActivate`, `Activate` | live for the script's own object, the player's uses (`script_uses.rs`); `ref->` not bound | DQ-6 |
+| `ShowRestMenu` | live: the rest screen, on a bed; an owned bed is no crime yet | DQ-8 |
 | `Random`, `GetInterior` | not bound (neutral) | DQ-4, DQ-8 |
 | `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `CellChanged`, `GetDistance` | live (`Host::world`, `WorldRead`); distance from a loaded actor's body, else from its record's place | - |
 | `StartScript`/`StopScript`/`ScriptRunning`, start scripts | **not live**: no runtime use | DQ-4 |
-| Activators: `OnActivate`, `Activate`, `Lock`/`Unlock`/`GetLocked` | **not live**: doors use the default action only | DQ-6, DQ-7 |
+| `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
 | `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
 | `AddItem`/`RemoveItem`/`GetItemCount` | live in results and console | scripts: DQ-4 |

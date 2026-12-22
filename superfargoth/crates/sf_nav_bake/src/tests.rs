@@ -320,6 +320,7 @@ fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
                 max_climb: 0.4,
                 max_slope_deg: 45.0,
                 can_swim: false,
+                links: sf_nav::LinkRules::NONE,
             },
             cell_size: cs_humanoid,
             cell_height: 0.1,
@@ -333,6 +334,7 @@ fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
                 max_climb: 0.6,
                 max_slope_deg: 45.0,
                 can_swim: false,
+                links: sf_nav::LinkRules::NONE,
             },
             cell_size: 0.5,
             cell_height: 0.2,
@@ -504,6 +506,42 @@ fn rerun_is_a_full_cache_hit() {
     }
     assert_eq!(stats(&second, TILES).hits, 10);
     assert_eq!(stats(&second, COARSE).hits, 2);
+}
+
+/// The humanoid class with links up to a mantle of `top` m.
+fn climbing(top: f32) -> Vec<BuildConfig> {
+    let mut c = classes(0.3, 64);
+    c[0].class.links = sf_nav::LinkRules {
+        envelope: sf_nav::TraverseEnvelope {
+            mantle: (0.5, top),
+            max_drop: 2.0,
+            ..sf_nav::TraverseEnvelope::NONE
+        },
+        spacing_m: 1.0,
+        dedupe_m: 0.5,
+        max_per_tile: 64,
+        area: GROUND,
+    };
+    c
+}
+
+#[test]
+fn links_bake_the_same_twice_and_a_changed_limit_rebakes() {
+    let mut rig = Rig::new(small_town(), climbing(1.0));
+    let keys = rig.keys();
+    let low = bake_ok(&rig.baker(), &keys);
+    // Two stores: the second bake runs the generator again.
+    let again = Rig::new(small_town(), climbing(1.0));
+    assert_eq!(low, bake_ok(&again.baker(), &keys));
+
+    // The boxes are 1.5 m: in reach now. Only the class with the new limit bakes again.
+    let bake = Rig::new(small_town(), climbing(1.6)).bake;
+    rig.bake = bake;
+    let baker = rig.baker();
+    let high = bake_ok(&baker, &keys);
+    let tiles = stats(&baker, TILES);
+    assert_eq!((tiles.built, tiles.hits), (6, 4));
+    assert_ne!(low, high);
 }
 
 #[test]

@@ -17,7 +17,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info, warn};
 use sf_diag_bevy::DiagSettings;
-use sf_tunables_bevy::overrides::{OverrideSet, parse_file, parse_set};
+use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides, parse_file, parse_set};
 use sf_tunables_bevy::sf_tunables::{self, AnyDef, SetBy};
 use sf_tunables_bevy::{CommandLineOverrides, OverrideRefusals, Tunables};
 
@@ -100,6 +100,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::concerns", sf_ai_bevy::concerns::CONCERN_TUNABLES),
     ("sf_ai_bevy::combat", sf_ai_bevy::combat::COMBAT_TUNABLES),
     ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
+    ("sf_ai_bevy::link_cross", sf_ai_bevy::link_cross::TUNABLES),
     ("sf_anim::tint", sf_anim::tint::TUNABLES),
     ("sf_anim::foot_lock", sf_anim::foot_lock::TUNABLES),
     ("sf_ai_bevy::discovery", sf_ai_bevy::discovery::DISCOVER_TUNABLES),
@@ -137,6 +138,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_nav_bevy::residency", mw_walkers_bevy::nav::RING_TUNABLES),
     ("sf_nav_bevy::queries", mw_walkers_bevy::nav::QUERY_TUNABLES),
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
+    ("sf_nav_bake::links", mw_walkers_bevy::nav::LINK_BAKE_TUNABLES),
+    ("sf_nav_bake::routes", mw_walkers_bevy::nav::ROUTE_BAKE_TUNABLES),
     ("sf_texture::stream", sf_texture::stream::TUNABLES),
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
     ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
@@ -283,6 +286,19 @@ pub fn run_overrides(set: &[String], files: &[PathBuf], bench: bool, user_file: 
     Ok(sets)
 }
 
+/// The store of a command without a window (`bevyrrowind bake`): the [`CATALOG`] at its defaults, then `sets`.
+/// An unknown name or a bad value is an error, as in a run.
+pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String> {
+    let mut store = catalog_store()?;
+    for s in sets {
+        let refused = apply_overrides(&mut store, &s.overrides, SetBy::CommandLine, Some(&s.origin));
+        if let Some(r) = refused.first() {
+            return Err(format!("{}: tunable override refused: {r}", s.origin));
+        }
+    }
+    Ok(store)
+}
+
 /// The run's overrides, the refusal check, the catalog check and (benchmarks) the report section.
 pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
     // Plugin order is `finish` order: apply, then check.
@@ -400,6 +416,17 @@ mod tests {
         assert!(run_overrides(&["select.gate".into()], &[], false, None).unwrap_err().contains("expected name=value"));
         let bad = temp("bad", "not toml = = 1\n");
         assert!(run_overrides(&[], &[bad], false, None).is_err());
+    }
+
+    /// `bevyrrowind bake --set` reaches the link bake, and a misspelt name stops it.
+    #[test]
+    fn a_bake_reads_its_sets_from_the_catalog() {
+        let store = |arg: &str| store_with(&run_overrides(&[arg.into()], &[], true, None).unwrap());
+        let on = store("ai.nav.link.enabled=true").unwrap();
+        assert!(on.flag(on.id("ai.nav.link.enabled").unwrap()));
+        assert!(!store_with(&[]).unwrap().flag(on.id("ai.nav.link.enabled").unwrap()));
+        assert!(store("ai.nav.link.enable=true").unwrap_err().contains("no such tunable"));
+        assert!(store("ai.nav.link.enabled=maybe").is_err());
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sf_world::{Location, WorldspaceId};
 
-use crate::NavError;
+use crate::{LinkRules, NavError};
 
 /// Most agent classes a game may define (one navmesh per worldspace and class).
 pub const MAX_CLASSES: usize = 8;
@@ -63,6 +63,8 @@ pub struct AgentClass {
     /// [`QueryFilter::for_agent`](crate::QueryFilter::for_agent) excludes [`PolyFlags::SWIM`]
     /// when false.
     pub can_swim: bool,
+    /// The off-mesh links the bake finds for this class ([`LinkRules::NONE`]: none).
+    pub links: LinkRules,
 }
 
 /// A polygon's area type. The adapter's [`AreaTable`] names them; the framework names none.
@@ -91,8 +93,9 @@ bitflags::bitflags! {
         const SWIM = 1 << 1;
         /// A doorway's own polygons.
         const DOOR = 1 << 2;
-        /// Polygons at the end of jump or drop links.
-        const JUMP = 1 << 3;
+        /// An off-mesh link's own polygon: every default filter excludes it
+        /// ([`QueryFilter::with_links`](crate::QueryFilter::with_links) opts in).
+        const LINK = 1 << 3;
         /// Hazards that careful agents exclude.
         const AVOID = 1 << 4;
         /// Shut off (a locked door): every default filter excludes it.
@@ -227,7 +230,31 @@ pub enum TraverseKind {
     Drop,
     Climb,
     Ladder,
-    Swim,
+    /// Over a thin obstacle.
+    Vault,
+    /// Up onto a ledge.
+    Mantle,
+}
+
+impl TraverseKind {
+    pub const ALL: [Self; 7] = [
+        Self::Walk,
+        Self::Jump,
+        Self::Drop,
+        Self::Climb,
+        Self::Ladder,
+        Self::Vault,
+        Self::Mantle,
+    ];
+
+    /// A stable small number for tile formats and hashes.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
 }
 
 /// A link the mesh can't express (Detour off-mesh connection, UE `NavLinkProxy`): pathgrid edges,
