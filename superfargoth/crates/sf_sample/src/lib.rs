@@ -7,6 +7,7 @@
 mod content;
 mod controls;
 mod tunables;
+mod usable;
 mod view;
 
 use std::sync::Mutex;
@@ -18,15 +19,18 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSyste
 use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
 use sf_controller::{CollisionMesh, Locomotion, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
+use sf_interaction_bevy::InteractionSettings;
 use sf_level::{Level, Spawn};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
+use sf_ui_bevy::{UiKeymap, UiLocalizer};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 pub use content::{BASE, Content};
 pub use tunables::{Feel, TUNABLES};
+pub use usable::Prompt;
 pub use view::ViewPlugin;
 
 /// The spawn the character starts at.
@@ -41,7 +45,7 @@ pub struct ActiveLevel(pub Level);
 pub struct Player;
 
 /// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
-pub struct SamplePlugin(Mutex<Option<(Content, controls::Controls)>>);
+pub struct SamplePlugin(Mutex<Option<(Content, UiKeymap)>>);
 
 impl SamplePlugin {
     /// # Errors
@@ -73,6 +77,8 @@ impl Plugin for SamplePlugin {
         for refused in sf_tunables::presets::apply_mod_values(&mut registry, records) {
             warn!("{refused}");
         }
+        usable::add(app, &content);
+        app.insert_resource(UiLocalizer(content.strings));
         app.insert_resource(ActiveWorldspace(Some(WorldspaceId::new(&content.level.name))))
             .insert_resource(ActiveLevel(content.level))
             .insert_resource(content.rules)
@@ -85,9 +91,9 @@ impl Plugin for SamplePlugin {
 }
 
 /// The level's fixed colliders: the same triangles the view draws.
-fn collide(level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut physics: ResMut<Physics>) {
+fn collide(level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut physics: ResMut<Physics>, mut usables: ResMut<usable::Usables>) {
     let Some(ws) = &active.0 else { return };
-    for object in level.0.objects.iter().filter(|o| o.collide) {
+    for (i, object) in level.0.objects.iter().enumerate().filter(|(_, o)| o.collide) {
         if object.dynamic.is_some() {
             warn!("level {}: `dynamic` objects stand still in the sample for now ({:?})", level.0.name, object.name);
         }
@@ -95,11 +101,12 @@ fn collide(level: Res<ActiveLevel>, active: Res<ActiveWorldspace>, mut physics: 
         let (triangles, surfaces) = (mesh.triangles(), vec![SurfaceId::DEFAULT; mesh.indices.len() / 3]);
         let Some(shape) = MeshShape::new(&CollisionMesh { positions: mesh.positions, triangles, surfaces }) else { continue };
         let pose = WorldTransform { pos: WorldPos::from_f64(object.at.as_dvec3()), rotation: object.rotation(), scale: Vec3::ONE };
-        physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
+        let body = physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
+        usables.set_body(i, body);
     }
 }
 
-fn spawn_player(mut commands: Commands, level: Res<ActiveLevel>, feel: Res<Feel>, controls: Res<controls::Controls>, mut focus: ResMut<PhysicsFocus>) {
+fn spawn_player(mut commands: Commands, level: Res<ActiveLevel>, feel: Res<Feel>, controls: Res<UiKeymap>, settings: Res<InteractionSettings>, mut focus: ResMut<PhysicsFocus>) {
     let Some(&Spawn { at, yaw, .. }) = level.0.spawn(START) else { return };
     let start = WorldPos::from_f64(at.as_dvec3());
     focus.0 = Some(start);
@@ -115,6 +122,7 @@ fn spawn_player(mut commands: Commands, level: Res<ActiveLevel>, feel: Res<Feel>
             ActionBody::new(Locomotion::new(start, yaw), mover, WorldPos::ORIGIN),
             PlayerInput::new(PlayerId::new(1).expect("one is a player")),
             PlayerControls,
+            usable::user(&settings),
             Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
         ))

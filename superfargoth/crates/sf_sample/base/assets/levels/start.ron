@@ -14,5 +14,7 @@
         (name: "orange-box", shape: Box(size: (1.0, 1.0, 1.0)), at: (5.0, 0.0, 4.0), yaw: 30.0, material: Orange),
         (name: "ramp", shape: Ramp(width: 3.0, rise: 1.5, angle: 20.0), at: (-6.0, 0.0, -8.0), material: Yellow),
         (name: "stairs", shape: Stairs(width: 3.0, steps: 10, rise: 0.15, run: 0.3), at: (8.0, 0.0, -10.0), material: Blue),
+        // `interact` names a kind of usable object (records/objects.ron). One more lamp is one more line like this.
+        (name: "lamp", shape: Box(size: (0.4, 1.2, 0.4)), at: (-2.0, 0.0, 5.0), material: Yellow, interact: Some("sample/lamp")),
     ],
 )

@@ -7,25 +7,29 @@ use bevy_enhanced_input::prelude::*;
 use sf_action::ActionClass;
 use sf_action_bevy::{PlayerAction, spawn_player_actions};
 use sf_camera_bevy::{CameraAction, spawn_camera_actions};
-use sf_ui::{ActionDef, ActionRef, Keymap};
-use sf_ui_bevy::{is_vertical_axis, keymap_bindings};
+use sf_ui::{ActionDef, ActionRef};
+use sf_ui_bevy::{UiKeymap, is_vertical_axis, keymap_bindings};
 
 use crate::Feel;
 
 const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
-const BUTTONS: [&str; 8] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk"];
+const BUTTONS: [&str; 9] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE];
 const STICKS: [&str; 2] = ["move", "look"];
 
-#[derive(Resource)]
-pub(crate) struct Controls(Keymap);
+/// The action that uses the focused object.
+const USE: &str = "use";
 
-/// The keymap `tables` describe.
+pub(crate) fn use_action() -> ActionRef {
+    ActionRef::new(CONTEXT, USE)
+}
+
+/// The engine's keymap with the sample's actions as `tables` bind them.
 ///
 /// # Errors
 /// An action the sample doesn't know, or an input name that isn't one.
-pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<Controls, String> {
-    let mut keymap = Keymap::new();
+pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap, String> {
+    let UiKeymap(mut keymap) = UiKeymap::default();
     let defs = BUTTONS.map(|n| ActionDef::button(CONTEXT, n, [])).into_iter().chain(STICKS.map(|n| ActionDef::stick(CONTEXT, n, []).slots(1, 1)));
     for def in defs {
         keymap.register(def).map_err(|e| e.to_string())?;
@@ -36,11 +40,11 @@ pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<Controls,
         }
     }
     let issues = keymap.load_tables(tables);
-    if issues.is_empty() { Ok(Controls(keymap)) } else { Err(format!("controls.toml: {issues:?}")) }
+    if issues.is_empty() { Ok(UiKeymap(keymap)) } else { Err(format!("controls.toml: {issues:?}")) }
 }
 
 /// Spawns `body`'s actions with their bindings.
-pub(crate) fn bind(commands: &mut Commands, controls: &Controls, feel: &Feel, body: Entity) {
+pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, feel: &Feel, body: Entity) {
     let inputs = |name: &str| keymap_bindings(&controls.0, &ActionRef::new(CONTEXT, name));
     for (tag, action) in spawn_player_actions(commands, body) {
         let name = match tag {
@@ -65,6 +69,7 @@ pub(crate) fn bind(commands: &mut Commands, controls: &Controls, feel: &Feel, bo
             }
             PlayerAction::Button(ActionClass::Jump) => "jump",
             PlayerAction::Button(ActionClass::Sprint) => "sprint",
+            PlayerAction::Button(ActionClass::Interact) => USE,
             PlayerAction::Walk => "walk",
             PlayerAction::Button(_) | PlayerAction::DodgeSprint => continue,
         };

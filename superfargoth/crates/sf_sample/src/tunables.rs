@@ -23,8 +23,12 @@ pub const DISTANCE: Def<f32> = tunable!("sample.camera.distance_m" = 3.5, 0.5..2
 pub const MOUSE: Def<f32> = tunable!("sample.camera.mouse_rad" = 0.0025, 0.0001..0.05, Unit::None, Net::Presentation, "Mouse look, radians per count");
 pub const STICK: Def<f32> = tunable!("sample.camera.stick_radps" = 2.6, 0.1..20.0, Unit::None, Net::Presentation, "Stick look at full deflection, radians per second");
 
+pub const USE_REACH: Def<f32> = tunable!("sample.use.reach_m" = 0.9, 0.1..5.0, Unit::Meters, Net::Gameplay, "How far past the body an object can be used");
+pub const USE_ANGLE: Def<f32> = tunable!("sample.use.angle_deg" = 50.0, 5.0..85.0, Unit::Degrees, Net::Gameplay, "How far to either side of the facing an object can be used");
+pub const LAMP_LUMENS: Def<f32> = tunable!("sample.lamp.lumens" = 20_000.0, 0.0..1_000_000.0, Unit::None, Net::Presentation, "Lumens of a drawn lamp of intensity 1");
+
 /// Every tunable of the sample, for a game's catalog and the tests.
-pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK];
+pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS];
 
 /// The live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -39,6 +43,9 @@ pub struct Feel {
     pub distance: f32,
     pub mouse: f32,
     pub stick: f32,
+    pub use_reach: f32,
+    pub use_angle: f32,
+    pub lamp_lumens: f32,
 }
 
 impl Default for Feel {
@@ -54,6 +61,9 @@ impl Default for Feel {
             distance: DISTANCE.default_value(),
             mouse: MOUSE.default_value(),
             stick: STICK.default_value(),
+            use_reach: USE_REACH.default_value(),
+            use_angle: USE_ANGLE.default_value(),
+            lamp_lumens: LAMP_LUMENS.default_value(),
         }
     }
 }
@@ -87,4 +97,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&DISTANCE).bind_resource(|f: &mut Feel, v| f.distance = v);
     let _ = app.add_tunable(&MOUSE).bind_resource(|f: &mut Feel, v| f.mouse = v);
     let _ = app.add_tunable(&STICK).bind_resource(|f: &mut Feel, v| f.stick = v);
+    let _ = app.add_tunable(&USE_REACH).bind_resource(|f: &mut Feel, v| f.use_reach = v);
+    let _ = app.add_tunable(&USE_ANGLE).bind_resource(|f: &mut Feel, v| f.use_angle = v);
+    let _ = app.add_tunable(&LAMP_LUMENS).bind_resource(|f: &mut Feel, v| f.lamp_lumens = v);
 }

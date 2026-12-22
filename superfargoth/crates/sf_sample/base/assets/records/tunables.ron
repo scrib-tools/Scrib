@@ -8,4 +8,7 @@
   define(kind: "sf.tunable", id: "sample.move.jump_height_m", value: (value: "1", source: "guess: the framework's character default")),
   define(kind: "sf.tunable", id: "sample.move.gravity_mps2", value: (value: "18", source: "guess: a short jump arc; 9.81 is the real one")),
   define(kind: "sf.tunable", id: "sample.camera.distance_m", value: (value: "3.5", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.use.reach_m", value: (value: "0.9", source: "guess: an arm and a small step")),
+  define(kind: "sf.tunable", id: "sample.use.angle_deg", value: (value: "50", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.lamp.lumens", value: (value: "20000", source: "guess: seen at dusk, not a real bulb")),
 ]
