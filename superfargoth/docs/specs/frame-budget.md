@@ -106,7 +106,7 @@ to come from the same lines: Medium's real margin is the values audit (§7).
 
 | Line | Standing 12-14 | Walk 11-30 | Budget | Note |
 |---|---:|---:|---:|---|
-| PostUpdate | 3.70 | 6.52 | 3.5 | groundcover reconcile every frame, rest unexplained (review 11-30) |
+| PostUpdate | 3.70 | 6.52 | 3.5 | groundcover is only ~0.1 of it (trace 12-06); rest unexplained |
 | Fixed step (60 Hz) | 1.55 | 1.67 | 1.0 | 0.21 on 11-17; 32 → 98 FixedUpdate registrations |
 | Update | 1.44 | ~1.4 | 1.5 | |
 | PreUpdate | 0.46 | 0.81 | 0.4 | tunable binds folded 11-30 (walk unmeasured since) |
@@ -232,7 +232,7 @@ untimed on the GPU, 1.09 ms encoding). Measured option costs already in the ledg
 | 2 | §3's switches off in the real game | unknown | rows built 2026-12-21 (`bevyrrowind/base/records/tunables.ron`) |
 | 3 | Values audit (§7), terrain and sky light first | unknown per value; ladder options sum −1.5..−2 at High | measured, review 12-14 |
 | 4 | Fixed step 0.21 → 1.55-1.67: one traced walk names the systems | up to −1.4 main | estimated, review 11-30 |
-| 5 | PostUpdate: groundcover reconcile on ring change, trace the rest | −0.5..−1.4 main (walk) | estimated, review 11-30 |
+| 5 | PostUpdate: ~~groundcover reconcile on ring change~~ dropped 12-22 (the system takes 0.09 ms, and overlaps others); trace the rest | unknown | measured, trace 12-06 |
 | 6 | ~~Caustics one-plane mode as default~~ done 12-15, after the 15.38 ms baseline | −0.49 GPU | measured, `perf.md:9` |
 | 7 | Transmissive: find what it draws | ≤ −0.6 | unknown |
 | 8 | 11-30 fixes never benched (sun visibility adaptive samples, binds folded on the walk) | unknown | `perf.md:59` |
