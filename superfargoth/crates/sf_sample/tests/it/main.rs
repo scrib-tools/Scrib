@@ -1,0 +1,111 @@
+//! The sample without a window: the real files, real key presses, fixed time steps.
+
+use std::time::Duration;
+
+mod door;
+mod start;
+mod use_objects;
+
+use bevy::MinimalPlugins;
+use bevy::image::TextureAtlasPlugin;
+use bevy::input::InputPlugin;
+use bevy::picking::{InteractionPlugin, PickingPlugin};
+use bevy::prelude::*;
+use bevy::text::TextPlugin;
+use bevy::time::TimeUpdateStrategy;
+use bevy::ui::UiPlugin;
+use sf_action_bevy::{ActionBody, TICK_HZ};
+use sf_coords::WorldPos;
+use sf_level::Level;
+use sf_sample::{BASE, Content, HudPlugin, Player, SamplePlugin};
+use sf_ui_screens::hud::HudParts;
+
+struct Run {
+    app: App,
+    player: Entity,
+    hud: Option<Entity>,
+}
+
+impl Run {
+    fn new(content: Content) -> Self {
+        let mut app = App::new();
+        app.add_plugins((content.styles(), MinimalPlugins, TransformPlugin, InputPlugin))
+            .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
+            .add_plugins((SamplePlugin::new(content).expect("the files are sound"), HudPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
+        app.finish();
+        app.cleanup();
+        app.update();
+        let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).expect("one player");
+        let hud = app.world_mut().query_filtered::<Entity, With<HudParts>>().single(app.world()).ok();
+        Self { app, player, hud }
+    }
+
+    fn start() -> Self {
+        let mut run = Self::new(Content::load("start").expect("the sample's files load"));
+        run.frames(120);
+        run
+    }
+
+    fn frames(&mut self, n: u32) {
+        for _ in 0..n {
+            self.app.update();
+            assert!(self.feet().is_finite(), "the character's position is not a number");
+        }
+    }
+
+    fn body(&self) -> &ActionBody {
+        self.app.world().get::<ActionBody>(self.player).expect("the player has a body")
+    }
+
+    fn feet(&self) -> Vec3 {
+        WorldPos::ORIGIN.delta_f32(self.body().loco.position)
+    }
+
+    fn grounded(&self) -> bool {
+        self.body().loco.grounded.is_some()
+    }
+
+    fn key(&mut self, key: KeyCode, down: bool) {
+        let mut keys = self.app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        if down { keys.press(key) } else { keys.release(key) }
+    }
+
+    /// Runs with `keys` down until `done`, at most `most` frames; whether it got there.
+    fn until(&mut self, keys: &[KeyCode], most: u32, done: impl Fn(&Self) -> bool) -> bool {
+        for k in keys { self.key(*k, true); }
+        let there = (0..most).any(|_| {
+            self.frames(1);
+            done(self)
+        });
+        for k in keys { self.key(*k, false); }
+        self.frames(30);
+        there
+    }
+
+    fn tap(&mut self, key: KeyCode) {
+        self.key(key, true);
+        self.frames(3);
+        self.key(key, false);
+        self.frames(5);
+    }
+
+    /// The key and the verb the HUD shows, `None` while it shows no prompt.
+    fn prompt(&self) -> Option<(&str, &str)> {
+        let world = self.app.world();
+        let hud = self.hud.and_then(|root| world.get::<HudParts>(root)).expect("the HUD is open");
+        let text = |part: Entity| world.get::<Text>(part).map_or("", |t| t.0.as_str());
+        let shown = world.get::<Node>(hud.prompt()).is_some_and(|n| n.display != Display::None);
+        shown.then(|| (text(hud.prompt_glyph()), text(hud.prompt_text())))
+    }
+}
+
+/// The sample's files with `line` added to the level's objects.
+fn with_line(line: &str) -> Content {
+    let text = BASE.text("assets/levels/start.ron");
+    let more = text.replacen("objects: [", &format!("objects: [\n{line}"), 1);
+    assert_ne!(text, more);
+    let mut content = Content::load("start").expect("the sample's files load");
+    content.level = Level::parse(&more).expect("the level parses");
+    content
+}

@@ -8,9 +8,9 @@ use sf_controller::ProbeQuery;
 use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
-use sf_interaction_bevy::sf_interaction::{Button, GestureInput, UserKey};
+use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, UserKey};
 use sf_interaction_bevy::{
-    ActivateCommand, ActivationSystems, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
+    ActivateCommand, ActivationSystems, Door, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
     InteractionUser, PlayerFocus, rebuild_interaction_data,
 };
 use sf_level::Level;
@@ -26,17 +26,18 @@ use crate::{Content, Feel, controls};
 
 /// The state tag the engine keeps on a light that is on; records test it in `requires`.
 const LIT: &str = "lit"; // content: code (the engine's light state)
+/// The same for a door that is open or opening.
+const DOOR_OPEN: &str = "door.open"; // content: code (the engine's door state)
 
 /// A level object that names a kind (`interact`).
 pub(crate) struct Usable {
     /// Its place in the level's `objects`.
     pub object: usize,
     pub placement: PlacementId,
-    at: Vec3,
-    rotation: Quat,
+    frame: Frame,
     min: Vec3,
     max: Vec3,
-    body: Option<BodyId>,
+    pub body: Option<BodyId>,
 }
 
 #[derive(Resource)]
@@ -51,8 +52,7 @@ impl Usables {
             Usable {
                 object: i,
                 placement: point.placement,
-                at: point.object.translation,
-                rotation: point.object.rotation,
+                frame: point.object,
                 min: corner(Vec3::min),
                 max: corner(Vec3::max),
                 body: None,
@@ -74,7 +74,7 @@ pub(crate) fn user(settings: &InteractionSettings) -> InteractionUser {
 pub(crate) fn add(app: &mut App, content: &Content) {
     app.add_plugins((ScriptsPlugin, InteractionPlugin));
     let mut words = Vocabulary::default();
-    words.tags.insert(LIT.to_owned());
+    words.tags.extend([LIT, DOOR_OPEN].map(str::to_owned));
     rebuild_interaction_data(app.world_mut(), &content.records, &words);
     for issue in app.world().resource::<InteractionData>().issues() {
         warn!("{issue:?}");
@@ -87,11 +87,11 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         .add_systems(Update, prompt.after(ActivationSystems::Default).before(ScreenSystems::Sync));
 }
 
-/// How well `u` can be used from here, and its nearest point; `None` out of reach or not in front.
-fn score(u: &Usable, body: &ActionBody, feel: &Feel) -> Option<(f32, Vec3)> {
+/// How well `u`, now at `place`, can be used from here, and its nearest point; `None` out of reach or not in front.
+fn score(u: &Usable, place: &Frame, body: &ActionBody, feel: &Feel) -> Option<(f32, Vec3)> {
     let ground = WorldPos::ORIGIN.delta_f32(body.loco.position);
     let chest = ground + Vec3::Y * (0.5 * feel.height);
-    let nearest = u.at + u.rotation * (u.rotation.inverse() * (chest - u.at)).clamp(u.min, u.max);
+    let nearest = place.translation + place.rotation * (place.rotation.inverse() * (chest - place.translation)).clamp(u.min, u.max);
     let to = nearest - ground.with_y(nearest.y.clamp(ground.y, ground.y + feel.height));
     let gap = (to.length() - feel.radius).max(0.0);
     let facing = sf_controller::forward(body.loco.motion.yaw);
@@ -105,6 +105,7 @@ fn aim(
     feel: Res<Feel>,
     settings: Res<InteractionSettings>,
     usables: Res<Usables>,
+    doors: Res<Doors>,
     active: Res<ActiveWorldspace>,
     physics: Res<Physics>,
     players: Query<(&ActionCharacter, &ActionBody, &InteractionUser)>,
@@ -127,7 +128,11 @@ fn aim(
             pressed: command.buttons.pressed.contains(ActionClass::Interact),
             released: command.released(ActionClass::Interact),
         };
-        let faced = usables.0.iter().filter_map(|u| score(u, body, &feel).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s)));
+        let faced = usables.0.iter().filter_map(|u| {
+            // A door is where its leaf is.
+            let place = doors.get(u.placement).map_or(u.frame, Door::leaf);
+            score(u, &place, body, &feel).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
+        });
         candidates.write(FocusCandidates {
             player: user.user,
             candidates: faced.collect(),
