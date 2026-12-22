@@ -72,6 +72,7 @@ pub mod doing;
 pub mod drive;
 pub mod errand;
 pub mod exec;
+pub mod follow;
 pub mod free_time;
 pub mod htn;
 pub mod ids;
@@ -218,6 +219,8 @@ mod tests_doing;
 mod tests_drive;
 #[cfg(test)]
 mod tests_errand;
+#[cfg(test)]
+mod tests_follow;
 #[cfg(test)]
 mod tests_free_time;
 #[cfg(test)]

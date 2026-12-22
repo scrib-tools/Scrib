@@ -1550,6 +1550,10 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
                 .before(crate::reaction::ReactionSystems::Apply),
+            crate::follow::face_leaders
+                .in_set(ControllerSystems::Drive)
+                .after(apply_held_intent)
+                .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
             crate::door_pass::drive_door_passes
@@ -1585,6 +1589,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    sf_ai_bevy::add_follow_tunables(app);
     crate::performer::add(app);
     add_slot_uses(app);
     // AI31: errands over a held prop (fetch, carry, place or give).
@@ -2267,6 +2272,10 @@ mod fight_sight_tests;
 #[cfg(test)]
 #[path = "directive_drive_tests.rs"]
 mod directive_drive_tests;
+
+#[cfg(test)]
+#[path = "follow_tests.rs"]
+mod follow_tests;
 
 #[cfg(test)]
 #[path = "slot_use_tests.rs"]

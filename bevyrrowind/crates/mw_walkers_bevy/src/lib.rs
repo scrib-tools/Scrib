@@ -41,6 +41,7 @@ pub mod door_openers;
 pub mod door_pass;
 pub mod errand;
 pub mod fight_sight;
+mod follow;
 mod footing;
 pub mod greeting;
 pub mod held_host;

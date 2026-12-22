@@ -154,7 +154,7 @@ Records' AI_W/AI_T/AI_E/AI_F/AI_A (with CNDT cells) and the MWScript functions p
 | `AI_W` / `AIWander d, h, t, idles` | `StayNear { home, radius: d }` + idle table | slot activities when present, else pathgrid-node wander + Idle2-9 chances × `fIdleChanceMultiplier` (today's `mw_ai::wander` rules); `t` (time of day) stays inert as in OpenMW | `h` game hours; repeat |
 | `AI_T` / `AITravel x y z` | `GoTo(Location)` | `WorldGraph` + nav, `Traverse` through doors | within tolerance (`aitravel.cpp`) |
 | `AI_E` / `AIEscort(Cell)` | `Escort { who, to }` | lead; wait when the escorted falls behind; resume | arrival or duration (`aiescort.cpp`) |
-| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance, through doors (`followTargetThroughDoors`) | duration or arrival (`aifollow.cpp`) |
+| `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`: open) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`) |
 | `AI_A` / `AIActivate obj` | `Use(PlacementId)` | approach (slot if any), fire activation | activated (`aiactivate.cpp`) |
 | `StartCombat` / Fight | *Combat* drive target | C6 operators | `StopCombat`, death, target lost |
 | Pursue (guards), AvoidDoor, Face, Cast, Breathe | operators or drives (`aipursue.cpp`, `aiavoiddoor.cpp`, `aiface.cpp`, `aicast.cpp`, `aibreathe.cpp`) | modern | as OpenMW |
