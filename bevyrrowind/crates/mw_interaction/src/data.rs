@@ -14,7 +14,12 @@
 //!   `measured` shapes give the census furniture defs); data defs may add any of a known family's kind, and
 //!   [`clip_families`] gathers what a host loads.
 
-use sf_interaction::data::{ClipFamilies, DataIssue, VerbData, Vocabulary};
+use std::collections::BTreeSet;
+
+use sf_interaction::TagId;
+pub use sf_interaction::data::register_kinds;
+use sf_interaction::data::{Bindings, ClipFamilies, DataIssue, DefData, ObjectFacts, VerbData, Vocabulary};
+use sf_records::{RecordDb, RecordId};
 
 use crate::activation::{Availability, DefaultAction, ROWS, verb};
 use crate::bash::BASH_PRIORITY;
@@ -23,7 +28,8 @@ use crate::light::TAKE_PRIORITY;
 use crate::material::Material;
 
 /// The filter tags the pack's code sets: state tags, then user tags.
-pub const TAGS: [&str; 11] = [
+pub const TAGS: [&str; 12] = [
+    MOVES_FURNITURE,
     "lit", "locked", "trapped", "burning", "wet", "charred", "door.open", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY,
 ];
 /// User tags: the player holds a lockpick (`LOCK`) or a probe (`PROB`) in the right hand (`mw_crime_bevy::locks` sets them).
@@ -31,6 +37,12 @@ pub const HOLDING_LOCKPICK: &str = "holding.lockpick";
 pub const HOLDING_PROBE: &str = "holding.probe";
 /// The crime host's user tag (`sf_crime::TAG_HAS_KEY`): the key of the lock in focus is in the bag.
 pub const HAS_KEY: &str = "has.key";
+/// User tag: this user may move furniture (the player while `mw.rules.interaction.move_furniture` is on); the `move` verb
+/// requires it.
+pub const MOVES_FURNITURE: &str = "moves.furniture";
+/// Take a piece of furniture up or by its edge and move it (`mw_interaction_bevy::furniture_carry`; its record and the
+/// pieces that have it: `base/records/object_use.ron`).
+pub const VERB_MOVE: &str = "move";
 /// The verbs crime runs as lock sessions (their records: `base/records/interaction.ron`).
 pub const VERB_PICK: &str = "pick";
 pub const VERB_PROBE: &str = "probe";
@@ -48,6 +60,19 @@ pub fn clip_families(db: &sf_records::RecordDb) -> (ClipFamilies, Vec<DataIssue>
 #[must_use]
 pub fn measured_families(db: &sf_records::RecordDb) -> std::collections::BTreeMap<String, String> {
     sf_interaction::data::measured_families(db)
+}
+
+/// Which of `records` (id, class, model path) have a def layer that names a prop class, lowercase ids: a static of
+/// these is movable furniture. The layer is the one the running game takes: a def of the record's own id, else its
+/// binding's.
+pub fn with_prop_class<'a>(db: &RecordDb, records: impl Iterator<Item = (&'a RecordId, &'a str, Option<String>)>) -> BTreeSet<String> {
+    let (bindings, _issues) = Bindings::from_db(db);
+    let bound = |id: &RecordId, class: &str, model: Option<String>| {
+        let facts = ObjectFacts { record: id.clone(), model, class: TagId::of(class) };
+        let layer = db.get::<DefData>(id).or_else(|| bindings.resolve(&facts).and_then(|def| db.get::<DefData>(def)));
+        layer.is_some_and(|l| l.prop_class.is_some())
+    };
+    records.filter_map(|(id, class, model)| bound(id, class, model).then(|| id.as_str().to_ascii_lowercase())).collect()
 }
 
 /// The priority the code defs give `verb` of a row with `action`.
