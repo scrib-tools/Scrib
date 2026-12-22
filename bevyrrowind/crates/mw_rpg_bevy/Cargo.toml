@@ -84,6 +84,8 @@ sf_action_bevy.workspace = true
 # `Readiness`: whether the player's weapon is drawn for a bash (`bash`, IN37c3); already in the graph.
 sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
+# A bystander's place (`Mover`), for the touch spell in `cast/readied.rs`.
+sf_controller_bevy.workspace = true
 # A spilled item's transform (`breakable`, IN38b3c); already in the graph through `sf_world`.
 sf_coords.workspace = true
 # Magic effects on the characters (`effects`).
@@ -137,7 +139,6 @@ mw_testkit.workspace = true
 mw_physics.workspace = true
 sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
-sf_controller_bevy.workspace = true
 # A swing under way when the inventory opens (`stage_idle_tests`); already in the graph through `sf_anim_bevy`.
 sf_anim_graph.workspace = true
 

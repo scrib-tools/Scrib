@@ -224,13 +224,16 @@ fn keep_ready(
     }
 }
 
+/// Whoever a touch may land on: its stats, and where it stands (a walker's mover or a fighter's action body).
+type Bystander = (&'static Stats, Option<&'static Mover>, Option<&'static ActionBody>);
+
 /// The cast move's cues: latch at the start, cast at the release, forget when it is cut short.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn cast_on_cue(
     mut cues: MessageReader<CastCue>,
     settings: Res<CastSettings>,
     players: Query<&ActionBody, With<PlayerBody>>,
-    others: Query<(&Stats, Option<&Mover>, Option<&ActionBody>), (Without<PlayerBody>, Without<Dead>)>,
+    others: Query<Bystander, (Without<PlayerBody>, Without<Dead>)>,
     sources: Option<Res<SourceTableRes>>,
     fx: Option<Res<MwEffectsRes>>,
     mut readied: ResMut<Readied>,
