@@ -46,15 +46,19 @@ impl Run {
         }
     }
 
-    fn pad(&mut self, button: GamepadButton) {
-        let world = self.app.world_mut();
-        let pad = world.query_filtered::<Entity, With<Gamepad>>().iter(world).next().unwrap_or_else(|| world.spawn(Gamepad::default()).id());
+    pub(super) fn pad(&mut self, button: GamepadButton) {
         for down in [true, false] {
-            let mut pad = self.app.world_mut().get_mut::<Gamepad>(pad).expect("a pad");
-            pad.analog_mut().set(button, f32::from(u8::from(down)));
-            if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+            self.pad_down(button, down);
             self.frames(5);
         }
+    }
+
+    pub(super) fn pad_down(&mut self, button: GamepadButton, down: bool) {
+        let world = self.app.world_mut();
+        let pad = world.query_filtered::<Entity, With<Gamepad>>().iter(world).next().unwrap_or_else(|| world.spawn(Gamepad::default()).id());
+        let mut pad = world.get_mut::<Gamepad>(pad).expect("a pad");
+        pad.analog_mut().set(button, f32::from(u8::from(down)));
+        if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
     }
 }
 

@@ -64,21 +64,56 @@ People (decided by the agents, owner to confirm):
 - A rule that asks for or does what the sample cannot (a dice check, an unknown item or fact) stops it at the start by name.
 - For a save: `Story::save` and `Story::load` (`StorySave`, serde; the engine's save codec, since RON has no 128-bit ids).
 
+Fighting (decided by the agents, owner to confirm):
+
+- A creature is a `sample.creature` record and a `placed` line. The player's own numbers and moves are a record too (`sample.player`).
+- Left mouse and pad right bumper swing, as in the other game here. One always swings the player's own moveset; what is in the
+  hand goes along with it and changes nothing yet.
+- Rules are the engine's (`StandardCombat`). No move costs stamina, as nothing shows it.
+- What is drawn in a swing is the shape that hits. A creature's body leans and falls by `body.ron`; every creature's sheet needs a
+  death with such a path, checked at the start, since nothing else would show it.
+- Dead, it lies where it stood, blocks no one, and stays. It is not saved yet.
+- A creature with `senses` attacks the player (`src/foes.rs`). Noticing, hunting, searching and giving up are the engine's
+  (`sf_ai_bevy` sight, combat drive, `fighter.rs`): they need no navmesh and little host code. It sees ahead, not behind; a wall hides.
+  Out of sight it looks where one was last, then goes back to its place and turns as it stood.
+- It walks straight, as there is no navmesh: something between them stops it.
+- Its moves are picked by a table per moveset (`tactics/*.ron`). A name that is not there stops the start; too short a windup is a warning.
+- Health does not come back by itself (the simplest rule; the engine has no other one yet), only with a return from death.
+
+Dying and coming back (decided by the agents, owner to confirm):
+
+- The engine's own cycle and screen ([player-death](player-death.md)): one falls, `death.beat_s` later the screen fades in, and it
+  waits for its one choice, "Come back" (`DeathChoice::Respawn`, added to the engine's screen for every game). No penalty.
+- One comes back at the level's `start`, whole, in a fresh body (`src/player.rs` `Entrance::player`, as at the start of the game).
+  What one has, what lies where and what people remember are not in the body, so they stay. The dead creatures stay dead.
+- Living creatures are at their places again, whole, and have forgotten the player. Read for it: the WoW server AzerothCore sends a creature
+  that has nobody left to fight home (`CreatureAI.cpp:236` `EnterEvadeMode`) and heals a third of its health at a time
+  while it does not fight (`Creature.cpp:912`, `:1050`); QuakeWorld puts back the player alone and touches nothing else (`QW/progs/client.qc` `respawn`).
+  The first, because a fight one lost starts again as it was: left hurt, any creature is beaten by dying often enough. It is at once,
+  not a walk home, because the start may be in its sight and nobody watches meanwhile.
+- The dead use nothing, and the item in their hand is not drawn until they are back.
+- Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
+  part). Before, one fell on without end.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
-| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items and people (`placed`) ([format](test-levels.md)) |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down |
+| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
-| `assets/l10n/en/sample.ftl` | the words: prompt, list, everything people say |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list and the talk, the theme; its colours |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks); the same for how the player fights |
+| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
+| `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
+| `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
+| `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, everything people say |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk and the death, the theme; its colours |
 | `assets/controls.toml` | keys and pad buttons |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, person, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, person, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -87,8 +122,9 @@ One more box, lamp, door, item, person, topic, choice, kind or level: a file (a 
 3. **A door** (built, awaiting the owner's look).
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
-6. **One creature to fight** that walks, attacks and can be beaten.
-7. **Dying and coming back.**
+6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
+   6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
+7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load.**
 9. **A small job** with a reward.
 10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
@@ -100,7 +136,7 @@ One more box, lamp, door, item, person, topic, choice, kind or level: a file (a 
 Found only in the game part, so every new game writes it again. Most useful first.
 
 1. **Player host:** spawning a playable character and tying body, input and camera together
-   (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:535`; here `src/lib.rs` `spawn_player`).
+   (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:535`; here `src/player.rs`).
 2. **Bindings:** the gameplay actions, their default keys and the keymap-to-action glue
    (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs:80`, `:309`; here `src/controls.rs`).
 3. **Level host:** `sf_level` to meshes, colliders and dynamic props (only its interaction points are shared, `sf_level_bevy`)
@@ -109,7 +145,8 @@ Found only in the game part, so every new game writes it again. Most useful firs
    (`bevyrrowind/crates/mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs`).
 5. **Capsule feed:** bodies push, and doors stop for, an action-driven character only if the host writes its
    `CharacterCapsule` (`bevyrrowind/crates/mw_walkers_bevy/src/physics.rs:589`; here `src/doors.rs` `capsule`).
-6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths.
+6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths. The weapon's path
+   has a reader since 6a (`SocketTracks::from_ron`).
 7. **Focus query:** what a player faces is each host's (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:1209`, a camera ray;
    here `src/usable.rs` `aim`), as are the key-to-gesture and command systems (`mw_interaction_bevy/src/input.rs:339`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records
@@ -123,3 +160,13 @@ Found only in the game part, so every new game writes it again. Most useful firs
 11. **Dialogue host:** the session, memory, effects and choice rows are tied together by each game
     (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1008`, `:1058`, `:1731`; here `src/talk.rs`). The engine's `dialogue.*`
     tunables are registered there too, so in the sample they stay at their defaults.
+12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record
+    (`bevyrrowind/crates/mw_player_bevy/src/combat.rs`; here `src/fight.rs` `Fights::read`, `combatant`). The engine's
+    `combat.*` tunables are registered by that host, so in the sample they stay at their defaults.
+13. **The dead:** a body that lies and blocks no one is each host's (`mw_player_bevy/src/npc_fighters.rs`; here `fall`), as is
+    falling out of the world for an action-driven body: the engine's own net (`sf_physics_bevy/src/character.rs:275` `fell_out`) has `Mover`s only.
+14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:127`; here
+    `src/foes.rs`), and `combat.npc.*` from the store (`mw_player_bevy/src/combat.rs:318` `read_tunables`; here `tune`).
+15. **Death host:** opening the death screen from the cycle and carrying out its choice (`bevyrrowind/crates/mw_saves_bevy/src/death.rs:92`
+    `open`; here `src/death.rs`), and a creature back at its place and whole: the engine has no reset for one, so it is a new body
+    (here `src/fight.rs` `place`).

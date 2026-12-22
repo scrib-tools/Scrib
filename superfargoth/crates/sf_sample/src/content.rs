@@ -4,8 +4,6 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::Arc;
 
-use sf_action::{BASE_RULES, RuleSet, SlotInfo, SlotTable};
-use sf_action_bevy::ActionRules;
 use sf_base::BaseFolder;
 use sf_level::Level;
 use sf_mods::{ContentAdapter, ModId, ModRepository, NativeRecords, Profile, load_profile};
@@ -16,6 +14,7 @@ use sf_ui::{Localizer, UiRegistry};
 use sf_ui_css::UiCssSourcePlugin;
 use sf_vfs::{Vfs, VfsPath};
 
+use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::people::{PERSON_KIND, Person};
 
@@ -25,6 +24,10 @@ pub static BASE: BaseFolder = BaseFolder::new("sample", concat!(env!("CARGO_MANI
 const MOD_ID: &str = "sample";
 /// The language the sample's strings are written in, the last fallback.
 const LOCALE: &str = "en";
+/// Every file here is a moveset sheet.
+const MOVESETS: &str = "combat/";
+/// Every file here says how one with a moveset picks its moves.
+const TACTICS: &str = "tactics/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
@@ -33,8 +36,9 @@ pub struct Content {
     pub tunables: Vec<(String, TunableRecord, String)>,
     /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
     pub controls: BTreeMap<String, toml::Table>,
-    pub rules: ActionRules,
-    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say are read from it.
+    /// What the moves are made from (`combat/`, `tactics/`, `animation/`).
+    pub moves: MoveFiles,
+    /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say, the creatures and how the player fights are read from it.
     pub records: RecordDb,
     /// The kinds of item (`records/items.ron`).
     pub items: Items,
@@ -58,16 +62,11 @@ impl ContentAdapter for Kinds {
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
+        db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
+        db.register_serde::<PlayerFight>(PLAYER_KIND).expect("no other adapter registers the player kind");
         db.register_serde::<RuleDef>(RULE_RECORD).expect("no other adapter registers the dialogue rules");
         sf_ui::register_kinds(db).expect("no other adapter registers the UI kinds");
     }
-}
-
-/// How long a slot's clip lasts (`animation/slots.ron`).
-#[derive(serde::Deserialize)]
-enum SlotTime {
-    Loop,
-    Once(f32),
 }
 
 fn text(vfs: &Vfs, path: &str) -> Result<String, Box<dyn Error>> {
@@ -91,13 +90,16 @@ impl Content {
         }
         let path = format!("levels/{level}.ron");
         let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
-        let slots: BTreeMap<String, SlotTime> = ron::from_str(&text(&loaded.vfs, "animation/slots.ron")?).map_err(|e| format!("animation/slots.ron: {e}"))?;
-        let slots = slots.iter().fold(SlotTable::new(), |table, (name, time)| {
-            table.with(name, match time {
-                SlotTime::Loop => SlotInfo::looping(),
-                SlotTime::Once(seconds) => SlotInfo::once(*seconds),
-            })
-        });
+        let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+            loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
+        };
+        let moves = MoveFiles {
+            slots: ron::from_str(&text(&loaded.vfs, "animation/slots.ron")?).map_err(|e| format!("animation/slots.ron: {e}"))?,
+            sheets: folder(MOVESETS)?,
+            tactics: folder(TACTICS)?,
+            weapon: text(&loaded.vfs, "animation/weapon.ron")?,
+            body: text(&loaded.vfs, "animation/body.ron")?,
+        };
         let locale = LOCALE.parse().map_err(|e| format!("locale {LOCALE}: {e}"))?;
         let (strings, issues) = Localizer::from_profile(&loaded, &[], &locale, false);
         if !issues.is_empty() {
@@ -114,7 +116,7 @@ impl Content {
             vfs: Arc::clone(&loaded.vfs),
             tunables: sf_tunables_bevy::presets::mod_values(&loaded.records),
             controls: toml::from_str(&text(&loaded.vfs, "controls.toml")?).map_err(|e| format!("controls.toml: {e}"))?,
-            rules: ActionRules { rules: RuleSet::from_ron(&BASE_RULES).map_err(|e| format!("base move rules: {e:?}"))?, slots: Box::new(slots) },
+            moves,
             items: items(&loaded.records),
             records: loaded.records,
         })

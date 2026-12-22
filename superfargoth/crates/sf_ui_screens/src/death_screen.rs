@@ -1,9 +1,10 @@
 //! The death screen (`superfargoth/docs/specs/player-death.md`): over a full-screen backdrop
 //! that the app fades in ([`DeathScreenModel::fade`], 0..1, from `sf_death_bevy::PlayerDeath`),
 //! a window with a title and the entries Load most recent save (only with a save; a muted line
-//! under it names that save, the app's text), Choose a save, Main menu. The screen knows nothing
-//! about saves: it sends [`DeathScreenEvent`]s and the app loads, opens the save/load screen or
-//! leaves the world.
+//! under it names that save, the app's text), then those the app offers
+//! ([`DeathScreenModel::offers`]; Choose a save and Main menu, or Come back in a game where the dead
+//! return). The screen knows nothing about saves or the world: it sends [`DeathScreenEvent`]s and the
+//! app loads, opens the save/load screen, leaves the world or puts the player back.
 //!
 //! The window and its entries appear when the backdrop is full; before that nothing takes
 //! input. Focus starts on the first entry; up and down move it (clamped); confirm or a click
@@ -31,6 +32,8 @@ const DEATH_WIDTH: f32 = 320.0; // tunables: const (UI layout width, px)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeathChoice {
     LoadRecent,
+    /// Back to life in the world as it is, for a game with such a return.
+    Respawn,
     ChooseSave,
     MainMenu,
 }
@@ -39,6 +42,7 @@ impl DeathChoice {
     fn label(self, labels: &ScreenLabels) -> &str {
         match self {
             Self::LoadRecent => &labels.death_load_recent,
+            Self::Respawn => &labels.death_respawn,
             Self::ChooseSave => &labels.death_choose_save,
             Self::MainMenu => &labels.main_menu,
         }
@@ -46,20 +50,32 @@ impl DeathChoice {
 }
 
 /// What the app shows.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeathScreenModel {
     /// The newest save, as the app words it (name, place, time); `None`: no save, no Load most
     /// recent save entry.
     pub recent: Option<String>,
     /// The backdrop's cover, 0..1; the window shows at 1.
     pub fade: f32,
+    /// The entries that need no save, in order.
+    pub offers: Vec<DeathChoice>,
+}
+
+impl Default for DeathScreenModel {
+    fn default() -> Self {
+        Self {
+            recent: None,
+            fade: 0.0, // tunables: const (nothing covered yet)
+            offers: vec![DeathChoice::ChooseSave, DeathChoice::MainMenu],
+        }
+    }
 }
 
 impl DeathScreenModel {
     /// The entries in order.
     pub fn choices(&self) -> Vec<DeathChoice> {
         let load = self.recent.is_some().then_some(DeathChoice::LoadRecent);
-        load.into_iter().chain([DeathChoice::ChooseSave, DeathChoice::MainMenu]).collect()
+        load.into_iter().chain(self.offers.iter().copied()).collect()
     }
 
     fn shown(&self) -> bool {
@@ -226,7 +242,7 @@ pub(crate) fn sync_death_screen(
                 Display::None
             };
         }
-        if first || seen.recent != screen.model.recent {
+        if first || seen.recent != screen.model.recent || seen.offers != screen.model.offers {
             parts.order = screen.model.choices();
             parts.entries.sync(&mut commands, parts.order.iter().copied(), |commands, choice| {
                 commands
