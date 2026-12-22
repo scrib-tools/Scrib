@@ -80,9 +80,15 @@ impl AnimSources {
     }
 
     /// [`Self::local`] with the manifest the content serves at `animation/sources.ron` (MQ21,
-    /// [`SourcesManifest::from_vfs`]): the shipped one unless a mod or loose file replaces it.
+    /// [`SourcesManifest::from_vfs`]): the shipped one unless a mod or loose file replaces it. A file
+    /// that does not parse is named in one line, and the one below it is used.
     pub fn local_from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
-        SourcesManifest::from_vfs(vfs).map(Self::over_local)
+        let path = sf_vfs::VfsPath::new(mw_graphs::sources::SOURCES_PATH).map_err(|e| e.to_string())?;
+        let (manifest, refused) = vfs.read_parsed(&path, SourcesManifest::parse);
+        for line in refused {
+            eprintln!("animation sources: {line}");
+        }
+        manifest.map_or_else(|| SourcesManifest::shipped().cloned(), Ok).map(Self::over_local)
     }
 
     /// BG-178: refuses a bake that would silently drop the library clips the last bake used
@@ -297,5 +303,19 @@ mod tests {
         assert!(only.real_path(&AnimSources::virtual_path("quaternius_ual2", "UAL2_RM.glb")).is_none());
         assert!(bundled_dir().ends_with("bevyrrowind/assets/animation/quaternius"));
         assert_eq!(AnimSources::local().bundled, Some(bundled_dir()));
+    }
+
+    /// A mod's broken manifest leaves the bake the one below it.
+    #[test]
+    fn a_broken_manifest_falls_back_to_the_one_below() {
+        let path = mw_graphs::sources::SOURCES_PATH;
+        let mut below = SourcesManifest::builtin().clone();
+        let gone = below.slots.keys().next().unwrap().clone();
+        below.slots.remove(&gone);
+        let good = sf_vfs::MemSource::new("zz good").with(path, below.to_ron());
+        let vfs = sf_vfs::Vfs::builder().mount(good).mount(sf_vfs::MemSource::new("zz bad").with(path, "(slots: {")).build();
+        assert_eq!(AnimSources::local_from_vfs(&vfs).unwrap().manifest, below);
+        let only_bad = sf_vfs::Vfs::builder().mount(sf_vfs::MemSource::new("zz bad").with(path, "(")).build();
+        assert_eq!(&AnimSources::local_from_vfs(&only_bad).unwrap().manifest, SourcesManifest::builtin());
     }
 }
