@@ -139,22 +139,125 @@ fn a_head_is_called_by_its_number() {
     assert_eq!((tr(Some(&l), "chargen-step-head"), tr(Some(&l), "chargen-step-hair")), ("Face".to_owned(), "Hair".to_owned()));
 }
 
+/// Character content without a single model: a recipe names what it was asked for, no body is ever built.
+struct Names(sf_character::SlotRegistry);
+
+impl sf_character::CharacterSource for Names {
+    fn recipe(&self, _: &str, _: &RecordId, state: &sf_character::CharacterState) -> Result<sf_character::CharacterRecipe, sf_character::CharacterError> {
+        let person = state.person.clone().expect("the picks");
+        let path = |p: &str| sf_vfs::VfsPath::new(p).unwrap();
+        Ok(sf_character::CharacterRecipe {
+            skeleton: path("a.nif"),
+            rig: sf_character::RigRef::Profile(path("a.nif")),
+            base: vec![person.race],
+            head: person.head,
+            hair: person.hair,
+            worn: state.worn.clone().unwrap_or_default(),
+            held: state.held.clone().expect("empty hands"),
+            scale: bevy_math::Vec3::ONE,
+            graph: path("a.ron"),
+            tint: sf_character::TintParams::default(),
+            shape: sf_character::ShapeWeights::default(),
+            first_person: None,
+        })
+    }
+    fn rig_maps(&self) -> Vec<(sf_vfs::VfsPath, sf_character::RigMap)> {
+        Vec::new()
+    }
+}
+
+impl sf_character::PartLookup for Names {
+    fn part(&self, _: &RecordId) -> Option<&sf_character::BodyPart> {
+        None
+    }
+    fn wearable(&self, _: &RecordId) -> Option<&sf_character::Wearable> {
+        None
+    }
+}
+
+impl sf_character_bevy::CharacterContent for Names {
+    fn source(&self) -> &dyn sf_character::CharacterSource {
+        self
+    }
+    fn parts(&self) -> &dyn sf_character::PartLookup {
+        self
+    }
+    fn slots(&self) -> &sf_character::SlotRegistry {
+        &self.0
+    }
+    fn cooked(&self, _: &sf_vfs::VfsPath) -> Result<sf_model::Cooked, String> {
+        Err("no models".into())
+    }
+    fn animation(&self, _: &sf_character::CharacterRecipe) -> Result<sf_anim_bevy::AnimAsset, String> {
+        Err("no clips".into())
+    }
+}
+
+/// The figures there are: head and hair of each.
+fn figures(app: &mut App) -> Vec<(Option<String>, Option<String>)> {
+    let mut q = app.world_mut().query_filtered::<&Character, With<crate::chargen_figure::ChargenFigure>>();
+    let looks = q.iter(app.world()).map(|c| {
+        let Character::Recipe(r) = c else { panic!("a record would get stats, a voice and talk") };
+        assert!(r.held.is_empty());
+        (r.head.as_ref().map(|h| h.as_str().to_owned()), r.hair.as_ref().map(|h| h.as_str().to_owned()))
+    });
+    looks.collect()
+}
+
+/// New Game's screen, with no player's body anywhere: its figure has the picks, follows them, and goes with the screen,
+/// confirmed or left.
 #[test]
-fn a_pick_shows_on_the_body_at_once_and_leaving_takes_it_back() {
+fn the_figure_has_the_picks_and_goes_with_the_screen() {
+    let (mut app, avatar) = app(&[]);
+    app.world_mut().despawn(avatar);
+    app.insert_resource(sf_character_bevy::Characters::new(Arc::new(Names(sf_character::SlotRegistry::new()))));
+    app.update();
+    let before = app.world().entities().count_spawned();
+    let screen = open_screen(&mut app, true);
+    app.update();
+    assert!(app.world().get::<ChargenScreen>(screen).unwrap().model.figure, "the column is there");
+    assert_eq!(figures(&mut app), [both("hill_face_long", "hill_hair_short")]);
+    pick(&mut app, screen, "head", 1);
+    app.update();
+    assert_eq!(figures(&mut app), [both("hill_face_round", "hill_hair_short")]);
+    pick(&mut app, screen, "sex", 0);
+    app.update();
+    assert_eq!(figures(&mut app), [both("hill_face_kind", "hill_hair_braid")]);
+    let figure = app.world_mut().query_filtered::<Entity, With<crate::chargen_figure::ChargenFigure>>().single(app.world()).unwrap();
+    assert!(app.world().get::<Stats>(figure).is_none(), "nobody in the game");
+    app.world_mut().despawn(screen);
+    app.update();
+    assert_eq!((figures(&mut app).len(), app.world().entities().count_spawned()), (0, before), "nothing left");
+    // Opened and gone before the figure is made: none is left either.
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(CHARGEN);
+    let screen = open_screen(&mut app, true);
+    app.world_mut().despawn(screen);
+    app.update();
+    assert_eq!(app.world().entities().count_spawned(), before);
+}
+
+/// The open tab's own row, then the whole body's; a row for a slot of the inventory is never one.
+#[test]
+fn a_step_is_framed_by_its_row_or_the_whole_body() {
+    let mut db = RecordDb::new();
+    sf_ui_inventory::register_kinds(&mut db).unwrap();
+    let src = db.add_source("t", &[]);
+    let row = |id: &str, slot: &str, fov: f32| format!("define(kind: \"inv.framing\", id: \"{id}\", value: (slots: [\"{slot}\"], offset: (0.0, 1.0, 1.0), aim: (0.0, 1.0, 0.0), fov_deg: {fov:?})),");
+    let text = format!("[{}{}{}]", row("near", "chargen_nose", 20.0), row("all", "chargen", 30.0), row("hat", "hat", 40.0));
+    assert!(apply_record_file(&mut db, src, &text, RecordFormat::Ron).unwrap().errors.is_empty());
+    let fovs = |step| crate::chargen_figure::rows(&db, step).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    assert_eq!((fovs(Some("nose")), fovs(Some("class")), fovs(None)), (vec![20.0, 30.0], vec![30.0], vec![30.0]));
+}
+
+#[test]
+fn a_pick_leaves_the_living_body_alone_until_it_is_confirmed() {
     let (mut app, avatar) = app(&[]);
     assert_eq!(looks_of(body(&app, avatar)), both("hill_face_long", "hill_hair_short"), "the quick start");
     let screen = open_screen(&mut app, false);
     pick(&mut app, screen, "head", 1);
-    assert_eq!(looks_of(body(&app, avatar)), both("hill_face_round", "hill_hair_short"));
-    assert_eq!(app.world().resource::<PlayerIdentity>().head, Some(RecordId::new("hill_face_long")), "not confirmed");
-    // The screen gone without a confirm.
-    app.world_mut().despawn(screen);
     app.update();
     assert_eq!(looks_of(body(&app, avatar)), both("hill_face_long", "hill_hair_short"));
-
-    app.world_mut().resource_mut::<ScreenStackRes>().0.close(CHARGEN);
-    let screen = open_screen(&mut app, false);
-    pick(&mut app, screen, "head", 1);
+    assert_eq!(app.world().resource::<PlayerIdentity>().head, Some(RecordId::new("hill_face_long")), "not confirmed");
     send(&mut app, screen, ChargenIntent::Confirm);
     app.update();
     assert_eq!(app.world().resource::<PlayerIdentity>().head, Some(RecordId::new("hill_face_round")));

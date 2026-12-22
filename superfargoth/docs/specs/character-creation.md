@@ -1,6 +1,6 @@
 # Character creation
 
-Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slices 1 (rules, identity, quick start) and 2 (the screen, New Game) and the head and hair steps built. Research, sources and the
+Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slices 1 (rules, identity, quick start) and 2 (the screen, New Game) the head and hair steps and the figure built. Research, sources and the
 comparison with shipped games: [`../research/character-creation-2026-12-22.md`](../research/character-creation-2026-12-22.md).
 
 ## Decision
@@ -75,12 +75,23 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
 - **Saved** in `PlayerIdentity` (`PlayerExt` v4). A v3 save has neither: the first of its race, as before. A pick whose mod is gone
   shows the first, warned in the log; the save keeps the pick, so the mod's return brings the head back. (decided by the agents,
   owner to confirm)
-- **What the player sees:** New Game asks before there is a world, so its screen shows **no body**: only the numbered list. Over a
-  running game (console `chargen screen`) the living body changes with each pick, mostly behind the window; leaving without
-  confirming takes it back. Dialogue has no head or hair filter, so it gets neither.
-- **Next, the smallest step to a face in New Game:** a figure of its own (a `Character` on no world layer) shown by `sf_stage_bevy`'s
-  `StageView` in a column of this screen, with an `inv.framing` row for the head. The character content is there before the world is;
-  open: whether the body's pose and transforms run in the front end. Numbers without a picture are not a finished step.
+- Dialogue has no head or hair filter, so it gets neither.
+
+## The figure (built 2026-12-22, headless only; nobody has seen it)
+
+A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).
+
+- **It needs no world.** Checked in the code: the character content is there from the app's build; building a body, posing it and
+  placing it wait for no phase and no fixed tick; `big_space` places what stands outside a world; `sf_stage_bevy` brings its own
+  camera and lights. The screen pauses the game clock, so the body animates as an `AnimPreview`, on real time.
+- **It is nobody in the game:** a ready recipe (`Character::Recipe`), not a record character, so nothing gives it stats, a voice or
+  talk; on no render layer; no physics. It goes with the screen's `ChargenHost`, by an observer; no screen, no cost.
+- **Framing** is data: `inv.framing` rows with the slot `chargen_<step id>`, else `chargen` (whole body). Shipped: `head` and `hair`
+  frame the head. Their numbers are guesses until seen.
+- **Clothes:** the `player` record's own in New Game (what a new game wears), the worn ones over a running game; empty hands.
+- **Over a running game** the living body no longer follows the picks, only the figure does: nothing to put back on leaving.
+  (decided by the agents, owner to confirm: one picture in both cases, and the living body was mostly behind the window)
+- **Not built:** turning the body by drag (the inventory has no such mechanism), the graph's idle gestures, blinking.
 
 ## Tunables
 

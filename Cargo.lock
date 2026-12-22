@@ -6192,6 +6192,7 @@ dependencies = [
  "sf_map",
  "sf_map_bake",
  "sf_map_bevy",
+ "sf_model",
  "sf_model_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",

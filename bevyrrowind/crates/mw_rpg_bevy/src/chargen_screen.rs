@@ -6,6 +6,7 @@
 //!   description and what it gives. The heads and hairs are those of the race and sex picked, so they follow both; a
 //!   pick that no longer fits becomes the first that does. Their records have no names: they are numbered.
 //! - **Preview**: the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
+//! - **The figure** beside it: the body of the picks ([`crate::chargen_figure`]).
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
 //! - **Confirm** → [`ChargenConfirmed`]. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
 //!   running game (console `chargen screen`) the player becomes that character here.
@@ -73,10 +74,21 @@ impl ChargenHost {
         &self.choices
     }
 
-    /// Who the living player's body shows while the screen is open over a running game.
+    /// The character the picks make, once there is one.
     #[must_use]
     pub fn draft(&self) -> Option<&PlayerIdentity> {
-        self.character.as_ref().filter(|_| !self.new_game)
+        self.character.as_ref()
+    }
+
+    #[must_use]
+    pub fn new_game(&self) -> bool {
+        self.new_game
+    }
+
+    /// The id of the flow's step `tab`.
+    #[must_use]
+    pub fn step(&self, tab: usize) -> Option<&str> {
+        self.flow.steps.get(tab).map(|s| s.id.as_str())
     }
 
     /// After a pick: the heads and hairs of the race and sex picked now, each step on one of them, and the character.
@@ -135,6 +147,7 @@ pub fn add(app: &mut App) {
                 .before(ScreenSystems::Sync),
         ),
     );
+    crate::chargen_figure::add(app);
 }
 
 fn screens() -> UiRegistry {
@@ -318,6 +331,7 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
         heading: tr(l, "chargen-heading"),
         tabs,
         preview: sheet.map(|(i, sheet, spells)| preview_text(l, stats, &i, &sheet, &spells)).unwrap_or_default(),
+        figure: host.character.is_some() && world.contains_resource::<sf_character_bevy::Characters>(),
         note,
         confirm_label: tr(l, if host.new_game { "chargen-confirm" } else { "chargen-confirm-change" }),
         ready,

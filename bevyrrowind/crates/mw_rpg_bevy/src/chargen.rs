@@ -42,7 +42,7 @@ impl Default for PlayerIdentity {
 
 impl PlayerIdentity {
     /// The body of this character; `None` without their race's record.
-    fn person(&self, db: &RecordDb) -> Option<Person> {
+    pub(crate) fn person(&self, db: &RecordDb) -> Option<Person> {
         db.get::<Race>(&self.race)?;
         Some(mw_actors::person(db, &self.race, self.female, self.head.as_ref(), self.hair.as_ref()))
     }
@@ -145,41 +145,34 @@ pub fn give_start(world: &mut World) {
 }
 
 /// The avatar's body and what the people know of the player (race, class, sex, name in dialogue) follow
-/// [`PlayerIdentity`]; without one (or without its race's record), both are the `player` record's. While the creation
-/// screen is open over a running game, the body shows its picks at once. Written only when they differ.
+/// [`PlayerIdentity`]; without one (or without its race's record), both are the `player` record's. Written only when
+/// they differ. An open creation screen shows its picks on a figure of its own ([`crate::chargen_figure`]).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn show_identity(
     identity: Option<Res<PlayerIdentity>>,
     stats: Option<Res<crate::stats::MwStats>>,
     rpg: Option<ResMut<crate::dialogue::Rpg>>,
-    screens: Query<&crate::chargen_screen::ChargenHost>,
     mut avatars: Query<&mut Character, With<PlayerAvatar>>,
     mut shown: Local<Option<PlayerIdentity>>,
-    mut body: Local<Option<PlayerIdentity>>,
 ) {
     let Some(stats) = stats else { return };
     let changed = identity.as_deref() != shown.as_ref();
     if changed {
         *shown = identity.as_deref().cloned();
+        if let Some(i) = &*shown {
+            warn_gone(i, i.person(&stats.db).as_ref());
+        }
     }
     if let Some(mut rpg) = rpg
         && (changed || rpg.is_added())
     {
         rpg.set_player_identity(shown.as_ref());
     }
-    let wears = screens.iter().find_map(crate::chargen_screen::ChargenHost::draft).or(shown.as_ref());
-    let changed = wears != body.as_ref();
-    if changed {
-        *body = wears.cloned();
-        if let Some(i) = &*body {
-            warn_gone(i, i.person(&stats.db).as_ref());
-        }
-    }
     for mut character in &mut avatars {
         if !changed && !character.is_added() {
             continue;
         }
-        let person = body.as_ref().and_then(|i| i.person(&stats.db));
+        let person = shown.as_ref().and_then(|i| i.person(&stats.db));
         let differs = matches!(&*character, Character::Record { state, .. } if state.person != person);
         if differs && let Character::Record { state, .. } = &mut *character {
             state.person = person;
