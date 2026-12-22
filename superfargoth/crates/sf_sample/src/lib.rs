@@ -15,11 +15,13 @@ mod items;
 mod list;
 mod people;
 mod player;
+mod save;
 mod talk;
 mod tunables;
 mod usable;
 mod view;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bevy::prelude::*;
@@ -55,7 +57,10 @@ pub use view::ViewPlugin;
 pub struct ActiveLevel(pub Level);
 
 /// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
-pub struct SamplePlugin(Mutex<Option<Parts>>);
+pub struct SamplePlugin {
+    parts: Mutex<Option<Parts>>,
+    saves: Option<PathBuf>,
+}
 
 /// The files, and what was read and checked from them.
 type Parts = (Content, UiKeymap, People, Lines, Fights);
@@ -70,13 +75,19 @@ impl SamplePlugin {
         let fights = Fights::read(&content.moves, &content.records)?;
         items::check(&content.level, &content.items, &people, fights.creatures())?;
         let lines = Lines::read(&content.records, &content.items, &content.strings)?;
-        Ok(Self(Mutex::new(Some((content, keymap, people, lines, fights)))))
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, fights))), saves: None })
+    }
+
+    /// Saves go below `folder`; without one the game saves nothing.
+    #[must_use]
+    pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
+        Self { saves: Some(folder.into()), ..self }
     }
 }
 
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
-        let taken = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let (content, keymap, people, lines, fights) = taken.expect("a plugin builds once");
         app.add_plugins((
             TunablesPlugin,
@@ -92,6 +103,9 @@ impl Plugin for SamplePlugin {
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
         doors::add(app);
         fights.add(app);
+        if let Some(folder) = &self.saves {
+            save::add(app, folder.clone(), &content.level.name);
+        }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
         let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));

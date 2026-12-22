@@ -50,8 +50,8 @@ Items (decided by the agents, owner to confirm):
   (`sf_ui_screens/src/carry.rs:1`), and these items have none. The game waits while it is open.
 - Put down: ahead, a gap from the body; blocked, further round to either side; no room, it stays in the hand. It lands on
   what is below (the ground, a box) and stands still: a fixed body cannot fall through the ground.
-- For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. A
-  level's items are keyed by their place in `placed`, as its usable objects are: reordering lines moves the changes.
+- For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. How
+  they are keyed: "Saving".
 
 People (decided by the agents, owner to confirm):
 
@@ -72,7 +72,7 @@ Fighting (decided by the agents, owner to confirm):
 - Rules are the engine's (`StandardCombat`). No move costs stamina, as nothing shows it.
 - What is drawn in a swing is the shape that hits. A creature's body leans and falls by `body.ron`; every creature's sheet needs a
   death with such a path, checked at the start, since nothing else would show it.
-- Dead, it lies where it stood, blocks no one, and stays. It is not saved yet.
+- Dead, it lies where it stood, blocks no one, and stays.
 - A creature with `senses` attacks the player (`src/foes.rs`). Noticing, hunting, searching and giving up are the engine's
   (`sf_ai_bevy` sight, combat drive, `fighter.rs`): they need no navmesh and little host code. It sees ahead, not behind; a wall hides.
   Out of sight it looks where one was last, then goes back to its place and turns as it stood.
@@ -95,6 +95,19 @@ Dying and coming back (decided by the agents, owner to confirm):
 - Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
   part). Before, one fell on without end.
 
+Saving (decided by the agents, owner to confirm):
+
+- F5 saves, F9 loads, on no pad button, as in the other game here (`mw_controls_bevy/src/lib.rs:231`); `controls.toml` has them. They work
+  with a window open and on the death screen too. One line says what came of it.
+- The engine's files, two quicksaves kept, in the user's data folder (`src/main.rs`). No autosave: nobody asked for one yet.
+- F9 takes the newest quicksave of this playthrough; in a run that has not saved or loaded yet, of any. The death screen offers this
+  playthrough's newest, so not in such a run (the engine's rule); F9 works there.
+- Saved: where the player is and faces, their health, what they have and hold, what lies where, who is dead and where, what people
+  remember and said. The rest is as after coming back. Not saved: the lamp and the door (the engine only lets one read them) and stamina.
+- The dead lie where they fell, so that a loaded place looks as it was left.
+- A save belongs to its level. `placed` things are keyed by their record and how-manieth they are of it: other lines may come, go and
+  move; reordering two of the same kind swaps what a save knows of them.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
@@ -110,7 +123,7 @@ Dying and coming back (decided by the agents, owner to confirm):
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, everything people say |
 | `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk and the death, the theme; its colours |
-| `assets/controls.toml` | keys and pad buttons |
+| `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
 One more box, lamp, door, item, person, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
@@ -125,7 +138,7 @@ One more box, lamp, door, item, person, creature, moveset, topic, choice, kind o
 6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
    6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
 7. **Dying and coming back** (built, awaiting the owner's look).
-8. **Save and load.**
+8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward.
 10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
 11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
@@ -170,3 +183,6 @@ Found only in the game part, so every new game writes it again. Most useful firs
 15. **Death host:** opening the death screen from the cycle and carrying out its choice (`bevyrrowind/crates/mw_saves_bevy/src/death.rs:92`
     `open`; here `src/death.rs`), and a creature back at its place and whole: the engine has no reset for one, so it is a new body
     (here `src/fight.rs` `place`).
+16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs:698`,
+    `:735`, `:483`; here `src/save.rs`), and the user's data folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs`).
+17. **Lamps and doors in a save:** `Lights` and `Doors` cannot be set from outside (`sf_interaction_bevy/src/light.rs:77`, `door.rs:82`).

@@ -112,7 +112,7 @@ pub struct MoveFiles {
 
 /// Where a drawn body goes in each slot that moves it.
 #[derive(Resource)]
-struct BodyPaths(SocketTracks);
+pub(crate) struct BodyPaths(SocketTracks);
 
 /// Who fights, and with what.
 pub(crate) struct Fights {
@@ -211,6 +211,7 @@ impl Fights {
         foes::add(app, self.book);
         app.add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfDeathPlugin))
             .init_resource::<StandardCombat>()
+            .init_resource::<Returned>()
             .insert_resource(self.rules)
             .insert_resource(self.data)
             .insert_resource(self.body)
@@ -260,9 +261,13 @@ pub(crate) fn blade(commands: &mut Commands, body: Entity, blade: Blade) {
 
 /// The line of the level that places a creature.
 #[derive(Component)]
-pub(crate) struct Placed(PlacementId);
+pub(crate) struct Placed(pub PlacementId);
 
-/// The level's creatures at their places, whole; those that are dead lie where they fell.
+/// A load's dead, by their line: where each lies and its yaw. [`place`] takes them.
+#[derive(Resource, Default)]
+pub(crate) struct Returned(pub Option<BTreeMap<PlacementId, (WorldPos, f32)>>);
+
+/// The level's creatures at their places, whole; those that are dead lie where they fell. After a load every body is new, the dead ones too.
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn place(
     mut commands: Commands,
@@ -270,40 +275,59 @@ pub(crate) fn place(
     cast: Res<Cast>,
     data: Res<CombatData>,
     feel: Res<Feel>,
+    paths: Res<BodyPaths>,
+    mut returned: ResMut<Returned>,
     mut book: ResMut<AiHostilities>,
     there: Query<(Entity, &Placed, &Combatant)>,
 ) {
-    let (dead, living): (Vec<_>, Vec<_>) = there.iter().partition(|(.., c)| c.fighter.dead());
+    let loaded = returned.0.take();
+    let (dead, living): (Vec<_>, Vec<_>) = there.iter().partition(|(.., c)| loaded.is_none() && c.fighter.dead());
     for (entity, ..) in living {
         commands.entity(entity).despawn();
     }
     for ((id, placement, at), n) in items::placed(&level.0).zip(FIRST..) {
         let Some(creature) = cast.creatures.get(&id).filter(|_| dead.iter().all(|(_, line, _)| line.0 != placement)) else { continue };
         let Some(sheet) = data.movesets.sheets.get(&MovesetKey::of(&creature.fight.moveset)) else { continue };
+        let lies = loaded.as_ref().and_then(|dead| dead.get(&placement)).copied();
         // Level yaw 0 faces -z; the mover's 0 faces +z.
-        let yaw = at.rotation.to_euler(EulerRot::YXZ).0 + std::f32::consts::PI;
+        let (pos, yaw) = lies.unwrap_or((at.pos, at.rotation.to_euler(EulerRot::YXZ).0 + std::f32::consts::PI));
         let (params, mover) = creature.params(&feel);
         let mut state = ActionState::new(RuleKey::of("loco")); // content: code (the framework's base move)
         state.mode.moveset = Some(sheet.key);
-        let place = Transform::from_translation(WorldPos::ORIGIN.delta_f32(at.pos)).with_rotation(Quat::from_rotation_y(yaw));
+        let place = Transform::from_translation(WorldPos::ORIGIN.delta_f32(pos)).with_rotation(Quat::from_rotation_y(yaw));
+        let mut fighter = combatant(CharacterId(n), &creature.fight, sheet, (creature.radius, creature.height), true);
+        let mut figure = Transform::default();
+        if lies.is_some() {
+            fighter.fighter.vitals.health.cur = 0.0;
+            figure = fallen(sheet, &paths.0).unwrap_or_default();
+        }
         let body = commands
             .spawn((
                 Name::new(id.to_string()),
                 Placed(placement),
                 creature.clone(),
                 ActionCharacter::new(CharacterId(n), state, params),
-                ActionBody::new(Locomotion::new(at.pos, yaw), mover, WorldPos::ORIGIN),
-                combatant(CharacterId(n), &creature.fight, sheet, (creature.radius, creature.height), true),
+                ActionBody::new(Locomotion::new(pos, yaw), mover, WorldPos::ORIGIN),
+                fighter,
                 Lockable { aim_height: 0.5 * creature.height },
                 place,
                 Visibility::default(),
             ))
-            .with_child((Figure, Transform::default(), Visibility::default()))
+            .with_child((Figure, figure, Visibility::default()))
             .id();
         blade(&mut commands, body, Blade(sheet.weapon));
         foes::calm(&mut book, ActorKey(placement.0));
-        foes::wake(&mut commands, body, ActorKey(placement.0), creature, (at.pos, yaw));
+        if lies.is_none() {
+            foes::wake(&mut commands, body, ActorKey(placement.0), creature, (pos, yaw));
+        }
     }
+}
+
+/// How a body lies at the end of its death.
+fn fallen(sheet: &CompiledSheet, paths: &SocketTracks) -> Option<Transform> {
+    let death = sheet.moves.moves.get(&sheet.reactions.lookup(Tier::Death, Side::Front)?)?;
+    let at = paths.socket(death.slots.last()?.key)?.sample(f32::MAX);
+    Some(Transform::from_translation(at.translation).with_rotation(at.rotation))
 }
 
 /// While the game waits for a screen, a click is the screen's.

@@ -7,6 +7,7 @@ mod death;
 mod door;
 mod fight;
 mod items;
+mod save;
 mod start;
 mod talk;
 mod use_objects;
@@ -33,10 +34,20 @@ struct Run {
 
 impl Run {
     fn new(content: Content) -> Self {
+        Self::saving(content, None)
+    }
+
+    /// With its saves below `folder`.
+    fn saving(content: Content, folder: Option<&std::path::Path>) -> Self {
         let mut app = App::new();
-        app.add_plugins((content.styles(), MinimalPlugins, TransformPlugin, InputPlugin))
+        let styles = content.styles();
+        let mut game = SamplePlugin::new(content).expect("the files are sound");
+        if let Some(folder) = folder {
+            game = game.saving_in(folder);
+        }
+        app.add_plugins((styles, MinimalPlugins, TransformPlugin, InputPlugin))
             .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
-            .add_plugins((SamplePlugin::new(content).expect("the files are sound"), HudPlugin))
+            .add_plugins((game, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
         app.finish();
         app.cleanup();

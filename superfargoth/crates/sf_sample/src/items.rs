@@ -136,9 +136,13 @@ pub(crate) fn check(level: &Level, items: &Items, people: &People, creatures: &B
 
 /// What the level places: the record, its stable id and where.
 pub(crate) fn placed(level: &Level) -> impl Iterator<Item = (RecordId, PlacementId, WorldTransform)> {
-    level.placed.iter().enumerate().map(|(i, p)| {
+    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
+    level.placed.iter().map(move |p| {
+        // The how-manieth of its kind, not its line: another kind's line may come or go without moving a save's changes.
+        let n = seen.entry(p.id.as_str()).or_default();
+        *n += 1;
         let transform = WorldTransform { pos: WorldPos::from_f64(p.at.as_dvec3()), rotation: Quat::from_rotation_y(p.yaw.to_radians()), scale: Vec3::ONE };
-        let id = PlacementId::from_key("level", format!("{}/placed/{i}", level.name).as_bytes());
+        let id = PlacementId::from_key("level", format!("{}/placed/{}/{n}", level.name, p.id).as_bytes());
         (RecordId::new(&p.id), id, transform)
     })
 }

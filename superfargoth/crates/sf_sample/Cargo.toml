@@ -41,6 +41,7 @@ sf_physics_bevy = { workspace = true, features = ["controller"] }
 sf_records.workspace = true
 sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
+sf_save_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_tunables.workspace = true
@@ -57,6 +58,7 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 sf_save.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
