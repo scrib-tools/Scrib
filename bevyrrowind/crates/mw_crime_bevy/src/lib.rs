@@ -102,6 +102,8 @@ mod tests_locks;
 #[cfg(test)]
 mod tests_lock_reach;
 #[cfg(test)]
+mod tests_takes;
+#[cfg(test)]
 mod tests_witness;
 
 /// What the view reads of the content, found once at load.

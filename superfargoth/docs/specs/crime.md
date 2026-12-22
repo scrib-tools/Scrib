@@ -485,7 +485,8 @@ bounty_added, jurisdiction, cause: BountyCause }`,
 **As built (LW6, 2026-11-29):** `sf_crime_bevy/src/host.rs`. `ItemTaken { player, from, item, count, value, currency }`:
 the game also passes the piece value and the money flag (the host knows neither); place, lot position and day come from
 `CrimeView` (players with handle, key, `place`, `exterior`; keys, ranks, set lifting globals, actor conditions,
-never-take objects, `day`), which the game keeps current. A container is `Holder::Actor(ActorKey(placement.0))` with an
+never-take objects, `day`), which the game keeps current. A take from a container is
+`TakenFrom::Placement` (no law on record = nobody's); `Holder::Actor(ActorKey(placement.0))` also reads one with an
 `ObjectLaw` (its ownership passes to the contents), else an actor's inventory. `StolenLedgers` (per player):
 `vet_sale` for the trade host (policy + fences from `CrimeHostRules`), `StolenConfiscated` (lots out, then theft on the
 merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Classic sets `Permanent`); offences go out as

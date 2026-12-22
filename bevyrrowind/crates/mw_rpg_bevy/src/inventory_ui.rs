@@ -750,6 +750,7 @@ pub fn host_containers(
     for event in events.read() {
         let Ok(open) = windows.get(event.screen) else { continue };
         let (store, pc) = (Holder::Actor(open.key), Holder::Player(PlayerId::HOST));
+        let source = TakenSource::of_store(&records.0, open.key, &open.record);
         match event.intent {
             ContainerIntent::Move { from, to, stack, count } => {
                 if (from, to) != (store, pc) && (from, to) != (pc, store) {
@@ -760,7 +761,7 @@ pub fn host_containers(
                 } else if let Some((item, n)) = move_stack(&mut rpg.state, from, to, stack, count) {
                     info!("container {}: moved {n} {item} to {to:?}", open.record);
                     if to == pc {
-                        taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count: n });
+                        taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count: n });
                     }
                 }
             }
@@ -772,7 +773,7 @@ pub fn host_containers(
                 let all = take_all(&mut rpg.state, &records.0, PlayerId::HOST, open.key, &open.record, player_level(&sheets));
                 info!("container {}: took all {all:?}", open.record);
                 for (item, count) in all {
-                    taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count });
+                    taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count });
                 }
                 screens.0.close(CONTAINER_SCREEN);
             }

@@ -436,9 +436,10 @@ pub enum CrimeCommand {
 /// Where a take came from (crime.md `TakenFrom`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TakenFrom {
-    /// A placed item picked up from the world.
+    /// A placed item picked up from the world, or what a placed container holds (its owner is its contents').
     Placement(PlacementId),
-    /// A holder's inventory: a container (`Holder::Actor(ActorKey(placement.0))`) or an actor.
+    /// An actor's inventory: its own things. A container with a law on record is read as its placement; one
+    /// without would be taken for an actor, so a game sends containers as [`Self::Placement`].
     Holder(Holder),
 }
 
@@ -904,8 +905,9 @@ pub(crate) struct TakeIn<'w, 's> {
 fn take_source(laws: &ObjectLaws, view: &CrimeView, from: &TakenFrom) -> Option<(Ownership, UseCtxParts)> {
     match from {
         TakenFrom::Placement(p) => {
-            let law = laws.get(*p)?;
-            Some((law.ownership.clone(), UseCtxParts { actor: None, never_take: view.never_take.contains(p), subject: Some(*p) }))
+            // No law on record: nobody's, but a never-take object stays one.
+            let ownership = laws.get(*p).map(|l| l.ownership.clone()).unwrap_or_default();
+            Some((ownership, UseCtxParts { actor: None, never_take: view.never_take.contains(p), subject: Some(*p) }))
         }
         TakenFrom::Holder(Holder::Player(_)) => None,
         TakenFrom::Holder(Holder::Actor(a)) => {

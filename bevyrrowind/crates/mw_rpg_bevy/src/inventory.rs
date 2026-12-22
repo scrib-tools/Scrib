@@ -226,10 +226,18 @@ pub struct ContainerOpened {
 /// Where a take came from ([`ItemsTaken`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakenSource {
-    /// A loose item picked up from the world.
+    /// A loose item picked up from the world, or a container's contents (the container's own placement).
     Placement(PlacementId),
-    /// A holder's store: a container's (`Holder::Actor(ActorKey(placement.0))`) or an actor's.
+    /// An actor's store: a searched body's.
     Holder(Holder),
+}
+
+impl TakenSource {
+    /// Where a take from the store `key` of `record` comes from: a CONT is a placed object, owned or not by its
+    /// reference; anything else is an actor, who owns what it carries.
+    pub fn of_store(db: &RecordDb, key: ActorKey, record: &RecordId) -> Self {
+        if db.get::<Container>(record).is_some() { Self::Placement(PlacementId(key.0)) } else { Self::Holder(Holder::Actor(key)) }
+    }
 }
 
 /// Host, after a take: the player now holds `count` more of `item` (the id it went in as: a
