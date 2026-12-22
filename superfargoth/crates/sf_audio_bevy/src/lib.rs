@@ -205,7 +205,7 @@ pub struct MusicVoice(pub MusicVoiceId);
 struct EmitterStarted;
 
 /// Adds the audio systems. `playback: false` runs the voices and events without touching the
-/// asset server or an output device (tests, headless logs); `true` needs `AssetPlugin` first.
+/// asset server or an output device (tests, headless logs); `true` needs `AssetPlugin`, before or after.
 pub struct SfAudioPlugin {
     pub bank: SoundBank,
     pub playback: bool,
@@ -243,9 +243,6 @@ struct Due;
 
 impl Plugin for SfAudioPlugin {
     fn build(&self, app: &mut App) {
-        if self.playback {
-            sound::add(app, self.vfs.clone());
-        }
         app.init_resource::<AudioMixer>()
             .init_resource::<ListenerOutdoors>()
             .init_resource::<AudioVolumes>()
@@ -283,6 +280,14 @@ impl Plugin for SfAudioPlugin {
                     .chain()
                     .in_set(AudioSystems),
             );
+    }
+
+    /// The sounds' asset type and loader need the asset server and Bevy's audio, which a game may add after this plugin:
+    /// here every plugin is in, and no frame has run.
+    fn finish(&self, app: &mut App) {
+        if self.playback {
+            sound::add(app, self.vfs.clone());
+        }
     }
 }
 

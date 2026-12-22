@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use bevy_app::PostUpdate;
-use bevy_asset::{AssetLoadFailedEvent, Assets};
+use bevy_asset::{AssetApp, AssetLoadFailedEvent, Assets};
 use bevy_audio::PlaybackMode;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use sf_audio::{ContactSample, SoundFile, SoundGroup, Space};
@@ -87,6 +87,8 @@ fn app(card: Device) -> App {
     if card == Device::On {
         app.add_systems(PostUpdate, device);
     }
+    app.finish();
+    app.cleanup();
     app.update();
     app
 }
@@ -110,6 +112,30 @@ fn settle(app: &mut App) {
     for _ in 0..12 {
         app.update();
     }
+}
+
+/// The game adds its sounds long before `DefaultPlugins` brings the asset server and Bevy's audio: that order plays too.
+#[test]
+fn sounds_play_when_the_asset_plugins_come_after() {
+    #[derive(Resource, Default)]
+    struct Started(usize);
+    let vfs = std::sync::Arc::new(sf_vfs::Vfs::builder().mount(MemSource::new("Loud Mod").with("sound/bell.wav", wav(64))).build());
+    let mut bank = SoundBank::default();
+    bank.0.insert(id(GOOD), SoundFile { path: "sound/bell.wav".into(), volume: 1.0 });
+    let mut cues = CueBank::default();
+    cues.insert(id(GOOD), SoundGroup::of([id(GOOD)]));
+    let mut app = App::new();
+    app.register_asset_source(bevy_asset::io::AssetSourceId::Default, sf_vfs::bevy::asset_source(vfs.clone()))
+        .add_plugins(SfAudioPlugin { bank, playback: true, vfs: Some(SharedVfs::new(vfs)) })
+        .insert_resource(AudioCues(cues))
+        .init_resource::<Started>()
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), TimePlugin, bevy_asset::AssetPlugin::default(), bevy_audio::AudioPlugin::default()))
+        .add_systems(PostUpdate, device)
+        .add_systems(Update, |new: Query<(), Added<AudioSink>>, mut started: ResMut<Started>| started.0 += new.iter().count());
+    app.finish();
+    app.cleanup();
+    play(&mut app, GOOD, SoundAt::Listener);
+    run_until(&mut app, "the sound starts", |app| app.world().resource::<Started>().0 > 0);
 }
 
 #[test]

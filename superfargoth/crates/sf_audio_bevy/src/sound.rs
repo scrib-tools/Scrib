@@ -107,11 +107,11 @@ fn wav_fault(bytes: &[u8]) -> Result<Option<usize>, &'static str> {
     Ok(None)
 }
 
-/// Registers the asset and its loader. Without an asset server nothing can be played; without
+/// Registers the asset and its loader, once every plugin is in (`Plugin::finish`). Without an asset server nothing can be played; without
 /// Bevy's `AudioPlugin` (tests) sounds load and none starts.
 pub(crate) fn add(app: &mut App, vfs: Option<SharedVfs>) {
     if !app.world().contains_resource::<AssetServer>() {
-        warn!("audio: no asset server (add AssetPlugin first): the game stays silent");
+        warn!("audio: no asset server (add AssetPlugin): the game stays silent");
         return;
     }
     if app.is_plugin_added::<AudioPlugin>() {
