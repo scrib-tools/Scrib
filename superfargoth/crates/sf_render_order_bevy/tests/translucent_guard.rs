@@ -65,6 +65,7 @@ struct Site {
 
 /// The framework's translucent draws (render-order.md "Material inventory").
 const SITES: &[Site] = &[
+    Site { file: "sf_fx_bevy/src/effects.rs", what: "particle effects from text files (bevy_hanabi cards, blended or added; the same volume, `particle_fog_text`)", fog: Fog::Own, placement: Placement::World, violation: None },
     Site { file: "sf_lod_bevy/src/materials.rs", what: "LightSpriteMaterial (additive distant light glows) and BlendProxyMaterial (blended far-field proxies, B5a)", fog: Fog::Froxel, placement: Placement::World, violation: None },
     Site { file: "sf_precip_bevy/src/lib.rs", what: "PrecipMaterial (camera-wrapped rain/snow boxes)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
     Site { file: "sf_surface_bevy/src/kickup.rs", what: "KickupMaterial (shader-flown snow/ash puffs, one fixed mesh)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
@@ -222,7 +223,8 @@ fn every_translucent_is_fogged_or_a_tracked_violation() {
                 let krate = site.file.split('/').next().unwrap_or_default();
                 let mut files = Vec::new();
                 rust_files(&root.join(krate).join("src"), &mut files);
-                let fogged = files.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.to_lowercase().contains("froxel")));
+                // Itself, or through the text particle effects share (`particle_fog_text` reads the same volume).
+                let fogged = files.iter().any(|f| fs::read_to_string(f).is_ok_and(|t| t.to_lowercase().contains("froxel") || t.contains("::particle_fog_text()")));
                 if !fogged {
                     errors.push(format!("{}: declared fogged ({:?}) but its crate never references the froxel volume", site.file, site.fog));
                 }
