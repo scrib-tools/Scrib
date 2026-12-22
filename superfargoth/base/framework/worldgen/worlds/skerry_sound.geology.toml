@@ -1,0 +1,50 @@
+# Rock units of Skerry Sound (made up; format sf_worldgen::geology). Hardness and k: Guess; repose angles as the
+# usual rock face (60-75 deg) and scree (32-36 deg) ranges.
+shares = { gneiss = 0.6, slate = 0.4 }
+values = { unit_cell_m = 900, unit_warp_m = 260 }
+
+[[unit]]
+name = "gneiss"
+hardness = 0.9
+k = 0.45
+layered = false
+dip_mode = "surface"
+repose_hard_deg = 72.0
+repose_soft_deg = 36.0
+outcrop = true
+
+[[unit]]
+name = "greenstone"
+hardness = 0.8
+k = 0.7
+layered = true
+bed_m = [6.0, 20.0]
+soft_bed_share = 0.15
+dip_deg = 28.0
+dip_mode = { fixed = { azimuth_deg = 285.0 } }
+repose_hard_deg = 70.0
+repose_soft_deg = 35.0
+outcrop = true
+
+[[unit]]
+name = "slate"
+hardness = 0.5
+k = 1.5
+layered = true
+bed_m = [1.0, 5.0]
+soft_bed_share = 0.4
+dip_deg = 35.0
+dip_mode = { fixed = { azimuth_deg = 285.0 } }
+repose_hard_deg = 62.0
+repose_soft_deg = 34.0
+outcrop = true
+
+[[unit]]
+name = "till"
+hardness = 0.1
+k = 3.0
+layered = false
+dip_mode = "surface"
+repose_hard_deg = 36.0
+repose_soft_deg = 32.0
+outcrop = false

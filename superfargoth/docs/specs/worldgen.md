@@ -318,6 +318,30 @@ plateau) as a framework example, with no game data.
 **Later (not planned):** road re-routing, the Ghostfence ring, settlement growth along roads, the editor UI, the
 travel network at scale.
 
+## World from a sketch (WG-G1; part A as built 2026-12-22, part B open)
+
+`scrib-worldgen world <recipe.toml> [--seed N] [--out DIR] [--threads N] [--set group.name=v]..` (`sf_worldgen::world`):
+one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `regions.png/.json`, `geology/`, `climate/`,
+`recipe.toml`, `geology.toml`, `hillshade.png`, `world.json` (format, name, seed, start, blake3 per file, statistics) and
+`timings.json` (the only file that is not hashed). Shipped: `superfargoth/base/framework/worldgen/worlds/*.world.toml`.
+
+- **Words:** `[ground]`, `[[region]]` (polygon, blend, relief, erodibility, rock shares, climate shift, fault and cliff
+  knobs), `[coast]`, `[[ridge]]` (uplift), `[[trough]]`, `[[bed]]`, `[[scarp]]`, `[values]` over the declared `world.*`,
+  `cliffs.*`, `place.*`, `geology.*`, `climate.*`. One more landform use needs: a file.
+- **Ground** (decided by the agents, owner to confirm): the geology map is drawn first, so each rock unit's `k` steers the
+  erosion that later carries it. `lem` at 32 m with a 1 km margin: 4 steady rounds rescale each region's uplift to its
+  relief, then a young run (rough start, uplift / 0.8, stopped at that relief) for WG-S5 D3's reason; 8 steps on the
+  output grid; troughs, beds; then `apply_cliffs` and `place`. The coast is a function of the sketch, not of a grid.
+- **Trough:** `floor + wall (d / W)^b`, the ground cut to it; a floor under the sea is a fjord and base level from the
+  start. `b` 2 after Svensson 1959 (U: seen in a search summary only; it also gives 1.54 for Fiordland's glacial valleys).
+- **Bed:** a monotone height map: a cliff under the bed's top, flat ground on it (mesas, steps). Own form, no source.
+- **Part B, not built:** species files, rocks and forest in the same command, their density / clumping / exclusion tests,
+  and a per-stage cache. Port `mw_worldgen::flora` `with_rules`, `calibration`, `winners`, `product_inputs`,
+  `scatter_cached` without its learned slots: prior 1, `RockGround` over `GeologyGrid`, `WaterMask::new` when `water.json`
+  exists else `::sea`, clearings as the exclusion closure. Name the species file in the recipe, copy it to
+  `scatter_species.toml` in the folder, and add `scatter/` to `world::file_hashes`.
+- **Known gap:** the output has hollows without water (no `water.json` yet).
+
 ## Open questions
 
 WG-R1 proposed answers, now in the constraints and pipeline; WG-0 confirms them: determinism authority (CPU macro,
