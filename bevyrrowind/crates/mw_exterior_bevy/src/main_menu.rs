@@ -592,10 +592,10 @@ pub(crate) mod tests {
     use sf_app_bevy::bevy_state::prelude::State;
     use sf_save_bevy::sf_save::SaveReason;
     use sf_save_bevy::{LoadDone, SaveDone, SaveRequest, SfSavePlugin};
-    use sf_ui_screens::SaveLoadScreen;
+    use sf_ui_screens::{MainMenuParts, SaveLoadScreen};
 
     use super::*;
-    use crate::pause_menu::tests::{app_with, frames, open, paused, roots, tap};
+    use crate::pause_menu::tests::{app_with, app_with_first, frames, open, paused, roots, tap};
     use crate::pause_menu::{HUD, OPTIONS as OPTIONS_SCREEN, PAUSE};
 
     /// The files of the finished loads.
@@ -1169,6 +1169,59 @@ pub(crate) mod tests {
         let mut app = release_with_vfs(&[], false);
         assert!(backdrop(&mut app).is_none());
         assert!(open(&app, MAIN_MENU));
+    }
+
+    /// The shipped sheet as the game serves it, through the real cascade: no rule is refused, and the menu's `--menu-*`
+    /// tokens (shares of the screen's height) reach the text, the padding and the scrim. The test window is 1600x1000.
+    #[test]
+    fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
+        use bevy::text::RemSize;
+        use bevy::ui::{BackgroundGradient, Gradient};
+
+        let vfs = std::sync::Arc::new(Vfs::builder().mount(mw_boot_bevy::ui_theme::source(None)).build());
+        let mut app = app_with_first(
+            |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
+            |app| {
+                let mut db = RecordDb::new();
+                sf_ui::register_kinds(&mut db).expect("UI kinds");
+                let base = db.add_source("base", &[]);
+                sf_records::apply_record_file(&mut db, base, mw_boot_bevy::ui_theme::THEME_RECORD, sf_records::RecordFormat::Toml).expect("theme");
+                app.world_mut().resource_mut::<UiRegistryRes>().0.extend_themes(&UiRegistry::build(&db).0);
+                // The cascade reads the windows' messages.
+                app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
+                mw_boot_bevy::ui_theme::add(app);
+                app.add_plugins(AppPhasePlugin::default());
+                add(app, true);
+            },
+        );
+        let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+        let entry = app.world().get::<MainMenuParts>(root).expect("the menu is drawn").entry(NEW_GAME).expect("New game");
+        let label = app.world().get::<Children>(entry).expect("its label")[0];
+        let font_px = |app: &App| app.world().get::<TextFont>(label).expect("text").font_size.eval(Vec2::new(1600.0, 1000.0), RemSize::default());
+        // The sheet loads on the IO pool.
+        for _ in 0..1000 {
+            app.update();
+            if (font_px(&app) - 37.0).abs() < 1e-3 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!((font_px(&app) - 37.0).abs() < 1e-3, "3.7vh, not {}", font_px(&app));
+        frames(&mut app, 3);
+
+        let node = |e: Entity| app.world().get::<ComputedNode>(e).expect("laid out");
+        assert!((node(entry).size().y - 55.6).abs() < 1.0, "an entry is 5.56vh high: {}", node(entry).size());
+        let inset = node(root).padding;
+        assert!((inset.min_inset.x - 89.0).abs() < 0.01 && (inset.max_inset.y - 50.0).abs() < 0.01, "var() in the padding: {inset:?}");
+
+        let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
+        let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map(|(_, g)| g.0.clone()).unwrap_or_else(|| panic!("{name}: no gradient"));
+        let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
+        assert_eq!(scrim.stops.iter().map(|s| s.point).collect::<Vec<_>>(), [Val::Vh(0.0), Val::Vh(69.0), Val::Vh(110.0)]);
+        let alpha: Vec<f32> = scrim.stops.iter().map(|s| s.color.alpha()).collect();
+        assert!((alpha[0] - 0.84).abs() < 0.01 && (alpha[1] - 0.84).abs() < 0.01 && alpha[2].abs() < 0.01, "{alpha:?}");
+        let issues = &app.world().resource::<sf_ui_css::UiCssReport>().issues;
+        assert!(issues.is_empty(), "{issues:?}");
     }
 
     #[test]

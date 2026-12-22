@@ -465,7 +465,13 @@ pub(crate) mod tests {
 
     /// The test app, `extra` added before it finishes.
     pub(crate) fn app_with(extra: impl FnOnce(&mut App)) -> App {
+        app_with_first(|_| {}, extra)
+    }
+
+    /// [`app_with`], with `first` before every plugin (asset sources).
+    pub(crate) fn app_with_first(first: impl FnOnce(&mut App), extra: impl FnOnce(&mut App)) -> App {
         let mut app = App::new();
+        first(&mut app);
         app.add_plugins((
             MinimalPlugins,
             TransformPlugin,

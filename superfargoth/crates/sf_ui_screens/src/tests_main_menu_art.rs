@@ -155,7 +155,7 @@ fn one_entry_is_lit_whatever_moves_the_focus() {
     let point = |ui: &mut Ui, id: &str| {
         let entity = main_menu_parts(ui, root).entry(id).unwrap();
         let (pointer, hit) = pointer_hit(ui);
-        ui.world_mut().trigger(bevy_picking::events::PointerMove { entity, pointer, hit, delta: Vec2::X });
+        ui.world_mut().trigger(PointerMove { entity, pointer, hit, delta: Vec2::X });
         ui.frames(2);
     };
     point(&mut ui, "options");

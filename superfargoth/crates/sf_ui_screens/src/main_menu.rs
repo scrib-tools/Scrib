@@ -809,9 +809,16 @@ pub(crate) fn sync_main_menu(
                     continue;
                 };
                 let on = lit.as_ref() == Some(id);
-                commands.entity(button).insert(entry_class(id, entry.enabled, entry.images.is_some(), on));
+                commands.entity(button).insert(entry_class(
+                    id,
+                    entry.enabled,
+                    entry.images.is_some(),
+                    on,
+                ));
                 commands.queue(move |world: &mut World| {
-                    let marker = world.get::<MainMenuEntryArt>(button).map(MainMenuEntryArt::marker);
+                    let marker = world
+                        .get::<MainMenuEntryArt>(button)
+                        .map(MainMenuEntryArt::marker);
                     if let Some(mut node) = marker.and_then(|m| world.get_mut::<Node>(m)) {
                         show(&mut node, on);
                     }
@@ -891,13 +898,17 @@ pub(crate) fn on_main_menu_point(
     if !on_target(moved.entity, &parents, &roots, &stack) {
         return;
     }
-    let Some(mut screen) = screen_of(moved.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok()) else {
+    let Some(mut screen) = screen_of(moved.entity, &parents, |e| screens.contains(e))
+        .and_then(|e| screens.get_mut(e).ok())
+    else {
         return;
     };
     let at = match kind {
         MainMenuPart::Yes if screen.asking => MainMenuFocus::Confirm(0),
         MainMenuPart::No if screen.asking => MainMenuFocus::Confirm(1),
-        MainMenuPart::Entry(id) if !screen.asking && screen.model.is_enabled(id) => MainMenuFocus::Entry(id.clone()),
+        MainMenuPart::Entry(id) if !screen.asking && screen.model.is_enabled(id) => {
+            MainMenuFocus::Entry(id.clone())
+        }
         _ => return,
     };
     if screen.focus != at {
