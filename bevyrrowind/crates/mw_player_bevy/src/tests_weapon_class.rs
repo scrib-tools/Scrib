@@ -52,13 +52,13 @@ fn the_shipped_classes_cover_every_weapon_type_and_only_launchers_leave_the_swor
     let combat = PlayerCombat::new(Some(sheet.clone()), &clips(player_slots()), &mw_combat::windows::WindowParams::default());
     let words: Vec<&str> = std::iter::once("none").chain(TYPES.map(defense::type_word)).collect();
     assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>(), WEAPON_TYPES.iter().collect(), "the file's words are the record types");
-    for (ranged, own) in [(false, vec![]), (true, vec!["bow", "crossbow"])] {
+    for (ranged, own) in [(false, vec![]), (true, vec!["bow", "crossbow", "thrown"])] {
         let of = |w: &str| &combat.classes[combat.class_of(w, ranged)];
         assert_eq!(words.iter().copied().filter(|w| of(w).sheet.key != sheet.key).collect::<Vec<_>>(), own, "ranged {ranged}");
         assert_eq!(words.iter().copied().filter(|w| of(w).shoots()).collect::<Vec<_>>(), own, "ranged {ranged}");
     }
     assert!(combat.class_of("long_blade_1h", false) > 0 && combat.class_of("bow", false) == 0, "off, bows take the default row");
-    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow", "crossbow"]);
+    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow", "crossbow", "thrown"]);
 }
 
 /// A row `zorp` for bows, its sheet and clips made up: the bow plays them, the blade the default; a change waits for

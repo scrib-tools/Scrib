@@ -1,11 +1,14 @@
-//! The player's arrows (superfargoth combat-delivery.md "Ranged sheet"): from the equipped ammunition over the flight to the
-//! hit. The bow's sheet draws and lets go (`sf_combat_bevy::ShotReleased`); this module does the rest.
+//! The player's shots (superfargoth combat-delivery.md "Ranged sheet"): from the equipped ammunition over the flight to the
+//! hit. The launcher's sheet draws and lets go (`sf_combat_bevy::ShotReleased`); this module does the rest.
 //!
 //! - **Switch**: `mw.combat.ranged.enabled` ([`mw_combat::ranged::ENABLED`]), read where the weapon's class is chosen
 //!   (`mw_player_bevy::combat`). A draw or a flight under way when it goes off is finished here.
 //! - **Ammunition** ([`ready`]): the piece in the ammunition slot, when its type is one the held weapon's class shoots
 //!   (`combat/weapon_classes.ron` `ammo`), is the player's [`ReadiedShot`]; without one the draw is withheld and the press says
 //!   why ([`refuse`]). One piece leaves the stack as the shot does, never earlier.
+//! - **Thrown**: a class with `own_ammo` shoots the weapon in the main hand itself, from that very stack. It is offered only while it
+//!   is the weapon the draw began with ([`Wielded`]): one swapped in meanwhile is not thrown by the old draw. The last piece of
+//!   the stack leaves the hand bare, whatever else the inventory holds of it; the default class plays once the throw has ended.
 //! - **Launch** ([`loose`]): from `mw.combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
 //!   the shooter and the arrow; at the command's aim ([`mw_player_bevy::shot_aim`]), else along its view ([`sf_combat::shot_direction`]). How it flies: the
 //!   `sf.combat.projectile` record named after the ammunition, else after its type. What it is worth is fixed here
@@ -26,6 +29,7 @@ use bevy_math::Vec3;
 use mw_actors::equip::gmst;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_combat::ranged;
+use mw_combat::weapon_classes::WeaponClass;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_player_bevy::combat::{ArmedClass, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
 use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_stats};
@@ -48,6 +52,7 @@ use tes3::esp::Weapon;
 
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
+use crate::shot_look::LeftHand;
 use crate::stats::MwStats;
 
 /// The live values of `mw.combat.ranged.promote_wait_s`, `mw.combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
@@ -135,10 +140,15 @@ fn launcher<'a>(combat: Option<&'a PlayerCombat>, wielded: &Wielded) -> Option<&
     combat?.classes.get(wielded.class).filter(|c| c.shoots())
 }
 
-/// The record in the ammunition slot.
-fn equipped<'a>(rpg: &Rpg, records: &'a ItemRecords) -> Option<(RecordId, &'a Weapon)> {
+/// Where `class` takes its ammunition from.
+fn supply(class: &WeaponClass) -> MwSlot {
+    if class.own_ammo { MwSlot::CarriedRight } else { MwSlot::Ammunition }
+}
+
+/// The record in `slot`.
+fn equipped<'a>(rpg: &Rpg, records: &'a ItemRecords, slot: MwSlot) -> Option<(RecordId, &'a Weapon)> {
     let loadout = &rpg.state.pc.loadout;
-    let item = &loadout.inventory().get(loadout.slot(MwSlot::Ammunition.id())?)?.item;
+    let item = &loadout.inventory().get(loadout.slot(slot.id())?)?.item;
     Some((item.clone(), records.0.get::<Weapon>(item)?))
 }
 
@@ -151,8 +161,9 @@ fn ready(
 ) {
     for (body, wielded, readied) in &mut bodies {
         let ammo = launcher(combat.as_deref(), wielded).zip(rpg.as_ref()).and_then(|(class, rpg)| {
-            let (id, ammo) = equipped(rpg, &records)?;
-            class.row.ammo.iter().any(|t| t == type_word(ammo.data.weapon_type)).then_some(id)
+            let (id, ammo) = equipped(rpg, &records, supply(&class.row))?;
+            let fits = if class.row.own_ammo { wielded.weapon.as_ref() == Some(&id) } else { class.row.ammo.iter().any(|t| t == type_word(ammo.data.weapon_type)) };
+            fits.then_some(id)
         });
         let next = ReadiedShot { ammo };
         match readied {
@@ -162,7 +173,7 @@ fn ready(
     }
 }
 
-/// A press of an attack that has nothing to shoot says why.
+/// A press of an attack that has nothing to shoot says why. A thrown weapon has no words: the hand is empty, or changing.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refuse(
     (combat, rpg, records): (Option<Res<PlayerCombat>>, Option<Res<Rpg>>, Res<ItemRecords>),
@@ -173,8 +184,8 @@ fn refuse(
     let (Some(rpg), Some(mut toasts)) = (rpg, toasts) else { return };
     for (character, stance, wielded, readied) in &bodies {
         let pressed = [ActionClass::Light, ActionClass::Heavy].iter().any(|c| character.command.pressed(*c));
-        if pressed && *stance == Stance::Drawn && readied.ammo.is_none() && launcher(combat.as_deref(), wielded).is_some() {
-            let key = if equipped(&rpg, &records).is_some() { "shot-wrong-ammo" } else { "shot-no-ammo" };
+        if pressed && *stance == Stance::Drawn && readied.ammo.is_none() && launcher(combat.as_deref(), wielded).is_some_and(|c| !c.row.own_ammo) {
+            let key = if equipped(&rpg, &records, MwSlot::Ammunition).is_some() { "shot-wrong-ammo" } else { "shot-no-ammo" };
             toasts.push(crate::level_up::tr(localizer.as_deref().map(|l| &l.0), key, &[]));
         }
     }
@@ -185,6 +196,7 @@ fn refuse(
 struct Making<'w, 's> {
     settings: Res<'w, ShotSettings>,
     aim: Res<'w, ShotAimSettings>,
+    combat: Option<Res<'w, PlayerCombat>>,
     records: Res<'w, ItemRecords>,
     live: Option<Res<'w, LiveRecords>>,
     defense: Option<Res<'w, DefenseRecords>>,
@@ -196,16 +208,17 @@ struct Making<'w, 's> {
 }
 
 impl Making<'_, '_> {
-    /// The flight and what it lands, its token still 0; the reason when there is none.
-    fn shot(&self, r: &ShotReleased) -> Result<(Launch, Flying), &'static str> {
+    /// The flight and what it lands, its token still 0, and the class that shot it; the reason when there is none.
+    fn shot(&self, r: &ShotReleased) -> Result<(Launch, Flying, &WeaponClass), &'static str> {
         let (character, body, combatant, wielded, readied) = self.shooters.get(r.who).map_err(|_| "its shooter is no player")?;
         let ammo = readied.ammo.as_ref().ok_or("no ammunition left")?;
+        let class = &launcher(self.combat.as_deref(), wielded).ok_or("no launcher in hand")?.row;
         let db = self.live.as_ref().map_or(&self.records.0, |l| &l.0);
         let weapon = |id: &RecordId| self.records.0.get::<Weapon>(id);
         let bow = wielded.weapon.as_ref().and_then(weapon).ok_or("no launcher in hand")?;
         let arrow = weapon(ammo).ok_or("no record of its ammunition")?;
         let spec = db.get::<ProjectileSpec>(ammo).or_else(|| db.get(&RecordId::new(type_word(arrow.data.weapon_type)))).ok_or("no record says how it flies")?;
-        let units = || ranged::speed_units(ranged::SPEED_GMSTS.map(|(name, default)| gmst(db, name, default)), r.strength);
+        let units = || ranged::speed_units(ranged::speed_gmsts(class.own_ammo).map(|(name, default)| gmst(db, name, default)), r.strength);
         let speed = spec.own_speed_at(r.strength).unwrap_or_else(|| mw_world::convert::meters(units()));
         if speed <= 0.0 {
             return Err("its speed is 0");
@@ -221,13 +234,14 @@ impl Making<'_, '_> {
         let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.settings.min_point_m);
         let spec = ProjectileSpec { gravity_scale: spec.gravity_scale * self.settings.gravity_mult, ..spec.clone() };
         let launch = Launch { token: 0, owner: character.id, spec, from, vel: dir * speed, burst_m: 0.0 };
-        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }))
+        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }, class))
     }
 }
 
 /// Launches what the player let go and spends the piece (module docs, "Launch").
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn loose(
+    mut commands: Commands,
     mut released: MessageReader<ShotReleased>,
     making: Making,
     projectiles: Option<Res<Projectiles>>,
@@ -241,11 +255,14 @@ fn loose(
         return;
     };
     for r in released.read() {
-        let made = making.shot(r).and_then(|made| {
+        let made = making.shot(r).and_then(|(launch, flying, class)| {
             let loadout = &mut rpg.state.pc.loadout;
-            let stack = loadout.slot(MwSlot::Ammunition.id()).ok_or("nothing in the ammunition slot")?;
+            let stack = loadout.slot(supply(class).id()).ok_or("nothing in its ammunition's slot")?;
             loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
-            Ok(made)
+            if class.own_ammo {
+                commands.entity(r.who).insert(LeftHand { item: flying.ammo.clone(), by: r.mov });
+            }
+            Ok((launch, flying))
         });
         match made {
             Ok((launch, flying)) => {

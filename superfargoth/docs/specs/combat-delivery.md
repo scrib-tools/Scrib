@@ -198,7 +198,17 @@ game sheet draws yet and nothing launches a shot.
   - The ring shows the reload closing in, aiming or not, then vanishes, or stays closed in the full colour while aiming.
   - Guesses: the 2.5 s, the bolt's flight (the arrow's numbers), stamina and slowdown (the bow's). No source was opened for how games let a crossbow
     be held or clicked, nor for a reload that starts by itself. The clip's own reload motion in the loose is unchecked on an install.
-- Not yet: throwing weapons, an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
+- **Throwing weapons** (S6, second part, 2026-12-22; decided by the agents, owner to confirm; never seen): `thrown.ron`, a class row and the record
+  `thrown`, behind the same switch; off, they swing as the sword does. The class row's `own_ammo` makes the held weapon its own ammunition.
+  - Hold draws, letting go throws. A click throws too (`commit`), at the least draw and half strength: that draw is 0.133 s, longer than a quick
+    click, which would often do nothing. So letting go never keeps the piece; a dodge, a lost button (menu) or a load does.
+  - One piece leaves the main hand's stack at the release. A weapon swapped in during the draw is not thrown, and nothing is spent. After the last
+    piece the hands are bare and the default class plays once the throw has ended, also when another stack of the same weapon is in the pack.
+  - Damage: launcher and ammunition are the same record, so its range counts twice. Speed: `fThrownWeaponMinSpeed` to `MaxSpeed` (fallback 300 and
+    1000 units/s, 4.3 to 14.3 m/s; not checked on an install), unless the projectile record has its own.
+  - The hand's prop, and the first-person arms' copy, is hidden from the release until the throw's move ends or the next draw starts.
+  - Guesses: `floor` 0.5, gravity 0.2 (an arrow has 0.35), stamina, slowdown, 0.4 s between throws. It flies as an arrow does, no spin.
+- Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

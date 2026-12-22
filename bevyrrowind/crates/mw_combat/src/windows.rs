@@ -631,6 +631,23 @@ mod tests {
         assert!(sheet.rules.iter().any(|r| r.commit && r.hold));
     }
 
+    /// Throwing weapons (combat-clips.md: 0.133 / 0.200 / 0.333 s): a click throws at the least draw, a hold a moment longer is full.
+    #[test]
+    fn the_thrown_sheet_cooks_its_draw_and_loose_from_the_keys() {
+        let mut def = crate::read_sheet(&crate::shipped_sheet("thrown").unwrap(), &crate::shipped_sheet).expect("thrown.ron and what it includes");
+        let authored = def.clone();
+        let keys = ShotKeys { min_attack: 0.133, max_attack: 0.2, release: 0.133, loose_len: 1.0 };
+        assert_eq!(cook_shot(&mut def, &|d, l| ((d, l) == ("shoot.thrown.draw", "shoot.thrown.loose")).then_some(keys), &WindowParams::default()), ["draw"]);
+        assert_eq!(def.moves["draw"], authored.moves["draw"]);
+        assert!(approx_windows(&def.moves["loose"].windows, &authored.moves["loose"].windows), "{:?}", def.moves["loose"].windows);
+        assert_eq!(def.moves["loose"].hits, authored.moves["loose"].hits);
+        let sheet = sf_combat::compile(&def, &|_| Some(1.4)).expect("compiles");
+        assert!(sheet.warnings.is_empty(), "{:?}", sheet.warnings);
+        let draw = sheet.moves.moves[&sheet.rule_key("draw")].draw.unwrap();
+        assert!((draw.strength(draw.min) - 0.5).abs() < 1e-6 && draw.strength(draw.full) >= 1.0 && draw.reload == sf_action::ClockTime::ZERO);
+        assert!(sheet.rules.iter().any(|r| r.commit && r.hold));
+    }
+
     fn one_hand_slash() -> Vec<(f32, &'static str)> {
         let s = 10.0;
         vec![

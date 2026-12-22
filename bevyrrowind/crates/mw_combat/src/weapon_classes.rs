@@ -32,6 +32,9 @@ pub struct WeaponClass {
     /// the default row).
     #[serde(default)]
     pub ammo: Vec<String>,
+    /// It shoots the held weapon itself, a piece at a time: a launcher that needs no [`Self::ammo`].
+    #[serde(default)]
+    pub own_ammo: bool,
     /// The sheet file's name in `combat/movesets/` ([`sheet_path`]).
     pub sheet: String,
     /// The draw clip's slot; its attach key puts the weapon in the hand.
@@ -41,10 +44,10 @@ pub struct WeaponClass {
 }
 
 impl WeaponClass {
-    /// Its weapons need ammunition.
+    /// Its weapons shoot: ammunition, or themselves.
     #[must_use]
     pub fn launcher(&self) -> bool {
-        !self.ammo.is_empty()
+        self.own_ammo || !self.ammo.is_empty()
     }
 }
 
@@ -124,6 +127,7 @@ mod tests {
         for (class, ammo) in [("bow", "arrow"), ("crossbow", "bolt")] {
             assert_eq!((&t.classes[class].types[..], &t.classes[class].ammo[..]), (&[class.to_owned()][..], &[ammo.to_owned()][..]));
         }
+        assert_eq!(t.classes.iter().filter(|(_, c)| c.own_ammo).map(|(n, c)| (n.as_str(), c.types.join(" "), c.ammo.len())).collect::<Vec<_>>(), [("thrown", "thrown".to_owned(), 0)]);
     }
 
     #[test]

@@ -172,10 +172,13 @@ struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is droppe
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
-(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
+(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one).
+A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supply` in `shot.rs` picks that stack, only while it is the
+`Wielded` one; `LeftHand` (`shot_look.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
+`arm` goes back to the default class. Seen in scene `level-archery`.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
-`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow and crossbow play the sword sheet) and waits for the
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow, crossbow and thrown play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in

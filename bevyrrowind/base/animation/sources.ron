@@ -646,6 +646,22 @@
       root: Progress,
       fallback: Clip("Crossbow@shoot.loose"),
     ),
+    // Throwing weapons (`thrown.ron`).
+    "shoot.thrown.draw": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("ThrowWeapon@shoot.draw"),
+    ),
+    "shoot.thrown.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("ThrowWeapon@shoot.hold"),
+    ),
+    "shoot.thrown.loose": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("ThrowWeapon@shoot.loose"),
+    ),
     // Rolls: Morrowind has none, so no fallback (a roll without a clip refuses the move).
     "dodge.roll.fwd": (
       graph: "humanoid",

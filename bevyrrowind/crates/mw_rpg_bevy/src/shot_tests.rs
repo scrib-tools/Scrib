@@ -1,5 +1,6 @@
 //! The player shoots, end to end and headless: held attack, release, flight, hit, one piece less, on made-up records: the
-//! bow `bent_stick` (2-10), the crossbow `cranked_stick` (3-8), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig` (1-5). The shipped bow sheet and weapon classes
+//! bow `bent_stick` (2-10), the crossbow `cranked_stick` (3-8), the arrow `blunt_twig` (1-5) and the bolt `wrong_twig` (1-5). What is
+//! thrown: [`throw`]. The shipped bow sheet and weapon classes
 //! play, with made-up clip lengths; the projectile record is the shipped file's.
 
 #![allow(clippy::float_cmp)] // nothing lost is exactly 0
@@ -46,6 +47,9 @@ use crate::inventory::ItemRecords;
 use crate::item_use::UseItemRequest;
 use crate::shot::ShotsInFlight;
 
+#[path = "throw_tests.rs"]
+mod throw;
+
 /// Flat ground at 0 and a wall across `z`, if any.
 #[derive(Resource, Default)]
 pub(crate) struct Yard(pub(crate) Option<f32>);
@@ -70,6 +74,8 @@ fn records() -> Arc<RecordDb> {
         ("cranked_stick", WeaponType::MarksmanCrossbow, 3, 8),
         ("blunt_twig", WeaponType::Arrow, 1, 5),
         ("wrong_twig", WeaponType::Bolt, 1, 5),
+        ("flung_stick", WeaponType::MarksmanThrown, 2, 4),
+        ("other_flung_stick", WeaponType::MarksmanThrown, 9, 9),
     ] {
         let data = WeaponData { weapon_type, chop_min, chop_max, ..Default::default() };
         db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
