@@ -1232,6 +1232,7 @@ impl Rpg {
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
             ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
+            ResultEffect::Activate { .. } | ResultEffect::ShowRestMenu { .. } => {}
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events

@@ -4,6 +4,7 @@
 //! the game's [`MwResults`] over a host [`MwWorld`]) and defines Morrowind's equipment slots
 //! ([`MwEquipRules`]). The PC stat filter functions read the host's sheets ([`MwSheets`]).
 
+mod activation;
 /// The game API scripts run against (scripting-adapter.md "The game API").
 pub mod api;
 mod barter;
@@ -62,6 +63,7 @@ pub use rules::{
     CompileStats, MwFacts, MwKey, MwRules, PackRuleError, SERVICE_REFUSAL_CONCEPT, VOICE_CONCEPTS, voice_concept,
 };
 pub use result::{ResultCall, ResultEffect, ResultError, ResultRunner, Target};
+pub use activation::{ActivationFlags, UseRule, UseVerb};
 pub use api::{Checkpoint, CrimeCall, GameOp, GameRun, GameView, MwWorld, ScriptVar};
 pub use runner::{MwResultRunner, MwResults, ResultReport, ResultState, WorldEnv};
 pub use script_ai::{AiPush, MwAi, NoAi};
@@ -86,6 +88,8 @@ pub use mw_script::ast::VarType;
 
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod tests_activation;
 #[cfg(test)]
 mod runner_tests;
 #[cfg(test)]
