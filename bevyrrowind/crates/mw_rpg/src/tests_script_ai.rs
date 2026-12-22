@@ -55,8 +55,8 @@ impl MwWorld for World {
     }
 }
 
-/// The run's AI ops and captured locals.
-fn run(world: &World, script: &str) -> (Vec<(Target, AiPush)>, HashMap<String, f32>) {
+/// The run's effects.
+fn effects(world: &World, script: &str) -> Vec<GameOp> {
     let (rpg, pc) = (WorldRpg::default(), CharacterRpg::default());
     let mut results = MwResults::new();
     let ctx = ConversationCtx {
@@ -71,8 +71,13 @@ fn run(world: &World, script: &str) -> (Vec<(Target, AiPush)>, HashMap<String, f
         .run(ResultCall { ctx: &ctx, topic: &topic, response: &response, script })
         .unwrap();
     assert!(results.drain_reports().is_empty(), "AI functions are never unhandled");
+    effects
+}
+
+/// The run's AI ops and captured locals.
+fn run(world: &World, script: &str) -> (Vec<(Target, AiPush)>, HashMap<String, f32>) {
     let (mut pushes, mut locals) = (Vec::new(), HashMap::new());
-    for e in effects {
+    for e in effects(world, script) {
         match e {
             GameOp::Ai { target, push } => pushes.push((target, push)),
             GameOp::SetLocal { name, value, .. } => {
@@ -156,6 +161,24 @@ fn ref_pushes_target_the_ref_and_never_the_player() {
         "\"Arrille\"->AITravel 1 2 3 1\nplayer->AITravel 4 5 6\nplayer->AIWander 0 0 0",
     );
     assert_eq!(pushes, [(Target::Actor(id("arrille")), AiPush::Travel { to: [1.0, 2.0, 3.0], repeat: true })]);
+}
+
+/// `StartCombat` names whom, `StopCombat` nobody (a target written there is ignored); the player takes no orders.
+#[test]
+fn fight_orders_become_fight_ops() {
+    let script = "StartCombat Player\n\"sela\"->StartCombat \"Tamo\"\nStopCombat\n\"sela\"->StopCombat player\n\
+                  player->StartCombat \"sela\"\nplayer->StopCombat";
+    let fight = |target: Target, on: Option<Target>| GameOp::Fight { target, on };
+    let sela = || Target::Actor(id("sela"));
+    assert_eq!(
+        effects(&World { with_ai: false }, script),
+        [
+            fight(Target::Speaker, Some(Target::Player)),
+            fight(sela(), Some(Target::Actor(id("tamo")))),
+            fight(Target::Speaker, None),
+            fight(sela(), None),
+        ]
+    );
 }
 
 #[test]

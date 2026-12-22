@@ -156,7 +156,7 @@ Records' AI_W/AI_T/AI_E/AI_F/AI_A (with CNDT cells) and the MWScript functions p
 | `AI_E` / `AIEscort(Cell)` | `Escort { who, to }` | lead; wait when the escorted falls behind; resume | arrival or duration (`aiescort.cpp`) |
 | `AI_F` / `AIFollow(Cell)` | `Follow(who)` (`PlayerId` resolved to `PlayerKey`) | spacing at distance (as built: `mw_walkers_bevy/src/follow.rs`), through doors (`followTargetThroughDoors`, as built: `mw_walkers_bevy/src/follow_doors.rs`) | duration, or near the end point: in the named cell, outside when none is named (`aifollow.cpp`); a script's end point lives in `FollowEnds` and saves as `mw/follow_ends` v1 |
 | `AI_A` / `AIActivate obj` | `Use(PlacementId)` | approach (slot if any), fire activation | activated (`aiactivate.cpp`) |
-| `StartCombat` / Fight | *Combat* drive target | C6 operators | `StopCombat`, death, target lost |
+| `StartCombat` / Fight | *Combat* drive target (as built: `AiHostilities` entry, `mw_walkers_bevy/src/script_fights.rs`) | C6 operators | `StopCombat`, death, target lost |
 | Pursue (guards), AvoidDoor, Face, Cast, Breathe | operators or drives (`aipursue.cpp`, `aiavoiddoor.cpp`, `aiface.cpp`, `aicast.cpp`, `aibreathe.cpp`) | modern | as OpenMW |
 
 AI_E/AI_F framework side (slots, catch-up, commands, Classic `FollowRules` with `commandable: false`): [followers.md](../../../superfargoth/docs/specs/followers.md).
@@ -197,7 +197,7 @@ As built (MA2d3, 2026-11-26): `player` = `ActorKey::player(HOST_KEY)` (`sf_ids`:
 
 **MWScript** (`mw_script/src/functions.txt`: "AI, combat" block, `Get/Set/Mod{$AISTATS}` 188-190, `GetLineOfSight`
 90; "later" or "stub" today): `AIWander`, `AITravel`, `AIEscort(Cell)`, `AIFollow(Cell)`, `AIActivate` push
-directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `StartCombat`/`StopCombat`, `GetTarget`,
+directives; `GetAIPackageDone`, `GetCurrentAIPackage` read the stack (MA2); `StartCombat`/`StopCombat` (as built 2026-12-22: `GameOp::Fight` -> `ScriptFight`), `GetTarget`,
 `GetAttacked`, `Face` (MA2/MA10); `GetDetected` (awareness) and `GetLineOfSight` (perception via `portal_query`)
 (MA5); `Get/Set/ModHello|Fight|Flee|Alarm` on the sheet (MA4; as built MA4b 2026-11-26: Get = modified, Set/Mod write
 this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a negative base reads 0); crime's `PayFine`, `PayFineThief`, `GoToJail` (crime-adapter A3; MA6 only routes guards).

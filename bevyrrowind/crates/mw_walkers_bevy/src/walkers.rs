@@ -2313,6 +2313,10 @@ mod use_verb_tests;
 mod script_ai_tests;
 
 #[cfg(test)]
+#[path = "script_fights_tests.rs"]
+mod script_fights_tests;
+
+#[cfg(test)]
 #[path = "greeting_tests.rs"]
 mod greeting_tests;
 

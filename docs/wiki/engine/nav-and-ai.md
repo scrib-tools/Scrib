@@ -186,6 +186,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   while its Fight rating would make it attack from where it stands (`mw_walkers_bevy/src/fight_sight.rs` `watch_whom_it_would_fight`, mark `Aggressive`); once Alerted,
   `hostile_on_sight` makes it hostile. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
   the walkers' `ReactState` rule, through `NpcLook`).
+- **Fights by script** (`StartCombat` / `StopCombat`; `mw_walkers_bevy/src/script_fights.rs`, one message `ScriptFight`, after Damage and before the
+  combat decision): a start is a `Script` entry in `AiHostilities` plus Alerted at the target's feet, as a blow does, so someone looking away engages;
+  already hostile, dead or absent = nothing. A stop drops the actor's fights on both sides, and both forget each other (`AwarenessMeter::forget`), so a
+  follower follows on instead of searching. Gap: actor against actor does not come to blows (only the player is a sight target, and a walker's blows
+  need a fighter opposite); allies neither join nor stop with it.
 - **Tiers** (AI9; `sf_ai_bevy/src/alloc.rs`): the allocator gives each awake `AiActor` an `AiTier` (Full / Reduced /
   Logical, caps per CPU tier) and a staggered `first_decide_tick`. Sight checks at its tier's period (AI9e). The wander
   HTN plans on its decide ticks only (AI9g, `mw_walkers_bevy/src/walkers.rs:840` `AiDecideGate::due` ->

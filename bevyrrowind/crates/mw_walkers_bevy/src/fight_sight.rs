@@ -58,9 +58,9 @@ pub struct FightSetting {
 pub struct Aggressive;
 
 /// An actor's body: a walker's mover, or a fighter's action body.
-type Body = (Option<&'static Mover>, Option<&'static ActionBody>);
+pub(crate) type Body = (Option<&'static Mover>, Option<&'static ActionBody>);
 
-fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Option<WorldPos> {
+pub(crate) fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Option<WorldPos> {
     mover.map(|m| m.loco.position).or_else(|| action.map(|a| a.loco.position))
 }
 

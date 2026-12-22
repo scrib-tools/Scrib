@@ -31,6 +31,8 @@ use mw_rpg::{
 use mw_rpg::checks::PackTexts;
 use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
+use mw_walkers_bevy::script_fights::ScriptFight;
+use sf_ai::PerceptTarget;
 use mw_script::aifn::package_type;
 use serde::{Deserialize, Serialize};
 use sf_character_bevy::death::CharacterDied;
@@ -101,6 +103,8 @@ mod script_audio;
 mod script_uses;
 #[cfg(test)]
 mod script_uses_tests;
+#[cfg(test)]
+mod script_fights_tests;
 mod services;
 pub mod service_list_screen;
 #[cfg(test)]
@@ -325,6 +329,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
+    fights: Vec<ScriptFight>,
     /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
     pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
@@ -740,6 +746,7 @@ impl Rpg {
             events: Vec::new(),
             stat_commands: Vec::new(),
             ai_pushes: Vec::new(),
+            fights: Vec::new(),
             script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
@@ -1237,6 +1244,7 @@ impl Rpg {
             }
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
             ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
+            ResultEffect::Fight { target, on } => self.fight(ctx, &target, on.as_ref()),
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
@@ -1251,6 +1259,21 @@ impl Rpg {
             self.ai_pushes.push(ScriptAiPush { actor, package: push.package() });
         } else {
             debug!("result scripts: AI push {push:?} names no actor");
+        }
+    }
+
+    /// A script's `StartCombat` (`on`: whom) or `StopCombat` (`None`) for `target`.
+    fn fight(&mut self, ctx: &ConversationCtx, target: &Target, on: Option<&Target>) {
+        let key = |t: &Target| self.content.target(ctx, t, &self.script_locals);
+        let order = key(target).and_then(|actor| match on {
+            None => Some(ScriptFight::Stop { actor }),
+            Some(Target::Player) => player_key(ctx.player).map(|p| ScriptFight::Start { actor, target: PerceptTarget::Player(p) }),
+            Some(on) => key(on).map(|k| ScriptFight::Start { actor, target: PerceptTarget::Actor(k) }),
+        });
+        if let Some(order) = order {
+            self.fights.push(order);
+        } else {
+            debug!("result scripts: a fight of {target:?} with {on:?} names nobody");
         }
     }
 }
@@ -1392,6 +1415,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
         .add_message::<ScriptAiPush>()
+        .add_message::<ScriptFight>()
         .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(registry()))
         .insert_resource(rpg)
@@ -1879,10 +1903,14 @@ fn send_stat_commands(mut rpg: ResMut<Rpg>, active: Option<ResMut<ActiveTalk>>, 
     }
 }
 
-/// Sends the AI pushes scripts made ([`Rpg::apply`]) to the walkers (`mw_walkers_bevy::script_ai`).
+/// Sends the AI pushes and fight orders scripts made ([`Rpg::apply`]) to the walkers (`mw_walkers_bevy::script_ai`,
+/// `script_fights`).
 fn send_ai_pushes(mut rpg: ResMut<Rpg>, mut commands: Commands) {
-    if rpg.ai_pushes.is_empty() {
+    if rpg.ai_pushes.is_empty() && rpg.fights.is_empty() {
         return;
+    }
+    for order in std::mem::take(&mut rpg.fights) {
+        commands.write_message(order);
     }
     for push in std::mem::take(&mut rpg.ai_pushes) {
         commands.write_message(push);
