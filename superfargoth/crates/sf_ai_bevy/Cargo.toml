@@ -71,6 +71,8 @@ workspace-hack.workspace = true
 # MinimalPlugins for the headless tests; a window, 3D and UI for the example.
 bevy = { workspace = true, features = ["3d", "ui", "tonemapping_luts"] }
 sf_nav_recast.workspace = true
+# `RootPose`: stand-in root tracks for the link crossing harness.
+sf_anim.workspace = true
 
 [lints]
 workspace = true

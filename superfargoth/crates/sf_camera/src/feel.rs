@@ -479,9 +479,9 @@ impl FeelRig {
 }
 
 /// A vertical field of view (radians) made wider: `widening` is the share added to the view's
-/// width on screen, so a narrow (zoomed) view keeps its zoom. 0 gives `fov` back exactly.
+/// width on screen, so a narrow (zoomed) view keeps its zoom; below 0 it is narrower. 0 gives `fov` back exactly.
 pub fn widened(fov: f32, widening: f32) -> f32 {
-    if widening <= 0.0 { fov } else { 2.0 * ((fov * 0.5).tan() * (1.0 + widening)).atan() }
+    if widening == 0.0 { fov } else { 2.0 * ((fov * 0.5).tan() * (1.0 + widening).max(0.0)).atan() }
 }
 
 /// The arms behind the look (presentation; one per first-person body).

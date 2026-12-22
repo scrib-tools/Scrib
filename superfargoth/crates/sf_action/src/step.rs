@@ -209,6 +209,8 @@ pub enum Refused {
     Load,
     /// The host's variant is not one the rule names ([`crate::Entry::variant`]).
     Variant,
+    /// The press was let go before its hold move could start ([`crate::MoveRule::hold`]).
+    LetGo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,11 +410,11 @@ impl Facts {
 }
 
 fn forced(r: &CompiledRule) -> bool {
-    r.rule.category.framework_only() && r.classes.is_empty() && !r.force_only() && !r.rule.entry.offered
+    r.rule.category.framework_only() && r.classes.is_empty() && !r.force_only() && !r.rule.entry.offered && !r.rule.entry.by_exit
 }
 
 fn automatic(r: &CompiledRule) -> bool {
-    r.classes.is_empty() && !forced(r) && !r.force_only() && !r.rule.entry.offered
+    r.classes.is_empty() && !forced(r) && !r.force_only() && !r.rule.entry.offered && !r.rule.entry.by_exit
 }
 
 /// `r` may start from the current move `cur` ([`crate::Entry::from`]).
@@ -545,6 +547,10 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
             Some(i) => {
                 let r = rules.at(i);
                 let fresh = started.contains(&i);
+                // A hold move lasts while one of its classes is held.
+                let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
+                // The player let go. A button that is just gone (the controls went away, a load) only makes it lapse.
+                let let_go = released && !cmd.buttons.released.intersection(r.classes).is_empty();
                 let exit = r.exits.iter().find(|(on, _)| match on {
                     ExitOn::End => g.ended,
                     ExitOn::Touchdown => (landed || entered_water) && !fresh,
@@ -552,9 +558,9 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
                     ExitOn::HandBack => sense.handed_back && !fresh,
+                    ExitOn::Released { after } => let_go && state.clock.elapsed >= *after,
                 });
-                // An automatic move lasts while its entry holds; a hold move while its class is held.
-                let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
+                // An automatic move lasts while its entry holds.
                 let quit = approach.is_some_and(|a| a.quits(i)) && !fresh;
                 let lapsed = released || quit || (automatic(r) && !fresh && facts.entry(r).is_err());
                 (exit.copied(), g.ended || exit.is_some() || lapsed)
@@ -587,10 +593,13 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
             }
             let cur_rule = cur.map(|c| rules.at(c));
             let gated = !by.is_empty() && !other && by.intersection(sense.refused) == by;
+            // A press let go before its hold move could start is dropped.
+            let let_go = r.rule.hold && requested && by.intersection(cmd.buttons.held).is_empty();
             let checked = facts
                 .entry(r)
                 .and(if prev_ok(r, cur_rule) { Ok(()) } else { Err(Refused::Prev) })
                 .and(if gated { Err(Refused::Gate) } else { Ok(()) })
+                .and(if let_go { Err(Refused::LetGo) } else { Ok(()) })
                 .and_then(|()| approach::check(ctx, r, sense))
                 .and_then(|()| plan_warp(ctx, r, sense, state.seat.as_ref()));
             match checked {
@@ -633,7 +642,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     // the body faces the target, standing still too; else the view, when the command asks for it.
     // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
     // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
-    let lock = lock_facing(sense, facts.mode).or_else(|| view_facing(p, cmd, sense, facts.mode));
+    let lock = lock_facing(sense, facts.mode).filter(|_| !cmd.aim_view).or_else(|| view_facing(p, cmd, sense, facts.mode));
     let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
     out.steers = cur.is_none_or(|i| steers(rules.at(i)));
     out.intent = match (sense.swim, stick_active, out.steers) {
@@ -1214,8 +1223,12 @@ const STANDING_MPS: f32 = 0.1;
 /// first-person-eye.md "Body faces the view"); `None`: no facing of its own. Moving, the view, but
 /// a sprint inside the forward cone faces its run. Standing, the view once it is past the limit
 /// off the body: inside it `None`, and the mover keeps the facing goal it was last given
-/// (`sf_controller::MotionState::facing_goal`), so a turn once begun ends on that goal.
+/// (`sf_controller::MotionState::facing_goal`), so a turn once begun ends on that goal. Aiming
+/// ([`Command::aim_view`]): the view, always.
 fn view_facing(p: &CharacterParams, cmd: &Command, sense: &Sense, mode: Mode) -> Option<f32> {
+    if cmd.aim_view {
+        return Some(cmd.view.yaw);
+    }
     if !cmd.turn_with_view {
         return None;
     }

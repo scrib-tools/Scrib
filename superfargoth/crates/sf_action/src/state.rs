@@ -369,6 +369,26 @@ pub struct CharacterParams {
     pub view_turn_limit: f32,
 }
 
+/// How far and high a character's own running jump goes ([`CharacterParams::running_jump`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RunningJump {
+    /// The highest the feet rise, m.
+    pub rise: f32,
+    /// The way run from take-off to landing on the same height, m.
+    pub reach: f32,
+}
+
+impl CharacterParams {
+    /// The jump of a body that runs, under `gravity` (its mover's).
+    #[must_use]
+    pub fn running_jump(&self, gravity: f32) -> RunningJump {
+        let rise = self.jump_height * self.normal.jump_scale;
+        // Up and down again: v = sqrt(2 g h), t = 2 v / g.
+        let airborne = 2.0 * (2.0 * rise / gravity).sqrt();
+        RunningJump { rise, reach: self.gaits.run.forward * self.normal.speed_scale * airborne }
+    }
+}
+
 impl Default for CharacterParams {
     fn default() -> Self {
         Self {

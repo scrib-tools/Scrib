@@ -482,12 +482,54 @@ gap from the launch arc), no nav-only numbers; they enter the tile input hash. I
 `ai.nav.link.dedupe_m` = dropped; `ai.nav.link.max_per_tile` keeps the earliest. **Tests** (synthetic ledges): exact
 links for each limit ± 1 cm per class, a blocked landing, a straight ledge, permuted input, a rebuilt tile.
 
+**As built, NV9b** (decided by the agents, owner to confirm): `sf_nav::links` (envelope, rules, refusals),
+`sf_nav_recast::links` (generator), `AgentClass::links` (in the tile's input hash). Each link is one way, owned by the
+tile of its start. Method from navmesh-rs `bake::links` (vendored 0.2.6) and DotRecast `DtJumpLinkBuilder`; own code because
+the first measures in voxels, has no vault, lower limits or refusal reasons. Limits are measured on the triangles.
+Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee path ends on ground, never on a link.
+- **Limits** (`sf_nav_bake::links::traverse_envelope`): the height bands of the grounded mantle and vault moves in the rule
+  files, `ContextParams` for vault depth and run-out, the fall under the hardest landing band less
+  `ai.nav.link.drop_margin`, a running jump's reach less a body and `ai.nav.link.jump_margin`. The 1.8 m humanoid: mantle
+  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. The large class has no moves, so no links.
+- **Switch**: `ai.nav.link.enabled` (off) is the world bake's; synthetic levels always have links.
+- **Cost**, synthetic town, 19.2 m tiles at 0.15 m: 6.4 ms a tile without, 9.5 ms with; 162 links (most 238), +25 KB.
+- **Not done**: a vault onto
+  a floor more than a step lower or higher; `GridBackend` links. The body is the default mover (gravity 9.81).
+
+**As built, NV9a, corridor and operator** (decided by the agents, owner to confirm). No game body uses it yet: walkers
+have no action body on a link and their queries do not opt in.
+- **Corridor** (`sf_nav_bevy::NavCorridor`): within `ai.nav.link.reach_m` of a link's start it holds (`at_link()`): no
+  steering, no path request, a new goal waits. State on the component, not events, so no message can be lost when the body
+  changes owner. `answer_link(Done | Failed(why))` ends it; `link_lost()` says the tile went or the link was disabled. As
+  Detour's `overOffmeshConnection`, but DetourCrowd then slides the agent along the link (`DetourCrowd.cpp` 1416-1441,
+  commit 9f4ce64); here the body's own move crosses.
+- **Costs per query** (`QueryFilter::links`): `ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m on top of the link's
+  length, infinite bars a kind for that mover; failures (`sf_nav::LinkFails`) add per link and actor. No re-bake, no area
+  ids: a live tunable and a mover's own abilities both change it.
+- **Operator** (`sf_ai::link_cross`, `sf_ai_bevy::link_cross`): on an `ActionBody` it writes commands only (stick, Up for a
+  mantle or vault so a refusal is no hop, Jump after a run-up), checks that a traversal rule began, waits for the ground
+  and checks the landing. `sf_action_bevy::Operated` marks the body; combat's NPC driver leaves its command alone.
+- **Claims** (`LinkClaims`): first come, first served; ways nearer than `ai.nav.link.clearance_m` share one turn, both
+  directions; a waiting body stands back and gives up after `ai.nav.link.wait_s`.
+- **Gravity**: a promoted walker keeps its mover's 9.81, the envelope's; the player's 18 is his alone. A body whose own
+  running jump (`CharacterParams::running_jump`, also the envelope's source) is short of a jump link refuses it.
+- **Taken on a link** (a blow, a knockdown, death): a warp moves without collision, so the mover puts a body whose traversal
+  is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
+  towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
+  the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
+- **Not done**: the walker borrowing an action body and the switch that opts walkers in.
+
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
 
 **Tunables** (Guess): `ai.nav.link.timeout_s` 4 s (0.5-30), `ai.nav.link.timeout_per_m_s` 0.5 s/m (0-5),
 `ai.nav.link.fail_cost_m` 50 m (0-1000), `ai.nav.link.fail_decay_s` 60 s (5-600), `ai.nav.link.max_fails` 2 (1-10),
-`ai.nav.link.spacing_m` 1 m (0.25-5), `ai.nav.link.dedupe_m` 0.5 m (0.1-3), `ai.nav.link.max_per_tile` 64 (0-1024).
+`ai.nav.link.spacing_m` 1 m (0.1-10), `ai.nav.link.dedupe_m` 0.5 m (0-10), `ai.nav.link.max_per_tile` 256 (0-4096),
+`ai.nav.link.jump_margin` 0.2, `ai.nav.link.drop_margin` 0.05 (0-1). Crossing: `ai.nav.link.start_s` 0.25 s (0.05-5),
+`ai.nav.link.presses` 2 (1-10), `ai.nav.link.line_up_m` 0.12 m (0.01-1), `ai.nav.link.run_up_m` 2 m (0-10),
+`ai.nav.link.land_m` 1 m (0.1-5), `ai.nav.link.wait_s` 8 s (0-60), `ai.nav.link.wait_back_m` 1.5 m (0-10),
+`ai.nav.link.clearance_m` 1 m (0-10), `ai.nav.link.body_wait_s` 2 s (0-60); the corridor's `ai.nav.link.reach_m` and
+`ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m.
 
 ## Doors
 

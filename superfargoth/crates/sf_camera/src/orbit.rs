@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sf_anim::spring::{critical_spring, damper};
 use sf_coords::WorldPos;
 
-use crate::{Look, ease_factor, wrap_angle};
+use crate::{AimRig, Look, ease_factor, wrap_angle};
 
 /// Camera mode: picks the arm length. The shell maps the action layer's mode and lock state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +71,7 @@ pub struct OrbitParams {
     /// Lateral pivot offset toward the active shoulder (screen right for [`Shoulder::Right`]).
     /// Default 0: the character centred on screen, as souls-likes frame free third-person
     /// movement (an off-centre body reads as walking diagonally against the screen centre;
-    /// owner 2026-11-13). Over-the-shoulder framing (e.g. 0.45 m) is for aiming.
+    /// owner 2026-11-13). Over-the-shoulder framing is for aiming ([`OrbitRig::set_aim`]).
     pub shoulder_offset: f32,
     pub pitch_min: f32,
     pub pitch_max: f32,
@@ -128,6 +128,8 @@ pub struct OrbitRig {
     distance: Option<f32>,
     /// Extra pivot height (a traversal's destination, [`Self::set_lead`]).
     lead: f32,
+    /// How far into the aiming frame, and its shoulder offset ([`Self::set_aim`]).
+    aim: (AimRig, f32),
 }
 
 impl OrbitRig {
@@ -159,6 +161,12 @@ impl OrbitRig {
     /// A change eases in through the vertical spring and never counts as a teleport.
     pub fn set_lead(&mut self, height: f32) {
         self.lead = height.max(0.0);
+    }
+
+    /// The aiming frame from the next update on: `aim`'s share of the way to `shoulder` m beside the
+    /// body, and its factor on the arm, over what the mode gives. Its rest changes nothing.
+    pub fn set_aim(&mut self, aim: AimRig, shoulder: f32) {
+        self.aim = (aim, shoulder);
     }
 
     /// Forget the smoothing (teleport, view switch): the next update starts on the body.
@@ -201,7 +209,9 @@ impl OrbitRig {
         self.distance = Some(distance);
 
         let look = Look { yaw: wrap_angle(look.yaw), pitch: look.pitch.clamp(p.pitch_min, p.pitch_max) };
-        let arm = look.right() * (p.shoulder_offset * self.side) - look.forward() * distance;
+        let (aim, shoulder) = self.aim;
+        let offset = p.shoulder_offset + (shoulder - p.shoulder_offset) * aim.shoulder;
+        let arm = look.right() * (offset * self.side) - look.forward() * (distance * aim.arm);
         OrbitPose { pivot: target.offset(self.lag), look, arm }
     }
 }

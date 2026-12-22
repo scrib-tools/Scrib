@@ -2,7 +2,7 @@
 //!
 //! - **Once**, when the player's book is there ([`teach`]): each is learned as in play (`EffectOp::Learn`), then the first
 //!   that is a source of the records is selected. An id the records lack is warned and left out.
-//! - **Kit row** `fill_pools` ([`fill_pools`]): health and magicka of everyone in the level to their maximum (magicka does
+//! - **Kit row** `fill_pools` ([`fill_pools`], every level): health and magicka of everyone in the level to their maximum (magicka does
 //!   not come back awake). The dead stay dead.
 
 use bevy::prelude::*;
@@ -19,15 +19,15 @@ use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
 #[derive(Resource, Clone, Debug)]
 struct ToLearn(Vec<RecordId>);
 
-/// Adds the teaching to a run of `level`; nothing for a level without `player_known`.
+/// Adds the kit row to a run of `level`, and the teaching to one with `player_known`.
 pub fn add(app: &mut App, level: &Level) {
+    app.kit_action("fill_pools", |w, _| fill_pools(w));
     if level.player_known.is_empty() {
         return;
     }
     app.insert_resource(ToLearn(level.player_known.iter().map(|id| RecordId::new(id)).collect()))
         .add_message::<EffectCommand>()
-        .add_systems(Update, teach.run_if(resource_exists::<ToLearn>))
-        .kit_action("fill_pools", |w, _| fill_pools(w));
+        .add_systems(Update, teach.run_if(resource_exists::<ToLearn>));
 }
 
 /// The level's sources into the player's book (module docs).
