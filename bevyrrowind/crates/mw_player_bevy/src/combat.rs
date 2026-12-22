@@ -788,7 +788,7 @@ fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::
 /// A new player body gets its [`Combatant`] and [`Stance`]; the held weapon's class sets its moveset ([`Wielded`]) and
 /// it stays set (a restored action state may lack it). A changed weapon waits while a move of the old sheet, a draw or
 /// a sheathe runs.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn arm(
     mut commands: Commands,
     combat: Res<PlayerCombat>,
