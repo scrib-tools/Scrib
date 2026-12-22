@@ -13,7 +13,7 @@ pyramid, macro albedo), [bake.md](bake.md) (steps, store, budget), [ui.md](ui.md
 > are **live labels**, never baked. **`MapReveal`** is per-player gameplay state: a fog bitset per layer (revealed by
 > an exploration radius, by `RevealRecord`s such as bought maps or guides, by scripts), the set of discovered
 > `MapPlace`s (the one discovery truth travel reads) and the player's pins. The map screen streams tiles like a
-> slippy map and draws fog as a mask in a `UiMaterial`. The compass strip shows places (quest markers are an
+> slippy map and draws fog as a cover over them ("The cover as built"). The compass strip shows places (quest markers are an
 > option a game may turn off). Guidance line (TV20) and auto-ride (TV19) share one `sf_nav` journey query.
 
 ## Goal
@@ -187,6 +187,15 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
   colour or VFS texture, edge softness), `Text` labels with CSS classes, pin and place icons as `ImageNode`s with
   picking. Tile residency: an LRU of `map.screen.resident_tiles`; closing the screen drops tiles (keeps the top two
   levels).
+- **The cover as built (CHAIN-5, 2026-12-22)** replaces the planned `UiMaterial`: one `ImageNode` over the tiles, one texel a grid
+  cell (white, alpha 0 where explored), made on the CPU when the explored land changes, coloured by the theme
+  (`.sf-map-cover`, token `--map-cover`; `ScreenColors.map_cover` without a theme). Why: a custom shader would buy only a
+  styled edge or a paper texture, and would not take the theme's colour; the picture needs no pipeline, is styled like every
+  other part and can be tested without a GPU. Sampling is linear, set on the picture: at the opening zoom a 64 m cell is
+  ~60 px wide, so nearest would show a staircase of squares. A cell's middle keeps its own value and the edge fades over one
+  cell, so land past the reveal radius shows through by less than half a cell. RGBA, since the stock UI shader reads alpha
+  from the texture: 782 x 782 cells = 2.3 MiB while the map is open. Not handled: a grid wider than the GPU's largest texture
+  (8192 cells and up: 65 km at 8 m), which must be shrunk first. Go back to a shader if the owner wants a drawn edge.
 - **Input:** mouse drag pans, wheel zooms about the cursor; gamepad left stick pans, triggers zoom, the cursor snaps
   to icons within `map.screen.snap_px` (Witcher 3, Elden Ring); actions: place pin, edit pin, remove pin, track,
   centre on player, toggle overlays, "Travel here" (TV16, only when enabled), route to (guidance, when TV20 lands).

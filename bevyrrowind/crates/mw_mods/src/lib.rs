@@ -128,6 +128,7 @@ pub fn base_record_db() -> RecordDb {
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
+    sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
@@ -545,6 +546,8 @@ impl ContentAdapter for MwAdapter {
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
+        // The magic window's groups (`sf.effects.book_section`; any mod may add or patch them, ui-adapter.md U-P6).
+        sf_effects::page::register_kinds(db).expect("book section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
     }

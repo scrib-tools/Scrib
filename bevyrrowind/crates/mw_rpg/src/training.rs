@@ -129,12 +129,7 @@ fn offers(
             trainer.modified(stat)
         }
     };
-    // Without terms (no disposition or sheets for the barter offer) the price is the base, as
-    // `MwServiceRules::quote` prices at the base value.
-    let terms = terms.unwrap_or(BarterTerms {
-        merchant_is_creature: true,
-        ..BarterTerms::default()
-    });
+    let terms = BarterTerms::or_base(terms);
     trainer_skills((0..SKILLS.len()).map(value))
         .into_iter()
         .map(|(skill, trainer_skill)| {

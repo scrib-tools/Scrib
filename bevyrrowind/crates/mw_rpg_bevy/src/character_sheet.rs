@@ -13,7 +13,7 @@ use mw_controls_bevy::CharacterAction;
 use mw_game_core::player::HOST_KEY;
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::page::SheetSection;
-use sf_stats_bevy::sf_stats::{SheetRead, StatIdx, StatOwner};
+use sf_stats_bevy::sf_stats::{SheetRead, StatDef, StatIdx, StatOwner};
 use sf_stats_bevy::{StatIndex, Stats};
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -88,9 +88,10 @@ fn refresh(
     index: Option<Res<StatIndex>>,
     sheets: Query<&Stats>,
     localizer: Option<Res<UiLocalizer>>,
-    mut screens: Query<&mut SheetScreen>,
+    mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
 ) {
-    for mut screen in &mut screens {
+    // The magic window is a `SheetScreen` too: each host writes only its own.
+    for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == CHARACTER) {
         let Some(sheet) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| sheets.get(e).ok()) else { continue };
         let db = live.as_ref().map_or(&*stats.db, |l| &*l.0);
         let model = model(db, localizer.as_deref().map(|l| &l.0), &stats, identity.as_deref(), &sheet.view(&stats.table.table));
@@ -101,7 +102,7 @@ fn refresh(
 }
 
 /// A Fluent text, a GMST's, else the key.
-fn text(db: &RecordDb, l: Option<&Localizer>, key: &str, args: &[(&str, f32)]) -> String {
+pub(crate) fn text(db: &RecordDb, l: Option<&Localizer>, key: &str, args: &[(&str, f32)]) -> String {
     if let Some(l) = l.filter(|l| l.has(key)) {
         let mut fluent = FluentArgs::new();
         for (k, v) in args {
@@ -142,18 +143,21 @@ pub fn model(db: &RecordDb, l: Option<&Localizer>, stats: &MwStats, identity: Op
     SheetScreenModel { heading: identity.map_or_else(String::new, |i| i.name.clone()), about, columns }
 }
 
+/// A stat's name: its label's text, else ours (`stat-<key>`), else its key.
+pub(crate) fn stat_name(db: &RecordDb, l: Option<&Localizer>, def: &StatDef) -> String {
+    let key = if def.label.is_empty() { def.key.as_str() } else { &*def.label };
+    let name = text(db, l, key, &[]);
+    if name != key {
+        return name;
+    }
+    let ours = format!("stat-{}", def.key.as_str());
+    let name = text(db, l, &ours, &[]);
+    if name == ours { def.key.as_str().to_owned() } else { name }
+}
+
 fn row(db: &RecordDb, l: Option<&Localizer>, stats: &MwStats, section: &SheetSection, sheet: &SheetRead<'_>, stat: StatIdx) -> SheetRow {
     let (table, idx) = (&stats.table.table, &stats.table.idx);
-    let def = table.def(stat);
-    let key = if def.label.is_empty() { def.key.as_str() } else { &*def.label };
-    let mut name = text(db, l, key, &[]);
-    if name == key {
-        let ours = format!("stat-{}", def.key.as_str());
-        name = text(db, l, &ours, &[]);
-        if name == ours {
-            def.key.as_str().clone_into(&mut name);
-        }
-    }
+    let name = stat_name(db, l, table.def(stat));
     let (now, base) = (sheet.modified(stat), sheet.base(stat));
     let value = if table.is_pool(stat) { text(db, l, "character-pool", &[("now", sheet.current(stat)), ("max", now)]) } else { format!("{now:.0}") };
     let changed = !table.is_pool(stat) && (now - base).abs() >= 0.5; // tunables: const (what rounds to another whole number)
@@ -174,7 +178,7 @@ fn row(db: &RecordDb, l: Option<&Localizer>, stats: &MwStats, section: &SheetSec
     if changed {
         details.push(text(db, l, "character-detail-changed", &[("value", now), ("base", base)]));
     }
-    SheetRow { name, value, tone, progress, detail: details.join("   ") }
+    SheetRow { name, value, tone, progress, detail: details.join("   "), ..SheetRow::default() }
 }
 
 #[cfg(test)]

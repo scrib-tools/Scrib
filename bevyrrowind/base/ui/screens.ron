@@ -1,0 +1,5 @@
+// The game's own screens (`ui.screen` records): their layer and whether the world waits while they are open. Read by
+// `mw_rpg_bevy` `magic_window.rs`; the older screens still stand in their hosts.
+[
+  define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
+]

@@ -1,13 +1,13 @@
 //! The service list screen over the dialogue (slice A3, services.md "Screens"): the stock
-//! `sf_ui_screens` [`ServiceListScreen`] on a list service [`Rpg`] opened (training first;
-//! travel, spells and repair reuse it in A4-A6), as `trade_screen.rs` opens the trade screen.
+//! `sf_ui_screens` [`ServiceListScreen`] on a list service [`Rpg`] opened (training, travel, repair), as `trade_screen.rs` opens the trade screen.
 //!
 //! - **Open**: a `ServiceOpened` event of shape `List` for the conversation's speaker pushes
 //!   [`SERVICE_SCREEN`] over the dialogue (both Menu screens). Its rows are the host's open list
 //!   ([`Rpg::service_list`]: the `EntriesListed` sent with the opening), its title the service's
 //!   button GMST (`sServiceTrainingTitle`), the player's gold from the loadout.
-//! - **Labels**: row labels, refusal reasons and the title are GMST keys; their texts go into
-//!   [`ServiceLabels`] as rows arrive (the key itself when the content has no such GMST).
+//! - **Labels**: row labels, refusal reasons and the title are GMST keys, an item row's label its record
+//!   id; their texts go into [`ServiceLabels`] as rows arrive (the key itself when the content has no
+//!   such GMST). What a service says of an empty list and a purchase is Fluent ([`list_texts`]).
 //! - **Requests in** ([`host_list`]): the screen's `BuyEntry` requests go to
 //!   [`Rpg::service_request`] with the conversation; its Close (Back, the Close button) closes the
 //!   host's list ([`Rpg::close_service_list`]) and the screen, back to the dialogue.
@@ -35,7 +35,7 @@ use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{
-    DialogueScreen, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
+    DialogueScreen, ListTexts, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
     ServiceScreenEvent,
 };
 
@@ -43,6 +43,7 @@ use super::persuasion::gmst_text;
 use super::services::{ServiceEventMessage, label_fallback, relist_services, send_service_events};
 use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue, id};
 use crate::inventory::GOLD;
+use crate::inventory_ui::item_info;
 
 /// The service list screen's id (`SCREENS` in `dialogue.rs`).
 pub const SERVICE_SCREEN: &str = "service";
@@ -121,8 +122,18 @@ pub(super) fn host_list(
     }
 }
 
-/// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): the place
-/// `provider`'s destination lands at, the UI string (Fluent) or the GMST of that key, else the key.
+/// The Fluent messages a service's list uses instead of the general ones (`service-empty`, bought).
+fn list_texts(kind: &ServiceKind) -> ListTexts {
+    let key = |k: &str| Some(LabelRef(id(k)));
+    match MwService::from_kind(kind) {
+        Some(MwService::Repair) => ListTexts { empty: key("service-repair-empty"), bought: key("service-repair-done") },
+        _ => ListTexts::default(),
+    }
+}
+
+/// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): an item's
+/// name, the place `provider`'s destination lands at, the UI string (Fluent) or the GMST of that key,
+/// else the key. A row's own id has its label too: a row that is gone is still named in "bought".
 fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, l10n: Option<&UiLocalizer>, provider: ActorKey, entries: &[ServiceEntry]) {
     let text = |key: &RecordId| {
         rpg.travel_place(provider, key)
@@ -131,10 +142,14 @@ fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, l10n: Option<&UiLocalizer>, 
             .unwrap_or_else(|| gmst_text(&rpg.content.records, key.as_str(), key.as_str()))
     };
     for e in entries {
-        let label = text(&e.label.0);
+        let label = match &e.detail {
+            EntryDetail::Item { .. } => item_info(&rpg.content.records, &e.label.0).name,
+            _ => text(&e.label.0),
+        };
         if let EntryDetail::Stat { stat, .. } = &e.detail {
             labels.texts.insert(stat.clone(), label.clone());
         }
+        labels.texts.insert(e.id.0.clone(), label.clone());
         labels.texts.insert(e.label.0.clone(), label);
         if let EntryState::Refused(why) = &e.state {
             labels.texts.insert(why.0.clone(), text(&why.0));
@@ -195,19 +210,25 @@ fn list_events(
                     continue;
                 }
                 let view = list_view(&rpg, event.provider, kind);
+                let texts = list_texts(kind);
                 if let Some(labels) = labels.as_deref_mut() {
                     let title = view.title().0.clone();
                     let fallback =
                         MwService::from_kind(kind).map_or(title.as_str(), |s| label_fallback(s));
                     let text = gmst_text(&rpg.content.records, title.as_str(), fallback);
                     labels.texts.insert(title.clone(), text);
+                    for LabelRef(key) in [&texts.empty, &texts.bought].into_iter().flatten() {
+                        if let Some(text) = l10n.as_deref().and_then(|l| l.0.template(key.as_str(), &["entry", "price"])) {
+                            labels.texts.insert(key.clone(), text);
+                        }
+                    }
                     if let Some(list) = rpg.service_list(PlayerId::HOST, event.provider) {
                         add_texts(labels, &rpg, l10n.as_deref(), event.provider, &list.entries);
                     }
                 }
                 commands.spawn((
                     UiScreenRoot(SERVICE_SCREEN.into()),
-                    ServiceListScreen::new(view),
+                    ServiceListScreen::new(view).with_texts(texts),
                     OpenServiceList {
                         provider: event.provider,
                         kind: kind.clone(),
@@ -262,7 +283,7 @@ mod tests {
     use mw_game_core::player::HOST_KEY;
     use mw_rpg::{MwTradeHost, NoSheets, TrainingIn, skill_entry, training_price};
     use mw_stats::{MwGmst, MwTable, SkillInfo, class_skill, openmw_rules};
-    use sf_records::RecordDb;
+    use sf_records::{RecordDb, SourceId};
     use sf_rpg::Attrs;
     use sf_rpg::service::{EntryId, EntryRefusal, ServiceEvent, ServiceRequest};
     use sf_rpg_ui::{ActionId, DialogueRequest, ListNav, ListOutcome, RowReason};
@@ -280,14 +301,16 @@ mod tests {
     use super::*;
     use crate::stats::MwStats;
 
+    mod repair;
+
     const TRAINER: ActorKey = ActorKey(5);
     const LONG_BLADE: usize = 5;
     const DESTRUCTION: usize = 10;
     const SPEECHCRAFT: usize = 25;
 
-    /// `trainer` (trains, 100 gold), the five calendar globals at 9:00 on 16 Last Seed 427,
+    /// `trainer` (offers `services`, 100 gold), the five calendar globals at 9:00 on 16 Last Seed 427,
     /// `sSkillLongblade` = "Long Blade".
-    fn records() -> RecordDb {
+    fn records(services: ServiceFlags) -> (RecordDb, SourceId) {
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
         let src = db.add_source("test", &[]);
@@ -296,7 +319,7 @@ mod tests {
             name: "Trainer".into(),
             ..Default::default()
         };
-        trainer.ai_data.services = ServiceFlags::OFFERS_TRAINING;
+        trainer.ai_data.services = services;
         trainer.data.gold = 100;
         trainer.data.disposition = 50;
         db.define(src, id("trainer"), trainer).unwrap();
@@ -322,7 +345,7 @@ mod tests {
             ..Default::default()
         };
         db.define(src, id("sSkillLongblade"), label).unwrap();
-        db
+        (db, src)
     }
 
     /// Every skill governed by Strength.
@@ -388,7 +411,14 @@ mod tests {
     /// An app with the dialogue's, the list's and the stats' host systems: the player (`gold`
     /// gold) talking to the trainer, a sky clock at its default.
     fn app(gold: u32) -> (App, Entity) {
-        let db = Arc::new(records());
+        app_with(gold, ServiceFlags::OFFERS_TRAINING, |_, _| ())
+    }
+
+    /// [`app`] with another service and more records.
+    fn app_with(gold: u32, services: ServiceFlags, more: impl FnOnce(&mut RecordDb, SourceId)) -> (App, Entity) {
+        let (mut db, src) = records(services);
+        more(&mut db, src);
+        let db = Arc::new(db);
         let mut rpg = Rpg::new(db.clone()).unwrap();
         assert!(rpg.add_actor(TRAINER, &id("trainer"), "Balmora"));
         rpg.state
@@ -461,11 +491,19 @@ mod tests {
         (app, screen)
     }
 
-    fn training() -> DialogueRequest {
-        DialogueRequest::Action {
-            action: ActionId::new(MwService::Training.id()),
-            option: None,
-        }
+    /// The game's English words.
+    fn words() -> UiLocalizer {
+        let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+        let path = "l10n/en/bevyrrowind.ftl";
+        let source = sf_ui::L10nSource { mod_id: "bevyrrowind".into(), locale: en.clone(), path: path.into(), text: mw_base::GAME.text(path) };
+        let (l, issues) = sf_ui::Localizer::build(&[en], &[source], false);
+        assert!(issues.is_empty(), "{issues:?}");
+        UiLocalizer(l)
+    }
+
+    /// `text` without Fluent's isolation marks.
+    fn plain(text: &str) -> String {
+        text.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}')).collect()
     }
 
     fn say(app: &mut App, screen: Entity, request: DialogueRequest) {
@@ -539,9 +577,14 @@ mod tests {
 
     /// Training, then the list screen over the dialogue.
     fn open_list(app: &mut App, dialogue: Entity) -> Entity {
-        say(app, dialogue, training());
+        open_service(app, dialogue, MwService::Training)
+    }
+
+    /// `service`'s button, then its list screen over the dialogue.
+    fn open_service(app: &mut App, dialogue: Entity, service: MwService) -> Entity {
+        say(app, dialogue, DialogueRequest::Action { action: ActionId::new(service.id()), option: None });
         app.update();
-        let screen = list(app).expect("Training opened the list screen");
+        let screen = list(app).expect("the button opened the list screen");
         let layer: Vec<_> = app
             .world()
             .resource::<ScreenStackRes>()
@@ -769,9 +812,13 @@ mod tests {
 
     /// `BuyEntry` for `entry` straight from the screen's root; the events it produced.
     fn buy(app: &mut App, screen: Entity, entry: EntryId) -> Vec<ServiceEvent> {
+        buy_from(app, screen, MwService::Training, entry)
+    }
+
+    fn buy_from(app: &mut App, screen: Entity, service: MwService, entry: EntryId) -> Vec<ServiceEvent> {
         let request = ServiceRequest::BuyEntry {
             provider: TRAINER,
-            kind: MwService::Training.kind(),
+            kind: service.kind(),
             entry,
         };
         let mut seen = app

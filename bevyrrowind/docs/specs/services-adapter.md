@@ -367,6 +367,11 @@ from the record). TR2 (2026-11-10, headless tests only): the trade screen over t
 A2b (2026-11-10, unit + headless tests): a won haggle's Mercantile use (`mw_rpg::mercantile_use`, a `StatOp::UseSkill`
 on the player's sheet in the host). A3 (2026-11-10, unit + headless tests; PUI-SV4 awaiting owner): training in game
 (`mw_rpg::training`, the host's list path in `dialogue/services.rs`, `dialogue/service_list_screen.rs`).
+A6 (2026-12-22, unit + headless tests, no look): repair in game (`mw_rpg::repair`, `Rpg::apply_service_effects`'
+`SetAttr`, the same list screen). A row is a damaged stack ("player0:<stack>"), re-found and re-priced at the purchase; a
+worn piece keeps its stack and slot. No question before paying and no refund: only gold is spent. The list words its empty
+state and "repaired" itself (`sf_ui_screens::ListTexts`, Fluent `service-repair-*`; decided by the agents, owner to
+confirm). OpenMW's "Repair" sound is not played yet. Little wears out in play so far (BG-395).
 Detail: [archive/services-adapter-history.md](archive/services-adapter-history.md).
 
 ## Build plan (one deliverable per slice; framework SV1-SV3 first)
