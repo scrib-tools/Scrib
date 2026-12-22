@@ -24,7 +24,7 @@ use bevy_platform::time::Instant;
 use sf_save::SaveReason;
 use sf_tunables::{Def, Source, Unit, def};
 
-use crate::{AutosaveTrigger, LOAD_FAILED, LoadRequest, Runner, SaveDone, SaveError, SaveGate, SaveReport, SaveRequest, refusal};
+use crate::{AutosaveTrigger, LOAD_FAILED, LoadRequest, Runner, SaveDone, SaveError, SaveGate, SaveReport, SaveRequest, refusal, start_held};
 
 /// `save.on_exit`: save when the player leaves the game.
 pub const ON_EXIT: Def<bool> = def!(bool "save.on_exit" = true)
@@ -122,10 +122,15 @@ fn asked_for(reason: SaveReason) -> bool {
     matches!(reason, SaveReason::Quick | SaveReason::Manual)
 }
 
-/// One of those is being written, or can still be.
+/// One of those can still be written, or any save is being written: the app's exit would cut it off.
 fn owed(world: &World, runner: &Runner) -> bool {
-    runner.saving.as_ref().is_some_and(|s| asked_for(s.reason))
+    runner.saving.is_some()
         || runner.saves.iter().any(|r| asked_for(r.reason)) && barred(world, runner).is_none()
+}
+
+/// A leave has used up half its time: a save still waiting for its picture is written without one.
+pub(crate) fn hurried(world: &World, runner: &Runner) -> bool {
+    runner.leaving.as_ref().is_some_and(|l| l.since.elapsed() >= world.resource::<SaveOnExit>().max_wait / 2)
 }
 
 /// Takes the frame's requests: the first one queues the exit save, if one can be made.
@@ -164,6 +169,10 @@ pub(crate) fn finish(world: &mut World, runner: &mut Runner) {
     }
     if leaving.skip.is_some() {
         runner.saves.retain(|r| r.reason != SaveReason::Exit);
+        // An automatic save is waited for, its picture is not.
+        if runner.saving.as_ref().is_some_and(|s| !asked_for(s.reason)) {
+            start_held(world, runner, true);
+        }
     }
     let limit = world.resource::<SaveOnExit>().max_wait;
     let save = match leaving.saved.take() {
@@ -191,6 +200,8 @@ pub(crate) fn finish(world: &mut World, runner: &mut Runner) {
     // One still queued must not save what comes after.
     runner.saves.retain(|r| r.reason != SaveReason::Exit);
     runner.leave_failed = false;
+    // Overdue: a save still held for its picture gets its chance to be written.
+    start_held(world, runner, true);
     go(world, to, save);
 }
 
@@ -204,7 +215,7 @@ fn go(world: &mut World, to: LeaveTo, save: LeaveSave) {
 
 /// The world is going (the app's teardown): forgets every queued or unread save and load, a load being read or waiting for
 /// its cut, a refused autosave's retry and a waiting leave (one to the desktop goes on without a save). A save being
-/// written has its snapshot and is finished. Queued saves the player asked for are answered [`SaveError::Cancelled`];
+/// written has its snapshot and is finished, without a picture that is not here yet. Queued saves the player asked for are answered [`SaveError::Cancelled`];
 /// automatic saves and loads end silently: their hosts go with the world, and the next world must not read an answer
 /// meant for the last one. The app refuses saves itself while no world runs ([`SaveGate::refuse`]).
 pub fn abandon_session(world: &mut World) {
@@ -218,6 +229,8 @@ pub fn abandon_session(world: &mut World) {
     if runner.load.take().is_some() | runner.loading.take().is_some() | runner.ready.take().is_some() {
         log::info!("sf_save_bevy: the game was left: the load under way is dropped");
     }
+    // The next frame shows no more of this world.
+    start_held(world, &mut runner, true);
     runner.auto_retry = None;
     runner.leave_failed = false;
     if let Some(Leaving { to: LeaveTo::Desktop, .. }) = runner.leaving.take() {

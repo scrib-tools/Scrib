@@ -255,3 +255,21 @@ fn any_load_asked_while_dead_holds_the_screen_until_done() {
     }
     assert!(!a.world().resource::<PlayerDeath>().loading(), "its LoadDone ends the wait");
 }
+
+/// The only save got damaged and its backup is good: "Load most recent" is offered, as its load would work.
+#[test]
+fn a_good_backup_alone_still_offers_the_most_recent_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, body, _) = app(dir.path());
+    a.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+    frame(&mut a, 0.0);
+    let path = drain::<SaveDone>(&mut a)[0].0.as_ref().unwrap().path.clone();
+    std::fs::copy(&path, sf_save::with_suffix(&path, "bak")).unwrap();
+    std::fs::write(&path, b"garbage").unwrap();
+    kill(&mut a, body);
+    frame(&mut a, 0.0);
+    let t = *a.world().resource::<DeathTiming>();
+    frame(&mut a, t.beat_s + t.fade_s);
+    assert_eq!(phase(&a), DeathPhase::Screen);
+    assert!(a.world().resource::<PlayerDeath>().recent().is_some());
+}

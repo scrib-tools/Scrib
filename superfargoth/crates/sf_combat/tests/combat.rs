@@ -2057,6 +2057,7 @@ fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
         direction: Vec3::Z,
         side: Side::Front,
         defender_state: DefenderState { guarded, ..DefenderState::default() },
+        luck: 0.5,
     }
 }
 

@@ -10,13 +10,16 @@
 //!   auto saves, `damaged` when the meta read failed. A fresh run (no world yet) lists every
 //!   world's saves in Load mode (ids `<world folder>/<file>`, newest by wall clock), as quickload
 //!   takes the newest of any world. Listed again after a save or a delete.
+//! - **Pictures** ([`crate::pictures`]): a row's thumbnail comes a little later; until then, and for a save without one, the
+//!   screen's empty frame stands there.
 //! - **Names**: `sf/meta` has no save-name field, so a save's title is its place; the generated
 //!   name (`SaveLoadModel::new_name`, typed names wait for router text entry) is `OpenMW`'s default,
 //!   "Day 24 - 16 Last Seed 7 p.m.", and shows in the subtitle of every save as its in-game date.
 //! - **Choices**: New → a manual save in the slot folder; Overwrite → that file
 //!   (`SaveTarget::Path`, keeps `.bak`); Load → that file (the load's reset closes the menus, the
 //!   clock runs again, as quickload); Delete → the file and its `.bak`, then the list again;
-//!   Back → the menu under it. In the front end ([`DeferLoads`]: no world yet) Load is a
+//!   Back → the menu under it. A chosen save is checked first (`VerifyRequest`, [`checked`]): one that does not load leaves
+//!   everything as it is, and a damaged one offers the nearest good one instead. In the front end ([`DeferLoads`]: no world yet) Load is a
 //!   [`LoadChosen`] instead: the app builds the world and loads there. A save while the `SaveGate` is closed (a load, a door fade) is not
 //!   queued: a notice says so.
 //! - **Place label**: [`SaveDisplay`] is kept current here: the player's cell as `OpenMW` names it
@@ -40,8 +43,8 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
-use sf_save_bevy::sf_save::{SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, with_suffix};
-use sf_save_bevy::{LoadRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SaveRequest, SaveSession, SaveStorage};
+use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, read_meta, verifies, with_suffix};
+use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -49,6 +52,7 @@ use sf_ui_screens::{SaveEntryView, SaveLoadChoice, SaveLoadEvent, SaveLoadMode, 
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, FadeTransition};
 
+use crate::pictures::{self, SavePicture, Shots};
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::place::{PlayerCell, PlayerCellSystems};
 
@@ -80,15 +84,22 @@ pub struct LoadChosen(pub PathBuf);
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveList(pub BTreeMap<String, PathBuf>);
 
+/// The chosen save being checked, and the one the screen offers instead (perhaps a `.bak`, no row of the list).
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+struct LoadCheck {
+    asked: Option<PathBuf>,
+    offered: Option<(String, PathBuf)>,
+}
+
 /// After `SfSavePlugin` and the UI registry (`dialogue::add`); the app and the headless tests.
 pub fn add(app: &mut App) {
-    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>();
+    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().init_resource::<Shots>().add_message::<VerifyRequest>().add_message::<VerifyDone>();
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
         registry.0.extend_screens(&screens());
     }
     app.add_systems(
         Update,
-        (display.after(PlayerCellSystems), open, host, relist).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
+        (display.after(PlayerCellSystems), open, host, checked, relist, pictures::arrive).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
     );
     // The death screen's host rides with the menus (player-death.md).
     crate::death::add(app);
@@ -105,13 +116,15 @@ fn screens() -> UiRegistry {
 
 /// What the listing reads.
 #[derive(SystemParam)]
-struct Folder<'w> {
-    storage: Res<'w, SaveStorage>,
-    config: Res<'w, SaveConfig>,
+pub(crate) struct Folder<'w> {
+    pub(crate) storage: Res<'w, SaveStorage>,
+    pub(crate) config: Res<'w, SaveConfig>,
+    pictures: Option<Res<'w, SavePictures>>,
     session: Res<'w, SaveSession>,
     display: Res<'w, SaveDisplay>,
     localizer: Option<Res<'w, UiLocalizer>>,
     calendar: Option<Res<'w, CalendarView>>,
+    defer: Option<Res<'w, DeferLoads>>,
 }
 
 impl Folder<'_> {
@@ -123,17 +136,30 @@ impl Folder<'_> {
         self.calendar.as_deref().unwrap_or_else(|| default_calendar())
     }
 
-    /// The screen's model and its ids' files.
-    fn list(&self, mode: SaveLoadMode) -> (SaveLoadModel, SaveList) {
+    /// The list shows pictures (`save.thumbnail.on`).
+    pub(crate) fn with_pictures(&self) -> bool {
+        self.pictures.as_ref().is_some_and(|p| p.on)
+    }
+
+    /// The screen's model with the pictures at hand, and its ids' files; the pictures still missing are on their way.
+    fn list(&self, mode: SaveLoadMode, shots: &mut Shots) -> (SaveLoadModel, SaveList) {
         let fs = &*self.storage.0;
         let l = self.strings();
         let cal = self.calendar();
         let mut files = BTreeMap::new();
+        let mut wanted = BTreeMap::new();
+        let mut want = |id: &str, e: &SlotEntry| {
+            if let Ok(meta) = &e.meta {
+                wanted.insert(id.to_owned(), SavePicture { path: e.path.clone(), save: meta.save_id });
+            }
+        };
         let mut entries = Vec::new();
-        if self.session.world_id != 0 {
+        // The front end lists every playthrough, also after leaving one: its own saves may all be damaged.
+        if self.session.world_id != 0 && self.defer.is_none() {
             for e in SlotDir::world(&self.config.root, self.config.mode, self.session.world_id).list(fs) {
                 let id = file_name(&e.path);
                 entries.push(entry_view(l, cal, id.clone(), e.sequence, &e));
+                want(&id, &e);
                 files.insert(id, e.path);
             }
         } else if mode == SaveLoadMode::Load {
@@ -143,11 +169,13 @@ impl Folder<'_> {
                     let id = format!("{folder}/{}", file_name(&e.path));
                     let order = e.meta.as_ref().map_or(0, |m| u64::try_from(m.wall_clock).unwrap_or(0));
                     entries.push(entry_view(l, cal, id.clone(), order, &e));
+                    want(&id, &e);
                     files.insert(id, e.path);
                 }
             }
         }
-        let model = SaveLoadModel { mode, entries, can_delete: true, new_name: default_name(l, cal, self.display.game_days) };
+        let mut model = SaveLoadModel { mode, entries, can_delete: true, new_name: default_name(l, cal, self.display.game_days) };
+        shots.show(wanted, &mut model, self);
         (model, SaveList(files))
     }
 }
@@ -173,13 +201,56 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
             view.subtitle = subtitle(l, cal, meta);
         }
         Err(why) => {
-            view.title = tr(l, "saves-damaged", &[]);
+            // Not read now (another program holds it): called by its number, not damaged.
+            let unread = matches!(why, ContainerError::Io(_));
+            view.damaged = !unread && !why.is_newer();
+            view.title = match (unread, view.damaged) {
+                (true, _) => tr(l, "saves-untitled", &[("n", FluentValue::from(e.sequence))]),
+                (_, true) => tr(l, "saves-damaged", &[]),
+                (_, false) => tr(l, "saves-newer", &[]),
+            };
             view.subtitle = file_name(&e.path);
-            view.damaged = true;
             warn!("saves: {}: {why}", e.path.display());
         }
     }
     view
+}
+
+/// A save in a sentence: its place and in-game date, or its kind and number when even those do not read.
+fn name_of(l: Option<&Localizer>, cal: &CalendarView, meta: Option<&SaveMeta>, reason: SaveReason, n: u64) -> String {
+    let kind = || tr(l, &format!("saves-reason-{}", reason.token()), &[]);
+    match meta {
+        Some(m) if !m.location_label.is_empty() => {
+            tr(l, "saves-name", &[("place", m.location_label.clone().into()), ("date", default_name(l, cal, m.game_days).into())])
+        }
+        _ => tr(l, "saves-name-unread", &[("kind", kind().into()), ("n", FluentValue::from(n))]),
+    }
+}
+
+fn why_key(prefix: &str, e: &LoadError) -> String {
+    format!("{prefix}-{}", if e.is_damage() { "damaged" } else if e.is_newer() { "newer" } else { "other" })
+}
+
+/// What a load that went past newer saves tells the player; `None` when it took the newest.
+pub fn fell_back(l: Option<&Localizer>, cal: Option<&CalendarView>, passed: &[PassedOver], loaded: &SaveMeta) -> Option<String> {
+    let cal = cal.unwrap_or_else(|| default_calendar());
+    let first = passed.first()?;
+    let name = name_of(l, cal, first.meta.as_ref(), first.reason, first.sequence);
+    let instead = name_of(l, cal, Some(loaded), loaded.reason, loaded.sequence);
+    Some(tr(l, &why_key("saves-fell-back", &first.error), &[("name", name.into()), ("instead", instead.into())]))
+}
+
+/// A load that did not happen, in plain words; `quick`: a quicksave was asked for.
+pub fn load_failed(l: Option<&Localizer>, cal: Option<&CalendarView>, e: &LoadError, quick: bool) -> String {
+    let cal = cal.unwrap_or_else(|| default_calendar());
+    match e {
+        LoadError::NotFound => tr(l, if quick { "saves-no-quick" } else { "saves-none" }, &[]),
+        LoadError::NoneLoads { passed } => {
+            let name = passed.first().map_or_else(String::new, |p| name_of(l, cal, p.meta.as_ref(), p.reason, p.sequence));
+            tr(l, if quick { "saves-no-quick-loads" } else { "saves-none-loads" }, &[("name", name.into())])
+        }
+        e => tr(l, &why_key("saves-refused", e), &[("error", e.to_string().into())]),
+    }
 }
 
 /// `OpenMW`'s info fields: in-game date, level, time played, the date saved.
@@ -336,13 +407,13 @@ fn open(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     folder: Folder,
-    mut list: ResMut<SaveList>,
+    (mut list, mut shots): (ResMut<SaveList>, ResMut<Shots>),
 ) {
     for OpenSaveLoad(mode) in opens.read() {
         if stack.0.is_open(SAVELOAD) {
             continue;
         }
-        let (model, files) = folder.list(*mode);
+        let (model, files) = folder.list(*mode, &mut shots);
         *list = files;
         commands.spawn((UiScreenRoot(SAVELOAD.into()), SaveLoadScreen::new(model)));
         if let Err(e) = stack.0.push(&registry.0, SAVELOAD) {
@@ -358,13 +429,13 @@ fn host(
     folder: Folder,
     gate: Res<SaveGate>,
     fade: Option<Res<FadeTransition>>,
-    mut list: ResMut<SaveList>,
+    (mut list, mut shots): (ResMut<SaveList>, ResMut<Shots>),
     mut screens: Query<&mut SaveLoadScreen>,
     mut saves: MessageWriter<SaveRequest>,
-    loads: (MessageWriter<LoadRequest>, MessageWriter<LoadChosen>, Option<Res<DeferLoads>>),
+    mut check: ResMut<LoadCheck>,
+    mut verify: MessageWriter<VerifyRequest>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
-    let (mut loads, mut chosen, defer) = loads;
     let l = folder.strings();
     for event in choices.read() {
         let file = |id: &str| list.0.get(id).cloned();
@@ -387,12 +458,10 @@ fn host(
                 crate::notice(toasts.as_deref_mut(), &tr(l, "saves-cant-load", &[]));
             }
             SaveLoadChoice::Load(id) => {
-                if let Some(path) = file(id) {
-                    if defer.is_some() {
-                        chosen.write(LoadChosen(path));
-                    } else {
-                        loads.write(LoadRequest::path(path));
-                    }
+                let offered = check.offered.take().filter(|(o, _)| o == id).map(|(_, path)| path);
+                if let Some(path) = offered.or_else(|| file(id)) {
+                    check.asked = Some(path.clone());
+                    verify.write(VerifyRequest(LoadSource::Path(path)));
                 } else {
                     warn!("saves: no file for {id}");
                 }
@@ -403,15 +472,17 @@ fn host(
                     continue;
                 };
                 let fs = &*folder.storage.0;
+                let bak = with_suffix(&path, "bak");
+                // A damaged save's good backup stays, and takes its place in the list.
+                let keep_bak = fs.exists(&bak) && !verifies(fs, &path) && verifies(fs, &bak);
                 match fs.remove(&path) {
                     Ok(()) => info!("saves: deleted {}", path.display()),
                     Err(e) => crate::notice(toasts.as_deref_mut(), &tr(l, "saves-delete-failed", &[("error", FluentValue::from(e.to_string()))])),
                 }
-                let bak = with_suffix(&path, "bak");
-                if fs.exists(&bak) && fs.remove(&bak).is_err() {
+                if !keep_bak && fs.exists(&bak) && fs.remove(&bak).is_err() {
                     warn!("saves: {} not removed", bak.display());
                 }
-                refill(&folder, &mut list, &mut screens);
+                refill(&folder, &mut list, &mut shots, &mut screens);
             }
             // The screen has closed; the menu that opened it (pause or main) is under it.
             SaveLoadChoice::Back => {}
@@ -419,10 +490,52 @@ fn host(
     }
 }
 
+/// The chosen save's check: it loads (in the front end the app does it), or the screen offers the nearest good one, or a
+/// notice says why not. A screen closed meanwhile drops it.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+fn checked(
+    mut done: MessageReader<VerifyDone>,
+    folder: Folder,
+    list: Res<SaveList>,
+    mut check: ResMut<LoadCheck>,
+    mut screens: Query<&mut SaveLoadScreen>,
+    mut loads: MessageWriter<LoadRequest>,
+    mut chosen: MessageWriter<LoadChosen>,
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
+) {
+    for VerifyDone { source, result } in done.read() {
+        let LoadSource::Path(path) = source else { continue };
+        if check.asked.as_ref() != Some(path) {
+            continue;
+        }
+        check.asked = None;
+        let Ok(mut screen) = screens.single_mut() else { continue };
+        let l = folder.strings();
+        match result {
+            Ok(_) if folder.defer.is_some() => {
+                chosen.write(LoadChosen(path.clone()));
+            }
+            Ok(_) => {
+                loads.write(LoadRequest::path(path));
+            }
+            Err(LoadError::Corrupt { fallback, .. }) => {
+                let fs = &*folder.storage.0;
+                let meta = fs.open(fallback).ok().and_then(|mut r| read_meta(&mut r, &folder.config.limits).ok()).map(|(_, m)| m);
+                let (reason, n) = meta.as_ref().map_or((SaveReason::Manual, 0), |m| (m.reason, m.sequence));
+                let instead = name_of(l, folder.calendar(), meta.as_ref(), reason, n);
+                let id = list.0.iter().find(|(_, p)| *p == fallback).map_or_else(|| fallback.to_string_lossy().into_owned(), |(id, _)| id.clone());
+                check.offered = Some((id.clone(), fallback.clone()));
+                screen.offer(id, tr(l, "saves-load-instead", &[("instead", instead.into())]));
+            }
+            Err(e) => crate::notice(toasts.as_deref_mut(), &load_failed(l, folder.calendar.as_deref(), e, false)),
+        }
+    }
+}
+
 /// The open screen's list again.
-fn refill(folder: &Folder, list: &mut SaveList, screens: &mut Query<&mut SaveLoadScreen>) {
+pub(crate) fn refill(folder: &Folder, list: &mut SaveList, shots: &mut Shots, screens: &mut Query<&mut SaveLoadScreen>) {
     for mut screen in screens.iter_mut() {
-        let (model, files) = folder.list(screen.model.mode);
+        let (model, files) = folder.list(screen.model.mode, shots);
         *list = files;
         if screen.model != model {
             screen.model = model;
@@ -432,9 +545,10 @@ fn refill(folder: &Folder, list: &mut SaveList, screens: &mut Query<&mut SaveLoa
 
 /// A finished save (the new file, the `.bak`, a rotation) lists the folder again.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn relist(mut saved: MessageReader<SaveDone>, folder: Folder, mut list: ResMut<SaveList>, mut screens: Query<&mut SaveLoadScreen>) {
-    if saved.read().count() > 0 {
-        refill(&folder, &mut list, &mut screens);
+fn relist(mut saved: MessageReader<SaveDone>, folder: Folder, mut list: ResMut<SaveList>, mut shots: ResMut<Shots>, mut screens: Query<&mut SaveLoadScreen>) {
+    // The switch flipped with the screen open, too.
+    if saved.read().count() > 0 || shots.on != folder.with_pictures() {
+        refill(&folder, &mut list, &mut shots, &mut screens);
     }
 }
 

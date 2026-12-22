@@ -18,7 +18,9 @@
 //! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, off by default): the held weapon's
 //!   numbers with the sheet's Strength and weapon skill as the rules' `AttackStats`, for the player (its latched
 //!   [`crate::combat::Wielded`]) and any `NPC_` body given something to hold. Bare hands, an NPC with its record's own
-//!   loadout and creatures keep `offense.attack`.
+//!   loadout keep `offense.attack`.
+//! - **Creatures** (same system, `mw.combat.creature_damage.enabled`): the record's three attack ranges as the rules'
+//!   `NaturalAttacks`; a levelled list's are those of the creature it shows.
 //! - Not yet: the Shield effect (no sheet stat)
 //!   and held shields (held items, not worn) add no rating; werewolves.
 
@@ -27,14 +29,14 @@ use std::sync::Arc;
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, gmst};
-use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, POISON, SHOCK, WeaponStats, armour_rating};
+use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, NaturalAttacks, POISON, SHOCK, WeaponStats, armour_rating};
 use mw_combat::poise::ArmourPart;
 use sf_combat::DamageType;
 use sf_combat_bevy::{CombatSystems, Combatant};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{StatIdx, StatTable};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
-use tes3::esp::{Weapon, WeaponFlags, WeaponType};
+use tes3::esp::{Creature, Weapon, WeaponFlags, WeaponType};
 
 use crate::npc_fighters::Dressed;
 use crate::vitals::CombatSheet;
@@ -118,7 +120,20 @@ pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Characte
     state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
 }
 
-/// Each combatant's held weapon in the rules' table (module docs, "Attack"); none while the switch is off.
+/// What each of a creature record's own attacks takes, least to most (`None`: not a creature, or no such record).
+#[must_use]
+pub fn natural_attacks(db: &RecordDb, character: &sf_character_bevy::Character) -> Option<NaturalAttacks> {
+    let sf_character_bevy::Character::Record { kind, id, .. } = character else { return None };
+    if ![mw_actors::CREATURE_KIND, mw_actors::LEVELED_CREATURE_KIND].contains(&&**kind) {
+        return None;
+    }
+    let d = &db.get::<Creature>(&mw_actors::leveled_pick(db, id)?.1)?.data;
+    #[allow(clippy::cast_precision_loss)] // small record numbers
+    Some(NaturalAttacks([d.attack1, d.attack2, d.attack3]
+        .map(|(min, max)| (min as f32, max as f32))))
+}
+
+/// Each combatant's held weapon and a creature's own attacks in the rules' table (module docs, "Attack", "Creatures"); none while its switch is off.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refresh_attack(
     records: Res<DefenseRecords>,
@@ -130,7 +145,7 @@ fn refresh_attack(
     sheets: Query<&Stats>,
 ) {
     let Some(mut rules) = rules else { return };
-    let on = tuning.is_some_and(|t| t.weapon_damage);
+    let (on, creatures) = tuning.map_or((false, false), |t| (t.weapon_damage, t.creature_damage));
     for (body, combatant, link, wielded) in &fighters {
         let weapon = match wielded {
             _ if !on => None,
@@ -153,6 +168,10 @@ fn refresh_attack(
         let id = combatant.fighter.id;
         if rules.0.stats.get(&id).and_then(|e| e.attack.as_ref()) != attack.as_ref() {
             rules.0.stats.entry(id).or_default().attack = attack;
+        }
+        let natural = dressed.of(body).filter(|_| creatures).and_then(|(_, c)| natural_attacks(&records.db, c));
+        if rules.0.stats.get(&id).and_then(|e| e.natural) != natural {
+            rules.0.stats.entry(id).or_default().natural = natural;
         }
     }
 }

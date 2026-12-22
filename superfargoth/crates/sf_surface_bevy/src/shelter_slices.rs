@@ -22,7 +22,8 @@ pub const SHELTER_CASTERS_PER_FRAME: Def<u32> = def!(count "surface.shelter.cast
     .help("A shelter map with more casters than this is drawn in parts, one a frame; 0 draws every map whole at once")
     .source(Source::Guess);
 
-/// A redraw never takes more parts than this: it has to end before the next one is due (the near level's every 30 frames).
+/// A level's redraw, all its maps together, never takes more parts than this: it has to end before the next one is due (the near
+/// level's every 30 frames) and leave the other level frames of its own.
 // tunables: const (a bound that keeps the refresh interval, whatever the caster count)
 const MAX_PARTS: usize = 12;
 
@@ -70,9 +71,11 @@ impl Slices {
         self.0.retain(|(map, _)| map.far() != far);
     }
 
-    /// Takes in one level's redraw, its maps cut in parts of `per` casters (0: whole).
+    /// Takes in one level's redraw, its maps cut in parts of `per` casters (0: whole), larger ones where that would be more than
+    /// [`MAX_PARTS`] in all.
     pub(crate) fn push_level(&mut self, far: bool, maps: Vec<(Map, SunViewRequest)>, per: u32) {
         self.drop_level(far);
+        let per = if per == 0 { 0 } else { per.max(least_part(&maps)) };
         let parts = maps.into_iter().flat_map(|(map, request)| cut(request, per).into_iter().map(move |part| (map, part)));
         if far {
             self.0.extend(parts);
@@ -89,17 +92,22 @@ impl Slices {
     }
 }
 
+/// The smallest part, in casters, that keeps `maps` within [`MAX_PARTS`]: each map may end in a part that is not full.
+fn least_part(maps: &[(Map, SunViewRequest)]) -> u32 {
+    let casters: usize = maps.iter().map(|(_, r)| r.casters.len()).sum();
+    u32::try_from(casters.div_ceil(MAX_PARTS - maps.len().min(MAX_PARTS - 1))).unwrap_or(u32::MAX)
+}
+
 /// The request as parts that list its casters once.
 fn cut(request: SunViewRequest, per: u32) -> Vec<SunViewRequest> {
     let count = request.casters.len();
-    let parts = if per == 0 { 1 } else { count.div_ceil(per as usize).clamp(1, MAX_PARTS) };
+    let parts = if per == 0 { 1 } else { count.div_ceil(per as usize).max(1) };
     if parts == 1 {
         return vec![request];
     }
-    let of = u32::try_from(parts).expect("at most MAX_PARTS");
     let chunks = request.casters.chunks(count.div_ceil(parts));
     // Rounding up can fill fewer chunks than asked for.
-    let of = of.min(u32::try_from(chunks.len()).expect("at most MAX_PARTS"));
+    let of = u32::try_from(chunks.len()).expect("fewer parts than casters");
     (0..).zip(chunks).map(|(index, casters)| SunViewRequest { casters: casters.to_vec(), part: ViewPart { index, of }, ..request }).collect()
 }
 
@@ -128,16 +136,31 @@ mod tests {
 
     #[test]
     fn the_parts_list_every_caster_once() {
-        for (casters, per) in [(0, 700), (1, 700), (700, 700), (701, 700), (5100, 700), (13, 4), (100_000, 700), (25, 2), (5100, 0)] {
+        for (casters, per) in [(0, 700), (1, 700), (700, 700), (701, 700), (5100, 700), (13, 4), (25, 2), (5100, 0)] {
             let whole = request(casters, 7);
             let parts = cut(whole.clone(), per);
             assert_eq!(parts.iter().flat_map(|p| p.casters.clone()).collect::<Vec<_>>(), whole.casters, "{casters} by {per}");
-            assert!(parts.len() <= MAX_PARTS && !parts.is_empty());
+            assert!(!parts.is_empty());
             for (i, p) in parts.iter().enumerate() {
                 assert_eq!((p.part.index as usize, p.part.of as usize, p.serial), (i, parts.len(), 7), "{casters} by {per}");
             }
         }
         assert_eq!(cut(request(5100, 0), 700).len(), 8);
+    }
+
+    /// BG-430: the near level's three maps share one queue, so the bound holds for them together.
+    #[test]
+    fn a_levels_maps_together_stay_within_the_bound() {
+        for near in [[0, 0, 0], [5100, 900, 5100], [100_000, 1, 0], [30_000, 30_000, 30_000], [8401, 1, 1]] {
+            let mut s = Slices::default();
+            s.push_level(false, [Map::Shelter, Map::Canopy, Map::Underside].into_iter().zip(near.map(|n| request(n, 1))).collect(), 700);
+            assert!(s.0.len() <= MAX_PARTS, "{near:?}: {} parts", s.0.len());
+            assert_eq!(s.0.iter().map(|(_, r)| r.casters.len()).sum::<usize>(), near.iter().sum::<u32>() as usize, "{near:?}");
+        }
+        // Few casters: parts of the size asked for.
+        let mut s = Slices::default();
+        s.push_level(false, vec![(Map::Shelter, request(1400, 1)), (Map::Canopy, request(10, 1))], 700);
+        assert_eq!(s.0.len(), 3);
     }
 
     #[test]

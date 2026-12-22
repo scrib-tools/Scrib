@@ -2,6 +2,15 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 The roof and tree maps for rain and snow always finish redrawing, also in places crowded with objects (BG-430; tests only).
+- 2026-12-22 Rows you cannot pick are grey (a bribe you cannot pay), and yes/no questions no longer show the menu behind them (BG-131, BG-389).
+- 2026-12-22 A damaged save no longer stops you: Continue, quickload and the death screen go past it and say so; Load offers the nearest good save (SV-6).
+- 2026-12-22 Saves: a wrong clock no longer brings an old save forward; a manual save written over an autosave is never rotated away; a save another program holds is never overwritten without a backup. A headless "leave, come back" test proves that every saved part returns.
+- 2026-12-22 Saves can hold a small picture of the view and the save list shows it, off until SV-7; quitting waits for an autosave being written.
+- 2026-12-22 Options: settings that need confirming are staged until Apply and go back after 15 s unless kept (MF-5).
+- 2026-12-22 People and animals no longer sink through a house's floor when you walk in through its door again (BG-424, likely BG-226).
+- 2026-12-22 You hear your own footsteps, and those of people in a fight, by the boots worn (BG-317; tests only, not heard yet).
+- 2026-12-22 Creatures hit as hard as their own record says, somewhere between its least and most for each bite; before, every bite took the same 10 health (BG-423).
 - 2026-12-22 Creatures bite with the head or claw in front of them instead of a swinging tail, and only from where it reaches (BG-422). Step behind one in a fight and it still knows you are there (BG-419). Tests only so far.
 - 2026-12-22 A creature with a narrow attack turns to you when you stand at its side; before, it could stop attacking for good (BG-420; tests only). The dev build starts faster (BG-391).
 - 2026-12-22 The player no longer walks through people: they block him and he slides round them (BG-28).

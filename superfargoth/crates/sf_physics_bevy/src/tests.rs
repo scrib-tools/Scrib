@@ -322,6 +322,67 @@ mod streamed_ground {
         assert!(app.world().get::<Mover>(e).unwrap().loco.grounded.is_some(), "standing again");
     }
 
+    /// BG-424: a character parked in the middle of a fall and woken under the floor goes back to
+    /// the ground it had, not to the spot in the air where it woke; one placed elsewhere while
+    /// parked keeps its new place.
+    #[cfg(feature = "controller")]
+    #[test]
+    fn parked_in_a_fall_it_returns_to_the_ground_it_had() {
+        use sf_controller_bevy::{Dormant, MoveIntent, Mover, MoverParams, SfControllerPlugin};
+
+        use crate::CharacterStats;
+
+        let ws = WorldspaceId::new("test");
+        bevy_tasks::AsyncComputeTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let mut app = app(&ws);
+        app.add_plugins(SfControllerPlugin::<Physics>::default());
+        stream_floor(&mut app, &ws);
+        let start = base().offset(Vec3::new(1.0, 0.2, -1.0));
+        let e = app
+            .world_mut()
+            .spawn((Mover::new(start, 0.0, MoverParams::default(), base()), MoveIntent::default(), bevy_transform::components::Transform::default()))
+            .id();
+        let feet = |app: &App| app.world().get::<Mover>(e).unwrap().loco.position;
+        let put = |app: &mut App, y: f32| {
+            let mut m = app.world_mut().get_mut::<Mover>(e).unwrap();
+            m.loco.position = base().offset(Vec3::new(1.0, y, -1.0));
+            m.loco.grounded = None;
+        };
+        for _ in 0..30 {
+            app.update();
+        }
+        let stood = feet(&app);
+        // The floor went while it stood there: it sank, then its cell parked it.
+        put(&mut app, -0.7);
+        app.world_mut().entity_mut(e).insert(Dormant);
+        for _ in 0..10 {
+            app.update();
+        }
+        app.world_mut().entity_mut(e).remove::<Dormant>();
+        for _ in 0..3 {
+            app.update();
+        }
+        put(&mut app, -50.0);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<CharacterStats>().fell_out, 1);
+        assert!(stood.delta_f32(feet(&app)).length() < 0.05, "back on the floor: {:?}", stood.delta_f32(feet(&app)));
+        // Placed 3 m away while parked, then out of the world: back there, not to the old spot.
+        app.world_mut().entity_mut(e).insert(Dormant);
+        app.update();
+        let placed = base().offset(Vec3::new(4.0, 0.2, -1.0));
+        app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = placed;
+        app.world_mut().entity_mut(e).remove::<Dormant>();
+        app.update();
+        put(&mut app, -50.0);
+        for _ in 0..30 {
+            app.update();
+        }
+        let off = placed.delta_f32(feet(&app));
+        assert!(off.with_y(0.0).length() < 0.05, "back where it was placed: {off:?}");
+    }
+
     /// AN-7: a walking character's capsule keeps a steady place under it at
     /// any frame rate. Was (before `NV7a`) a frame-rate mover against the 60 Hz
     /// step: the capsule shook against the body by about a centimetre at

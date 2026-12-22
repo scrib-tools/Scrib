@@ -14,6 +14,8 @@
        are the install's art (frames.css). `--mw-frame-thin`: the HUD bars' CSS border. */
     --mw-panel: rgba(0, 0, 0, 0.78);
     --mw-frame-thin: rgb(96, 78, 48);
+    /* A row that cannot be picked: the ini's `disabled` hardly differs from `normal`. */
+    --mw-dead: rgb(110, 102, 84);
     font-family: "Mystic Cards";
     font-size: 20px;
     color: var(--mw-normal);
@@ -75,7 +77,12 @@
 }
 
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
-.sf-dialogue-submenu-panel {
+.sf-dialogue-submenu-panel,
+.sf-main-menu-confirm,
+.sf-options-confirm,
+.sf-pause-confirm,
+.sf-saveload-confirm,
+.sf-service-confirm {
     background-color: rgb(0, 0, 0);
 }
 
@@ -531,4 +538,19 @@
 
 .sf-map-name {
     color: var(--map-ink);
+}
+
+/* ---------------------------------------------------------------- rows that cannot be picked
+   Last, so it wins over the button colours above. The pad's focus colour stays: it must be seen where it stands. */
+
+.sf-button.disabled {
+    color: var(--mw-dead);
+
+    &:hover {
+        color: var(--mw-dead);
+    }
+
+    &:active {
+        color: var(--mw-dead);
+    }
 }

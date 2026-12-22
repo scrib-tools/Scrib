@@ -362,6 +362,7 @@ fn step<R: CombatRules + Resource>(
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
+                    bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}", name(attacker), name(defender), damage.total());
                     hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
                 }
             }

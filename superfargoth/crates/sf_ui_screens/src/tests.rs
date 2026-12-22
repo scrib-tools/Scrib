@@ -1757,6 +1757,28 @@ fn tap_key(ui: &mut Ui, key: KeyCode) {
     ui.frames(2);
 }
 
+/// A picture that comes after its row goes into that row's frame alone; without one the empty frame stays.
+#[test]
+fn saveload_shows_a_picture_when_it_comes() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, saves(SaveLoadMode::Load));
+    let pictures = |ui: &Ui, id: &str| {
+        let row = saveload(ui, root).1.row(&entry(id)).unwrap();
+        let children = ui.world().get::<Children>(row).unwrap();
+        children.iter().filter_map(|c| ui.world().get::<ImageNode>(c)).map(|n| n.image.clone()).collect::<Vec<_>>()
+    };
+    let ids: Vec<String> = saves(SaveLoadMode::Load).entries.into_iter().map(|e| e.id).collect();
+    assert!(ids.iter().all(|id| pictures(&ui, id).is_empty()));
+    let image = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+    let focus = saveload(&ui, root).0.focus();
+    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
+    screen.model.entries[0].thumbnail = Some(image.clone());
+    ui.frames(2);
+    assert_eq!(pictures(&ui, &ids[0]), [image]);
+    assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
+    assert_eq!(saveload(&ui, root).0.focus(), focus);
+}
+
 #[test]
 fn saveload_lists_newest_first_and_shows_the_empty_state() {
     let mut ui = saves_ui();
@@ -1792,14 +1814,26 @@ fn saveload_lists_newest_first_and_shows_the_empty_state() {
         Display::None
     );
 
-    // The unreadable save can't be loaded.
+    // The unreadable save can be chosen: the app answers with an offer, asked with Cancel focused.
     ui.tap(GamepadButton::DPadDown);
     ui.tap(GamepadButton::DPadDown);
     assert_eq!(ui.focus(), Some(rows[2]));
-    assert!(ui.class_of(primary).contains("disabled"));
+    assert!(!ui.class_of(primary).contains("disabled"));
     assert!(!ui.class_of(rows[0]).contains("selected"));
     ui.tap(GamepadButton::South);
-    assert!(take_choices(&mut ui).is_empty());
+    assert_eq!(take_choices(&mut ui), [SaveLoadChoice::Load("000001-manual".into())]);
+    for (go_left, sent) in [(false, vec![]), (true, vec![SaveLoadChoice::Load("backup".into())])] {
+        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().offer("backup", "Load the backup instead?");
+        ui.frames(2);
+        let (screen, parts) = saveload(&ui, root);
+        assert_eq!(screen.focus(), SaveLoadFocus::Confirm(1));
+        assert!(ui.text_of(parts.overlay()).contains("Load the backup instead?"));
+        if go_left {
+            ui.tap(GamepadButton::DPadLeft);
+        }
+        ui.tap(GamepadButton::South);
+        assert_eq!(take_choices(&mut ui), sent);
+    }
 
     // A new listing: rows kept by id, the vanished selection falls back; then none at all.
     let mut model = saves(SaveLoadMode::Load);
@@ -2549,6 +2583,10 @@ mod options_conditions;
 #[path = "tests_options_footer.rs"]
 mod options_footer;
 
+/// Staged options rows: Apply, Revert, the keep-or-revert countdown.
+#[path = "tests_options_apply.rs"]
+mod options_apply;
+
 /// A preset driver's choice (levels plus `custom`): steps cycle the levels and skip `custom`,
 /// wrapping; from `custom` right goes to the first level, left to the last; a choice of only
 /// `custom` doesn't step.
@@ -2561,6 +2599,7 @@ fn choice_steps_skip_the_derived_custom_level() {
         label: "Shadows".into(),
         kind: OptionKind::Choice(options.to_vec()),
         value: Text(value.into()),
+        in_force: None,
         enabled: true,
         description: None,
         disabled_reason: None,
