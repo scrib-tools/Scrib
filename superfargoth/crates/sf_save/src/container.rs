@@ -496,9 +496,19 @@ impl SaveFile {
         Ok(SaveMeta::decode(e.version, self.stored_of(e)?)?)
     }
 
+    fn bad(&self) -> impl Iterator<Item = (&TocEntry, ContainerError)> {
+        self.toc.iter().filter_map(|e| Some((e, self.stored_of(e).and_then(|s| raw_of(e, s)).err()?)))
+    }
+
     /// Checks every section (hash and decompression); returns the bad ones.
     pub fn verify(&self) -> Vec<ContainerError> {
-        self.toc.iter().filter_map(|e| self.stored_of(e).and_then(|s| raw_of(e, s)).err()).collect()
+        self.bad().map(|(_, e)| e).collect()
+    }
+
+    /// Checks every section as a load does: the first bad one it needs is the error, bad [`SectionFlags::OPTIONAL`] ones
+    /// are only listed.
+    pub fn verify_needed(&self) -> Result<Vec<(SectionKey, ContainerError)>, ContainerError> {
+        self.bad().map(|(e, err)| if e.flags.contains(SectionFlags::OPTIONAL) { Ok((e.key.clone(), err)) } else { Err(err) }).collect()
     }
 }
 
@@ -518,9 +528,8 @@ fn raw_of(e: &TocEntry, stored: &[u8]) -> Result<Vec<u8>, ContainerError> {
     }
 }
 
-/// Reads only the preamble, the TOC and `sf/meta` (a few KiB): what a save list needs. Checks
-/// the file length, the TOC and the meta hash, not the other sections.
-pub fn read_meta<R: Read + Seek>(reader: &mut R, limits: &Limits) -> Result<(FileKind, SaveMeta), ContainerError> {
+/// Reads and checks the preamble and the TOC; the reader is left at the first section.
+fn read_toc<R: Read + Seek>(reader: &mut R, limits: &Limits) -> Result<(Preamble, Vec<TocEntry>), ContainerError> {
     let file_len = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(0))?;
     if file_len < PREAMBLE_LEN as u64 {
@@ -532,11 +541,33 @@ pub fn read_meta<R: Read + Seek>(reader: &mut R, limits: &Limits) -> Result<(Fil
     let mut toc_bytes = vec![0; to_usize(preamble.toc_len)];
     reader.read_exact(&mut toc_bytes)?;
     let toc = decode_toc(&preamble, &toc_bytes, limits)?;
-    let e = &toc[0];
+    Ok((preamble, toc))
+}
+
+/// The stored bytes of `e`, with the reader at their start; hash-checked.
+fn read_stored<R: Read>(reader: &mut R, e: &TocEntry) -> Result<Vec<u8>, ContainerError> {
     let mut stored = vec![0; to_usize(e.stored_len)];
     reader.read_exact(&mut stored)?;
-    if *blake3::hash(&stored).as_bytes() != e.hash {
-        return Err(ContainerError::SectionHash { key: e.key.clone() });
-    }
+    if *blake3::hash(&stored).as_bytes() == e.hash { Ok(stored) } else { Err(ContainerError::SectionHash { key: e.key.clone() }) }
+}
+
+/// Reads only the preamble, the TOC and `sf/meta` (a few KiB): what a save list needs. Checks
+/// the file length, the TOC and the meta hash, not the other sections.
+pub fn read_meta<R: Read + Seek>(reader: &mut R, limits: &Limits) -> Result<(FileKind, SaveMeta), ContainerError> {
+    let (preamble, toc) = read_toc(reader, limits)?;
+    let e = &toc[0];
+    let stored = read_stored(reader, e)?;
     Ok((preamble.kind, SaveMeta::decode(e.version, &stored)?))
+}
+
+/// Reads one section and nothing else of the file's sections: its schema version and raw bytes, checked. `max_raw_len`
+/// bounds this section alone; the file's own bounds are `limits`.
+pub fn read_section<R: Read + Seek>(reader: &mut R, limits: &Limits, key: &SectionKey, max_raw_len: u64) -> Result<(u32, Vec<u8>), ContainerError> {
+    let (preamble, toc) = read_toc(reader, limits)?;
+    let e = toc.iter().find(|e| e.key == *key).ok_or_else(|| ContainerError::Missing(key.clone()))?;
+    if e.raw_len > max_raw_len {
+        return Err(ContainerError::RawLength { key: key.clone(), raw_len: e.raw_len });
+    }
+    reader.seek(SeekFrom::Start(preamble.area_start() + e.offset))?;
+    Ok((e.version, raw_of(e, &read_stored(reader, e)?)?))
 }

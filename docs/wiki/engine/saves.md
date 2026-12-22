@@ -7,20 +7,20 @@ screen and Continue.
 
 ## How it works
 - **File** (Bevy-free `superfargoth/crates/sf_save`): 64-byte preamble, table of contents, sections postcard-encoded,
-  LZ4 when it helps, blake3-hashed (`container.rs:300` `SaveWriter`, `:410` `SaveFile`). `sf/meta` first and raw so a
-  list reads a few KiB (`read_meta` `:512`). `Registry` (`registry.rs:149`): current/oldest versions, stepwise
+  LZ4 when it helps, blake3-hashed (`container.rs:311` `SaveWriter`, `:421` `SaveFile`). `sf/meta` first and raw so a
+  list reads a few KiB (`read_meta` `:556`). `Registry` (`registry.rs:149`): current/oldest versions, stepwise
   `v -> v+1` migrations; newer versions refused by name.
-- **Write**: `write_atomic` (`fs.rs:224`): temp, fsync, read-back verify, optional `.bak` (only of a file that verifies: a damaged save never replaces its good `.bak`), rename;
+- **Write**: `write_atomic` (`fs.rs:242`): temp, fsync, read-back verify, optional `.bak` (only of a file that loads: a damaged save never replaces its good `.bak`, one whose picture alone is bad never a whole one), rename;
   a file another program holds is retried for 150 ms (`retrying`), an old save that stays unreadable is not overwritten. Slots: `SlotDir`
   (`slots.rs:126`), `<n>-<reason>.sfsave`, automatic saves rotate. CLI `sf_save info|verify|dump`.
-- **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:392`) -> `SaveGate` (`:176`; transient blockers wait;
+- **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:399`) -> `SaveGate` (`:183`; transient blockers wait;
   `refuse(reason)`, the player is dead, answers every save at once while held; a refused autosave retries every
   `AUTOSAVE_RETRY` 1 s) -> snapshot at frame end after `FixedUpdate` -> encode and write on the IO pool -> `SaveDone`.
-  `LoadRequest` (`:421`): read/verify/migrate off-thread, then replace every provider in apply order (never merge) ->
-  `LoadDone`. A `LoadTransition` defers apply to the fade's black cut (`apply_pending_load` `:1172`).
-- **Sections** are added with `add_save_section`; sections no provider knows stay in `DormantSections` (`:303`) and are
+  `LoadRequest` (`:430`): read/verify/migrate off-thread, then replace every provider in apply order (never merge) ->
+  `LoadDone`. A `LoadTransition` defers apply to the fade's black cut (`apply_pending_load` `:1288`).
+- **Sections** are added with `add_save_section`; sections no provider knows stay in `DormantSections` (`:310`) and are
   written back byte for byte.
-- **Autosave** (`Autosave` `:229`): `save.autosave.interval_min` of play (10; 0 = off; any save restarts it) and the game's
+- **Autosave** (`Autosave` `:236`): `save.autosave.interval_min` of play (10; 0 = off; any save restarts it) and the game's
   `AutosaveTrigger` (`Travel`, `Rest`; `save.autosave.on_travel` / `on_rest`, on). Kept per playthrough:
   `save.autosave.keep` 3, `save.quick.keep` 2; only a new save of the same kind (the meta's, not the file
   name's) removes older ones, never a manual save.
@@ -32,6 +32,14 @@ screen and Continue.
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
   waits, as long, for a quick or manual save asked for before. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
   window close; a promised save that did not happen is told in the menu; release start only).
+- **Pictures** (`sf_save_bevy/src/picture.rs`; `save.thumbnail.on`, off until the owner has seen it; no capture pass yet, so nothing
+  sets a source): optional section `sf/thumbnail`, an RGB PNG, 16:9, `save.thumbnail.width` 256, `.color_bits` 6. `start_save`
+  snapshots, asks (`SavePictures`) and holds the write; `start_held` starts it with the answer, or without one: declined, no
+  source, off, `.wait_s` 0.5 s real time, half of `save.exit_wait_s` while leaving, or at once when the world goes. Crop, scale and PNG
+  run in the save job. The source calls `set_source(true)`, polls `take_ask()`, answers `answer(id, Option<Picture>)`.
+  A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
+  IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
+  empty frame.
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
@@ -89,6 +97,7 @@ back unchanged until the player has an identity again; the player is told once. 
   `continue_checked`; any other choice drops the answer, `ContinuePending`); the Load screen asks for every
   choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
   shows `SaveLoadScreen::offer` with the nearest good save (`LoadError::Corrupt.fallback`). Words: Fluent `saves-*`.
+- A bad optional section (the picture) alone damages nothing: `SaveFile::verify_needed`, `verifies`.
 - Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it, and its good
   `.bak` then takes its place.
 

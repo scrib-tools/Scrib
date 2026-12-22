@@ -105,6 +105,7 @@ use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 pub mod death;
 pub mod menu;
+mod pictures;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 
 /// The adapter's section owner.

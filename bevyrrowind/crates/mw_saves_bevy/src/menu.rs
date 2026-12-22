@@ -10,6 +10,8 @@
 //!   auto saves, `damaged` when the meta read failed. A fresh run (no world yet) lists every
 //!   world's saves in Load mode (ids `<world folder>/<file>`, newest by wall clock), as quickload
 //!   takes the newest of any world. Listed again after a save or a delete.
+//! - **Pictures** ([`crate::pictures`]): a row's thumbnail comes a little later; until then, and for a save without one, the
+//!   screen's empty frame stands there.
 //! - **Names**: `sf/meta` has no save-name field, so a save's title is its place; the generated
 //!   name (`SaveLoadModel::new_name`, typed names wait for router text entry) is `OpenMW`'s default,
 //!   "Day 24 - 16 Last Seed 7 p.m.", and shows in the subtitle of every save as its in-game date.
@@ -42,7 +44,7 @@ use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
 use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, list_worlds, read_meta, verifies, with_suffix};
-use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SaveRequest, SaveSession, SaveStorage};
+use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -50,6 +52,7 @@ use sf_ui_screens::{SaveEntryView, SaveLoadChoice, SaveLoadEvent, SaveLoadMode, 
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, FadeTransition};
 
+use crate::pictures::{self, SavePicture, Shots};
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::place::{PlayerCell, PlayerCellSystems};
 
@@ -90,13 +93,13 @@ struct LoadCheck {
 
 /// After `SfSavePlugin` and the UI registry (`dialogue::add`); the app and the headless tests.
 pub fn add(app: &mut App) {
-    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().add_message::<VerifyRequest>().add_message::<VerifyDone>();
+    app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>().init_resource::<SaveList>().init_resource::<LoadCheck>().init_resource::<Shots>().add_message::<VerifyRequest>().add_message::<VerifyDone>();
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
         registry.0.extend_screens(&screens());
     }
     app.add_systems(
         Update,
-        (display.after(PlayerCellSystems), open, host, checked, relist).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
+        (display.after(PlayerCellSystems), open, host, checked, relist, pictures::arrive).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
     );
     // The death screen's host rides with the menus (player-death.md).
     crate::death::add(app);
@@ -113,9 +116,10 @@ fn screens() -> UiRegistry {
 
 /// What the listing reads.
 #[derive(SystemParam)]
-struct Folder<'w> {
-    storage: Res<'w, SaveStorage>,
-    config: Res<'w, SaveConfig>,
+pub(crate) struct Folder<'w> {
+    pub(crate) storage: Res<'w, SaveStorage>,
+    pub(crate) config: Res<'w, SaveConfig>,
+    pictures: Option<Res<'w, SavePictures>>,
     session: Res<'w, SaveSession>,
     display: Res<'w, SaveDisplay>,
     localizer: Option<Res<'w, UiLocalizer>>,
@@ -132,18 +136,30 @@ impl Folder<'_> {
         self.calendar.as_deref().unwrap_or_else(|| default_calendar())
     }
 
-    /// The screen's model and its ids' files.
-    fn list(&self, mode: SaveLoadMode) -> (SaveLoadModel, SaveList) {
+    /// The list shows pictures (`save.thumbnail.on`).
+    pub(crate) fn with_pictures(&self) -> bool {
+        self.pictures.as_ref().is_some_and(|p| p.on)
+    }
+
+    /// The screen's model with the pictures at hand, and its ids' files; the pictures still missing are on their way.
+    fn list(&self, mode: SaveLoadMode, shots: &mut Shots) -> (SaveLoadModel, SaveList) {
         let fs = &*self.storage.0;
         let l = self.strings();
         let cal = self.calendar();
         let mut files = BTreeMap::new();
+        let mut wanted = BTreeMap::new();
+        let mut want = |id: &str, e: &SlotEntry| {
+            if let Ok(meta) = &e.meta {
+                wanted.insert(id.to_owned(), SavePicture { path: e.path.clone(), save: meta.save_id });
+            }
+        };
         let mut entries = Vec::new();
         // The front end lists every playthrough, also after leaving one: its own saves may all be damaged.
         if self.session.world_id != 0 && self.defer.is_none() {
             for e in SlotDir::world(&self.config.root, self.config.mode, self.session.world_id).list(fs) {
                 let id = file_name(&e.path);
                 entries.push(entry_view(l, cal, id.clone(), e.sequence, &e));
+                want(&id, &e);
                 files.insert(id, e.path);
             }
         } else if mode == SaveLoadMode::Load {
@@ -153,11 +169,13 @@ impl Folder<'_> {
                     let id = format!("{folder}/{}", file_name(&e.path));
                     let order = e.meta.as_ref().map_or(0, |m| u64::try_from(m.wall_clock).unwrap_or(0));
                     entries.push(entry_view(l, cal, id.clone(), order, &e));
+                    want(&id, &e);
                     files.insert(id, e.path);
                 }
             }
         }
-        let model = SaveLoadModel { mode, entries, can_delete: true, new_name: default_name(l, cal, self.display.game_days) };
+        let mut model = SaveLoadModel { mode, entries, can_delete: true, new_name: default_name(l, cal, self.display.game_days) };
+        shots.show(wanted, &mut model, self);
         (model, SaveList(files))
     }
 }
@@ -389,13 +407,13 @@ fn open(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     folder: Folder,
-    mut list: ResMut<SaveList>,
+    (mut list, mut shots): (ResMut<SaveList>, ResMut<Shots>),
 ) {
     for OpenSaveLoad(mode) in opens.read() {
         if stack.0.is_open(SAVELOAD) {
             continue;
         }
-        let (model, files) = folder.list(*mode);
+        let (model, files) = folder.list(*mode, &mut shots);
         *list = files;
         commands.spawn((UiScreenRoot(SAVELOAD.into()), SaveLoadScreen::new(model)));
         if let Err(e) = stack.0.push(&registry.0, SAVELOAD) {
@@ -411,7 +429,7 @@ fn host(
     folder: Folder,
     gate: Res<SaveGate>,
     fade: Option<Res<FadeTransition>>,
-    mut list: ResMut<SaveList>,
+    (mut list, mut shots): (ResMut<SaveList>, ResMut<Shots>),
     mut screens: Query<&mut SaveLoadScreen>,
     mut saves: MessageWriter<SaveRequest>,
     mut check: ResMut<LoadCheck>,
@@ -464,7 +482,7 @@ fn host(
                 if !keep_bak && fs.exists(&bak) && fs.remove(&bak).is_err() {
                     warn!("saves: {} not removed", bak.display());
                 }
-                refill(&folder, &mut list, &mut screens);
+                refill(&folder, &mut list, &mut shots, &mut screens);
             }
             // The screen has closed; the menu that opened it (pause or main) is under it.
             SaveLoadChoice::Back => {}
@@ -515,9 +533,9 @@ fn checked(
 }
 
 /// The open screen's list again.
-fn refill(folder: &Folder, list: &mut SaveList, screens: &mut Query<&mut SaveLoadScreen>) {
+pub(crate) fn refill(folder: &Folder, list: &mut SaveList, shots: &mut Shots, screens: &mut Query<&mut SaveLoadScreen>) {
     for mut screen in screens.iter_mut() {
-        let (model, files) = folder.list(screen.model.mode);
+        let (model, files) = folder.list(screen.model.mode, shots);
         *list = files;
         if screen.model != model {
             screen.model = model;
@@ -527,9 +545,10 @@ fn refill(folder: &Folder, list: &mut SaveList, screens: &mut Query<&mut SaveLoa
 
 /// A finished save (the new file, the `.bak`, a rotation) lists the folder again.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn relist(mut saved: MessageReader<SaveDone>, folder: Folder, mut list: ResMut<SaveList>, mut screens: Query<&mut SaveLoadScreen>) {
-    if saved.read().count() > 0 {
-        refill(&folder, &mut list, &mut screens);
+fn relist(mut saved: MessageReader<SaveDone>, folder: Folder, mut list: ResMut<SaveList>, mut shots: ResMut<Shots>, mut screens: Query<&mut SaveLoadScreen>) {
+    // The switch flipped with the screen open, too.
+    if saved.read().count() > 0 || shots.on != folder.with_pictures() {
+        refill(&folder, &mut list, &mut shots, &mut screens);
     }
 }
 

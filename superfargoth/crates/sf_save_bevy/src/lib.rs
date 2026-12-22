@@ -21,6 +21,8 @@
 //!   a rest), each trigger behind its switch (`save.autosave.on_travel`, `save.autosave.on_rest`); quicksave/quickload are `SaveRequest::quick()` and
 //!   [`LoadRequest::latest`] with [`SaveReason::Quick`].
 //! - **Leaving** ([`leave`]): [`LeaveRequest`] writes an exit save and holds the exit until it is done.
+//! - **Pictures** ([`SavePictures`]): a save may hold a small picture from a source outside, waited for between snapshot
+//!   and write; off unless `save.thumbnail.on`.
 //! - Counters `save/snapshot_ms`, `save/encode_ms`, `save/write_ms`, `save/bytes/<owner>`,
 //!   `load/total_ms` when the app runs `SfDiagPlugin`.
 //!
@@ -29,6 +31,7 @@
 
 mod baseline;
 pub mod leave;
+pub mod picture;
 mod section;
 pub mod sections;
 
@@ -51,17 +54,21 @@ mod tests_formats;
 #[cfg(test)]
 mod tests_leave;
 #[cfg(test)]
+mod tests_picture;
+#[cfg(test)]
 mod tests_services;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::Poll;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
+use bevy_platform::cell::SyncCell;
 use bevy_platform::time::Instant;
 use bevy_tasks::futures_lite::future;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
@@ -76,6 +83,7 @@ use sf_save::{
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
 pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, abandon_session, leaving_saves};
+pub use picture::{Picture, PictureAsk, SavePictures, read_picture};
 pub use section::{SaveSection, read, write};
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -296,7 +304,7 @@ fn kept(n: u32) -> usize {
 }
 
 /// This crate's tunables, for the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&INTERVAL_MIN, &AUTO_KEEP, &QUICK_KEEP, &ON_TRAVEL, &ON_REST, &ON_EXIT, &EXIT_WAIT_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&INTERVAL_MIN, &AUTO_KEEP, &QUICK_KEEP, &ON_TRAVEL, &ON_REST, &ON_EXIT, &EXIT_WAIT_S, &picture::ON, &picture::WIDTH, &picture::COLOR_BITS, &picture::WAIT_S];
 
 /// Sections of the loaded save that no provider knows (a missing mod's), written back unchanged.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -634,6 +642,7 @@ impl Plugin for SfSavePlugin {
             .init_resource::<DormantSections>()
             .init_resource::<sections::BlobVersions>()
             .init_resource::<LoadTransition>()
+            .init_resource::<SavePictures>()
             .init_resource::<Runner>()
             .add_systems(First, ((tick_play_time, autosave_triggers).chain(), leave::exit_app))
             .add_systems(FixedLast, count_tick)
@@ -646,6 +655,10 @@ impl Plugin for SfSavePlugin {
         let _bound = app.add_tunable(&ON_REST).bind_resource(|a: &mut Autosave, v| a.on_rest = v);
         let _bound = app.add_tunable(&ON_EXIT).bind_resource(|s: &mut SaveOnExit, v| s.on = v);
         let _bound = app.add_tunable(&EXIT_WAIT_S).bind_resource(|s: &mut SaveOnExit, v| s.max_wait = Duration::from_secs_f32(v));
+        let _bound = app.add_tunable(&picture::ON).bind_resource(|p: &mut SavePictures, v| p.on = v);
+        let _bound = app.add_tunable(&picture::WIDTH).bind_resource(|p: &mut SavePictures, v| p.width = v);
+        let _bound = app.add_tunable(&picture::COLOR_BITS).bind_resource(|p: &mut SavePictures, v| p.color_bits = v);
+        let _bound = app.add_tunable(&picture::WAIT_S).bind_resource(|p: &mut SavePictures, v| p.wait = Duration::from_secs_f32(v));
     }
 }
 
@@ -741,12 +754,13 @@ struct SaveJob {
     last_sequence: u64,
     sections: Vec<(SectionKey, u32, SectionFlags, Encoder)>,
     dormant: DormantSections,
+    picture: Option<(Picture, picture::Stored)>,
     target: Resolved,
 }
 
 impl SaveJob {
     fn run(self) -> Result<SaveOutcome, SaveError> {
-        let SaveJob { fs, mut meta, last_sequence, sections, dormant, target } = self;
+        let SaveJob { fs, mut meta, last_sequence, sections, dormant, picture, target } = self;
         let t0 = Instant::now();
         // An overwrite too: after loading an older save the session's own count is behind the folder's.
         let folder = match &target {
@@ -764,6 +778,9 @@ impl SaveJob {
         }
         for (key, version, raw) in dormant.raw.into_iter().filter(|(k, ..)| !live.contains(k)) {
             writer.add(key, version, SectionFlags::DORMANT, &raw).map_err(|e| SaveError::Encode(e.to_string()))?;
+        }
+        if let Some((picture, stored)) = picture {
+            picture::add(&mut writer, &picture, stored);
         }
         let bytes = writer.finish();
         let file = SaveFile::open(bytes).map_err(|e| SaveError::Encode(e.to_string()))?;
@@ -843,13 +860,6 @@ fn check_identity(meta: &SaveMeta, running: &SaveIdentity) -> Result<(), LoadErr
     Ok(())
 }
 
-fn bad_key(e: &ContainerError) -> Option<&SectionKey> {
-    match e {
-        ContainerError::SectionHash { key } | ContainerError::Decompress { key, .. } => Some(key),
-        _ => None,
-    }
-}
-
 impl LoadJob {
     fn run(self) -> Result<Loaded, LoadError> {
         let t0 = Instant::now();
@@ -907,16 +917,11 @@ impl LoadJob {
         }
         let meta = file.meta()?;
         check_identity(&meta, &self.identity)?;
-        let mut skipped = Vec::new();
-        for err in file.verify() {
-            match bad_key(&err).and_then(|k| file.entry(k)) {
-                Some(e) if e.flags.contains(SectionFlags::OPTIONAL) => skipped.push((e.key.clone(), err.to_string())),
-                _ => return Err(err.into()),
-            }
-        }
+        let skipped = file.verify_needed()?.into_iter().map(|(k, e)| (k, e.to_string())).collect();
         let mut out = Loaded { path, meta, values: Vec::new(), dormant: Vec::new(), migrated: Vec::new(), passed_over: Vec::new(), skipped, prepare: Duration::ZERO };
         for e in file.entries().iter().skip(1) {
-            if out.skipped.iter().any(|(k, _)| *k == e.key) {
+            // The save list's, like `sf/meta`: not the world's, and no later save's.
+            if e.key == picture::picture_key() || out.skipped.iter().any(|(k, _)| *k == e.key) {
                 continue;
             }
             let Some(spec) = self.registry.spec(&e.key) else {
@@ -938,12 +943,22 @@ impl LoadJob {
 
 /// A save in flight, with its main-thread snapshot times.
 struct Saving {
+    /// Nothing yet while `held`.
     job: Job<Result<SaveOutcome, SaveError>>,
+    /// The snapshot is taken, its picture is not here yet.
+    held: Option<Held>,
     reason: SaveReason,
     /// The playthrough it belongs to.
     world_id: u128,
     snapshot: Duration,
     by_family: BTreeMap<String, Duration>,
+}
+
+/// A save waiting for its picture ([`SavePictures`]).
+struct Held {
+    job: SyncCell<SaveJob>,
+    ask: u64,
+    since: Instant,
 }
 
 /// Queued requests and the job in flight.
@@ -1099,10 +1114,29 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         last_sequence: session.sequence,
         sections,
         dormant: world.resource::<DormantSections>().clone(),
+        picture: None,
         target,
     };
     let snapshot = t0.elapsed();
-    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, world_id: session.world_id, snapshot, by_family });
+    let (job, held) = match world.resource_mut::<SavePictures>().ask() {
+        Some(ask) => (Job::Done(None), Some(Held { job: SyncCell::new(job), ask, since: Instant::now() })),
+        None => (Job::start(config.background, move || job.run()), None),
+    };
+    runner.saving = Some(Saving { job, held, reason: req.reason, world_id: session.world_id, snapshot, by_family });
+}
+
+/// Starts the write of a held save once its picture is here, or `now` or its wait is over: then without one.
+fn start_held(world: &mut World, runner: &mut Runner, now: bool) {
+    let Some(saving) = &mut runner.saving else { return };
+    let Some(held) = &saving.held else { return };
+    let background = world.resource::<SaveConfig>().background;
+    let mut pictures = world.resource_mut::<SavePictures>();
+    let give_up = now || held.since.elapsed() >= pictures.wait;
+    let Poll::Ready(picture) = pictures.collect(held.ask, give_up) else { return };
+    let stored = pictures.stored();
+    let Some(mut job) = saving.held.take().map(|h| SyncCell::to_inner(h.job)) else { return };
+    job.picture = picture.map(|p| (p, stored));
+    saving.job = Job::start(background, move || job.run());
 }
 
 fn build_meta(world: &World, reason: SaveReason) -> SaveMeta {
@@ -1143,6 +1177,8 @@ fn ms(d: Duration) -> f64 {
 }
 
 fn finish_save(world: &mut World, runner: &mut Runner) {
+    let hurry = leave::hurried(world, runner);
+    start_held(world, runner, hurry);
     let Some(saving) = &mut runner.saving else { return };
     let Some(result) = saving.job.poll() else { return };
     let Saving { reason, world_id, snapshot, by_family, .. } = runner.saving.take().expect("polled above");

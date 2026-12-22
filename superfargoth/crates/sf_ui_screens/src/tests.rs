@@ -1757,6 +1757,28 @@ fn tap_key(ui: &mut Ui, key: KeyCode) {
     ui.frames(2);
 }
 
+/// A picture that comes after its row goes into that row's frame alone; without one the empty frame stays.
+#[test]
+fn saveload_shows_a_picture_when_it_comes() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, saves(SaveLoadMode::Load));
+    let pictures = |ui: &Ui, id: &str| {
+        let row = saveload(ui, root).1.row(&entry(id)).unwrap();
+        let children = ui.world().get::<Children>(row).unwrap();
+        children.iter().filter_map(|c| ui.world().get::<ImageNode>(c)).map(|n| n.image.clone()).collect::<Vec<_>>()
+    };
+    let ids: Vec<String> = saves(SaveLoadMode::Load).entries.into_iter().map(|e| e.id).collect();
+    assert!(ids.iter().all(|id| pictures(&ui, id).is_empty()));
+    let image = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+    let focus = saveload(&ui, root).0.focus();
+    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
+    screen.model.entries[0].thumbnail = Some(image.clone());
+    ui.frames(2);
+    assert_eq!(pictures(&ui, &ids[0]), [image]);
+    assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
+    assert_eq!(saveload(&ui, root).0.focus(), focus);
+}
+
 #[test]
 fn saveload_lists_newest_first_and_shows_the_empty_state() {
     let mut ui = saves_ui();

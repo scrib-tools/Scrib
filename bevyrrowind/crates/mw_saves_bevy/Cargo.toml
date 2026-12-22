@@ -12,10 +12,15 @@ doctest = false
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
 bevy_app = { workspace = true, features = ["std"] }
+# Assets<Image>, Handle: the save list's pictures.
+bevy_asset.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
+bevy_image.workspace = true
 bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
+# IoTaskPool: a picture is read and decoded off the main thread.
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
@@ -55,9 +60,12 @@ sf_world.workspace = true
 # No saving during a trip (`gate_fade`).
 sf_travel_bevy.workspace = true
 sf_world_bevy.workspace = true
+# Extent3d, TextureFormat: the pictures' images.
+wgpu-types.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
 # The `sf/ai` round trip builds a scripted travel stack.

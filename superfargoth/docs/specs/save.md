@@ -91,7 +91,7 @@ stable ids (`PlacementId`, spawn ids, `RecordId`, `PlayerKey`, mod ids) and posi
 | Section | Owner crate | Content |
 |---|---|---|
 | `sf/meta` | `sf_save` | above |
-| `sf/thumbnail` | `sf_save_bevy` | small screenshot (PNG via Bevy's `image`); `Optional` |
+| `sf/thumbnail` | `sf_save_bevy` | small picture (16:9 RGB PNG, `image`); `Optional`; never loaded into the world ("Pictures") |
 | `sf/clock` | `sf_sky` | `SkyClock` days and time scale, sim tick |
 | `sf/weather` | `sf_weather`, `sf_wind`, `sf_surface` | `WeatherState { seed, overrides }`, `WindState`, `SurfaceSave` (v2, surface weather W1; v1 migrates with none) |
 | `sf/records` | `sf_records` | the **runtime record overlay**: records created in play (spells, potions, enchantments: Bethesda's "created objects") under a `save:` id namespace, and runtime patches to existing records as (kind, id, field path, `Value`), the same ops mods use |
@@ -230,6 +230,19 @@ When the mod returns, its data reattaches by id. **Clean save** (UI action and `
 writes a new save without the dormant data of mods outside the current profile and reports what was
 dropped and its size. Stable ids make this possible: Bethesda's load-order-indexed form ids can't keep
 data for a plugin that is no longer in the list.
+
+### Pictures
+
+(decided by the agents, owner to confirm, 2026-12-22) A save may hold a small picture for the save list. Off by default
+(`save.thumbnail.on`) until the capture pass exists and its look and cost are passed; off, saves and the list are as without it.
+- **When:** the snapshot is taken first, then the picture is asked for; the save waits for it at most `save.thumbnail.wait_s`
+  (0.5 s real time), then is written without one. A picture never fails a save, and a leave spends at most half its own wait on it.
+- **What:** centre crop to 16:9, 256x144 (twice the list's 128x72), 6 bits a channel, PNG: about 50 to 70 KB with grain, inside the
+  256 KiB new game budget. OpenMW renders 518x266 while saving, waits for it, and keeps it as a JPEG in the save's profile record
+  `SCRN` (`StateManager::writeScreenshot`, `components/esm3/savedgame.cpp`, `mwgui/savegamedialog.cpp` at 4e718b50).
+- **Damage:** a save whose picture alone is bad is a good save for loading, rotation and deletion; as an overwritten file it
+  goes to `.bak` only if the backup there is not whole.
+- **List:** read and decoded off the main thread while the screen is open; a picture above 1024 px or 4 MiB is not shown.
 
 ## Corruption safety
 
@@ -390,7 +403,7 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   `RecordOverlay` (created records under `save:`, field-path patches, `apply` reports skips, values as
   `SavedValue`, a frozen `sf_records::Value`) lives here until `sf_records` has a runtime overlay.
   `<mod>/script`: an unrun saved context stays dormant; a running context the save lacks keeps its state.
-- Not built: `PlayerKey` stays in `sf_rpg`; `sf/thumbnail`, `sf/party` (S4).
+- Not built: `PlayerKey` stays in `sf_rpg`; `sf/party` (S4). `sf/thumbnail`: "Pictures", its capture pass is still to come.
 - **Drift guard**: `serde-reflection` shape goldens `tests/shapes/<owner>.<family>.v<version>.json`;
   golden saves `tests/golden/s2.sfsave` (character v1, loads through migration) and `character-v2.sfsave` (re-saves to the same raw bytes); bless `SF_SAVE_BLESS=1`.
   Fuzz is in-test and deterministic (every truncation, every bit flip, 20k mutations), not `cargo fuzz`.

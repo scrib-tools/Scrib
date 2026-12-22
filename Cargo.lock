@@ -6180,10 +6180,13 @@ name = "mw_saves_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
  "bevy_enhanced_input",
+ "bevy_image",
  "bevy_log",
  "bevy_math",
+ "bevy_tasks",
  "bevy_time",
  "bevy_transform",
  "mw_base",
@@ -6238,7 +6241,9 @@ dependencies = [
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "tes3",
+ "wgpu-types",
  "workspace-hack",
 ]
 
@@ -9691,6 +9696,7 @@ dependencies = [
  "bevy_time",
  "blake3",
  "glam 0.33.12",
+ "image",
  "log",
  "ron",
  "serde",

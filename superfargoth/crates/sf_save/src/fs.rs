@@ -2,7 +2,8 @@
 //!
 //! A save is never written in place: write `<file>.tmp` beside the target, `fsync` it, read it
 //! back and open it as a [`SaveFile`] (preamble, TOC, every section hash), optionally copy the
-//! old file to `<file>.bak` if it is worth keeping (a damaged one never replaces a good backup), rename the temp file over the target in one step, then `fsync` the
+//! old file to `<file>.bak` if it is worth keeping (a damaged one never replaces a good backup, one with only an optional
+//! section bad never a whole one), rename the temp file over the target in one step, then `fsync` the
 //! directory (LWN 323076: `rename` is atomic for the name, not the data). The target name always
 //! holds a complete save: the backup is a copy, never a move (as POSIX `link` + `rename` or Win32
 //! `ReplaceFileW` do). On Windows `std::fs::rename` replaces atomically (`MoveFileExW` with
@@ -198,22 +199,39 @@ pub fn read_retrying(fs: &dyn SaveFs, path: &Path) -> io::Result<Vec<u8>> {
     retrying(|| fs.read(path))
 }
 
-/// The save file at `path` reads and every section of it checks out.
-pub fn verifies(fs: &dyn SaveFs, path: &Path) -> bool {
-    read_retrying(fs, path).is_ok_and(|bytes| verify_container(bytes).is_ok())
+/// What is left of a save file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Health {
+    /// Every section checks out.
+    Whole,
+    /// Only optional sections are bad: it loads.
+    Loads,
 }
 
 /// Opens `bytes` as a save file and checks every section (hash and decompression).
-fn verify_container(bytes: Vec<u8>) -> Result<(), ContainerError> {
-    let file = SaveFile::open(bytes)?;
-    file.verify().into_iter().next().map_or(Ok(()), Err)
+fn health(bytes: Vec<u8>) -> Result<Health, ContainerError> {
+    let lost = SaveFile::open(bytes)?.verify_needed()?;
+    Ok(if lost.is_empty() { Health::Whole } else { Health::Loads })
 }
 
-/// The file at `path` is worth a backup over what is at `bak`: it verifies, or a newer build wrote it and there is none.
+/// The save file at `path` reads and every section a load needs checks out: a bad optional one (its picture) alone makes
+/// no save a damaged one.
+pub fn verifies(fs: &dyn SaveFs, path: &Path) -> bool {
+    read_retrying(fs, path).is_ok_and(|bytes| health(bytes).is_ok())
+}
+
+/// The file at `path` is worth a backup over what is at `bak`: it is whole, or it loads and the backup is not whole, or a
+/// newer build wrote it and there is none.
 /// Errors: it is there and cannot be read, so nobody knows.
 fn worth_keeping(fs: &dyn SaveFs, path: &Path, bak: &Path) -> io::Result<bool> {
-    match read_retrying(fs, path) {
-        Ok(bytes) => Ok(verify_container(bytes).map_or_else(|e| e.is_newer() && !fs.exists(bak), |()| true)),
+    match read_retrying(fs, path).map(health) {
+        Ok(Ok(Health::Whole)) => Ok(true),
+        // A backup that cannot be read now may be whole.
+        Ok(Ok(Health::Loads)) => Ok(match read_retrying(fs, bak) {
+            Ok(old) => health(old) != Ok(Health::Whole),
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }),
+        Ok(Err(e)) => Ok(e.is_newer() && !fs.exists(bak)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
@@ -231,7 +249,8 @@ pub fn write_atomic(fs: &dyn SaveFs, path: &Path, bytes: &[u8], keep_backup: boo
     };
     fs.write_synced(&tmp, bytes).map_err(|e| cleanup(WriteFileError::Write(tmp.clone(), e)))?;
     let back = fs.read(&tmp).map_err(|e| cleanup(WriteFileError::ReadBack(tmp.clone(), e)))?;
-    verify_container(back).map_err(|e| cleanup(WriteFileError::Verify(tmp.clone(), e)))?;
+    let whole = SaveFile::open(back).and_then(|f| f.verify().into_iter().next().map_or(Ok(()), Err));
+    whole.map_err(|e| cleanup(WriteFileError::Verify(tmp.clone(), e)))?;
     let mut backup = None;
     let previous = with_suffix(path, "bak");
     let unkept = |e| cleanup(WriteFileError::Backup(path.to_owned(), e));
