@@ -75,6 +75,24 @@ pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.
     .help("Stick share of a waiting duelist's sidestep around its target (steering scaffold)")
     .net(Net::Gameplay);
 
+/// How far a standing fighter lets its target drift off its facing before it turns to it (a turn once begun ends on the
+/// target). Never more than half of what its narrowest attack covers ([`turn_limit`]): a fighter that stands with its
+/// target outside every arc and does not turn would never attack again.
+pub const TURN_LIMIT_DEG: Def<f32> = def!(float "combat.npc.turn_limit_deg" = 10.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Degrees)
+    .help("A standing fighter turns to its target once it is this far off its facing")
+    .net(Net::Gameplay);
+
+/// The turn limit of a fighter with this table, radians: `limit_deg`, at most half of the half arc of its narrowest
+/// move (`reach` gives a move's; a move without one does not count).
+#[must_use]
+pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Option<MoveReach>) -> f32 {
+    // tunables: const (inside the half arc with room for the target's movement; the limit itself is the tunable)
+    const SHARE_OF_ARC: f32 = 0.25;
+    tactics.rows.iter().filter_map(|r| reach(&r.mov)).map(|r| r.arc_deg * SHARE_OF_ARC).fold(limit_deg.max(0.0), f32::min).to_radians()
+}
+
 /// The picker tunables of `f32` type.
 pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
 
@@ -320,27 +338,33 @@ pub struct MoveGeometry {
 impl MoveGeometry {
     /// A move's geometry measured from its strike volume (spec "Baked reach"): `points` are the volume's segment ends in
     /// the character's root frame (+Z forward) at sampled times inside its hit windows, `radius_m` the volume's radius,
-    /// `turn_deg` the turn its startup allows (its turn rate × startup). `sweep_m` = the farthest horizontal point plus the
-    /// radius; `arc_deg` = the points' yaw span plus `turn_deg`, at most a full turn.
+    /// `body_m` the radius of a target's body, `turn_deg` the turn its startup allows (its turn rate × startup).
+    ///
+    /// A fighter turns to its target before it strikes, so what counts is the way ahead: `sweep_m` + `body_m` = the
+    /// farthest centre distance straight ahead at which some point touches a body (a tail that whips two metres behind it
+    /// reaches nobody). `arc_deg` = twice the smaller side the points cover around straight ahead, plus `turn_deg`, at
+    /// most a full turn. `None`: no point touches a body ahead.
     #[must_use]
-    pub fn measure(travel_m: f32, points: impl IntoIterator<Item = glam::Vec3>, radius_m: f32, turn_deg: f32) -> Self {
-        // tunables: const (below this a point has no meaningful bearing; a unit floor, not a feel value)
-        const NO_BEARING_M: f32 = 1e-3;
-        let (mut far, mut lo, mut hi) = (0.0_f32, f32::INFINITY, f32::NEG_INFINITY);
+    pub fn measure(travel_m: f32, points: impl IntoIterator<Item = glam::Vec3>, radius_m: f32, body_m: f32, turn_deg: f32) -> Option<Self> {
+        let touch = radius_m.max(0.0) + body_m.max(0.0);
+        let (mut far, mut lo, mut hi) = (f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
         for p in points {
             let flat = glam::Vec2::new(p.x, p.z);
             let d = flat.length();
             if !d.is_finite() {
                 continue;
             }
-            far = far.max(d);
-            if d > NO_BEARING_M {
-                let yaw = flat.x.atan2(flat.y).to_degrees();
-                (lo, hi) = (lo.min(yaw), hi.max(yaw));
+            if flat.x.abs() <= touch {
+                far = far.max(flat.y + (touch * touch - flat.x * flat.x).sqrt());
             }
+            // The bearings of the bodies it touches: every one, for a point inside that distance.
+            let (yaw, half) = if d <= touch { (0.0, 180.0) } else { (flat.x.atan2(flat.y).to_degrees(), (touch / d).asin().to_degrees()) };
+            (lo, hi) = (lo.min(yaw - half), hi.max(yaw + half));
         }
-        let span = if hi >= lo { hi - lo } else { 0.0 };
-        Self { travel_m: travel_m.max(0.0), sweep_m: far + radius_m.max(0.0), arc_deg: (span + turn_deg.max(0.0)).min(360.0) }
+        let side = hi.min(-lo).max(0.0);
+        // tunables: const (maths: both sides; a full turn)
+        let arc_deg = (2.0 * side + turn_deg.max(0.0)).min(360.0);
+        (far > 0.0).then(|| Self { travel_m: travel_m.max(0.0), sweep_m: (far - body_m.max(0.0)).max(0.0), arc_deg })
     }
 }
 

@@ -131,3 +131,28 @@ fn the_arrive_radius_binds_from_the_store_and_changes_the_steer() {
     assert_eq!(steer.to, wpos(Vec3::new(0.0, 0.0, 1.5)));
     assert!((steer.gait - 0.5).abs() < 1e-4, "0.1 m over the overridden 0.2 m: {steer:?}");
 }
+
+/// BG-419: a target that steps around a fighter (which only a brain in reach would turn) is still its target 60 s later;
+/// with `ai.perception.keep_m` 0 the fight is over by then, with the target standing beside it.
+#[test]
+fn a_target_that_steps_behind_a_fighter_stays_its_target() {
+    for (keep_m, kept) in [("5", true), ("0", false)] {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TunablesPlugin));
+        app.init_resource::<Walls>();
+        app.add_plugins((AiSightPlugin::<Walls>::default(), AiConcernPlugin::<Walls>::default()));
+        app.update();
+        app.world_mut().write_message(SetTunable::new("ai.perception.keep_m", keep_m, SetBy::Console));
+        app.update();
+        let npc = fighter(&mut app, 1);
+        let target = player(&mut app, Vec3::new(0.0, 0.0, 1.5));
+        step(&mut app);
+        hit(&mut app, npc, target);
+        steps(&mut app, 30);
+        assert!(app.world().get::<NpcEngage>(npc).is_some_and(|e| e.target == Some(PLAYER_ID)));
+        app.world_mut().get_mut::<ActionBody>(target).unwrap().loco.position = wpos(Vec3::new(0.0, 0.0, -1.2));
+        steps(&mut app, 3600);
+        let engaged = app.world().get::<NpcEngage>(npc).is_some_and(|e| e.target == Some(PLAYER_ID));
+        assert_eq!(engaged, kept, "keep_m {keep_m}: {:?}", app.world().get::<AiCombat>(npc));
+    }
+}

@@ -428,6 +428,9 @@ pub struct SightConfig {
     pub lose_sight_range_m: f32,
     /// Full visibility distance for `rate`, meters (range 1-200; never scaled by a profile).
     pub near_m: f32,
+    /// An Alerted observer keeps contact with its target within this of the last seen position, whatever its own
+    /// facing (UE `AutoSuccessRangeFromLastSeenLocation`; walls still block), meters (0 = off; range 0-50).
+    pub keep_m: f32,
     /// Central cone half-angle, degrees (range 0-180).
     pub central_half_deg: f32,
     /// Peripheral cone half-angle, degrees (range 0-180).
@@ -447,6 +450,8 @@ impl Default for SightConfig {
             lose_sight_range_m: 36.0,
             // tunables: const (bound from ai.perception.near_m in sf_ai_bevy; Guess)
             near_m: 3.0,
+            // tunables: const (bound from ai.perception.keep_m in sf_ai_bevy; Guess)
+            keep_m: 5.0,
             // tunables: const (bound from ai.perception.central_half_deg in sf_ai_bevy; Guess)
             central_half_deg: 30.0,
             // tunables: const (bound from ai.perception.peripheral_half_deg in sf_ai_bevy; Guess)

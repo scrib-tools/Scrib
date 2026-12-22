@@ -71,8 +71,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   Dodging, Reacting(Tier), Down, Casting }` (from the target's `FightState`/`ActionState` and its compiled sheet); own
   cooldowns; `PickMemory`; token status; difficulty row; tick and fighter id.
 - **Baked reach** per move at sheet compile (`MoveReach`): `startup_ticks` (start to first `Hit`), `active_ticks`,
-  `recovery_ticks`, `travel_m` (root-motion travel to the last hit window, lunge included), `sweep_m` (farthest horizontal
-  weapon point inside hit windows, socket track), `arc_deg` (swept yaw span plus `Turn` rate × startup). At pick time:
+  `recovery_ticks`, `travel_m` (root-motion travel to the last hit window, lunge included), `sweep_m` (how far straight ahead
+  the strike volume touches a body inside the hit windows, socket track; points behind or beside do not count, BG-422),
+  `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
   reach_max` and `|bearing| ≤ arc_deg / 2`.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
@@ -282,7 +283,8 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 - `sf_combat_bevy::npc`: `NpcEngage { target }` (requires `NpcBrain`, `FighterIntent`), `NpcSteer { to, gait }`, scaffold
   `DuelistSteer` (ring stick, sidestep `combat.npc.duelist.strafe`), `TokenLedger` stepped in `CombatSystems::Tokens` (after
   `ActionSystems::Command`, before the gate; a grant is seen next tick), `TacticsBook` by sheet key, `load_tactics` (parse + C6d
-  lint to the log), `NpcTuning::from_values` (the game rebuilds it from the store in `mw_player_bevy::combat::read_tunables`).
+  lint to the log), `NpcTuning::from_values` (the game rebuilds it from the store in `mw_player_bevy::combat::read_tunables`). A standing fighter
+  turns to its target past `combat.npc.turn_limit_deg` (10), never more than a quarter of its narrowest move's arc (`npc::turn_limit`, BG-420).
   `fight` (in `ActionSystems::Command`) writes the whole `Command`. Guard = held while the answered swing is in startup or
   hits; dodge = Dodge press + stick out of the arc; the parry share falls through (no parry in the rules). The `Duelist {
   target, tactics }` component of the plan is `NpcEngage` + the table by the fighter's sheet.
