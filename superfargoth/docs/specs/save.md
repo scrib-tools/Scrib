@@ -91,7 +91,7 @@ stable ids (`PlacementId`, spawn ids, `RecordId`, `PlayerKey`, mod ids) and posi
 | Section | Owner crate | Content |
 |---|---|---|
 | `sf/meta` | `sf_save` | above |
-| `sf/thumbnail` | `sf_save_bevy` | small screenshot (PNG via Bevy's `image`); `Optional` |
+| `sf/thumbnail` | `sf_save_bevy` | small picture (16:9 RGB PNG, `image`); `Optional`; never loaded into the world ("Pictures") |
 | `sf/clock` | `sf_sky` | `SkyClock` days and time scale, sim tick |
 | `sf/weather` | `sf_weather`, `sf_wind`, `sf_surface` | `WeatherState { seed, overrides }`, `WindState`, `SurfaceSave` (v2, surface weather W1; v1 migrates with none) |
 | `sf/records` | `sf_records` | the **runtime record overlay**: records created in play (spells, potions, enchantments: Bethesda's "created objects") under a `save:` id namespace, and runtime patches to existing records as (kind, id, field path, `Value`), the same ops mods use |
@@ -157,7 +157,7 @@ OpenMW does not: `StateManager::requestQuit` only sets a flag that ends the main
 `apps/openmw/engine.cpp` at 4e718b50). Others do: Luanti saves players, metadata and map in `Server::~Server`
 (`src/server.cpp` at 5f02c089); Endless Sky saves after its main loop when the player is landed (`source/main.cpp` at b947bd83).
 A refused save leaves without one, a failed one keeps the player in the game once, and `save.exit_wait_s` bounds the wait.
-With the switch off, leaving still waits for a quick or manual save already asked for. The world's teardown drops everything
+With the switch off, leaving still waits for a quick or manual save already asked for, and for an autosave being written (it goes without its picture). The world's teardown drops everything
 else queued, loads included (`abandon_session`), so nothing saves an empty world or loads into the next one.
 Dev runs do not save on quit. Code: `sf_save_bevy/src/leave.rs`.
 
@@ -230,6 +230,23 @@ When the mod returns, its data reattaches by id. **Clean save** (UI action and `
 writes a new save without the dormant data of mods outside the current profile and reports what was
 dropped and its size. Stable ids make this possible: Bethesda's load-order-indexed form ids can't keep
 data for a plugin that is no longer in the list.
+
+### Pictures
+
+(decided by the agents, owner to confirm, 2026-12-22) A save may hold a small picture for the save list. Off by default
+(`save.thumbnail.on`) until its look and cost are passed (SV-7); off, saves and the list are as without it.
+- **When:** the snapshot is taken first, then the picture is asked for; the save waits for it at most `save.thumbnail.wait_s`
+  (0.5 s real time), then is written without one. A picture never fails a save, and a leave spends at most half its own wait on it.
+- **What:** centre crop to 16:9, 256x144 (twice the list's 128x72), 6 bits a channel, PNG: about 50 to 70 KB with grain, inside the
+  256 KiB new game budget. OpenMW renders 518x266 while saving, waits for it, and keeps it as a JPEG in the save's profile record
+  `SCRN` (`StateManager::writeScreenshot`, `components/esm3/savedgame.cpp`, `mwgui/savegamedialog.cpp` at 4e718b50).
+- **Source, as built 2026-12-22** (never seen or timed on a GPU): `sf_view_picture_bevy` shrinks the finished view in one pass after
+  post-processing and before the UI, only when asked, and reads it back without a wait; the game's glue is `mw_saves_bevy/src/capture.rs`.
+  Not Bevy's `Screenshot` (the window with its UI, at full size) nor `ReadbackOnce` (it reads its image back one frame later, drawn or
+  not, and panics if the map fails).
+- **Damage:** a save whose picture alone is bad is a good save for loading, rotation and deletion; as an overwritten file it
+  goes to `.bak` only if the backup there is not whole.
+- **List:** read and decoded off the main thread while the screen is open; a picture above 1024 px or 4 MiB is not shown.
 
 ## Corruption safety
 
@@ -315,6 +332,9 @@ All on synthetic data.
   reattach on return; `clean` drops exactly them.
 - **Canonical round trip** (headless Bevy, `sf_level`): pick up, move props, kill an NPC, advance a
   quest, run timers → save → load → save: identical sections apart from `sf/meta`.
+- **Leave, come back** (`bevyrrowind/crates/mw_exterior_bevy/src/come_back_tests.rs`): play changes every registered section, the
+  exit save, a fresh run's Continue, a second save with equal sections. A section whose data `play` leaves as in an untouched
+  game fails it by name, so a new one gets its data there.
 - **Co-op**: guest file bytes equal the host section; all three join paths; older host save rewinds.
 - **Fuzz**: `cargo fuzz` on decode, proptest variant in CI.
 - **Budgets**: synthetic 100-hour world against the table; `sf_diag` counters `save/snapshot_ms`,
@@ -362,13 +382,18 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   only from 128 B and when smaller, a declared ratio past 255:1 refused before allocating; decoding is
   strict (trailing bytes refused), so an unbumped shape change fails by name. Read-back opens the temp
   file as a `SaveFile` and checks every section hash before the rename (cross-review C9). The `.bak` is a
-  copy, so the save's name is never empty; the rename retries Windows sharing violations; listing restores
+  copy, so the save's name is never empty; the rename, the backup and every load wait up to 150 ms for a file another
+  program holds, and an old save that stays unreadable is not overwritten (`WriteFileError::Backup`); listing restores
   an orphaned `.bak` (C4). `Latest` skips saves that fail verification; a corrupt explicit path returns
   `LoadError::Corrupt` naming the newest earlier verified save or the `.bak` (C5).
 - **Registry** keys specs by owner (or any) and **family** (name before the first `/`: `character`,
   `script`); gaps in steps are refused. **Rotation**: `Auto` + `GuestLeft` keep 3, `Quick` 2, `Exit` 1,
-  `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); nothing rotates unless the directory
-  sync succeeded.
+  `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); the kind is the meta's, not the file name's, so a
+  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded.
+- **Newest**: inside a world the highest `sequence` (an unreadable save: its file number, never below its own `.bak`), so a
+  clock set back cannot bring an old save forward. Every write, an overwrite too, takes the folder's next number. Dates only
+  compare worlds, each raised to those before it in its world; one the clock has not reached yet decides only between
+  saves that have no better date.
 - **Plugin**: one exclusive system in `Last` (a tick boundary) polls jobs, applies a finished load, then
   starts one load or save. Providers are `SaveSection`s (`value`, `family`, `raw_family` for the script
   runtime's postcard bytes); `get` clones on the main thread, encode/decode run in the job. Load: all
@@ -382,7 +407,7 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   `RecordOverlay` (created records under `save:`, field-path patches, `apply` reports skips, values as
   `SavedValue`, a frozen `sf_records::Value`) lives here until `sf_records` has a runtime overlay.
   `<mod>/script`: an unrun saved context stays dormant; a running context the save lacks keeps its state.
-- Not built: `PlayerKey` stays in `sf_rpg`; `sf/thumbnail`, `sf/party` (S4).
+- Not built: `PlayerKey` stays in `sf_rpg`; `sf/party` (S4). `sf/thumbnail`: "Pictures".
 - **Drift guard**: `serde-reflection` shape goldens `tests/shapes/<owner>.<family>.v<version>.json`;
   golden saves `tests/golden/s2.sfsave` (character v1, loads through migration) and `character-v2.sfsave` (re-saves to the same raw bytes); bless `SF_SAVE_BLESS=1`.
   Fuzz is in-test and deterministic (every truncation, every bit flip, 20k mutations), not `cargo fuzz`.
@@ -433,3 +458,18 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
 - **Place title (2026-12-22)**: `location_label` is the player's cell as OpenMW's `mPlayerCellName` names it
   (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
   region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).
+
+## As built (a damaged save never dead-ends, 2026-12-22)
+
+How it works: `docs/wiki/engine/saves.md` "A save that does not load". Choices (decided by the agents, owner to confirm):
+- Continue, quickload and "most recent save" go past anything that does not load, a newer build's file too, and name the
+  newest one passed over. A save picked by hand is never replaced without a yes; Cancel has the focus.
+- Quickload falls back among quicksaves only: with none good it says so, rather than drop the running game for an autosave.
+  "No save" and "no quicksave" are told apart by what was asked for.
+- The offer for a damaged save is the nearest earlier good save of the same playthrough (its own `.bak` counts), else the
+  nearest later one. Continue looks through every playthrough.
+- The front end's Load lists every playthrough, also after leaving a game.
+- A newer build's automatic save still counts and rotates as a good one: rotation checks the container, not versions.
+- An overwrite copies the old file to `.bak` only if it verifies, so a damaged save never replaces its good backup. A newer
+  build's file, which this one cannot judge, is copied only when there is no `.bak` yet.
+- A save that cannot be read (locked, gone) is refused with the reason, not called damaged: no other save is offered for it.

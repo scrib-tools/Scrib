@@ -705,12 +705,134 @@ fn latest_falls_back_past_a_corrupt_newest_save() {
             fallback: good.path.clone(),
         }
     );
-    // With every candidate corrupt, Latest reports the newest one's error.
+    // With every candidate corrupt, nothing loads, and each is named with its reason; no file is touched.
     corrupt_rpg(&good.path);
-    assert_eq!(
-        load(&mut a, LoadRequest::latest(None)).unwrap_err(),
-        LoadError::Container(ContainerError::SectionHash { key: sections::key(sections::RPG) })
-    );
+    let LoadError::NoneLoads { passed } = load(&mut a, LoadRequest::latest(None)).unwrap_err() else { panic!("none loads") };
+    assert_eq!(passed.iter().map(|p| &p.path).collect::<Vec<_>>(), [&newest.path, &good.path]);
+    assert!(passed.iter().all(|p| p.error.is_damage() && p.meta.is_some()), "{passed:?}");
+    assert!(newest.path.exists() && good.path.exists());
+}
+
+fn verified(a: &mut App, source: LoadSource) -> Result<Verified, LoadError> {
+    a.world_mut().write_message(VerifyRequest(source.clone()));
+    a.update();
+    let mut done = drain::<VerifyDone>(a);
+    assert_eq!((done.len(), &done[0].source), (1, &source));
+    done.remove(0).result
+}
+
+/// Continue's search from a fresh run: a truncated file, one whose meta does not read, and a newer build's are passed over
+/// by name, each with its own reason; checking changes nothing.
+#[test]
+fn newest_passes_over_every_save_that_does_not_load_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, y) = new_game(dir.path());
+    play(&mut a, &y);
+    let good = save(&mut a, SaveRequest::slot(SaveReason::Manual));
+    let newer = save(&mut a, SaveRequest::slot(SaveReason::Manual));
+    let cut = save(&mut a, SaveRequest::slot(SaveReason::Manual));
+    let blind = save(&mut a, SaveRequest::slot(SaveReason::Manual));
+    let future = with_extra(&newer.path, &[(SectionKey::parse("sf/character/00ff").unwrap(), 9_999, SectionFlags::NONE, vec![1])]);
+    std::fs::rename(future, &newer.path).unwrap();
+    let bytes = std::fs::read(&cut.path).unwrap();
+    std::fs::write(&cut.path, &bytes[..bytes.len() / 2]).unwrap();
+    std::fs::write(&blind.path, b"no save at all").unwrap();
+
+    let (mut b, _) = new_game(dir.path());
+    let before = state(&b);
+    let found = verified(&mut b, LoadSource::Newest(None)).unwrap();
+    assert_eq!(found.path, good.path);
+    let passed: Vec<_> = found.passed_over.iter().map(|p| (p.path.clone(), p.error.is_damage(), p.error.is_newer())).collect();
+    assert_eq!(passed, [(blind.path.clone(), true, false), (cut.path, true, false), (newer.path.clone(), false, true)]);
+    assert_eq!(state(&b), before, "a check applies nothing");
+    // Chosen by name: refused as newer, with no other save slipped in.
+    assert!(verified(&mut b, LoadSource::Path(newer.path)).unwrap_err().is_newer());
+    // Chosen though unreadable: the nearest good one is named.
+    assert!(matches!(verified(&mut b, LoadSource::Path(blind.path)), Err(LoadError::Corrupt { fallback, .. }) if fallback == good.path));
+    assert_eq!(verified(&mut b, LoadSource::Newest(Some(SaveReason::Exit))), Err(LoadError::NotFound));
+}
+
+/// An overwritten save that got damaged: its `.bak` is what is left.
+#[test]
+fn a_good_backup_stands_in_for_its_damaged_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let first = save(&mut a, SaveRequest::slot(SaveReason::Manual));
+    save(&mut a, SaveRequest::to_path(&first.path));
+    corrupt_rpg(&first.path);
+    let bak = sf_save::with_suffix(&first.path, "bak");
+    let report = load(&mut a, LoadRequest::latest(None)).unwrap();
+    assert_eq!((report.path, report.passed_over.len()), (bak.clone(), 1));
+    assert!(matches!(verified(&mut a, LoadSource::Path(first.path)), Err(LoadError::Corrupt { fallback, .. }) if fallback == bak));
+}
+
+/// The first of three is loaded and saved over: the newest of its world from then on.
+#[test]
+fn an_overwrite_after_loading_an_older_save_is_the_newest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let saves: Vec<_> = (0..3).map(|_| save(&mut a, SaveRequest::slot(SaveReason::Manual))).collect();
+    load(&mut a, LoadRequest::path(&saves[0].path)).unwrap();
+    let over = save(&mut a, SaveRequest::to_path(&saves[0].path));
+    assert_eq!(over.sequence, 4);
+    assert_eq!(load(&mut a, LoadRequest::latest(None)).unwrap().meta.save_id, over.save_id);
+    // A new one after loading an older one again is numbered past it.
+    load(&mut a, LoadRequest::path(&saves[1].path)).unwrap();
+    assert_eq!(save(&mut a, SaveRequest::slot(SaveReason::Manual)).sequence, 5);
+}
+
+/// The real files, whose next reads fail as if another program held them.
+struct Locked(std::sync::Mutex<usize>);
+
+impl SaveFs for Locked {
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let mut left = self.0.lock().unwrap();
+        if *left > 0 {
+            *left -= 1;
+            return Err(std::io::ErrorKind::ResourceBusy.into());
+        }
+        StdFs.read(path)
+    }
+    fn write_synced(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        StdFs.write_synced(path, bytes)
+    }
+    fn open(&self, path: &Path) -> std::io::Result<Box<dyn sf_save::ReadSeek>> {
+        StdFs.open(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        StdFs.rename(from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> std::io::Result<()> {
+        StdFs.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        StdFs.remove(path)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        StdFs.exists(path)
+    }
+    fn create_dir_all(&self, dir: &Path) -> std::io::Result<()> {
+        StdFs.create_dir_all(dir)
+    }
+    fn list(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+        StdFs.list(dir)
+    }
+    fn list_dirs(&self, dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+        StdFs.list_dirs(dir)
+    }
+}
+
+/// A save another program holds for a moment loads; one it keeps is refused, but not called damaged.
+#[test]
+fn a_locked_save_is_waited_for_and_not_called_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let saved = save(&mut a, SaveRequest::quick());
+    a.insert_resource(SaveStorage(Arc::new(Locked(2.into()))));
+    assert_eq!(load(&mut a, LoadRequest::path(&saved.path)).unwrap().path, saved.path);
+    a.insert_resource(SaveStorage(Arc::new(Locked(usize::MAX.into()))));
+    let refused = load(&mut a, LoadRequest::path(&saved.path)).unwrap_err();
+    assert!(matches!(refused, LoadError::Read(_)) && !refused.is_damage(), "{refused:?}");
 }
 
 /// Re-writes a save with extra sections (as another build or a removed mod would have).

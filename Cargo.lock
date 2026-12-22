@@ -5696,6 +5696,7 @@ dependencies = [
  "sf_bake",
  "sf_bigworld_bevy",
  "sf_calendar",
+ "sf_camera",
  "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
@@ -5705,6 +5706,8 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_crime",
+ "sf_crime_bevy",
  "sf_death_bevy",
  "sf_diag_bevy",
  "sf_effects_bevy",
@@ -5716,6 +5719,8 @@ dependencies = [
  "sf_level_bevy",
  "sf_lod",
  "sf_lod_bevy",
+ "sf_map",
+ "sf_map_bevy",
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
@@ -6218,10 +6223,13 @@ name = "mw_saves_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
  "bevy_enhanced_input",
+ "bevy_image",
  "bevy_log",
  "bevy_math",
+ "bevy_tasks",
  "bevy_time",
  "bevy_transform",
  "mw_base",
@@ -6273,10 +6281,13 @@ dependencies = [
  "sf_ui_bevy",
  "sf_ui_screens",
  "sf_vfs",
+ "sf_view_picture_bevy",
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "tes3",
+ "wgpu-types",
  "workspace-hack",
 ]
 
@@ -9793,6 +9804,7 @@ dependencies = [
  "bevy_time",
  "blake3",
  "glam 0.33.12",
+ "image",
  "log",
  "ron",
  "serde",
@@ -10502,6 +10514,26 @@ version = "0.1.0"
 dependencies = [
  "bevy_camera",
  "bevy_ecs",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_view_picture_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_ui_render",
+ "log",
+ "naga",
+ "sf_view_bevy",
+ "wesl",
  "workspace-hack",
 ]
 
