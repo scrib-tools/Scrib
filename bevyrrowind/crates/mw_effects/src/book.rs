@@ -5,14 +5,14 @@
 //! `apps/openmw/mwmechanics/spells.cpp` (`addSpell` 85-89: a known spell is not added twice;
 //! `setSpells` 307-315 and `addAllToInstance` 317-326: the lists in order, unknown ids skipped
 //! with a warning), `apps/openmw/mwclass/npc.cpp` (`getCreatureStats` 311-374: an NPC knows its
-//! race's powers, then its record's spells), `apps/openmw/mwclass/creature.cpp`
+//! autocalc spells, then its race's powers, then its record's spells), `apps/openmw/mwclass/creature.cpp`
 //! (`getCreatureStats` 154-156: a creature knows its record's spells) and
 //! `apps/openmw/mwmechanics/mechanicsmanagerimp.cpp` (`buildPlayer` 111-219: a new player knows
 //! its race's powers, then its birthsign's spells; never the player record's own list).
 //! Abilities, diseases and curses start their instance when learned (`Learn`, `sf_effects`):
 //! `OpenMW` `ActiveSpells::update` adds them from the spell list the same way.
-//! The new player's `F_PCStart` spells, after the birthsign's: [`crate::auto_player_spells`]. Not yet: the
-//! autocalc spells of NPCs with the autocalc flag (`autoCalcNpcSpells`, before the race powers).
+//! The new player's `F_PCStart` spells, after the birthsign's: [`crate::auto_player_spells`]. An
+//! autocalc NPC's spells, before its race's powers: [`crate::auto_npc_spells`].
 
 use std::collections::BTreeSet;
 
@@ -109,7 +109,7 @@ pub fn source_table<'a>(
 
 /// The spells a character starts with: the ids of `lists` in order, each once, skipping ids
 /// `exists` does not know (returned in `missing`). Lists by character (module docs): an NPC
-/// `[race powers, record spells]`, a creature `[record spells]`, a new player
+/// `[autocalc spells, race powers, record spells]`, a creature `[record spells]`, a new player
 /// `[race powers, birthsign spells]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartSpells {

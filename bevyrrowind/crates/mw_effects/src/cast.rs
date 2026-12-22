@@ -381,8 +381,12 @@ macro_rules! delegate_land_and_items {
         }
 
         impl ItemModel for $t {
+            /// A record's cost by the user's Enchant skill ([`crate::cast_charge`]), modern and classic alike.
             fn charge_cost(&self, q: &ItemQuery<'_>) -> f32 {
-                self.land.charge_cost(q)
+                match (q.cost, q.user) {
+                    (Some(cost), Some(sheet)) => crate::cast_charge(cost, Caster { sheet }.modified("enchant")),
+                    _ => self.land.charge_cost(q),
+                }
             }
 
             fn max_charge(&self, q: &ItemQuery<'_>) -> f32 {

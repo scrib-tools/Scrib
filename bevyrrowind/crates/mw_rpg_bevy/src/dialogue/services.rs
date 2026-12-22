@@ -3,11 +3,11 @@
 //! trade session's requests, settled into the world. The trade screen over them is
 //! `trade_screen.rs` (TR2; [`Rpg::trade_quotes`] gives its money and price columns).
 //!
-//! List services (training A3, travel A4, repair A6): opening one lists its rows (`EntriesListed`, kept
+//! List services (training A3, travel A4, spells A5, repair A6): opening one lists its rows (`EntriesListed`, kept
 //! as an [`OpenList`] and re-sent whenever they change, [`relist_services`]: a sheet stepped
 //! after a purchase); `BuyEntry` on an open list re-checks the row ([`purchase`]) and applies
 //! its effects in order ([`Rpg::apply_service_effects`]: the payment into the provider's pool,
-//! the skill raise, the time passed, a stack's condition), then `EntryBought`. The list screen is
+//! the skill raise, the time passed, a stack's condition, a spell learned), then `EntryBought`. The list screen is
 //! `service_list_screen.rs`.
 //!
 //! Net-ready (services.md "Co-op"): [`ServiceRequest`]s in ([`Rpg::service_request`]),
@@ -44,11 +44,13 @@
 //!   closes the training window and the dialogue), no fade or progress bar (2 game hours pass
 //!   at once; `OpenMW` steps them 1/60 s apart under a 0.2 s fade).
 
+use std::borrow::Cow;
+
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_rpg::{
     BarterTerms, Calendar, MwRuleDialogue, MwEquipKind, MwEquipRules, MwService, MwServiceRules,
-    MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, TrainingSheets,
+    MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, SpellSale, TrainingSheets,
     advance_calendar, is_gold, persuader_stats, record_entry_stack,
 };
 use sf_records::{RecordDb, RecordId};
@@ -66,6 +68,8 @@ use sf_rpg_ui::{DialogueAction, DialogueRequest, DialogueView};
 use sf_calendar::CalendarView;
 use sf_ai_bevy::AiTimeSkips;
 use sf_sky_bevy::GameClock;
+use sf_effects_bevy::EffectCommand;
+use sf_effects_bevy::sf_effects::EffectOp;
 use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick};
 use tes3::esp::{LeveledItem, Npc};
@@ -134,6 +138,28 @@ pub struct OpenList {
     pub provider: ActorKey,
     pub kind: ServiceKind,
     pub entries: Vec<ServiceEntry>,
+    /// Spells: what the seller's record gives its book (`MwSheets::record_book`), read once at the opening.
+    pub taught: Vec<RecordId>,
+}
+
+/// A spell bought by `player`, known to the lists until the book has it: the book learns on a fixed tick, a second press
+/// can come before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PaidSpell {
+    player: PlayerId,
+    spell: RecordId,
+    /// The stat tick its `EffectOp::Learn` went out at.
+    sent: Option<u64>,
+}
+
+/// The tick after the sending learns the spell; one more and it is lost.
+const LOST_AFTER_TICKS: u64 = 2; // tunables: const (the command protocol's own delay)
+
+impl PaidSpell {
+    /// In the book, or never coming (a load came between), which must not stay hidden.
+    fn settled(&self, sheets: &dyn MwSheets, tick: u64) -> bool {
+        sheets.player_book(self.player).is_some_and(|b| b.contains(&self.spell)) || self.sent.is_some_and(|t| t.abs_diff(tick) >= LOST_AFTER_TICKS)
+    }
 }
 
 /// The `MWScript` globals of the calendar `advanceTime` writes, in [`Calendar`]'s field order.
@@ -366,6 +392,7 @@ impl Rpg {
     pub fn close_service_sessions(&mut self) {
         self.sessions.close_all();
         self.lists.clear();
+        self.paid_spells.clear();
     }
 
     /// Closes `player`'s list with `provider` (the list screen's Back).
@@ -384,6 +411,23 @@ impl Rpg {
         self.lists
             .iter()
             .find(|l| l.player == player && l.provider == provider)
+    }
+
+    /// What `provider` (record `base`) can teach and `player` knows, for list service `kind`; empty for another service and
+    /// for a player without a book. The seller's spells are its book's and its record's: a book saved before autocalc
+    /// NPCs had computed spells lacks those.
+    fn spell_sale(&self, player: PlayerId, provider: ActorKey, base: &RecordId, kind: &ServiceKind, sheets: &dyn MwSheets) -> SpellSale {
+        let Some(book) = sheets.player_book(player).filter(|_| MwService::from_kind(kind) == Some(MwService::Spells)) else {
+            return SpellSale::default();
+        };
+        let open = self.service_list(player, provider).filter(|l| l.kind == *kind);
+        let taught = open.map_or_else(|| Cow::Owned(sheets.record_book(base)), |l| Cow::Borrowed(&*l.taught));
+        let stock = sheets.actor_book(provider).unwrap_or_default().iter().chain(&*taught);
+        let paid = self.paid_spells.iter().filter(|p| p.player == player).map(|p| &p.spell);
+        SpellSale {
+            stock: stock.filter_map(|s| Some((s.clone(), sheets.spell_cost(s)?))).collect(),
+            known: book.iter().chain(paid).cloned().collect(),
+        }
     }
 
     /// The rows of list service `kind` with `provider` for `player` now (`ServiceRules::entries`
@@ -415,12 +459,13 @@ impl Rpg {
             g: &self.script_locals,
             sheets,
         };
-        let rules = MwServiceRules::new(
+        let mut rules = MwServiceRules::new(
             &self.content.records,
             &self.content.gmst,
             &self.content.bound,
             &v,
         );
+        rules.spells = self.spell_sale(player, provider, &ctx.provider_base, kind, sheets);
         rules.entries(&ctx, kind)
     }
 
@@ -556,12 +601,13 @@ impl Rpg {
                     g: &self.script_locals,
                     sheets,
                 };
-                let rules = MwServiceRules::new(
+                let mut rules = MwServiceRules::new(
                     &self.content.records,
                     &self.content.gmst,
                     &self.content.bound,
                     &v,
                 );
+                rules.spells = self.spell_sale(ctx.player, ctx.provider, &ctx.provider_base, kind, sheets);
                 match purchase(&rules, &ctx, kind, entry, gold) {
                     Err(reason) => {
                         let kind = ServiceEventKind::EntryRefused {
@@ -652,15 +698,15 @@ impl Rpg {
                 };
                 self.service_events.push(event(ctx, opened));
                 if list {
-                    let entries =
-                        self.service_entries(ctx.player, ctx.provider, kind, sheets, ctx.tick);
                     self.close_service_lists(ctx.player);
-                    self.lists.push(OpenList {
-                        player: ctx.player,
-                        provider: ctx.provider,
-                        kind: kind.clone(),
-                        entries: entries.clone(),
-                    });
+                    let spells = MwService::from_kind(kind) == Some(MwService::Spells);
+                    let taught = if spells { sheets.record_book(&ctx.provider_base) } else { Vec::new() };
+                    let (player, provider) = (ctx.player, ctx.provider);
+                    self.lists.push(OpenList { player, provider, kind: kind.clone(), entries: Vec::new(), taught });
+                    let entries = self.service_entries(player, provider, kind, sheets, ctx.tick);
+                    if let Some(list) = self.lists.last_mut() {
+                        list.entries.clone_from(&entries);
+                    }
                     let listed = ServiceEventKind::EntriesListed {
                         kind: kind.clone(),
                         entries,
@@ -1013,7 +1059,7 @@ impl Rpg {
     /// `IncreaseSource::Training`): stat ops on the player's sheet, the stat looked up by key,
     /// sent with the dialogue's other stat commands. `PassTime`: the player's rest
     /// (`StatOp::Rest`) and the clocks ([`Rpg::pass_time`]). `SetAttr` (a repaired item's condition):
-    /// an item command. Teleport is travel's own path; grants are A5.
+    /// an item command. `Grant` (a spell bought): queued for [`teach_spells`]. Teleport is travel's own path.
     fn apply_service_effects(
         &mut self,
         talk: &mut Talk,
@@ -1100,7 +1146,10 @@ impl Rpg {
                         warn!("services: {stack:?} of {holder:?}: {e}");
                     }
                 }
-                other => debug!("services: effect {other:?} not applied (A5, A7)"),
+                ServiceEffect::Grant { what } => {
+                    self.paid_spells.push(PaidSpell { player: ctx.player, spell: what, sent: None });
+                }
+                other => debug!("services: effect {other:?} not applied (A7)"),
             }
         }
     }
@@ -1112,6 +1161,24 @@ pub(super) fn event(ctx: &ServiceCtx, kind: ServiceEventKind) -> ServiceEvent {
         player: ctx.player,
         provider: ctx.provider,
         kind,
+    }
+}
+
+/// Spells bought go to the player's book ([`EffectOp::Learn`], on the next fixed tick) and leave the queue once it has them.
+/// `Rpg` is marked changed only when the queue changes.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(super) fn teach_spells(mut rpg: ResMut<Rpg>, sheets: DialogueSheets, tick: Option<Res<StatTick>>, mut commands: Commands) {
+    let tick = tick.map_or(0, |t| u64::from(t.0));
+    if !rpg.paid_spells.iter().any(|p| p.sent.is_none() || p.settled(&sheets, tick)) {
+        return;
+    }
+    rpg.paid_spells.retain(|p| !p.settled(&sheets, tick));
+    for p in rpg.paid_spells.iter_mut().filter(|p| p.sent.is_none()) {
+        p.sent = Some(tick);
+        if let Some(key) = player_key(p.player) {
+            let learn = EffectOp::Learn { source: p.spell.clone() };
+            commands.write_message(EffectCommand::new(StatOwner::Player(key), vec![learn]));
+        }
     }
 }
 
@@ -1537,6 +1604,30 @@ pub(super) mod tests {
         // Goodbye closes it.
         rpg.request(&mut talk, &mut view, &DialogueRequest::Goodbye, &NoSheets);
         assert!(rpg.trade_session(session).is_none());
+    }
+
+    #[test]
+    fn a_created_potion_can_be_sold() {
+        let mut db = records(None);
+        let src = db.add_source("potions", &[]);
+        db.patch::<Npc>(src, &id("arrille"), |n| n.ai_data.services = ServiceFlags::BARTERS_ALCHEMY).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(MERCHANT, &id("arrille"), "Balmora"));
+        let base = rpg.content.records.clone();
+        let mut world = World::new();
+        world.insert_resource(crate::created::CreatedRecords::new(base));
+        world.insert_resource(rpg);
+        let made = crate::created::get_or_create(&mut world, "ALCH", "potion", &crate::created_tests::brew("Tonic", 9)).unwrap();
+        let mut rpg = world.remove_resource::<Rpg>().unwrap();
+        rpg.state.pc.loadout.add(made.clone(), 1, Attrs::new()).unwrap();
+        let (mut talk, mut view) = rpg.open(MERCHANT, &NoSheets).unwrap();
+        let session = open_barter(&mut rpg, &mut talk, &mut view, &NoSheets);
+        let stack = stack_of(&rpg, PLAYER, made.as_str());
+        let stage = ServiceRequest::Stage { session, side: Side::Sell, source: PLAYER, stack, count: 1 };
+        request(&mut rpg, &mut talk, &mut view, &stage, &NoSheets);
+        request(&mut rpg, &mut talk, &mut view, &ServiceRequest::Accept { session }, &NoSheets);
+        assert_eq!((count(&rpg, PLAYER, made.as_str()), count(&rpg, SELLER, made.as_str())), (0, 1));
+        assert_eq!(count(&rpg, PLAYER, GOLD), 9, "its own value");
     }
 
     #[test]

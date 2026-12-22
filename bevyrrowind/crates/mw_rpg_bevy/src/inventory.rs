@@ -23,7 +23,7 @@
 //!   container seeding below does). The counts are a game-side lookup by placement id, built
 //!   once from the cells (`sf_world` placements don't carry them); script-spawned placements
 //!   count 1. A spilled stack (a broken container's, `breakable.rs`, `IN38b3c`) carries its own
-//!   count and condition in its `mw.loose` overlay blob instead, read before the removal forgets it.
+//!   count, condition and charge in its `mw.loose` overlay blob instead, read before the removal forgets it.
 //! - **Gold piles** ([`is_gold`], [`take_count`]): `Gold_001`, `_005`, `_010`, `_025`, `_100`
 //!   (`OpenMW` `Miscellaneous::isGold`, apps/openmw/mwclass/misc.cpp). A take multiplies the
 //!   reference's count by the pile's value (`ActionTake::executeImp`), and that value is the MISC
@@ -70,7 +70,7 @@ use mw_interaction::{DefaultAction, LOOSE_STATE_OWNER, LooseItem, runs_default};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_physics_bevy::ItemPivot;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{ActorKey, AttrValue, Attrs, CharacterRpg, Holder, PlayerId, RpgCommand, StackId};
+use sf_rpg::{ActorKey, Attrs, CharacterRpg, Holder, PlayerId, RpgCommand, StackId};
 use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
@@ -80,7 +80,7 @@ use tes3::esp::{
 };
 
 use crate::dialogue::{Rpg, RpgState, WorldSheets};
-use mw_rpg::{ATTR_HEALTH, LevelledRoll, MwSheets, initial_items};
+use mw_rpg::{LevelledRoll, MwSheets, initial_items};
 use mw_scripts_bevy::ActivePlacements;
 
 /// What activating a record does.
@@ -92,7 +92,7 @@ pub enum TakeKind {
     Container,
 }
 
-/// Which records the player can take (the loaded records).
+/// Which records the player can take: the loaded records, with those made in play over them (`created.rs`).
 #[derive(Resource, Clone)]
 pub struct ItemRecords(pub Arc<RecordDb>);
 
@@ -246,6 +246,7 @@ pub struct ItemsTaken {
 /// After `dialogue::add` (the `Rpg` host) and `scripts::add` (activations).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let Some(db) = db else { return };
+    crate::created::add(app, db.clone());
     app.insert_resource(RefCounts::from_records(&db))
         .insert_resource(RefOwners::from_records(&db))
         .insert_resource(ItemRecords(db))
@@ -314,7 +315,7 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                     continue;
                 }
                 let (count, attrs) = match loose {
-                    Some(l) => (l.count, l.health.map_or_else(Attrs::new, |h| Attrs::new().with(ATTR_HEALTH, AttrValue::Int(h.into())))),
+                    Some(l) => (l.count, crate::breakable::loose_attrs(&l)),
                     None => (world.get_resource::<RefCounts>().map_or(1, |c| c.get(request.target)), Attrs::new()),
                 };
                 let count = take_count(&world.resource::<ItemRecords>().0, &request.record, count);
