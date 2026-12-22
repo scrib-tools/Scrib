@@ -276,6 +276,14 @@ pub struct DrawSpec {
 }
 
 impl DrawSpec {
+    /// How far a draw held for `held` is, 0..=1 from its first moment to its full strength (what a gauge shows; strength is
+    /// [`Self::strength`]).
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn share(&self, held: ClockTime) -> f32 {
+        if held >= self.full { 1.0 } else { held.0 as f32 / self.full.0.max(1) as f32 }
+    }
+
     /// The strength after `held` (move time), `floor`..=1.
     #[must_use]
     pub fn strength(&self, held: ClockTime) -> f32 {

@@ -87,6 +87,10 @@ pub struct ScreenColors {
     /// itself (`:focus-visible`).
     pub focus_ring: Option<Color>,
     pub font_size: f32,
+    /// The HUD's aiming reticle: its size with nothing drawn, its line (px), and its size at full draw as a share of the first.
+    pub reticle: f32,
+    pub reticle_line: f32,
+    pub reticle_closed: f32,
 }
 
 impl Default for ScreenColors {
@@ -110,6 +114,9 @@ impl Default for ScreenColors {
             worse: Color::srgb(1.0, 0.58, 0.52),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),
             font_size: 18.0,
+            reticle: 48.0,
+            reticle_line: 2.0,
+            reticle_closed: 0.3,
         }
     }
 }
