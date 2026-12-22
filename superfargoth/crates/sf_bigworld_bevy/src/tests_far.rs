@@ -273,23 +273,30 @@ fn after_any_flight_every_tree_that_stays_is_in_an_active_cluster() {
     w.update();
     assert_eq!(w.sent, [0; 2]);
 
-    // Anywhere within `update_m`, up too, nothing is written and no tree is missing.
-    for step in [DVec3::X, DVec3::NEG_X, DVec3::NEG_Z, DVec3::Y, DVec3::NEG_Y] {
+    // Within `update_m` nothing is written and no tree is missing. Up and down: the tiles held go by the ground.
+    for step in [DVec3::Y, DVec3::NEG_Y] {
         w.place(eye + step * 15.9, origin);
         w.update();
         assert_eq!(w.sent, [0; 2]);
         check(&mut w, &wood);
     }
+    // Along the ground a tile can come or go, on a worker's time.
+    for step in [DVec3::X, DVec3::NEG_X, DVec3::NEG_Z, DVec3::ZERO] {
+        w.place(eye + step * 15.9, origin);
+        w.settle();
+        check(&mut w, &wood);
+    }
     // Past it, only tiles whose number of clusters changed are written.
-    w.place(eye + DVec3::X * 17.0, origin);
+    w.place(eye + DVec3::X * 40.0, origin);
     w.update();
     assert!(w.sent[1] > 0 && w.sent[1] < 60 * SLOT_BYTES, "{} bytes of slots", w.sent[1]);
+    w.settle();
     check(&mut w, &wood);
     // 0: chosen again with every move.
     w.set("impostor.update_m", "0");
     let all = w.stats().clusters;
-    w.place(eye + DVec3::X * 18.0, origin);
-    w.update();
+    w.place(eye + DVec3::X * 41.0, origin);
+    w.settle();
     assert!(w.stats().clusters <= all);
     check(&mut w, &wood);
 
