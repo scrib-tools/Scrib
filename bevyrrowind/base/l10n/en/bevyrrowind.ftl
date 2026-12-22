@@ -153,6 +153,7 @@ set-autosave-rest = Autosave on Rest
 set-autosave-rest-desc = Saves when you finish resting or waiting.
 set-autosave-exit = Save on Quit
 set-autosave-exit-desc = Saves when you quit or go back to the main menu.
+load-player-unread = This version cannot read your character's name and race. They stay in your saves.
 
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.

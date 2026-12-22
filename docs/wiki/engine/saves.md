@@ -72,6 +72,8 @@ Rides `sf/overlay`; spec save.md "Dead actors".
   (BG-343): takeover kind `Rest` (Delirium), else the limp ragdoll spawned asleep (`sf_physics_bevy::RagdollAtRest`).
   Without one (older save, saved mid-fall, another skeleton) it crumples. A `searched` blob re-dresses it from its saved
   store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`).
+- **A character this build cannot read** (`UnreadPlayer`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`): from blob version 3 on, the bytes and the name are kept and written
+  back unchanged until the player has an identity again; the player is told once. Older blobs hold no identity and are rewritten.
 
 ## No game, no save
 Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished.

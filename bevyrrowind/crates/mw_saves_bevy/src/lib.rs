@@ -212,11 +212,19 @@ pub struct PlayerExt {
     pub identity: Option<PlayerIdentity>,
 }
 
+/// The first version of [`PlayerExt`] that says who the player is.
+const IDENTITY_SINCE: u32 = 3;
+
 /// [`PlayerExt`] up to v2.
 #[derive(Serialize, Deserialize)]
 struct PlayerExtV2 {
     view: ViewChoice,
 }
+
+/// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
+/// writes it back unchanged, so a build that can read it still finds the name, race and class.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 
 /// The saved blob at its own version's shape; `None`: a newer or broken one.
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
@@ -513,9 +521,13 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     let (location, facing, view) =
         player_pose(world).unwrap_or_else(|| (Location::new(WorldspaceId::new(""), WorldPos::default()), 0.0, ViewChoice::default()));
     let identity = world.get_resource::<PlayerIdentity>().cloned();
-    let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
-    let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
-    let ext = BTreeMap::from([(OWNER.to_owned(), sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })]);
+    let unread = world.get_resource::<UnreadPlayer>().and_then(|u| u.0.clone()).filter(|_| identity.is_none());
+    let (name, blob) = unread.unwrap_or_else(|| {
+        let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
+        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
+        (name, sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })
+    });
+    let ext = BTreeMap::from([(OWNER.to_owned(), blob)]);
     vec![sections::CharacterSave {
         player: HOST_KEY,
         name,
@@ -532,6 +544,7 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
 /// The host's inventory (with the starting clothes when the save is from before they were in the
 /// bag) and stats sheet back, and the player to the saved spot through the door fade.
 fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
+    world.insert_resource(UnreadPlayer::default());
     let Some(host) = all.into_iter().find(|c| c.player == HOST_KEY) else { return };
     let ext = host.ext.get(OWNER);
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
@@ -541,7 +554,12 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
             rpg.give_starting_outfit();
         }
     }
-    let ext = ext.and_then(decode_player_ext);
+    let saved = ext;
+    let ext = saved.and_then(decode_player_ext);
+    // Older ones hold no identity to keep, and their version would give the starting clothes at every load.
+    if let (Some(blob), None) = (saved.filter(|b| b.version >= IDENTITY_SINCE), &ext) {
+        world.insert_resource(UnreadPlayer(Some((host.name.clone(), blob.clone()))));
+    }
     // Before the sheet: stats and spells the save lacks come from who the player is. None saved: the `player` record.
     match ext.as_ref().and_then(|e| e.identity.clone()) {
         Some(identity) => world.insert_resource(identity),
@@ -715,7 +733,14 @@ fn started<A: InputAction>(actions: &Query<&ActionEvents, With<Action<A>>>) -> b
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
-fn notices(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDone>, mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>) {
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn notices(
+    mut saved: MessageReader<SaveDone>,
+    mut loaded: MessageReader<LoadDone>,
+    unread: Option<Res<UnreadPlayer>>,
+    localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
+) {
     for done in saved.read() {
         match &done.0 {
             Ok(r) => {
@@ -734,11 +759,18 @@ fn notices(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDon
             Ok(r) => {
                 info!("loaded {} (prepare {:?}, apply {:?})", r.path.display(), r.prepare, r.apply);
                 notice(toasts.as_deref_mut(), "Loaded");
+                if unread.as_ref().is_some_and(|u| u.0.is_some()) {
+                    let text = localizer.as_ref().map_or_else(|| UNREAD_TEXT.to_owned(), |l| l.0.format(UNREAD_TEXT, None).into_owned());
+                    notice(toasts.as_deref_mut(), &text);
+                }
             }
             Err(e) => notice(toasts.as_deref_mut(), &format!("Load failed: {e}")),
         }
     }
 }
+
+/// Told once, at a load whose player cannot be read ([`UnreadPlayer`]).
+const UNREAD_TEXT: &str = "load-player-unread";
 
 fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
     info!("saves: {text}");
@@ -1173,6 +1205,46 @@ mod tests {
         done[0].0.as_ref().expect("the older file loads");
         assert_eq!(new.world().get_resource::<PlayerIdentity>(), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// BG-388: a save whose player this build cannot read (a newer version, broken bytes) loads as nobody, and every save
+    /// after it still holds those bytes and the name. A new identity or a good load ends that.
+    #[test]
+    fn who_the_player_is_survives_a_build_that_cannot_read_it() {
+        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }) });
+        let cut = whole[..whole.len() / 2].to_vec();
+        for (n, blob) in [(PLAYER_EXT_VERSION + 1, vec![7, 0, 255, 3]), (PLAYER_EXT_VERSION, cut)].into_iter().enumerate() {
+            let blob = sections::VersionedBlob { version: blob.0, bytes: blob.1 };
+            assert_eq!(decode_player_ext(&blob), None);
+            let root = temp_root(&format!("unread-{n}"));
+            let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+            let mut app = app(root.clone(), Rpg::new(db).unwrap());
+            app.world_mut().insert_resource(PlayerIdentity { name: "Made Up".into(), ..Default::default() });
+            save(&mut app);
+            let mut foreign = host_character(app.world());
+            foreign[0].ext.insert(OWNER.to_owned(), blob.clone());
+            restore_characters(app.world_mut(), foreign);
+            assert_eq!(app.world().get_resource::<PlayerIdentity>(), None);
+            // Twice: what was kept is itself saved, loaded and kept.
+            for _ in 0..2 {
+                let again = save_file(&mut app);
+                app.world_mut().insert_resource(UnreadPlayer::default());
+                app.world_mut().write_message(LoadRequest::path(again));
+                app.update();
+                let c = &host_character(app.world())[0];
+                assert_eq!((c.name.as_str(), &c.ext[OWNER]), ("Made Up", &blob));
+            }
+            // Somebody again: theirs is saved, and stays after a load.
+            let who = PlayerIdentity { name: "Someone".into(), ..Default::default() };
+            app.world_mut().insert_resource(who.clone());
+            let good = save_file(&mut app);
+            app.world_mut().write_message(LoadRequest::path(good));
+            app.update();
+            assert_eq!(app.world().get_resource::<PlayerIdentity>(), Some(&who));
+            assert_eq!(app.world().resource::<UnreadPlayer>(), &UnreadPlayer::default());
+            assert_eq!(host_character(app.world())[0].ext[OWNER].version, PLAYER_EXT_VERSION);
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     /// What the drop tests count at every step: per item, the pieces in the bag and on the ground, the stolen pieces in the
