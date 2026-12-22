@@ -41,6 +41,7 @@ pub mod actions;
 pub mod device;
 pub mod display;
 pub mod font_fallback;
+pub mod hud_layout;
 pub mod keybinds;
 pub mod motion;
 pub mod nav;
@@ -107,6 +108,7 @@ pub use router::{
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
+pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, image_logical_size, justify,
@@ -220,6 +222,9 @@ impl Plugin for SfUiPlugin {
             && !app.world().contains_resource::<DirectionalNavigationMap>()
         {
             app.add_plugins(DirectionalNavigationPlugin);
+        }
+        if !app.is_plugin_added::<HudLayoutPlugin>() {
+            app.add_plugins(HudLayoutPlugin);
         }
         #[cfg(windows)]
         app.add_systems(PreUpdate, device::read_key_names.before(UiSystems::Device));

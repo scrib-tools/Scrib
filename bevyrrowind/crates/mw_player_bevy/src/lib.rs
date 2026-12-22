@@ -370,6 +370,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     let reach_m = activate_reach_m(db.as_deref());
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
+    hud::add_layout(app, db.as_deref());
     surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);

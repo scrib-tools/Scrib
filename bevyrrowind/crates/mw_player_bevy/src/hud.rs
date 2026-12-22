@@ -35,15 +35,17 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_camera::visibility::Visibility;
 use bevy_transform::prelude::*;
+use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::breath::Breath;
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use sf_camera::{AimStage, ViewChoice};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
+use sf_records::RecordDb;
 use sf_stats_bevy::sf_stats::{Role, StatTable};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{HudLayout, ScreenStackRes, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{HudBar, HudReticle, HudScreen, HudView, ScreenSystems, SecondaryPrompt, UsePrompt};
 
 use sf_combat_bevy::LockMarkerShown;
@@ -92,6 +94,23 @@ pub fn add(app: &mut App) {
         .init_resource::<HudReticle>()
         .add_systems(Startup, spawn_root)
         .add_systems(Update, (drive_hud.after(crate::FocusUpdate), show_hud).before(ScreenSystems::Sync));
+}
+
+/// The tunables of the HUD's layout, for the game catalog.
+pub use sf_ui::HUD_TUNABLES;
+
+/// The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; ui.md "HUD layout"): from the loaded records, and
+/// again after a saved record file.
+pub(crate) fn add_layout(app: &mut App, db: Option<&RecordDb>) {
+    let mut layout = app.world_mut().get_resource_or_init::<HudLayout>();
+    if let Some(db) = db {
+        layout.set_records(db);
+    }
+    app.add_systems(Update, live_layout.run_if(resource_exists_and_changed::<LiveRecords>));
+}
+
+fn live_layout(live: Res<LiveRecords>, mut layout: ResMut<HudLayout>) {
+    layout.set_records(&live.0);
 }
 
 fn spawn_root(mut commands: Commands) {
@@ -227,7 +246,6 @@ mod tests {
     use sf_ui_bevy::{SfUiPlugin, UiRegistryRes, UiTextPlugin};
     use sf_ui_screens::SfScreensPlugin;
     use sf_ui_screens::hud::HudParts;
-    use sf_records::RecordDb;
 
     use super::*;
     use crate::FocusTarget;
@@ -585,5 +603,43 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         assert_eq!(stats.apply(&table, &rules, &ops, cause, &mut Vec::new()), 0);
         frames(&mut app, 2);
         assert_eq!(bars(&app), want(25.0, 0.0, 176.0), "24.6 shows as 25");
+    }
+
+    /// Every part the game's HUD spawns is in the shipped record file, whose defaults move, scale and fade nothing.
+    #[test]
+    fn the_shipped_records_know_every_part_and_change_none() {
+        use sf_ui_bevy::{HudPart, HudShaped};
+        type Look = (Entity, Node, UiTransform, Option<BackgroundColor>, Option<TextColor>);
+        fn looks(app: &mut App) -> Vec<Look> {
+            frames(app, 2);
+            let mut nodes = app.world_mut().query::<(Entity, &Node, &UiTransform, Option<&BackgroundColor>, Option<&TextColor>)>();
+            let mut looks: Vec<_> = nodes.iter(app.world()).map(|(e, n, t, b, c)| (e, n.clone(), *t, b.copied(), c.copied())).collect();
+            looks.sort_by_key(|l| l.0);
+            looks
+        }
+        let mut app = app();
+        // No fades: only the layout may change a colour here.
+        let mut toasts = app.world_mut().resource_mut::<sf_ui_bevy::Toasts>();
+        let config = toasts.config().without_fades();
+        toasts.set_config(config);
+        toasts.push("A line");
+        let before = looks(&mut app);
+        let mut db = RecordDb::new();
+        sf_ui::register_hud_kinds(&mut db).unwrap();
+        let base = db.add_source("base", &[]);
+        let file = sf_base::FRAMEWORK.dir().unwrap().join("framework/records/hud_parts.ron");
+        let outcome = sf_records::apply_record_file(&mut db, base, &std::fs::read_to_string(file).unwrap(), sf_records::RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        add_layout(&mut app, Some(&db));
+        assert_eq!(looks(&mut app), before);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&HudShaped>().iter(world).count(), 0);
+        let ids: std::collections::BTreeSet<_> = world.query::<&HudPart>().iter(world).map(|p| p.id.clone().into_owned()).collect();
+        let layout = world.resource::<HudLayout>();
+        // The enemy bars' nodes come with the combat plugins.
+        let ids: std::collections::BTreeSet<_> = ids.into_iter().chain(["hud.target".to_owned(), "hud.boss".to_owned()]).collect();
+        assert!(ids.len() >= 8 && ids.iter().all(|id| layout.parts().contains_key(id)), "{ids:?}");
+        // The record says the crosshair and the mark on a target stay where they are.
+        assert!(!layout.parts()["hud.crosshair"].can_move && !layout.parts()["hud.target"].can_move);
     }
 }

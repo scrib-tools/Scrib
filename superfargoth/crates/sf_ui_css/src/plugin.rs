@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, PostUpdate, Startup, Update};
 use bevy_asset::io::memory::{Dir, MemoryAssetReader};
 use bevy_asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy_asset::{
@@ -14,12 +14,12 @@ use bevy_ecs::prelude::*;
 use bevy_flair::FlairPlugin;
 use bevy_flair::parser::{CssStyleLoaderErrorMode, CssStyleLoaderSetting};
 use bevy_flair::style::components::{AttributeList, ClassList, Styled};
-use bevy_flair::style::{FlairStylePlugin, StyleSheet};
+use bevy_flair::style::{FlairStylePlugin, StyleSheet, StyleSystems};
 use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
 use sf_ui_bevy::{
-    Device, FallbackFontPlugin, FallbackFonts, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
+    Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
     UiStyleRoot,
 };
 
@@ -110,6 +110,8 @@ impl Plugin for UiCssPlugin {
         }
         app.add_systems(Startup, load_fallback_fonts)
             .add_systems(Update, take_fallback_fonts);
+        // A part the player moved keeps its place whatever a sheet writes.
+        app.configure_sets(PostUpdate, HudPlaceSystems.after(StyleSystems::ApplyComputedProperties));
         app.init_resource::<UiCssSheets>()
             .init_resource::<UiCssReport>()
             .init_resource::<UiCssState>()

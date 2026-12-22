@@ -26,6 +26,7 @@ use sf_ui::{
     ToastId, ToastQueue,
 };
 
+use crate::hud_layout::{HudPart, HudShaped};
 use crate::nav::{UiDefaultFocus, UiFocusable};
 use crate::reader::UiPart;
 use crate::router::{UiActionEvent, UiHandlesBack, UiScreenRoot};
@@ -357,23 +358,25 @@ const TOAST_BOTTOM_PERCENT: f32 = 12.0;
 const TOAST_GAP: f32 = 6.0;
 
 /// Raises the toast column above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
-/// down only once no toast is up, so a line being read never drops.
+/// down only once no toast is up, so a line being read never drops. A column the player moved stays there, and a node the
+/// player moved lifts nothing.
 #[allow(clippy::type_complexity)]
 pub(crate) fn lift_toasts(
     toasts: Res<Toasts>,
-    under: Query<(&ComputedNode, &UiGlobalTransform), (With<UnderToasts>, Without<ToastStack>)>,
-    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo), With<ToastStack>>,
+    under: Query<(&ComputedNode, &UiGlobalTransform, Option<&HudShaped>), (With<UnderToasts>, Without<ToastStack>)>,
+    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<ToastStack>>,
 ) {
-    for (mut node, target) in &mut stacks {
+    let moved = |shaped: Option<&HudShaped>| shaped.is_some_and(HudShaped::moved);
+    for (mut node, target, shaped) in &mut stacks {
         let height = target.physical_size().as_vec2().y;
         let scale = target.scale_factor();
-        if height <= 0.0 || scale <= 0.0 {
+        if height <= 0.0 || scale <= 0.0 || moved(shaped) {
             continue;
         }
         let top = under
             .iter()
-            .filter(|(n, _)| n.size().x > 0.0 && n.size().y > 0.0)
-            .map(|(n, at)| (height - (at.translation.y - n.size().y / 2.0)) / scale + TOAST_GAP)
+            .filter(|(n, _, shaped)| n.size().x > 0.0 && n.size().y > 0.0 && !moved(*shaped))
+            .map(|(n, at, _)| (height - (at.translation.y - n.size().y * at.matrix2.y_axis.length() / 2.0)) / scale + TOAST_GAP)
             .fold(0.0_f32, f32::max);
         let base = height / scale * TOAST_BOTTOM_PERCENT / 100.0;
         let lifted = match node.bottom {
@@ -411,6 +414,7 @@ pub(crate) fn sync_toasts(
                 .spawn((
                     part("sf-toasts"),
                     ToastStack,
+                    HudPart::new("hud.toasts"),
                     Node {
                         position_type: PositionType::Absolute,
                         width: Val::Percent(100.0),

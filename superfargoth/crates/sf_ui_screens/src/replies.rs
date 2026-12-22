@@ -77,6 +77,7 @@ pub(crate) fn spawn_reply_panel(mut commands: Commands, colors: Res<ScreenColors
         let panel = commands
             .spawn((
                 part("sf-hud-replies"),
+                sf_ui_bevy::HudPart::new("hud.replies"),
                 UnderToasts,
                 Node {
                     position_type: PositionType::Absolute,

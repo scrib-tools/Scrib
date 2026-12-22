@@ -156,7 +156,7 @@ fn spawn(
             display: Display::None,
             ..Node::default()
         };
-        let line = commands.spawn((part("sf-hud-quest"), HudSlot("hud.quest"), node, Pickable::IGNORE, ChildOf(root))).id();
+        let line = commands.spawn((part("sf-hud-quest"), HudSlot("hud.quest"), sf_ui_bevy::HudPart::new("hud.quest"), node, Pickable::IGNORE, ChildOf(root))).id();
         let right = || (TextLayout { justify: Justify::End, ..TextLayout::default() }, Node { width: Val::Percent(100.0), ..Node::default() });
         let quest = commands.spawn((label_in("sf-hud-quest-name", "", colors.muted, &colors), right(), Pickable::IGNORE, ChildOf(line))).id();
         let step = commands.spawn((label("sf-hud-quest-step", "", &colors), right(), Pickable::IGNORE, ChildOf(line))).id();

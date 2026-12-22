@@ -10429,6 +10429,7 @@ dependencies = [
  "semver",
  "sf_mods",
  "sf_records",
+ "sf_tunables_bevy",
  "sf_ui",
  "tempfile",
  "toml",

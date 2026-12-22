@@ -18,7 +18,7 @@ use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use sf_action::{Prompt, TagId, TargetId};
 use sf_ui::ActionRef;
-use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
+use sf_ui_bevy::{GamepadFamily, HudPart, InputMode, UiKeymap};
 use sf_ui_css::UiClass;
 
 use crate::keyed::KeyedChildren;
@@ -212,7 +212,7 @@ pub(crate) fn spawn_hud(
         ));
         let bars = commands
             .spawn((
-                part("sf-hud-bars"),
+                (part("sf-hud-bars"), HudPart::new("hud.bars")),
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Px(16.0),
@@ -226,7 +226,7 @@ pub(crate) fn spawn_hud(
             .id();
         let compass = commands
             .spawn((
-                part("sf-hud-compass"),
+                (part("sf-hud-compass"), HudPart::new("hud.compass")),
                 HudSlot("hud.compass"),
                 Node {
                     position_type: PositionType::Absolute,
@@ -245,7 +245,7 @@ pub(crate) fn spawn_hud(
             .id();
         let crosshair = commands
             .spawn((
-                part("sf-hud-crosshair"),
+                (part("sf-hud-crosshair"), HudPart::new("hud.crosshair")),
                 Node {
                     position_type: PositionType::Absolute,
                     left: Val::Percent(50.0),
@@ -262,7 +262,7 @@ pub(crate) fn spawn_hud(
         let reticle = spawn_reticle(&mut commands, root, &colors);
         let prompt = commands
             .spawn((
-                part("sf-hud-prompt"),
+                (part("sf-hud-prompt"), HudPart::new("hud.prompt")),
                 // A full-width row centred under the crosshair, whatever the text's width.
                 Node {
                     position_type: PositionType::Absolute,
@@ -347,6 +347,8 @@ fn spawn_prompt_parts(
     let list = commands
         .spawn((
             part("sf-hud-prompt-list"),
+            // 4 % of the height under the prompt, as the two nodes stand.
+            HudPart::below("hud.prompt", 43.2),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
@@ -594,6 +596,7 @@ fn spawn_reticle(commands: &mut Commands, root: Entity, colors: &ScreenColors) -
     let screen = commands
         .spawn((
             part("sf-hud-reticle-screen"),
+            HudPart::new("hud.crosshair"),
             Node { position_type: PositionType::Absolute, width: whole, height: whole, ..centred.clone() },
             Pickable::IGNORE,
             ChildOf(root),
@@ -648,6 +651,7 @@ fn spawn_marks(commands: &mut Commands, root: Entity) -> Entity {
     commands
         .spawn((
             part("sf-hud-marks"),
+            HudPart::new("hud.marks"),
             Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(16.0),

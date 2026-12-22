@@ -343,6 +343,27 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
   stays stored and is offered as "(not installed)".
 - A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.
 
+### HUD layout
+
+The HUD's parts stand where a layout puts them (2026-12-22, no player's file, setting or edit screen yet).
+
+- **Records.** `ui.hud_part` (id = the one on the part's node; `place`, `move`, `resize`; `framework/records/hud_parts.ron`)
+  and `ui.hud_layout` (`parts`: part id to place). A place is `(anchor, offset, scale, opacity, shown)`, each optional. `anchor`
+  is one of nine points, the screen's and the part's own; `offset` goes inwards from it in 1/1080 of the screen's height, at an
+  edge from the margin `ui.hud.safe_pct`. Settled per field: the player's layout, the chosen one, the part's record.
+- **Nothing said, nothing written** (`sf_ui_bevy/src/hud_layout.rs`): node, transform and colours stay as code and theme have them.
+- **Place**: absolute insets, written after the theme and before Bevy's layout, kept on the screen by last frame's size; scaled by
+  `UiTransform` about the anchor. What others write to those fields meanwhile is kept for the reset.
+- **Opacity**: colours multiplied in `Last`, put back in `First`. Bevy 0.20 extracts a node again only when a component of it
+  changed, so a change of the opacity is reported once. `Never` is opacity 0; `Display` and `Visibility` stay the part's own.
+- **One more part or layout needs:** a file for a layout or a new default; a new part needs its node (`HudPart`) and a record.
+- **Decided by the agents, owner to confirm:** the enemy bar over a head, the crosshair and the mark on a locked target can only
+  be faded, the mark with the crosshair; a record or layout that names an anchor without an offset starts at offset 0, for an offset
+  from another anchor means nothing; a layout may go into the safe margin with an offset below 0; a part with a width of its own
+  (the quest line, the boss bar) keeps it, only full-width rows shrink to their text.
+- **Limits:** large scales draw soft text (glyphs are rasterised unscaled); UI materials are not faded (no part has one); a
+  patch cannot reach one part inside a `ui.hud_layout`, for the dot in its id splits the path: define the layout again.
+
 ### Fallback fonts (BG-427, 2026-12-22)
 
 A sign the text's own font lacks is drawn from another font, for every theme and every text, with nothing said in the

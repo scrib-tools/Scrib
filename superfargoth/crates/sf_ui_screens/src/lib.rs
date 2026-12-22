@@ -96,6 +96,8 @@ pub mod demo;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_hud_layout;
+#[cfg(test)]
 mod tests_services;
 #[cfg(test)]
 mod tests_quests;
