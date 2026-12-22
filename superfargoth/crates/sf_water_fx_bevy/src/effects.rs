@@ -88,8 +88,7 @@ impl RenderModifier for Code {
     fn apply_render(&self, _: &mut Module, to: &mut RenderContext) -> Result<(), ExprError> {
         to.set_needs_uv();
         // `material_texture_0` is the volume ([`asset`]'s one texture slot).
-        to.render_extra += sf_render_order_bevy::froxel_fog_lookup_text();
-        to.render_extra += "\n";
+        to.render_extra += &sf_render_order_bevy::particle_fog_text();
         match self.kind {
             Kind::Drops => {
                 to.vertex_code += &include_str!("shaders/drops_vertex.wgsl").replace("SHUTTER_S", SHUTTER_S);

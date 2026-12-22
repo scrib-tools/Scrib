@@ -22,7 +22,7 @@
 //! - **Clear** ([`clear_on_travel`]): a door, a trip or a load (all arrive as `TravelArrived`, also in the same worldspace) and
 //!   another active worldspace end every flight.
 //!
-//! What is seen of a flight: [`super::bolt_look`]. Not yet: its sound and impact, the look and sound of a burst, `OpenMW`'s refusal under water, leading a moving target.
+//! What is seen of a flight: [`super::bolt_look`]. Not yet: its sound and impact, the sound of a burst (its particles: [`super::fx`]), `OpenMW`'s refusal under water, leading a moving target.
 
 use std::collections::BTreeMap;
 
@@ -260,7 +260,7 @@ fn reaching(d: &Delivery, distance: f32) -> Option<Delivery> {
 /// A flight that ended lands its entries on the character it hit, if any, and those with an area on whoever its burst reaches;
 /// its token goes either way.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn land(
+pub(super) fn land(
     settings: Res<BoltSettings>,
     mut ended: MessageReader<ProjectileEnded>,
     mut bolts: ResMut<BoltsInFlight>,

@@ -1443,6 +1443,8 @@ mod tests_files;
 #[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
+mod tests_hit_fx;
+#[cfg(test)]
 mod tests_npc;
 #[cfg(test)]
 mod tests_sparring;

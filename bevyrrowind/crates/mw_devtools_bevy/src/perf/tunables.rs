@@ -33,6 +33,7 @@ pub const USER_FILE_NAME: &str = "tunables.toml";
 pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
+    ("sf_fx", sf_fx::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
     ("sf_app_bevy::executors", sf_app_bevy::executors::TUNABLES),

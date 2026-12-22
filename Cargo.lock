@@ -5488,6 +5488,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_diag_bevy",
+ "sf_fx",
  "sf_gi_bevy",
  "sf_groundcover",
  "sf_groundcover_bevy",
@@ -5656,6 +5657,7 @@ dependencies = [
  "mw_doors_bevy",
  "mw_effects",
  "mw_environment_bevy",
+ "mw_fx_bevy",
  "mw_game_core",
  "mw_graphs",
  "mw_install",
@@ -5754,6 +5756,35 @@ dependencies = [
  "tempfile",
  "tes3",
  "toml",
+ "workspace-hack",
+]
+
+[[package]]
+name = "mw_fx_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_log",
+ "bevy_mesh",
+ "bevy_shader",
+ "bevy_time",
+ "mw_base",
+ "mw_boot_bevy",
+ "mw_install",
+ "mw_mods",
+ "semver",
+ "sf_combat",
+ "sf_coords",
+ "sf_fx_bevy",
+ "sf_mods",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_world_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 
@@ -5897,6 +5928,7 @@ dependencies = [
  "sf_crime",
  "sf_effects",
  "sf_emitters",
+ "sf_fx",
  "sf_interaction",
  "sf_map",
  "sf_map_bake",
@@ -5962,6 +5994,7 @@ dependencies = [
  "mw_ai",
  "mw_anim",
  "mw_base",
+ "mw_boot_bevy",
  "mw_combat",
  "mw_controls_bevy",
  "mw_doors_bevy",
@@ -5992,6 +6025,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_death_bevy",
+ "sf_fx",
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
@@ -6139,6 +6173,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_effects_bevy",
+ "sf_fx",
  "sf_interaction_bevy",
  "sf_item_pictures_bevy",
  "sf_map",
@@ -8979,6 +9014,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_fx"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.33.12",
+ "serde",
+ "sf_coords",
+ "sf_records",
+ "sf_tunables",
+]
+
+[[package]]
+name = "sf_fx_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_hanabi",
+ "bevy_image",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_fx",
+ "sf_records",
+ "sf_render_order_bevy",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "sf_wind",
+ "sf_wind_bevy",
+ "sf_world_bevy",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_gi"
 version = "0.1.0"
 dependencies = [
@@ -9561,10 +9639,12 @@ dependencies = [
  "bevy_core_pipeline",
  "bevy_ecs",
  "bevy_image",
+ "bevy_light",
  "bevy_math",
  "bevy_pbr",
  "bevy_render",
  "bevy_shader",
+ "bevy_transform",
  "workspace-hack",
 ]
 

@@ -74,17 +74,17 @@ impl AssetLoader for EmptyModels {
 struct Launches(usize);
 
 /// The game's records of the spell's one effect: its bolt static and colour, and the static's model.
-struct Look {
-    bolt: &'static str,
-    mesh: &'static str,
-    colour: (i32, i32, i32),
+pub(super) struct Look {
+    pub(super) bolt: &'static str,
+    pub(super) mesh: &'static str,
+    pub(super) colour: (i32, i32, i32),
 }
 
-const COMET: Look = Look { bolt: STATIC, mesh: "t\\Comet.nif", colour: VIOLET };
+pub(super) const COMET: Look = Look { bolt: STATIC, mesh: "t\\Comet.nif", colour: VIOLET };
 
 impl Rig {
     /// A rat 10 m ahead, a loaded worldspace, assets with [`MODEL`] in them, and `look`'s records.
-    fn drawn(look: &Look, rat: Vec3) -> Self {
+    pub(super) fn drawn(look: &Look, rat: Vec3) -> Self {
         let mut rig = Self::new(TARGET_SPELL, rat);
         let files = Dir::default();
         files.insert_asset_text(Path::new(MODEL), "");

@@ -104,6 +104,11 @@ pub fn register_projectile_kind(db: &mut RecordDb) -> Result<(), sf_records::Rec
     db.register_serde::<ProjectileSpec>(PROJECTILE_KIND)
 }
 
+/// Registers the hit feel rows (`sf.combat.hit_feel`).
+pub fn register_hit_feel_kind(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
+    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)
+}
+
 /// A record store holding only the builtin mod's records ([`RECORD_FOLDERS`], source `mw`): the presets for
 /// apps loaded without a profile (viewers, tests), and the shipped levels' reference.
 pub fn base_record_db() -> RecordDb {
@@ -130,6 +135,8 @@ pub fn base_record_db() -> RecordDb {
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
+    register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
+    sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -550,6 +557,10 @@ impl ContentAdapter for MwAdapter {
         sf_effects::page::register_kinds(db).expect("book section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
+        // What a landed hit feels and looks like (`sf.combat.hit_feel`; any mod may add or patch rows, combat-hit-feel.md).
+        register_hit_feel_kind(db).expect("hit feel kind registers once");
+        // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
+        sf_fx::register_kinds(db).expect("effect kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

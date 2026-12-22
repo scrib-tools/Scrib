@@ -1,0 +1,21 @@
+// A trail of embers behind something that moves (`sf.fx.effect`, superfargoth/docs/specs/particles.md "File"): by the metre, so it is
+// as dense at any speed. It ends with what it follows; the last embers live on. Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "ember_trail", value: (
+    max_distance_m: 60.0,
+    emitters: [(
+      spawn: PerMetre(16.0), // so many a metre of its way. Rate(20.0): so many a second
+      shape: Sphere(radius: 0.05),
+      speed: (0.05, 0.3),
+      life_s: (0.4, 1.0),
+      gravity: -0.03, // embers rise a little
+      drag: 1.5,
+      wind: 0.3,
+      size_m: [(0.0, 0.05), (0.3, 0.035), (1.0, 0.0)],
+      color: [(0.0, (1.0, 0.9, 0.7, 1.0)), (1.0, (0.9, 0.25, 0.05, 0.0))],
+      blend: Add,
+      light: Glow(nits: 400.0, on_screen: 0.8),
+      capacity: 512, // speed (m/s) x 16 a metre x 1 s of life: room for 32 m/s
+    )],
+  )),
+]

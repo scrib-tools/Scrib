@@ -637,7 +637,7 @@ impl Step<'_> {
             if !def.is_rate() || instant {
                 e.applied = magnitude;
             }
-            out.events.push(EffectEvent::Applied { target, instance: id, effect: e.effect.clone(), magnitude, caster: l.caster, tick });
+            out.events.push(EffectEvent::Applied { target, instance: id, effect: e.effect.clone(), class: l.class, magnitude, caster: l.caster, tick });
             if let Some(filter) = cure {
                 let seed = RollSeed(l.rolls.0 ^ (u64::from(index) << 56));
                 for record in self.cure(set, filter, magnitude, seed, out) {

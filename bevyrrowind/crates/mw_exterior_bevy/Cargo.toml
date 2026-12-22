@@ -36,6 +36,8 @@ mw_doors_bevy.workspace = true
 # The crime host with Morrowind's rules (crime LW-WIRE).
 mw_crime_bevy.workspace = true
 mw_environment_bevy.workspace = true
+# Particle effects from the records (`sf.fx.effect`), off by default.
+mw_fx_bevy.workspace = true
 mw_game_core.workspace = true
 mw_graphs.workspace = true
 # The interaction shell's game wiring (IN32c1).
