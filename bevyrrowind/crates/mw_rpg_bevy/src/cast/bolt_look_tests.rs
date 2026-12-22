@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy_app::{FixedUpdate, TaskPoolPlugin};
+use bevy_app::{App, FixedUpdate, TaskPoolPlugin};
 use bevy_asset::io::memory::{Dir, MemoryAssetReader};
 use bevy_asset::io::{AssetSourceBuilder, AssetSourceId, Reader};
 use bevy_asset::{AssetApp, AssetLoader, AssetPlugin, Assets, LoadContext};
@@ -33,14 +33,16 @@ use sf_controller::forward;
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldspaceRegistry, from_grid};
 use tes3::esp::{EffectId, MagicEffect, MagicEffectData, Static};
 
-use super::bolt_look::{BoltBody, BoltLook, Warned};
+use super::bolt_look::BoltLook;
 use super::bolts::DEFAULT_BOLT;
 use super::bolts_tests::{A_WHOLE_FLIGHT, Rig, Wall, at, space};
 use crate::effects::MwEffectsRes;
 use crate::effects::test_records::TARGET_SPELL;
+use crate::flight_look::{FlightBody, Warned};
 
 /// The made-up bolt static, and its model as the asset server is asked for it.
 const STATIC: &str = "vfx_test_comet";
@@ -54,6 +56,19 @@ const RADIUS: f32 = 0.2;
 /// Reads any `.nif` as an empty model.
 #[derive(bevy::reflect::TypePath)]
 struct EmptyModels;
+
+/// Assets with an empty model at each of `models`, and the worldspace `here` to draw in.
+pub(crate) fn drawable(app: &mut App, models: &[&str], here: &WorldspaceId) {
+    let files = Dir::default();
+    for model in models {
+        files.insert_asset_text(Path::new(model), "");
+    }
+    let source = AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: files.clone() }));
+    app.add_plugins(TaskPoolPlugin::default()).register_asset_source(AssetSourceId::Default, source).add_plugins(AssetPlugin::default());
+    app.init_asset::<WorldAsset>().init_asset::<Mesh>().init_asset::<StandardMaterial>().register_asset_loader(EmptyModels);
+    app.init_resource::<WorldspaceRegistry>();
+    WorldspaceRegistry::ensure_in(app.world_mut(), here);
+}
 
 impl AssetLoader for EmptyModels {
     type Asset = WorldAsset;
@@ -86,14 +101,9 @@ impl Rig {
     /// A rat 10 m ahead, a loaded worldspace, assets with [`MODEL`] in them, and `look`'s records.
     pub(super) fn drawn(look: &Look, rat: Vec3) -> Self {
         let mut rig = Self::new(TARGET_SPELL, rat);
-        let files = Dir::default();
-        files.insert_asset_text(Path::new(MODEL), "");
-        let source = AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: files.clone() }));
-        rig.app.add_plugins(TaskPoolPlugin::default()).register_asset_source(AssetSourceId::Default, source).add_plugins(AssetPlugin::default());
-        rig.app.init_asset::<WorldAsset>().init_asset::<Mesh>().init_asset::<StandardMaterial>().register_asset_loader(EmptyModels);
-        rig.app.init_resource::<WorldspaceRegistry>().init_resource::<Launches>();
+        drawable(&mut rig.app, &[MODEL], &space("here"));
+        rig.app.init_resource::<Launches>();
         rig.app.add_systems(FixedUpdate, |mut m: MessageReader<ProjectileSpawned>, mut n: ResMut<Launches>| n.0 += m.read().count());
-        WorldspaceRegistry::ensure_in(rig.app.world_mut(), &space("here"));
 
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
@@ -149,7 +159,7 @@ impl Rig {
     /// Asserts that every flight has one look and nothing else has one.
     fn one_look_each(&mut self, what: &str) -> usize {
         let (flying, looks) = (self.flying(), self.all::<BoltLook>().len());
-        assert_eq!((looks, self.all::<BoltBody>().len(), self.all::<PointLight>().len()), (flying, flying, flying), "{what}");
+        assert_eq!((looks, self.all::<FlightBody>().len(), self.all::<PointLight>().len()), (flying, flying, flying), "{what}");
         flying
     }
 
@@ -172,7 +182,7 @@ fn a_flight_has_the_effects_model_and_light_in_its_worldspace() {
     let entry = rig.app.world().resource::<WorldspaceRegistry>().get(&space("here")).unwrap();
     let models: Vec<_> = rig.all::<WorldAssetRoot>().iter().map(|m| m.0.path().unwrap().to_string()).collect();
     assert_eq!(models, [MODEL]);
-    assert_eq!(rig.all::<BoltBody>(), [BoltBody::Model]);
+    assert_eq!(rig.all::<FlightBody>(), [FlightBody::Model]);
     assert_eq!(rig.all::<SubtreeLayers>(), [SubtreeLayers(entry.layers().content())]);
 
     let look = rig.look();
@@ -279,7 +289,7 @@ fn without_a_model_it_is_a_glowing_ball() {
         rig.cast();
         rig.cast();
         assert_eq!(rig.one_look_each("two balls"), 2);
-        assert_eq!((rig.all::<BoltBody>(), rig.all::<WorldAssetRoot>().len()), (vec![BoltBody::Ball; 2], 0));
+        assert_eq!((rig.all::<FlightBody>(), rig.all::<WorldAssetRoot>().len()), (vec![FlightBody::StandIn; 2], 0));
         assert_eq!(rig.app.world().resource::<Warned>().0.len(), 1);
         assert_eq!((glow(&mut rig), size(&mut rig)), (expected_glow(4.0), RADIUS));
     }
@@ -316,14 +326,14 @@ fn a_model_that_does_not_load_becomes_the_ball() {
     // The load fails on another thread: frames without a tick until it has.
     rig.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     for _ in 0..1000 {
-        if rig.all::<BoltBody>() == [BoltBody::Ball] {
+        if rig.all::<FlightBody>() == [FlightBody::StandIn] {
             break;
         }
         std::thread::sleep(Duration::from_millis(2));
         rig.ticks(1);
     }
     assert_eq!(rig.one_look_each("the ball"), 1);
-    assert_eq!((rig.all::<BoltBody>(), rig.all::<WorldAssetRoot>().len()), (vec![BoltBody::Ball], 0));
+    assert_eq!((rig.all::<FlightBody>(), rig.all::<WorldAssetRoot>().len()), (vec![FlightBody::StandIn], 0));
     assert_eq!((glow(&mut rig), size(&mut rig), rig.app.world().resource::<Warned>().0.len()), (expected_glow(4.0), RADIUS, 1));
     rig.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
     rig.ticks(A_WHOLE_FLIGHT);
@@ -352,7 +362,7 @@ fn the_tunables_change_the_next_bolt() {
     rig.ticks(A_WHOLE_FLIGHT);
     set(&mut rig, "magic.bolt.light.radius_m", "0");
     rig.cast();
-    assert_eq!((rig.flying(), rig.all::<BoltBody>().len(), rig.all::<PointLight>().len()), (1, 1, 0), "0: no light");
+    assert_eq!((rig.flying(), rig.all::<FlightBody>().len(), rig.all::<PointLight>().len()), (1, 1, 0), "0: no light");
 }
 
 /// A worldspace is only let go once nothing is under its root (`WorldspaceRegistry::release_in`): leaving it takes the look
@@ -371,5 +381,5 @@ fn a_worldspace_the_player_left_is_not_held_by_a_look() {
     rig.cast();
     let root = rig.app.world().resource::<WorldspaceRegistry>().get(&space("here")).unwrap().root;
     rig.app.world_mut().entity_mut(root).despawn();
-    assert_eq!((rig.flying(), rig.all::<BoltLook>().len(), rig.all::<BoltBody>().len()), (1, 0, 0));
+    assert_eq!((rig.flying(), rig.all::<BoltLook>().len(), rig.all::<FlightBody>().len()), (1, 0, 0));
 }

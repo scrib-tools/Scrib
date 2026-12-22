@@ -113,6 +113,8 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
 - **Headless runner:** framework side (`sf_level/tests/course.rs`, see the
   framework spec); `level.rs` tests check its `ledges.ron` copy matches ours.
 
+- **The pack** (`level/pack.rs`, any level): `player_items` go into the pack once the player's body is there; `player_equipped` too, then used as
+  from the inventory, so Morrowind's rules pick the slot. A pack with `p_restore_health_s` makes it the quick item (`sparring_drinks.rs`; no key drinks yet: the kit action `drink`).
 - **Known spells** (2026-12-22, `level/known.rs`): `player_known` are SPEL ids, learned once when the player's book is there,
   the first selected; an id without a record is warned. First used by `spell-range` (scene `level-spell-range`, CB-25).
 

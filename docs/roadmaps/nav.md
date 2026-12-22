@@ -112,8 +112,8 @@ Ends with: a guard follows you over a 1.2 m wall, drops off a ledge, swims a can
 
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
-| NV9a | Link contract: `TraverseKind` on arrival → handoff event, release, failure cost; an actor reaching a link at tier 1 is pinned to tier 2 for the traversal (ai.md AI0f `TraverseLink`) | `sf_nav`, `sf_nav_bevy` | NV0c | link events in order; failed link avoided |
-| NV9b | Bake-time auto drop/jump-down links per class envelope | `sf_nav_bake` | NV9a | exact links on a synthetic ledge level |
+| NV9a | [~] framework side merged 2026-12-23, no walker uses it. Link contract: `TraverseKind` on arrival → handoff event, release, failure cost; an actor reaching a link at tier 1 is pinned to tier 2 for the traversal (ai.md AI0f `TraverseLink`) | `sf_nav`, `sf_nav_bevy` | NV0c | link events in order; failed link avoided |
+| NV9b | [~] built, off (`ai.nav.link.enabled`). Bake-time auto drop/jump-down links per class envelope | `sf_nav_bake` | NV9a | exact links on a synthetic ledge level |
 | NV9c | Interaction links: ladders, ledges, vault edges from `sf_interaction` slots | `sf_nav_bake`, `mw_bake` | NV9a, IN43 | exact; owner with AI33 (AI-7) |
 | NV9d | Pathgrid links the mesh misses; area costs per class (water, hazard, path) | `mw_bake`, `sf_nav` | NV9a | path takes the cheaper area |
 | NV9e | Per-water-body swim polygons (lakes and rivers at their own heights) | `sf_nav_bake`, `mw_bake` | NV9d, world10x water bodies | shore join without links |

@@ -76,6 +76,10 @@ pub struct Level {
     /// Items the player starts with and wears, put on in this order, once (see [`WornItem`]). Empty: nothing is put on.
     #[serde(default)]
     pub player_worn: Vec<WornItem>,
+    /// Items (host item id, count) the player starts the level with in the pack and equipped, once; the host's rules choose
+    /// the slots. Empty: the player's own equipment.
+    #[serde(default)]
+    pub player_equipped: Vec<(String, u32)>,
     /// Abilities the player knows on top of their own when the level starts, once (host ids: spells, powers, skills). The
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
@@ -691,6 +695,9 @@ impl Level {
         }
         if self.player_worn.iter().any(|worn| worn.item.trim().is_empty() || worn.condition == Some(0)) {
             out.push("empty player_worn item or zero condition".to_owned());
+        }
+        if self.player_equipped.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
+            out.push("empty player_equipped item or zero count".to_owned());
         }
         if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
             out.push("empty player_known ability".to_owned());

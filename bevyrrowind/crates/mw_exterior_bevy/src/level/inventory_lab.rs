@@ -1,7 +1,7 @@
 //! The inventory's test scene (scene `level-inventory`; inventory.md "Build plan", now slice C1, the Carry view; kit
 //! `levels/inventory.kit.ron`, test-scene-kit.md TK-8). Opened with the game's own inventory key.
 //!
-//! - **The pack**: the level's `player_items` (`level/pack.rs`, as in any level).
+//! - **The pack**: the level's `player_items` (`levels/inventory.ron`, data; `level/pack.rs`).
 //! - **Add 1,000 items** (`add_bulk`): one of each of the first 1,000 item records, taken round-robin across the item
 //!   classes (the records' own order, never a list of ids here), so the grid, the tabs and the scrolling see a big
 //!   inventory. Pressing again adds one more of each.
@@ -43,7 +43,7 @@ pub const FILL_RECORDS: usize = 10;
 // tunables: const (test-scene data, as above)
 pub const FILL_COUNT: u32 = 20;
 
-/// The lab's state: the level's spawns it moves the player between.
+/// The level's spawns the lab moves the player between.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct InventoryLab {
     pub start: Option<Spawn>,

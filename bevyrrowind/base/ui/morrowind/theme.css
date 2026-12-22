@@ -411,6 +411,20 @@
     background-color: var(--mw-normal-over);
 }
 
+/* The bow's reticle: its size with nothing drawn, its ring, and the ring at full draw. */
+#sf-hud-reticle {
+    width: 48px;
+    height: 48px;
+}
+
+.sf-hud-reticle-ring {
+    border-color: var(--quiet-text);
+}
+
+.sf-hud-reticle-ring.full {
+    border-color: var(--quiet-accent);
+}
+
 /* ---------------------------------------------------------------- inventory, Carry view
    The quiet style (inventory.md "Style"): no frames, near-black plates, one accent for the focus and only for it, three text
    sizes. Sizes are shares of the screen's height. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */

@@ -129,6 +129,7 @@ pub fn add(app: &mut App) {
         app.insert_resource(PcEquip(rules));
     }
     crate::item_drop::add(app);
+    crate::shot::add(app);
     app.add_message::<InventoryEvent>()
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()

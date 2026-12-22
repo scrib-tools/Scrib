@@ -618,3 +618,7 @@ alchemy-nothing-in-common = These ingredients have no effect in common.
 alchemy-full = All four places are taken.
 alchemy-impossible = This cannot be brewed.
 alchemy-refuse-combat = You can't brew while enemies are fighting you
+
+# Bows (mw.combat.ranged.enabled)
+shot-no-ammo = You have no ammunition equipped
+shot-wrong-ammo = This ammunition does not fit your weapon

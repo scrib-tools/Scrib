@@ -244,3 +244,12 @@ fn learn_effect_is_add_topic() {
     let op = super::effect_op(&sf_rpg::rules::DialogueEffect::Learn(id("ashlanders")), &mw_rpg::NoSheets);
     assert_eq!(op, Some(mw_rpg::ResultEffect::AddTopic(id("ashlanders"))));
 }
+
+/// An `Item` effect gives with a positive count and takes with a negative one.
+#[test]
+fn item_effect_gives_and_takes() {
+    let op = |count| super::effect_op(&sf_rpg::rules::DialogueEffect::Item { item: id("test_stone"), count }, &mw_rpg::NoSheets);
+    let (target, item) = (mw_rpg::Target::Player, id("test_stone"));
+    assert_eq!(op(2), Some(mw_rpg::ResultEffect::AddItem { target: target.clone(), item: item.clone(), count: 2 }));
+    assert_eq!(op(-3), Some(mw_rpg::ResultEffect::RemoveItem { target, item, count: 3 }));
+}

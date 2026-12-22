@@ -18,8 +18,9 @@ use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
 use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
+use crate::shot::{ShotContact, planar};
 use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, refine_min, sweep_steps};
-use crate::sheet::{HitRow, MoveSpec, Movesets};
+use crate::sheet::{HitRow, HitSource, MoveSpec, Movesets};
 
 /// Baked socket tracks by slot (`sf_anim::sample_socket_track` at load).
 pub trait SocketSource {
@@ -259,6 +260,8 @@ pub struct CombatCtx<'a> {
     /// The active difficulty row (C28): its damage scales apply to landed hits between a player
     /// character and a non-player. `None`: no scaling.
     pub difficulty: Option<&'a DifficultyRow>,
+    /// What struck someone in flight since the last step, in the bodies' frame.
+    pub shots: &'a [ShotContact],
     /// How fast a fighter leans toward a lower or higher target, rad/s ([`crate::lean`]); 0: never.
     pub lean_rate: f32,
     /// Record each open hit row's blade sub-steps into [`CombatOutput::trails`] (debug drawing).
@@ -361,6 +364,9 @@ pub enum CombatEvent {
     CastRelease { who: CharacterId },
     /// The casting move ended before its release (a forced reaction, death): nothing is cast.
     CastCancelled { who: CharacterId },
+    /// A [`HitSource::Shot`] row's moment came: the host launches what leaves the hand. `mov`, `hit`: the row
+    /// ([`crate::Shot::of`]); `strength`: how far it was drawn, 0..=1 (1 without a draw).
+    ShotReleased { who: CharacterId, mov: RuleKey, hit: u8, strength: f32 },
     /// A swing ended with a hit row whose window opened and landed on no one, while a living
     /// fighter was near (diagnostics: the shell logs it; no gameplay reads it). `defender`: the
     /// one the blade came nearest.
@@ -445,6 +451,12 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     for p in pending {
         resolve(ctx, units, rules, &p, &mut stops, out);
     }
+    for c in ctx.shots {
+        if let Some(defender) = units.iter().position(|u| u.fighter.id == c.defender) {
+            let attacker = units.iter().position(|u| u.fighter.id == c.shot.by.id);
+            land(ctx, units, rules, &Blow::of_shot(c, attacker, defender), &mut stops, out);
+        }
+    }
     for (u, stop) in units.iter_mut().zip(stops) {
         match (stop, &mut u.fight.hit_stop) {
             (Some(s), h) => *h = Some(s),
@@ -458,6 +470,18 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     }
 }
 
+/// The strength of the draw that let go into `u`'s move; `None`: no draw's. `drawn`: the draw move played last tick and
+/// how long.
+fn let_loose(ctx: &CombatCtx<'_>, u: &Unit<'_>, drawn: Option<(RuleKey, ClockTime)>) -> Option<f32> {
+    let of = |mov: &RuleKey| ctx.movesets.spec(u.fighter.moveset, *mov).and_then(|m| m.draw).filter(|d| d.loose == u.action.mov);
+    if let Some((d, held)) = drawn.and_then(|(mov, held)| Some((of(&mov)?, held))) {
+        return Some(d.strength(held));
+    }
+    let moves = &ctx.movesets.sheets.get(&u.fighter.moveset)?.moves.moves;
+    let least = moves.values().filter_map(|m| m.draw).filter(|d| d.loose == u.action.mov).map(|d| d.strength(d.min));
+    least.min_by(f32::total_cmp)
+}
+
 /// Item 4: a combat move start begins its swing and charges its start cost; an opening hit window
 /// charges its row's stamina; a jump (a launch start) and sprinting cost the sheet's `costs` while
 /// a hostile is `near`; regen while open (not in a combat move, or past its first `Cancel(Move)`;
@@ -465,15 +489,22 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
 fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules: &R, near: bool, out: &mut CombatOutput) {
     if u.fighter.dead() {
         end_swing(ctx, u, out);
+        u.fight.draw = None;
         u.fight.regen_open = false;
         return;
     }
     let spec = ctx.movesets.spec(u.fighter.moveset, u.action.mov);
     let (t0, t1) = u.output.clock;
+    // The draw this tick's move lets loose, held to the end of its last tick; one that nobody timed is the least draw.
+    let drawn = u.fight.draw.take();
+    let strength = if u.output.started { let_loose(ctx, u, drawn).unwrap_or(1.0) } else { 1.0 };
+    if spec.is_some_and(|s| s.draw.is_some()) {
+        u.fight.draw = Some((u.action.mov, t1));
+    }
     if u.output.started {
         end_swing(ctx, u, out);
-        if let Some(spec) = spec.filter(|s| !s.classes.is_empty()) {
-            let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength: 1.0, candidates: &[] });
+        if let Some(spec) = spec.filter(|s| !s.classes.is_empty() || !s.hits.is_empty()) {
+            let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength, candidates: &[] });
             if spec.cost > 0.0 {
                 let d = rules.cost(u.fighter, spec.cost, plan.strength);
                 u.fighter.vitals.apply(d);
@@ -493,6 +524,10 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
                 if row.stamina > 0.0 {
                     let d = rules.cost(u.fighter, row.stamina, sw.plan.strength);
                     u.fighter.vitals.apply(d);
+                }
+                if row.source == HitSource::Shot && sw.plan.connects {
+                    let hit = u8::try_from(i).unwrap_or(u8::MAX);
+                    out.events.push(CombatEvent::ShotReleased { who: u.fighter.id, mov: sw.mov, hit, strength: sw.plan.strength });
                 }
             }
         }
@@ -603,7 +638,7 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
         let Some(sw) = a.fight.swing.as_ref().filter(|s| s.plan.connects && s.mov == a.action.mov) else { continue };
         let Some(spec) = ctx.movesets.spec(a.fighter.moveset, sw.mov) else { continue };
         let (t0, t1) = a.output.clock;
-        if t1 <= t0 || a.fighter.dead() {
+        if t1 <= t0 || a.fighter.dead() || spec.hits.iter().all(|r| r.source == HitSource::Shot) {
             continue;
         }
         let w = a.fighter.weapon;
@@ -630,7 +665,7 @@ fn sweep(ctx: &CombatCtx<'_>, units: &[Unit<'_>], trails: &mut Vec<Trail>) -> (V
             attack.outside(&mut out);
             continue;
         }
-        for (n, row) in spec.hits.iter().enumerate() {
+        for (n, row) in spec.hits.iter().enumerate().filter(|(_, r)| r.source == HitSource::Blade) {
             attack.row(n, row, &mut out);
         }
     }
@@ -843,13 +878,60 @@ fn scale_by_difficulty(outcome: &mut crate::rules::Outcome, row: Option<&Difficu
     }
 }
 
-/// Items 6-8 for one contact: dead -> skip; open i-frames -> no landing, pair unspent; a raised
-/// guard with the attacker in its arc -> `guarded` (C2b: the guard move's `raise` time before this
-/// tick, the arc around the defender's facing toward the attacker's position); then the rules,
-/// pools, tier and side, death, the forced reaction and hit-stop on both sides. A guarded hit
-/// ([`Outcome::guarded`]) plays the guard reaction: held, tier `Additive` and the sheet's
-/// `guard_hit` move if any (the guard stays up otherwise); broken, the sheet's `guard_break` move
-/// (else the `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only.
+/// What one contact lands with, a blade's or a shot's.
+struct Blow {
+    /// The attacker as it struck (a shot: as it let go).
+    by: Fighter,
+    /// The attacker's unit, while it is still here.
+    attacker: Option<usize>,
+    defender: usize,
+    player: bool,
+    credit: Option<CharacterId>,
+    move_key: RuleKey,
+    hit: u8,
+    strength: f32,
+    /// [`Contact::luck`]: the swing's; 0 for a shot, whose numbers are fixed already.
+    luck: f32,
+    shot: Option<crate::ShotPower>,
+    row: HitRow,
+    point: Vec3,
+    limb: Option<u16>,
+    /// Planar unit direction the blow travels in.
+    direction: Vec3,
+    /// The sheet's hit feel class and hit-stop ease.
+    feel: TagId,
+    ease: f32,
+    /// A blade: the attacker freezes with its victim and spends the `(row, defender)` pair.
+    blade: bool,
+}
+
+impl Blow {
+    fn of_shot(c: &ShotContact, attacker: Option<usize>, defender: usize) -> Self {
+        let s = &c.shot;
+        Self {
+            by: s.by.clone(),
+            attacker,
+            defender,
+            player: s.player,
+            credit: s.credit,
+            move_key: s.mov,
+            hit: s.hit,
+            strength: s.strength,
+            luck: 0.0,
+            shot: Some(s.power),
+            row: s.row,
+            point: c.point,
+            limb: None,
+            direction: planar(c.direction),
+            feel: s.feel,
+            ease: s.ease,
+            blade: false,
+        }
+    }
+}
+
+/// A blade's contact: dead -> skip; open i-frames -> no landing, pair unspent; else it lands ([`land`]). A shot
+/// passed the defender's i-frames in flight.
 fn resolve<R: CombatRules + ?Sized>(
     ctx: &CombatCtx<'_>,
     units: &mut [Unit<'_>],
@@ -869,7 +951,51 @@ fn resolve<R: CombatRules + ?Sized>(
         return;
     }
     let Some(sw) = a.fight.swing.as_ref() else { return };
-    let toward = Vec3::new(d.body.pos.x - a.body.pos.x, 0.0, d.body.pos.z - a.body.pos.z).normalize_or_zero();
+    let sheet = ctx.movesets.sheets.get(&a.fighter.moveset);
+    let blow = Blow {
+        by: a.fighter.clone(),
+        attacker: Some(p.attacker),
+        defender: p.defender,
+        player: a.player,
+        credit: Some(aid),
+        move_key: sw.mov,
+        hit: p.hit,
+        strength: sw.plan.strength,
+        luck: crate::rules::swing_luck(aid, a.action.started),
+        shot: None,
+        row: p.row,
+        point: p.point,
+        limb: p.limb,
+        direction: planar(d.body.pos - a.body.pos),
+        feel: sheet.map_or(crate::feel::MEDIUM, |s| s.feel),
+        ease: sheet.map_or(0.0, |s| s.hit_stop.ease),
+        blade: true,
+    };
+    land(ctx, units, rules, &blow, stops, out);
+}
+
+/// Items 6-8 for one contact that reached a body: a raised guard with the blow in its arc -> `guarded` (C2b: the
+/// guard move's `raise` time before this tick, the arc around the defender's facing against the blow's direction); then
+/// the rules, pools, tier and side, death, the forced reaction and hit-stop, on both sides for a blade and on the victim
+/// alone for a shot. A guarded hit ([`crate::Outcome::guarded`]) plays the guard reaction: held, tier `Additive` and the
+/// sheet's `guard_hit` move if any (the guard stays up otherwise); broken, the sheet's `guard_break` move (else the
+/// `Large` reaction), tier `Large`. The defender's `min_tier` clamps unguarded hits only.
+#[allow(clippy::too_many_lines)]
+fn land<R: CombatRules + ?Sized>(
+    ctx: &CombatCtx<'_>,
+    units: &mut [Unit<'_>],
+    rules: &R,
+    p: &Blow,
+    stops: &mut [Option<HitStop>],
+    out: &mut CombatOutput,
+) {
+    let d = &units[p.defender];
+    let (aid, did) = (p.by.id, d.fighter.id);
+    if d.fighter.dead() {
+        return;
+    }
+    let dspec = ctx.movesets.spec(d.fighter.moveset, d.action.mov);
+    let toward = p.direction;
     let side = Side::of(d.body.yaw, -toward);
     let in_reaction = dspec.is_some_and(|s| s.category == sf_action::Category::Forced);
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
@@ -878,9 +1004,9 @@ fn resolve<R: CombatRules + ?Sized>(
     let contact = Contact {
         attacker: aid,
         defender: did,
-        move_key: sw.mov,
+        move_key: p.move_key,
         hit: p.hit,
-        strength: sw.plan.strength,
+        strength: p.strength,
         kind: p.row.kind,
         mv: p.row.mv,
         damage: p.row.damage,
@@ -893,14 +1019,19 @@ fn resolve<R: CombatRules + ?Sized>(
         direction: toward,
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), ..DefenderState::default() },
-        luck: crate::rules::swing_luck(aid, a.action.started),
+        luck: p.luck,
+        shot: p.shot,
     };
-    let mut outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
-    scale_by_difficulty(&mut outcome, ctx.difficulty, a.player, d.player);
-    if let Some(sw) = units[p.attacker].fight.swing.as_mut() {
-        sw.landed.push((p.hit, did));
+    let mut outcome = rules.resolve_contact(&contact, &p.by, d.fighter);
+    scale_by_difficulty(&mut outcome, ctx.difficulty, p.player, d.player);
+    if let Some(a) = p.attacker.map(|i| &mut units[i]) {
+        if let Some(sw) = a.fight.swing.as_mut().filter(|_| p.blade) {
+            sw.landed.push((p.hit, did));
+        }
+        if !a.fighter.dead() {
+            a.fighter.vitals.apply(outcome.attacker);
+        }
     }
-    units[p.attacker].fighter.vitals.apply(outcome.attacker);
     if !outcome.landed {
         out.events.push(CombatEvent::Missed { attacker: aid, defender: did, hit: p.hit });
         return;
@@ -948,15 +1079,16 @@ fn resolve<R: CombatRules + ?Sized>(
         victim.action.push = Some(Push { point: p.point - victim.body.pos, direction: toward, strength: p.row.mv, terminal: killed });
     }
     // Hit feel (C29): the hold by the attacker's weight class and the tier, never the material.
-    let sheet = ctx.movesets.sheets.get(&units[p.attacker].fighter.moveset);
-    let feel = outcome.feel.or(sheet.map(|s| s.feel)).unwrap_or(crate::feel::MEDIUM);
+    let feel = outcome.feel.unwrap_or(p.feel);
     let hold = ctx.movesets.feel.hit_stop(p.row.stop, feel, tier, guard != GuardResult::Unguarded);
-    let stop = HitStop::new(hold, sheet.map_or(0.0, |s| s.hit_stop.ease));
+    let stop = HitStop::new(hold, p.ease);
     if !stop.is_empty() {
-        stops[p.attacker] = Some(stop);
+        if let Some(a) = p.attacker.filter(|_| p.blade) {
+            stops[a] = Some(stop);
+        }
         stops[p.defender] = Some(stop);
     }
-    let credit = Some(aid);
+    let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
     out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed });
     if killed {

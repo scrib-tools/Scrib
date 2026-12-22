@@ -536,8 +536,8 @@ body) with the inventory's `UseItemRequest { player, stack }` (`mw_rpg_bevy::ite
 `map_potion` → `inflict` on the drinker, `ItemUsed` with the `Drink` sound). The host can't live in `mw_player_bevy`:
 `mw_rpg_bevy` depends on it. `spend` alone and `apply` alone (the `spend_on_start` arm) need the host to take and apply
 separately: not in `item_use` yet (its owner's row). Who binds the quick item in play: Morrowind's quick keys (UI, not
-built). Until then `level-sparring` runs the named scaffold `SparringDrinks` (`mw_exterior_bevy::level::sparring_drinks`:
-5 × `p_restore_health_s` in the pack, `QuickItem` while one is left, the drink answered; removal path in its docs).
+built). Until then a level whose `player_items` hold `p_restore_health_s` (`level-sparring`, `level-archery`) runs a named scaffold (`mw_exterior_bevy::level::sparring_drinks`:
+`QuickItem` while one is left, the drink answered; removal path in its docs).
 
 Host details (review C32-R, 2026-12-01, against the code):
 - **Key**: no control presses `Item` yet (`mw_controls_bevy::Control` has none). C32b adds `UseItem`: default X on

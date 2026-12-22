@@ -16,6 +16,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
   (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`). State is plain
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
+  A warped traversal moves without collision: one stopped halfway (a blow, a knockdown) is put at the nearest clear
+  place between its two ends (`sf_controller/src/clear.rs`, called in `sf_action_bevy` `move_bodies`), and a body
+  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`). Any body, the player too.
   The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Caps Lock in `mw_controls_bevy`) caps the sampled stick just under
   `run_threshold`, so keys walk as a light analog stick does; sprint and sneak keep their gait.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:
@@ -66,7 +69,17 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
-  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+- **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
+  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; a button lost with the
+  controls or a load, `InputSampler::lose`, is no release and drops it; `sf_combat/src/sheet.rs`
+  `DrawSpec`); a `source: Shot` row sends `ShotReleased`, the host launches, `LandShot` lands `sf_combat::Shot` (`sf_combat/src/shot.rs`,
+  `step.rs` `land`). A shot's worth is fixed as it leaves (`ShotPower`:
+  damage, poise, skill, trait bits; the rules read `Contact.shot`, never what the shooter holds later). Shared moves: a sheet's `include`
+  (`SheetDef::resolve`; the game reads every sheet through `mw_player_bevy::PlayerFiles::sheet`). The bow
+  (`bevyrrowind/base/combat/movesets/bow.ron`) plays `shoot.bow.draw|hold|loose`, cut at `Max Attack` (`mw_graphs` `attack_part`) and timed from the
+  clips' keys (`mw_combat::windows::cook_shot`). An upper-body clip stays on its last frame until its move ends (`SlotRequest.hold_end`),
+  so the one-frame hold keeps the bow bent.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -77,7 +90,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
   the nearest body within `seek` and `cone`). The blade is
-  refitted per held item (`WeaponShape::fit`, BG-136). A row that lands on no one logs one `combat whiff:` line
+  refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
   (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
   `bevyrrowind/base/combat/movesets/sword_1h.ron` (windows live on the slot: moves share a slot only with the
@@ -156,8 +169,17 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
 
+**Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
+`withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
+struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
+`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
+`mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
+frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
+over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
+(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
+
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
-`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types play the sword sheet) and waits for the
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but the bow play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
