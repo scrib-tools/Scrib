@@ -20,8 +20,13 @@ bevy_math.workspace = true
 bevy_reflect = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# The decoders bevy_audio plays with: a file is tried once at load (`sound`).
+rodio.workspace = true
 sf_audio.workspace = true
 sf_records.workspace = true
+# Names the mod of a broken sound file.
+sf_vfs.workspace = true
+thiserror.workspace = true
 # The weather bridge (`weather` feature, module `weather`): off by default so testing audio does
 # not compile the render stack sf_weather_bevy pulls in (ARCHITECTURE section 8b rule 6).
 sf_weather_bevy = { workspace = true, optional = true }
@@ -42,8 +47,12 @@ physics = ["dep:sf_physics_bevy", "dep:sf_world_bevy"]
 settings = ["dep:sf_ui", "dep:sf_ui_bevy"]
 
 [dev-dependencies]
+# Sounds out of a made-up mod.
+sf_vfs = { workspace = true, features = ["bevy"] }
 # The physics bridge's test builds a world by hand.
 sf_coords.workspace = true
+# Long tests: what the world holds more of after every round.
+sf_diag_bevy.workspace = true
 sf_world.workspace = true
 
 [lints]

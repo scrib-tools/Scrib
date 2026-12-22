@@ -35,6 +35,9 @@ def face_foe(close=True):
 def stand(done, seconds, guard):
     """Stands before the smuggler until `done`, with the guard held or without; the hits taken meanwhile."""
     before, end, held = len(hits_by(FOE)), time.time() + seconds, 0
+    # Locked on before the guard goes up: a guard turns to the locked enemy, else it stays where the body faces (BG-436).
+    if guard:
+        until(lambda: face_foe(close=False) and locked(), 5, .1)
     while time.time() < end and not find('You have died') and not done(hits_by(FOE)[before:]):
         # One press held to the end, as a player holds it: letting go between two swings lets one through (BG-429).
         if guard and not held:
