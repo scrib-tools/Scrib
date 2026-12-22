@@ -438,6 +438,9 @@ fn read_masters(path: &Path) -> io::Result<(FileType, Vec<String>)> {
     let mut prefix = [0u8; 16];
     file.read_exact(&mut prefix)?;
     let len = mw_records::header_len(&prefix).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "not a TES3 file"))?;
+    if len as u64 > file.metadata()?.len() {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "cut off inside its header"));
+    }
     let mut bytes = prefix.to_vec();
     bytes.resize(len, 0);
     file.read_exact(&mut bytes[16..])?;
@@ -501,6 +504,9 @@ impl ContentAdapter for MwAdapter {
                     .map_err(|e| format!("{}: {e}", self.install.data_files.display()))?;
                 if loose.skipped() > 0 {
                     self.warn_mount(format!("Data Files: {} files with unrepresentable names skipped", loose.skipped()));
+                }
+                for left_out in loose.unreadable() {
+                    self.warn_mount(format!("Data Files: left out {left_out}"));
                 }
                 layers.push(Arc::new(loose));
                 Ok(layers)
@@ -580,9 +586,11 @@ impl ContentAdapter for MwAdapter {
         let bytes = cx.files.read(file).map_err(|e| RecordFileError::new(format!("read failed: {e}")))?;
         let read_time = start.elapsed();
         let start = Instant::now();
-        let mut plugin = Plugin::new();
-        plugin.load_bytes(&bytes).map_err(|e| RecordFileError::new(format!("parse failed: {e}")))?;
+        let (plugin, damage) = mw_records::read_plugin(&bytes);
         let parse_time = start.elapsed();
+        for damage in damage {
+            cx.warn(file, damage);
+        }
         let header = plugin.header().ok_or_else(|| RecordFileError::new("no TES3 header"))?;
         let (file_type, masters): (FileType, Vec<String>) =
             (header.file_type, header.masters.iter().map(|(m, _)| m.clone()).collect());

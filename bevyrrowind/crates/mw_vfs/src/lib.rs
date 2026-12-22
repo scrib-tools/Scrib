@@ -86,6 +86,8 @@ pub enum MountWarning {
     MissingArchive(String),
     UnreadableArchive { name: String, error: io::Error },
     SkippedNames { source: String, count: usize },
+    /// A folder or file left out, with the reason.
+    LeftOut { source: String, message: String },
 }
 
 /// Mount result: the VFS plus anything worth telling the user.
@@ -129,6 +131,9 @@ pub fn mount_install(install: &MorrowindInstall, builder: VfsBuilder) -> Result<
         .map_err(|source| MountError { path: install.data_files.clone(), source })?;
     if loose.skipped() > 0 {
         warnings.push(MountWarning::SkippedNames { source: "Data Files".into(), count: loose.skipped() });
+    }
+    for message in loose.unreadable() {
+        warnings.push(MountWarning::LeftOut { source: "Data Files".into(), message: message.clone() });
     }
     builder = builder.mount(loose);
 
