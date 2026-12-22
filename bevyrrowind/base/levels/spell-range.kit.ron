@@ -1,0 +1,21 @@
+// The spell range's controls (scene `level-spell-range`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+// "Fill" is the level host's (`mw_exterior_bevy` `level/known.rs`): magicka does not come back by itself while awake.
+Kit(
+  title: "Spell range",
+  sections: [
+    ( name: "Spell", rows: [
+      Toggle( id: "bolts", label: "Target spells fly", tunable: "magic.bolt.enabled" ),
+      Slider( id: "light", label: "Light radius (next spell)", tunable: "magic.bolt.light.radius_m", min: 0, max: 10, step: 0.1, unit: "m" ),
+      Slider( id: "glow", label: "Ball glow (next spell without a model)", tunable: "magic.bolt.ball.glow", min: 0, max: 20, step: 0.5, unit: "x" ),
+      Button( id: "fill", label: "Fill magicka and health, target too", action: "fill_pools" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-25", look_for: "X casts straight ahead at the target; Tab for first person; turn right a little and cast at the wall; Insert opens the panel", questions: [
+      "Does the spell leave the hand area and fly to the target, and is it gone where it hits (target and wall)?",
+      "Is the light at the middle of the spell free of glare: you still see the model, not a white blob?",
+      "Does the model face the way it flies (seen from behind, and from the side at the wall)?",
+      "Does its light show on the floor, the wall and the target as it passes?",
+    ]),
+  ],
+)

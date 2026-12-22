@@ -49,7 +49,9 @@
 //!   keeps the [`sf_interaction::DOOR_OPEN`] state tag. Each fixed tick, Plan arms and fires the
 //!   close-behind and fills [`DoorSweeps`], the host blocks what its bodies hit, and Commit steps
 //!   the rest and writes [`DoorMoved`]. A [`DoorRest`] puts a registered door at rest in a restored
-//!   state (one [`DoorMoved`] with `snap: true`).
+//!   state (one [`DoorMoved`] with `snap: true`). With the `physics` feature the `door_body` module
+//!   is that host: it moves the bodies listed in `DoorBodies` and the `DoorPivot`s, and holds a
+//!   leaf that would hit a character.
 //!
 //! - Rest (`IN3a`, [`rest`] module docs): the default ([`RestSystems`]) of an approved
 //!   [`sf_interaction::VERB_SLEEP`] use by an [`InteractionUser`] writes one [`RestRequested`];
@@ -120,6 +122,8 @@ pub mod data;
 pub mod debris;
 pub mod destroy;
 pub mod door;
+#[cfg(feature = "physics")]
+pub mod door_body;
 pub mod fire;
 pub mod focus;
 #[cfg(feature = "physics")]
@@ -195,6 +199,8 @@ pub use destroy::{
     PendingBreaks, PropDamage, PropStage,
 };
 pub use door::{Door, DoorChanged, DoorMoved, DoorRest, DoorSweep, DoorSweeps, DoorSystems, Doors};
+#[cfg(feature = "physics")]
+pub use door_body::{DoorBodies, DoorBody, DoorPivot, DoorPivots};
 pub use fire::{
     BurningObject, BurningObjects, FireCandidate, FireCandidates, FireChanged, FireCulprit, FireCulprits, FireShelter,
     FireWeather, FireWetness, FireZones, InteractionFire, ProbeAt, SampleAt,
@@ -1082,6 +1088,8 @@ fn bind_debris(app: &mut App) {
     bind!(app, DEBRIS_SPREAD, |p, v| p.debris_spread = v);
     #[cfg(feature = "physics")]
     debris::build(app);
+    #[cfg(feature = "physics")]
+    door_body::build(app);
     #[cfg(feature = "physics")]
     furniture::build(app);
     #[cfg(feature = "physics")]

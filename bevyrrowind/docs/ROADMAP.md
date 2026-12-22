@@ -109,6 +109,7 @@ The player can: make a character, wake up in the world, save, quit, come back to
   Left: a look in the running game (WALK-0 can be judged with it).
 - [~] 2.5 **Saves** (step 20): exit save, thumbnails, place label, autosave policy, corrupt fallback; then one "leave, come back" pass with
   every saved part. Wiki `saves.md`, `superfargoth/docs/specs/save.md`.
+  Merged 2026-12-22: save on quit, saves named by place, autosave options (SV-3 to SV-5 wait); left: damaged save fallback, thumbnails, the "leave, come back" pass.
 - [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
 - [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
 
@@ -118,8 +119,9 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
 
 - [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
   `docs/roadmaps/dialogue-quests.md`.
-- [ ] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
+- [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
+  Merged 2026-12-22: tiles, arrow, places discovered and saved. Left: a real bake, a run in the game, cover over unexplored land, pins.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
 - [~] 2.3 **Text**: Morrowind markup parser, MessageBox formatting. `superfargoth/docs/specs/ui-text.md`.
 
@@ -131,17 +133,19 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   (CB-5, CB-5b, CB-7 wait). `docs/roadmaps/combat.md`.
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
+  Merged 2026-12-22: spells that fly at a target (C8a) and burst over their area (C8c), off behind `magic.bolt.enabled` until seen in the game (CB-25).
 - [ ] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): spells and hits first, then splashes.
-  Declared in the root manifest, not wired yet. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
+  In use for waterfalls only (`sf_water_fx_bevy`). Lane `claude/lane-particles` (2026-12-22). Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
-  owner's call.
+  owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger
 
 The player can: loot, sell, buy gear, train, level up, and feel it in the next fight.
 
-- [ ] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
+- [~] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
+  Merged 2026-12-22: the character window (pause menu, Character). Left: a run in the game, the magic window (U-P6).
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects, reading books and scrolls.
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Next: repair, spell
@@ -172,9 +176,10 @@ The player can: two hours without a crash, a dead end or the console, 60 fps on 
 
 Waits until milestone 4 of section 3 is done (2026-12-22); until then its builder helps the game. Its first slice, already begun, is finished.
 
-- [ ] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
+- [~] SAMPLE-1 **A plain sample** (owner 2026-12-21): grey boxes, one free character, no setting, no art, runs without the Morrowind install.
   First the benchmark scene, later the starter project. It uses `superfargoth/` crates only: what it cannot do without `bevyrrowind/` is
   the list of what the engine lacks. No spec yet: one short spec first.
+  Merged 2026-12-22: slices 1 to 3 (`cargo run -p sf_sample`, spec `sample.md`): level, character, camera, a lamp, a door; awaiting the owner's look. Next: slice 4, an item.
 
 ## 5. In the background: the whole of Morrowind
 
@@ -242,13 +247,14 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 Parked by the owner until the chain is done (2026-12-21): co-op, ray tracing, ships. World generation is open again since 2026-12-22, beside
 the game:
 
-- [ ] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
+- [x] WG-T1 **Tree generation** (own repo `scrib-worldgen`, talks through files): species as text files, meshes with LODs and wind data; base
   Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
-  seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files.
+  seed same bytes, bake time. The looks go on the sitting list. **Stops** (owner 2026-12-22) once a broadleaf, a conifer and a palm bake from text files:
+  done 2026-12-22 (scrib-worldgen ff4b5dd0, `docs/specs/trees.md`); the look waits for the owner, triangle budgets are guesses. Later: more species, bushes, ferns.
 
-- [ ] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
+- [~] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
   data. **Stops** (owner 2026-12-22) after rocks and forests are placed and a level to walk in opens (reuse the `world:<folder>` scene cell). Later: rivers,
-  roads, settlements. `superfargoth/docs/specs/worldgen.md`.
+  roads, settlements. `superfargoth/docs/specs/worldgen.md`. Merged 2026-12-22: ground, rock, climate, rocks and plants in one command, two recipes. Left: the level.
 - [ ] BW-3 to BW-8 **Forests to the horizon** (`claude/lane-forest`): the far forest drawn in the landscape shader first, then impostors, near trees,
   shadows, streaming, one test level. **Stops** (owner 2026-12-22) after the shader forest in its test level and the flat tree images at middle
   distance, on the impostors of `sf_lod_bevy` with the BW-2b fill fixes. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.

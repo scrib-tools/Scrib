@@ -27,7 +27,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Main menu**: `main_menu.rs`: Continue (newest save), New game, Load, Options, Quit; art buttons when VFS has
   `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
-  Main menu, Quit; `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
+  Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
   `profiles/<name>.toml` (`Machine` scope: `<user data>/machine.toml`), written on menu exit.
 - **Graphics page** (tunables T5d): `mw_exterior_bevy/src/graphics_page.rs`: rows = `ui.setting` records keyed by the
@@ -156,3 +156,4 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 
+**Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).

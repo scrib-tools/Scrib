@@ -64,7 +64,7 @@ for (const m of controls.matchAll(/Control::(\w+) => \w+\(&?\[?"key:(\w+)"/g)) g
 for (const m of controls.matchAll(/pub const (\w+): KeyCode = KeyCode::(\w+);/g)) game.set(keyName(m[2]), m[1]);
 // Controls a check may legitimately send the owner to (playing the scene); any other game key named in a check is
 // almost certainly a wrong key in the text, or a scene key shadowing a game key.
-const PLAY = new Set(["Attack", "HeavyAttack", "Guard", "ReadyWeapon", "LockOn", "Jump", "Sprint", "Sneak", "Use", "UseSecondary",
+const PLAY = new Set(["Attack", "HeavyAttack", "Guard", "ReadyWeapon", "Cast", "LockOn", "Jump", "Sprint", "Sneak", "Use", "UseSecondary",
     "ToggleView", "MoveForward", "MoveBack", "MoveLeft", "MoveRight", "FREE_CAMERA_UP", "FREE_CAMERA_DOWN"]);
 
 function brief(scene, wanted, every) {

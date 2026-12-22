@@ -31,7 +31,8 @@ re-read the ground body's point velocity after the step; capsules target the fee
 relative shape cast from `c + v·dt` back along -v for the entry face and separation; dynamic bodies never push (the
 solver and `PhysicsEvent::Hit` own them). Overlap (IN33b1a): `body_overlaps_at(id, pose, layers)`
 (`probe.rs:46`) asks whether a body placed at another pose would overlap a body in `layers` (shape intersection per
-collider; a mesh tests its triangles, not its volume): the swing door's "is the next pose free" test; a Kinematic +
+collider; a mesh tests its triangles, not its volume); `body_gap_at` (`probe.rs:64`) measures the distance instead: the swing
+door's hold test, as the capsule body is 3 cm thinner than its mover; a Kinematic +
 Mesh body pushes capsules through `contacts` like a box. `KinematicPlacements` (`sf_physics_bevy/src/stream.rs`,
 IN33b1b): a streamed static listed there before its body drains in is inserted Kinematic (door leaves, lifts); read at
 drain time only, the owner removes its entry. Body kind switches for furniture (`world.rs`): `set_fixed_kinematic`

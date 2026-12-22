@@ -47,7 +47,7 @@ impl MapIndex {
         postcard::from_bytes(bytes)
     }
 
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Vec<u8> {
         postcard::to_allocvec(self).expect("map index serialises")
     }
 

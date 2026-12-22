@@ -142,6 +142,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::item_drop", mw_rpg_bevy::item_drop::TUNABLES),
     ("mw_rpg_bevy::rest", mw_rpg_bevy::rest::TUNABLES),
     ("mw_rpg_bevy::cast", mw_rpg_bevy::cast::readied::TUNABLES),
+    ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
+    ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),
     ("sf_rpg::level_up", mw_rpg_bevy::level_up::TUNABLES),
     ("mw_player_bevy::sneak_use", mw_player_bevy::sneak_use::TUNABLES),
     ("sf_ui::motion", mw_rpg_bevy::feel::MOTION_TUNABLES),
@@ -154,6 +156,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_action::view", sf_action_bevy::VIEW_FACING_TUNABLES),
     ("sf_action::input", sf_action_bevy::INPUT_TUNABLES),
     ("sf_travel", sf_travel::TUNABLES),
+    ("sf_map", sf_map::TUNABLES),
     ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
 ];
 

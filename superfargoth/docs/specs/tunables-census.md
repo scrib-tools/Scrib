@@ -139,26 +139,26 @@ Found while reviewing; the migration slice of each system greps its own files fo
 Written by `node tools/tunables-census.mjs` (do not edit by hand; edit the rules table at the top of the script).
 Per system, then per crate: the T and ? rows in full, the C rows as one line. Paths are relative to the crate.
 
-Sources: 2608 consts, 1289 `Default` fields, 362 shader consts (105 of them T: each needs a uniform before it can be live). Opt-outs (`// tunables: const (reason)`): 1465.
+Sources: 2628 consts, 1289 `Default` fields, 355 shader consts (94 of them T: each needs a uniform before it can be live). Opt-outs (`// tunables: const (reason)`): 1561.
 
 | System | Candidates | T | C | ? |
 |---|---:|---:|---:|---:|
 | ai-nav | 289 | 23 | 249 | 17 |
 | animation-characters | 268 | 126 | 122 | 20 |
-| app-diag | 81 | 35 | 33 | 13 |
-| audio | 199 | 68 | 57 | 74 |
+| app-diag | 83 | 35 | 34 | 14 |
+| audio | 185 | 35 | 85 | 65 |
 | effects | 59 | 11 | 47 | 1 |
-| feel-camera-combat | 282 | 149 | 79 | 54 |
-| other | 832 | 102 | 604 | 126 |
+| feel-camera-combat | 286 | 149 | 83 | 54 |
+| other | 835 | 64 | 640 | 131 |
 | physics | 157 | 125 | 19 | 13 |
 | shadows-lights-gi | 39 | 25 | 12 | 2 |
-| sky-weather-surface | 858 | 304 | 348 | 206 |
+| sky-weather-surface | 859 | 304 | 349 | 206 |
 | statics-lod-farfield | 128 | 64 | 46 | 18 |
 | streaming-exterior | 382 | 68 | 292 | 22 |
-| terrain-water | 544 | 122 | 337 | 85 |
+| terrain-water | 547 | 109 | 351 | 87 |
 | textures | 29 | 7 | 15 | 7 |
-| ui | 112 | 50 | 34 | 28 |
-| **total** | **4259** | **1279** | **2294** | **686** |
+| ui | 126 | 50 | 48 | 28 |
+| **total** | **4272** | **1195** | **2392** | **685** |
 
 ## ai-nav
 
@@ -285,17 +285,17 @@ Stays const: EPSILON (layout/math/id), BIPED (sentinel/derived), SWIMS (sentinel
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/physics.rs:169 | DEATH_HANDOFF | `0.4` | T |  |
-| src/physics.rs:311 | KNOCKDOWN_IMPULSE | `15.0` | T |  |
-| src/physics.rs:316 | HIT_REACT_IMPULSE | `1.0` | T |  |
-| src/physics.rs:319 | KNOCKDOWN_HANDOFF | `0.05` | T |  |
-| src/physics.rs:649 | TURN | `0.26` | ? |  |
-| src/physics.rs:876 | BALL_RADIUS | `0.12` | T |  |
-| src/physics.rs:877 | BALL_MASS | `3.0` | T |  |
-| src/physics.rs:878 | BALL_SPEED | `12.0` | T |  |
-| src/physics.rs:963 | STEP_BUDGET_MS | `0.3` | T |  |
-| src/physics.rs:964 | INSERT_BUDGET_MS | `0.5` | T |  |
-| src/physics.rs:1046 | AUTO_FRAME_DELAY | `0.5` | T |  |
+| src/physics.rs:170 | DEATH_HANDOFF | `0.4` | T |  |
+| src/physics.rs:312 | KNOCKDOWN_IMPULSE | `15.0` | T |  |
+| src/physics.rs:317 | HIT_REACT_IMPULSE | `1.0` | T |  |
+| src/physics.rs:320 | KNOCKDOWN_HANDOFF | `0.05` | T |  |
+| src/physics.rs:650 | TURN | `0.26` | ? |  |
+| src/physics.rs:877 | BALL_RADIUS | `0.12` | T |  |
+| src/physics.rs:878 | BALL_MASS | `3.0` | T |  |
+| src/physics.rs:879 | BALL_SPEED | `12.0` | T |  |
+| src/physics.rs:964 | STEP_BUDGET_MS | `0.3` | T |  |
+| src/physics.rs:965 | INSERT_BUDGET_MS | `0.5` | T |  |
+| src/physics.rs:1047 | AUTO_FRAME_DELAY | `0.5` | T |  |
 | src/walkers.rs:91 | FLY_HOVER | `1.5` | ? |  |
 | src/walkers.rs:95 | PROCESS_MARGIN | `4.0` | T |  |
 | src/walkers.rs:97 | DORMANT_SIGNIFICANCE | `0.25` | T |  |
@@ -461,9 +461,9 @@ Stays const: LAST (opt-out: a rounding margin), DEATH_BLOB_VERSION (opt-out: for
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/perf/cli.rs:134 | GPU_BUSY_PCT | `15.0` | T |  |
-| src/perf/cli.rs:418 | OTHER_CPU_LIMIT | `25.0` | T |  |
-| src/perf/cli.rs:847 | IDLE_GPU_CLOCK_MHZ | `600.0` | ? |  |
+| src/perf/cli.rs:144 | GPU_BUSY_PCT | `15.0` | T |  |
+| src/perf/cli.rs:431 | OTHER_CPU_LIMIT | `25.0` | T |  |
+| src/perf/cli.rs:890 | IDLE_GPU_CLOCK_MHZ | `600.0` | ? |  |
 
 Stays const: SCHEMA (opt-out: format version), EYE_OFFSET_M (opt-out: a framing default: where a debug view starts; `--camera` overrides it), EYE_HEIGHT_M (opt-out: a framing default: where a debug view starts; `--camera` overrides it), BUCKET_M (opt-out: a lookup structure's bucket size: no look, feel or cost beyond the load-time search), SEA_LEVEL_M (opt-out: format fact: Morrowind's exterior water plane is at z = 0).
 
@@ -473,7 +473,7 @@ Stays const: SCHEMA (opt-out: format version), EYE_OFFSET_M (opt-out: a framing 
 |---|---|---|---|---|
 | src/hot_reload.rs:28 | ENABLED | `cfg!(feature = "dev")` | ? |  |
 
-### mw_devtools_bevy (28: T 4, C 21, ? 3)
+### mw_devtools_bevy (30: T 4, C 22, ? 4)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -481,11 +481,12 @@ Stays const: SCHEMA (opt-out: format version), EYE_OFFSET_M (opt-out: a framing 
 | src/live_ab.rs:106 | LiveAb.sun_shadows | `true` | T |  |
 | src/live_ab.rs:106 | LiveAb.mesh_wire | `false` | ? | bool |
 | src/live_ab.rs:583 | TIME_SCALES | `[30.0, 120.0, 600.0, 1200.0]` | T |  |
-| src/perf.rs:36 | DEFAULT_RESOLUTION | `(1280, 720)` | T |  |
+| src/perf.rs:39 | DEFAULT_RESOLUTION | `(1280, 720)` | T |  |
+| src/perf.rs:299 | EXIT_VOID | `3` | ? |  |
 | src/pipeline_watch.rs:26 | FLUSH_SECS | `0.5` | T |  |
 | src/remote.rs:39 | DEFAULT_PORT | `15712` | ? |  |
 
-Stays const: PANEL_W (opt-out: layout), PANEL_TOP (opt-out: layout), ROWS_MAX_H (opt-out: layout), TOGGLE_W (opt-out: layout), LABEL_W (opt-out: layout), NAME_W (opt-out: layout), DELTA_W (opt-out: layout), GAP (opt-out: layout), PAD (opt-out: layout), TITLE_PX (opt-out: layout), ROW_PX (opt-out: layout), SMALL_PX (opt-out: layout), Z (opt-out: layout), WARMUP_FRAMES (opt-out: a pipeline depth, not a trade-off), COLUMN_DIM (opt-out: a drawing style: the column is the frame, the lines stay readable over it), CLIP_ROWS (opt-out: a drawing style), DASH (opt-out: a drawing style), AUTHORED_HEIGHT_PX (opt-out: a layout reference: sizes are authored at 1080p, `diag.panel.scale` tunes them), STAGES (opt-out: a layout: the three stages the text panel listed), CONSOLE_TAIL (opt-out: a reply size, not a trade-off), FLIP_POLLS (opt-out: schedule latency, not a trade-off).
+Stays const: PANEL_W (opt-out: layout), PANEL_TOP (opt-out: layout), ROWS_MAX_H (opt-out: layout), TOGGLE_W (opt-out: layout), LABEL_W (opt-out: layout), NAME_W (opt-out: layout), DELTA_W (opt-out: layout), GAP (opt-out: layout), PAD (opt-out: layout), TITLE_PX (opt-out: layout), ROW_PX (opt-out: layout), SMALL_PX (opt-out: layout), Z (opt-out: layout), TOP_PASSES (small index), WARMUP_FRAMES (opt-out: a pipeline depth, not a trade-off), COLUMN_DIM (opt-out: a drawing style: the column is the frame, the lines stay readable over it), CLIP_ROWS (opt-out: a drawing style), DASH (opt-out: a drawing style), AUTHORED_HEIGHT_PX (opt-out: a layout reference: sizes are authored at 1080p, `diag.panel.scale` tunes them), STAGES (opt-out: a layout: the three stages the text panel listed), CONSOLE_TAIL (opt-out: a reply size, not a trade-off), FLIP_POLLS (opt-out: schedule latency, not a trade-off).
 
 ### mw_game_core (8: T 5, C 0, ? 3)
 
@@ -528,10 +529,10 @@ Stays const: UNSET (sentinel/derived), STUTTER_WINDOW (small index), STUTTER_MIN
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/lib.rs:144 | DiagSettings.update_baseline | `false` | T | settings default |
-| src/lib.rs:145 | DiagSettings.exit_on_finish | `false` | T | settings default |
-| src/lib.rs:146 | DiagSettings.apply_transform | `true` | T | settings default |
-| src/lib.rs:150 | DiagSettings.markdown | `true` | T | settings default |
+| src/lib.rs:145 | DiagSettings.update_baseline | `false` | T | settings default |
+| src/lib.rs:146 | DiagSettings.exit_on_finish | `false` | T | settings default |
+| src/lib.rs:147 | DiagSettings.apply_transform | `true` | T | settings default |
+| src/lib.rs:151 | DiagSettings.markdown | `true` | T | settings default |
 | src/pipeline_watch.rs:57 | BURST_SECS | `2.0` | T |  |
 | src/stages.rs:131 | CLEANUP | `SETS.len() - 1` | ? |  |
 | src/textures.rs:47 | SCAN_SECS | `4.0` | T |  |
@@ -564,12 +565,12 @@ Stays const: EXAMPLES (small index), UNSET (sentinel/derived), SLOTS (layout/mat
 |---|---|---|---|---|
 | src/lib.rs:53 | STEP_RANGE_M | `15.0` | T |  |
 | src/lib.rs:55 | STEP_JUMP_M | `3.0` | T |  |
-| src/lib.rs:424 | START_GRACE_S | `0.5` | T |  |
-| src/lib.rs:426 | IDLE_SPEED_MPS | `0.2` | T |  |
-| src/lib.rs:428 | EYE_M | `1.6` | T |  |
-| src/lib.rs:430 | ENVELOPE_CACHE | `256` | ? |  |
+| src/lib.rs:422 | START_GRACE_S | `0.5` | T |  |
+| src/lib.rs:424 | IDLE_SPEED_MPS | `0.2` | T |  |
+| src/lib.rs:426 | EYE_M | `1.6` | T |  |
+| src/lib.rs:428 | ENVELOPE_CACHE | `256` | ? |  |
 
-### sf_audio (181: T 54, C 57, ? 70)
+### sf_audio (167: T 21, C 85, ? 61)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -594,111 +595,69 @@ Stays const: EXAMPLES (small index), UNSET (sentinel/derived), SLOTS (layout/mat
 | src/lib.rs:149 | FADE_S | `2.0` | T |  |
 | src/lib.rs:151 | OUTDOOR_FADE_S | `0.5` | T |  |
 | src/music.rs:10 | MUSIC_FADE_S | `3.0` | T |  |
-| src/surf/bursts.rs:8 | SOFT_LIMIT | `44` | T |  |
-| src/surf/bursts.rs:9 | STEAL_SECONDS | `0.003` | ? |  |
-| src/surf/events.rs:15 | REFERENCE_DISTANCE | `1.5` | T |  |
-| src/surf/events.rs:16 | SPEED_OF_SOUND | `343.0` | T |  |
-| src/surf/events.rs:18 | CROSSING_GAP | `0.5` | ? |  |
-| src/surf/events.rs:20 | SOFTEN_HZ | `8500.0` | T |  |
-| src/surf/events.rs:48 | BALL_MODES | `[1.0, 1.83, 2.61, 3.77, 5.2, 7.1]` | ? |  |
-| src/surf/events.rs:49 | PAIL_MODES | `[1.0, 1.47, 2.09, 2.88]` | ? |  |
+| src/surf/bursts.rs:7 | STEAL_SECONDS | `0.003` | ? |  |
+| src/surf/events.rs:16 | CROSSING_GAP | `0.5` | ? |  |
+| src/surf/events.rs:44 | BALL_MODES | `[1.0, 1.83, 2.61, 3.77, 5.2, 7.1]` | ? |  |
+| src/surf/events.rs:45 | PAIL_MODES | `[1.0, 1.47, 2.09, 2.88]` | ? |  |
 | src/surf/master.rs:6 | CEILING | `0.94` | ? |  |
 | src/surf/master.rs:8 | KNEE | `0.5` | ? |  |
 | src/surf/master.rs:49 | TAPS_L | `[8.3, 14.9, 23.7, 34.1, 47.3]` | ? |  |
 | src/surf/master.rs:50 | TAPS_R | `[9.7, 13.1, 26.3, 31.7, 51.1]` | ? |  |
-| src/surf/master.rs:51 | TAP_GAINS | `[0.5, -0.42, 0.36, 0.3, -0.24]` | T |  |
 | src/surf/mod.rs:72 | BLOCK | `128` | ? |  |
-| src/surf/mod.rs:74 | SAMPLE_RATE | `48000.0` | T |  |
 | src/surf/mod.rs:78 | INT_TO_UNIT | `1.0 / 2147483648.0` | ? |  |
-| src/surf/mod.rs:248 | SECTOR_COUNT | `8` | T |  |
-| src/surf/mod.rs:259 | FRAME_SHORE_DISTANCE | `9` | T |  |
-| src/surf/mod.rs:275 | EVENT_SIZE | `5` | T |  |
-| src/surf/mod.rs:289 | SurfSector.breaking | `0.0` | ? |  |
-| src/surf/mod.rs:289 | SurfSector.swash | `0.0` | ? |  |
-| src/surf/mod.rs:289 | SurfSector.foam | `0.0` | ? |  |
-| src/surf/mod.rs:289 | SurfSector.distance | `10.0` | T |  |
 | src/surf/mod.rs:320 | AudioFrame.position | `[0.0, 1.7, 0.0]` | ? |  |
 | src/surf/mod.rs:322 | AudioFrame.submersion | `0.0` | ? |  |
 | src/surf/mod.rs:323 | AudioFrame.sea_state | `0.4` | ? |  |
 | src/surf/mod.rs:324 | AudioFrame.wind | `3.0` | ? |  |
-| src/surf/mod.rs:325 | AudioFrame.shore_distance | `10.0` | T |  |
 | src/surf/mod.rs:326 | AudioFrame.dt | `0.0` | ? |  |
 | src/surf/mod.rs:327 | AudioFrame.daylight | `1.0` | ? |  |
 | src/surf/mod.rs:328 | AudioFrame.fauna | `0.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.surf | `1.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.foam | `1.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.bed | `1.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.wind | `1.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.underwater | `1.0` | ? |  |
-| src/surf/mod.rs:456 | AudioMix.events | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.surf | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.foam | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.bed | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.wind | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.underwater | `1.0` | ? |  |
+| src/surf/mod.rs:516 | AudioMix.events | `1.0` | ? |  |
 | src/surf/nature.rs:9 | FAUNA_LEVEL | `0.03` | ? |  |
 | src/surf/nature.rs:10 | FIRE_LEVEL | `0.12` | ? |  |
 | src/surf/rings.rs:8 | TAIL | `80` | ? |  |
-| src/surf/rings.rs:14 | F_GAIN_L | `4` | T |  |
-| src/surf/rings.rs:15 | F_GAIN_R | `5` | T |  |
-| src/surf/rings.rs:21 | I_LAG_L | `2` | T |  |
-| src/surf/rings.rs:22 | I_LAG_R | `3` | T |  |
-| src/surf/rings.rs:45 | Ring.start | `0.5` | ? |  |
-| src/surf/rings.rs:45 | Ring.hz | `0.5` | ? |  |
-| src/surf/rings.rs:45 | Ring.decay | `0.5` | ? |  |
-| src/surf/rings.rs:45 | Ring.gain_l | `0.5` | T |  |
-| src/surf/rings.rs:45 | Ring.gain_r | `0.5` | T |  |
-| src/surf/rings.rs:45 | Ring.itd | `0.5` | ? |  |
-| src/surf/rings.rs:45 | Ring.glide | `0.5` | ? |  |
-| src/surf/shore_map.rs:4 | SIZE | `256` | T |  |
 | src/surf/shore_map.rs:6 | BIN | `0.25` | ? |  |
-| src/surf/shore_map.rs:7 | NEAREST | `-48.0` | T |  |
 | src/surf/shore_map.rs:8 | FURTHEST | `12.0` | ? |  |
-| src/surf/spatial.rs:7 | HEAD_RADIUS | `0.0875` | T |  |
-| src/surf/spatial.rs:8 | SPEED_OF_SOUND | `343.0` | T |  |
-| src/surf/spatial.rs:11 | SHADOW_HZ | `(2.0 * SPEED_OF_SOUND) / HEAD_RADIUS ...` | T |  |
 | src/surf/spatial.rs:13 | MID_HZ | `750.0` | ? |  |
 | src/surf/spatial.rs:14 | HIGH_HZ | `3200.0` | ? |  |
 | src/surf/spatial.rs:176 | HISTORY | `80` | ? |  |
-| src/surf/spatial.rs:178 | AHEAD | `2` | T |  |
 | src/surf/surf.rs:15 | INPUT_BREAKING | `3.6` | ? |  |
 | src/surf/surf.rs:16 | INPUT_SWASH | `3.6` | ? |  |
 | src/surf/surf.rs:17 | INPUT_FOAM | `6.5` | ? |  |
 | src/surf/surf.rs:19 | CLOSE | `4.0` | ? |  |
 | src/surf/surf.rs:21 | HEADROOM | `5.0` | ? |  |
-| src/surf/surf.rs:22 | CONTRAST | `1.5` | T |  |
-| src/surf/surf.rs:23 | CONTRAST_SECONDS | `14.0` | T |  |
-| src/surf/surf.rs:24 | SETTLE_SECONDS | `0.6` | T |  |
-| src/surf/surf.rs:26 | SWING | `1.4` | ? |  |
-| src/surf/surf.rs:32 | CORNERS | `[105.0, 320.0, 900.0, 2400.0, 6000.0,...` | ? |  |
-| src/surf/surf.rs:35 | BREAKING | `[0.44, 0.56, 0.36, 0.085, 0.0044, 0.0...` | ? |  |
-| src/surf/surf.rs:37 | BREAKING_SLOPE | `[1.22, 1.2, 1.04, 0.86, 0.76, 0.72]` | ? |  |
-| src/surf/surf.rs:38 | SWASH | `[0.006, 0.018, 0.04, 0.042, 0.004, 0....` | ? |  |
-| src/surf/surf.rs:39 | FOAM | `[0.0, 0.0, 0.0007, 0.006, 0.0012, 0.0...` | ? |  |
-| src/surf/surf.rs:41 | SCREENING | `[0.9, 1.0, 1.0, 1.5, 1.8, 1.9]` | ? |  |
-| src/surf/surf.rs:42 | BED | `[0.00004, 0.00055, 0.00073, 0.00019, ...` | ? |  |
-| src/surf/surf.rs:45 | WANDER_DB | `[2.6, 2.5, 2.3, 2.2, 2.2, 2.2]` | ? |  |
-| src/surf/surf.rs:47 | ROUGH_DB | `[0.0, 1.0, 1.5, 2.0, 2.4, 2.6]` | ? |  |
-| src/surf/surf.rs:50 | GUST | `2 * BANDS` | ? |  |
-| src/surf/surf.rs:61 | COMMON_DB | `1.5` | ? |  |
-| src/surf/surf.rs:64 | FOAM_GRAINS | `0.00007` | ? |  |
-| src/surf/surf.rs:65 | BREAKING_GRAINS | `0.0009` | ? |  |
-| src/surf/surf.rs:66 | TRICKLE_GRAINS | `0.00018` | ? |  |
-| src/surf/surf.rs:67 | SPRAY_GRAINS | `0.000008` | ? |  |
-| src/surf/surf.rs:69 | GRAIN_CEILING | `0.045` | ? |  |
-| src/surf/surf.rs:72 | GRAIN_REACH | `7.0` | T |  |
-| src/surf/surf.rs:78 | FOAM_MARGIN | `1.2` | T |  |
-| src/surf/surf.rs:88 | EAR_HEIGHT | `1.5` | T |  |
+| src/surf/surf.rs:23 | SWING | `1.4` | ? |  |
+| src/surf/surf.rs:29 | CORNERS | `[105.0, 320.0, 900.0, 2400.0, 6000.0,...` | ? |  |
+| src/surf/surf.rs:32 | BREAKING | `[0.44, 0.56, 0.36, 0.085, 0.0044, 0.0...` | ? |  |
+| src/surf/surf.rs:34 | BREAKING_SLOPE | `[1.22, 1.2, 1.04, 0.86, 0.76, 0.72]` | ? |  |
+| src/surf/surf.rs:35 | SWASH | `[0.006, 0.018, 0.04, 0.042, 0.004, 0....` | ? |  |
+| src/surf/surf.rs:36 | FOAM | `[0.0, 0.0, 0.0007, 0.006, 0.0012, 0.0...` | ? |  |
+| src/surf/surf.rs:38 | SCREENING | `[0.9, 1.0, 1.0, 1.5, 1.8, 1.9]` | ? |  |
+| src/surf/surf.rs:39 | BED | `[0.00004, 0.00055, 0.00073, 0.00019, ...` | ? |  |
+| src/surf/surf.rs:42 | WANDER_DB | `[2.6, 2.5, 2.3, 2.2, 2.2, 2.2]` | ? |  |
+| src/surf/surf.rs:44 | ROUGH_DB | `[0.0, 1.0, 1.5, 2.0, 2.4, 2.6]` | ? |  |
+| src/surf/surf.rs:47 | GUST | `2 * BANDS` | ? |  |
+| src/surf/surf.rs:58 | COMMON_DB | `1.5` | ? |  |
+| src/surf/surf.rs:61 | FOAM_GRAINS | `0.00007` | ? |  |
+| src/surf/surf.rs:62 | BREAKING_GRAINS | `0.0009` | ? |  |
+| src/surf/surf.rs:63 | TRICKLE_GRAINS | `0.00018` | ? |  |
+| src/surf/surf.rs:64 | SPRAY_GRAINS | `0.000008` | ? |  |
+| src/surf/surf.rs:66 | GRAIN_CEILING | `0.045` | ? |  |
 | src/surf/synth.rs:18 | STALE_SECONDS | `1.5` | ? |  |
-| src/surf/synth.rs:20 | OUTPUT_GAIN | `1.0` | T |  |
 | src/surf/underwater.rs:10 | DEEP_HZ | `690.0` | ? |  |
 | src/surf/underwater.rs:11 | OPEN_HZ | `17000.0` | ? |  |
-| src/surf/underwater.rs:13 | DEEP_GAIN | `0.39` | T |  |
-| src/surf/underwater.rs:14 | DEEP_WIDTH | `0.2` | T |  |
-| src/surf/underwater.rs:16 | INSIDE | `1.0 / DEEP_GAIN` | ? |  |
-| src/surf/underwater.rs:18 | BUBBLE_HZ | `2600.0` | ? |  |
-| src/surf/wind.rs:8 | SCALE | `0.00052` | T |  |
+| src/surf/underwater.rs:13 | BUBBLE_HZ | `2600.0` | ? |  |
 | src/volume.rs:12 | VOLUME_RANGE_DB | `60.0` | T |  |
 | src/volume.rs:15 | VOLUME_TAPER | `0.1` | T |  |
 | src/volume.rs:60 | BusVolume.level | `1.0` | ? |  |
 | src/volume.rs:60 | BusVolume.muted | `false` | ? | bool |
 
-Stays const: SoundGroup.no_repeat (layout/math/id), CAPACITY (layout/math/id), SLOTS (layout/math/id), HALF (derived), TAU (layout/math/id), SECTOR_STRIDE (layout/math/id), FRAME_X (small index), FRAME_Y (small index), FRAME_Z (small index), FRAME_FORWARD_X (small index), FRAME_FORWARD_Y (small index), FRAME_FORWARD_Z (small index), FRAME_SUBMERSION (small index), FRAME_SEA_STATE (small index), FRAME_WIND (small index), FRAME_DT (small index), FRAME_DAYLIGHT (small index), FRAME_FAUNA (small index), FRAME_FIRE_X (small index), FRAME_FIRE_Y (small index), FRAME_FIRE_Z (small index), FRAME_FIRE (small index), FRAME_SECTORS (small index), FRAME_SIZE (derived), EVENT_KIND (layout/math/id), EVENT_X (small index), EVENT_Y (small index), EVENT_Z (small index), EVENT_ENERGY (small index), EVENT_WETNESS (small index), EVENT_FLOATS (small index), AudioFrame.forward (layout/math/id), F_Y1 (small index), F_Y2 (small index), F_C1 (small index), F_C2 (small index), F_OMEGA (small index), F_GLIDE (small index), FS (small index), I_START (small index), I_LIFE (small index), IS (small index), HEAD_SECONDS (derived), BANDS (small index), STATES (small index), WANDER_TAU (layout/math/id), ROUGH_TAU (layout/math/id), FAR (derived), CLUSTER (derived), CLUSTER_SLOW (derived), WALKS (derived), WALK_TAU (layout/math/id), POP (small index), GURGLE (small index), TRICKLE (small index), SPRAY (small index), KINDS (small index).
+Stays const: SoundGroup.no_repeat (layout/math/id), CAPACITY (layout/math/id), SLOTS (layout/math/id), SPEED_OF_SOUND (opt-out: physics: speed of sound in air), HALF (derived), TAP_GAINS (opt-out: algorithm: the reverb tap pattern, with TAPS_L and TAPS_R), SAMPLE_RATE (opt-out: format: the synth is tuned and measured at this rate), TAU (layout/math/id), SECTOR_COUNT (opt-out: layout: wire format of the frame), SECTOR_STRIDE (layout/math/id), FRAME_X (small index), FRAME_Y (small index), FRAME_Z (small index), FRAME_FORWARD_X (small index), FRAME_FORWARD_Y (small index), FRAME_FORWARD_Z (small index), FRAME_SUBMERSION (small index), FRAME_SEA_STATE (small index), FRAME_WIND (small index), FRAME_SHORE_DISTANCE (opt-out: layout: wire format of the frame), FRAME_DT (small index), FRAME_DAYLIGHT (small index), FRAME_FAUNA (small index), FRAME_FIRE_X (small index), FRAME_FIRE_Y (small index), FRAME_FIRE_Z (small index), FRAME_FIRE (small index), FRAME_SECTORS (small index), FRAME_SIZE (derived), EVENT_KIND (layout/math/id), EVENT_X (small index), EVENT_Y (small index), EVENT_Z (small index), EVENT_ENERGY (small index), EVENT_SIZE (opt-out: layout: wire format of the frame), EVENT_WETNESS (small index), EVENT_FLOATS (small index), SurfSector.breaking (opt-out: sentinel: no bore sensed, 'far' as in Swash contracts.ts), SurfSector.swash (opt-out: sentinel: no bore sensed, 'far' as in Swash contracts.ts), SurfSector.foam (opt-out: sentinel: no bore sensed, 'far' as in Swash contracts.ts), SurfSector.distance (opt-out: sentinel: no bore sensed, 'far' as in Swash contracts.ts), AudioFrame.forward (layout/math/id), AudioFrame.shore_distance (opt-out: sentinel: no waterline sensed, 'ashore and far' as in Swash contracts.ts), F_Y1 (small index), F_Y2 (small index), F_C1 (small index), F_C2 (small index), F_GAIN_L (opt-out: layout: slot index in the ring table), F_GAIN_R (opt-out: layout: slot index in the ring table), F_OMEGA (small index), F_GLIDE (small index), FS (small index), I_START (small index), I_LIFE (small index), I_LAG_L (opt-out: layout: slot index in the ring table), I_LAG_R (opt-out: layout: slot index in the ring table), IS (small index), Ring.start (opt-out: fixture: neutral mid-range ring), Ring.hz (opt-out: fixture: neutral mid-range ring), Ring.decay (opt-out: fixture: neutral mid-range ring), Ring.gain_l (opt-out: fixture: neutral mid-range ring), Ring.gain_r (opt-out: fixture: neutral mid-range ring), Ring.itd (opt-out: fixture: neutral mid-range ring), Ring.glide (opt-out: fixture: neutral mid-range ring), SIZE (opt-out: layout: cells per side, matches sf_shore_bevy MAP_SIZE), NEAREST (opt-out: layout: the shoreline table starts here, with BIN and FURTHEST), HEAD_RADIUS (opt-out: physics: radius of an average head), SPEED_OF_SOUND (opt-out: physics: speed of sound in air), HEAD_SECONDS (derived), SHADOW_HZ (opt-out: maths: head shadow corner 2c/a), AHEAD (opt-out: maths: the interpolator looks two samples ahead), BANDS (small index), STATES (small index), WANDER_TAU (layout/math/id), ROUGH_TAU (layout/math/id), FAR (derived), CLUSTER (derived), CLUSTER_SLOW (derived), WALKS (derived), WALK_TAU (layout/math/id), POP (small index), GURGLE (small index), TRICKLE (small index), SPRAY (small index), KINDS (small index).
 
 ### sf_audio_bevy (4: T 2, C 0, ? 2)
 
@@ -706,8 +665,8 @@ Stays const: SoundGroup.no_repeat (layout/math/id), CAPACITY (layout/math/id), S
 |---|---|---|---|---|
 | src/contacts.rs:37 | MIN_LEVEL | `1e-4` | T |  |
 | src/lib.rs:49 | MAX_ONE_SHOTS | `64` | T |  |
-| src/surf.rs:117 | SurfAudio.enabled | `true` | ? | bool |
-| src/surf.rs:117 | SurfAudio.voice_started | `false` | ? | bool |
+| src/surf.rs:127 | SurfAudio.enabled | `true` | ? | bool |
+| src/surf.rs:127 | SurfAudio.voice_started | `false` | ? | bool |
 
 ## effects
 
@@ -752,7 +711,7 @@ Stays const: STEP_S (opt-out: float slack on key times, not a feel knob), MAX_AT
 
 Stays const: LIST_CONTEXT_PRIORITY (opt-out: an evaluation order relative to the UI contexts, not a feel or cost value).
 
-### mw_player_bevy (50: T 31, C 6, ? 13)
+### mw_player_bevy (51: T 31, C 7, ? 13)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -764,8 +723,8 @@ Stays const: LIST_CONTEXT_PRIORITY (opt-out: an evaluation order relative to the
 | src/avatar.rs:89 | AIR_GRACE | `0.1` | T |  |
 | src/avatar.rs:91 | FALL_SPEED | `-2.0` | T |  |
 | src/combat.rs:79 | UNSHEETED_VITALS | `[100.0, 100.0]` | ? |  |
-| src/combat.rs:850 | STANCE_BLEND_IN | `0.12` | T |  |
-| src/combat.rs:851 | STANCE_BLEND_OUT | `0.2` | T |  |
+| src/combat.rs:903 | STANCE_BLEND_IN | `0.12` | T |  |
+| src/combat.rs:904 | STANCE_BLEND_OUT | `0.2` | T |  |
 | src/dummy.rs:64 | DUMMY_HEALTH | `100.0` | ? |  |
 | src/dummy.rs:66 | DUMMY_FATIGUE | `200.0` | ? |  |
 | src/feel.rs:19 | ACCEL_HALFLIFE | `0.07` | T |  |
@@ -788,9 +747,9 @@ Stays const: LIST_CONTEXT_PRIORITY (opt-out: an evaluation order relative to the
 | src/lib.rs:147 | GROUND_OFFSET_M | `0.02` | T |  |
 | src/lib.rs:150 | SHAPE_RAY_TOLERANCE_M | `0.5` | T |  |
 | src/lib.rs:153 | INTERIOR_VOID_MARGIN_M | `2.0` | T |  |
-| src/lib.rs:1349 | FLOOR_SEARCH_M | `200.0` | T |  |
-| src/lib.rs:1351 | CEILING_M | `60.0` | T |  |
-| src/lib.rs:1358 | STEP_M | `0.05` | T |  |
+| src/lib.rs:1370 | FLOOR_SEARCH_M | `200.0` | T |  |
+| src/lib.rs:1372 | CEILING_M | `60.0` | T |  |
+| src/lib.rs:1379 | STEP_M | `0.05` | T |  |
 | src/npc_fighters.rs:56 | NPC_FIGHTER_IDS | `1 << 32` | ? |  |
 | src/poise.rs:233 | PoiseOverride.on | `true` | ? | bool |
 | src/skill_use.rs:47 | WEAPON_HIT | `0` | ? |  |
@@ -801,7 +760,7 @@ Stays const: LIST_CONTEXT_PRIORITY (opt-out: an evaluation order relative to the
 | src/skill_use.rs:52 | JUMP | `0` | ? |  |
 | src/skill_use.rs:53 | AVOID_NOTICE | `0` | ? |  |
 
-Stays const: KIND_BASE (opt-out: an id table, not a trade-off), FIRST_DUMMY (layout/math/id), RING_STEPS (opt-out: display format: the ring shows 5 % steps, not a feel or cost knob), CHEST_M (opt-out: where a zero push lands changes nothing: a marker point, as the console kill), SNEAK_USE_DELAY (opt-out: record fallbacks; the values are GMST records, content), SNEAK_USE_DIST (opt-out: record fallbacks; the values are GMST records, content).
+Stays const: KIND_BASE (opt-out: an id table, not a trade-off), FIRST_DUMMY (layout/math/id), RING_STEPS (opt-out: display format: the ring shows 5 % steps, not a feel or cost knob), DROP_IN_M (opt-out: a safe start, below any fall that costs health), CHEST_M (opt-out: where a zero push lands changes nothing: a marker point, as the console kill), SNEAK_USE_DELAY (opt-out: record fallbacks; the values are GMST records, content), SNEAK_USE_DIST (opt-out: record fallbacks; the values are GMST records, content).
 
 ### sf_action (53: T 20, C 11, ? 22)
 
@@ -828,7 +787,7 @@ Stays const: KIND_BASE (opt-out: an id table, not a trade-off), FIRST_DUMMY (lay
 | src/brace.rs:93 | BRACE_CONFIRM | `(0.2, 0.08)` | ? |  |
 | src/brace.rs:95 | BRACE_MAX_NORMAL_Y | `0.3` | ? |  |
 | src/brace.rs:99 | PREFER | `Vec3::new(0.8, -1.0, 0.3)` | ? |  |
-| src/command.rs:474 | REPEAT_MISSING_TICKS | `6` | ? |  |
+| src/command.rs:478 | REPEAT_MISSING_TICKS | `6` | ? |  |
 | src/grip.rs:21 | GRIP_LATERAL | `(0.18, 0.32)` | ? |  |
 | src/grip.rs:23 | GRIP_INSET | `0.04` | ? |  |
 | src/grip.rs:25 | GRIP_RISE | `0.03` | ? |  |
@@ -848,16 +807,18 @@ Stays const: KIND_BASE (opt-out: an id table, not a trade-off), FIRST_DUMMY (lay
 | src/step.rs:24 | MAX_SETTLE | `4` | T |  |
 | src/step.rs:27 | FORWARD_COS | `0.5` | T |  |
 | src/step.rs:33 | TRAVERSE_INPUT_COS | `0.422_618_27` | T |  |
-| src/step.rs:1005 | VAULT_REACH_SLACK | `0.3` | T |  |
+| src/step.rs:1015 | VAULT_REACH_SLACK | `0.3` | T |  |
 
 Stays const: BRACE_FINGERS_UP (layout/math/id), CLASSES (small index), LEFT (small index), RIGHT (layout/math/id), RATE_ONE (layout/math/id), MoveLimit.speed_scale (opt-out: identity: 1.0 is "no limit", the values come from the game's rule), MoveLimit.sprint (opt-out: identity: 1.0 is "no limit", the values come from the game's rule), MoveLimit.stamina_scale (opt-out: identity: 1.0 is "no limit", the values come from the game's rule), CharacterParams.accept_early_ticks (opt-out: off: the value is bound from combat.assist.buffer_early_s by the C28c settings bridge), STANDING_MPS (opt-out: a numerical rest threshold, under any gait), MAX_PHASES (opt-out: capacity of a Copy array inside Owner::Clip, not a feel or cost knob).
 
-### sf_action_bevy (2: T 2, C 0, ? 0)
+### sf_action_bevy (3: T 2, C 1, ? 0)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/lib.rs:336 | OBSTACLE_RANGE_M | `1.5` | T |  |
-| src/lib.rs:418 | SAME_FACE_COS | `0.985` | T |  |
+| src/lib.rs:341 | OBSTACLE_RANGE_M | `1.5` | T |  |
+| src/lib.rs:425 | SAME_FACE_COS | `0.985` | T |  |
+
+Stays const: WALK_SHARE (opt-out: rounding guard).
 
 ### sf_camera (54: T 34, C 15, ? 5)
 
@@ -917,7 +878,7 @@ Stays const: BLOWS (opt-out: capacity), LONGEST_STRIDE (opt-out: capacity of the
 
 Stays const: FirstPersonParams.eye_forward (layout/math/id).
 
-### sf_combat (37: T 8, C 25, ? 4)
+### sf_combat (39: T 8, C 27, ? 4)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -929,12 +890,12 @@ Stays const: FirstPersonParams.eye_forward (layout/math/id).
 | src/shape.rs:97 | RADIUS_SCALE | `0.8` | T |  |
 | src/shape.rs:98 | HEAD_RADIUS | `0.12` | T |  |
 | src/shape.rs:100 | HEAD_HEIGHT | `0.93` | T |  |
-| src/sheet.rs:231 | HitStopDef.ease | `0.10` | ? |  |
-| src/sheet.rs:252 | Defaults.turn | `360.0` | ? |  |
-| src/sheet.rs:252 | Defaults.blend_in | `0.10` | T |  |
-| src/step.rs:417 | HOSTILE_RANGE | `20.0` | T |  |
+| src/sheet.rs:247 | HitStopDef.ease | `0.10` | ? |  |
+| src/sheet.rs:268 | Defaults.turn | `360.0` | ? |  |
+| src/sheet.rs:268 | Defaults.blend_in | `0.10` | T |  |
+| src/step.rs:423 | HOSTILE_RANGE | `20.0` | T |  |
 
-Stays const: DifficultyRow.tokens (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.skill_scale (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.startup_rate (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.damage_to_player (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.damage_by_player (opt-out: the neutral row: unset fields of a content row change nothing), OUTSIDE (sentinel/derived), SALT_PICK (sentinel/derived), TacticRow.weight (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), TacticRow.cooldown_s (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), TacticRow.chain_only (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), NO_BEARING_M (opt-out: below this a point has no meaningful bearing; a unit floor, not a feel value), MEMORY_CAP (opt-out: capacity of the Copy memory array; the window is combat.npc.pick.memory_len), SALT_REACT (sentinel/derived), SALT_PARRY (sentinel/derived), SALT_COUNTER (sentinel/derived), SALT_AIM (sentinel/derived), TRACE_CAP (opt-out: ring capacity; the delay itself is combat.npc.react.*), AHEAD_DEG (opt-out: within a degree of dead ahead counts as ahead: a numerical tie, not feel), DAMAGE_TYPES (opt-out: capacity of the Copy split array on HitRow and Contact and of the Outcome packet), BUILDUPS (opt-out: capacity of the Outcome buildup packet's inline array), DEALT_CAP (opt-out: capacity: the larger packet's inline array), SWEEP_STEPS (opt-out: numerical method: the sweep's floor; its precision is the blade radius, `sweep_steps`), SWEEP_STEPS_CAPACITY (opt-out: capacity: bounds the sweep's work per row and tick, never reached by a swing), SWEEP_REFINE (opt-out: numerical method: the refinement's precision, a fixed fraction of a sub-step), WHIFF_NEAR (opt-out: diagnostic log filter: decides which miss a log line names, never a hit).
+Stays const: DifficultyRow.tokens (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.skill_scale (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.startup_rate (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.damage_to_player (opt-out: the neutral row: unset fields of a content row change nothing), DifficultyRow.damage_by_player (opt-out: the neutral row: unset fields of a content row change nothing), OUTSIDE (sentinel/derived), SALT_PICK (sentinel/derived), TacticRow.weight (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), TacticRow.cooldown_s (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), TacticRow.chain_only (opt-out: a content row's unset fields: neutral weight, no cooldown; the table data sets them), NO_BEARING_M (opt-out: below this a point has no meaningful bearing; a unit floor, not a feel value), MEMORY_CAP (opt-out: capacity of the Copy memory array; the window is combat.npc.pick.memory_len), SALT_REACT (sentinel/derived), SALT_PARRY (sentinel/derived), SALT_COUNTER (sentinel/derived), SALT_AIM (sentinel/derived), TRACE_CAP (opt-out: ring capacity; the delay itself is combat.npc.react.*), AHEAD_DEG (opt-out: within a degree of dead ahead counts as ahead: a numerical tie, not feel), DAMAGE_TYPES (opt-out: capacity of the Copy split array on HitRow and Contact and of the Outcome packet), BUILDUPS (opt-out: capacity of the Outcome buildup packet's inline array), DEALT_CAP (opt-out: capacity: the larger packet's inline array), GRAVITY (opt-out: physical constant), BISECTIONS (opt-out: numerical method: 24 halvings are finer than f32 along a tick's segment), SWEEP_STEPS (opt-out: numerical method: the sweep's floor; its precision is the blade radius, `sweep_steps`), SWEEP_STEPS_CAPACITY (opt-out: capacity: bounds the sweep's work per row and tick, never reached by a swing), SWEEP_REFINE (opt-out: numerical method: the refinement's precision, a fixed fraction of a sub-step), WHIFF_NEAR (opt-out: diagnostic log filter: decides which miss a log line names, never a hit).
 
 ### sf_combat_bevy (14: T 3, C 8, ? 3)
 
@@ -1083,9 +1044,9 @@ Stays const: GRAPH_RULES_VERSION (layout/math/id), VERSION (layout/math/id), VER
 
 Stays const: MwCrimeGmst.crime_threshold (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_threshold_multiplier (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_gold_discount_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_gold_turn_in_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_killing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_attack (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_pickpocket (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_trespass (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.crime_stealing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.days_in_prison_mod (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.alarm_radius (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_crime_mod (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_trespass (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_pickpocket (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_attack_witness (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_attack_victim (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_killing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.disp_stealing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_trespass (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_pickpocket (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_attack_witness (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_attack_victim (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_killing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_stealing (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_disp_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_distance_base (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fight_distance_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.pick_lock_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.trap_cost_mult (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fatigue_base (opt-out: vanilla GMST fallback; the game reads its records), MwCrimeGmst.fatigue_mult (opt-out: vanilla GMST fallback; the game reads its records), AGILITY_WEIGHT (opt-out: ported formula weight, security.cpp 51), LUCK_WEIGHT (opt-out: ported formula weight, security.cpp 51), ALARM_REPORTS (opt-out: Morrowind content rule ported from OpenMW: the AI setting's full scale), CONFISCATED_LOCK_LEVEL (opt-out: Morrowind content rule ported from OpenMW, hardcoded there: MM 1075-1076), ZERO_LOCK (sentinel/derived), SCRIPT_LOCK_LEVEL (opt-out: Morrowind content rule ported from OpenMW: the script Lock default).
 
-### mw_crime_bevy (2: T 0, C 2, ? 0)
+### mw_crime_bevy (3: T 0, C 3, ? 0)
 
-Stays const: MwStolenMode.reconcile (opt-out: preset rule: Modern reconciles, mw_crime::MwStolenRules::modern; Classic is A8), STOLEN_VERSION (layout/math/id).
+Stays const: MwStolenMode.reconcile (opt-out: preset rule: Modern reconciles, mw_crime::MwStolenRules::modern; Classic is A8), STOLEN_VERSION (layout/math/id), TICKS_PER_S (opt-out: the fixed step, 60 Hz).
 
 ### mw_graphs (1: T 1, C 0, ? 0)
 
@@ -1135,22 +1096,25 @@ Stays const: Timing.phase (runtime state), UNIT_METERS (unit/format), ANIM_FLAG_
 
 Stays const: MERCANTILE (small index), PERCENTILE (opt-out: the die of Morrowind's rolls, a format of its rules), EVEN_PERCENT (opt-out: the definition of `dc` for percentile checks, dialogue-checks.md "Morrowind"), PERSONALITY (small index), SAY_CHOICE (opt-out: OpenMW Say: filter choice 0), ActorFacts.id (layout/math/id), MAX_DEPTH (opt-out: capacity: nesting guard against cyclic lists), SALT (sentinel/derived), HEAD (opt-out: format: a bit of LookItem::zones), TORSO (opt-out: format: a bit of LookItem::zones), LEGS (opt-out: format: a bit of LookItem::zones), FEET (opt-out: format: a bit of LookItem::zones), HANDS (opt-out: format: a bit of LookItem::zones), COUNT (opt-out: format: the count of the zones above), CLOTHING (opt-out: enum code: a layer's cover order), ARMOUR (opt-out: enum code: a layer's cover order), ROBE (opt-out: enum code: a layer's cover order), MERCANTILE (small index), SPEECHCRAFT (small index), SALT (sentinel/derived), PERSUASION_FACES (opt-out: the die of Morrowind's roll, a format of its rules), TRAINER_SKILLS (small index), CELL_UNITS (opt-out: the format's exterior cell size), MS_PER_HOUR (opt-out: unit), UNITS_PER_M (unit/format).
 
-### mw_rpg_bevy (18: T 0, C 12, ? 6)
+### mw_rpg_bevy (24: T 0, C 15, ? 9)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/cast.rs:55 | CAST_SEED_SALT | `1 << 31` | ? |  |
+| src/cast.rs:60 | CAST_SEED_SALT | `1 << 31` | ? |  |
+| src/chargen.rs:33 | PlayerIdentity.race | `RecordId::new("")` | ? |  |
+| src/chargen.rs:33 | PlayerIdentity.female | `false` | ? | bool |
+| src/chargen.rs:33 | PlayerIdentity.class | `RecordId::new("")` | ? |  |
 | src/dialogue/service_list_screen.rs:51 | ROW_EXTENT | `1.0` | ? |  |
 | src/dialogue/service_list_screen.rs:52 | VIEWPORT_ROWS | `8.0` | ? |  |
-| src/effects.rs:357 | ATTRIBUTE | `40` | ? |  |
+| src/effects.rs:364 | ATTRIBUTE | `40` | ? |  |
 | src/item_use.rs:89 | EAT_SEED_SALT | `1 << 62` | ? |  |
 | src/rest.rs:112 | RestPlace.sleep_allowed | `true` | ? | bool |
 
-Stays const: SPELLCAST_SUCCESS (opt-out: record format fact), DEFAULT_TICK_HZ (opt-out: Bevy's own default, mirrored; the host passes its real rate to `Rpg::new_at`), LAB_RAISE (opt-out: fixture of the owner check DJ-11), CONTEXT_PRIORITY (opt-out: an evaluation order relative to the UI contexts, not a feel or cost value), EFFECTS_BLOB_VERSION (layout/math/id), ACROBATICS_FALL (opt-out: record format fact), JUMP_EFFECT (opt-out: record format fact), ROWS (opt-out: search capacity: how many places beside each other are tried before the drop is refused), PER_ROW (opt-out: as above), ALCHEMY (opt-out: ESM skill order, `mw_stats::SKILLS`), STATS_BLOB_VERSION (layout/math/id), SAME (opt-out: equal offsets, up to rounding).
+Stays const: SPELLCAST_SUCCESS (opt-out: record format fact), NO_COLOUR (opt-out: neutral: a multiplier of nothing), WALKER_ID_BIT (opt-out: id layout), PREVIEW_SKILLS (opt-out: UI layout, rows), DEFAULT_TICK_HZ (opt-out: Bevy's own default, mirrored; the host passes its real rate to `Rpg::new_at`), LAB_RAISE (opt-out: fixture of the owner check DJ-11), CONTEXT_PRIORITY (opt-out: an evaluation order relative to the UI contexts, not a feel or cost value), EFFECTS_BLOB_VERSION (layout/math/id), ACROBATICS_FALL (opt-out: record format fact), JUMP_EFFECT (opt-out: record format fact), ROWS (opt-out: search capacity: how many places beside each other are tried before the drop is refused), PER_ROW (opt-out: as above), ALCHEMY (opt-out: ESM skill order, `mw_stats::SKILLS`), STATS_BLOB_VERSION (layout/math/id), SAME (opt-out: equal offsets, up to rounding).
 
-### mw_saves_bevy (4: T 0, C 4, ? 0)
+### mw_saves_bevy (5: T 0, C 5, ? 0)
 
-Stays const: RPG_VERSION (layout/math/id), SCRIPTS_VERSION (layout/math/id), AI_RUNS_VERSION (layout/math/id), PLAYER_EXT_VERSION (layout/math/id).
+Stays const: RPG_VERSION (layout/math/id), SCRIPTS_VERSION (layout/math/id), DEATHS_VERSION (layout/math/id), AI_RUNS_VERSION (layout/math/id), PLAYER_EXT_VERSION (layout/math/id).
 
 ### mw_script (8: T 1, C 3, ? 4)
 
@@ -1208,9 +1172,13 @@ Stays const: GOLDEN_GAMMA (opt-out: SplitMix64 golden-ratio increment, a hash fo
 | src/lib.rs:25 | HALF_CELL | `GRID_CELL / 2.0` | ? |  |
 | src/lib.rs:26 | CELL_F64 | `GRID_CELL as f64` | ? |  |
 
-### sf_crime (14: T 0, C 14, ? 0)
+### sf_crime (20: T 0, C 19, ? 1)
 
-Stays const: FNV_OFFSET (opt-out: FNV-1a offset basis and prime, a hash definition), FNV_PRIME (opt-out: FNV-1a prime), HOURS_PER_DAY (opt-out: unit conversion), CRIME_VERSION (layout/math/id), STAT_VIEW_CAPACITY (opt-out: capacity: inline stat slots per view, not a quality/cost trade), CONCEALMENT_SCALE (opt-out: maths: the scale of the concealment-to-visibility map, fixed by ai.md and SightCheck::visibility), StandardDetectionConfig.light_concealment (opt-out: bound from crime.stealth.light_concealment in sf_crime_bevy; 100 keeps an upright still target's visibility = its light, the AI8d2 light-only sight), StandardDetectionConfig.crouched_concealment (opt-out: bound from crime.stealth.crouched_concealment in sf_crime_bevy; Guess: Skyrim/AC crouch hides about a third of a lit target), StandardDetectionConfig.prone_concealment (opt-out: bound from crime.stealth.prone_concealment in sf_crime_bevy; Guess: prone hides more than crouched, MGS/AC), StandardDetectionConfig.speed_free_mps (opt-out: bound from crime.stealth.speed_free_mps in sf_crime_bevy; Guess: a sneak walk reveals nothing), StandardDetectionConfig.speed_reveal_per_mps (opt-out: bound from crime.stealth.speed_reveal_per_mps in sf_crime_bevy; Guess: a 4 m/s run loses 25 points), StandardDetectionConfig.speed_reveal_max (opt-out: bound from crime.stealth.speed_reveal_max in sf_crime_bevy; Guess: a sprint cancels crouch and most darkness), StandardDetectionConfig.behind_concealment (opt-out: bound from crime.stealth.behind_concealment in sf_crime_bevy; Guess: behind hides less than darkness, more than crouch), StandardDetectionConfig.max_concealment (opt-out: bound from crime.stealth.max_concealment in sf_crime_bevy; crime.md range 0..~200).
+| Where | Name | Value | Cls | Note |
+|---|---|---|---|---|
+| src/sweet_spot.rs:25 | TURN | `1` | ? |  |
+
+Stays const: FNV_OFFSET (opt-out: FNV-1a offset basis and prime, a hash definition), FNV_PRIME (opt-out: FNV-1a prime), HOURS_PER_DAY (opt-out: unit conversion), CRIME_VERSION (layout/math/id), STAT_VIEW_CAPACITY (opt-out: capacity: inline stat slots per view, not a quality/cost trade), CONCEALMENT_SCALE (opt-out: maths: the scale of the concealment-to-visibility map, fixed by ai.md and SightCheck::visibility), StandardDetectionConfig.light_concealment (opt-out: bound from crime.stealth.light_concealment in sf_crime_bevy; 100 keeps an upright still target's visibility = its light, the AI8d2 light-only sight), StandardDetectionConfig.light_near_m (opt-out: bound from crime.stealth.light_near_m in sf_crime_bevy; Guess: across a counter a face is known by one candle), StandardDetectionConfig.crouched_concealment (opt-out: bound from crime.stealth.crouched_concealment in sf_crime_bevy; Guess: Skyrim/AC crouch hides about a third of a lit target), StandardDetectionConfig.prone_concealment (opt-out: bound from crime.stealth.prone_concealment in sf_crime_bevy; Guess: prone hides more than crouched, MGS/AC), StandardDetectionConfig.speed_free_mps (opt-out: bound from crime.stealth.speed_free_mps in sf_crime_bevy; Guess: a sneak walk reveals nothing), StandardDetectionConfig.speed_reveal_per_mps (opt-out: bound from crime.stealth.speed_reveal_per_mps in sf_crime_bevy; Guess: a 4 m/s run loses 25 points), StandardDetectionConfig.speed_reveal_max (opt-out: bound from crime.stealth.speed_reveal_max in sf_crime_bevy; Guess: a sprint cancels crouch and most darkness), StandardDetectionConfig.behind_concealment (opt-out: bound from crime.stealth.behind_concealment in sf_crime_bevy; Guess: behind hides less than darkness, more than crouch), StandardDetectionConfig.max_concealment (opt-out: bound from crime.stealth.max_concealment in sf_crime_bevy; crime.md range 0..~200), AIM_LIMIT_DEG (opt-out: the half circle the pick can point to), MDEG (opt-out: unit: milli-degrees), FULL (opt-out: unit: millionths of a full turn), TICKS_PER_S (opt-out: the fixed step, 60 Hz).
 
 ### sf_crime_bevy (8: T 0, C 8, ? 0)
 
@@ -1242,8 +1210,8 @@ Stays const: PRESS_CHANNEL (opt-out: format: the ring's channel layout, `sf_surf
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/data.rs:207 | ClipSettle.enter | `true` | ? | bool |
-| src/data.rs:207 | ClipSettle.leave | `true` | ? | bool |
+| src/data.rs:211 | ClipSettle.enter | `true` | ? | bool |
+| src/data.rs:211 | ClipSettle.leave | `true` | ? | bool |
 | src/use_run.rs:327 | TWIST | `std::f32::consts::FRAC_PI_6` | ? |  |
 | src/use_run.rs:328 | BACK | `0.1` | ? |  |
 | src/use_run.rs:329 | WALK | `1.5` | ? |  |
@@ -1295,6 +1263,10 @@ Stays const: OPEN_END_M (opt-out: maths: an open range end, not a distance anyon
 
 Stays const: FIXED_SCALE (opt-out: a format: the fixed-point scale of check memory, dialogue-checks.md "Tunables"), PERMILLE (opt-out: a unit: permille), SALT (opt-out: seed salt, dialogue-checks.md "Tunables"), D20_FACES (opt-out: the d20 system's die, dialogue-checks.md "Tunables"), D20_MOD_BASE (opt-out: the d20 modifier formula, dialogue-checks.md "Tunables"), MAX_SLOTS (layout/math/id), FULL (opt-out: format: the 0-100 scale of `player.look.attire`), MAX_ZONES (opt-out: capacity: the zone mask is a u32), REPLY_IGNORE (opt-out: sentinel: no option was picked), MAX_OPTIONS (opt-out: capacity: the SmallVec size and the four keymap actions; the count shown is dialogue.replies.max), DIALOGUE_VERSION (layout/math/id), PRIORITY_OVERRIDE (opt-out: priority band, a data layout: dialogue-rules.md "Tunables" lists bands as const), PRIORITY_CONTENT (opt-out: priority band, a data layout: dialogue-rules.md "Tunables" lists bands as const), PRIORITY_FALLBACK (opt-out: priority band, a data layout: dialogue-rules.md "Tunables" lists bands as const), FNV_OFFSET (sentinel/derived), FNV_PRIME (sentinel/derived), SERVICES_VERSION (layout/math/id), WALKTALK_VERSION (layout/math/id).
 
+### sf_sample (2: T 0, C 2, ? 0)
+
+Stays const: DEFAULT_HOUR (opt-out: a level's own `hour` replaces it), SUMMER_DAY (opt-out: the sky's date; a level format field if one is ever needed).
+
 ### sf_save (21: T 8, C 7, ? 6)
 
 | Where | Name | Value | Cls | Note |
@@ -1316,12 +1288,13 @@ Stays const: FIXED_SCALE (opt-out: a format: the fixed-point scale of check memo
 
 Stays const: CONTAINER_VERSION (layout/math/id), PREAMBLE_LEN (layout/math/id), MAX_OWNER_LEN (layout/math/id), MAX_NAME_LEN (layout/math/id), META_VERSION (layout/math/id), SaveMeta.world_id (layout/math/id), SaveMeta.save_id (layout/math/id).
 
-### sf_save_bevy (31: T 2, C 28, ? 1)
+### sf_save_bevy (32: T 2, C 28, ? 2)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/lib.rs:103 | SaveConfig.background | `true` | T | settings default |
-| src/lib.rs:861 | AUTOSAVE_RETRY | `Duration::from_secs(1)` | ? |  |
+| src/lib.rs:108 | SaveConfig.background | `true` | T | settings default |
+| src/lib.rs:245 | Autosave.enabled | `true` | ? | bool |
+| src/lib.rs:913 | AUTOSAVE_RETRY | `Duration::from_secs(1)` | ? |  |
 | src/sections/mod.rs:152 | V1_DAY_MS | `86_400_000` | T |  |
 
 Stays const: CLOCK_VERSION (layout/math/id), WEATHER_VERSION (layout/math/id), RECORDS_VERSION (layout/math/id), OVERLAY_VERSION (layout/math/id), RPG_VERSION (layout/math/id), AI_VERSION (layout/math/id), CRIME_VERSION (layout/math/id), SERVICES_VERSION (layout/math/id), DIALOGUE_VERSION (layout/math/id), WALKTALK_VERSION (layout/math/id), EFFECTS_VERSION (layout/math/id), CHARACTER_VERSION (layout/math/id), SCRIPT_VERSION (layout/math/id), RECORDS (id table), OVERLAY (id table), CLOCK (id table), WEATHER (id table), RPG (id table), SERVICES (id table), DIALOGUE (id table), WALKTALK (id table), EFFECTS (id table), CRIME (id table), AI (id table), PARTY (id table), CHARACTERS (id table), ADAPTER (id table), SCRIPTS (id table).
@@ -1342,15 +1315,10 @@ Stays const: CLOCK_VERSION (layout/math/id), WEATHER_VERSION (layout/math/id), R
 |---|---|---|---|---|
 | src/lib.rs:125 | RECENT | `64` | ? |  |
 
-### sf_shore (68: T 14, C 38, ? 16)
+### sf_shore (62: T 0, C 46, ? 16)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/params.rs:15 | WATER_PARAMS_SIZE | `80` | T |  |
-| src/params.rs:17 | SWELL_PARAMS_SIZE | `416` | T |  |
-| src/params.rs:19 | IMPULSES_SIZE | `784` | T |  |
-| src/params.rs:21 | SOURCES_SIZE | `528` | T |  |
-| src/params.rs:23 | MAX_SUBSTEPS | `40` | T |  |
 | src/rim.rs:22 | DRY | `0` | ? |  |
 | src/rim.rs:24 | SEA | `1` | ? |  |
 | src/rim.rs:26 | HELD | `2` | ? |  |
@@ -1359,16 +1327,7 @@ Stays const: CLOCK_VERSION (layout/math/id), WEATHER_VERSION (layout/math/id), R
 | src/sand.rs:20 | ORIGIN | `1024` | ? |  |
 | src/sand.rs:22 | TILE | `16` | ? |  |
 | src/sand.rs:24 | EMPTY_BODY | `1000.0` | ? |  |
-| src/sand.rs:26 | SAND_PARAMS_SIZE | `112` | T |  |
 | src/sand.rs:28 | SAND_WORLD_LOCAL | `[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]` | ? |  |
-| src/sand.rs:64 | SandSettings.enabled | `true` | T | settings default |
-| src/sand.rs:64 | SandSettings.transport | `1.0` | T | settings default |
-| src/sand.rs:64 | SandSettings.levelling | `0.3` | T | settings default |
-| src/sand.rs:64 | SandSettings.scour | `1.0` | T | settings default |
-| src/sand.rs:64 | SandSettings.recovery | `900.0` | T | settings default |
-| src/sand.rs:64 | SandSettings.film_time | `6.0` | T | settings default |
-| src/splash.rs:17 | MAX_ORDERS | `96` | T |  |
-| src/splash.rs:21 | MAX_SHEETS | `24` | T |  |
 | src/step.rs:14 | WAVE_SHARE | `0.62` | ? |  |
 | src/surface.rs:18 | SURFACE_MIPS | `6` | ? |  |
 | src/swell.rs:41 | SWELL_PEAK | `0.15` | ? |  |
@@ -1377,27 +1336,17 @@ Stays const: CLOCK_VERSION (layout/math/id), WEATHER_VERSION (layout/math/id), R
 | src/swell.rs:76 | Swell.regular | `0.9` | ? |  |
 | src/swell.rs:78 | Swell.young_peak | `1.15` | ? |  |
 
-Stays const: RIM_SAMPLES (opt-out: a measurement grid, not a trade-off), MIN_SHELF (opt-out: a guard against a division by zero in the dispersion relation, not a look), GRAVITY (opt-out: a physical constant), SHARE_TEXELS (opt-out: layout: the share texture's side; S varies over metres), G (opt-out: a physical constant), FAR_RAMP (opt-out: Swash's shelf geometry; the far depth itself is measured from the level), REST_GAP (opt-out: the settling rule of the raster, not a trade-off), CLEAR (opt-out: format: the stand-in of `prepare` in water.wgsl), JET_RADIUS (opt-out: shape of the jet, splash.ts), ORDER_FLOATS (small index), SHEET_FLOATS (small index), FULL_SPLASH (opt-out: a threshold of splash.ts, not a trade-off), RELEASE_SPLASH (opt-out: splash.ts), RELEASE_SAND (opt-out: splash.ts), RELEASE_DRIP (opt-out: splash.ts), RELEASE_SHEAF (opt-out: splash.ts), SHEAF_CLOUDS (opt-out: splash.ts), OPTICAL_GRAIN (opt-out: splash.ts), SOLID (opt-out: splash.ts), HEAP_GRAINS (opt-out: splash.ts), FLOW_COURANT_DEEP (opt-out: the scheme's stability bound), COARSE (opt-out: sampling grid of the CPU twin's distance, not a trade-off), READBACK_FRAME_BYTES (layout/math/id), SWELL_COUNT (opt-out: a layout: the shaders' uniform arrays hold this many), SWELL_BAND (opt-out: the spectrum's core), LIMIT (opt-out: refraction limit of the method), SIDE_BLEND (opt-out: continuity of the method), SWELL_HARMONICS (opt-out: fixed by the shader's six weights), Swell.height (opt-out: Swash's default; the tunable shore.swell.height overrides it in ShoreSettings::read), Swell.spreading (opt-out: Swash's default; the tunable shore.swell.spreading overrides it in ShoreSettings::read), N (opt-out: Swash's integration grid), N (opt-out: Swash's integration grid), SPECTRUM_STEPS (opt-out: an integration grid: 512 log steps keep m0 within 0.1 % of `band_variance`), CARRIER (opt-out: a slot of the layout, fixed so slots never swap), K_TOP (opt-out: a band edge of the method, only reached with one cascade), PROBE_RAYS (opt-out: sampling grid of the probe, not a trade-off), PROBE_STEP (opt-out: sampling grid of the probe, not a trade-off), DEFAULT_WINDOW_SIZE (opt-out: Swash's domain; the live value is the tunable `shore.window.size`).
+Stays const: RIM_SAMPLES (opt-out: a measurement grid, not a trade-off), MIN_SHELF (opt-out: a guard against a division by zero in the dispersion relation, not a look), GRAVITY (opt-out: a physical constant), WATER_PARAMS_SIZE (opt-out: layout: uniform size in bytes), SWELL_PARAMS_SIZE (opt-out: layout: uniform size in bytes), IMPULSES_SIZE (opt-out: layout: uniform size in bytes), SOURCES_SIZE (opt-out: layout: uniform size in bytes), MAX_SUBSTEPS (opt-out: capacity: the frame buffers hold this many substeps), SHARE_TEXELS (opt-out: layout: the share texture's side; S varies over metres), SAND_PARAMS_SIZE (opt-out: layout: uniform size in bytes), G (opt-out: a physical constant), FAR_RAMP (opt-out: Swash's shelf geometry; the far depth itself is measured from the level), REST_GAP (opt-out: the settling rule of the raster, not a trade-off), CLEAR (opt-out: format: the stand-in of `prepare` in water.wgsl), JET_RADIUS (opt-out: shape of the jet, splash.ts), ORDER_FLOATS (small index), MAX_ORDERS (opt-out: capacity: orders in the frame buffer), SHEET_FLOATS (small index), MAX_SHEETS (opt-out: capacity: sheets in the frame buffer), FULL_SPLASH (opt-out: a threshold of splash.ts, not a trade-off), RELEASE_SPLASH (opt-out: splash.ts), RELEASE_SAND (opt-out: splash.ts), RELEASE_DRIP (opt-out: splash.ts), RELEASE_SHEAF (opt-out: splash.ts), SHEAF_CLOUDS (opt-out: splash.ts), OPTICAL_GRAIN (opt-out: splash.ts), SOLID (opt-out: splash.ts), HEAP_GRAINS (opt-out: splash.ts), FLOW_COURANT_DEEP (opt-out: the scheme's stability bound), COARSE (opt-out: sampling grid of the CPU twin's distance, not a trade-off), READBACK_FRAME_BYTES (layout/math/id), SWELL_COUNT (opt-out: a layout: the shaders' uniform arrays hold this many), SWELL_BAND (opt-out: the spectrum's core), LIMIT (opt-out: refraction limit of the method), SIDE_BLEND (opt-out: continuity of the method), SWELL_HARMONICS (opt-out: fixed by the shader's six weights), Swell.height (opt-out: Swash's default; the tunable shore.swell.height overrides it in ShoreSettings::read), Swell.spreading (opt-out: Swash's default; the tunable shore.swell.spreading overrides it in ShoreSettings::read), N (opt-out: Swash's integration grid), N (opt-out: Swash's integration grid), SPECTRUM_STEPS (opt-out: an integration grid: 512 log steps keep m0 within 0.1 % of `band_variance`), CARRIER (opt-out: a slot of the layout, fixed so slots never swap), K_TOP (opt-out: a band edge of the method, only reached with one cascade), PROBE_RAYS (opt-out: sampling grid of the probe, not a trade-off), PROBE_STEP (opt-out: sampling grid of the probe, not a trade-off), DEFAULT_WINDOW_SIZE (opt-out: Swash's domain; the live value is the tunable `shore.window.size`).
 
-### sf_shore_bevy (75: T 24, C 21, ? 30)
+### sf_shore_bevy (67: T 0, C 37, ? 30)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/audio.rs:23 | MAP_SIZE | `256` | T |  |
-| src/audio.rs:25 | UNDER | `0.25` | ? |  |
-| src/bed.rs:23 | BED_PARAMS_SIZE | `80` | T |  |
-| src/bed.rs:25 | STEP_PARAMS_SIZE | `16` | T |  |
-| src/bed.rs:27 | MAX_JFA_PASSES | `16` | T |  |
-| src/render.rs:222 | FULL_BREAKING | `0.08` | ? |  |
-| src/render.rs:223 | FULL_SWASH | `4.0` | ? |  |
-| src/render.rs:224 | FULL_FOAM | `2.8` | ? |  |
-| src/sand.rs:32 | TOOLS_SIZE | `784` | T |  |
-| src/sand.rs:34 | MAX_MOVERS | `256` | T |  |
-| src/sand.rs:36 | MAX_OPS | `16` | T |  |
-| src/shaders/shore_spray_common.wesl:5 | SPRAY_STRING | `1u` | T | shader const: needs a uniform |
+| src/audio.rs:26 | UNDER | `0.25` | ? |  |
+| src/render.rs:226 | FULL_BREAKING | `0.08` | ? |  |
+| src/render.rs:227 | FULL_SWASH | `4.0` | ? |  |
+| src/render.rs:228 | FULL_FOAM | `2.8` | ? |  |
 | src/shaders/shore_spray_common.wesl:14 | SPRAY_SAND_DRY | `vec3f(0.470, 0.367, 0.260)` | ? |  |
-| src/shaders/shore_spray_drops.wesl:45 | SPRAY_MIN_PX | `0.62` | T | shader const: needs a uniform |
-| src/shaders/shore_spray_drops.wesl:610 | SPRAY_RINGS | `80u` | T | shader const: needs a uniform |
 | src/shaders/shore_spray_sim.wesl:48 | ORDER_CROWN | `0.0` | ? |  |
 | src/shaders/shore_spray_sim.wesl:49 | ORDER_JET | `1.0` | ? |  |
 | src/shaders/shore_spray_sim.wesl:50 | ORDER_FAN | `2.0` | ? |  |
@@ -1409,36 +1358,22 @@ Stays const: RIM_SAMPLES (opt-out: a measurement grid, not a trade-off), MIN_SHE
 | src/shaders/shore_spray_sim.wesl:56 | ORDER_HEAP | `8.0` | ? |  |
 | src/shaders/shore_surf.wesl:59 | DRY | `0.0004` | ? |  |
 | src/shaders/shore_surf.wesl:60 | STONE_FILM | `0.004` | ? |  |
-| src/shaders/shore_surf.wesl:392 | DAMP_WET | `0.0001` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:393 | DAMP_FILM | `0.08` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:394 | DAMP_SPREAD | `0.45` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:399 | DAMP_FILM_TIME | `7.0` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:400 | DAMP_DRY | `300.0` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:444 | FRONT_WET | `0.004` | ? |  |
-| src/shaders/shore_surf.wesl:446 | FRONT_REACH | `1.1` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:448 | FRONT_SPREAD | `5` | T | shader const: needs a uniform |
-| src/shaders/shore_surf.wesl:450 | FRONT_TAPS | `20` | ? |  |
-| src/shaders/shore_surf.wesl:465 | FRONT_SLOPE | `0.2` | ? |  |
-| src/shaders/shore_surf.wesl:467 | FRONT_LIFT | `64.0` | ? |  |
+| src/shaders/shore_surf.wesl:441 | FRONT_WET | `0.004` | ? |  |
+| src/shaders/shore_surf.wesl:446 | FRONT_TAPS | `20` | ? |  |
+| src/shaders/shore_surf.wesl:461 | FRONT_SLOPE | `0.2` | ? |  |
+| src/shaders/shore_surf.wesl:463 | FRONT_LIFT | `64.0` | ? |  |
 | src/shaders/shore_water.wesl:17 | DRY | `0.0004` | ? |  |
 | src/shaders/shore_water.wesl:20 | STONE_DRYING | `0.00005` | ? |  |
 | src/shaders/shore_water.wesl:24 | WAVE_COURANT | `0.66` | ? |  |
 | src/shaders/shore_water.wesl:29 | FLOW_COURANT_THIN | `0.45` | ? |  |
 | src/shaders/shore_water.wesl:30 | FLOW_COURANT_DEEP | `0.3` | ? |  |
-| src/spray.rs:33 | RINGS | `3072` | T |  |
 | src/spray.rs:35 | SPECKS | `5120` | ? |  |
 | src/spray.rs:37 | GRID | `256` | ? |  |
 | src/spray.rs:39 | SHEET_VERTICES | `160 * 14 * 6` | ? |  |
 | src/spray.rs:41 | LATENCY | `8` | ? |  |
 | src/spray.rs:43 | SHEAF_LIFE | `3.0` | ? |  |
-| src/spray.rs:45 | PHASE_SIZE | `512` | T |  |
-| src/spray.rs:47 | VEIL_SIZE | `512` | T |  |
-| src/spray.rs:49 | SPRAY_FRAME_SIZE | `80` | T |  |
-| src/spray.rs:51 | SPRAY_VIEW_SIZE | `432` | T |  |
-| src/spray.rs:53 | SPRAY_LANDING_FRAME_SIZE | `32` | T |  |
-| src/spray.rs:439 | PHASE_RAYS | `60_000` | T |  |
 
-Stays const: WORKGROUP (opt-out: format: the shader's `@workgroup_size`), ONE (layout/math/id), NO_SEED (sentinel/derived), NO_SEED (sentinel/derived), NO_SEED (sentinel/derived), RIM_HELD (opt-out: format: the rim targets' kind code), ONE (layout/math/id), SPRAY_DROP (shader enum), SPRAY_MIST (shader enum), SPRAY_SAND (shader enum), SPRAY_VEIL (shader enum), SPRAY_HEAP (shader enum), SPRAY_SHEAF (shader enum), SPRAY_PI (layout/math/id), SPRAY_SPOKES (shader enum), SPRAY_ROWS (shader enum), SPRAY_SIDES (shader enum), CAPACITY (opt-out: capacity: Swash SprayOptions default), LANDING_SIZE (opt-out: capacity: Swash SprayOptions default), LANDING_EXTENT (opt-out: Swash SprayOptions default), PHASE_INDEX (layout/math/id).
+Stays const: MAP_SIZE (opt-out: layout: cells per side, matches sf_audio shore_map SIZE), BED_PARAMS_SIZE (opt-out: layout: uniform size in bytes), STEP_PARAMS_SIZE (opt-out: layout: uniform size in bytes), MAX_JFA_PASSES (opt-out: maths: log2 of the 2048 jump-flood grid plus one), WORKGROUP (opt-out: format: the shader's `@workgroup_size`), ONE (layout/math/id), TOOLS_SIZE (opt-out: layout: uniform size in bytes), MAX_MOVERS (opt-out: capacity: movable bodies in the uniform), MAX_OPS (opt-out: capacity: tool operations in the uniform), NO_SEED (sentinel/derived), NO_SEED (sentinel/derived), NO_SEED (sentinel/derived), RIM_HELD (opt-out: format: the rim targets' kind code), ONE (layout/math/id), SPRAY_DROP (shader enum), SPRAY_STRING (opt-out: layout: particle kind id), SPRAY_MIST (shader enum), SPRAY_SAND (shader enum), SPRAY_VEIL (shader enum), SPRAY_HEAP (shader enum), SPRAY_SHEAF (shader enum), SPRAY_PI (layout/math/id), SPRAY_SPOKES (shader enum), SPRAY_ROWS (shader enum), SPRAY_SIDES (shader enum), SPRAY_RINGS (opt-out: layout: ring count of the sheet mesh, with SPOKES and ROWS), FRONT_SPREAD (opt-out: maths: blocks that cover the widest face, 1.1 m, plus the soft edge; shore.front.reach is ranged to it), CAPACITY (opt-out: capacity: Swash SprayOptions default), LANDING_SIZE (opt-out: capacity: Swash SprayOptions default), LANDING_EXTENT (opt-out: Swash SprayOptions default), RINGS (opt-out: capacity: landing rings in the buffer), PHASE_SIZE (opt-out: texture format: baked map edge), VEIL_SIZE (opt-out: texture format: baked map edge), SPRAY_FRAME_SIZE (opt-out: layout: uniform size in bytes), SPRAY_VIEW_SIZE (opt-out: layout: uniform size in bytes), SPRAY_LANDING_FRAME_SIZE (opt-out: layout: uniform size in bytes), PHASE_INDEX (layout/math/id).
 
 ### sf_stage_bevy (7: T 0, C 7, ? 0)
 
@@ -1637,7 +1572,7 @@ Stays const: PhysicsParams.hz (opt-out: fixed sim tick rate: the net contract, n
 | src/ragdoll.rs:492 | GET_UP_PROBE | `(1.0, 2.0)` | T |  |
 | src/stream.rs:574 | COVERAGE_PERIOD_S | `0.25` | T |  |
 | src/stream.rs:575 | COVERAGE_MARGIN | `1.0` | T |  |
-| src/stream.rs:770 | INSERT_PRIOR_S | `15e-6` | T |  |
+| src/stream.rs:768 | INSERT_PRIOR_S | `15e-6` | T |  |
 
 Stays const: LYING_REST_GET_UP (layout/math/id), STATE_VERSION (layout/math/id), STATE_LEN (layout/math/id).
 
@@ -1854,7 +1789,7 @@ Stays const: UNIT_METERS (unit/format), ONE_MINUTE_H (opt-out: OpenMW data: Morr
 
 Stays const: OPEN_FIT (opt-out: a fit to the noise: mw_environment_bevy `print_sunlit_ground`), OPEN_FIT_THICKNESS (opt-out: the same fit, decks of 1.5 to 4 km), PROFILE_STRATUS (opt-out: cloudscape genus definition: the data `kind` lerps between, not a knob), PROFILE_STRATOCUMULUS (opt-out: cloudscape genus definition: the data `kind` lerps between, not a knob), PROFILE_CUMULUS (opt-out: cloudscape genus definition: the data `kind` lerps between, not a knob), MID_OFFSET_M (opt-out: decorrelation offset between two reads of one texture: maths, no look), FINE_SKIP (opt-out: below the RGBA8 quantum 1/255: precision, not a trade-off), ANVIL_BAND (opt-out: Nubis anvil formula; how much anvil is the genus's `anvil`, data), FORM_SIZE (opt-out: texture format: the atlas layout the shader divides by), FORM_SEEDS (opt-out: atlas layout: slots per recipe), FORM_COLUMNS (opt-out: atlas layout, twin of the shader's), MAX_FORM_SLOTS (opt-out: GPU limit 2048 / 96, in whole rows), FORM_LAYERS (opt-out: the two offset grids of the placement: a layout the shader unrolls), GROWTH (opt-out: shape of the growth ramp, twin of the shader's), MIN_SCALE (opt-out: placement variety, twin of the shader's), ALIGNED_SPREAD (opt-out: placement variety, twin of the shader's), FormGroup.count (runtime state), FormGroup.blend (opt-out: one plain puff; the shapes are data), FormGroup.billow_size (opt-out: one plain puff; the shapes are data), FormRecipe.aspect (opt-out: an empty body; the shapes are data), FormRecipe.edge (opt-out: an empty body; the shapes are data), FormRecipe.warp (opt-out: an empty body; the shapes are data), FormRecipe.lumps (opt-out: an empty body; the shapes are data), FormRecipe.lump_size (opt-out: an empty body; the shapes are data), FormRecipe.sheet (opt-out: an empty body; the shapes are data), PERIOD (opt-out: no wrap inside a form), SWELLS (opt-out: a whole number, so that the sheet repeats), INJECT_GROUP (layout/math/id), INJECT_TILE (derived), GENUS_STEPS (opt-out: table resolution: a layout, entry 16 is the 0.5 kink), IRRADIANCE_HEIGHTS_M (opt-out: cloudscape's sample altitudes of the ambient pass, a fixture; the knobs are ambient.scale/bottom), IRRADIANCE_DIRECTIONS (opt-out: cloudscape's quadrature: the pass runs on 2 texels, cost is nil), LIGHT_STEP_GROWTH (opt-out: cloudscape's geometric step series: with step0 and steps it is the march; step0 is the knob), SHAPE2_SIZE (opt-out: texture format: cloudscape's size, its octave periods divide it), DETAIL2_SIZE (opt-out: texture format: cloudscape's size, its octave periods divide it), WEATHER2_SIZE (opt-out: texture format: cloudscape's size, its octave periods divide it), CURL_SIZE (opt-out: texture format: cloudscape's size, its octave periods divide it), MIN_CLIP_W (opt-out: degenerate-projection guard: a direction at 90° to the view), MAX_G (opt-out: maths: keeps the phase function finite, g = ±1 is a delta), LUMINANCE (opt-out: maths: the colour space's luminance weights), MIN_LUMINANCE (opt-out: numerical guard: f16 scene colour's smallest normal is 6.1e-5), TERMINATOR_HALF_WIDTH (opt-out: twin of key_light.wesl planet_lit_at's smoothing: change both together), R2_A (opt-out: maths: 1/φ₂ and 1/φ₂² of the plastic number), R1_A (opt-out: maths: 1/φ, golden ratio), FRAME_PERIOD (opt-out: maths: f32 precision guard of the frame recurrence), MIN_WEIGHT (opt-out: maths: division guard), MIN_EXTINCTION (opt-out: maths: 0/0 guard of the closed form), READ_MIN_WEIGHT (opt-out: maths: division guard), VALLEY (opt-out: twin of `sf_atmos_bevy::fog_map`), ValleyFog.density (opt-out: no fog; the values are the weather records'), ValleyFog.falloff (opt-out: no fog; the values are the weather records'), ValleyFog.lift (opt-out: no fog; the values are the weather records'), SPREAD_TAPS (opt-out: the filter's kernel; its width is `fade`).
 
-### sf_atmos_bevy (60: T 17, C 30, ? 13)
+### sf_atmos_bevy (61: T 17, C 31, ? 13)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -1862,8 +1797,8 @@ Stays const: OPEN_FIT (opt-out: a fit to the noise: mw_environment_bevy `print_s
 | src/lib.rs:191 | SHADOW_ANCHOR_CELL | `2_048.0` | T |  |
 | src/lib.rs:205 | GLOW_REACH_M | `2_500.0` | T |  |
 | src/render.rs:256 | GENUS_ENTRIES | `sf_atmos::GENUS_STEPS + 1` | ? |  |
-| src/render.rs:711 | FOG_LIGHT_TEXELS | `3` | T |  |
-| src/render.rs:717 | FOG_STEPS | `16` | T |  |
+| src/render.rs:730 | FOG_LIGHT_TEXELS | `3` | T |  |
+| src/render.rs:736 | FOG_STEPS | `16` | T |  |
 | src/shaders/bank_edges.wesl:6 | LOG_STEPS | `32.0` | T | shader const: needs a uniform |
 | src/shaders/bank_edges.wesl:7 | OCTAVES | `24.0` | ? |  |
 | src/shaders/bank_edges.wesl:8 | DEPTH_SIGMA | `0.25` | T | shader const: needs a uniform |
@@ -1889,7 +1824,7 @@ Stays const: OPEN_FIT (opt-out: a fit to the noise: mw_environment_bevy `print_s
 | src/weather_map.rs:66 | CloudWeatherMap.base_lift_m | `0.0` | T |  |
 | src/weather_map.rs:67 | CloudWeatherMap.fog_scale | `1.0` | T |  |
 
-Stays const: SLICES (opt-out: the march's quadrature, checked against a fine one), ROWS_PER_TILE (opt-out: the read's quadrature, `valley_rows_hold_the_fogs_edge`), FLAT (opt-out: the weather map's layout), GLOWS (small index), LN_NO_LIGHT_F16 (opt-out: format: an f16 bit pattern), MEDIA_GROUP (opt-out: layout: the shader's workgroup size), PI (layout/math/id), DIRECTIONS (shader enum), GOLDEN_ANGLE (opt-out: maths: π(3 − √5), FAR_T0 (opt-out: twin of sf_atmos::storm::STORM_T0), HALF_TAPS (opt-out: twin of sf_atmos::valley_fog::SPREAD_TAPS), FOG_LAYER (opt-out: layout: sf_weather's map layer E), FLAG_PER_FROXEL (layout/math/id), FLAG_CLAMP (layout/math/id), GROUP (layout/math/id), FAR_SHEAR (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_SEGMENTS (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), CORE_FIELD (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), CORE_RAMP (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_T0 (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_NEAR_SHARP (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), EDGE_NOISE_TILES (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), MIN_WEIGHT (opt-out: maths: division guard), MIN_EXTINCTION (opt-out: maths: 0/0 guard of the closed form), MAX_STORED_DISTANCE (opt-out: format: below f16's 65504 maximum), TAPS (opt-out: layout: the tap array), STEPS (opt-out: the march's quadrature, checked against a fine one), MAX_PASSES (opt-out: capacity: the top of sky.shafts.passes' range), MAX_TAPS (opt-out: capacity: the top of sky.shafts.taps' range), MAX_SAMPLES (opt-out: capacity: the top of sky.sun_vis.samples' range).
+Stays const: SLICES (opt-out: the march's quadrature, checked against a fine one), ROWS_PER_TILE (opt-out: the read's quadrature, `valley_rows_hold_the_fogs_edge`), FLAT (opt-out: the weather map's layout), GLOWS (small index), LN_NO_LIGHT_F16 (opt-out: format: an f16 bit pattern), MEDIA_GROUP (opt-out: layout: the shader's workgroup size), PI (layout/math/id), DIRECTIONS (shader enum), GOLDEN_ANGLE (opt-out: maths: π(3 − √5), FAR_T0 (opt-out: twin of sf_atmos::storm::STORM_T0), HALF_TAPS (opt-out: twin of sf_atmos::valley_fog::SPREAD_TAPS), FOG_LAYER (opt-out: layout: sf_weather's map layer E), FLAG_PER_FROXEL (layout/math/id), FLAG_CLAMP (layout/math/id), GROUP (layout/math/id), FAR_SHEAR (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_SEGMENTS (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), CORE_FIELD (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), CORE_RAMP (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_T0 (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), STORM_NEAR_SHARP (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), EDGE_NOISE_TILES (opt-out: twin of sf_atmos::storm, moved from cloud_trace.wesl), MIN_WEIGHT (opt-out: maths: division guard), MIN_EXTINCTION (opt-out: maths: 0/0 guard of the closed form), MAX_STORED_DISTANCE (opt-out: format: below f16's 65504 maximum), TAPS (opt-out: layout: the tap array), RING (opt-out: layout: the 8x8 group and one tile on each side), STEPS (opt-out: the march's quadrature, checked against a fine one), MAX_PASSES (opt-out: capacity: the top of sky.shafts.passes' range), MAX_TAPS (opt-out: capacity: the top of sky.shafts.taps' range), MAX_SAMPLES (opt-out: capacity: the top of sky.sun_vis.samples' range).
 
 ### sf_precip_bevy (23: T 16, C 3, ? 4)
 
@@ -1924,12 +1859,12 @@ Stays const: SLOTS (layout/math/id), SUBVIEW (sentinel/derived), LOD_DISTANCE_M 
 |---|---|---|---|---|
 | src/atmosphere.rs:90 | MediumScales.haze | `1.0` | ? |  |
 | src/atmosphere.rs:91 | MediumScales.dust | `0.0` | ? |  |
-| src/cascade_hold.rs:96 | CascadeHoldConfig.enabled | `true` | T | settings default |
-| src/cascade_hold.rs:97 | CascadeHoldConfig.hold_from | `1` | T |  |
-| src/cascade_hold.rs:98 | CascadeHoldConfig.move_threshold | `4.0` | T |  |
-| src/cascade_hold.rs:99 | CascadeHoldConfig.turn_threshold_deg | `3.0` | T |  |
-| src/cascade_hold.rs:100 | CascadeHoldConfig.sun_threshold_deg | `0.1` | T |  |
-| src/cascade_hold.rs:101 | CascadeHoldConfig.max_age | `4` | T |  |
+| src/cascade_hold.rs:104 | CascadeHoldConfig.enabled | `true` | T | settings default |
+| src/cascade_hold.rs:105 | CascadeHoldConfig.hold_from | `1` | T |  |
+| src/cascade_hold.rs:106 | CascadeHoldConfig.move_threshold | `4.0` | T |  |
+| src/cascade_hold.rs:107 | CascadeHoldConfig.turn_threshold_deg | `3.0` | T |  |
+| src/cascade_hold.rs:108 | CascadeHoldConfig.sun_threshold_deg | `0.1` | T |  |
+| src/cascade_hold.rs:109 | CascadeHoldConfig.max_age | `4` | T |  |
 | src/celestial.rs:42 | Orbit.latitude_deg | `45.0` | T |  |
 | src/celestial.rs:43 | Orbit.axial_tilt_deg | `23.44` | T |  |
 | src/celestial.rs:45 | Orbit.spring_equinox_day | `79.0` | T |  |
@@ -2478,10 +2413,10 @@ Stays const: PANEL_Z (sentinel/derived).
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/exterior.rs:1793 | SUN_DEPTH_BIAS | `0.02` | T |  |
-| src/exterior.rs:1795 | SUN_NORMAL_BIAS | `0.8` | T |  |
+| src/exterior.rs:1794 | SUN_DEPTH_BIAS | `0.02` | T |  |
+| src/exterior.rs:1796 | SUN_NORMAL_BIAS | `0.8` | T |  |
 | src/gi_volume.rs:49 | INTERIOR_AMBIENT_SCALE | `0.1` | T |  |
-| src/level.rs:586 | SIZE | `128` | T |  |
+| src/level.rs:589 | SIZE | `128` | T |  |
 | src/trails.rs:40 | PLANTED | `0.5` | ? |  |
 | src/trails.rs:43 | DOWN_M | `0.12` | T |  |
 | src/trails.rs:45 | ON_TERRAIN_M | `0.4` | T |  |
@@ -2569,8 +2504,8 @@ Stays const: OVERLAY_VERSION (layout/math/id), VERSION (layout/math/id), PLACEME
 | src/reveal.rs:89 | RevealGate.gates_max_secs | `1.5` | T |  |
 | src/reveal.rs:90 | RevealGate.radius_m | `48.0` | T |  |
 | src/reveal.rs:94 | RevealGate.stepped | `false` | T |  |
-| src/spawn.rs:219 | MAX_SUBTREE_DEPTH | `48` | T |  |
-| src/spawn.rs:392 | RANGE_STEPS_PER_OCTAVE | `32.0` | T |  |
+| src/spawn.rs:285 | MAX_SUBTREE_DEPTH | `48` | T |  |
+| src/spawn.rs:458 | RANGE_STEPS_PER_OCTAVE | `32.0` | T |  |
 | src/stream.rs:55 | MAX_GUARDED_FRAMES | `6` | T |  |
 | src/stream.rs:59 | SHIFT_COOLDOWN_FRAMES | `2` | T |  |
 | src/stream.rs:144 | StreamingConfig.placements_per_item | `16` | T | settings default |
@@ -2662,7 +2597,7 @@ Stays const: CELL_UNITS (unit/format), CLASSIC_FETCH_M (opt-out: the `--off seas
 
 Stays const: TerrainBakeConfig.rt_stride (layout/math/id), NO_LAYER_ALBEDO (layout/math/id), STRIP_BLOCK_ROWS (small index), MIN_LOD (opt-out: capacity: the shader's morph slots and patch tags are laid out from it), DETAIL_FULL_LOD (opt-out: structure: the level the detail displacement fades after, the shader's twin), GATE_REFERENCE_LOD (opt-out: structure: the LOD the quantum's documented share of the range refers to), FILL_WORKGROUP (opt-out: layout: the shader's @workgroup_size), FILL_GROUPS_X (opt-out: layout: under the 65535 per-dimension dispatch limit), JOB_WORDS (opt-out: layout: the shader's struct), ROW_ALIGN (opt-out: format: the API's copy alignment), FILL_GROUPS_X (shader enum), FORMULA (opt-out: format), FORMAT (layout/math/id), FORMAT (layout/math/id), FORMAT (layout/math/id), FORMAT (layout/math/id), BLOCK_BYTES (layout/math/id), FORMAT (layout/math/id), TILE_SAMPLES (derived), BLOCK_QUADS (small index), BLOCKS (derived), LAYER_SAMPLES (derived), TINT_SAMPLES (derived).
 
-### sf_terrain_bevy (130: T 39, C 86, ? 5)
+### sf_terrain_bevy (129: T 31, C 92, ? 6)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
@@ -2672,28 +2607,21 @@ Stays const: TerrainBakeConfig.rt_stride (layout/math/id), NO_LAYER_ALBEDO (layo
 | src/far_map.rs:36 | REFRESH_AGE | `Duration::from_secs(8)` | T |  |
 | src/lib.rs:94 | DEFAULT_REFLECTANCE | `0.3` | ? |  |
 | src/lib.rs:99 | DEFAULT_LAYER_BUDGET | `1 << 30` | T |  |
-| src/lib.rs:754 | TerrainSettings.max_loads | `16` | T |  |
-| src/lib.rs:755 | TerrainSettings.snap | `16` | T | settings default |
-| src/lib.rs:756 | TerrainSettings.splat_range | `1000.0` | T |  |
-| src/lib.rs:757 | TerrainSettings.blend_depth | `0.2` | T |  |
-| src/lib.rs:761 | TerrainSettings.raise_m | `0.0` | T |  |
-| src/lib.rs:766 | TerrainSettings.gpu_fill | `true` | T | settings default |
-| src/lib.rs:1834 | SHIFT_SETTLE_FRAMES | `2` | T |  |
-| src/lib.rs:1843 | SLACK_M | `0.05` | T |  |
+| src/lib.rs:777 | TerrainSettings.max_loads | `16` | T |  |
+| src/lib.rs:778 | TerrainSettings.snap | `16` | T | settings default |
+| src/lib.rs:779 | TerrainSettings.splat_range | `1000.0` | T |  |
+| src/lib.rs:780 | TerrainSettings.blend_depth | `0.2` | T |  |
+| src/lib.rs:784 | TerrainSettings.raise_m | `0.0` | T |  |
+| src/lib.rs:789 | TerrainSettings.gpu_fill | `true` | T | settings default |
+| src/lib.rs:1864 | SHIFT_SETTLE_FRAMES | `2` | T |  |
+| src/lib.rs:1873 | SLACK_M | `0.05` | T |  |
 | src/params.rs:18 | MAX_LAYERS | `256` | T |  |
 | src/params.rs:53 | LAYER_TRIPLANAR | `1` | ? |  |
 | src/params.rs:55 | LAYER_PLAIN | `2` | ? |  |
 | src/params.rs:57 | LAYER_SAND | `4` | ? |  |
 | src/params.rs:59 | HEIGHT_LEVELS | `10` | T |  |
-| src/sand_maps.rs:46 | SAND_GRAIN_SIZE | `2048` | T |  |
-| src/sand_maps.rs:48 | SAND_DETAIL_SIZE | `2048` | T |  |
-| src/sand_maps.rs:50 | SAND_NOISE_SIZE | `1024` | T |  |
-| src/sand_maps.rs:52 | SAND_RIPPLE_SIZE | `512` | T |  |
 | src/sand_maps.rs:54 | RIPPLE_GRID | `128` | ? |  |
-| src/sand_maps.rs:56 | WIND_STEPS | `420` | T |  |
-| src/sand_maps.rs:57 | WAVE_STEPS | `1300` | T |  |
-| src/sand_maps.rs:59 | BAKE_PARAMS_SIZE | `32` | T |  |
-| src/sand_maps.rs:80 | NOISE | `5` | T |  |
+| src/sand_maps.rs:115 | SandMaps.created | `false` | ? | bool |
 | src/shaders/common.wesl:52 | P_HEIGHT | `19u` | T | shader const: needs a uniform |
 | src/shaders/common.wesl:57 | P_FAR | `555u` | T | shader const: needs a uniform |
 | src/shaders/common.wesl:94 | MIN_LOD | `-5` | T | shader const: needs a uniform |
@@ -2711,13 +2639,13 @@ Stays const: TerrainBakeConfig.rt_stride (layout/math/id), NO_LAYER_ALBEDO (layo
 | src/shaders/far_shadow.wesl:54 | FAR_MAP_BIAS | `3.5` | T | shader const: needs a uniform |
 | src/shaders/far_shadow.wesl:55 | FAR_MAP_PENUMBRA_MIN | `2.0` | T | shader const: needs a uniform |
 
-Stays const: GROUND_WINDOW_TEXELS (opt-out: capacity: the largest sand grid, `sf_shore::sand::sand_cells_for` 1024 or 2048; the writer resamples), P_CAMERA (small index), P_ORIGIN (small index), P_MISC (small index), P_VALID (small index), P_MORPH (small index), P_HEIGHT (derived), P_LAYER (derived), P_MACRO (derived), P_DETAIL (derived), P_LAYERS (derived), P_FAR (derived), P_RAISE (derived), P_HEX (derived), P_CLIFF (derived), P_SHADE (derived), P_HEX_SIDES (derived), P_BLEND (derived), P_BLEND_EDGE (derived), P_GROUND (derived), P_GROUND_AXES (derived), P_GROUND_PREV (derived), P_GROUND_PREV_AXES (derived), P_GROUND_SAND (derived), SLOTS (layout/math/id), LAYER_LEVELS (small index), MACRO_LEVELS (small index), MORPH_LODS (sentinel/derived), DEBUG_LOD (layout/math/id), DEBUG_WIREFRAME (layout/math/id), DEBUG_NO_FAR_SHADOWS (layout/math/id), DEBUG_NO_SPECULAR (layout/math/id), DEBUG_NO_INDIRECT (layout/math/id), DEBUG_RAW_LAYERS (layout/math/id), DEBUG_NO_ENV_SPECULAR (layout/math/id), DEBUG_PROBE (layout/math/id), DEBUG_PROBE_ALBEDO (layout/math/id), GRAIN (small index), FINISH (small index), DETAIL (small index), SHRINK8 (small index), SHRINK16 (small index), MEASURE (small index), SUMMARISE (small index), BALANCE (small index), RIPPLE_SEED (layout/math/id), RIPPLE_RELAX (small index), RIPPLE_PACK (small index), BASE_HEIGHT_DETAIL_SPACING (opt-out: layout: the finest CDLOD detail spacing, 0.5 m * 2^-5 = MIN_LOD; the shore's cells are coarser), P_CAMERA (shader enum), P_ORIGIN (shader enum), P_MISC (shader enum), P_VALID (shader enum), P_MORPH (shader enum), P_LAYER (shader enum), P_MACRO (shader enum), P_DETAIL (shader enum), P_LAYERS (shader enum), P_RAISE (shader enum), P_HEX (shader enum), P_CLIFF (shader enum), P_SHADE (shader enum), P_HEX_SIDES (shader enum), P_BLEND (opt-out: layout: params.rs slot index), P_BLEND_EDGE (opt-out: layout: params.rs slot index), P_GROUND (opt-out: layout: params.rs slot index), P_GROUND_AXES (opt-out: layout: params.rs slot index), P_GROUND_PREV (opt-out: layout: params.rs slot index), P_GROUND_PREV_AXES (opt-out: layout: params.rs slot index), P_GROUND_SAND (opt-out: layout: params.rs slot index), LAYER_TRIPLANAR (shader enum), LAYER_PLAIN (shader enum), LAYER_SAND (shader enum), LAYER_LEVELS (shader enum), DEBUG_LOD (layout/math/id), DEBUG_WIREFRAME (layout/math/id), DEBUG_NO_FAR_SHADOWS (layout/math/id), DEBUG_NO_SPECULAR (layout/math/id), DEBUG_NO_INDIRECT (layout/math/id), DEBUG_RAW_LAYERS (layout/math/id), DEBUG_NO_ENV_SPECULAR (layout/math/id), DEBUG_PROBE (layout/math/id), DEBUG_PROBE_ALBEDO (layout/math/id), MACRO_LEVELS (shader enum), RELIEF_MIN (opt-out: guards a division), SAND_FAR_TABLE (opt-out: Swash's sim law, the same number as the shore's sand; not a look setting).
+Stays const: GROUND_WINDOW_TEXELS (opt-out: capacity: the largest sand grid, `sf_shore::sand::sand_cells_for` 1024 or 2048; the writer resamples), P_CAMERA (small index), P_ORIGIN (small index), P_MISC (small index), P_VALID (small index), P_MORPH (small index), P_HEIGHT (derived), P_LAYER (derived), P_MACRO (derived), P_DETAIL (derived), P_LAYERS (derived), P_FAR (derived), P_RAISE (derived), P_HEX (derived), P_CLIFF (derived), P_SHADE (derived), P_HEX_SIDES (derived), P_BLEND (derived), P_BLEND_EDGE (derived), P_GROUND (derived), P_GROUND_AXES (derived), P_GROUND_PREV (derived), P_GROUND_PREV_AXES (derived), P_GROUND_SAND (derived), SLOTS (layout/math/id), LAYER_LEVELS (small index), MACRO_LEVELS (small index), MORPH_LODS (sentinel/derived), DEBUG_LOD (layout/math/id), DEBUG_WIREFRAME (layout/math/id), DEBUG_NO_FAR_SHADOWS (layout/math/id), DEBUG_NO_SPECULAR (layout/math/id), DEBUG_NO_INDIRECT (layout/math/id), DEBUG_RAW_LAYERS (layout/math/id), DEBUG_NO_ENV_SPECULAR (layout/math/id), DEBUG_PROBE (layout/math/id), DEBUG_PROBE_ALBEDO (layout/math/id), SAND_GRAIN_SIZE (opt-out: texture format: baked map edge), SAND_DETAIL_SIZE (opt-out: texture format: baked map edge), SAND_NOISE_SIZE (opt-out: texture format: baked map edge), SAND_RIPPLE_SIZE (opt-out: texture format: baked map edge), BAKE_PARAMS_SIZE (opt-out: layout: uniform size in bytes), GRAIN (small index), FINISH (small index), DETAIL (small index), SHRINK8 (small index), SHRINK16 (small index), NOISE (opt-out: layout: pass index), MEASURE (small index), SUMMARISE (small index), BALANCE (small index), RIPPLE_SEED (layout/math/id), RIPPLE_RELAX (small index), RIPPLE_PACK (small index), BASE_HEIGHT_DETAIL_SPACING (opt-out: layout: the finest CDLOD detail spacing, 0.5 m * 2^-5 = MIN_LOD; the shore's cells are coarser), P_CAMERA (shader enum), P_ORIGIN (shader enum), P_MISC (shader enum), P_VALID (shader enum), P_MORPH (shader enum), P_LAYER (shader enum), P_MACRO (shader enum), P_DETAIL (shader enum), P_LAYERS (shader enum), P_RAISE (shader enum), P_HEX (shader enum), P_CLIFF (shader enum), P_SHADE (shader enum), P_HEX_SIDES (shader enum), P_BLEND (opt-out: layout: params.rs slot index), P_BLEND_EDGE (opt-out: layout: params.rs slot index), P_GROUND (opt-out: layout: params.rs slot index), P_GROUND_AXES (opt-out: layout: params.rs slot index), P_GROUND_PREV (opt-out: layout: params.rs slot index), P_GROUND_PREV_AXES (opt-out: layout: params.rs slot index), P_GROUND_SAND (opt-out: layout: params.rs slot index), LAYER_TRIPLANAR (shader enum), LAYER_PLAIN (shader enum), LAYER_SAND (shader enum), LAYER_LEVELS (shader enum), DEBUG_LOD (layout/math/id), DEBUG_WIREFRAME (layout/math/id), DEBUG_NO_FAR_SHADOWS (layout/math/id), DEBUG_NO_SPECULAR (layout/math/id), DEBUG_NO_INDIRECT (layout/math/id), DEBUG_RAW_LAYERS (layout/math/id), DEBUG_NO_ENV_SPECULAR (layout/math/id), DEBUG_PROBE (layout/math/id), DEBUG_PROBE_ALBEDO (layout/math/id), MACRO_LEVELS (shader enum), RELIEF_MIN (opt-out: guards a division), SAND_FAR_TABLE (opt-out: Swash's sim law, the same number as the shore's sand; not a look setting).
 
-### sf_water (190: T 37, C 114, ? 39)
+### sf_water (191: T 37, C 115, ? 39)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/lib.rs:171 | TWIN_RESOLUTION | `64` | T |  |
+| src/lib.rs:174 | TWIN_RESOLUTION | `64` | T |  |
 | src/medium.rs:125 | CameraMedium.column | `0.0` | ? |  |
 | src/medium.rs:126 | CameraMedium.submerged | `false` | ? | bool |
 | src/medium.rs:127 | CameraMedium.changed | `false` | ? | bool |
@@ -2794,32 +2722,29 @@ Stays const: GROUND_WINDOW_TEXELS (opt-out: capacity: the largest sand grid, `sf
 | src/sspr.rs:28 | MIN_HEIGHT | `0.01` | T |  |
 | src/twin.rs:31 | INVERSION_ITERATIONS | `3` | T |  |
 
-Stays const: POINT_EPS_M (opt-out: maths: a duplicate-vertex guard), AREA_EPS_M2 (opt-out: maths: a zero-area guard), FOLD_MARGIN (opt-out: a no-fold bound, as `SKEW_RATE_LIMIT`), LENGTH_PROBES (opt-out: maths: the arc-length table per segment), MIN_SPACING_M (opt-out: maths: an allocation guard below the range), CENTRIPETAL (opt-out: maths: the parameterisation itself), MIN_DESCENT (opt-out: maths: a division guard on t.y), LUMA (opt-out: maths: colour-space constants), UNKNOWN_DEPTH_M (opt-out: format: a stand-in for "unknown", not a setting), DRY_M (opt-out: format: a stand-in for "no water"), CARRIED (opt-out: maths: the reach of a linear read), DRY_CONVEYANCE (opt-out: maths: a non-zero floor; Sierra Water's), BEND_FLOOR (opt-out: maths: keeps the conveyance positive at the range's end), UNKNOWN_DEPTH_M (opt-out: maths: any uniform depth gives the same shares), FLOW_TEXELS (opt-out: layout: the finest ripple, `FINEST_TEXELS` texels, is 5 cm on a 6 m tile), FLOW_SEED (opt-out: maths: any seed gives the same statistics), FLOW_SLOPE_SIGMAS (opt-out: format: the encoding's range), LONGEST_PER_TILE (opt-out: maths: fewer shows the tile's repeat), FINEST_TEXELS (opt-out: maths: twice the Nyquist wavelength, filters cleanly), SPECTRUM_POWER (opt-out: maths: 2 = equal slope variance per octave; ripples' strength is `water.flow.ripple_slope`), STRAND (opt-out: maths: strands over about 40 % of the surface, fading to their edges), FLOW_CORRELATION (opt-out: maths: measured on the pattern, checked by a test), FOAM_SLOPE_RANGE (opt-out: format: the slope range the texture stores), LensSettings.enabled (opt-out: the switch `water.lens` is sf_water_bevy's feature switch; the host binds it), TEXEL_BYTES (opt-out: format: texel channel sizes, water-seams.md "1. The map"), FILM_THIN (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_LIFT (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_COVER (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_MIN (opt-out: Swash verbatim, render/materials/water.wgsl:171), SWELL_COUNT (opt-out: a layout: the shaders' uniform arrays hold this many), FAR_RAMP_M (opt-out: Swash's shelf geometry, `seaSample.ts`), G (opt-out: a physical constant), SWELL_PEAK (opt-out: Swash's profile cap, as in sf_shore::swell), CENTRE (small index), CameraMedium.started (runtime state), FADE (opt-out: maths: the exponents above), VIEW (opt-out: maths: a quarter at 65 degrees), BEHIND (opt-out: maths: above nothing, so that no place's share ends at an angle), NEGLIGIBLE (opt-out: maths: times a drop of 20 m it is a fifth of a millimetre), GRAVITY (opt-out: physics), ALONG (opt-out: maths: the stairs of a slanted lip even out over a few cells), GRAVITY (opt-out: physics), DRY (opt-out: maths: guards the divisions by the depth), STEP_MAX (opt-out: maths: the resting state does not depend on it), STEP_LEVELS (opt-out: maths: a first guess only), NEWTON (opt-out: maths: the next step goes on where this one stops), ALONE (opt-out: maths: only the way to the same answer), FEW (opt-out: maths: as above), STILL (opt-out: maths: rounding), DRAIN (opt-out: maths: keeps depths positive on the way), SOLVED (opt-out: maths: a guard, far under anything seen), LEAK (opt-out: maths: every section carries the same water as exactly as this), TOGETHER (opt-out: maths: less is not worth handing out), HIGHEST (opt-out: maths: ends the search for a level nothing leaves at), HALVINGS (opt-out: maths: more than any search needs), NEAR (opt-out: maths: far under SOLVED), WET_M (opt-out: maths: a film is not a pool), GROUP (opt-out: capacity: pieces per sheet), PER_PIECE (opt-out: capacity), HALF_FLOW (opt-out: maths: the saturation of flow into force), PHI (opt-out: maths), KEY (opt-out: format), REACH (opt-out: maths: more only saves rebuilding the grid), GUESS_WIDTH (opt-out: maths: first guess only, the solve widens or drains it), RELIEF (opt-out: maths: above it the cell's mean bed misstates its section), GRAVITY (opt-out: physics), FALLS (opt-out: maths: the next grid goes on where this one stops), LEAF (opt-out: maths: where cutting stops paying), SPLITS (opt-out: maths: more pieces than threads, so that they even out), ROWS (opt-out: maths: as above), STEP_FIRST (opt-out: maths: the resting state does not depend on it), STEP_GROWTH (opt-out: maths: as above), STEP_LAST (opt-out: maths: as above), EDGE_EVERY (opt-out: maths: a new grid costs several steps), WATCH (opt-out: maths: calm water passes with the first two), WATCH_GROWTH (opt-out: maths: what swings has a steady mean only over many swings), LEVELS_FIRST (opt-out: maths: a first guess; the steps after it find the rest), ROUNDS (opt-out: maths: ends a shore that keeps moving across one cell), NetworkSettings.threads (opt-out: maths: the result is the same for any number; the host gives its own), WORST (opt-out: a report's length), NO_CELL (sentinel/derived), SIDE (opt-out: format: a square is read again whole), READABLE (opt-out: format: paths have a longest length), GRAVITY (opt-out: physics), STEP_S (opt-out: maths: the integrator's step), STEPS (opt-out: capacity), ALONG (opt-out: maths: as the falls' own), EVEN_S (opt-out: maths: the stairs, under half a cell, go slower than the water does), UNDER_M (opt-out: maths: more than the pool's surface and its mesh differ by), ROWS (opt-out: capacity), NARROW (opt-out: maths: columns never cross), REACH (opt-out: maths: the ground's slope is read over half a metre), DRY (opt-out: maths: a film is not a fall), GRAVITY (opt-out: physics), RISE (opt-out: maths: scaled by the look's own height setting), UNDER_M (opt-out: maths: more than the ground's mesh and its height function differ by), LEAF (small index), PERIOD_M (opt-out: maths: the water noise period, shared with the shader), FOAM_MOST (opt-out: format: RayEngine's amount scale, 1 = covered), WHITEWATER_EXTINCTION (opt-out: physics: extinction of aerated water, 1/m), SMALL (opt-out: the ported pattern's shape, RayEngine FoamDetail), LACE (opt-out: the ported pattern's shape, RayEngine FoamDetail), TRAINS (small index), BREAKER_INDEX (layout/math/id), SKEW_RATE_LIMIT (opt-out: a no-fold bound derived from the Jacobian, as ORBIT_LIMIT), TILE_M (opt-out: format: the square one product holds), COLUMNS (opt-out: format: 12.5 cm, finer than a post), COLUMN_M (opt-out: format: TILE_M / COLUMNS), MIN_EXTINCTION (opt-out: maths: a division guard, the shaders' floor), EXIT_MIN_RISE (opt-out: maths: a division guard on dir.y), WATER_IOR (opt-out: physics: a material constant), SOFT_MIN_PX (opt-out: maths: filter footprint floor), SOFT_REACH (opt-out: format: the ported filter's footprint, the width is water.waterline.soft_band), LEAF_TEXELS (opt-out: layout: the tree's leaf; exactness never depends on it).
+Stays const: POINT_EPS_M (opt-out: maths: a duplicate-vertex guard), AREA_EPS_M2 (opt-out: maths: a zero-area guard), FOLD_MARGIN (opt-out: a no-fold bound, as `SKEW_RATE_LIMIT`), LENGTH_PROBES (opt-out: maths: the arc-length table per segment), MIN_SPACING_M (opt-out: maths: an allocation guard below the range), CENTRIPETAL (opt-out: maths: the parameterisation itself), MIN_DESCENT (opt-out: maths: a division guard on t.y), LUMA (opt-out: maths: colour-space constants), UNKNOWN_DEPTH_M (opt-out: format: a stand-in for "unknown", not a setting), DRY_M (opt-out: format: a stand-in for "no water"), CARRIED (opt-out: maths: the reach of a linear read), DRY_CONVEYANCE (opt-out: maths: a non-zero floor; Sierra Water's), BEND_FLOOR (opt-out: maths: keeps the conveyance positive at the range's end), UNKNOWN_DEPTH_M (opt-out: maths: any uniform depth gives the same shares), FLOW_TEXELS (opt-out: layout: the finest ripple, `FINEST_TEXELS` texels, is 5 cm on a 6 m tile), FLOW_SEED (opt-out: maths: any seed gives the same statistics), FLOW_SLOPE_SIGMAS (opt-out: format: the encoding's range), LONGEST_PER_TILE (opt-out: maths: fewer shows the tile's repeat), FINEST_TEXELS (opt-out: maths: twice the Nyquist wavelength, filters cleanly), SPECTRUM_POWER (opt-out: maths: 2 = equal slope variance per octave; ripples' strength is `water.flow.ripple_slope`), STRAND (opt-out: maths: strands over about 40 % of the surface, fading to their edges), FLOW_CORRELATION (opt-out: maths: measured on the pattern, checked by a test), FOAM_SLOPE_RANGE (opt-out: format: the slope range the texture stores), LensSettings.enabled (opt-out: the switch `water.lens` is sf_water_bevy's feature switch; the host binds it), TEXEL_BYTES (opt-out: format: texel channel sizes, water-seams.md "1. The map"), FILM_THIN (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_LIFT (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_COVER (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_MIN (opt-out: Swash verbatim, render/materials/water.wgsl:171), SWELL_COUNT (opt-out: a layout: the shaders' uniform arrays hold this many), FAR_RAMP_M (opt-out: Swash's shelf geometry, `seaSample.ts`), G (opt-out: a physical constant), SWELL_PEAK (opt-out: Swash's profile cap, as in sf_shore::swell), CENTRE (small index), CameraMedium.started (runtime state), FADE (opt-out: maths: the exponents above), VIEW (opt-out: maths: a quarter at 65 degrees), BEHIND (opt-out: maths: above nothing, so that no place's share ends at an angle), NEGLIGIBLE (opt-out: maths: times a drop of 20 m it is a fifth of a millimetre), GRAVITY (opt-out: physics), ALONG (opt-out: maths: the stairs of a slanted lip even out over a few cells), GRAVITY (opt-out: physics), DRY (opt-out: maths: guards the divisions by the depth), STEP_MAX (opt-out: maths: the resting state does not depend on it), STEP_LEVELS (opt-out: maths: a first guess only), NEWTON (opt-out: maths: the next step goes on where this one stops), ALONE (opt-out: maths: only the way to the same answer), FEW (opt-out: maths: as above), STILL (opt-out: maths: rounding), DRAIN (opt-out: maths: keeps depths positive on the way), SOLVED (opt-out: maths: a guard, far under anything seen), LEAK (opt-out: maths: every section carries the same water as exactly as this), TOGETHER (opt-out: maths: less is not worth handing out), HIGHEST (opt-out: maths: ends the search for a level nothing leaves at), HALVINGS (opt-out: maths: more than any search needs), NEAR (opt-out: maths: far under SOLVED), WET_M (opt-out: maths: a film is not a pool), GROUP (opt-out: capacity: pieces per sheet), PER_PIECE (opt-out: capacity), HALF_FLOW (opt-out: maths: the saturation of flow into force), PHI (opt-out: maths), KEY (opt-out: format), REACH (opt-out: maths: more only saves rebuilding the grid), GUESS_WIDTH (opt-out: maths: first guess only, the solve widens or drains it), RELIEF (opt-out: maths: above it the cell's mean bed misstates its section), GRAVITY (opt-out: physics), FALLS (opt-out: maths: the next grid goes on where this one stops), LEAF (opt-out: maths: where cutting stops paying), SPLITS (opt-out: maths: more pieces than threads, so that they even out), ROWS (opt-out: maths: as above), STEP_FIRST (opt-out: maths: the resting state does not depend on it), STEP_GROWTH (opt-out: maths: as above), STEP_LAST (opt-out: maths: as above), EDGE_EVERY (opt-out: maths: a new grid costs several steps), WATCH (opt-out: maths: calm water passes with the first two), WATCH_GROWTH (opt-out: maths: what swings has a steady mean only over many swings), LEVELS_FIRST (opt-out: maths: a first guess; the steps after it find the rest), ROUNDS (opt-out: maths: ends a shore that keeps moving across one cell), NetworkSettings.threads (opt-out: maths: the result is the same for any number; the host gives its own), WORST (opt-out: a report's length), NO_CELL (sentinel/derived), SIDE (opt-out: format: a square is read again whole), READABLE (opt-out: format: paths have a longest length), GRAVITY (opt-out: physics), STEP_S (opt-out: maths: the integrator's step), STEPS (opt-out: capacity), ALONG (opt-out: maths: as the falls' own), EVEN_S (opt-out: maths: the stairs, under half a cell, go slower than the water does), UNDER_M (opt-out: maths: more than the pool's surface and its mesh differ by), ROWS (opt-out: capacity), NARROW (opt-out: maths: columns never cross), REACH (opt-out: maths: the ground's slope is read over half a metre), DRY (opt-out: maths: a film is not a fall), GRAVITY (opt-out: physics), RISE (opt-out: maths: scaled by the look's own height setting), UNDER_M (opt-out: maths: more than the ground's mesh and its height function differ by), LEAF (small index), PERIOD_M (opt-out: maths: the water noise period, shared with the shader), FOAM_MOST (opt-out: format: RayEngine's amount scale, 1 = covered), WHITEWATER_EXTINCTION (opt-out: physics: extinction of aerated water, 1/m), SMALL (opt-out: the ported pattern's shape, RayEngine FoamDetail), LACE (opt-out: the ported pattern's shape, RayEngine FoamDetail), TRAINS (small index), BREAKER_INDEX (layout/math/id), SKEW_RATE_LIMIT (opt-out: a no-fold bound derived from the Jacobian, as ORBIT_LIMIT), TILE_M (opt-out: format: the square one product holds), COLUMNS (opt-out: format: 12.5 cm, finer than a post), COLUMN_M (opt-out: format: TILE_M / COLUMNS), MIN_EXTINCTION (opt-out: maths: a division guard, the shaders' floor), EXIT_MIN_RISE (opt-out: maths: a division guard on dir.y), WATER_IOR (opt-out: physics: a material constant), SOFT_MIN_PX (opt-out: maths: filter footprint floor), SOFT_REACH (opt-out: format: the ported filter's footprint, the width is water.waterline.soft_band), LEAF_TEXELS (opt-out: layout: the tree's leaf; exactness never depends on it), FOLD_CASCADES (opt-out: layout: the bands the fold sums on every grid).
 
-### sf_water_bevy (144: T 20, C 100, ? 24)
+### sf_water_bevy (147: T 15, C 107, ? 25)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/foam_swash.rs:53 | FOAM_SWASH_SIZE | `2048` | T |  |
-| src/foam_swash.rs:55 | FOAM_SWASH_DOME_SIZE | `1024` | T |  |
 | src/foam_swash.rs:57 | FOAM_SWASH_RESPONSE | `(64, 16)` | ? |  |
 | src/foam_swash.rs:59 | BINS | `4096` | ? |  |
-| src/foam_swash.rs:61 | BAKE_PARAMS_SIZE | `64` | T |  |
-| src/foam_swash.rs:70 | SEPARATE | `2` | T |  |
-| src/lib.rs:256 | RESOLUTION | `256` | T |  |
-| src/lib.rs:258 | MAX_CASCADES | `4` | T |  |
-| src/lib.rs:260 | MAX_LOOKS | `8` | T |  |
-| src/lib.rs:417 | WaterReflections.sspr | `true` | ? | bool |
-| src/lib.rs:417 | WaterReflections.wave_distortion | `0.6` | T |  |
-| src/lib.rs:560 | ClipmapSettings.quads | `128` | T | settings default |
-| src/lib.rs:562 | ClipmapSettings.skirt | `32_000.0` | T | settings default |
-| src/lib.rs:563 | ClipmapSettings.displacement_range | `900.0` | T |  |
-| src/lib.rs:706 | MESH_RANK | `2` | ? |  |
-| src/material.rs:418 | FALL_LOCATIONS | `[13, 14]` | ? |  |
-| src/render.rs:196 | GATE_ARGS_SNAPSHOT | `0` | ? |  |
-| src/render.rs:197 | GATE_ARGS_VELOCITY | `16` | ? |  |
-| src/render.rs:198 | GATE_ARGS_SSPR | `32` | ? |  |
-| src/render.rs:203 | GATE_STRIP | `14` | ? |  |
+| src/lib.rs:264 | RESOLUTION | `256` | T |  |
+| src/lib.rs:266 | MAX_CASCADES | `4` | T |  |
+| src/lib.rs:268 | MAX_LOOKS | `8` | T |  |
+| src/lib.rs:425 | WaterReflections.sspr | `true` | ? | bool |
+| src/lib.rs:425 | WaterReflections.wave_distortion | `0.6` | T |  |
+| src/lib.rs:561 | ClipmapSettings.quads | `128` | T | settings default |
+| src/lib.rs:563 | ClipmapSettings.skirt | `32_000.0` | T | settings default |
+| src/lib.rs:564 | ClipmapSettings.displacement_range | `900.0` | T |  |
+| src/lib.rs:707 | MESH_RANK | `2` | ? |  |
+| src/material.rs:422 | FALL_LOCATIONS | `[13, 14]` | ? |  |
+| src/render.rs:197 | GATE_ARGS_SNAPSHOT | `0` | ? |  |
+| src/render.rs:198 | GATE_ARGS_VELOCITY | `16` | ? |  |
+| src/render.rs:199 | GATE_ARGS_VELOCITY_MIDDLE | `36` | ? |  |
+| src/render.rs:200 | GATE_ARGS_SSPR | `56` | ? |  |
+| src/render.rs:205 | GATE_STRIP | `14` | ? |  |
 | src/shaders/water_common.wesl:180 | SW_SHARES | `vec3(0.5, 0.3, 0.2)` | T | shader const: needs a uniform |
 | src/shaders/water_common.wesl:181 | SW_PHASE_SPREAD | `vec3(1.0, -0.7, 1.3)` | T | shader const: needs a uniform |
 | src/shaders/water_common.wesl:182 | SW_BREAKER | `0.78` | ? |  |
@@ -2834,7 +2759,6 @@ Stays const: POINT_EPS_M (opt-out: maths: a duplicate-vertex guard), AREA_EPS_M2
 | src/shaders/water_common.wesl:193 | SW_ECKART_LINEAR | `4.0` | T | shader const: needs a uniform |
 | src/shaders/water_common.wesl:194 | SW_GRAVITY | `9.81` | T | shader const: needs a uniform |
 | src/shaders/water_common.wesl:195 | SW_REPEAT | `256.0` | ? |  |
-| src/shaders/water_fft.wesl:43 | MAX_N | `256u` | T | shader const: needs a uniform |
 | src/shaders/water_foam.wesl:120 | RE_FOAM_MOST | `4.0` | ? |  |
 | src/shaders/water_foam.wesl:122 | RE_WHITEWATER_EXTINCTION | `60.0` | ? |  |
 | src/shaders/water_foam.wesl:124 | RE_SMALL | `0.37` | ? |  |
@@ -2845,7 +2769,7 @@ Stays const: POINT_EPS_M (opt-out: maths: a duplicate-vertex guard), AREA_EPS_M2
 | src/shaders/water_shafts.wesl:196 | TILE | `GROUP - 2u` | ? |  |
 | src/shaders/water_sspr.wesl:27 | MIN_HEIGHT | `0.01` | T | shader const: needs a uniform |
 
-Stays const: MIN_BLEND_M (opt-out: maths: keeps the slot's mode flag positive), MAX_CAUSTICS_PLANES (opt-out: capacity: the uniform's depth array), RUN_MPS (opt-out: units: the streak's reference speed), STRANDS (opt-out: maths: what a strand's width counts in the foam texture), PERIOD_M (opt-out: maths: the noise period), MIN_CYCLE_S (opt-out: maths: the range floor of `water.flow.cycle_s`), PERIOD_M (opt-out: maths: the water noise period, shared with the shader), ROW_PAIR (opt-out: maths: sqrt 3), STAND_IN_PX (opt-out: fixture: the stand-in's size), FIELD_PX (opt-out: format: the texture's size; its reach is the texel's, a tunable), MAX_SOURCES (opt-out: capacity), UNKNOWN (opt-out: format: the stand-in of `water_foam_field.wesl`), LONGEST_S (opt-out: maths: the step the trace back stays sound for, as the FFT's), SEED (layout/math/id), RELAX (small index), RASTER_RAFT (small index), FINISH_RAFT (small index), RASTER_DOME (small index), RASTER_LACE (small index), HISTOGRAM (small index), CUMULATE (small index), RANK_LACE (small index), FINISH_LACE (small index), MIP8 (small index), MIP16 (small index), RESPOND (small index), RESPOND_TABLE (small index), MAX_GATE_BOXES (opt-out: capacity: past it the gate runs every pass), MAX_LEVELS (opt-out: format: the uniform's array bound, the tunables' maximum), WORKGROUP (opt-out: format: the shader's `@workgroup_size`), OceanSpectrum.seed (runtime state), KEEP (small index), MIRROR_WATERS (opt-out: capacity: as many planes as the sky visibility reads), FLOW_LOCATION (layout/math/id), RIVERNESS_LOCATION (layout/math/id), RIBBON_LOCATION (layout/math/id), LINE_WHOLE (opt-out: format: shader mode code), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), NO_WATER_DEPTH_M (opt-out: format: a finite ∞ for the GPU), RAIN_CLOCK_WRAP_S (opt-out: maths: whole ring cycles per wrap), REACTIVE_PX (opt-out: format: the texture's size; the window's is a tunable), TICK_S (opt-out: maths: the step the grid's speed limit is measured by), COURANT (opt-out: maths: stability), G (opt-out: physics), CALM (opt-out: maths), FASTEST_FALL (opt-out: maths: keeps the step bounded), GATE_ARGS_BYTES (layout/math/id), GATE_BOX_BYTES (layout/math/id), SSPR_GROUP (layout/math/id), VELOCITY_DEPTH_BIAS (opt-out: maths: derived from the shader's 2 % tolerance), WORKGROUP (opt-out: format: the shader's `@workgroup_size`), SW_SKEW_RATE_LIMIT (opt-out: the twin of sf_water SKEW_RATE_LIMIT, a no-fold bound), SW_TAU (layout/math/id), SW_PI (layout/math/id), LOCAL_SWELL_RAMP_M (opt-out: Swash's shelf geometry, `seaSample.ts:26`, as sf_water::local_swell::FAR_RAMP_M), LOCAL_SWELL_SPACING_D (opt-out: our clipmap's geometry estimate, not a look), WATER_IOR (opt-out: physics: a material constant, mirrors sf_water underwater WATER_IOR), MEDIUM_MIN_EXTINCTION (opt-out: maths: division guard, mirrors sf_water underwater MIN_EXTINCTION), CAUSTICS_MIN_DESCENT (opt-out: maths: a division guard on t.y, mirrors sf_water caustics MIN_DESCENT), LANES (shader enum), TAU (layout/math/id), NO_WATER (layout/math/id), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), BEAD_MIN_R (opt-out: format: procedural pattern shape, size set by water.lens.density), BEAD_MAX_R (opt-out: format: procedural pattern shape, size set by water.lens.density), BEAD_JITTER (opt-out: format: procedural pattern shape, 0.5 - BEAD_MAX_R each side), RUN_SCALE (opt-out: format: procedural pattern shape), RUN_R (opt-out: format: procedural pattern shape), RUN_STRETCH (opt-out: format: procedural pattern shape), TRAIL_STEP (opt-out: format: procedural pattern shape), TRAIL_LEN (opt-out: format: procedural pattern shape), TRAIL_R (opt-out: format: procedural pattern shape), SPEED_MIN (opt-out: format: procedural pattern shape), SPEED_MAX (opt-out: format: procedural pattern shape), EDGE (opt-out: maths: rim anti-aliasing ramp), SOFT_MIN_PX (opt-out: maths: filter footprint floor), SOFT_REACH (opt-out: format: the ported filter's footprint), MIN_GRADIENT (opt-out: maths: division guard), FLOW_NOISE_SEED (layout/math/id), FLAG_PER_FROXEL (layout/math/id), FLAG_CLAMP (layout/math/id), GROUP (layout/math/id), FILM_THIN (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_LIFT (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_COVER_LO (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_COVER_HI (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_MIN (opt-out: Swash verbatim, render/materials/water.wgsl:171), MIN_EXTINCTION (opt-out: maths: division guard, mirrors sf_water underwater MIN_EXTINCTION), LINE_WHOLE (opt-out: format: shader mode code), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), MIN_GRADIENT (opt-out: maths: division guard), EXIT_MIN_RISE (opt-out: maths: division guard, mirrors sf_water underwater EXIT_MIN_RISE), FAR (opt-out: maths: infinity stand-in), SHAFTS_TILES (opt-out: layout: the spec's grid, the tier picks it), ULTRA_SLICES (opt-out: layout: the tier's grid, spec "Volume"), MAP_PX (opt-out: format: half the grids' grain over 1.25 times their side), MAP_GRAIN (opt-out: maths: see `MAP_PX`).
+Stays const: MIN_BLEND_M (opt-out: maths: keeps the slot's mode flag positive), MAX_CAUSTICS_PLANES (opt-out: capacity: the uniform's depth array), RUN_MPS (opt-out: units: the streak's reference speed), STRANDS (opt-out: maths: what a strand's width counts in the foam texture), PERIOD_M (opt-out: maths: the noise period), MIN_CYCLE_S (opt-out: maths: the range floor of `water.flow.cycle_s`), PERIOD_M (opt-out: maths: the water noise period, shared with the shader), ROW_PAIR (opt-out: maths: sqrt 3), STAND_IN_PX (opt-out: fixture: the stand-in's size), FIELD_PX (opt-out: format: the texture's size; its reach is the texel's, a tunable), MAX_SOURCES (opt-out: capacity), UNKNOWN (opt-out: format: the stand-in of `water_foam_field.wesl`), LONGEST_S (opt-out: maths: the step the trace back stays sound for, as the FFT's), FOAM_SWASH_SIZE (opt-out: texture format: baked map edge), FOAM_SWASH_DOME_SIZE (opt-out: texture format: baked map edge), BAKE_PARAMS_SIZE (opt-out: layout: uniform size in bytes), SEED (layout/math/id), RELAX (small index), SEPARATE (opt-out: layout: pass index), RASTER_RAFT (small index), FINISH_RAFT (small index), RASTER_DOME (small index), RASTER_LACE (small index), HISTOGRAM (small index), CUMULATE (small index), RANK_LACE (small index), FINISH_LACE (small index), MIP8 (small index), MIP16 (small index), RESPOND (small index), RESPOND_TABLE (small index), MAX_GATE_BOXES (opt-out: capacity: past it the gate runs every pass), MAX_LEVELS (opt-out: format: the uniform's array bound, the tunables' maximum), WORKGROUP (opt-out: format: the shader's `@workgroup_size`), SAME_LEVEL_M (opt-out: maths: f32 rounding of a render-space height), OceanSpectrum.seed (runtime state), KEEP (small index), MIRROR_WATERS (opt-out: capacity: as many planes as the sky visibility reads), FLOW_LOCATION (layout/math/id), RIVERNESS_LOCATION (layout/math/id), RIBBON_LOCATION (layout/math/id), LINE_WHOLE (opt-out: format: shader mode code), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), NO_WATER_DEPTH_M (opt-out: format: a finite ∞ for the GPU), BLOCK (opt-out: layout: the index order, no effect on the picture), RAIN_CLOCK_WRAP_S (opt-out: maths: whole ring cycles per wrap), REACTIVE_PX (opt-out: format: the texture's size; the window's is a tunable), TICK_S (opt-out: maths: the step the grid's speed limit is measured by), COURANT (opt-out: maths: stability), G (opt-out: physics), CALM (opt-out: maths), FASTEST_FALL (opt-out: maths: keeps the step bounded), GATE_ARGS_BYTES (layout/math/id), GATE_BOX_BYTES (layout/math/id), SSPR_GROUP (layout/math/id), VELOCITY_DEPTH_BIAS (opt-out: maths: derived from the shader's 2 % tolerance), SW_SKEW_RATE_LIMIT (opt-out: the twin of sf_water SKEW_RATE_LIMIT, a no-fold bound), SW_TAU (layout/math/id), SW_PI (layout/math/id), LOCAL_SWELL_RAMP_M (opt-out: Swash's shelf geometry, `seaSample.ts:26`, as sf_water::local_swell::FAR_RAMP_M), LOCAL_SWELL_SPACING_D (opt-out: our clipmap's geometry estimate, not a look), WATER_IOR (opt-out: physics: a material constant, mirrors sf_water underwater WATER_IOR), MEDIUM_MIN_EXTINCTION (opt-out: maths: division guard, mirrors sf_water underwater MIN_EXTINCTION), CAUSTICS_MIN_DESCENT (opt-out: maths: a division guard on t.y, mirrors sf_water caustics MIN_DESCENT), LANES (shader enum), TAU (layout/math/id), NO_WATER (layout/math/id), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), BEAD_MIN_R (opt-out: format: procedural pattern shape, size set by water.lens.density), BEAD_MAX_R (opt-out: format: procedural pattern shape, size set by water.lens.density), BEAD_JITTER (opt-out: format: procedural pattern shape, 0.5 - BEAD_MAX_R each side), RUN_SCALE (opt-out: format: procedural pattern shape), RUN_R (opt-out: format: procedural pattern shape), RUN_STRETCH (opt-out: format: procedural pattern shape), TRAIL_STEP (opt-out: format: procedural pattern shape), TRAIL_LEN (opt-out: format: procedural pattern shape), TRAIL_R (opt-out: format: procedural pattern shape), SPEED_MIN (opt-out: format: procedural pattern shape), SPEED_MAX (opt-out: format: procedural pattern shape), EDGE (opt-out: maths: rim anti-aliasing ramp), SOFT_MIN_PX (opt-out: maths: filter footprint floor), SOFT_REACH (opt-out: format: the ported filter's footprint), MIN_GRADIENT (opt-out: maths: division guard), FLOW_NOISE_SEED (layout/math/id), FLAG_PER_FROXEL (layout/math/id), FLAG_CLAMP (layout/math/id), GROUP (layout/math/id), FILM_THIN (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_LIFT (opt-out: Swash verbatim, render/materials/water.wgsl:130), FILM_COVER_LO (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_COVER_HI (opt-out: Swash verbatim, render/materials/water.wgsl:167), FILM_MIN (opt-out: Swash verbatim, render/materials/water.wgsl:171), MIN_EXTINCTION (opt-out: maths: division guard, mirrors sf_water underwater MIN_EXTINCTION), LINE_WHOLE (opt-out: format: shader mode code), LINE_GRID (opt-out: format: shader mode code), LINE_FLAT (opt-out: format: shader mode code), MIN_GRADIENT (opt-out: maths: division guard), EXIT_MIN_RISE (opt-out: maths: division guard, mirrors sf_water underwater EXIT_MIN_RISE), FAR (opt-out: maths: infinity stand-in), SHAFTS_TILES (opt-out: layout: the spec's grid, the tier picks it), ULTRA_SLICES (opt-out: layout: the tier's grid, spec "Volume"), MAP_PX (opt-out: format: half the grids' grain over 1.25 times their side), MAP_GRAIN (opt-out: maths: see `MAP_PX`), WHITECAP_PX (opt-out: layout: the foam buffer and the image share it), GONE_S (opt-out: maths: longer than any foam lives).
 
 ### sf_water_fx_bevy (11: T 0, C 11, ? 0)
 
@@ -2956,19 +2880,19 @@ Stays const: HISTORY_CAPACITY (layout/math/id), LOG_CAPACITY (layout/math/id).
 
 Stays const: FIT_EPSILON (layout/math/id), DEFAULT_OVERSCAN (small index).
 
-### sf_ui_bevy (26: T 18, C 1, ? 7)
+### sf_ui_bevy (28: T 18, C 3, ? 7)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
 | src/device.rs:25 | AXIS_USE | `0.5` | ? |  |
 | src/device.rs:27 | MOUSE_USE | `4.0` | ? |  |
 | src/keybinds.rs:23 | STICK_PRESS | `0.5` | ? |  |
-| src/lib.rs:181 | UiSettings.text_scale | `1.0` | T |  |
-| src/lib.rs:182 | UiSettings.hud_scale | `1.0` | T |  |
-| src/lib.rs:183 | UiSettings.menu_scale | `1.0` | T |  |
-| src/lib.rs:184 | UiSettings.high_contrast | `false` | T |  |
-| src/lib.rs:185 | UiSettings.reduce_motion | `false` | T | settings default |
-| src/lib.rs:186 | UiSettings.classic_windows | `false` | T | settings default |
+| src/lib.rs:182 | UiSettings.text_scale | `1.0` | T |  |
+| src/lib.rs:183 | UiSettings.hud_scale | `1.0` | T |  |
+| src/lib.rs:184 | UiSettings.menu_scale | `1.0` | T |  |
+| src/lib.rs:185 | UiSettings.high_contrast | `false` | T |  |
+| src/lib.rs:186 | UiSettings.reduce_motion | `false` | T | settings default |
+| src/lib.rs:187 | UiSettings.classic_windows | `false` | T | settings default |
 | src/nav.rs:47 | STICK_THRESHOLD | `0.5` | T |  |
 | src/nav.rs:64 | NavRepeat.delay | `0.4` | T |  |
 | src/nav.rs:65 | NavRepeat.interval | `0.08` | T |  |
@@ -2976,8 +2900,8 @@ Stays const: FIT_EPSILON (layout/math/id), DEFAULT_OVERSCAN (small index).
 | src/notify.rs:105 | MESSAGE_BOX_Z | `1 << 20` | T |  |
 | src/notify.rs:106 | TOAST_Z | `(1 << 20) + 1` | ? |  |
 | src/reader.rs:148 | WHEEL_LINE | `40.0` | ? |  |
-| src/router.rs:25 | UI_CONTEXT_PRIORITY | `1 << 16` | T |  |
-| src/router.rs:156 | SCREEN_Z_STEP | `1 << 12` | T |  |
+| src/router.rs:29 | UI_CONTEXT_PRIORITY | `1 << 16` | T |  |
+| src/router.rs:160 | SCREEN_Z_STEP | `1 << 12` | T |  |
 | src/text_measure.rs:69 | RichTextTheme.font_size | `18.0` | T |  |
 | src/text_measure.rs:70 | RichTextTheme.line_height | `1.25` | T |  |
 | src/text_measure.rs:72 | RichTextTheme.block_gap | `0.5` | ? |  |
@@ -2986,17 +2910,17 @@ Stays const: FIT_EPSILON (layout/math/id), DEFAULT_OVERSCAN (small index).
 | src/text_measure.rs:184 | MeasureScale.text_scale | `1.0` | T |  |
 | src/text_measure.rs:227 | CACHE_LIMIT | `8192` | T |  |
 
-Stays const: NavRepeat.elapsed (runtime state).
+Stays const: NavRepeat.elapsed (runtime state), TOAST_BOTTOM_PERCENT (opt-out: layout, with the column's node), TOAST_GAP (opt-out: layout, the column's own row gap).
 
 ### sf_ui_inventory (5: T 0, C 5, ? 0)
 
 Stays const: EPSILON (layout/math/id), BackdropDef.dim (opt-out: 1 = the slider's own value: an identity factor), BackdropDef.glow_strength (opt-out: 1 = the slider's own value: an identity factor), BackdropDef.glow_reach (opt-out: 1 = the slider's own value: an identity factor), BackdropDef.order (opt-out: 1 = the slider's own value: an identity factor).
 
-### sf_ui_screens (36: T 7, C 23, ? 6)
+### sf_ui_screens (48: T 7, C 35, ? 6)
 
 | Where | Name | Value | Cls | Note |
 |---|---|---|---|---|
-| src/demo.rs:418 | DemoCatalog.icons | `false` | ? | bool |
+| src/demo.rs:423 | DemoCatalog.icons | `false` | ? | bool |
 | src/inventory.rs:114 | InventoryGridStyle.cell | `Vec2::new(64.0, 64.0)` | ? |  |
 | src/inventory.rs:115 | InventoryGridStyle.gap | `4.0` | ? |  |
 | src/keybinds.rs:89 | LABEL_WIDTH | `200.0` | T |  |
@@ -3010,4 +2934,4 @@ Stays const: EPSILON (layout/math/id), BackdropDef.dim (opt-out: 1 = the slider'
 | src/saveload.rs:256 | THUMB | `(128.0, 72.0)` | ? |  |
 | src/widgets.rs:112 | ScreenColors.font_size | `18.0` | T |  |
 
-Stays const: COUNT (opt-out: fallback look; a theme sheet sets the sizes), SMALL (opt-out: fallback look, as above), NAME (opt-out: fallback look, as above), NUMBER (opt-out: fallback look, as above), GRID_WIDTH (opt-out: layout proportion of the shipped screen; a theme sheet may override it), HINTS (opt-out: layout capacity, inventory.md "Footer"), DEATH_WIDTH (opt-out: UI layout width, px), SCROLL_STRIP (opt-out: fallback look, as the Carry view's text sizes), SCROLL_THIN (opt-out: fallback look, as above), SCROLL_WIDE (opt-out: fallback look, as above), LEVEL_UP_WIDTH (opt-out: UI layout width, px), VALUE_WIDTH (opt-out: UI layout width, px), PAUSE_WIDTH (opt-out: UI layout width, px), REST_WIDTH (opt-out: UI layout width, px), HEADER_ROOM (opt-out: layout proportion of the shipped screen, as the views'), TAB_SIZE (opt-out: layout proportion, as above), BODY_WIDTH (opt-out: layout proportion of the shipped screen, as the Carry view's), STAGE_SHARE (opt-out: layout proportion, as above), COLUMN (opt-out: layout proportion, as above), GAP (opt-out: layout proportion, as above), DETAIL_STAGE (opt-out: layout proportion, as above), DETAIL_PICTURE (opt-out: layout proportion, as above), ROW_HEIGHT (opt-out: layout proportion, as above).
+Stays const: COUNT (opt-out: fallback look; a theme sheet sets the sizes), SMALL (opt-out: fallback look, as above), NAME (opt-out: fallback look, as above), NUMBER (opt-out: fallback look, as above), GRID_WIDTH (opt-out: layout proportion of the shipped screen; a theme sheet may override it), HINTS (opt-out: layout capacity, inventory.md "Footer"), WINDOW (opt-out: UI layout size, px), OPTIONS_WIDTH (opt-out: UI layout width, px), PREVIEW_WIDTH (opt-out: UI layout width, px), TEXT_MAX (opt-out: field capacity), DEATH_WIDTH (opt-out: UI layout width, px), SCROLL_STRIP (opt-out: fallback look, as the Carry view's text sizes), SCROLL_THIN (opt-out: fallback look, as above), SCROLL_WIDE (opt-out: fallback look, as above), LEVEL_UP_WIDTH (opt-out: UI layout width, px), NOTCH_PX (opt-out: a unit conversion, as the inventory's wheel), ARROW_PX (opt-out: a picture's resolution), VALUE_WIDTH (opt-out: UI layout width, px), PAUSE_WIDTH (opt-out: UI layout width, px), REST_WIDTH (opt-out: UI layout width, px), HEADER_ROOM (opt-out: layout proportion of the shipped screen, as the views'), TAB_SIZE (opt-out: layout proportion, as above), FACE (opt-out: UI layout), CYLINDER (opt-out: UI layout), PICK (opt-out: UI layout), SLOT (opt-out: UI layout), DOT (opt-out: UI layout), QUARTER_DEG (opt-out: a lock's quarter turn), BODY_WIDTH (opt-out: layout proportion of the shipped screen, as the Carry view's), STAGE_SHARE (opt-out: layout proportion, as above), COLUMN (opt-out: layout proportion, as above), GAP (opt-out: layout proportion, as above), DETAIL_STAGE (opt-out: layout proportion, as above), DETAIL_PICTURE (opt-out: layout proportion, as above), ROW_HEIGHT (opt-out: layout proportion, as above).

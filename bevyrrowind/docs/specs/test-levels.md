@@ -113,6 +113,9 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
 - **Headless runner:** framework side (`sf_level/tests/course.rs`, see the
   framework spec); `level.rs` tests check its `ledges.ron` copy matches ours.
 
+- **Known spells** (2026-12-22, `level/known.rs`): `player_known` are SPEL ids, learned once when the player's book is there,
+  the first selected; an id without a record is warned. First used by `spell-range` (scene `level-spell-range`, CB-25).
+
 | level | what | scene |
 |---|---|---|
 | `robe-walk` | the Balmora temple priest (own robe) walks a flat loop and fidgets at its corner; Fargoth (common robe) walks and Elone (extravagant robe) runs back and forth over a 15° ramp, a 1 m plateau and stairs (5 × 0.20/0.32); a table (30 kg) and three stacked crates (15 kg) | `level-robe-walk` (cloth PH-3) |
@@ -198,7 +201,7 @@ check IN-POSE. One piece per pose clip family with a baked loop, in a row 3 m ap
 (`seat.chair`), `furn_de_p_stool_01` (`seat.stool`), `furn_com_rm_bench_02` (`seat.bench`),
 `furn_velothi_prayer_stool_01` (`seat.floor`), `active_de_r_bed_01` (`bed.lie` + `seat.bed_edge`), `furn_de_bar_01`
 (`counter.bar`), and a greybox wall with a lean spot: a 1 cm mat without collider whose `interact: Some("mw/lean_wall")`
-indexes the base mod's unbound wall lean def there (`level/points.rs`, the generic `Object::interact` hook). Each
+indexes the base mod's unbound wall lean def there (`sf_level_bevy/src/points.rs`, the generic `Object::interact` hook). Each
 `placed` y lifts the model onto the floor (BG-212). `seat.chair.old` is not in the lab: it is a character style (old
 person) that no def or character selects. Fargoth (`ai: true`) visits the pieces through the walker host's `UseNear`
 (`level/pose_lab.rs`, stops `STOPS`, radius 1.5 m): kit `pose-lab.kit.ron`, `next` (Alt+5) the next stop, `stand`

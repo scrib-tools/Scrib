@@ -6,6 +6,7 @@
 //! - [`RestPlace`]: sleeping is not allowed in a `RESTING_IS_ILLEGAL` cell (Wait only; a bed still offers sleep,
 //!   `sf_rpg::rest`), as `OpenMW` `World::canRest` (`apps/openmw/mwworld/worldimp.cpp:2305`, commit `4e718b5`).
 //! - [`Rpg::set_player_cell`]: the name the dialogue's cell condition tests (`OpenMW` `World::getCellName`).
+//! - The title of a save (`mw_saves_bevy::menu`), after [`PlayerCellSystems`].
 //!
 //! A worldspace that is no Morrowind cell (a test level) gives `None` and the defaults (sleep allowed, no name).
 
@@ -23,12 +24,16 @@ use crate::rest::RestPlace;
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerCell(pub Option<CellHere>);
 
+/// [`PlayerCell`] and its followers are up to date (in `Update`).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PlayerCellSystems;
+
 /// After `rest::add` (it owns [`RestPlace`]).
 pub fn add(app: &mut App) {
     app.init_resource::<PlayerCell>()
         .init_resource::<PlayerPlace>()
         .init_resource::<RestPlace>()
-        .add_systems(Update, track_player_cell.run_if(resource_changed::<PlayerPlace>));
+        .add_systems(Update, track_player_cell.run_if(resource_changed::<PlayerPlace>).in_set(PlayerCellSystems).after(sf_world_bevy::place::track_player_place));
 }
 
 /// The worldspace and, outside, the grid square: what the record depends on.

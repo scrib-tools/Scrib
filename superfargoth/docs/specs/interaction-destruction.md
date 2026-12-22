@@ -401,7 +401,7 @@ not needed (a light body's impulse is small already).
 
 **Shell** (IN4b, `sf_interaction_bevy` `impact.rs`, `physics` feature, `FixedUpdate`, `.after(PhysicsSystems::Step)
 .before(DestroySystems::Damage)`; no ordering cycle: nothing orders `Damage` before `Step`; in the game `Step` already runs after `Apply` through
-`DoorSystems::Commit` -> `door_body::move_bodies` (`mw_interaction_bevy` `lib.rs:187`), and debris and the game's
+`DoorSystems::Commit` -> `door_body::move_bodies` (`sf_interaction_bevy`), and debris and the game's
 `apply_breaks` (`mw_rpg_bevy` `breakable.rs:82`) run after `Release`, so they stay after `Step` too):
 
 - **This step's events only.** `PhysicsEvents` (`sf_physics_bevy` `lib.rs:168`) holds the whole frame's steps and is

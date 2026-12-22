@@ -13,15 +13,15 @@
 //!   when it leaves (also on a discard). `mw.rules.interaction.sit` off (Classic) indexes no
 //!   furniture; flipping it live removes or re-inserts the resident furniture.
 //! - **Doors** ([`door`]): a hook on the Door class spawns a swing door's (not a travel-door exit)
-//!   visuals under a [`DoorPivot`] (at its rest state while outside R0) and, in R0, indexes it
+//!   visuals under a `DoorPivot` (at its rest state while outside R0) and, in R0, indexes it
 //!   with `mw_interaction::door_def`, lists its body as kinematic and restores its saved rest
 //!   state (`DoorRest`); the shell's `Doors`
 //!   registers and swings it, and each toggle writes its rest state to the placement overlay
 //!   (owner `door`). Log: `interact: N swing doors indexed in <worldspace> cell (x, y, z)`.
-//! - **Door bodies** ([`door_body`]): each swing step of the shell (`DoorMoved`) moves the door's
-//!   kinematic body to the leaf (a restored rest teleports it, also for a body inserted later),
+//! - **Door bodies** (the shell's `door_body`; [`door`] lists each resident swing door in its
+//!   `DoorBodies`): each swing step of the shell (`DoorMoved`) moves the door's kinematic body to the leaf (a restored rest teleports it, also for a body inserted later),
 //!   a step whose leaf would overlap a character's capsule is held (the door pauses in their path),
-//!   and the [`DoorPivot`] follows the body's interpolated pose each frame (the shell's leaf
+//!   and the `DoorPivot` follows the body's interpolated pose each frame (the shell's leaf
 //!   without physics).
 //! - **Player user** ([`input`]): the player body gets an `InteractionUser` (`PLAYER`, the live
 //!   `interact.claim.priority_player`, no tags), so the seat default (`IN2b2`) seats it.
@@ -98,7 +98,6 @@ pub mod carry;
 pub mod data;
 pub mod debris;
 pub mod door;
-pub mod door_body;
 pub mod held;
 pub mod index;
 pub mod input;
@@ -167,7 +166,7 @@ pub use bash::{BashSwitch, OrganicContainers};
 pub use breakable::{BreakSettings, BreakablesTable};
 pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
-pub use door::{DoorHook, DoorPivot, DoorPivots, SwingDoor, SwingDoors, TravelDoors};
+pub use door::{DoorHook, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
 pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
@@ -245,7 +244,6 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(Update, (light::follow_changes, light::apply_anchors).chain().after(LightSystems))
         .init_resource::<ResidentFurniture>()
         .init_resource::<index::IndexLog>()
-        .init_resource::<DoorPivots>()
         .init_resource::<SwingDoors>()
         .init_resource::<door::SwingDoorLog>()
         .init_resource::<Focus>()
@@ -257,7 +255,6 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(PostStartup, input::lint_lists)
         .add_systems(RunFixedMainLoop, input::latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
         .add_systems(FixedUpdate, input::list_open.after(InteractionSystems::Focus))
-        .add_observer(door::forget_pivot)
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
         .add_systems(FixedUpdate, index::follow_rested.after(sf_interaction_bevy::FurnitureSystems::Rest))
         .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))
@@ -277,10 +274,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(
             Update,
             report::log_reports.after(sf_interaction_bevy::SeatSystems::Request).after(sf_interaction_bevy::RestSystems),
-        )
-        .add_systems(FixedUpdate, door_body::block_sweeps.after(DoorSystems::Plan).before(DoorSystems::Commit))
-        .add_systems(FixedUpdate, door_body::move_bodies.after(DoorSystems::Commit).before(PhysicsSystems::Step))
-        .add_systems(Update, (door_body::pose_new_bodies, door_body::follow_pivots).chain().after(PhysicsSystems::Stream));
+        );
     noise::add(app);
     debris::add(app);
     reset::add(app);

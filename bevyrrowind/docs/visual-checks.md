@@ -261,6 +261,9 @@ IN-LIFE | PASS (owner 2026-12-08; a shield clips the face in a yawn: BG-261) | [
 LW-7 | PASS 2026-12-01 (Q4 not tried; BG-152, BG-153 seen) | [crime](visual-checks/crime.md) | Stolen goods: a held Take of an item Arrille owns files a theft; Arrille refuses to buy it back and takes it; an honest item still sells (LW-WIRE, LW-WIRE2; 2026-12-01)
 LW-8 | PASS 2026-12-01 | [crime](visual-checks/crime.md) | Arrest in Balmora: with a console bounty a guard offers pay / jail / resist; paying takes gold, jail fades to the prison and releases; a Sadrith Mora guard ignores Balmora's bounty (LW14b, LW15b; 2026-12-01)
 PM-1 | confirmed with follow-up (2026-10-30: mouse sliders, mute icon, Main menu button) | [player-ui](visual-checks/player-ui.md) | Escape menu and options (volume live and saved)
+SV-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Automatic saves by time, door and rest, and their four Gameplay options (release start)
+SV-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Saves titled by the town, region or house you stand in (release start)
+SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: Quit, Main menu and the window's X save first, Continue resumes there (release start)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
 MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over grey boxes, not Morrowind/OpenMW) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
@@ -296,6 +299,7 @@ NS-3 | confirmed with follow-up (owner 2026-11-17: moonrise, per-moon glows; ope
 SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewport fix; crouch/NPC/1P not reported; small creatures leave no trace) | [weather-sky](visual-checks/weather-sky.md) | Legs and bodies carve deep snow (depth view from below): Skaal Village `surface set snow 1`, wade, crouch, NPC passing, first person
 RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
+CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
 CB-5b | awaiting owner | [combat](visual-checks/combat.md) | First-person attack look limits: the view stops ~45 deg off the body mid-swing, released at recovery; view model on and off (scene level-arena, 2026-11-10)

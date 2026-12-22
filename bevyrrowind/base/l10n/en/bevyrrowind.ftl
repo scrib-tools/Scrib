@@ -20,6 +20,7 @@ keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
 keybind-gameplay-toggle_view = Toggle POV
 keybind-gameplay-inventory = Inventory
+keybind-gameplay-character = Character
 keybind-gameplay-attack = Attack
 keybind-gameplay-heavy_attack = Heavy Attack
 keybind-gameplay-guard = Guard
@@ -143,6 +144,17 @@ set-combat-hud-enemy-bars-desc = Shows a health bar over the enemy you fight, an
 set-combat-hud-poise = Enemy Poise Meter
 set-combat-hud-poise-desc = Shows how close an enemy is to being staggered, under its health bar.
 
+## Automatic saves (base/ui/options.ron; tunables `save.*`).
+set-autosave-interval = Autosave Every (Minutes)
+set-autosave-interval-desc = Minutes of play between automatic saves. 0 turns the timed saves off.
+set-autosave-travel = Autosave on Travel
+set-autosave-travel-desc = Saves when you arrive through a door or a journey.
+set-autosave-rest = Autosave on Rest
+set-autosave-rest-desc = Saves when you finish resting or waiting.
+set-autosave-exit = Save on Quit
+set-autosave-exit-desc = Saves when you quit or go back to the main menu.
+load-player-unread = This version cannot read your character's name and race. They stay in your saves.
+
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.
 
@@ -253,7 +265,6 @@ saves-stamp = Saved { $date } UTC
 saves-duration-hour = { $n } h
 saves-duration-minute = { $n } min
 saves-duration-second = { $n } s
-saves-place-exterior = Vvardenfell
 saves-cant-save = Can't save now
 saves-cant-load = Can't load during a transition
 saves-delete-failed = Delete failed: { $error }
@@ -299,8 +310,16 @@ main-menu-quit = Quit
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
 pause-level-up = Level up
+pause-character = Character
 pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
+pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
+pause-confirm-quit = Quit the game? Unsaved progress will be lost.
+pause-confirm-quit-saves = Quit the game? Your game is saved first.
+## Notices while leaving (mw_exterior_bevy leave.rs).
+leave-saving = Saving...
+leave-not-saved = Your game could not be saved. Leave again to go without saving.
+leave-went-unsaved = Your game was not saved when you left.
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died
@@ -478,3 +497,16 @@ spell-no-magicka = You do not have enough magicka.
 spell-silenced = You are silenced.
 spell-recharging = You have already used that power today.
 spell-failed = The spell failed.
+
+# The character window (mw_rpg_bevy::character_sheet; sections: records/character_sheet.ron).
+character-condition = Condition
+character-attributes = Attributes
+character-misc = Miscellaneous skills
+character-pool = { $now } / { $max }
+character-detail-next = { $percent }% of the way to { $next }
+character-detail-level = { $now } of { $total } skill increases towards level { $next }
+character-detail-changed = { $value } now, { $base } without effects
+
+# The map (mw_rpg_bevy::map_ui).
+map-none = There is no map of this place.
+map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map

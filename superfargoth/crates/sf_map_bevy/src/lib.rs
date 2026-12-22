@@ -7,14 +7,14 @@
 //!   `Region` shape reveals nothing.
 //! - **In:** [`MapCommandMsg`] wraps [`MapCommand`] (the orphan rule forbids a `Message` impl on the
 //!   core type); the game's systems write it. [`MapExplorers`] holds where each player stands, one
-//!   [`MapExplorer`] per player, set by the game each tick.
+//!   [`MapExplorer`] per player, set by the game when the player moves.
 //! - **The system** [`apply_map`] runs in `FixedUpdate` ([`MapSystems`]): it applies the commands in
 //!   the order written, then sends `Explore` for each explorer in player order (the core itself
 //!   ignores a move under `map.reveal.step_m`). Every command answers with a [`MapCommandDone`]
 //!   (the error, or for a pin added the id it got); every new discovery is one
 //!   [`PlaceDiscoveredMsg`].
 //! - **Tunables:** [`TUNABLES`] (`map.*`) bound into [`MapSettings`], live where the def says so.
-//! - **Save:** [`map_section`], the `sf/map` provider (module [`save`]).
+//! - **Save:** [`map_section`], the `sf/map` provider, and [`forget_map`], its reset (module [`save`]).
 
 use std::collections::BTreeMap;
 
@@ -33,7 +33,7 @@ pub mod save;
 #[cfg(test)]
 mod tests;
 
-pub use save::{MAP_SECTION_ORDER, map_section};
+pub use save::{MAP_SECTION_ORDER, forget_map, map_section};
 pub use sf_map::TUNABLES;
 
 /// The core's host state as a resource; also what travel asks (module docs).
@@ -66,8 +66,8 @@ pub struct MapExplorer {
     pub at: Vec2,
 }
 
-/// Every explorer, by player (the stamp order). The game sets each player's place every tick, or on
-/// a teleport; an interior is a layer the book does not know and stamps nothing.
+/// Every explorer, by player (the stamp order). The game sets a player's place when it changes and removes a player
+/// that is on no map (indoors).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct MapExplorers(BTreeMap<PlayerId, MapExplorer>);
 
@@ -83,6 +83,23 @@ impl MapExplorers {
     pub fn iter(&self) -> impl Iterator<Item = &MapExplorer> {
         self.0.values()
     }
+}
+
+/// A spot on a layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapSpot {
+    pub layer: MapLayerId,
+    pub at: Vec2,
+}
+
+/// What a map marks for the player at this machine, whatever draws it (a screen, a paper in the hands, a compass). Not
+/// saved.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MapMarks {
+    /// Where the player is, or was last seen on a map (indoors: where they went in). The game writes it.
+    pub here: Option<MapSpot>,
+    /// The one place to go to. Whoever knows it writes it (a tracked quest, a script); `None` shows nothing.
+    pub target: Option<MapSpot>,
 }
 
 /// A [`MapCommand`] for [`apply_map`].
@@ -125,6 +142,7 @@ impl Plugin for MapPlugin {
             .add_message::<MapCommandDone>()
             .init_resource::<MapRevealRes>()
             .init_resource::<MapExplorers>()
+            .init_resource::<MapMarks>()
             .init_resource::<MapSettings>()
             .add_systems(FixedUpdate, apply_map.in_set(MapSystems).run_if(resource_exists::<MapBookRes>));
         bind!(app, REVEAL_CELL_M, reveal_cell_m);
@@ -137,6 +155,11 @@ impl Plugin for MapPlugin {
         bind!(app, SHARED_REVEAL, shared_reveal);
         bind!(app, MAX_MAGNIFY, max_magnify);
         bind!(app, LABEL_GAP_PX, label_gap_px);
+        bind!(app, RESIDENT_TILES, resident_tiles);
+        bind!(app, OPEN_SPAN_M, open_span_m);
+        bind!(app, PAN_STEP, pan_step);
+        bind!(app, ZOOM_STEP, zoom_step);
+        bind!(app, MARK_PX, mark_px);
     }
 }
 
@@ -147,7 +170,8 @@ pub struct MapOut<'w> {
     discovered: MessageWriter<'w, PlaceDiscoveredMsg>,
 }
 
-/// Applies the commands in the order written, then stamps every explorer in player order.
+/// Applies the commands in the order written, then stamps every explorer in player order. Nothing asked, nobody moved: it
+/// returns at once. [`MapRevealRes`] is marked changed exactly when a command was applied or an explorer stamped.
 #[allow(clippy::needless_pass_by_value, reason = "Bevy system parameters")]
 pub fn apply_map(
     book: Res<MapBookRes>,
@@ -158,9 +182,15 @@ pub fn apply_map(
     mut commands: MessageReader<MapCommandMsg>,
     mut io: MapOut,
 ) {
+    // A replaced state (a load) or book: whoever stands still stamps it too.
+    if commands.is_empty() && !explorers.is_changed() && !state.is_changed() && !book.is_changed() {
+        return;
+    }
+    let mut changed = !commands.is_empty();
+    let map = &mut state.bypass_change_detection().0;
     let ctx = MapCtx { book: &book.0, params: &settings.0, raster: raster.as_ref().map_or(&NoRaster, |r| &*r.0) };
     for MapCommandMsg(command) in commands.read() {
-        let (result, pin) = match state.0.apply(command.clone(), &ctx) {
+        let (result, pin) = match map.apply(command.clone(), &ctx) {
             Ok(out) => {
                 io.discovered.write_batch(out.discovered.into_iter().map(PlaceDiscoveredMsg));
                 (Ok(()), out.pin)
@@ -170,9 +200,15 @@ pub fn apply_map(
         io.done.write(MapCommandDone { command: command.clone(), result, pin });
     }
     for e in explorers.iter() {
+        let last = |m: &MapReveal| m.player(e.player).map(|p| p.last_stamp.as_ref().map(|s| s.1));
+        let before = last(map);
         let cmd = MapCommand::Explore { player: e.player, layer: e.layer.clone(), at: e.at };
-        if let Ok(out) = state.0.apply(cmd, &ctx) {
+        if let Ok(out) = map.apply(cmd, &ctx) {
             io.discovered.write_batch(out.discovered.into_iter().map(PlaceDiscoveredMsg));
         }
+        changed |= last(map) != before;
+    }
+    if changed {
+        state.set_changed();
     }
 }

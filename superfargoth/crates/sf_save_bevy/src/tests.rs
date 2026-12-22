@@ -1039,6 +1039,8 @@ fn a_refused_autosave_stays_pending_until_it_can_save() {
     let dir = tempfile::tempdir().unwrap();
     let (mut a, _) = new_game(dir.path());
     a.insert_resource(Time::<Virtual>::default());
+    // The tunable's own value is bound in the first frame.
+    a.update();
     a.world_mut().resource_mut::<Autosave>().interval = Some(Duration::from_secs(10));
     a.world_mut().resource_mut::<SaveGate>().can_save =
         Some(Arc::new(|w: &World, _| if w.resource::<Globals>().0.contains_key("enemies") { Err("enemies nearby".into()) } else { Ok(()) }));

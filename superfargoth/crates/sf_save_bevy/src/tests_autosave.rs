@@ -83,3 +83,111 @@ fn autosaves_rotate_among_themselves_and_never_replace_a_manual_save() {
     assert_eq!(list.iter().filter(|e| e.reason == SaveReason::Auto).count(), keep);
     assert_eq!(list.iter().filter(|e| e.reason == SaveReason::Manual).count(), 1);
 }
+
+/// A tunable's value from the console, applied.
+fn set(a: &mut App, name: &str, value: &str) {
+    a.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    a.update();
+}
+
+/// `min` minutes of play in one frame, then how many saves came out of it.
+fn play_minutes(a: &mut App, min: u64) -> usize {
+    a.world_mut().resource_mut::<Time<Virtual>>().advance_by(Duration::from_secs(min * 60));
+    a.update();
+    // No time passes in the next frame.
+    a.world_mut().resource_mut::<Time<Virtual>>().advance_by(Duration::ZERO);
+    a.update();
+    drain::<SaveDone>(a).len()
+}
+
+#[test]
+fn the_interval_is_a_tunable_and_zero_turns_the_timer_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.insert_resource(Time::<Virtual>::default());
+    a.add_plugins(TunablesPlugin);
+    a.update();
+    assert_eq!(play_minutes(&mut a, 9), 0);
+    assert_eq!(play_minutes(&mut a, 1), 1, "every 10 minutes by default");
+    set(&mut a, "save.autosave.interval_min", "3");
+    assert_eq!(play_minutes(&mut a, 3), 1);
+    set(&mut a, "save.autosave.interval_min", "0");
+    assert_eq!(a.world().resource::<Autosave>().interval, None);
+    assert_eq!(play_minutes(&mut a, 600), 0, "off");
+    a.world_mut().write_message(AutosaveTrigger::Rest);
+    a.update();
+    a.update();
+    assert_eq!(drain::<SaveDone>(&mut a).len(), 1, "the triggers have their own switches");
+}
+
+#[test]
+fn how_many_are_kept_is_a_tunable() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.add_plugins(TunablesPlugin);
+    a.update();
+    set(&mut a, "save.autosave.keep", "1");
+    set(&mut a, "save.quick.keep", "4");
+    for _ in 0..6 {
+        save(&mut a, SaveRequest::quick());
+        save(&mut a, SaveRequest::slot(SaveReason::Auto));
+    }
+    let list = SlotDir::world(dir.path(), SaveMode::Single, a.world().resource::<SaveSession>().world_id).list(&StdFs);
+    let of = |reason| list.iter().filter(|e| e.reason == reason).count();
+    assert_eq!((of(SaveReason::Auto), of(SaveReason::Quick)), (1, 4));
+}
+
+/// Fewer kept than there are: the next automatic save removes older automatic ones, never a manual save or itself.
+#[test]
+fn keeping_fewer_never_removes_a_manual_save_or_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.add_plugins(TunablesPlugin);
+    a.update();
+    let manual: Vec<_> = (0..3).map(|_| save(&mut a, SaveRequest::slot(SaveReason::Manual)).path).collect();
+    for reason in [SaveReason::Auto, SaveReason::Quick] {
+        set(&mut a, "save.autosave.keep", "5");
+        set(&mut a, "save.quick.keep", "5");
+        let old: Vec<_> = (0..2).map(|_| save(&mut a, SaveRequest::slot(reason)).path).collect();
+        for name in ["save.autosave.keep", "save.quick.keep"] {
+            // Below the range too: one stays whatever is asked.
+            set(&mut a, name, "1");
+            set(&mut a, name, "0");
+        }
+        assert!(old.iter().all(|p| p.exists()), "changing the setting deletes nothing");
+        let new = save(&mut a, SaveRequest::slot(reason)).path;
+        assert!(new.exists() && !old.iter().any(|p| p.exists()), "{reason}");
+    }
+    assert!(manual.iter().all(|p| p.exists()));
+}
+
+#[test]
+fn a_run_without_automatic_saves_writes_only_what_the_player_asks_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.insert_resource(Time::<Virtual>::default());
+    a.world_mut().resource_mut::<Autosave>().enabled = false;
+    a.world_mut().write_message(AutosaveTrigger::Travel);
+    a.world_mut().write_message(AutosaveTrigger::Rest);
+    assert_eq!(play_minutes(&mut a, 60), 0);
+    assert_eq!(a.world().resource::<SaveSession>().world_id, 0, "nothing was written");
+    save(&mut a, SaveRequest::quick());
+}
+
+/// An autosave asked for while a load waits for its cut would save the world being left, or the one just loaded.
+#[test]
+fn a_load_under_way_drops_an_autosave() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let quick = save(&mut a, SaveRequest::quick()).path;
+    a.insert_resource(LoadTransition { begin: Some(Arc::new(|_: &mut World| {})) });
+    a.world_mut().write_message(LoadRequest::path(quick));
+    a.update();
+    assert!(load_pending(a.world()));
+    a.world_mut().write_message(AutosaveTrigger::Rest);
+    a.update();
+    assert!(apply_pending_load(a.world_mut()));
+    a.update();
+    a.update();
+    assert!(drain::<SaveDone>(&mut a).is_empty());
+}

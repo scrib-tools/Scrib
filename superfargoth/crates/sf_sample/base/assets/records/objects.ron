@@ -1,0 +1,30 @@
+// The kinds of object a level can place (`interact: Some("<id>")` in levels/*.ron) and the verbs they offer.
+// One more kind is one more `sf.interact.def`. Fields: superfargoth/docs/specs/interaction-data.md.
+[
+  define(kind: "sf.interact.verb", id: "relight", value: (label: "Turn on")),
+  define(kind: "sf.interact.verb", id: "snuff", value: (label: "Turn off")),
+  define(kind: "sf.interact.verb", id: "open", value: (label: "Open")),
+  define(kind: "sf.interact.verb", id: "close", value: (label: "Close")),
+
+  // A lamp: `radius_m` and `intensity` of its light, whether it starts lit, and where the light sits on the object.
+  define(kind: "sf.interact.def", id: "sample/lamp", value: (
+    slots: { "light": Some((
+      kind: Light((radius_m: 8.0, intensity: 1.0, lit_default: false)),
+      local: (translation: (0.0, 1.4, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+      verb: "snuff", requires: (all: ["lit"]),
+    )) },
+    verbs: { "relight": Some((requires: Some((none: ["lit"])))) },
+  )),
+
+  // A door 1.2 m wide: `hinge` is the point it turns about, from the middle of its bottom, so a door of another width
+  // is another kind. `local` is the middle of the leaf; `both_ways` swings it away from whoever opens it. How long the
+  // swing takes: `interact.door.swing_s` in tunables.ron.
+  define(kind: "sf.interact.def", id: "sample/door", value: (
+    slots: { "leaf": Some((
+      kind: Door((hinge: (-0.6, 0.0, 0.0), axis: (0.0, 1.0, 0.0), open_deg: 90.0, both_ways: true, close_behind: false)),
+      local: (translation: (0.0, 1.1, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+      verb: "close", requires: (all: ["door.open"]),
+    )) },
+    verbs: { "open": Some((requires: Some((none: ["door.open"])))) },
+  )),
+]

@@ -1,0 +1,165 @@
+//! Objects to use: which of them the player faces, the key, and the prompt for the HUD. What a use does is the engine's
+//! (`sf_interaction_bevy`); which objects there are is the level's `interact` and `records/objects.ron`.
+
+use bevy::prelude::*;
+use sf_action::ActionClass;
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_controller::ProbeQuery;
+use sf_coords::WorldPos;
+use sf_ids::PlayerKey;
+use sf_interaction_bevy::sf_interaction::data::Vocabulary;
+use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, UserKey};
+use sf_interaction_bevy::{
+    ActivateCommand, ActivationSystems, Door, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
+    InteractionUser, PlayerFocus, rebuild_interaction_data,
+};
+use sf_level::Level;
+use sf_physics::{BodyId, Layer};
+use sf_physics_bevy::Physics;
+use sf_script_bevy::{PLAYER, ScriptsPlugin};
+use sf_ui_bevy::UiLocalizer;
+use sf_ui_screens::{HudView, ScreenSystems, UsePrompt};
+use sf_world::PlacementId;
+use sf_world_bevy::ActiveWorldspace;
+
+use crate::{Content, Feel, controls};
+
+/// The state tag the engine keeps on a light that is on; records test it in `requires`.
+const LIT: &str = "lit"; // content: code (the engine's light state)
+/// The same for a door that is open or opening.
+const DOOR_OPEN: &str = "door.open"; // content: code (the engine's door state)
+
+/// A level object that names a kind (`interact`).
+pub(crate) struct Usable {
+    /// Its place in the level's `objects`.
+    pub object: usize,
+    pub placement: PlacementId,
+    frame: Frame,
+    min: Vec3,
+    max: Vec3,
+    pub body: Option<BodyId>,
+}
+
+#[derive(Resource)]
+pub(crate) struct Usables(pub Vec<Usable>);
+
+impl Usables {
+    fn new(level: &Level) -> Self {
+        let named = level.objects.iter().enumerate().filter(|(_, o)| o.interact.is_some());
+        Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), point)| {
+            let vertices = object.mesh().positions;
+            let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
+            Usable {
+                object: i,
+                placement: point.placement,
+                frame: point.object,
+                min: corner(Vec3::min),
+                max: corner(Vec3::max),
+                body: None,
+            }
+        }).collect())
+    }
+
+    pub fn set_body(&mut self, object: usize, body: BodyId) {
+        if let Some(u) = self.0.iter_mut().find(|u| u.object == object) {
+            u.body = Some(body);
+        }
+    }
+}
+
+pub(crate) fn user(settings: &InteractionSettings) -> InteractionUser {
+    InteractionUser { user: UserKey::Player(PlayerKey(1)), actor: PLAYER, priority: settings.0.priority_player, tags: std::iter::empty().collect() }
+}
+
+pub(crate) fn add(app: &mut App, content: &Content) {
+    app.add_plugins((ScriptsPlugin, InteractionPlugin));
+    let mut words = Vocabulary::default();
+    words.tags.extend([LIT, DOOR_OPEN].map(str::to_owned));
+    rebuild_interaction_data(app.world_mut(), &content.records, &words);
+    for issue in app.world().resource::<InteractionData>().issues() {
+        warn!("{issue:?}");
+    }
+    sf_level_bevy::points::add(app, &content.level);
+    app.insert_resource(Usables::new(&content.level))
+        .init_resource::<HudView>()
+        .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
+        .add_systems(FixedUpdate, press.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
+        .add_systems(Update, prompt.after(ActivationSystems::Default).before(ScreenSystems::Sync));
+}
+
+/// How well `u`, now at `place`, can be used from here, and its nearest point; `None` out of reach or not in front.
+fn score(u: &Usable, place: &Frame, body: &ActionBody, feel: &Feel) -> Option<(f32, Vec3)> {
+    let ground = WorldPos::ORIGIN.delta_f32(body.loco.position);
+    let chest = ground + Vec3::Y * (0.5 * feel.height);
+    let nearest = place.translation + place.rotation * (place.rotation.inverse() * (chest - place.translation)).clamp(u.min, u.max);
+    let to = nearest - ground.with_y(nearest.y.clamp(ground.y, ground.y + feel.height));
+    let gap = (to.length() - feel.radius).max(0.0);
+    let facing = sf_controller::forward(body.loco.motion.yaw);
+    let angle = to.with_y(0.0).try_normalize().map_or(0.0, |d| facing.angle_between(d));
+    (gap <= feel.use_reach && angle <= feel.use_angle.to_radians()).then(|| (angle.cos() / (1.0 + gap), nearest))
+}
+
+/// What each player faces within reach, and their key: the engine's focus picks among them.
+#[allow(clippy::too_many_arguments)] // system parameters
+fn aim(
+    feel: Res<Feel>,
+    settings: Res<InteractionSettings>,
+    usables: Res<Usables>,
+    doors: Res<Doors>,
+    active: Res<ActiveWorldspace>,
+    physics: Res<Physics>,
+    players: Query<(&ActionCharacter, &ActionBody, &InteractionUser)>,
+    mut candidates: MessageWriter<FocusCandidates>,
+    mut keys: MessageWriter<InteractInput>,
+) {
+    let world = active.0.as_ref().and_then(|ws| physics.world(ws));
+    for (character, body, user) in &players {
+        let chest = body.loco.position.offset(Vec3::Y * (0.5 * feel.height));
+        // Nothing solid but the object itself stands between.
+        let seen = |u: &Usable, point: Vec3| {
+            let to = point - WorldPos::ORIGIN.delta_f32(chest);
+            let Some(dir) = to.try_normalize() else { return true };
+            let hit = world.and_then(|w| w.probe(Layer::STATIC).cast(&ProbeQuery::ray(chest, dir, to.length())));
+            hit.is_none_or(|(body, _)| Some(body) == u.body)
+        };
+        let command = &character.command;
+        let key = Button {
+            down: command.held(ActionClass::Interact),
+            pressed: command.buttons.pressed.contains(ActionClass::Interact),
+            released: command.released(ActionClass::Interact),
+        };
+        let faced = usables.0.iter().filter_map(|u| {
+            // A door is where its leaf is.
+            let place = doors.get(u.placement).map_or(u.frame, Door::leaf);
+            score(u, &place, body, &feel).filter(|(_, at)| seen(u, *at)).map(|(s, _)| (u.placement, s))
+        });
+        candidates.write(FocusCandidates {
+            player: user.user,
+            candidates: faced.collect(),
+            held: key.down,
+            priority: settings.0.priority_player,
+            tags: user.tags.clone(),
+        });
+        let input = GestureInput { use_btn: key, ..GestureInput::default() };
+        keys.write(InteractInput { player: user.user, input, class_verb: None, class_second: None });
+    }
+}
+
+fn press(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, mut out: MessageWriter<ActivateCommand>) {
+    out.write_batch(users.iter().filter_map(|u| focus.get(u.user)?.gesture_command(u.user, u.actor)));
+}
+
+fn prompt(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, data: Res<InteractionData>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+    let prompt = users.iter().find_map(|u| {
+        let state = focus.get(u.user)?;
+        let verb = state.verbs().get(state.slots().primary?)?.verb;
+        let words = data.vocabulary();
+        let key = format!("verb-{}", words.verb_name(verb)?);
+        let verb = strings.0.text(&key).or_else(|| words.label(verb).map(str::to_owned))?;
+        // The action layer has no say here: a press always reaches `press`.
+        Some(UsePrompt { verb, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })
+    });
+    if hud.prompt != prompt {
+        hud.prompt = prompt;
+    }
+}

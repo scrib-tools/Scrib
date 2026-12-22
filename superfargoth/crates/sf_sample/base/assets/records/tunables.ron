@@ -1,0 +1,16 @@
+// The character's shape and speeds, the camera, what it uses. Names, units and ranges: `src/tunables.rs`; `interact.*`
+// are the engine's own (`sf_interaction_bevy`).
+[
+  define(kind: "sf.tunable", id: "sample.body.height_m", value: (value: "1.8", source: "guess: an adult")),
+  define(kind: "sf.tunable", id: "sample.body.radius_m", value: (value: "0.3", source: "guess: an adult's shoulders")),
+  define(kind: "sf.tunable", id: "sample.move.walk_mps", value: (value: "1.6", source: "guess: the framework's gait table")),
+  define(kind: "sf.tunable", id: "sample.move.run_mps", value: (value: "4.5", source: "guess: the framework's gait table")),
+  define(kind: "sf.tunable", id: "sample.move.sprint_mps", value: (value: "7", source: "guess: the framework's gait table")),
+  define(kind: "sf.tunable", id: "sample.move.jump_height_m", value: (value: "1", source: "guess: the framework's character default")),
+  define(kind: "sf.tunable", id: "sample.move.gravity_mps2", value: (value: "18", source: "guess: a short jump arc; 9.81 is the real one")),
+  define(kind: "sf.tunable", id: "sample.camera.distance_m", value: (value: "3.5", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.use.reach_m", value: (value: "0.9", source: "guess: an arm and a small step")),
+  define(kind: "sf.tunable", id: "sample.use.angle_deg", value: (value: "50", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.lamp.lumens", value: (value: "20000", source: "guess: seen at dusk, not a real bulb")),
+  define(kind: "sf.tunable", id: "interact.door.swing_s", value: (value: "0.6", source: "guess: a light inner door")),
+]

@@ -1,6 +1,6 @@
 // The world map (builtin mod `mw`; superfargoth map.md "Map bake", ui-adapter.md "Map (MAP5)"): the layer, its styles, the kinds
 // of place and the rules that say which named exterior cell is which kind. Everything here is data: save the file, re-run
-// `bevyrrowind bake --only map`, and the map changes; a mod adds a style, a kind or a rule with its own record.
+// `bevyrrowind bake --only-map`, and the map changes; a mod adds a style, a kind or a rule with its own record.
 //
 // `sf.map.layer`: one map surface. A zero `bounds_m` takes the exterior's land bounds; `m_per_px` is the finest tile resolution.
 // `sf.map.style`: the look. `color`: Height stops (metres, colour) or Macro / Layers / Regions. Light azimuth is degrees clockwise

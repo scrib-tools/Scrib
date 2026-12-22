@@ -31,12 +31,14 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | States, when each applies, blends between them, body corrections (lean, look, feet) | none (a file each) | `bevyrrowind/base/animation/graphs/*.animgraph.ron` (words: `animation.md` "Short notation") |
 | Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |
 | The sword moveset (attacks, windows, costs), the sparring dummy's schedule | none (a file each) | `bevyrrowind/base/combat/movesets/sword_1h.ron`, `base/combat/sparring.ron` |
+| Which moveset and which draw and sheathe clips a held weapon type plays | none (a table; one more class = one more row) | `bevyrrowind/base/combat/weapon_classes.ron` |
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
+| How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works

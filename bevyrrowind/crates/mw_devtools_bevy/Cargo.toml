@@ -88,6 +88,7 @@ sf_console_bevy = { workspace = true, features = ["overlay"] }
 # The test scene kit panel (scene runs) and its Features tab (test-scene-kit.md).
 sf_scenekit_bevy.workspace = true
 sf_travel.workspace = true
+sf_map.workspace = true
 sf_tunables_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).

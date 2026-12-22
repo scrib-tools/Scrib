@@ -98,6 +98,12 @@ pub fn register_map_kinds(db: &mut RecordDb) -> Result<(), sf_records::RecordErr
     mw_world::map::register_kinds(db)
 }
 
+/// Registers how projectiles fly (`sf.combat.projectile`).
+pub fn register_projectile_kind(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
+    use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+    db.register_serde::<ProjectileSpec>(PROJECTILE_KIND)
+}
+
 /// A record store holding only the builtin mod's records ([`RECORD_FOLDERS`], source `mw`): the presets for
 /// apps loaded without a profile (viewers, tests), and the shipped levels' reference.
 pub fn base_record_db() -> RecordDb {
@@ -121,6 +127,8 @@ pub fn base_record_db() -> RecordDb {
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
+    sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
+    register_projectile_kind(&mut db).expect("projectile kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -536,6 +544,9 @@ impl ContentAdapter for MwAdapter {
         register_map_kinds(db).expect("map kinds register once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
+        sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
+        // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
+        register_projectile_kind(db).expect("projectile kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

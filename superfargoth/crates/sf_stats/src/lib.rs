@@ -11,6 +11,7 @@
 //! framework consumers must find.
 
 mod ops;
+pub mod page;
 mod rules;
 mod save;
 mod sheet;

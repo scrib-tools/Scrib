@@ -29,6 +29,7 @@
 //! before the step and mirrors it to the camera's `LockOn`; [`LockMarkerPlugin`] ([`marker`])
 //! draws the screen-space dot on the locked target. Enemy bars ([`bars`], C30): [`EnemyBarsPlugin`]
 //! picks the enemy whose health bar the HUD shows (lock, swing aim, last hit) and the boss bar.
+//! Projectiles ([`projectile`], C8a): [`projectile::SfProjectilePlugin`] flies them after the step.
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -50,6 +51,7 @@ pub mod feel;
 pub mod lock;
 pub mod marker;
 pub mod npc;
+pub mod projectile;
 pub mod settings;
 pub mod strike;
 #[cfg(test)]
@@ -59,11 +61,15 @@ mod tests_bar_nodes;
 #[cfg(test)]
 mod tests_bars;
 #[cfg(test)]
+mod tests_burst;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
 #[cfg(test)]
 mod tests_npc;
+#[cfg(test)]
+mod tests_projectile;
 #[cfg(test)]
 mod tests_settings;
 
@@ -86,6 +92,12 @@ pub enum CombatSystems {
     Stats,
     /// Vitals, sweeps, contacts, outcomes, reactions and hit-stop.
     Step,
+    /// After [`Self::Step`]: this tick's launches and clears ([`projectile`], with [`projectile::SfProjectilePlugin`]).
+    Launch,
+    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies.
+    Targets,
+    /// Projectiles in flight against bodies and the world.
+    Delivery,
     /// Presentation messages.
     Apply,
 }

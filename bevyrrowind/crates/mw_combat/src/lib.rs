@@ -4,8 +4,8 @@
 //! in `mw_player_bevy` (player, training and sparring dummies; [`SWORD_1H_TACTICS`] is how an NPC fights with
 //! the sword sheet, the sparring partner's table).
 //!
-//! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping comes with C3 (combat-adapter.md "Weapon
-//! classes as data"). Its attacks play Morrowind's swings (C4), and [`windows`] cooks their windows from
+//! One sheet so far, [`SWORD_1H`]; the held weapon's type picks a sheet through [`weapon_classes`] (combat-adapter.md
+//! "Weapon classes as data"). Its attacks play Morrowind's swings (C4), and [`windows`] cooks their windows from
 //! the clips' text keys (AN33, combat-clips.md "Morrowind attack clips"; [`windows::cook_sheet`] at load).
 
 pub mod accent;
@@ -19,6 +19,7 @@ pub mod poise;
 pub mod push;
 pub mod react;
 pub mod tint;
+pub mod weapon_classes;
 pub mod windows;
 
 /// The tunables crate, for readers of [`windows::TUNABLES`] and [`accent::TUNABLES`] (their `Def` type).
@@ -29,7 +30,7 @@ pub use sf_tunables;
 pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &accent::ACCENT_ANTIC, &accent::ACCENT_OVER, &accent::ACCENT_OVER_S,
     &load::EQUIP_SHARE, &load::HEAVY_RATIO, &load::OVER_SPEED_FLOOR, &load::HEAVY_STAMINA_SCALE,
-    &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::SKILL_DMG_BASE, &modern::SKILL_DMG_PER, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT,
+    &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::SKILL_DMG_BASE, &modern::SKILL_DMG_PER, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT, &modern::WEAPON_DAMAGE,
     &noise::HIT_M, &noise::CLASH_M,
     &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
     &poise::BASE, &poise::LIGHT, &poise::MEDIUM, &poise::HEAVY, &poise::PER_ATTR,
@@ -73,14 +74,6 @@ pub fn tactics_reach(text: &str, mov: &str, radius_m: f32) -> Option<f32> {
     Some(g.travel_m + g.sweep_m + radius_m)
 }
 
-/// The sword sheet's draw clip: `base_anim`'s `WeaponOneHand` equip section, a slot clip of the
-/// humanoid graph (its `upper` slot plays it over locomotion). Its `Equip Attach` text key
-/// (`mw_anim::events::EQUIP_ATTACH`) is where the weapon reaches the hand.
-pub const SWORD_1H_DRAW: &str = "WeaponOneHand@equip";
-/// The sword sheet's sheathe clip (`WeaponOneHand` unequip section); its `Unequip Detach` key
-/// (`mw_anim::events::UNEQUIP_DETACH`) is where the weapon leaves the hand.
-pub const SWORD_1H_SHEATHE: &str = "WeaponOneHand@unequip";
-
 /// Modern stamina = record fatigue x this (Morrowind.esm's player: 200 fatigue -> 100 stamina).
 pub const STAMINA_PER_FATIGUE: f32 = 0.5;
 
@@ -88,7 +81,7 @@ pub const STAMINA_PER_FATIGUE: f32 = 0.5;
 /// used when a rig has none.
 pub const WEAPON_BONES: [&str; 2] = ["Weapon Bone", "Bip01 R Hand"];
 
-/// Attack value until weapon records feed `Offense` (C3): a mid iron sword's slash.
+/// Attack value without a weapon's numbers (bare hands, `modern::WEAPON_DAMAGE` off): a mid iron sword's slash.
 pub const DEFAULT_ATTACK: f32 = 10.0;
 
 /// Share of a guarded hit's damage the sword guard absorbs (C2b; weapon records feed it at C3).
@@ -151,10 +144,11 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
 }
 
 #[cfg(test)]
+#[path = "."] // the files of `tests` lie beside this one: `src/tests/` does not exist, and Linux wants every folder of a path
 mod tests {
     use super::*;
 
-    #[path = "../tests_roll.rs"]
+    #[path = "tests_roll.rs"]
     mod roll;
 
     /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike

@@ -240,6 +240,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         baked
     };
     let worldgen = options.worldgen.is_some();
+    // A test level and a generated world are not the land the map was baked from.
+    let mapped = options.level.is_none() && !worldgen;
 
     let mut app = App::new();
     // The log plugin first: it installs the tracing subscriber, and a system's trace spans are made when the
@@ -259,6 +261,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     extensions.insert(sf_model::steps::MeshRigStep::ID.to_owned(), mw_bake::SFMESH_EXT.to_owned());
     extensions.extend(sf_lod_bevy::baked_extensions());
     extensions.extend(sf_scene_bevy::baked_extensions());
+    extensions.insert(mw_rpg_bevy::map_ui::TILE_EXT.0.to_owned(), mw_rpg_bevy::map_ui::TILE_EXT.1.to_owned());
     // The far field (far-field.md) when the bake has it and `--off farfield` doesn't drop it.
     // Not in a generated world: the far field is the content's statics.
     let far_field = !worldgen && manifest.get(sf_lod::products::DIR_STEP, ext.as_str()).is_some() && !options.perf.off.has(Part::FarField);
@@ -416,7 +419,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         .disable::<bevy::log::LogPlugin>()
         // big_space propagates transforms.
         .disable::<TransformPlugin>()
-        .set(WindowPlugin { primary_window: Some(perf.window(options.title.clone(), Some((1280, 720)))), ..WindowPlugin::default() });
+        .set(WindowPlugin { primary_window: Some(perf.window(options.title.clone(), Some((1280, 720)))), close_when_requested: !options.start_in_main_menu, ..WindowPlugin::default() });
     if headless {
         let off = bevy::render::settings::WgpuSettings { backends: None, ..default() };
         let render_creation = bevy::render::settings::RenderCreation::Automatic(Box::new(off));
@@ -870,8 +873,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
+    let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
+    mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
+    crate::leave::add(&mut app, options.start_in_main_menu);
     crate::pause_menu::add(&mut app);
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
@@ -2109,7 +2115,7 @@ pub(crate) fn player_clips(store: &Store, manifest: &Manifest, db: Option<&sf_re
     // The player's own slots, then every baked pose clip of a family the defs name (AN26c2: the seat rules play sit,
     // lie and lean through the character's `interact.sit.*` aliases); one warning for pose clips of no known family.
     let families = mw_player_bevy::pose_clip_families(db.unwrap_or(&sf_records::RecordDb::new()));
-    let mut wanted = mw_player_bevy::player_slots_with(&files.sword_1h);
+    let mut wanted = mw_player_bevy::player_slots_with(files);
     let (pose, _) = mw_player_bevy::pose_clips_to_load(graph.slot_clips.iter().map(|(name, _)| name.as_str()), &families);
     for name in pose {
         if !wanted.iter().any(|w| w == name) {

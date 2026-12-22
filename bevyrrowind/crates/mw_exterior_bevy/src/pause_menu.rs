@@ -13,7 +13,7 @@
 //!   player's controls pause through `dialogue.rs`'s menu seam (`PlayerMode::paused`, any
 //!   Menu-layer screen).
 //! - **Choices**: Resume (or Back) closes the menu (the screen does); Quit, after its yes/no,
-//!   exits (`AppExit::Success`); Main menu, after its yes/no (unsaved progress is lost), closes
+//!   exits (`AppExit::Success`); a release run saves first, for both (`leave.rs`); Main menu, after its yes/no, closes
 //!   the Menu layer and enters `AppPhase::Frontend` (menus.md §1: leaving the world tears it
 //!   down, `teardown.rs`; the main menu opens there, `main_menu.rs`). Only a run with a front end
 //!   (the release start, which registers the main menu screen) lists it; dev runs (`view`,
@@ -107,10 +107,13 @@ pub fn add(app: &mut App) {
     );
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
     app.add_message::<OpenSaveLoad>();
+    app.add_message::<sf_save_bevy::LeaveRequest>();
     // The rest screen's request (`mw_rpg_bevy::rest` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
     // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::level_up::LevelUpAsk>();
+    // The character window's (`mw_rpg_bevy::character_sheet`).
+    app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
 }
 
 fn screens() -> UiRegistry {
@@ -129,6 +132,7 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
         model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
     }
@@ -148,6 +152,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
     set(&mut labels.pause_level_up, "pause-level-up");
+    set(&mut labels.pause_character, "pause-character");
     set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
@@ -206,21 +211,24 @@ fn host_pause_menu(
     registry: Res<UiRegistryRes>,
     store: Option<Res<UiSettingsStore>>,
     localizer: Option<Res<UiLocalizer>>,
-    mut exit: MessageWriter<AppExit>,
+    mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
-    mut open_level_up: MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
+    (mut open_level_up, mut open_character): (MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>, MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>),
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
         match event.choice {
             PauseChoice::Quit => {
                 info!("pause menu: quit");
-                exit.write(AppExit::Success);
+                out.quit();
             }
             // Leaving the world tears it down; the front end opens the main menu.
             PauseChoice::MainMenu => {
                 info!("pause menu: main menu");
+                if out.ask(sf_save_bevy::LeaveTo::FrontEnd) {
+                    continue;
+                }
                 stack.0.clear(Layer::Menu);
                 if let Some(phase) = phase.as_mut() {
                     phase.set(AppPhase::Frontend);
@@ -237,6 +245,10 @@ fn host_pause_menu(
             PauseChoice::LevelUp => {
                 stack.0.close(PAUSE);
                 open_level_up.write(mw_rpg_bevy::level_up::LevelUpAsk(mw_rpg_bevy::level_up::OfferTrigger::Menu));
+            }
+            PauseChoice::Character => {
+                stack.0.close(PAUSE);
+                open_character.write(mw_rpg_bevy::character_sheet::CharacterOpen);
             }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);
@@ -488,6 +500,15 @@ pub(crate) mod tests {
         frames(app, 3);
     }
 
+    /// In a menu that just opened (the first entry has the focus): down to `choice`, wherever the menu lists it, and Enter.
+    pub(crate) fn pick_entry(app: &mut App, choice: PauseChoice) {
+        let place = app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("the open menu").model.choices().iter().position(|c| *c == choice);
+        for _ in 0..place.unwrap_or_else(|| panic!("the menu has no {choice:?}")) {
+            tap(app, KeyCode::ArrowDown);
+        }
+        tap(app, KeyCode::Enter);
+    }
+
     pub(crate) fn open(app: &App, id: &str) -> bool {
         app.world().resource::<ScreenStackRes>().0.is_open(id)
     }
@@ -528,7 +549,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -590,8 +611,7 @@ pub(crate) mod tests {
 
         tap(&mut app, KeyCode::Escape);
         assert_eq!(listed(&mut app)[..2], [PauseChoice::Resume, PauseChoice::LevelUp]);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::LevelUp);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert!(open(&app, LEVEL_UP), "the level-up screen opens");
         assert_eq!(roots(&mut app, LEVEL_UP), 1);
@@ -619,13 +639,30 @@ pub(crate) mod tests {
         assert!(!app.world().resource::<sf_ui_screens::HudMarks>().0.contains_key(LEVEL_UP), "the mark goes");
     }
 
+    /// U-P7: the pad's way in. The menu closes, the character window opens on made-up records and holds the clock; Back
+    /// gives the world back.
+    #[test]
+    fn the_pause_menu_character_entry_opens_the_character_window() {
+        use mw_rpg_bevy::character_sheet::CHARACTER;
+        let mut app = app_with(|app| {
+            mw_rpg_bevy::stats::add(app, Some(mw_rpg_bevy::effects::test_records::spell_db(&[])));
+            mw_rpg_bevy::character_sheet::add(app);
+        });
+        tap(&mut app, KeyCode::Escape);
+        pick_entry(&mut app, PauseChoice::Character);
+        assert!(!open(&app, PAUSE) && open(&app, CHARACTER));
+        assert_eq!(roots(&mut app, CHARACTER), 1);
+        assert!(paused(&app));
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, CHARACTER) && !paused(&app));
+    }
+
     #[test]
     fn the_pause_menu_rest_entry_opens_the_rest_screen() {
         let mut app = app_with(mw_rpg_bevy::rest::add);
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE));
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Rest);
         assert!(!open(&app, PAUSE), "the menu closes");
         assert_eq!(roots(&mut app, PAUSE), 0);
         assert!(open(&app, mw_rpg_bevy::rest::REST), "the rest screen opens");
@@ -644,11 +681,7 @@ pub(crate) mod tests {
     fn options_opens_on_top_and_quit_exits_after_yes() {
         let mut app = app();
         tap(&mut app, KeyCode::Escape);
-        // Resume -> Rest / Wait -> Save -> Load -> Options.
-        for _ in 0..4 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS) && open(&app, PAUSE), "options on top of the menu");
         assert_eq!(roots(&mut app, OPTIONS), 1);
         assert!(paused(&app));
@@ -668,6 +701,30 @@ pub(crate) mod tests {
         assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
+    /// A release start's phases over a world `setup` builds and the real teardown.
+    fn phases(app: &mut App) {
+        if !app.world().contains_resource::<Assets<Mesh>>() {
+            app.init_asset::<Mesh>();
+        }
+        if !app.world().contains_resource::<Assets<StandardMaterial>>() {
+            app.init_asset::<StandardMaterial>();
+        }
+        // The world resources `WorldStreamingPlugin` adds and the player's (as `teardown.rs`'s test).
+        app.insert_resource(sf_world_bevy::Streaming::new(sf_world_bevy::StreamingConfig::default()))
+            .init_resource::<sf_world_bevy::WorldspaceRegistry>()
+            .init_resource::<sf_world_bevy::WorldOverlay>()
+            .init_resource::<sf_world_bevy::FadeTransition>()
+            .insert_resource(sf_world_bevy::ActiveWorldspace(None))
+            .init_resource::<mw_player_bevy::PlayerStart>()
+            .init_resource::<mw_player_bevy::RestoreBody>()
+            .init_resource::<mw_player_bevy::ArrivalSpot>()
+            .init_resource::<mw_player_bevy::Focus>();
+        crate::phase::add(app, true);
+        crate::exterior::test_world_setup(app);
+        crate::main_menu::add(app, true);
+        crate::teardown::add(app);
+    }
+
     /// F2c: a release start in game; pause menu -> Main menu asks (No focused), Yes closes the
     /// menus, tears the world down and opens the main menu in the front end.
     #[test]
@@ -676,26 +733,7 @@ pub(crate) mod tests {
         use sf_app_bevy::bevy_state::prelude::State;
 
         let mut app = app_with(|app| {
-            if !app.world().contains_resource::<Assets<Mesh>>() {
-                app.init_asset::<Mesh>();
-            }
-            if !app.world().contains_resource::<Assets<StandardMaterial>>() {
-                app.init_asset::<StandardMaterial>();
-            }
-            // The world resources `WorldStreamingPlugin` adds and the player's (as `teardown.rs`'s test).
-            app.insert_resource(sf_world_bevy::Streaming::new(sf_world_bevy::StreamingConfig::default()))
-                .init_resource::<sf_world_bevy::WorldspaceRegistry>()
-                .init_resource::<sf_world_bevy::WorldOverlay>()
-                .init_resource::<sf_world_bevy::FadeTransition>()
-                .insert_resource(sf_world_bevy::ActiveWorldspace(None))
-                .init_resource::<mw_player_bevy::PlayerStart>()
-                .init_resource::<mw_player_bevy::RestoreBody>()
-                .init_resource::<mw_player_bevy::ArrivalSpot>()
-                .init_resource::<mw_player_bevy::Focus>();
-            crate::phase::add(app, true);
-            crate::exterior::test_world_setup(app);
-            crate::main_menu::add(app, true);
-            crate::teardown::add(app);
+            phases(app);
         });
         let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
         let cameras = |app: &mut App| app.world_mut().query_filtered::<Entity, With<ExteriorCamera>>().iter(app.world()).count();
@@ -715,13 +753,12 @@ pub(crate) mod tests {
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE) && paused(&app));
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
-        assert_eq!(screen(&mut app).model.choices(), PauseChoice::ALL);
+        let mut every = PauseChoice::ALL.to_vec();
+        every.insert(1, PauseChoice::Character);
+        assert_eq!(screen(&mut app).model.choices(), every);
 
-        // Resume -> Rest -> Save -> Load -> Options -> Main menu: it asks, No focused; No stays in game.
-        for _ in 0..5 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        // Main menu asks, No focused; No stays in game.
+        pick_entry(&mut app, PauseChoice::MainMenu);
         assert_eq!(screen(&mut app).asking(), Some(PauseChoice::MainMenu));
         tap(&mut app, KeyCode::Enter);
         assert_eq!(screen(&mut app).asking(), None);
@@ -740,6 +777,108 @@ pub(crate) mod tests {
         assert!(open(&app, main_menu));
         assert_eq!(roots(&mut app, main_menu), 1);
         assert!(app.should_exit().is_none());
+    }
+
+    /// Save on quit: Main menu tears the world down only after the exit save, Continue's save is that one; Quit
+    /// writes one exit save, then exits; so does the window's close button. A dev run writes none.
+    #[test]
+    fn leaving_a_release_game_saves_first() {
+        use sf_app_bevy::bevy_state::prelude::State;
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{SaveConfig, SaveGate, SaveRequest, SaveSession, SaveStorage, SfSavePlugin};
+        for (n, release) in [true, true, true, false].into_iter().enumerate() {
+            let root = std::env::temp_dir().join(format!("bw-leave-{n}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let config = SaveConfig { root: root.clone(), background: false, ..default() };
+            let mut app = app_with(|app| {
+                app.add_plugins((SfSavePlugin { config }, sf_app_bevy::AppPhasePlugin { after_boot: AppPhase::InGame }))
+                    .insert_resource(sf_world_bevy::WorldOverlay::default())
+                    .insert_resource(sf_sky_bevy::GameClock::default());
+                mw_saves_bevy::register(app);
+                crate::leave::add(app, release);
+            });
+            let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
+            app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+            tap(&mut app, KeyCode::Escape);
+            assert_eq!(app.world().resource::<ScreenLabels>().confirm_quit.contains("saved first"), release);
+            let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            if !release {
+                // A test level never saves by itself, so it never becomes Continue's save.
+                app.world_mut().write_message(sf_save_bevy::AutosaveTrigger::Travel);
+                app.world_mut().write_message(SaveRequest::slot(SaveReason::Auto));
+                frames(&mut app, 3);
+                assert_eq!(app.world().resource::<SaveSession>().last_path.as_ref(), Some(&manual));
+            }
+            app.world_mut().resource_mut::<SaveGate>().block("held");
+            let screen = app.world_mut().query_filtered::<Entity, With<PauseMenuScreen>>().single(app.world()).unwrap();
+            match n {
+                2 => drop(app.world_mut().write_message(bevy::window::WindowCloseRequested { window: screen })),
+                _ => drop(app.world_mut().write_message(PauseMenuEvent { screen, choice: if n == 0 { PauseChoice::MainMenu } else { PauseChoice::Quit } })),
+            }
+            frames(&mut app, 3);
+            assert_eq!(app.should_exit().is_some(), !release, "a release run waits for its save");
+            assert_eq!(phase(&app), AppPhase::InGame);
+            app.world_mut().resource_mut::<SaveGate>().unblock("held");
+            frames(&mut app, 3);
+            let last = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            assert_eq!(last != manual, release);
+            assert_eq!(last.to_string_lossy().ends_with("-exit.sfsave"), release);
+            let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
+            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(last), "Continue's save");
+            assert_eq!(app.world().resource::<SaveSession>().sequence, 1 + u64::from(release), "one save");
+            assert_eq!(phase(&app) == AppPhase::Frontend, n == 0);
+            assert_eq!(app.should_exit().is_some(), n != 0);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    /// To the main menu while a door fade holds the gate. Switch off: the autosave queued behind it is not written over the
+    /// emptied world, so Continue keeps the player's own save. Switch on: the promised save runs out of time, and it says so.
+    #[test]
+    fn the_main_menu_during_a_door_fade_writes_no_empty_world() {
+        use sf_app_bevy::bevy_state::prelude::State;
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{AutosaveTrigger, LeaveRequest, LeaveTo, SaveConfig, SaveGate, SaveOnExit, SaveRequest, SaveSession, SaveStorage, SfSavePlugin};
+        use sf_ui_bevy::Toasts;
+
+        for on in [false, true] {
+            let root = std::env::temp_dir().join(format!("bw-leave-fade-{on}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let config = SaveConfig { root: root.clone(), background: false, ..default() };
+            let mut app = app_with(|app| {
+                app.add_plugins(SfSavePlugin { config }).insert_resource(sf_sky_bevy::GameClock::default()).init_resource::<Toasts>();
+                phases(app);
+                mw_saves_bevy::register(app);
+                crate::leave::add(app, true);
+                // The fade goes with the world, as `mw_saves_bevy`'s gate sees it.
+                app.add_systems(Update, |phase: Res<State<AppPhase>>, mut gate: ResMut<SaveGate>| {
+                    if *phase.get() == AppPhase::Frontend {
+                        gate.unblock("a door fade");
+                    }
+                });
+            });
+            for phase in [AppPhase::Loading, AppPhase::InGame] {
+                app.world_mut().resource_mut::<NextState<AppPhase>>().set(phase);
+                frames(&mut app, 2);
+            }
+            app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+            frames(&mut app, 1);
+            let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            *app.world_mut().resource_mut::<SaveOnExit>() = SaveOnExit { on, max_wait: std::time::Duration::ZERO };
+            app.world_mut().resource_mut::<SaveGate>().block("a door fade");
+            app.world_mut().write_message(AutosaveTrigger::Travel);
+            frames(&mut app, 2);
+            app.world_mut().write_message(LeaveRequest(LeaveTo::FrontEnd));
+            frames(&mut app, 6);
+            assert_eq!(*app.world().resource::<State<AppPhase>>().get(), AppPhase::Frontend);
+            assert!(!app.world().resource::<SaveGate>().is_blocked());
+            assert_eq!(std::fs::read_dir(manual.parent().unwrap()).unwrap().count(), 1, "no new file");
+            let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
+            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(manual), "Continue's save");
+            let told = app.world().resource::<UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
+            assert_eq!(format!("{:?}", app.world().resource::<Toasts>().queue()).contains(&told), on);
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     fn master_volume(app: &App) -> Option<f64> {
@@ -764,10 +903,7 @@ pub(crate) mod tests {
         assert_eq!(master_volume(&app), Some(1.0), "the default");
 
         tap(&mut app, KeyCode::Escape);
-        for _ in 0..4 {
-            tap(&mut app, KeyCode::ArrowDown);
-        }
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Options);
         assert!(open(&app, OPTIONS));
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
@@ -909,9 +1045,7 @@ pub(crate) mod tests {
 
         // Esc -> Save: the screen on top of the menu, nothing saved yet.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Save);
         assert!(open(&app, SAVELOAD) && open(&app, PAUSE) && paused(&app));
         let (_, model) = saveload(&mut app);
         assert_eq!(model.mode, SaveLoadMode::Save);
@@ -954,10 +1088,7 @@ pub(crate) mod tests {
 
         // Esc -> Load -> Delete: the file is gone and the list is empty.
         tap(&mut app, KeyCode::Escape);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::ArrowDown);
-        tap(&mut app, KeyCode::Enter);
+        pick_entry(&mut app, PauseChoice::Load);
         assert_eq!(saveload(&mut app).1.entries.len(), 1);
         choose(&mut app, SaveLoadChoice::Delete("000001-manual.sfsave".into()));
         frames(&mut app, 2);

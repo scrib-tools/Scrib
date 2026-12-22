@@ -1,0 +1,9 @@
+// How long each move's clip lasts while the sample has no clips: `Loop`, or `Once(seconds)`.
+// The names are the slots of the framework's move rules (superfargoth/base/framework/rules/base.ron).
+{
+    "loco.move": Loop,
+    "air.fall": Loop,
+    "air.jump": Once(0.3),
+    "air.land.normal": Once(0.25),
+    "air.land.hard": Once(0.5),
+}

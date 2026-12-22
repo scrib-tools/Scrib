@@ -1,5 +1,6 @@
 //! The `sf/map` section provider (map.md "Co-op and saves"): [`map_section`] pairs the core's
-//! [`MapSave`] codec with the world's [`MapRevealRes`]. Wire it with `add_save_section(map_section())`.
+//! [`MapSave`] codec with the world's [`MapRevealRes`]. Wire it with `add_save_section(map_section())` and
+//! `on_load_reset(forget_map)`: what the section does not carry (where players stand, the marks) must not outlive a load.
 //!
 //! - **Check** (before anything of the load applies): a newer or zero version, or a corrupt fog
 //!   grid, refuses the whole load with the state untouched.
@@ -12,7 +13,7 @@ use sf_map::{LoadReport, MapSave, SECTION, SAVE_VERSION};
 use sf_save_bevy::SaveSection;
 use sf_save_bevy::sections::key;
 
-use crate::{MapBookRes, MapRevealRes, PlaceDiscoveredMsg};
+use crate::{MapBookRes, MapExplorers, MapMarks, MapRevealRes, PlaceDiscoveredMsg};
 
 /// Apply order on load: after the framework sections that precede the adapter (nothing here refers
 /// to them, the map keys on record ids only).
@@ -45,9 +46,22 @@ pub fn map_section() -> SaveSection {
     .order(MAP_SECTION_ORDER)
 }
 
+/// Before a load or a new game applies: nobody explored anything, nobody stands anywhere, nothing is marked. The section then
+/// brings back what was saved; the game says again where its players are. A world without the plugin stays without.
+pub fn forget_map(w: &mut World) {
+    if w.contains_resource::<MapRevealRes>() {
+        w.insert_resource(MapRevealRes::default());
+        w.insert_resource(MapExplorers::default());
+        w.insert_resource(MapMarks::default());
+    }
+}
+
 fn load(w: &mut World, save: MapSave) {
     let Some(book) = w.get_resource::<MapBookRes>() else {
-        log::warn!("map: a save has an sf/map section but no map data is loaded; the map starts empty");
+        // A world without a map (a test level) loads the empty section of every save.
+        if !save.players.is_empty() {
+            log::warn!("map: a save has an sf/map section but no map data is loaded; the map starts empty");
+        }
         w.insert_resource(MapRevealRes::default());
         return;
     };

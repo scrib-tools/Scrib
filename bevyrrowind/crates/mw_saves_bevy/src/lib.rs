@@ -21,6 +21,8 @@
 //!   - `sf/services`: merchant purses (`Rpg::services`; placement-id actors only). Old saves
 //!     without it load with none: each merchant restocks to its base on its next open. Open
 //!     trade sessions are never saved and close on load.
+//!   - `sf/map`: what each player uncovered and found on the map, their pins, where they last stood outside
+//!     (`sf_map_bevy::map_section`); an old save without it loads an empty map.
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
@@ -210,11 +212,19 @@ pub struct PlayerExt {
     pub identity: Option<PlayerIdentity>,
 }
 
+/// The first version of [`PlayerExt`] that says who the player is.
+const IDENTITY_SINCE: u32 = 3;
+
 /// [`PlayerExt`] up to v2.
 #[derive(Serialize, Deserialize)]
 struct PlayerExtV2 {
     view: ViewChoice,
 }
+
+/// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
+/// writes it back unchanged, so a build that can read it still finds the name, race and class.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 
 /// The saved blob at its own version's shape; `None`: a newer or broken one.
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
@@ -306,6 +316,8 @@ fn deaths_section() -> SaveSection {
 pub fn register(app: &mut App) {
     app.add_systems(First, sync_identity);
     app.on_load_reset(close_menus);
+    app.on_load_reset(sf_map_bevy::forget_map);
+    app.on_load_reset(forget_rest);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
@@ -370,6 +382,8 @@ pub fn register(app: &mut App) {
             }
         },
     ))
+    // What the players uncovered and found on the map.
+    .add_save_section(sf_map_bevy::map_section())
     // Every actor's directive stack (scripted AITravel, followers...), by stable actor key.
     .add_save_section(sections::ai(sf_ai_bevy::ai_save, sf_ai_bevy::ai_load))
     // Locks, traps and ownership play changed, each player's stolen goods (crime LW7, LW-WIRE).
@@ -507,9 +521,13 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     let (location, facing, view) =
         player_pose(world).unwrap_or_else(|| (Location::new(WorldspaceId::new(""), WorldPos::default()), 0.0, ViewChoice::default()));
     let identity = world.get_resource::<PlayerIdentity>().cloned();
-    let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
-    let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
-    let ext = BTreeMap::from([(OWNER.to_owned(), sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })]);
+    let unread = world.get_resource::<UnreadPlayer>().and_then(|u| u.0.clone()).filter(|_| identity.is_none());
+    let (name, blob) = unread.unwrap_or_else(|| {
+        let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
+        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
+        (name, sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })
+    });
+    let ext = BTreeMap::from([(OWNER.to_owned(), blob)]);
     vec![sections::CharacterSave {
         player: HOST_KEY,
         name,
@@ -526,6 +544,7 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
 /// The host's inventory (with the starting clothes when the save is from before they were in the
 /// bag) and stats sheet back, and the player to the saved spot through the door fade.
 fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
+    world.insert_resource(UnreadPlayer::default());
     let Some(host) = all.into_iter().find(|c| c.player == HOST_KEY) else { return };
     let ext = host.ext.get(OWNER);
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
@@ -535,7 +554,12 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
             rpg.give_starting_outfit();
         }
     }
-    let ext = ext.and_then(decode_player_ext);
+    let saved = ext;
+    let ext = saved.and_then(decode_player_ext);
+    // Older ones hold no identity to keep, and their version would give the starting clothes at every load.
+    if let (Some(blob), None) = (saved.filter(|b| b.version >= IDENTITY_SINCE), &ext) {
+        world.insert_resource(UnreadPlayer(Some((host.name.clone(), blob.clone()))));
+    }
     // Before the sheet: stats and spells the save lacks come from who the player is. None saved: the `player` record.
     match ext.as_ref().and_then(|e| e.identity.clone()) {
         Some(identity) => world.insert_resource(identity),
@@ -594,10 +618,25 @@ fn travel_autosave(app: &mut App) {
 }
 
 /// A rest or wait that passed ([`mw_rpg_bevy::rest::RestEnded`]) asks for an [`sf_save_bevy::AutosaveTrigger::Rest`]
-/// (its switch `save.autosave.on_rest` decides).
-fn autosave_on_rest(mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>, mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>) {
-    for _ in ended.read() {
+/// (its switch `save.autosave.on_rest` decides). Not for a player who died meanwhile; a load drops the rest itself
+/// ([`forget_rest`]).
+fn autosave_on_rest(
+    mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>,
+    death: Option<Res<sf_death_bevy::PlayerDeath>>,
+    mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>,
+) {
+    if ended.read().count() > 0 && !death.is_some_and(|d| d.is_dead()) {
         out.write(sf_save_bevy::AutosaveTrigger::Rest);
+    }
+}
+
+/// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
+fn forget_rest(world: &mut World) {
+    if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
+        pending.0 = None;
+    }
+    if let Some(mut ended) = world.get_resource_mut::<Messages<mw_rpg_bevy::rest::RestEnded>>() {
+        ended.clear();
     }
 }
 
@@ -694,7 +733,14 @@ fn started<A: InputAction>(actions: &Query<&ActionEvents, With<Action<A>>>) -> b
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
-fn notices(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDone>, mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>) {
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn notices(
+    mut saved: MessageReader<SaveDone>,
+    mut loaded: MessageReader<LoadDone>,
+    unread: Option<Res<UnreadPlayer>>,
+    localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
+) {
     for done in saved.read() {
         match &done.0 {
             Ok(r) => {
@@ -713,11 +759,18 @@ fn notices(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDon
             Ok(r) => {
                 info!("loaded {} (prepare {:?}, apply {:?})", r.path.display(), r.prepare, r.apply);
                 notice(toasts.as_deref_mut(), "Loaded");
+                if unread.as_ref().is_some_and(|u| u.0.is_some()) {
+                    let text = localizer.as_ref().map_or_else(|| UNREAD_TEXT.to_owned(), |l| l.0.format(UNREAD_TEXT, None).into_owned());
+                    notice(toasts.as_deref_mut(), &text);
+                }
             }
             Err(e) => notice(toasts.as_deref_mut(), &format!("Load failed: {e}")),
         }
     }
 }
+
+/// Told once, at a load whose player cannot be read ([`UnreadPlayer`]).
+const UNREAD_TEXT: &str = "load-player-unread";
 
 fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
     info!("saves: {text}");
@@ -833,6 +886,72 @@ mod tests {
         app.update();
         let got: Vec<_> = app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().collect();
         assert_eq!(got, [AutosaveTrigger::Rest]);
+    }
+
+    /// Dead when the rest ends: nothing to autosave.
+    #[test]
+    fn a_rest_the_player_died_in_asks_for_no_autosave() {
+        use mw_rpg_bevy::rest::RestEnded;
+        use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
+        use sf_death_bevy::{DeathCycle, PlayerDeath, SfDeathPlugin};
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::AutosaveTrigger;
+        let mut app = App::new();
+        app.add_plugins(SfDeathPlugin).init_resource::<bevy_time::Time>();
+        app.add_message::<AutosaveTrigger>().add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        let fighter = Fighter {
+            id: sf_action::CharacterId(1),
+            moveset: sf_action::MovesetKey::of("test"),
+            vitals: Vitals { health: Pool { cur: 0.0, max: 100.0 }, stamina: Pool::full(100.0), poise: None },
+            weapon: WeaponShape { a: Vec3::ZERO, b: Vec3::Z, radius: 0.05 },
+            hurt: HurtShape::from_capsule(0.3, 1.8),
+            offense: Offense { attack: 10.0 },
+            defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
+            hostile: false,
+            min_tier: Tier::Small,
+            poise: PoiseSpec::default(),
+        };
+        let who = app.world_mut().spawn((sf_combat_bevy::Combatant::new(fighter), DeathCycle)).id();
+        app.world_mut().write_message(sf_combat_bevy::CombatantDied { who, killer: None });
+        app.update();
+        assert!(app.world().resource::<PlayerDeath>().is_dead());
+        app.world_mut().write_message(RestEnded { plan: RestPlan::new(8, RestKind::Sleep, 24) });
+        app.update();
+        assert!(app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().next().is_none());
+    }
+
+    /// A finished rest writes one autosave; one that ends, or still waits for its cut, while a load runs writes none.
+    #[test]
+    fn a_rest_autosaves_once_and_a_load_drops_it() {
+        use mw_rpg_bevy::rest::{RestEnded, RestPending};
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{LoadDone, LoadRequest, SaveDone, SaveRequest};
+        let root = temp_root("rest-autosave");
+        let mut app = bare_app(root.clone());
+        app.insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        app.add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        let plan = RestPlan::new(8, RestKind::Sleep, 24);
+        let reasons = |app: &mut App| {
+            // The trigger is read the frame after the rest; a message lives two frames.
+            app.update();
+            app.update();
+            let done = app.world_mut().resource_mut::<Messages<SaveDone>>().drain().collect::<Vec<_>>();
+            done.into_iter().map(|d| d.0.expect("saved").reason).collect::<Vec<_>>()
+        };
+        app.world_mut().write_message(SaveRequest::quick());
+        assert_eq!(reasons(&mut app), [SaveReason::Quick]);
+        app.world_mut().write_message(RestEnded { plan });
+        assert_eq!(reasons(&mut app), [SaveReason::Auto]);
+        app.insert_resource(RestPending(Some(plan)));
+        app.world_mut().write_message(RestEnded { plan });
+        app.world_mut().write_message(LoadRequest::latest(Some(SaveReason::Quick)));
+        assert_eq!(reasons(&mut app), []);
+        assert!(app.world_mut().resource_mut::<Messages<LoadDone>>().drain().any(|d| d.0.is_ok()));
+        assert_eq!(app.world().resource::<RestPending>().0, None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1086,6 +1205,46 @@ mod tests {
         done[0].0.as_ref().expect("the older file loads");
         assert_eq!(new.world().get_resource::<PlayerIdentity>(), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// BG-388: a save whose player this build cannot read (a newer version, broken bytes) loads as nobody, and every save
+    /// after it still holds those bytes and the name. A new identity or a good load ends that.
+    #[test]
+    fn who_the_player_is_survives_a_build_that_cannot_read_it() {
+        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }) });
+        let cut = whole[..whole.len() / 2].to_vec();
+        for (n, blob) in [(PLAYER_EXT_VERSION + 1, vec![7, 0, 255, 3]), (PLAYER_EXT_VERSION, cut)].into_iter().enumerate() {
+            let blob = sections::VersionedBlob { version: blob.0, bytes: blob.1 };
+            assert_eq!(decode_player_ext(&blob), None);
+            let root = temp_root(&format!("unread-{n}"));
+            let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+            let mut app = app(root.clone(), Rpg::new(db).unwrap());
+            app.world_mut().insert_resource(PlayerIdentity { name: "Made Up".into(), ..Default::default() });
+            save(&mut app);
+            let mut foreign = host_character(app.world());
+            foreign[0].ext.insert(OWNER.to_owned(), blob.clone());
+            restore_characters(app.world_mut(), foreign);
+            assert_eq!(app.world().get_resource::<PlayerIdentity>(), None);
+            // Twice: what was kept is itself saved, loaded and kept.
+            for _ in 0..2 {
+                let again = save_file(&mut app);
+                app.world_mut().insert_resource(UnreadPlayer::default());
+                app.world_mut().write_message(LoadRequest::path(again));
+                app.update();
+                let c = &host_character(app.world())[0];
+                assert_eq!((c.name.as_str(), &c.ext[OWNER]), ("Made Up", &blob));
+            }
+            // Somebody again: theirs is saved, and stays after a load.
+            let who = PlayerIdentity { name: "Someone".into(), ..Default::default() };
+            app.world_mut().insert_resource(who.clone());
+            let good = save_file(&mut app);
+            app.world_mut().write_message(LoadRequest::path(good));
+            app.update();
+            assert_eq!(app.world().get_resource::<PlayerIdentity>(), Some(&who));
+            assert_eq!(app.world().resource::<UnreadPlayer>(), &UnreadPlayer::default());
+            assert_eq!(host_character(app.world())[0].ext[OWNER].version, PLAYER_EXT_VERSION);
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     /// What the drop tests count at every step: per item, the pieces in the bag and on the ground, the stolen pieces in the
@@ -2275,6 +2434,104 @@ End
         load(&mut app);
         assert_eq!(death(&app, dead_at), None);
         assert_eq!(spawned_dead(&mut app), (None, None), "nobody dead");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A made-up land with one place at its middle, and what the game's `map_ui` adds of the framework.
+    fn map_app(root: PathBuf) -> App {
+        use sf_map::{CompassRule, DiscoverRule, LocKey, MapBook, MapLayer, MapPlace, PlaceKind, Rect2};
+        use sf_records::RecordId;
+
+        let id = RecordId::new;
+        let layer = MapLayer { id: land(), bounds_m: Rect2::new(Vec2::ZERO, Vec2::splat(1024.0)), reveal_cell_m: None, m_per_px: 4.0, style: id("ink") };
+        let kind = PlaceKind {
+            icon: String::new(),
+            label_class: String::new(),
+            label_priority: 1,
+            zoom_min: None,
+            zoom_max: None,
+            compass: CompassRule::Never,
+            reveals_footprint: false,
+        };
+        let place = MapPlace {
+            id: id("mill"),
+            layer: land(),
+            name: LocKey("mill".into()),
+            match_name: "mill".into(),
+            kind: id("spot"),
+            pos: MILL,
+            footprint: None,
+            region: None,
+            discover: DiscoverRule::Near { radius_m: Some(50.0) },
+        };
+        let params = sf_map::MapParams::default();
+        let (book, issues) = MapBook::build([(land().0, layer)], [(id("spot"), kind)], [(id("mill"), place)], [], [], &params);
+        assert_eq!(issues, []);
+        let mut app = bare_app(root);
+        app.add_plugins(sf_map_bevy::MapPlugin).insert_resource(sf_map_bevy::MapBookRes(book));
+        app
+    }
+
+    const MILL: Vec2 = Vec2::splat(500.0);
+
+    fn land() -> sf_map::MapLayerId {
+        sf_map::MapLayerId::new("made.up.land")
+    }
+
+    fn explore(app: &mut App, at: Vec2) {
+        app.world_mut().resource_mut::<sf_map_bevy::MapMarks>().here = Some(sf_map_bevy::MapSpot { layer: land(), at });
+        app.world_mut().resource_mut::<sf_map_bevy::MapExplorers>().set(PlayerId::HOST, land(), at);
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+
+    /// Whether the mill is known, and whether the land at `at` is uncovered.
+    fn known(app: &App, at: Vec2) -> (bool, bool) {
+        let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST);
+        map.map_or((false, false), |m| (!m.places.is_empty(), m.is_revealed(&land(), at)))
+    }
+
+    fn nothing_known(app: &mut App) {
+        app.world_mut().run_schedule(FixedUpdate);
+        let world = app.world();
+        assert_eq!(*world.resource::<sf_map_bevy::MapRevealRes>(), sf_map_bevy::MapRevealRes::default(), "nobody stamps the old place either");
+        assert_eq!(*world.resource::<sf_map_bevy::MapMarks>(), sf_map_bevy::MapMarks::default());
+    }
+
+    #[test]
+    fn found_places_are_saved_a_new_game_knows_none_and_a_load_replaces_the_map() {
+        let root = temp_root("map");
+        let mut app = map_app(root.clone());
+        app.update();
+        sf_save_bevy::capture_baseline(app.world_mut());
+        explore(&mut app, MILL);
+        assert_eq!(known(&app, MILL), (true, true));
+        let file = save_file(&mut app);
+
+        sf_save_bevy::apply_baseline(app.world_mut()).unwrap();
+        nothing_known(&mut app);
+
+        // Loaded over a game that walked elsewhere: the saved map, not both.
+        let far = Vec2::splat(20.0);
+        explore(&mut app, far);
+        assert_eq!(known(&app, far), (false, true));
+        load_file(&mut app, file);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(known(&app, MILL), (true, true));
+        assert_eq!(known(&app, far), (true, false));
+        let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).unwrap();
+        assert_eq!(map.last_stamp, Some((land(), MILL)), "where the arrow goes when this is a load indoors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Saved with nothing explored, a file has no `sf/map`: the same as one from before the section.
+    #[test]
+    fn a_save_without_a_map_loads_an_empty_one() {
+        let root = temp_root("map-old");
+        let mut app = map_app(root.clone());
+        save(&mut app);
+        explore(&mut app, MILL);
+        load(&mut app);
+        nothing_known(&mut app);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

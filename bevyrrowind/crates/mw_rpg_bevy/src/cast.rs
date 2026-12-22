@@ -12,8 +12,8 @@
 //! - **Delivery** ([`deliver_casts`], `EffectSystems::Requests`): touch entries come back as
 //!   `EffectRequest::Touch { target, delivery }` and land on that target with the caster's seed
 //!   (`Delivery::inflict`, one fixed tick later); target entries come back as
-//!   `EffectRequest::Launch` and are logged and dropped until projectiles own them (adapter
-//!   "Later: bolts and area").
+//!   `EffectRequest::Launch` and fly as one bolt, which lands them on whom it hits ([`bolts`]);
+//!   what is seen of it: [`bolt_look`].
 //! - **Outcome** ([`report_casts`]): the player's refused and failed casts are logged; the words on screen are
 //!   [`readied`]'s.
 //! - **Skill use** ([`spell_skill_uses`], `FixedUpdate` after `EffectSystems::Out`): a successful
@@ -32,6 +32,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_game_core::player::HOST_KEY;
+use sf_combat_bevy::CombatSystems;
 use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp, EffectRequest, RollSeed};
 use sf_effects_bevy::{
     EffectCommand, EffectIndex, EffectMessage, EffectRequestMessage, EffectSystems, Effects,
@@ -46,6 +47,8 @@ use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 
+pub mod bolt_look;
+pub mod bolts;
 pub mod harm;
 pub mod readied;
 
@@ -69,8 +72,10 @@ pub struct CastRequest {
 pub fn add(app: &mut App) {
     app.add_message::<CastRequest>()
         .add_systems(Update, (apply_cast_requests, report_casts))
-        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests))
+        .add_systems(FixedUpdate, deliver_casts.in_set(EffectSystems::Requests).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
+    bolts::add(app);
+    bolt_look::add(app);
     harm::add(app);
     readied::add(app);
 }
@@ -169,22 +174,22 @@ pub fn apply_cast_requests(
     }
 }
 
-/// Touch entries land on their contact; target entries have no projectile yet.
+/// Touch entries land on their contact; target entries leave as a bolt.
 pub fn deliver_casts(
     mut requests: MessageReader<EffectRequestMessage>,
     mut commands: MessageWriter<EffectCommand>,
+    mut launcher: bolts::Launcher,
 ) {
     for EffectRequestMessage(request) in requests.read() {
         match request {
             EffectRequest::Touch { target, delivery } => {
                 commands.write(EffectCommand::new(*target, vec![delivery.inflict()]));
             }
-            EffectRequest::Launch(d) => info!(
-                "cast: {:?} launched {} ({} target entries): no projectile owner yet, dropped",
-                d.caster,
-                d.source.record,
-                d.entries.len()
-            ),
+            EffectRequest::Launch(d) => {
+                if let Err(why) = launcher.launch(d) {
+                    info!("cast: {} of {:?} does not fly: {why}", d.source.record, d.caster);
+                }
+            }
             EffectRequest::Effect { .. } => {}
         }
     }
@@ -256,3 +261,9 @@ pub fn console_cast(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod bolts_tests;
+#[cfg(test)]
+mod bolts_burst_tests;
+#[cfg(test)]
+mod bolt_look_tests;

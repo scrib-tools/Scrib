@@ -2389,3 +2389,16 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   all tunables in one easy-to-edit place, and finishing the water slice (MWSE-water-volumes among the references). ROADMAP CHAIN-2b, HOUSE-4, HOUSE-5, section 6.
 - 2026-12-22 (owner) The background lanes stop at: trees, the first three species from text files; world, a level to walk in; forest, flat tree images at
   middle distance. GPU particles go to the first lane that is free. The shore is the last part of the water slice.
+- 2026-12-22 (decided by the agents, owner to confirm) Leaving writes an exit save and waits at most 10 s; autosave every 10 minutes, on travel and on
+  rest; 3 autosaves and 2 quicksaves kept; dev runs write neither. Sources: `save.md`.
+- 2026-12-22 (decided by the agents, owner to confirm) How a spell flies is an `sf.combat.projectile` record per first target effect, else `spell_bolt`;
+  travel and loads clear flights, and flights are not saved.
+- 2026-12-22 (decided by the agents, owner to confirm) The character window's sections are records (`sf.stats.section`), reached through the pause menu.
+- 2026-12-22 (decided by the agents, owner to confirm) The engine sample is `sf_sample`: its content is a mod in its own `base/`, it uses only `sf_*`
+  crates, and an object is in focus by reach, facing and line of sight, not by a camera ray.
+- 2026-12-22 (decided by the agents, owner to confirm) A swing door is held when its leaf comes nearer than touching distance to a character's
+  mover (`capsule_inset` + `reach`), not when it overlaps the thinner capsule. A door's hinge belongs to its kind record, not to the level format.
+- 2026-12-22 (decided by the agents, owner to confirm) Walls block spell bursts and the caster is hit by their own (Morrowind does neither); each
+  has a live switch. Weapon damage is the record's maximum for the swing, with Strength and skill, no roll.
+- 2026-12-22 (decided by the agents, owner to confirm) Generated worlds draw the rock map first and let each unit's erodibility steer a young,
+  unfinished erosion run. A world names one species file, with no learned densities; ground of 50 degrees or more counts as cliff.

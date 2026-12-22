@@ -1126,6 +1126,15 @@
             checks: ["CB-1r", "CB-3a", "CB-17a"],
         ),
         (
+            name: "level-spell-range",
+            level: "spell-range",
+            hour: 19.0,
+            description: "Greybox for flying spells at dusk: the player with a target spell readied, one living target 10 m ahead, one wall beside it (cameras: range, side; X cast, Tab view, Insert kit panel)",
+            look_for: "X: the spell flies to the target and is gone where it hits; its light passes over the floor and the wall; aimed right of the target it ends on the wall",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true"],
+            checks: ["CB-25"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,

@@ -67,6 +67,10 @@ pub struct Level {
     /// scene's kit). Empty: the player's own pack.
     #[serde(default)]
     pub player_items: Vec<(String, u32)>,
+    /// Abilities the player knows on top of their own when the level starts, once (host ids: spells, powers, skills). The
+    /// first is the one readied. Empty: the player's own, as they have them.
+    #[serde(default)]
+    pub player_known: Vec<String>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
@@ -591,6 +595,9 @@ impl Level {
         }
         if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
             out.push("empty player_items item or zero count".to_owned());
+        }
+        if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
+            out.push("empty player_known ability".to_owned());
         }
         self.actor_problems(&mut out);
         for (i, p) in self.placed.iter().enumerate() {

@@ -30,6 +30,8 @@ sf_ai.workspace = true
 sf_calendar.workspace = true
 # The `sf.challenge.kind` / `.slot` record kinds (minigames as data, crime-locks.md "The pick seam"; Bevy-free).
 sf_crime.workspace = true
+# The `sf.combat.projectile` record kind (how a bolt flies; Bevy-free).
+sf_combat.workspace = true
 sf_emitters.workspace = true
 sf_ui_inventory.workspace = true
 # The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).
@@ -41,6 +43,7 @@ sf_map_bake.workspace = true
 mw_world.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
+sf_stats.workspace = true
 # The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).
 sf_terrain.workspace = true
 # The `sf.tunable` / `sf.tunable_preset` record kinds (the builtin mod's graphics presets).

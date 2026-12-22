@@ -71,7 +71,51 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
-### C8a, first slice as planned (2026-12-22, by the agents overnight, owner to confirm; not built)
+### C8a, first slice (2026-12-22, by the agents, owner to confirm): built and wired into the game, switched off, its look never seen
+
+**Built:** `sf_combat/src/projectile.rs` (`ProjectileSpec`, `ProjectileSet::{launch, step, clear}`, `Target`, `Ended`, `entry`). As built, against the plan below:
+- The caller hands over a list of `Target`s and the world as a closure; a peaceful character (a mover, no `Combatant`) is a target like any other.
+- Entry point: the closest approach, then bisection for the first touch (the gap along a line is convex); exact with the capsule's caps, where the
+  back-off of the plan holds only for an endless cylinder.
+- Every launch ends exactly once with its token (`Character`, `World`, `Expired`, `Cleared`). At the cap the oldest expires (decided by the agents, owner to confirm).
+
+**Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
+`ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
+`ProjectileEnded { ended, hit: Option<Entity> }` per launch. All of it (decided by the agents, owner to confirm):
+- Targets are every `ActionBody`, with or without a `Combatant`; the host adds bodies outside the action layer (`ProjectileTargets::extra`) and names those
+  that are not here (`skip`). An entity that is both is one target, its action body.
+- A target's last feet come from its body's tick poses (`prev_feet`), which a teleport resets: no feet kept in the shell, no teleport threshold.
+- A clear also ends the launches of the same tick. Any open i-frame lets a projectile through (`HitMask::NONE`: it has no hit row flags).
+- `combat.delivery.projectile.max_live` (256, 16-1024, guess), registered and bound by the plugin.
+- Every launcher takes its token from `ProjectileTokens` (one count for all) and keeps its own store by token, so an arrow never lands a spell.
+
+**Built, the game's wiring:** `mw_rpg_bevy/src/cast/bolts.rs`; `mw_player_bevy/src/combat.rs` adds the plugin on `Physics`. Headless tests only, not yet seen in
+the running game. All of it (decided by the agents, owner to confirm):
+- `EffectRequest::Launch(d)` keeps `d` under a token and launches along the command's view from `magic.bolt.height_frac` (0.75, OpenMW's `TorsoHeight`) of the
+  body's height. Every end removes the token; a character hit gets `d.inflict()` on the next tick; around it and
+  around a wall hit, entries with an area burst ("C8c, bursts of flying spells" below); a miss and a clear land nothing.
+- How it flies: the `sf.combat.projectile` record named after the first target effect (`firedamage`), else `spell_bolt` (`bevyrrowind/base/records/projectiles.ron`),
+  read at each launch from `LiveRecords`, then `MwStats.db`. A `speed` in the record wins; left out, it is Morrowind's: `fTargetSpellMaxSpeed` x the mean MGEF
+  speed of all the spell's effects (`mw_effects::bolt_speed_units`), without OpenMW's race weight factor.
+- Targets besides the action bodies: living walkers (`Mover` + `Stats`), id = `ActorKey` folded to 63 bits plus the top bit; whoever's `ActorSpace` is not the
+  active worldspace is left out.
+- `TravelArrived` (doors, trips, loads) and another `ActiveWorldspace` clear every flight. Flights are not saved.
+- **Switch** `magic.bolt.enabled` (live, **off** until the owner has passed look and cost). Off, as before this slice: `readied::leaves_as` does not offer a
+  spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
+  flies on and lands, so no token is left behind.
+
+**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`, `BoltBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
+measured its cost. All of it (decided by the agents, owner to confirm):
+- Model: the MGEF bolt static (`BVFX`) of the first target entry's effect, its NIF as `WorldAssetRoot`; the model's front (Morrowind's north, engine -Z) along
+  the flight. No static, no model or a failed load: a glowing ball in the effect's colour with the flight's own `radius`, `magic.bolt.ball.glow` (4 x a fully
+  lit surface, guess). Each fault warns once a run.
+- Light: `LightCalibration::point_light` in the MGEF colour (missing or black: white), radius `magic.bolt.light.radius_m` (0.94, OpenMW's 66 units), no shadows.
+  Both tunables are read when a bolt is first seen; the record has no `light` field.
+- One look per flight in `Projectiles` after `CombatSystems::Delivery`, under the active worldspace's root, blended between the last two ticks into
+  `CellCoord` + `Transform`; gone on the tick the flight is, so the last part of a tick up to the hit is not drawn. Launched and ended in one tick: no look.
+- A worldspace is not released while a bolt's look is under its root; leaving it ends the flight on the next tick, and the release is tried every frame.
+
+**Not built:** the bolt's sound and impact (the log says `cast: ... flies at` and `cast: ... ends:`), the look and sound of a burst, the refusal under water, leading a moving target. The plan:
 
 A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet rows, stick, bounce, block) come on top with C8b.
 
@@ -90,6 +134,9 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
 - **Look**: the MGEF bolt static's NIF as `WorldAssetRoot(assets.load(model))` (particles run at run time) plus a light in the MGEF colour.
 
 ## Ranged sheet (C8b)
+
+First step built (S1, 2026-12-22): the game picks a sheet per held weapon type from a data file (`combat-adapter.md` "Weapon
+classes as data"); bows still play the sword sheet. Draw, hold, loose and aim below are not built.
 
 - **Draw / charge** on the move (a `Heavy`-like hold, combat.md C3b): `MoveSpec.draw: Option<Draw { min_s, full_s, release:
   Hit(n) }>`; holding `Light` past `min_s` nocks, releasing fires with `strength = clamp((held − min_s) / (full_s − min_s))`
@@ -110,6 +157,27 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
   tells the adapter to spend one; ammo damage and on-strike enchantments come from its rules at resolve and its `payload`.
 
 ## Area and Beam (C8c)
+
+### C8c, bursts of flying spells (2026-12-22, by the agents, owner to confirm): built, behind `magic.bolt.enabled` (off), never seen
+
+**Built:** `sf_combat/src/area.rs` (`reach`, `lifted`, `clear`), `sf_combat_bevy/src/projectile.rs`, `mw_rpg_bevy/src/cast/bolts.rs`. Exact headless tests only.
+All of it (decided by the agents, owner to confirm):
+- **Asked for at the launch:** `Launch::burst_m`, one radius (a spell's: its farthest entry's). A flight that ends on a character or the world answers in the same
+  message, `ProjectileEnded::reached`: entity, id and distance of everyone else in it, from the very targets of that tick. No second request, no second token;
+  any launcher (an arrow) can use it. A nova or a ground area will call `area::reach` with its own targets.
+- **In reach:** nearest point of the hurt shape within the radius of the sphere's centre at impact, an open i-frame spares, by `CharacterId`. Past
+  `combat.delivery.area.max_candidates` (32) the **nearest** stay, before the rays, so it bounds their number.
+- **Line of sight:** `combat.delivery.area.los` (on), one ray to the core (middle of the body capsule) from `.area.los_lift_m` (0.3) off what was struck, along its
+  normal (`Ended::normal`; off a body: back along the flight), half way to anything nearer. OpenMW has none: its bursts go through walls. We follow the plan below.
+- **Entries:** the body hit gets every entry once, whatever its area; everyone else those with `area > 0` whose own radius reaches them, in full: no falloff
+  function, nothing would use it. As OpenMW's `explodeSpell` (`apps/openmw/mwmechanics/spellcasting.cpp:41-141`, ca5e2576), which measures to the feet.
+- **The caster is hit by its own burst** (`magic.bolt.burst_hits_caster`, on): the "Friendly fire" table below (owner Q4). OpenMW and Morrowind spare it: off.
+- **Expired in the air, or cleared: no burst.** OpenMW's bolts have no lifetime; one that leaves the processing range is removed without one
+  (`mwworld/projectilemanager.cpp` `cleanupMagicBolt`). It does burst on water, which we do not yet.
+- `area` is in metres: `mw_effects::map_effects` converts the record's feet (`FOOT_M` 0.3048; OpenMW rounds up to 22 units, 3 % more).
+- Known: rolls go by an entry's place in what is landed, so with a magnitude range a bystander's entry can roll differently from the body hit's. OpenMW rolls per target.
+
+Not built: `AreaSpec` as a record, `AtPoint`, `OnSelf`, `Contact`s of an area (combat damage), beams, the burst's look and sound, areas of touch spells. The plan:
 
 - **Area** `AreaSpec { radius, falloff: None | Linear { inner } | Smooth { inner }, los: bool, hits_owner: bool, row:
   HitPayload, placement: AtImpact | AtPoint { range_max } | OnSelf }`. `AtImpact` = a projectile's `Burst`; `AtPoint` =
@@ -218,7 +286,7 @@ All `Guess` unless noted; projectile speeds, drag, radii and areas are content d
   0.2-1, 0.6).
 - Aim (net `Presentation`, input side): `.aim.lock_lead_frac` (0-1, 1), `.aim.trace_max_m` (m, 50-500, 200),
   `.aim.min_point_m` (m, 0-5, 1.5).
-- Area and beam: `.area.los_lift_m` (m, 0-1, 0.3), `.area.max_candidates` (count, 8-128, 32), `.touch.reach_m` (m, 0.5-3,
+- Area and beam: `.area.los` (bool, true), `.area.los_lift_m` (m, 0-1, 0.3), `.area.max_candidates` (count, 8-128, 32), `.touch.reach_m` (m, 0.5-3,
   1.5), `.beam.rate_hz` (Hz, 2-30, 10; specs may override).
 - Ranged AI: `.ranged.los_every_ticks` (ticks, 1-30, 6), `.ranged.lead_iters` (count, 1-5, 3), `.ranged.lead_min_frac` (0-1,
   0.3), `.ranged.ally_clear_m` (m, 0-1, 0.4), `.ranged.big_area_m` (m, 1-10, 4).

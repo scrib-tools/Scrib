@@ -656,3 +656,25 @@ fn a_shifting_modifier_does_not_shift_while_building() {
     assert_eq!((s.view(&t).current(MANA), s.view(&t).max(MANA)), (120.0, 120.0));
     assert!(!s.changed_since_init());
 }
+
+/// `page.rs`: a section lists its named stats, then its group filtered by the companion counter, with each one's progress.
+#[test]
+fn a_sheet_section_filters_by_the_companion_and_reads_the_progress() {
+    use crate::page::{Companion, SheetSection};
+    let grouped = |key: &str, group: &str| StatDef { group: group.into(), ..def(key, StatKind::Counter { min: 0.0, max: 100.0 }) };
+    let defs = vec![grouped("luckiness", "traits"), grouped("whistling", "crafts"), grouped("juggling", "crafts"), grouped("use.whistling", "hidden"), grouped("use.juggling", "hidden"), grouped("way.juggling", "hidden")];
+    let t = StatTable::new(defs, &[]).unwrap();
+    let (r, mut s) = (TestModel::default().rules(), Sheet::new(&t));
+    let at = |key: &str| t.find(key).unwrap();
+    ops(&t, &r, &mut s, &[StatOp::CounterSet { stat: at("use.juggling"), value: 2.0 }, StatOp::CounterSet { stat: at("way.juggling"), value: 0.25 }]);
+    let only = |value| Some(Companion { prefix: "use.".into(), value });
+    let section = SheetSection { group: Some("crafts".into()), only: only(2.0), progress: Some("way.".into()), ..SheetSection::default() };
+    let sheet = s.view(&t);
+    assert_eq!(section.rows(&t, &sheet), [at("juggling")]);
+    assert_eq!(section.progress(&t, &sheet, at("juggling")), Some(0.25));
+    assert_eq!(section.progress(&t, &sheet, at("whistling")), None, "no counter, no line");
+    assert_eq!(SheetSection { only: only(0.0), ..section.clone() }.rows(&t, &sheet), [at("whistling")]);
+    let named = SheetSection { stats: vec!["luckiness".into(), "not there".into()], only: None, progress: None, ..section };
+    assert_eq!(named.rows(&t, &sheet), [at("luckiness"), at("whistling"), at("juggling")], "an unknown name is left out");
+    assert_eq!(named.progress(&t, &sheet, at("juggling")), None);
+}

@@ -1,0 +1,26 @@
+//! The engine's HUD (`sf_ui_screens`) on the sample's `hud` screen and theme (`records/ui.ron`). What it shows is
+//! [`sf_ui_screens::HudView`]; `usable.rs` writes the prompt.
+
+use bevy::prelude::*;
+use sf_ui_bevy::{SfUiPlugin, UiCommands, UiScreenRoot, UiTextPlugin};
+use sf_ui_css::UiCssPlugin;
+use sf_ui_screens::{HudScreen, SfScreensPlugin};
+
+/// The HUD's screen record.
+const HUD: &str = "hud"; // content: code (the screen the engine's `HudScreen` is put on)
+
+/// Shows the HUD. Needs [`crate::Content::styles`], Bevy's text and UI plugins and [`crate::SamplePlugin`] before it.
+pub struct HudPlugin;
+
+impl Plugin for HudPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, UiCssPlugin)).add_systems(Startup, open);
+    }
+}
+
+fn open(mut commands: Commands, mut screens: UiCommands) {
+    match screens.push(HUD) {
+        Ok(_) => _ = commands.spawn((UiScreenRoot(HUD.into()), HudScreen)),
+        Err(e) => error!("no HUD: {e}"),
+    }
+}
