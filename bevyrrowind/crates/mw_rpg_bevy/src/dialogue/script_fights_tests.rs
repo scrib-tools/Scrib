@@ -270,6 +270,18 @@ fn whom_a_script_angers_attacks_on_sight() {
     }
 }
 
+/// A script's Flee reaches what the flee rating reads (`mw_walkers_bevy::flee_rating`), a person's and a creature's.
+#[test]
+fn a_scripts_flee_counts() {
+    for (order, reads) in [("SetFlee 100", 100), ("ModFlee 30", 30)] {
+        let text = format!("Begin sf_go\n\"rowdy\"->{order}\n\"beast\"->{order}\nStopScript sf_go\nEnd\n");
+        let (mut app, npc, creature) = scripted_with_sheets(&text);
+        updates(&mut app, 5);
+        let flee = [npc, creature].map(|e| app.world().get::<FightSetting>(e).unwrap().flee);
+        assert_eq!((flee, fight(&app, npc)), ([reads; 2], 0), "{order}");
+    }
+}
+
 /// `SetFight 0` and `StopCombat` in one script end a fight for good; `StopCombat` alone leaves the rating, which starts the next.
 #[test]
 fn a_fight_ended_with_its_rating_does_not_start_again() {

@@ -13,7 +13,7 @@
 //! - **Input**: [`FightSetting`], put on a placed actor by [`crate::walkers`]'s `attach` from its record (`AiData`
 //!   Fight, creature or NPC, the record's disposition as a start). From then on the RPG layer keeps
 //!   [`FightSetting::fight`] at the *modified* Fight of the actor's stats sheet (scripts' `SetFight` and `ModFight`, a
-//!   taunt), in [`FightSettingSystems`], so whom a script angers is put on watch and attacks on sight, a creature too.
+//!   taunt; [`FightSetting::flee`] at its Flee), in [`FightSettingSystems`], so whom a script angers is put on watch and attacks on sight, a creature too.
 //!   The sheets apply their commands later in the tick than sight runs, so a change counts from the next tick on.
 //! - **Disposition**: an NPC's is its *derived* disposition toward the player, a creature's is 50, as `OpenMW`'s
 //!   aggression check reads it (`apps/openmw/mwmechanics/combat.cpp` `getFightTerm`, called by `isAggressive`, master
@@ -46,7 +46,7 @@ pub struct FightSetting {
     /// The Fight rating: the record's at spawn (AIDT, 0..=255 as the ESM stores it), then the modified one of the
     /// actor's stats sheet, which the RPG layer writes (module docs, "Input"); a script may take it out of that range.
     pub fight: i32,
-    /// AIDT Flee, 0..=255 ([`crate::flee_rating`]).
+    /// The Flee rating ([`crate::flee_rating`]): the record's at spawn, then the sheet's modified one, as Fight.
     pub flee: i32,
     /// The disposition toward the player, 0..=100 (a creature counts as 50): the record's value at spawn, then the
     /// derived one the RPG layer writes (module docs, "Disposition").

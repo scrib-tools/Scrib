@@ -1,9 +1,11 @@
-//! What the on-sight Fight check reads of an actor, kept current (`MA10a`; `mw_walkers_bevy` `fight_sight`, "Input" and
+//! What the on-sight Fight check and the flee rating read of an actor, kept current (`MA10a`; `mw_walkers_bevy` `fight_sight`, "Input" and
 //! "Disposition"), as `OpenMW`'s `getFightTerm` (`apps/openmw/mwmechanics/combat.cpp` @ 4e718b50, :556-565) reads it.
 //! Each fixed tick, before the check puts anyone on watch; written only when it changed:
 //!
 //! - **Fight**: [`FightSetting::fight`] becomes the *modified* Fight of the actor's sheet (`getAiSetting(Fight).getModified()`),
 //!   so `SetFight`, `ModFight` and a taunt count. An NPC or a creature; an actor without a sheet keeps its record's value.
+//! - **Flee**: [`FightSetting::flee`] likewise, so `SetFlee`, `ModFlee` and an intimidation count (`flee_rating`;
+//!   `vanillaRateFlee`, `apps/openmw/mwmechanics/aicombataction.cpp` @ 5f3aafb, :457-488, reads the modified Flee).
 //! - **Disposition**: a registered NPC's [`FightSetting::disposition`] becomes [`Rpg::disposition_toward`] the host (the
 //!   dialogue's model: race, Personality, faction standing, bounty, `ModDisposition`); a creature's stays 50.
 
@@ -29,10 +31,10 @@ fn derive_fight_setting(
     let Some(rpg) = rpg else { return };
     for (e, placement, mut setting) in &mut actors {
         let actor = key(e, placement);
-        if let Some(fight) = sheet_fight(&sheets, actor)
-            && setting.fight != fight
+        if let Some((fight, flee)) = sheet_ratings(&sheets, actor)
+            && (setting.fight, setting.flee) != (fight, flee)
         {
-            setting.fight = fight;
+            (setting.fight, setting.flee) = (fight, flee);
         }
         if !setting.npc {
             continue;
@@ -44,12 +46,13 @@ fn derive_fight_setting(
     }
 }
 
-/// `actor`'s modified Fight; `None`: it has no sheet (or the game has no stats).
+/// `actor`'s modified Fight and Flee; `None`: it has no sheet (or the game has no stats).
 #[allow(clippy::cast_possible_truncation, reason = "AI settings are whole numbers stored as f32 on the sheet")]
-fn sheet_fight(sheets: &DialogueSheets, actor: ActorKey) -> Option<i32> {
+fn sheet_ratings(sheets: &DialogueSheets, actor: ActorKey) -> Option<(i32, i32)> {
     let t = sheets.table()?;
-    let [_, fight, _, _] = t.idx.ai_settings;
-    Some(sheets.actor(actor)?.view(&t.table).modified(fight) as i32)
+    let [_, fight, flee, _] = t.idx.ai_settings;
+    let sheet = sheets.actor(actor)?.view(&t.table);
+    Some((sheet.modified(fight) as i32, sheet.modified(flee) as i32))
 }
 
 #[cfg(test)]
