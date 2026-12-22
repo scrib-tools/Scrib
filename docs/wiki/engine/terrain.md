@@ -27,6 +27,14 @@ Clipmaps: 10 levels of 512² `R32Float` heights, 3 splat levels, 10 macro levels
 picks patches per frame; the vertex shader morphs (from `terrain.cdlod.morph_start` 0.85 of each range, live; floor 0.78 = Strugar's crack-free bound on level ground, `CdlodSettings::crack_free_morph_start`) and displaces. Shading (WG-LOD): normals, curvature and the cliff rock weight read the finest height level resident around the camera, never the mesh LOD (`common.wesl` `shade_levels`: Chebyshev cover 234 texels per level, cross-fade over the outer `terrain.shade.blend_texels` 48, Losasso & Hoppe 2004), so a LOD switch changes no shading; `set terrain.shade.decoupled off` = the old coupling. Patch transforms are relative to the floating origin
 (`TerrainOrigin`). `TerrainMaterial`: `material.rs:20`. Height edits: `edits.rs`.
 
+**Far forest hook** (`canopy.rs`, off by default): a writer fills `CanopyLayer` (cover array and crown texture, 12 parameter
+slots, the highest lift, the start distance). `attach_canopy` gives the textures and the pipeline key to the material
+only when they change (bindings 124 and 125, def `CANOPY`); `update_terrain` copies the slots to `P_CANOPY` each frame and
+grows the bounds of every patch that can reach past the start (`CanopyReach::margin_m`). `terrain.wesl` and
+`terrain_prepass.wesl` call `canopy_lift`, the main pass also `canopy_surface`, both from `sf_bigworld_bevy`
+(`src/shaders/canopy.wesl`). Without the def none of it is compiled in. Heights read by the CPU, water, blending and the far
+shadow never hold the lift.
+
 **Far shadow map** (`far_map.rs`): `far_shadow_map` (`sf_terrain/src/shadow.rs`, march 40 steps, reach 6000 m) over
 `FAR_MAP_SIZE` 384 texels, computed on the async pool and uploaded as a texture; far proxies and impostors read it (one
 fetch), the terrain marches the clipmap itself. `update_far_map` runs before `update_terrain` (`lib.rs:256-258`).

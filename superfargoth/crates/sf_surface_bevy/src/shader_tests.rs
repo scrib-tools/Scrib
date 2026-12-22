@@ -40,7 +40,7 @@ impl Files {
         let vendor = crates.join("../vendor");
         match package {
             "bevy_pbr" | "bevy_render" | "bevy_core_pipeline" => Some(vendor.join(package).join("src")),
-            "sf_surface_bevy" | "sf_terrain_bevy" | "sf_lod_bevy" | "sf_render_order_bevy" => Some(crates.join(package).join("src")),
+            "sf_surface_bevy" | "sf_terrain_bevy" | "sf_lod_bevy" | "sf_render_order_bevy" | "sf_bigworld_bevy" => Some(crates.join(package).join("src")),
             _ => None,
         }
     }
@@ -720,6 +720,46 @@ fn ground_window_links_in_every_terrain_pass() {
         let wgsl = compile(module, &defs).unwrap_or_else(|e| panic!("{e}"));
         assert!(body(&wgsl, "ground_window_at").is_none(), "{module} {defs:?}: linked without the def");
     }
+}
+
+/// The far forest (big-world-rendering.md "T2 in the terrain"): under the ground material's `CANOPY` def every terrain
+/// pass links and validates, the prepass and shadow passes raise the ground by the main pass's own function; without the
+/// def nothing of it is linked.
+#[test]
+fn the_canopy_links_in_every_terrain_pass_and_only_under_its_def() {
+    const MAIN: &str = "sf_terrain_bevy::shaders::terrain";
+    const PREPASS: &str = "sf_terrain_bevy::shaders::terrain_prepass";
+    let prepass: &[&'static str] = &["DEPTH_PREPASS", "MOTION_VECTOR_PREPASS", "NORMAL_PREPASS", "PREPASS_FRAGMENT"];
+    let shadow: &[&'static str] = &["DEPTH_PREPASS", "UNCLIPPED_DEPTH_ORTHO_EMULATION"];
+    let ground: &[&'static str] = &["GROUND_WINDOW"];
+    let jobs: [(&str, Vec<&'static str>); 8] = [
+        (MAIN, with(LOW, ground)),
+        (MAIN, with(HIGH, ground)),
+        (MAIN, with(HIGH, &["GROUND_WINDOW", "SURFACE_WEATHER"])),
+        (MAIN, with(HIGH, &["GROUND_WINDOW", "SAND_LOOK", "SURFACE_WEATHER"])),
+        (PREPASS, with(prepass, ground)),
+        (PREPASS, with(prepass, &["GROUND_WINDOW", "SURFACE_WEATHER_PREPASS"])),
+        (PREPASS, with(&["DEPTH_PREPASS"], ground)),
+        (PREPASS, with(shadow, ground)),
+    ];
+    let lift = |wgsl: &str| {
+        let start = wgsl.match_indices("fn ").map(|(i, _)| i).find(|&i| wgsl[i..].lines().next().is_some_and(|l| l.contains("canopy_lift(")));
+        let start = start.expect("canopy_lift linked");
+        wgsl[start..start + wgsl[start..].find("\n}").expect("its end")].to_string()
+    };
+    let mut lifts = std::collections::BTreeSet::new();
+    for (module, defs) in jobs {
+        let on = compile(module, &with(&defs, &["CANOPY"])).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(on.contains("canopy_surface("), module == MAIN, "{module} {defs:?}: only the main pass shades");
+        lifts.insert(lift(&on));
+        let off = compile(module, &defs).unwrap_or_else(|e| panic!("{e}"));
+        // (Surface weather has a `canopy` of its own: the shelter above a point.)
+        for name in ["P_CANOPY", "canopy_cover", "canopy_crowns", "canopy_at", "canopy_lift", "canopy_surface"] {
+            assert!(on.contains(name) || (name == "canopy_crowns" || name == "canopy_surface") && module == PREPASS, "{module} {defs:?}: {name}");
+            assert!(!off.contains(name), "{module} {defs:?}: {name} linked without the def");
+        }
+    }
+    assert_eq!(lifts.len(), 1, "one lift in every pass: {lifts:?}");
 }
 
 /// C4: sand layers take Swash's sand look in the terrain material (`terrain_sand.wesl` verbatim, `terrain_sand_fit.wesl`

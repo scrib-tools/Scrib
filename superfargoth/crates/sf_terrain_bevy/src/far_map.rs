@@ -327,6 +327,9 @@ mod tests {
             sand_detail_shape: h(),
             sand_noise: h(),
             sand_ripple: h(),
+            canopy: false,
+            canopy_cover: None,
+            canopy_crowns: None,
         });
         app.update();
         let image = app.world().resource::<FarShadowMap>().image.clone();

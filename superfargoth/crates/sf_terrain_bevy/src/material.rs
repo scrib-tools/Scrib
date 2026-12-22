@@ -20,11 +20,13 @@ pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrai
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TerrainKey {
     pub sand_look: bool,
+    /// The far forest (`CANOPY`, [`crate::CanopyLayer`]).
+    pub canopy: bool,
 }
 
 impl From<&TerrainMaterial> for TerrainKey {
     fn from(m: &TerrainMaterial) -> Self {
-        Self { sand_look: m.sand_look }
+        Self { sand_look: m.sand_look, canopy: m.canopy }
     }
 }
 
@@ -36,6 +38,8 @@ impl From<&TerrainMaterial> for TerrainKey {
 pub struct TerrainMaterial {
     /// Not a binding: the pipeline key ([`TerrainKey`]).
     pub sand_look: bool,
+    /// Not a binding: the pipeline key ([`TerrainKey`]).
+    pub canopy: bool,
     /// Per-frame parameters (`params.rs`), rewritten in place each frame.
     #[storage(100, read_only)]
     pub params: Handle<ShaderBuffer>,
@@ -97,6 +101,12 @@ pub struct TerrainMaterial {
     pub sand_noise: Handle<Image>,
     #[texture(122)]
     pub sand_ripple: Handle<Image>,
+    /// The far forest's cover and crowns ([`crate::CanopyLayer`]), def `CANOPY`, both read with `albedo_height`'s
+    /// sampler. Optional, so that an absent one binds the fallback image of the right dimension.
+    #[texture(124, dimension = "2d_array")]
+    pub canopy_cover: Option<Handle<Image>>,
+    #[texture(125)]
+    pub canopy_crowns: Option<Handle<Image>>,
 }
 
 impl Material for TerrainMaterial {
@@ -138,6 +148,13 @@ impl Material for TerrainMaterial {
             descriptor.vertex.shader_defs.push("SAND_LOOK".into());
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push("SAND_LOOK".into());
+            }
+        }
+        // The far forest (bindings 124 and 125, def `CANOPY`), in both passes: they raise the ground alike.
+        if key.bind_group_data.canopy {
+            descriptor.vertex.shader_defs.push("CANOPY".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("CANOPY".into());
             }
         }
         Ok(())

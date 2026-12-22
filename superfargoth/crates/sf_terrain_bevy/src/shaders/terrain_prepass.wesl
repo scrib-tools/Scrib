@@ -11,6 +11,8 @@ import bevy_pbr::render::{
     view_transformations::position_world_to_clip,
     mesh_view_bindings::view,
 };
+@if(CANOPY)
+import sf_bigworld_bevy::shaders::canopy::canopy_lift;
 @if(MOTION_VECTOR_PREPASS)
 import bevy_pbr::prepass::bindings::previous_view_uniforms;
 
@@ -53,6 +55,13 @@ fn vertex(v: Vertex) -> PrepassOutput {
     p.y += g.x * g.y;
     let gp = common::ground_window_at(t.position.xz, true);
     previous.y += gp.x * gp.y;
+}
+    // The far forest: the main pass's lift in every pass. It hangs on the camera's distance alone, so last frame's is
+    // this frame's but for the camera's own step.
+@if(CANOPY) {
+    let lift = canopy_lift(t.position, t.lod);
+    p.y += lift;
+    previous.y += lift;
 }
     out.world_position = vec4<f32>(p, 1.0);
     out.position = position_world_to_clip(p);

@@ -24,6 +24,7 @@
 //!   [`TwinSettings`]). [`TerrainSettings::gpu_fill`] off: the tile path.
 
 pub mod blend;
+mod canopy;
 mod far_map;
 pub mod ground_window;
 mod gpu_fill;
@@ -74,6 +75,7 @@ pub use blend::{
     BlendSettings, TERRAIN_BLEND_BAND_M, TERRAIN_BLEND_ENABLED, TERRAIN_BLEND_FADE_START, TERRAIN_BLEND_MAX_DISTANCE_M,
     TERRAIN_BLEND_NOISE_CELL_M, TERRAIN_BLEND_NOISE_M, TERRAIN_BLEND_NORMAL_BAND_M, TERRAIN_BLEND_VIEW_BITS, TerrainBlendReceiver,
 };
+pub use canopy::{CANOPY_SLOTS, CanopyLayer};
 pub use far_map::{FAR_MAP_SIZE, FAR_MAP_TEXEL, FAR_SHADOW_RECENTER_M, FAR_SHADOWS, FAR_SHADOWS_ENABLED, FarShadowMap};
 pub use ground_window::{GROUND_WINDOW_TEXELS, GroundWindow, GroundWindowFrame, delta_image, sample_delta, wet_image};
 pub use sand_maps::{SandMapHandles, SandMaps};
@@ -990,6 +992,7 @@ impl Plugin for TerrainPlugin {
             .init_resource::<TerrainHeightWindows>()
             .init_resource::<GroundWindow>()
             .init_resource::<SandMaps>()
+            .init_resource::<CanopyLayer>()
             .init_resource::<TerrainLayersMap>()
             .init_resource::<TerrainStats>()
             .init_resource::<TerrainLayerShading>()
@@ -1008,7 +1011,7 @@ impl Plugin for TerrainPlugin {
                 PostUpdate,
                 // `update_far_map` runs before `update_terrain` so `FarShadowMap::params`
                 // tracks any `TerrainOrigin` shift before `update_terrain` writes `P_FAR` (SH-11).
-                (setup_terrain, attach_sand_maps, far_map::update_far_map, update_terrain, sync_layers_map, blend::sync_source)
+                (setup_terrain, attach_sand_maps, canopy::attach_canopy, far_map::update_far_map, update_terrain, sync_layers_map, blend::sync_source)
                     .chain()
                     .in_set(TerrainSystems::Update),
             );
@@ -1189,6 +1192,8 @@ struct TerrainState {
     finest_lod: i8,
     /// C3: last frame's ground window frame and fade, for the motion vectors (`P_GROUND_PREV`).
     ground_prev: Option<(GroundWindowFrame, f32)>,
+    /// The far forest's lift the patches' bounds hold.
+    canopy: canopy::CanopyReach,
 }
 
 /// The active state's level-0 layer entries ([`TerrainLayersMap`]): a GPU-filled world's near layer maps, else
@@ -1449,6 +1454,10 @@ fn setup_terrain(
         sand_detail_shape: maps.detail_shape,
         sand_noise: maps.noise,
         sand_ripple: maps.ripple,
+        // `attach_canopy`, next in the chain.
+        canopy: false,
+        canopy_cover: None,
+        canopy_crowns: None,
     };
     let material = materials.add(ground.clone());
     // What the bake used where there is no source, for tiles that don't exist.
@@ -1523,6 +1532,7 @@ fn setup_terrain(
         gate: SelectGate::default(),
         finest_lod: MIN_LOD,
         ground_prev: None,
+        canopy: canopy::CanopyReach::default(),
     });
 }
 
@@ -1911,7 +1921,12 @@ fn update_terrain(
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut edited: MessageReader<TerrainEdited>,
     camera: Query<TerrainView, With<TerrainCamera>>,
-    (shading, mut shadings, sand_maps): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>, Res<SandMaps>),
+    (shading, mut shadings, sand_maps, canopy): (
+        Res<TerrainLayerShading>,
+        Local<Vec<sf_terrain::LayerShading>>,
+        Res<SandMaps>,
+        Res<CanopyLayer>,
+    ),
 ) {
     let Some(mut state) = state else {
         if height_windows_out.active {
@@ -1933,6 +1948,10 @@ fn update_terrain(
     let state = &mut *state;
     // Selection inputs besides the camera (CW-2 gate key).
     let mut tiles_changed = settings.is_changed() || debug.is_changed() || shading.is_changed();
+    // Not `canopy.is_changed()`: its slots change every frame, the bounds only with the lift.
+    let canopy_reach = canopy.reach();
+    tiles_changed |= state.canopy != canopy_reach;
+    state.canopy = canopy_reach;
     let cam_render = cam.translation();
     let cam_world = origin.0.offset(cam_render);
     let cam_g = global_coords(cam_world);
@@ -2152,7 +2171,8 @@ fn update_terrain(
             let key = node.key;
             let (margin_below, margin_above) = node_margins(key.lod, displacement, settings.raise_m, settings.ground_window_margin_m);
             // The raise is in the key so a changed raise rebuilds the bounds.
-            let b = (node.min_height - margin_below, node.max_height + margin_above);
+            let lift = canopy_reach.margin_m(&cdlod_settings, key.lod, node.max_height - node.min_height);
+            let b = (node.min_height - margin_below, node.max_height + margin_above + lift);
             let existing = state.nodes.get(&key).copied();
             if !origin_moved && existing.is_some_and(|(_, old)| old == b) {
                 continue;
@@ -2282,6 +2302,11 @@ fn update_terrain(
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();
         p.set_layer(n, l, shading, layer_displacement_m(l, shading, &settings));
+    }
+    if canopy.is_on() {
+        for (n, slot) in canopy.slots.iter().enumerate() {
+            p.set_f(params::P_CANOPY + n, *slot);
+        }
     }
     if let Some(far) = &far_map {
         p.set_f(params::P_FAR, far.params.to_array());
@@ -3111,6 +3136,7 @@ mod tests {
             gate: SelectGate::default(),
             finest_lod: MIN_LOD,
             ground_prev: None,
+            canopy: canopy::CanopyReach::default(),
         }
     }
 
