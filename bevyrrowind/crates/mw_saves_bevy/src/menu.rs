@@ -19,13 +19,15 @@
 //!   Back → the menu under it. In the front end ([`DeferLoads`]: no world yet) Load is a
 //!   [`LoadChosen`] instead: the app builds the world and loads there. A save while the `SaveGate` is closed (a load, a door fade) is not
 //!   queued: a notice says so.
-//! - **Place label**: [`SaveDisplay`] is kept current here: an interior's cell name (records)
-//!   or "Vvardenfell" outside (until the region or town under the player), and the clock.
+//! - **Place label**: [`SaveDisplay`] is kept current here: the player's cell as `OpenMW` names it
+//!   (`mw_rpg_bevy::place::PlayerCell`: the interior or named exterior cell, else the region, else the
+//!   default name), and the clock.
 //!
 //! Ported from `OpenMW` (GPL-3.0-or-later), `apps/openmw/mwgui/savegamedialog.cpp` at
 //! 4e718b500ffee6657db90297d7b8a08a57d439bc: the default save name (`SaveGameDialog::onOpen`), the
 //! info fields and their order (`onSlotSelected`: level, in-game date and hour with a.m./p.m.,
-//! time played, file date `%Y.%m.%d`) and `formatTimeplayed`. The date is the content's calendar
+//! time played, file date `%Y.%m.%d`) and `formatTimeplayed`. A save's place is `mPlayerCellName` =
+//! `World::getCellName` (`apps/openmw/mwstate/statemanagerimp.cpp` `saveGame`). The date is the content's calendar
 //! (`sf_calendar::CalendarView`, from the `sf.calendar` record `main`: Morrowind's is `mw_mods`
 //! `records/calendar.ron`, day 0 = 16 Last Seed); without one, the framework's default view.
 
@@ -48,6 +50,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, FadeTransition};
 
 use mw_rpg_bevy::inventory::ItemRecords;
+use mw_rpg_bevy::place::{PlayerCell, PlayerCellSystems};
 
 /// The save/load screen's id.
 pub const SAVELOAD: &str = "saveload";
@@ -85,7 +88,7 @@ pub fn add(app: &mut App) {
     }
     app.add_systems(
         Update,
-        (display, open, host, relist).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
+        (display.after(PlayerCellSystems), open, host, relist).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
     );
     // The death screen's host rides with the menus (player-death.md).
     crate::death::add(app);
@@ -289,17 +292,19 @@ fn utc_stamp(unix: i64) -> String {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn display(
     active: Option<Res<ActiveWorldspace>>,
-    records: Option<Res<ItemRecords>>,
+    (cell, records): (Option<Res<PlayerCell>>, Option<Res<ItemRecords>>),
     clock: Option<Res<GameClock>>,
     (calendar, sky): (Option<Res<CalendarView>>, Option<Res<SkyConfig>>),
-    localizer: Option<Res<UiLocalizer>>,
     mut display: ResMut<SaveDisplay>,
     mut labelled: Local<Option<WorldspaceId>>,
 ) {
     let here = active.and_then(|a| a.0.clone());
-    if *labelled != here {
-        let label = here.as_ref().map_or_else(String::new, |ws| place_label(ws, records.as_deref().map(|r| &*r.0), localizer.as_deref().map(|l| &l.0)));
-        display.location_label = label;
+    // `PlayerCell` changes only when the player crosses into another cell.
+    if *labelled != here || cell.as_ref().is_some_and(DetectChanges::is_changed) {
+        let label = here.as_ref().map_or_else(String::new, |ws| place_label(ws, cell.as_deref(), records.as_deref().map(|r| &*r.0)));
+        if display.location_label != label {
+            display.location_label = label;
+        }
         *labelled = here;
     }
     if let Some(clock) = clock {
@@ -316,11 +321,10 @@ fn display(
     }
 }
 
-/// An interior's cell name as the records spell it; the exterior's label (TODO(saves): the
-/// region or town under the player, `OpenMW`'s `mPlayerCellName`); else the id.
-fn place_label(ws: &WorldspaceId, records: Option<&RecordDb>, l: Option<&Localizer>) -> String {
-    if *ws == mw_world::ids::exterior() {
-        return tr(l, "saves-place-exterior", &[]);
+/// The player's cell's name; before one is known, the interior's own or the id (a test level).
+fn place_label(ws: &WorldspaceId, cell: Option<&PlayerCell>, records: Option<&RecordDb>) -> String {
+    if let Some(here) = cell.and_then(|c| c.0.as_ref()) {
+        return here.name.clone();
     }
     records.and_then(|db| mw_world::find_cell(db, ws.as_str())).map_or_else(|| ws.to_string(), |cell| cell.name.clone())
 }
@@ -465,6 +469,46 @@ mod tests {
         let (l, issues) = Localizer::build(&[en], &[source], false);
         assert!(issues.is_empty(), "{issues:?}");
         l
+    }
+
+    /// A save's title follows the player as `OpenMW`'s `mPlayerCellName`: the interior, the named exterior cell, the
+    /// region of a nameless one, else the default name; a border crossed on foot changes it.
+    #[test]
+    fn the_place_label_follows_the_players_cell() {
+        use sf_world::Location;
+        use sf_world_bevy::PlayerPlace;
+        use tes3::esp::{Cell, CellData, CellFlags, Region};
+
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        let hall = Cell { name: "Zz Hall".into(), data: CellData { flags: CellFlags::IS_INTERIOR, grid: (0, 0) }, ..Cell::default() };
+        db.define(src, "Zz Hall".into(), hall).unwrap();
+        for (grid, name, region) in [((0, 0), "Zz Town", Some("zz coast")), ((1, 0), "", Some("zz coast")), ((2, 0), "", None)] {
+            let data = CellData { flags: CellFlags::empty(), grid };
+            let cell = Cell { name: name.into(), region: region.map(Into::into), data, ..Cell::default() };
+            db.define(src, mw_records::keys::exterior(grid), cell).unwrap();
+        }
+        db.define(src, "zz coast".into(), Region { id: "zz coast".into(), name: "Zz Coast Region".into(), ..Region::default() }).unwrap();
+
+        let mut app = App::new();
+        app.insert_resource(ItemRecords(std::sync::Arc::new(db))).init_resource::<SaveDisplay>().init_resource::<ActiveWorldspace>();
+        mw_rpg_bevy::place::add(&mut app);
+        app.add_systems(Update, display.after(PlayerCellSystems));
+        let mut stand = |ws: &str, east: f32| {
+            let pos = mw_world::convert::world_pos([east, 100.0, 0.0]);
+            app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(WorldspaceId::new(ws));
+            app.world_mut().resource_mut::<PlayerPlace>().location = Some(Location::new(WorldspaceId::new(ws), pos));
+            app.update();
+            app.world().resource::<SaveDisplay>().location_label.clone()
+        };
+        let outside = mw_world::ids::EXTERIOR;
+        assert_eq!(stand("zz hall", 0.0), "Zz Hall", "the interior, as the records spell it");
+        assert_eq!(stand(outside, 100.0), "Zz Town", "a named exterior cell");
+        assert_eq!(stand(outside, 8100.0), "Zz Town", "still the same cell");
+        assert_eq!(stand(outside, 8300.0), "Zz Coast Region", "the border crossed: the nameless cell's region");
+        assert_eq!(stand(outside, 16500.0), mw_world::place::DEFAULT_CELL_NAME, "no name, no region");
+        assert_eq!(stand("level:zz", 0.0), "level:zz", "a test level is no cell");
     }
 
     #[test]

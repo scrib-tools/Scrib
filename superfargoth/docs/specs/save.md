@@ -421,3 +421,6 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   delete removes the file and its `.bak`; a closed `SaveGate` refuses with a notice. Fields and the default name port
   OpenMW `savegamedialog.cpp`. No name field in `sf/meta` (v2 + a v1 decoder + request plumbing): a save is titled
   by `location_label`, which the game now fills (`SaveDisplay`). Test: `mw_exterior_bevy` pause_menu tests.
+- **Place title (2026-12-22)**: `location_label` is the player's cell as OpenMW's `mPlayerCellName` names it
+  (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
+  region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).

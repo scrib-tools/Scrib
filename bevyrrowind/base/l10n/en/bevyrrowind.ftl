@@ -253,7 +253,6 @@ saves-stamp = Saved { $date } UTC
 saves-duration-hour = { $n } h
 saves-duration-minute = { $n } min
 saves-duration-second = { $n } s
-saves-place-exterior = Vvardenfell
 saves-cant-save = Can't save now
 saves-cant-load = Can't load during a transition
 saves-delete-failed = Delete failed: { $error }

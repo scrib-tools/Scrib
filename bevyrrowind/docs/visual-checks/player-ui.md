@@ -101,6 +101,11 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - 1. Do you stand where you left, with the item, each time? 2. Does the question say the game is saved first? 3. Does the wait feel short enough?
 - Proven headless: `leaving_a_release_game_saves_first` (`mw_exterior_bevy`).
 
+### SV-4: Saves are titled by the place you stand in (release start: `bevyrrowind` with no arguments) (awaiting owner)
+- Save in a town, walk out into the wild and save again, then save inside a house. Esc, Load: look at the three titles.
+- 1. Does each title name the place (town, region, house)? 2. Can you tell your saves apart by it?
+- Proven headless: `the_place_label_follows_the_players_cell` (`mw_saves_bevy`). Older saves keep their old title.
+
 ### SV-2: Save/load screens from the pause menu (`cargo dev view "Seyda Neen, Census and Excise Office"`, player mode)
 - Esc, Save: the save screen over the paused game, "New save" on top. Confirm it (select, confirm again): toast
   "Saved"; the list gets a row titled "Seyda Neen, Census and Excise Office", subtitle "Day N - 16 Last Seed 9 a.m. ·

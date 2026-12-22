@@ -38,7 +38,8 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `newest_save`. Toasts via `sf_ui_bevy::Toasts`.
+  menus; Continue = `newest_save`. Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
 ## Bevy features used
@@ -50,8 +51,8 @@ Counters (with `SfDiagPlugin`): `save/snapshot_ms`, `save/encode_ms`, `save/writ
 
 ## Player death (D1, 2026-12-18)
 A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most recent
-save = `LoadRequest::latest(None)`); a door's arrival writes `AutosaveTrigger::Travel` (`autosave_on_arrival`). Rest has no
-producer yet. Spec `superfargoth/docs/specs/player-death.md`.
+save = `LoadRequest::latest(None)`); a door's arrival writes `AutosaveTrigger::Travel` (`autosave_on_arrival`), a finished rest
+`Rest` (`autosave_on_rest`). Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)
 A killed NPC or creature writes the `death` overlay blob of its placement (game ms, pinned;
@@ -68,8 +69,7 @@ Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/te
 
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
-a constant; guest character files (S4) not built; the game does not set an autosave policy beyond the default timer
-(grep `Autosave` in `bevyrrowind/`: no game use).
+a constant; guest character files (S4) not built; the autosave interval and the kept counts are no tunables yet.
 
 ## Specs
 `superfargoth/docs/specs/save.md`, `net.md` ("Saves").
