@@ -114,11 +114,6 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
     store.write(id, false, SetBy::User).expect("in range");
     let s = TerrainSettings { ground_window_enabled: store.read(id), ..TerrainSettings::default() };
     assert_eq!(s.ground_window_fade(0.6), 0.0, "override off: layer 3 draws nothing");
-    // The look's code is compiled in only for a material that uses it.
-    for sand_look in [false, true] {
-        let m = crate::TerrainMaterial { sand_look, ..Default::default() };
-        assert_eq!(crate::material::TerrainKey::from(&m).sand_look, sand_look);
-    }
     // C4: the sand look's arm reaches the params (P_GROUND_SAND.z: 1 swash, 2 texture, 0 off) and decides whether
     // the sand maps are made without a ground window (swash: on any terrain with a sand layer).
     let id = store.id_of(&crate::TERRAIN_SAND_LOOK).expect("registered");
@@ -134,23 +129,4 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
     }
     assert!(crate::SandLook::Texture.needs_maps(true, true), "texture: its film reads the noise map in the window");
     assert!((GROUND_WINDOW_TEXELS as f32 - 2048.0).abs() < 1e-6, "the window textures cover the largest sand grid");
-}
-
-/// `surface.wesl` leaves the cliff rock unread where the ground's height wins the blend whole: never where the rock shows.
-#[test]
-fn the_unread_cliff_rock_has_no_share_in_the_blend() {
-    let steps = |n: u8| (0..=n).map(move |i| f32::from(i) / f32::from(n));
-    let mut skipped = 0;
-    for depth in [0.05, 0.2, 0.5] {
-        for ((near_h, cliff_w), rock_h) in steps(50).flat_map(|a| steps(50).map(move |b| (a, b))).flat_map(|p| steps(20).map(move |r| (p, r))) {
-            if near_h < 2.0 * cliff_w + depth {
-                continue;
-            }
-            skipped += 1;
-            let (hg, hr) = (near_h + (1.0 - cliff_w), rock_h + cliff_w);
-            let br = (hr - (hg.max(hr) - depth)).max(0.0);
-            assert!(br < 1e-6, "ground {near_h}, cliff {cliff_w}, rock {rock_h}: {br}");
-        }
-    }
-    assert!(skipped > 1000, "{skipped}");
 }

@@ -279,7 +279,8 @@ impl Rpg {
             v.global_value(&id(name))
                 .map_or(0.0, mw_rpg::GlobalNumber::as_f32)
         };
-        let day = read("dayspassed").clamp(0.0, u32::MAX as f32) as u32;
+        // The clock counts days from 0; the global starts at the content's own number.
+        let day = (read("dayspassed") - self.start_days_passed() as f32).clamp(0.0, u32::MAX as f32) as u32;
         let minute = (read("gamehour") * 60.0).clamp(0.0, 1439.0) as u16;
         GameTime { day, minute }
     }
@@ -1179,6 +1180,9 @@ pub(super) fn sync_clock(
         rpg.bypass_change_detection().clock = now;
     }
     let follow = now.is_some() && calendar.is_some();
+    if let Some(c) = calendar.as_ref().filter(|c| c.is_changed() || rpg.calendar.is_none()) {
+        rpg.calendar = Some(CalendarView::clone(c));
+    }
     if rpg.clock_calendar != follow {
         rpg.bypass_change_detection().clock_calendar = follow;
     }
@@ -2052,6 +2056,19 @@ mod calendar_tests {
             .init_resource::<Marked>()
             .add_systems(Update, (sync_clock, note_changed, advance_sky).chain());
         app
+    }
+
+    /// The journal dates its entries on the calendar, the first day as day 1.
+    #[test]
+    fn the_journal_dates_its_entries() {
+        let mut app = app(true);
+        app.update();
+        let rpg = app.world().resource::<Rpg>();
+        let day = rpg.game_time().day;
+        assert_eq!(day, 0);
+        assert_eq!(rpg.words.day_heading(rpg.calendar.as_ref(), day), "16 Last Seed (Day 1)");
+        assert_eq!(rpg.words.day_heading(rpg.calendar.as_ref(), 16), "1 Heartfire (Day 17)");
+        assert_eq!(rpg.words.day_heading(None, 0), "Day 1");
     }
 
     /// The five globals as scripts read them (`GameHour`, `DaysPassed`, `Day`, `Month`, `Year`).
