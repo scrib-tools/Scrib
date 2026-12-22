@@ -106,6 +106,8 @@ pub enum CastFailReason {
     UnknownSource,
     /// Not a spell or power, or the step has no caster sheet to plan with (E3).
     NotCastable,
+    /// The item's charge does not cover the use (`UseItem`).
+    NoCharge,
 }
 
 /// The cast model's answer (effects.md "Casting").

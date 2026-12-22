@@ -147,6 +147,9 @@ pub struct FightState {
     /// An item-use move before its sip (C32).
     #[serde(default)]
     pub using: Option<crate::UseRun>,
+    /// The trunk's bend toward the swing's target ([`crate::lean`]).
+    #[serde(default)]
+    pub lean: crate::Lean,
 }
 
 impl FightState {

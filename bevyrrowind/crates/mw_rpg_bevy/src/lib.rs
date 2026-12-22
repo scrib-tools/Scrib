@@ -11,6 +11,9 @@ pub mod character_sheet;
 pub mod chargen;
 pub mod chargen_screen;
 pub mod container_door;
+pub mod created;
+#[cfg(test)]
+mod created_tests;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
@@ -32,6 +35,7 @@ mod reading_tests;
 pub mod rest;
 pub mod stage_idle;
 pub mod stats;
+pub mod worn;
 
 #[cfg(test)]
 mod level_up_tests;

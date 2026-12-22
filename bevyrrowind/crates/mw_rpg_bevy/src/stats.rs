@@ -32,7 +32,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
-use mw_stats::{Chargen, MwGmst, MwTable, chargen_ops, creature_ops, npc_ops, ops_for_missing, player_start_ops};
+use mw_effects::{AutoSpellActor, AutoSpellGmst, MwEffectGmst, MwEffects};
+use mw_stats::{Chargen, MwGmst, MwTable, chargen_ops, creature_ops, is_autocalc, npc_ops, ops_for_missing, player_start_ops};
 use sf_character_bevy::{Character, CharacterPlacement, CharacterSpawner};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{
@@ -46,6 +47,7 @@ use sf_world_bevy::{ActivateCx, PlacementSpawner, SpawnCx, WorldOverlay};
 use tes3::esp::{Birthsign, Class, Creature, Npc, Race, Spell};
 
 use crate::chargen::PlayerIdentity;
+use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 
 /// Owner name of the per-placement stats blob (`PlacementOverlay::set_state`): a postcard
 /// [`SheetSave`].
@@ -72,12 +74,20 @@ impl MwStats {
         self.db.get::<Creature>(id).map(|c| creature_ops(&self.table, &self.gmst, c))
     }
 
-    /// The start spells of an NPC (its race's powers, then its record's spells) or creature (its
-    /// record's spells); `mw_effects::start_spells`, unknown ids warned. Autocalc spells: A3b.
-    pub fn actor_spells(&self, id: &RecordId) -> Vec<RecordId> {
+    /// The start spells of an NPC (an autocalc one's by skill, `mw_effects::auto_npc_spells`, then its race's powers,
+    /// then its record's spells) or creature (its record's spells); `mw_effects::start_spells`, unknown ids warned.
+    /// `init`: its [`MwStats::actor_ops`]. `fx`: the magic effects with their GMSTs; without them nothing by skill.
+    pub fn actor_spells(&self, id: &RecordId, init: &[StatOp], fx: Option<(&MwEffects, &MwEffectGmst)>) -> Vec<RecordId> {
+        let by_skill;
         let lists: Vec<&[String]> = if let Some(npc) = self.db.get::<Npc>(id) {
             let race = self.db.get::<Race>(&RecordId::new(&npc.race));
-            vec![race.map_or(&[][..], |r| &r.spells), &npc.spells]
+            let powers = race.map_or(&[][..], |r| &r.spells);
+            by_skill = fx.filter(|_| is_autocalc(npc)).map_or_else(Vec::new, |(fx, costs)| {
+                let auto = AutoSpellGmst::from_db(&self.db);
+                let spells = self.db.iter::<Spell>().map(|(_, s)| s);
+                mw_effects::auto_npc_spells(fx, (costs, &auto, &self.gmst), spells, powers, &self.base_values(init))
+            });
+            vec![&by_skill, powers, &npc.spells]
         } else if let Some(c) = self.db.get::<Creature>(id) {
             vec![&c.spells]
         } else {
@@ -115,19 +125,23 @@ impl MwStats {
     /// The `F_PCStart` spells of a new player with the init ops `ops` (their base attributes and skills). The dev
     /// start's untrained `player` record gets none; a mage of character creation does.
     pub(crate) fn skill_spells(&self, ops: &[StatOp], race_powers: &[String]) -> Vec<String> {
+        let fx = MwEffects::from_db(&self.db);
+        let costs = MwEffectGmst::from_db(&self.db).0;
+        let auto = AutoSpellGmst::from_db(&self.db);
+        let spells = self.db.iter::<Spell>().map(|(_, s)| s);
+        mw_effects::auto_player_spells(&fx, (&costs, &auto, &self.gmst), spells, race_powers, &self.base_values(ops))
+    }
+
+    /// The base attributes and skills the init ops `ops` set.
+    fn base_values(&self, ops: &[StatOp]) -> AutoSpellActor {
         let base = |stat| ops.iter().rev().find_map(|op| match op {
             StatOp::SetBase { stat: s, value } if *s == stat => Some(*value),
             _ => None,
         });
-        let who = mw_effects::AutoSpellActor {
+        AutoSpellActor {
             attributes: self.table.idx.attributes.map(|i| base(i).unwrap_or(0.0)),
             skills: self.table.idx.skills.map(|i| base(i).unwrap_or(0.0)),
-        };
-        let fx = mw_effects::MwEffects::from_db(&self.db);
-        let costs = mw_effects::MwEffectGmst::from_db(&self.db).0;
-        let auto = mw_effects::AutoSpellGmst::from_db(&self.db);
-        let spells = self.db.iter::<Spell>().map(|(_, s)| s);
-        mw_effects::auto_player_spells(&fx, (&costs, &auto, &self.gmst), spells, race_powers, &who)
+        }
     }
 
     fn start_spells<'a>(&self, who: &RecordId, lists: impl IntoIterator<Item = &'a [String]>) -> Vec<RecordId> {
@@ -359,8 +373,10 @@ pub fn attach_actor_stats(
     rules: Res<StatRules>,
     overlay: Option<Res<WorldOverlay>>,
     mut fx: crate::effects::EffectLoad,
+    magic: (Option<Res<MwEffectsRes>>, Option<Res<MwEffectGmstRes>>),
     added: Query<(Entity, &Character, Option<&CharacterPlacement>), (Added<Character>, Without<Stats>, Without<PlayerAvatar>)>,
 ) {
+    let magic = magic.0.as_deref().zip(magic.1.as_deref()).map(|(fx, costs)| (&*fx.0, &costs.0));
     for (e, character, placement) in &added {
         let Character::Record { id, .. } = character else { continue };
         let Some(init) = stats.actor_ops(id) else { continue };
@@ -372,7 +388,7 @@ pub fn attach_actor_stats(
         });
         let (effects, modifiers) = match saved_fx {
             Some(saved_fx) => fx.restore(owner, Some(saved_fx)),
-            None => fx.learn(owner, &stats.actor_spells(id)),
+            None => fx.learn(owner, &stats.actor_spells(id, &init, magic)),
         };
         let sheet = match saved {
             Some(save) => load_sheet(&stats.table, &rules.0, owner, &save, &init, &inputs, &modifiers),
@@ -450,6 +466,7 @@ pub fn restore_player_sheet(world: &mut World, key: sf_rpg::PlayerKey, save: Opt
         (None, _) => new_player(world, &stats, &rules.0, owner, identity.as_ref()),
     };
     set_player_character(world, key, character);
+    crate::cast::items::forget(world);
 }
 
 /// Makes the living player `key` the character `identity` describes: a new sheet and book, as a

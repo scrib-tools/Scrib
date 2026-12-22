@@ -10,6 +10,7 @@
 //!   the press says why. The fixed step still plans it again at the release: this is only what the player sees.
 //! - **Cast** ([`cast_on_cue`]): what is readied at the move's start is what leaves the hand at its release, as a
 //!   [`CastRequest`]; the touch target is the living character in front, fighting or not ([`touch_target`]).
+//! - **An item** ([`super::items`]) can stand in the spell's place: chosen, refused, cast and named the same way.
 //! - **Heard**: the first effect's cast sound (`MGEF` `CSND`), else its school's (`<school> cast`).
 
 use bevy_app::prelude::*;
@@ -28,10 +29,10 @@ use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_combat_bevy::{CastCue, CastMoment};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
-use sf_effects_bevy::sf_effects::{CastFailReason, CastPlan, CastQuery, EffectEvent, EffectOp, Range, SourceDef};
+use sf_effects_bevy::sf_effects::{CastFailReason, CastPlan, CastQuery, EffectEntry, EffectEvent, EffectOp, ItemQuery, Range, SourceDef};
 use sf_effects_bevy::{EffectClock, EffectCommand, EffectIndex, EffectMessage, EffectRulesRes, EffectTableRes, Effects, SourceTableRes};
 use sf_records::RecordId;
-use sf_rpg::PlayerId;
+use sf_rpg::{ItemStack, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_stats_bevy::{StatIndex, StatTableRes, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -42,6 +43,7 @@ use sf_ui_screens::HudMarks;
 
 use super::CastRequest;
 use super::bolts::BoltSettings;
+use super::items::{CastItem, CastItems, ItemCastRequest, PickItem};
 use crate::effects::MwEffectsRes;
 use crate::stats::MwStats;
 
@@ -83,17 +85,51 @@ impl Default for CastSettings {
     }
 }
 
-/// The player's readied spell as this client shows it.
+/// The player's readied spell or item as this client shows it.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Readied {
-    /// The book's source the cast press uses.
+    /// The book's source the cast press uses; `None` while an item is readied.
     pub source: Option<RecordId>,
+    /// The item the cast press uses instead of a spell.
+    pub item: Option<StackId>,
     /// Why a press would do nothing now.
     pub refused: Option<CastFailReason>,
-    /// The source of the cast move under way (latched at its start).
-    casting: Option<RecordId>,
+    /// What the cast move under way casts (latched at its start).
+    casting: Option<Choice>,
     /// Switched to, and not yet the book's selection: the ops wait for the next fixed tick.
     pending: Option<RecordId>,
+    /// An item picked this frame, until the bag has put it on ([`super::items`]).
+    pub(super) asked: Option<ItemStack>,
+}
+
+impl Readied {
+    /// No item is chosen or being cast.
+    pub(super) fn forget_item(&mut self) {
+        (self.item, self.asked) = (None, None);
+        if matches!(self.casting, Some(Choice::Item(_))) {
+            self.casting = None;
+        }
+    }
+
+    /// The pieces of `stack` are in `now` (merged back).
+    pub(super) fn item_moved(&mut self, stack: StackId, now: StackId) {
+        if stack == now {
+            return;
+        }
+        if self.item == Some(stack) {
+            self.item = Some(now);
+        }
+        if self.casting == Some(Choice::Item(stack)) {
+            self.casting = Some(Choice::Item(now));
+        }
+    }
+}
+
+/// What the cast press can use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Choice {
+    Spell(RecordId),
+    Item(StackId),
 }
 
 /// Makes this known source the one the cast press uses (the magic window's pick). One the player cannot cast is left out.
@@ -120,10 +156,16 @@ pub(super) fn add(app: &mut App) {
 /// cast, or target entries alone while no bolts fly (`bolts` off).
 #[must_use]
 pub fn leaves_as(def: &SourceDef, bolts: bool) -> Option<&'static str> {
-    if !def.is_castable() || (!bolts && def.effects.iter().all(|e| e.range == Range::Target)) {
+    def.is_castable().then(|| leaves_by(&def.effects, bolts)).flatten()
+}
+
+/// As [`leaves_as`], for a source's entries.
+#[must_use]
+pub(super) fn leaves_by(effects: &[EffectEntry], bolts: bool) -> Option<&'static str> {
+    if !bolts && effects.iter().all(|e| e.range == Range::Target) {
         return None;
     }
-    Some(match def.effects.first()?.range {
+    Some(match effects.first()?.range {
         Range::OnSelf => "self",
         Range::Touch => "touch",
         Range::Target => "target",
@@ -190,6 +232,23 @@ impl Plans<'_, '_> {
         };
         Some(rules.0.cast.plan(&query))
     }
+
+    /// Why `item`'s magic would not go off now (the step weighs it the same way at the release).
+    pub(crate) fn item_refused(&self, fx: &Effects, item: &CastItem) -> Option<CastFailReason> {
+        let (defs, rules, charge) = (self.defs.as_ref()?, self.rules.as_ref()?, item.charge()?);
+        let sheet = self.index.as_ref().and_then(|i| self.sheets.get(i.get(fx.owner)?).ok()).zip(self.table.as_ref());
+        let source = &item.magic.source;
+        let query = ItemQuery {
+            defs: &defs.0,
+            source: &source.id,
+            entries: &source.effects,
+            cost: source.cost,
+            capacity: Some(item.magic.max_charge),
+            user: sheet.map(|(s, table)| s.sheet.view(&table.0)),
+            skill: None,
+        };
+        (charge < rules.0.items.charge_cost(&query)).then_some(CastFailReason::NoCharge)
+    }
 }
 
 /// The book → [`Readied`] and the body's `ReadiedCast`; the next-spell key and a pick move the book's selection (module docs).
@@ -203,10 +262,12 @@ pub(crate) fn keep_ready(
     bodies: Query<(Entity, Option<&ReadiedCast>), With<PlayerBody>>,
     mut next: MessageReader<NextSpell>,
     mut picks: MessageReader<PickSpell>,
+    items: CastItems,
+    mut pick_item: MessageWriter<PickItem>,
     mut readied: ResMut<Readied>,
     mut ops: MessageWriter<EffectCommand>,
 ) {
-    let presses = next.read().count();
+    let mut presses = next.read().count();
     let picked = picks.read().last().map(|p| p.0.clone());
     let owner = StatOwner::Player(HOST_KEY);
     let Some(fx) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
@@ -214,37 +275,73 @@ pub(crate) fn keep_ready(
     let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| leaves_as(d, bolts.enabled).is_some());
     let can = |id: &RecordId| fx.book.knows(id) && offered(id);
     let picked = picked.filter(can);
+    let mut cycled = None;
     // The selection lands on the next fixed tick; until then the last switch stands in for it.
     let waiting = readied.pending.clone().filter(|id| fx.book.selected() != Some(id) && can(id));
     let from = picked.as_ref().or(waiting.as_ref()).or(fx.book.selected());
     let mut pick = from.filter(|id| offered(id)).or_else(|| next_source(fx.book.known(), None, offered));
+    // With items at hand the key goes on from the last spell to them, in bag order, and round.
+    if presses > 0 && items.iter().any(|i| i.at_hand) {
+        let current = readied.item.map(Choice::Item).or_else(|| pick.cloned().map(Choice::Spell));
+        let ring = ring(fx.book.known().iter().filter(|id| offered(id)), &items, bolts.enabled);
+        match step(&ring, current.as_ref(), presses) {
+            Some(Choice::Item(stack)) => {
+                pick_item.write(PickItem(*stack));
+            }
+            Some(Choice::Spell(id)) => cycled = Some(id.clone()),
+            None => {}
+        }
+        presses = 0;
+        pick = cycled.as_ref().or(pick);
+    }
+    let switched = picked.is_some() || cycled.is_some();
+    if switched && readied.item.is_some() {
+        readied.item = None;
+    }
     for _ in 0..presses {
         pick = next_source(fx.book.known(), pick, offered);
     }
     let mut pending = waiting.clone();
     // A switch back to the book's own selection is written too while an earlier one waits: the last op wins.
-    if (presses > 0 || picked.is_some()) && (pick != fx.book.selected() || waiting.is_some()) {
+    if (presses > 0 || switched) && (pick != fx.book.selected() || waiting.is_some()) {
         ops.write(EffectCommand::new(owner, vec![EffectOp::Select { source: pick.cloned() }]));
         pending = pick.cloned();
     }
     if readied.pending != pending {
         readied.pending = pending;
     }
-    let def = pick.and_then(|id| sources.0.get(id));
-    let refused = def.and_then(|d| plans.plan(fx, d)).and_then(|p| match p {
-        CastPlan::Refused(reason) => Some(reason),
-        CastPlan::Ready { .. } => None,
-    });
-    if readied.source.as_ref() != pick || readied.refused != refused {
-        readied.source = pick.cloned();
+    let (source, refused, leaves) = if let Some(item) = readied.item.and_then(|s| items.get(s)) {
+        (None, plans.item_refused(fx, &item), leaves_by(&item.magic.source.effects, bolts.enabled))
+    } else {
+        let def = pick.and_then(|id| sources.0.get(id));
+        let refused = def.and_then(|d| plans.plan(fx, d)).and_then(|p| match p {
+            CastPlan::Refused(reason) => Some(reason),
+            CastPlan::Ready { .. } => None,
+        });
+        (pick, refused, def.and_then(|d| leaves_as(d, bolts.enabled)))
+    };
+    if readied.source.as_ref() != source || readied.refused != refused {
+        readied.source = source.cloned();
         readied.refused = refused;
     }
-    let ready = ReadiedCast { variant: def.filter(|_| refused.is_none()).and_then(|d| leaves_as(d, bolts.enabled)).map(TagId::of) };
+    let ready = ReadiedCast { variant: leaves.filter(|_| refused.is_none()).map(TagId::of) };
     for (body, had) in &bodies {
         if had != Some(&ready) {
             commands.entity(body).insert(ready);
         }
     }
+}
+
+/// Everything the next-spell key goes round: the spells, then the items at hand.
+fn ring<'a>(spells: impl Iterator<Item = &'a RecordId>, items: &CastItems, bolts: bool) -> Vec<Choice> {
+    let castable = |i: &CastItem| i.at_hand && leaves_by(&i.magic.source.effects, bolts).is_some();
+    spells.cloned().map(Choice::Spell).chain(items.iter().filter(castable).map(|i| Choice::Item(i.stack.id))).collect()
+}
+
+/// `presses` on from `current`, round; from nothing, the first.
+fn step<'a>(ring: &'a [Choice], current: Option<&Choice>, presses: usize) -> Option<&'a Choice> {
+    let from = current.and_then(|c| ring.iter().position(|r| r == c)).map_or(presses.checked_sub(1)?, |i| i + presses);
+    ring.get(from.checked_rem(ring.len())?)
 }
 
 /// Whoever a touch may land on: its stats, and where it stands (a walker's mover or a fighter's action body).
@@ -259,15 +356,17 @@ fn cast_on_cue(
     others: Query<Bystander, (Without<PlayerBody>, Without<Dead>)>,
     sources: Option<Res<SourceTableRes>>,
     fx: Option<Res<MwEffectsRes>>,
+    items: CastItems,
     mut readied: ResMut<Readied>,
     mut casts: MessageWriter<CastRequest>,
+    mut item_casts: MessageWriter<ItemCastRequest>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     for cue in cues.read() {
         let Ok(body) = players.get(cue.who) else { continue };
         match cue.at {
             CastMoment::Start => {
-                readied.casting = readied.source.clone();
+                readied.casting = readied.item.map(Choice::Item).or_else(|| readied.source.clone().map(Choice::Spell));
                 info!("cast: {:?} begins", readied.casting);
             }
             CastMoment::Cancelled => {
@@ -283,19 +382,30 @@ fn cast_on_cue(
                     Some((s.owner, feet.delta_f32(at)))
                 });
                 let target = touch_target(Vec3::ZERO, body.loco.motion.yaw, &settings, near);
-                if let Some(cue) = sources.as_ref().zip(fx.as_ref()).and_then(|(s, fx)| cast_sound(s.0.get(&source)?, fx)) {
+                info!("cast: {source:?} leaves the hand, touch target {target:?}");
+                let entries = match source {
+                    Choice::Spell(source) => {
+                        casts.write(CastRequest { player: PlayerId::HOST, source: source.clone(), target });
+                        sources.as_ref().and_then(|s| s.0.get(&source)).map(|d| d.effects.as_slice())
+                    }
+                    Choice::Item(stack) => {
+                        // Thrown away or taken off while the move ran: there is nothing to cast.
+                        let Some(item) = items.get(stack).filter(|i| i.at_hand) else { continue };
+                        item_casts.write(ItemCastRequest { player: PlayerId::HOST, stack, target });
+                        Some(item.magic.source.effects.as_slice())
+                    }
+                };
+                if let Some(cue) = entries.zip(fx.as_ref()).and_then(|(e, fx)| cast_sound(e, fx)) {
                     sounds.write(PlaySound { cue, at: SoundAt::Listener });
                 }
-                info!("cast: {source} leaves the hand, touch target {target:?}");
-                casts.write(CastRequest { player: PlayerId::HOST, source, target });
             }
         }
     }
 }
 
 /// The sound a source's cast makes: its first effect's own, else its school's (`<school> cast`).
-fn cast_sound(def: &SourceDef, fx: &MwEffectsRes) -> Option<RecordId> {
-    let info = fx.0.info_by_key(&def.effects.first()?.effect)?;
+fn cast_sound(entries: &[EffectEntry], fx: &MwEffectsRes) -> Option<RecordId> {
+    let info = fx.0.info_by_key(&entries.first()?.effect)?;
     let own = &info.presentation.cast_sound;
     Some(if own.is_empty() { RecordId::new(&format!("{} cast", info.school.as_str())) } else { RecordId::new(own) })
 }
@@ -315,6 +425,7 @@ pub(crate) const fn reason_key(reason: CastFailReason) -> &'static str {
         CastFailReason::Silenced => "spell-silenced",
         CastFailReason::Recharging => "spell-recharging",
         CastFailReason::Fizzle => "spell-failed",
+        CastFailReason::NoCharge => "item-no-charge",
         CastFailReason::NotKnown | CastFailReason::UnknownSource | CastFailReason::NotCastable => "spell-none",
     }
 }
@@ -330,9 +441,9 @@ fn tell_refused(
     if !presses.iter().any(|(a, e)| *a == PlayerAction::Button(ActionClass::Cast) && e.contains(ActionEvents::START)) {
         return;
     }
-    let key = match (&readied.source, readied.refused) {
-        (None, _) => "spell-none",
-        (Some(_), Some(reason)) => reason_key(reason),
+    let key = match (readied.source.is_some() || readied.item.is_some(), readied.refused) {
+        (false, _) => "spell-none",
+        (true, Some(reason)) => reason_key(reason),
         _ => return,
     };
     if let Some(mut toasts) = toasts {
@@ -360,21 +471,27 @@ fn name_mark(
     settings: Res<CastSettings>,
     time: Option<Res<Time<Real>>>,
     stats: Option<Res<MwStats>>,
+    items: CastItems,
     localizer: Option<Res<UiLocalizer>>,
     mut switched: MessageReader<NextSpell>,
-    mut picked: MessageReader<PickSpell>,
+    mut picked: (MessageReader<PickSpell>, MessageReader<PickItem>),
     mut cues: MessageReader<CastCue>,
     mut marks: ResMut<HudMarks>,
     mut left: Local<f32>,
 ) {
-    if switched.read().count() + picked.read().count() + cues.read().filter(|c| c.at == CastMoment::Start).count() > 0 {
+    if switched.read().count() + picked.0.read().count() + picked.1.read().count() + cues.read().filter(|c| c.at == CastMoment::Start).count() > 0 {
         *left = settings.name_shown_s;
     }
     *left -= time.map_or(0.0, |t| t.delta_secs());
-    let text = readied.source.as_ref().filter(|_| *left > 0.0).map(|id| {
-        let name = stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map_or_else(|| id.to_string(), |s| s.name.clone());
-        say(localizer.as_deref(), "spell-readied", Some(&name))
-    });
+    let name = if *left <= 0.0 {
+        None
+    } else if let Some(item) = readied.item.and_then(|s| items.get(s)) {
+        Some(items.name(&item.stack.item))
+    } else {
+        let name = |id: &RecordId| stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map_or_else(|| id.to_string(), |s| s.name.clone());
+        readied.source.as_ref().map(name)
+    };
+    let text = name.map(|name| say(localizer.as_deref(), "spell-readied", Some(&name)));
     if marks.0.get(SPELL_MARK) != text.as_ref() {
         match text {
             Some(text) => marks.0.insert(SPELL_MARK.to_owned(), text),

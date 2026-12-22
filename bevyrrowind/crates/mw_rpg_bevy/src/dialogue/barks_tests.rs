@@ -9,7 +9,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::{GlobalTransform, Transform};
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{PlayerAvatar, PlayerBody};
 use mw_rpg::{MwView, NoSheets};
 use mw_walkers_bevy::greeting::{Greeting, HelloAsk};
 use sf_character::CharacterState;
@@ -24,6 +24,7 @@ use tes3::esp::{
 };
 
 use super::GREET;
+use crate::dialogue::checks::LabCommand;
 use crate::dialogue::{Rpg, View, id, key};
 
 const NPC: &str = "dq_vo_npc";
@@ -215,6 +216,21 @@ fn an_unknown_speaker_or_a_far_player_gets_no_line() {
     cue(&mut app, k, "bark.attack", BarkUrgency::Combat);
     tick(&mut app);
     assert!(lines(&mut app).is_empty(), "beyond barks.range_m");
+}
+
+/// BG-134: the player's own body is a character standing where the player stands, so it was always the
+/// nearest speaker of the talk lab's voice buttons, and no line followed.
+#[test]
+fn the_players_own_body_is_never_the_nearest_speaker() {
+    let (mut app, _, k) = app(true);
+    app.world_mut().spawn((Character::record("npc", id("player")), PlayerAvatar, Transform::default(), GlobalTransform::default()));
+    crate::dialogue::lab_voices::add(&mut app);
+    app.world_mut().write_message(LabCommand::Attack);
+    tick(&mut app);
+    tick(&mut app);
+    let heard = &app.world().resource::<Heard>().lines;
+    let said: Vec<_> = heard.iter().map(|l| (l.speaker, l.concept.as_str())).collect();
+    assert_eq!(said, [(k, "bark.attack")], "the NPC 2 m away speaks");
 }
 
 /// BG-127: the dialogue memory's bounds and window come from the tunables store: a console set

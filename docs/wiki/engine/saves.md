@@ -90,6 +90,9 @@ back unchanged until the player has an identity again; the player is told once. 
 The blob (`PlayerExt`, v4): view, `PlayerIdentity` (v3, whose layout is frozen as `PlayerIdentityV3`), the skill books that taught the character (`BooksUsed`, v4; none in older
 saves). Every load sets them, also to none. While an unreadable blob is kept, books read meanwhile are not saved.
 
+## Records made in play
+`sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores and dropped things that name a `save:` id. The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept.
+
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
@@ -112,7 +115,7 @@ Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/te
 gets data in its `play`, or the test names it. The door fade is stood in for; the player's `arrive` is the real one.
 
 ## Known limits
-No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
+No load-side identity check or mod diff (save.md S3); no save during dialogue; host `PlayerKey` is
 a constant; guest character files (S4) not built.
 
 ## Specs

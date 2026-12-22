@@ -1089,6 +1089,15 @@ struct Activation {
     reach_m: f32,
 }
 
+/// The records the focus prompt names things from, replaced (records made in play); nothing in a run without records.
+pub fn set_focus_records(world: &mut World, records: Arc<RecordDb>) {
+    if let Some(mut activation) = world.get_resource_mut::<Activation>()
+        && activation.db.is_some()
+    {
+        activation.db = Some(records);
+    }
+}
+
 /// What E activates now: the HUD's prompt; `mw_scripts_bevy` latches a press on it into
 /// [`UsePresses`], which `mw_interaction_bevy` turns into an `ActivateCommand` (`IN32c1`).
 #[derive(Resource, Default, Debug)]
@@ -1257,6 +1266,9 @@ fn update_focus(
     focus.target = None;
     focus.hit = None;
     let Some(db) = activation.db.as_deref() else { return };
+    if activation.is_changed() {
+        names.clear(); // other records: the same id may name another thing now (a load)
+    }
     // A body that is down (knocked down or dead under physics) can do nothing: nothing in focus, no prompt (BG-344).
     let down = mode.body.and_then(|b| bodies.get(b).ok()).is_some_and(|c| rules.as_deref().is_some_and(|r| r.down(c)));
     if fade.is_active() || mode.paused || down {
