@@ -28,7 +28,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::debug;
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::GlobalTransform;
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{PlayerAvatar, PlayerBody};
 use mw_rpg::{MwFacts, MwRuleDialogue, ResultCall, ResultRunner, ResultState};
 use mw_walkers_bevy::greeting::{GreetSystems, Greeting, HelloAsk};
 use sf_character_bevy::{Character, CharacterPlacement};
@@ -254,7 +254,14 @@ pub(super) struct BarkState<'w> {
 /// Where the actors and the player stand.
 #[derive(SystemParam)]
 pub(super) struct BarkWorld<'w, 's> {
-    actors: Query<'w, 's, (Entity, &'static Character, Option<&'static CharacterPlacement>, &'static GlobalTransform)>,
+    /// Everyone but the player: their avatar is a character too, and never speaks (BG-134).
+    #[allow(clippy::type_complexity)]
+    actors: Query<
+        'w,
+        's,
+        (Entity, &'static Character, Option<&'static CharacterPlacement>, &'static GlobalTransform),
+        Without<PlayerAvatar>,
+    >,
     bodies: Query<'w, 's, &'static GlobalTransform, With<PlayerBody>>,
     cameras: Query<'w, 's, &'static GlobalTransform, With<FreeCameraState>>,
 }

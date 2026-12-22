@@ -2426,3 +2426,14 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   a GPU producer.
 - 2026-12-22 (decided by the agents, owner to confirm) No dice for creatures either: a blow that touches lands, and is worth its record's damage times
   the original's hit chance (OpenMW `getHitChance`), so a fight costs what it cost there. Off with one tunable.
+- 2026-12-22 (decided by the agents, owner to confirm) Records made in play are a layer over the shared database (`RecordDb::over`), replaced whole on load.
+- 2026-12-22 (decided by the agents, owner to confirm) A spell seller offers the spells of its book and of its record, so older saves need no migration.
+  OpenMW's quirk in the spell picks of computed people is kept: a full school drops the cheapest pick of any school.
+- 2026-12-22 (decided by the agents, owner to confirm) The game picks the next tracked quest itself and "Stop tracking" stays; saved as `sf/quests` by player.
+- 2026-12-22 (decided by the agents, owner to confirm) Borderless or windowed, no exclusive fullscreen while winit asserts on a refused mode; the size row is the
+  window's; only the release start opens the saved window (`menus.md` section 7).
+- 2026-12-22 (decided by the agents, owner to confirm) Missing signs come from fonts the framework ships, never from system fonts (`ui.md` "Fallback fonts").
+- 2026-12-22 (decided by the agents, owner to confirm) Worn effects are compared with what is worn each tick, so no way of losing an item leaves its effect
+  behind. An item cast plays the cast move; the next-spell key skips items that are not worn.
+- 2026-12-22 (decided by the agents, owner to confirm) What a data verb does is a record of its own (`sf.interact.outcome`), matched like a binding; the
+  framework runs states and noise, the host the rest (`interaction-outcomes.md`).

@@ -2,6 +2,17 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Leaving for the main menu while a load or a rest fades no longer leaves the screen black. Long tests of the streaming (200 rounds) and of a session (40 rounds of new game, save, trip, rest, death, menu, Continue) find nothing left behind.
+- 2026-12-23 A sound file nobody can decode is one log line with its mod's name, not the end of the game; missing sounds no longer silence the game after 64 of them; a bad music track is skipped.
+- 2026-12-23 A text file can say what using an object does: needs, states, noise, and names for the game to carry out (IN49a, no visible change yet).
+- 2026-12-23 A blow that leaves you with less than one health now kills you; before, you stood frozen, neither dead nor able to fight (BG-444). `m2.py fair` plays the first job without extra health.
+- 2026-12-23 Spell sellers teach: the spells you lack with effects and price, paid once, castable at once. People whose stats are computed know the spells their skills can cast.
+- 2026-12-23 Items made in play are kept in the save (`sf/records`); nothing makes one yet.
+- 2026-12-23 Options has a Display page: borderless or windowed, window size, vertical sync; mode and size go back after 15 s unless kept, and survive a restart (OP-2).
+- 2026-12-23 Signs the theme's font lacks are drawn from a fallback font (DejaVu Sans), not as boxes (BG-427).
+- 2026-12-23 Follow a quest from the journal; the choice is saved, a finished quest hands over to the newest open one. The line on the HUD is off (DJ-17).
+- 2026-12-23 Ignored quick replies come back with a later greeting (BG-129); persuasion odds follow a raised skill at once (BG-130); the talk lab's voice buttons reach the nearest person (BG-134).
+- 2026-12-23 Items with a constant effect act while worn; items cast on use and scrolls are cast like spells, with charge that refills. Both off (`magic.worn.enabled`, `magic.items.enabled`).
 - 2026-12-23 The full-screen bench no longer animates every character in full (BG-437), and its report names the size it drew (BG-438).
 - 2026-12-22 A creature's blow is worth its damage times the chance the original would have given it to hit (`mw.combat.creature_damage.hit_roll`): bites of weak beasts hurt less (BG-433).
 - 2026-12-22 The rat hunt plays to the end twice with the scripted player on cheated health (owner; BG-433 stays open). Swords pass over low enemies: found, not fixed (BG-434).

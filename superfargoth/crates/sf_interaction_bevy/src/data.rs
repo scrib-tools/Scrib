@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use sf_interaction::InteractableDef;
+use sf_interaction::{InteractableDef, Outcome, Outcomes, TagId};
 use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay, overlay_keyed, slot_keys};
 use sf_records::{RecordDb, RecordId};
 
@@ -42,6 +42,9 @@ pub struct InteractionData {
     vocab: Vocabulary,
     layers: HashMap<RecordId, Layer>,
     bindings: Bindings,
+    outcomes: Outcomes,
+    /// What a hook said about each base record it resolved: what an outcome's `match` is read against at a use.
+    facts: HashMap<RecordId, ObjectFacts>,
     issues: Vec<DataIssue>,
     cache: HashMap<(Option<RecordId>, RecordId), Option<Arc<ResolvedDef>>>,
     generation: u64,
@@ -69,12 +72,20 @@ impl InteractionData {
         }
         let (bindings, bind_issues) = Bindings::from_db(db);
         issues.extend(bind_issues);
+        let (outcomes, outcome_issues) = Outcomes::from_db(db, &vocab);
+        issues.extend(outcome_issues);
+        // A new issue alone counts: a skipped record changes nothing else, and its author must read why.
+        let changed = vocab != self.vocab
+            || layers != self.layers
+            || bindings != self.bindings
+            || outcomes != self.outcomes
+            || issues != self.issues;
         self.issues = issues;
-        let changed = vocab != self.vocab || layers != self.layers || bindings != self.bindings;
         if changed {
             self.vocab = vocab;
             self.layers = layers;
             self.bindings = bindings;
+            self.outcomes = outcomes;
             self.cache.clear();
             self.generation += 1;
         }
@@ -127,6 +138,7 @@ impl InteractionData {
 
     /// The def for `facts` over the hook's `code` default (cached until the next rebuild).
     pub fn resolve(&mut self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
+        self.remember(facts);
         if !self.applies(facts) {
             return Resolved::Code;
         }
@@ -142,11 +154,44 @@ impl InteractionData {
     /// [`Self::resolve`] without the cache, for hooks whose code default differs per placement
     /// (a door's doorway, a light's flame: built from the placement's model and scale).
     #[must_use]
-    pub fn resolve_fresh(&self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
+    pub fn resolve_fresh(&mut self, facts: &ObjectFacts, code: Option<&InteractableDef>) -> Resolved {
+        self.remember(facts);
         if !self.applies(facts) {
             return Resolved::Code;
         }
         self.layered(facts, code).map_or(Resolved::None, |r| Resolved::Data(Arc::new(r)))
+    }
+
+    fn remember(&mut self, facts: &ObjectFacts) {
+        if self.facts.get(&facts.record) != Some(facts) {
+            self.facts.insert(facts.record.clone(), facts.clone());
+        }
+    }
+
+    /// What a use of `verb` does on an object with `def`; `None` when no outcome answers it or `def` has no such verb.
+    /// A `match` by model or class needs the object's def to have come from [`Self::resolve`] or [`Self::resolve_fresh`].
+    #[must_use]
+    pub fn outcome(&self, def: &InteractableDef, verb: TagId) -> Option<&Arc<Outcome>> {
+        if self.outcomes.is_empty() || !def.slots.iter().map(|s| &s.verb).chain(&def.verbs).any(|v| v.verb == verb) {
+            return None;
+        }
+        let only_record = || ObjectFacts { record: def.id.clone(), model: None, class: TagId::default() };
+        let facts = self.facts.get(&def.id).cloned().unwrap_or_else(only_record);
+        // The layer applied last is the strongest.
+        let layers = self.bindings.added(&facts).rev().chain(self.layer_for(&facts));
+        self.outcomes.resolve(verb, &facts, layers)
+    }
+
+    /// The valid outcomes.
+    #[must_use]
+    pub fn outcomes(&self) -> &Outcomes {
+        &self.outcomes
+    }
+
+    /// The text key of a `UseRefused::reason` an outcome's need gave; `None` for another gate's.
+    #[must_use]
+    pub fn reason_text(&self, reason: TagId) -> Option<&str> {
+        self.outcomes.reason_text(reason)
     }
 
     /// Whether any layer applies to `facts`: its own, a binding's, an added one.

@@ -255,7 +255,7 @@ fn an_ordinary_smash_spills_every_stack_whole_and_owned() {
         let d = WorldTransform::IDENTITY.pos.delta(p.transform.pos);
         assert!(d.x.hypot(d.z) <= 0.25 + 1e-6 && d.y >= 0.3 - 1e-6, "{item}: {d}");
     }
-    let whole = |count| LooseItem { count, owned: true, health: None };
+    let whole = |count| LooseItem { count, owned: true, health: None, charge: None };
     let want = [("gold_001", whole(25)), ("iron_dagger", whole(1)), ("misc_bottle", whole(10))];
     assert_eq!(by_item(all), want.map(|(i, l)| (i.to_owned(), l)).to_vec());
 }
@@ -266,7 +266,7 @@ fn a_vaporising_hit_thins_the_stacks_wears_the_weapon_and_keeps_the_gold() {
     // Defaults: loss 0.9 at overkill 2.5 (10 bottles keep exactly 1); condition loss capped at
     // 0.75 of 400 = 300.
     break_with(&mut app, CRATE, 2.5);
-    let owned = |count, health| LooseItem { count, owned: true, health };
+    let owned = |count, health| LooseItem { count, owned: true, health, charge: None };
     let mut want = vec![("gold_001".to_owned(), owned(25, None)), ("misc_bottle".to_owned(), owned(1, None))];
     // The single dagger (store index 2) is lost iff its draw is at least 1 - 0.9.
     if spill_draw(7, 2, draw::COUNT) < 0.1 {
@@ -355,7 +355,7 @@ fn a_dropped_stack_is_in_the_bag_or_in_the_world_and_comes_back_whole() {
     let ids = [drop(&mut app, bottles, 3).unwrap(), drop(&mut app, worn, 1).unwrap()];
     let count = |app: &App, item| app.world().resource::<Rpg>().state.pc.loadout.count(item);
     assert_eq!((count(&app, &bottle), count(&app, &dagger)), (2, 0));
-    let lies = |count, health| LooseItem { count, owned: false, health };
+    let lies = |count, health| LooseItem { count, owned: false, health, charge: None };
     let want = vec![("iron_dagger".to_owned(), lies(1, Some(120))), ("misc_bottle".to_owned(), lies(3, None))];
     assert_eq!(by_item(spilled(&app)), want);
     {
@@ -411,7 +411,7 @@ fn breaking_a_dropped_stack_destroys_one_piece_and_leaves_the_rest_whole() {
     break_with(&mut app, a, 0.0);
     break_with(&mut app, b, 0.0);
     let all = by_item(spilled(&app));
-    let lies = |count, health| LooseItem { count, owned: false, health };
+    let lies = |count, health| LooseItem { count, owned: false, health, charge: None };
     assert_eq!(all, vec![("iron_dagger".to_owned(), lies(1, Some(120))), ("misc_bottle".to_owned(), lies(2, None))]);
     let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
     assert!(overlay.placed(a).is_none() && overlay.placed(b).is_none(), "the broken placements are gone");

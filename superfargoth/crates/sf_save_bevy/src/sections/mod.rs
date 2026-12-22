@@ -18,11 +18,14 @@ pub mod records;
 #[cfg(feature = "script")]
 pub mod script;
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_ai::AiSave;
 use sf_effects::EffectIdAlloc;
-use sf_rpg::WorldRpg;
+use sf_rpg::tracked::PlayerQuests;
+use sf_rpg::{PlayerKey, WorldRpg};
 use sf_rpg::rules::DialogueMemorySave;
 use sf_rpg::walk::WalkTalksSave;
 use sf_rpg::service::WorldServices;
@@ -70,6 +73,9 @@ pub const CRIME_VERSION: u32 = sf_crime::CRIME_VERSION;
 /// `sf_rpg::service` ([`sf_rpg::service::SERVICES_SECTION`]).
 pub const SERVICES: &str = "services";
 pub const SERVICES_VERSION: u32 = sf_rpg::service::SERVICES_VERSION;
+/// `sf/quests`: the quest each player follows (quests.md "Tracked quest").
+pub const QUESTS: &str = "quests";
+pub const QUESTS_VERSION: u32 = 1;
 /// `sf/dialogue`: dialogue memory (dialogue-rules.md "Co-op, determinism, saves"); shape and
 /// version owned by `sf_rpg::rules` ([`sf_rpg::rules::DIALOGUE_SECTION`]).
 pub const DIALOGUE: &str = "dialogue";
@@ -100,6 +106,8 @@ pub mod order {
     pub const CLOCK: i32 = 200;
     pub const WEATHER: i32 = 250;
     pub const RPG: i32 = 300;
+    /// `sf/quests`: after the RPG state its quests are in.
+    pub const QUESTS: i32 = 310;
     /// `sf/services`: after the RPG state; refers to actors by stable key only.
     pub const SERVICES: i32 = 320;
     /// `sf/dialogue`: after the RPG state; keys on rule ids, actor and player keys only.
@@ -336,6 +344,16 @@ pub fn crime(
     SaveSection::value(key(CRIME), CRIME_VERSION, get, set)
         .check(|_: &World, v: &sf_crime::CrimeSave| v.check().map_err(|e| e.to_string()))
         .order(order::CRIME)
+}
+
+/// `sf/quests`: each player's [`PlayerQuests`]. `get` leaves out players with a default one and returns `None` when none
+/// is left; a save without the section loads an empty map, so the last world's choice never stays. No check: a quest the
+/// content lost is let go by [`PlayerQuests::follow`].
+pub fn quests(
+    get: impl Fn(&World) -> Option<BTreeMap<PlayerKey, PlayerQuests>> + Send + Sync + 'static,
+    set: impl Fn(&mut World, BTreeMap<PlayerKey, PlayerQuests>) + Send + Sync + 'static,
+) -> SaveSection {
+    SaveSection::value(key(QUESTS), QUESTS_VERSION, get, set).order(order::QUESTS)
 }
 
 /// `sf/services`: merchant purses by stable actor key (services.md "Saves"). `get` returns `None`

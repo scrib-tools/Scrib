@@ -24,6 +24,7 @@ pub enum MusicCommand {
 #[derive(Clone, Debug)]
 struct Playing {
     id: MusicVoiceId,
+    path: String,
     level: f32,
     target: f32,
 }
@@ -102,6 +103,22 @@ impl MusicPlayer {
         }
     }
 
+    /// The host cannot play `voice`'s track (its file is missing or broken): it leaves every
+    /// playlist and the next one starts, or silence when none is left.
+    pub fn failed(&mut self, voice: MusicVoiceId) {
+        let Some(path) = self.voices.iter().find(|v| v.id == voice).map(|v| v.path.clone()) else { return };
+        for list in self.playlists.values_mut() {
+            while let Some(i) = list.tracks.iter().position(|t| *t == path) {
+                list.tracks.remove(i);
+                // The bag holds indices into the tracks.
+                list.bag.retain(|t| *t != i);
+                list.last = list.last.filter(|t| *t != i);
+                list.bag.iter_mut().chain(&mut list.last).filter(|t| **t > i).for_each(|t| *t -= 1);
+            }
+        }
+        self.finished(voice);
+    }
+
     /// Advances fades and mood switches by `dt` seconds; returns the commands to play.
     pub fn tick(&mut self, dt: f32) -> Vec<MusicCommand> {
         self.since_switch_s += dt.max(0.0);
@@ -151,8 +168,9 @@ impl MusicPlayer {
         list.last = Some(track);
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        self.voices.push(Playing { id, level, target: 1.0 });
-        self.out.push(MusicCommand::Start { voice: id, path: list.tracks[track].clone() });
+        let path = list.tracks[track].clone();
+        self.voices.push(Playing { id, path: path.clone(), level, target: 1.0 });
+        self.out.push(MusicCommand::Start { voice: id, path });
     }
 }
 
@@ -224,6 +242,32 @@ mod tests {
             b.sort();
             assert_eq!(b, ["e1.mp3", "e2.mp3", "e3.mp3"]);
         }
+    }
+
+    #[test]
+    fn a_track_that_cannot_play_leaves_the_playlist() {
+        let mut p = player();
+        p.request(Some("explore"));
+        let mut cmds = p.tick(0.0);
+        let mut heard = Vec::new();
+        for _ in 0..8 {
+            let (voice, path) = started(&cmds)[0];
+            if path == "e2.mp3" {
+                p.failed(voice);
+            } else {
+                heard.push(path.to_owned());
+                p.finished(voice);
+            }
+            cmds = p.tick(0.1);
+        }
+        assert!(heard.len() == 7 && heard.windows(2).all(|w| w[0] != w[1]), "{heard:?}");
+        // The last good ones go too: silence, and no more starts.
+        for _ in 0..2 {
+            p.failed(started(&cmds)[0].0);
+            cmds = p.tick(0.1);
+        }
+        assert_eq!(cmds.len(), 1, "{cmds:?}");
+        assert_eq!(p.voices().count(), 0);
     }
 
     #[test]
