@@ -42,13 +42,15 @@ pub(crate) struct Usable {
     pub body: Option<BodyId>,
     /// The item it is, if it is one.
     pub item: Option<RecordId>,
+    /// What the prompt calls it: a key of `l10n/`, or the words themselves.
+    pub name: Option<String>,
 }
 
 impl Usable {
     pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
         let vertices = shape.mesh().positions;
         let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, item: None }
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, item: None, name: None }
     }
 }
 
@@ -161,18 +163,18 @@ fn prompt(
     strings: Res<UiLocalizer>,
     mut hud: ResMut<HudView>,
 ) {
-    let name = |id: &RecordId| items.0.get(id).map(|i| strings.0.text(&i.name).unwrap_or_else(|| i.name.clone()));
+    let called = |name: &String| strings.0.text(name).unwrap_or_else(|| name.clone());
     let prompt = users.iter().find_map(|u| {
         let (verb, target) = if puts_down(&focus, u, &has) {
-            (strings.0.text("put-down")?, has.held().and_then(|s| name(&s.item)))
+            (strings.0.text("put-down")?, has.held().and_then(|s| items.0.get(&s.item)).map(|i| called(&i.name)))
         } else {
             let state = focus.get(u.user)?;
             let choice = state.verbs().get(state.slots().primary?)?;
             let words = data.vocabulary();
             let key = format!("verb-{}", words.verb_name(choice.verb)?);
             let verb = strings.0.text(&key).or_else(|| words.label(choice.verb).map(str::to_owned))?;
-            let item = usables.0.iter().find(|u| Some(u.placement) == state.target()).and_then(|u| u.item.as_ref());
-            (verb, item.and_then(name))
+            let name = usables.0.iter().find(|u| Some(u.placement) == state.target()).and_then(|u| u.name.as_ref());
+            (verb, name.map(called))
         };
         // The action layer has no say here: a press always reaches `press`.
         Some(UsePrompt { verb, target, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })

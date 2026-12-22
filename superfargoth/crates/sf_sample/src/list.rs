@@ -37,8 +37,8 @@ fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
     }
 }
 
-fn toggle(mut commands: Commands, keys: Query<&ActionEvents, With<Action<OpenItems>>>, mut screens: UiCommands) {
-    if !keys.iter().any(|e| e.contains(ActionEvents::START)) || screens.close(LIST) {
+fn toggle(mut commands: Commands, keys: Query<&ActionEvents, With<Action<OpenItems>>>, time: Res<Time<Virtual>>, mut screens: UiCommands) {
+    if !keys.iter().any(|e| e.contains(ActionEvents::START)) || screens.close(LIST) || time.is_paused() {
         return;
     }
     match screens.push(LIST) {

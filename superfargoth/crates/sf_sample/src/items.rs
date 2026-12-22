@@ -24,6 +24,7 @@ use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, Placement
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
+use crate::people::People;
 use crate::{Feel, Player};
 
 /// The record kind of an item.
@@ -126,18 +127,25 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 }
 
 /// # Errors
-/// The level places an item no record defines.
-pub(crate) fn check(level: &Level, items: &Items) -> Result<(), String> {
-    let unknown = level.placed.iter().find(|p| !items.0.contains_key(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no `{ITEM_KIND}` record `{}`", level.name, p.id)))
+/// The level places something no record defines.
+pub(crate) fn check(level: &Level, items: &Items, people: &People) -> Result<(), String> {
+    let unknown = level.placed.iter().find(|p| !items.0.contains_key(&RecordId::new(&p.id)) && !people.0.contains_key(&RecordId::new(&p.id)));
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item or person `{}`", level.name, p.id)))
+}
+
+/// What the level places: the record, its stable id and where.
+pub(crate) fn placed(level: &Level) -> impl Iterator<Item = (RecordId, PlacementId, WorldTransform)> {
+    level.placed.iter().enumerate().map(|(i, p)| {
+        let transform = WorldTransform { pos: WorldPos::from_f64(p.at.as_dvec3()), rotation: Quat::from_rotation_y(p.yaw.to_radians()), scale: Vec3::ONE };
+        let id = PlacementId::from_key("level", format!("{}/placed/{i}", level.name).as_bytes());
+        (RecordId::new(&p.id), id, transform)
+    })
 }
 
 pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
-    let authored = level.placed.iter().enumerate().map(|(i, p)| {
-        let transform = WorldTransform { pos: WorldPos::from_f64(p.at.as_dvec3()), rotation: Quat::from_rotation_y(p.yaw.to_radians()), scale: Vec3::ONE };
-        let id = PlacementId::from_key("level", format!("{}/placed/{i}", level.name).as_bytes());
-        IndexedPlacement { placement: Placement { id, ..placement(&RecordId::new(&p.id), transform) }, radius: 0.0 }
-    });
+    let authored = placed(level)
+        .filter(|(item, ..)| items.0.contains_key(item))
+        .map(|(item, id, transform)| IndexedPlacement { placement: Placement { id, ..placement(&item, transform) }, radius: 0.0 });
     app.insert_resource(Authored(authored.collect()))
         .insert_resource(items)
         .init_resource::<Belongings>()
@@ -252,16 +260,21 @@ fn lay(
         let at = Frame { translation: WorldPos::ORIGIN.delta_f32(p.transform.pos), rotation: p.transform.rotation };
         let place = Transform::from_translation(at.translation).with_rotation(at.rotation);
         let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.id), Look::of(item), place, Visibility::default())).id();
-        let facts = ObjectFacts { record: RecordId::new(&item.interact), model: None, class: TagId::of(ITEM_KIND) };
-        if let Resolved::Data(def) = data.resolve(&facts, None) {
-            index.write(IndexChange::Insert { placement: p.id, def: Arc::new(def.def.clone()), object: at, owner, disabled: std::iter::empty().collect() });
-        } else {
-            warn!("item {}: no usable kind `{}`", p.base.id, item.interact);
-        }
+        offer(&mut data, &mut index, (ITEM_KIND, &item.interact), p.id, at, owner);
         let body = solid(&mut physics, ws, &item.shape, p.transform);
         let mut usable = Usable::new(None, p.id, at, &item.shape);
-        (usable.item, usable.body) = (Some(p.base.id.clone()), body);
+        (usable.item, usable.body, usable.name) = (Some(p.base.id.clone()), body, Some(item.name.clone()));
         usables.0.push(usable);
+    }
+}
+
+/// Lets `owner` be used as the `sf.interact.def` that `kind` (record kind, def) names.
+pub(crate) fn offer(data: &mut InteractionData, index: &mut MessageWriter<IndexChange>, kind: (&str, &str), placement: PlacementId, object: Frame, owner: Entity) {
+    let facts = ObjectFacts { record: RecordId::new(kind.1), model: None, class: TagId::of(kind.0) };
+    if let Resolved::Data(def) = data.resolve(&facts, None) {
+        index.write(IndexChange::Insert { placement, def: Arc::new(def.def.clone()), object, owner, disabled: std::iter::empty().collect() });
+    } else {
+        warn!("{}: no usable kind `{}`", kind.0, kind.1);
     }
 }
 

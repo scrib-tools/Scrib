@@ -15,6 +15,7 @@ use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::Usables;
+use crate::people::Standing;
 use crate::{ActiveLevel, Feel, HudPlugin, Look, Player};
 
 /// The hour of a level that names none.
@@ -33,7 +34,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, draw_items, hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, draw_items, draw_people, hold_cursor));
     }
 }
 
@@ -122,15 +123,26 @@ fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<Entity, With<
     for part in &old {
         commands.entity(part).despawn();
     }
-    let (h, r) = (feel.height, feel.radius);
     for player in &players {
-        commands.entity(player).with_children(|body| {
-            let look = grey(&mut materials, sf_level::Material::White.srgb());
-            body.spawn((Skin, Mesh3d(meshes.add(Capsule3d::new(r, (h - 2.0 * r).max(0.0)))), look.clone(), Transform::from_xyz(0.0, 0.5 * h, 0.0)));
-            // The face points along the mover's forward, +z.
-            body.spawn((Skin, Mesh3d(meshes.add(Cuboid::from_length(r))), look, Transform::from_xyz(0.0, h - r, r)));
-        });
+        let look = grey(&mut materials, sf_level::Material::White.srgb());
+        figure(&mut commands, player, (feel.height, feel.radius), look, &mut meshes);
     }
+}
+
+fn draw_people(mut commands: Commands, people: Query<(Entity, &Standing), Added<Standing>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, Standing { person, .. }) in &people {
+        let look = grey(&mut materials, person.material.srgb());
+        figure(&mut commands, entity, (person.height, person.radius), look, &mut meshes);
+    }
+}
+
+/// A capsule with a box for a face, on `body`.
+fn figure(commands: &mut Commands, body: Entity, (h, r): (f32, f32), look: MeshMaterial3d<StandardMaterial>, meshes: &mut Assets<Mesh>) {
+    commands.entity(body).with_children(|body| {
+        body.spawn((Skin, Mesh3d(meshes.add(Capsule3d::new(r, (h - 2.0 * r).max(0.0)))), look.clone(), Transform::from_xyz(0.0, 0.5 * h, 0.0)));
+        // The face points along the mover's forward, +z.
+        body.spawn((Skin, Mesh3d(meshes.add(Cuboid::from_length(r))), look, Transform::from_xyz(0.0, h - r, r)));
+    });
 }
 
 /// The mouse turns the camera: the window holds the cursor while it has the focus and no screen makes the game wait.

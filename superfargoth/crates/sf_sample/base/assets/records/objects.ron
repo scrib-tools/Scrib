@@ -7,6 +7,11 @@
   define(kind: "sf.interact.verb", id: "close", value: (label: "Close")),
   define(kind: "sf.interact.verb", id: "take", value: (label: "Pick up")),
 
+  define(kind: "sf.interact.verb", id: "talk", value: (label: "Talk to")),
+
+  // A person; who there is is people.ron.
+  define(kind: "sf.interact.def", id: "sample/person", value: (verbs: { "talk": Some(()) })),
+
   // An item that lies in the world; which items there are is items.ron.
   define(kind: "sf.interact.def", id: "sample/item", value: (verbs: { "take": Some(()) })),
 

@@ -1,0 +1,55 @@
+// People a level can place (`placed: [(id: "<id>", at: ...)]` in levels/*.ron) and what they say. One more person is
+// one more `sample.person` and one line in the level; one more topic or choice is one more `sf.dialogue.rule`.
+// `name`: a key of l10n/ or the words themselves. `height`, `radius`: meters. `material`: as in a level.
+//
+// A rule (superfargoth/docs/specs/dialogue-rules.md): the one with the highest `priority`, then the most `criteria` met, speaks.
+//   concept   Greeting; Topic("x"), listed while a rule under it can speak; Named("option.<set>"), a choice under the
+//             lines whose `options` name that set; or Named of any other name, the answer a choice's `then` asks for.
+//   line      `response` is the key of the words in l10n/; `topic` groups lines and is free outside topics.
+//   criteria  speaker.id is <person>; player.item.<item> >= 1; memory.world.<fact> = 1, present or absent (also
+//             memory.speaker.*, memory.player.*). `requires`, on a choice: the same, but unmet it is shown greyed.
+//   once      Some(Speaker), Some(Player) or Some(World): said once, then the next best rule speaks.
+//   writes    sets facts: (key: "memory.world.<fact>", op: Set(1)).
+//   effects   Item(item: "<id>", count: 1) gives, a negative count takes. Those of a choice go on its answer.
+[
+  define(kind: "sample.person", id: "sample/ann", value: (
+    name: "person-ann", interact: "sample/person", height: 1.7, radius: 0.3, material: Grey,
+  )),
+
+  define(kind: "sf.dialogue.rule", id: "ann/hello", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ann"], priority: 1, once: Some(Speaker),
+    line: Some((topic: "greeting", response: "ann-hello")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/again", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ann"], line: Some((topic: "greeting", response: "ann-again")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/door", value: (
+    concept: Topic("door"), criteria: ["speaker.id is sample/ann"], line: Some((topic: "door", response: "ann-door")),
+  )),
+
+  // A topic with two choices; once the stone is given, she says something else.
+  define(kind: "sf.dialogue.rule", id: "ann/stone", value: (
+    concept: Topic("stone"), criteria: ["speaker.id is sample/ann"],
+    line: Some((topic: "stone", response: "ann-stone")), options: Some("ann/stone"),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/stone-done", value: (
+    concept: Topic("stone"), criteria: ["speaker.id is sample/ann", "memory.world.ann_has_stone = 1"],
+    line: Some((topic: "stone", response: "ann-stone-done")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/give", value: (
+    concept: Named("option.ann/stone"), priority: 2, requires: ["player.item.sample/stone >= 1"],
+    line: Some((topic: "stone", response: "ann-give")), then: Some((concept: "ann/thanks", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/later", value: (
+    concept: Named("option.ann/stone"), priority: 1,
+    line: Some((topic: "stone", response: "ann-later")), then: Some((concept: "ann/fine", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/thanks", value: (
+    concept: Named("ann/thanks"), line: Some((topic: "stone", response: "ann-thanks")),
+    writes: [(key: "memory.world.ann_has_stone", op: Set(1))],
+    effects: [Item(item: "sample/stone", count: -1), Item(item: "sample/plank", count: 1)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "ann/fine", value: (
+    concept: Named("ann/fine"), line: Some((topic: "stone", response: "ann-fine")),
+  )),
+]
