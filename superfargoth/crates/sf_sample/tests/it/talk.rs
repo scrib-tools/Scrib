@@ -1,5 +1,7 @@
 //! Talking: walked up to, asked, answered with a choice that takes and gives, remembered; one more person, topic and choice.
 
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use sf_records::{RecordFormat, apply_record_file};
 use sf_rpg::rules::DialogueTick;
 use sf_sample::{Belongings, Standing, Story, StorySave};
@@ -32,6 +34,15 @@ impl Run {
         assert!(self.until(&[key, WALK], 600, |r| r.prompt() == Some(("E", prompt))), "{:?} at {}", self.prompt(), self.feet());
     }
 
+    /// A number key as the window reads it: a real key event, pressed and released.
+    fn digit(&mut self, key: KeyCode) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let logical_key = Key::Unidentified(NativeKey::Unidentified);
+            self.app.world_mut().write_message(KeyboardInput { key_code: key, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
+            self.frames(4);
+        }
+    }
+
     fn pad(&mut self, button: GamepadButton) {
         let world = self.app.world_mut();
         let pad = world.query_filtered::<Entity, With<Gamepad>>().iter(world).next().unwrap_or_else(|| world.spawn(Gamepad::default()).id());
@@ -59,7 +70,7 @@ fn a_stone_is_given_to_her_for_a_plank_and_she_remembers() {
     let mut run = Run::start();
     run.walk_to(KeyCode::KeyD, "Talk to Ann");
     run.until(&[KeyCode::KeyD, WALK], 240, |_| false);
-    assert!(run.feet().x < 3.5, "she lets the character through to {}", run.feet());
+    assert!(run.feet().x < 4.5, "she lets the character through to {}", run.feet());
     run.tap(KeyCode::KeyE);
     assert_eq!(run.window(), Some(("Hello. I have not seen you before.".into(), vec![], vec!["The door".into(), "The stone".into()])));
     let at = run.feet();
@@ -76,9 +87,9 @@ fn a_stone_is_given_to_her_for_a_plank_and_she_remembers() {
     run.tap(KeyCode::Enter);
     let choices = run.window().expect("open").1;
     assert_eq!(choices, [("[Stone 0/1] Here is a stone for you.".to_owned(), false), ("Maybe later.".to_owned(), true)]);
-    run.tap(KeyCode::Digit1);
+    run.digit(KeyCode::Digit1);
     assert_eq!(run.line(), "There is a stone lying west of here. I could use it.", "a greyed choice does nothing");
-    run.tap(KeyCode::Digit2);
+    run.digit(KeyCode::Digit2);
     assert_eq!(run.line(), "No hurry.");
     run.tap(KeyCode::Escape);
     assert_eq!(run.window(), None);
@@ -90,13 +101,12 @@ fn a_stone_is_given_to_her_for_a_plank_and_she_remembers() {
     assert_eq!(run.line(), "Hello again.");
     run.tap(KeyCode::ArrowDown);
     run.tap(KeyCode::Enter);
-    run.tap(KeyCode::Digit1);
+    run.digit(KeyCode::Digit1);
     assert_eq!((run.line().as_str(), run.bag()), ("Just right. Take this plank for it.", vec!["sample/plank".to_owned()]));
 
-    // Through text and back, she still knows.
+    // Written as a save writes it and read back, she still knows.
     let save = run.app.world().resource::<Story>().save(DialogueTick(500));
-    let text = ron::to_string(&save).expect("it is written");
-    let read = ron::from_str::<StorySave>(&text).expect("it is read");
+    let read = sf_save::decode::<StorySave>(&sf_save::encode(&save)).expect("it is read");
     assert_eq!(read, save);
     run.app.insert_resource(Story::load(read, DialogueTick(500)));
     run.tap(KeyCode::Escape);
@@ -140,7 +150,7 @@ fn a_new_person_topic_and_choice_are_records() {
     run.walk_to(KeyCode::KeyW, "Talk to Bo");
     run.tap(KeyCode::KeyE);
     assert_eq!(run.window(), Some(("hey.".into(), vec![("and the well?".into(), true)], vec!["well".into()])), "only what is Bo's");
-    run.tap(KeyCode::Digit1);
+    run.digit(KeyCode::Digit1);
     assert_eq!(run.line(), "No hurry.");
     run.tap(KeyCode::Enter);
     assert_eq!((run.line().as_str(), run.bag()), ("it is dry.", vec!["sample/stone".to_owned()]));

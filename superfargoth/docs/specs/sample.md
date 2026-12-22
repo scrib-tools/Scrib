@@ -53,20 +53,32 @@ Items (decided by the agents, owner to confirm):
 - For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. A
   level's items are keyed by their place in `placed`, as its usable objects are: reordering lines moves the changes.
 
+People (decided by the agents, owner to confirm):
+
+- A person is a `sample.person` record and a `placed` line, as an item is: a solid grey capsule that turns to who speaks to it.
+- What they say is the engine's own rule format, `sf.dialogue.rule` ([dialogue-rules](dialogue-rules.md)), in the engine's session
+  and window; no format of the sample's own. A line may ask who speaks, what the player has and what is remembered; it may
+  set a fact (`writes`) and give or take an item (`effects`: `Item`, added to the engine's list for every game).
+- Facts live in the engine's dialogue memory (`memory.*`), not in a second store. "Said before" is `once`.
+- Every topic a person can answer is listed: nothing is learned first, and words in a line are no links.
+- A rule that asks for or does what the sample cannot (a dice check, an unknown item or fact) stops it at the start by name.
+- For a save: `Story::save` and `Story::load` (`StorySave`, serde; the engine's save codec, since RON has no 128-bit ids).
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
-| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items (`placed`) ([format](test-levels.md)) |
+| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items and people (`placed`) ([format](test-levels.md)) |
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
-| `assets/l10n/en/sample.ftl` | the words of the prompt and the list |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the HUD's and the list's screens, the theme; its colours |
+| `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
+| `assets/l10n/en/sample.ftl` | the words: prompt, list, everything people say |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list and the talk, the theme; its colours |
 | `assets/controls.toml` | keys and pad buttons |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, kind or level: a file. Files are read at the start, not while it runs.
+One more box, lamp, door, item, person, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -74,10 +86,14 @@ One more box, lamp, door, item, kind or level: a file. Files are read at the sta
 2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props are still to do.
 3. **A door** (built, awaiting the owner's look).
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
-5. **One enemy** that walks, attacks and can be beaten.
-6. **Save and load.**
-7. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
-8. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
+5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
+6. **One creature to fight** that walks, attacks and can be beaten.
+7. **Dying and coming back.**
+8. **Save and load.**
+9. **A small job** with a reward.
+10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
+11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
+12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
 
 ## What the engine lacks
 
@@ -104,3 +120,6 @@ Found only in the game part, so every new game writes it again. Most useful firs
 10. **Screens and the game:** stopping time and the player's keys while a screen says `pause`, freeing the cursor, a key that
     opens a screen (`bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs:584`, `mw_player_bevy/src/lib.rs:1050`; here
     `src/list.rs`, `src/view.rs` `hold_cursor`).
+11. **Dialogue host:** the session, memory, effects and choice rows are tied together by each game
+    (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1008`, `:1058`, `:1731`; here `src/talk.rs`). The engine's `dialogue.*`
+    tunables are registered there too, so in the sample they stay at their defaults.

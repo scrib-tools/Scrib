@@ -11,7 +11,7 @@
     placed: [
         (id: "sample/stone", at: (-1.5, 0.0, 8.0)),
         (id: "sample/plank", at: (-5.0, 0.6, 2.8), yaw: 90.0),
-        (id: "sample/ann", at: (4.0, 0.0, 8.0), yaw: 90.0),
+        (id: "sample/ann", at: (5.0, 0.0, 8.0), yaw: 90.0),
     ],
     objects: [
         (name: "ground", shape: Ground(size: (80.0, 80.0)), at: (0.0, 0.0, 0.0), material: Floor),

@@ -50,5 +50,8 @@ sf_world_bevy.workspace = true
 toml.workspace = true
 workspace-hack.workspace = true
 
+[dev-dependencies]
+sf_save.workspace = true
+
 [lints]
 workspace = true

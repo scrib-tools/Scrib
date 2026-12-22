@@ -9778,6 +9778,7 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
+ "sf_save",
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_tunables",
