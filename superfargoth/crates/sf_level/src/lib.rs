@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod effects;
 mod land;
 #[cfg(test)]
 mod land_tests;
@@ -35,6 +36,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use effects::EffectStands;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -78,6 +80,9 @@ pub struct Level {
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
+    /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
+    #[serde(default)]
+    pub effects: Option<EffectStands>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -617,9 +622,8 @@ impl Level {
                 out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
             }
         }
-        if let Some(p) = self.lights.as_ref().and_then(LightRig::problem) {
-            out.push(p);
-        }
+        out.extend(self.lights.as_ref().and_then(LightRig::problem));
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }

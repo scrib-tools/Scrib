@@ -647,3 +647,12 @@ Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`wa
 bare tops above 425 m; cameras `ridge`, `clearing`, `skyline`, `wood`, `overview`. Any level with a `scatter` gets a `CanopyForest` over its
 own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
 off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m; from there to about 2 km the ground is bare until the middle tier is built. Proof: `level/forest_lab_tests.rs`.
+
+## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
+
+Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the
+word `effects`: a stand with its name for every effect of `FxLibrary` (mods' too), by id; a file saved in `records/fx/` while a dev build runs
+adds one at once (the level file itself is not reloaded). Every round each effect follows a new carrier and the old ones go, so rounds that
+wait for a shader never pile up over `fx.max_instances`; what is born by the metre goes round a circle for half the round. Panel: on / off,
+camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; more or longer effects than the budget holds fail
+`the_shipped_effects_fit_the_games_budget`.

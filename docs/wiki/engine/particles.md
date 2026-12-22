@@ -63,18 +63,19 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 ## Switches and counters
 
 `fx.enabled` (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
-(`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats { running, idle, particles }`, on no panel yet.
+(`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
+`scene level-particles` (FX-1): a stand for every loaded effect, a new file's too (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
 
 ## Known limits
 
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
-- Spells: only the player casts so far; an NPC's cast would show by itself once it goes through `EffectOp::Cast`. In first person `cast`
+- Spells: only the player casts so far. In first person `cast`
   plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
 - Hits: a skeleton or a metal construct bleeds (creatures carry no material). A swing at a wall or a tree shows nothing: it tests bodies
   only, and no static knows its surface. An NPC that holds its record's own weapon guards as with bare hands.
 - Splashes: a puddle splashes like the sea. Somebody who dies in the water and falls over makes none, nor does a knocked-down or a
-  Delirium body (no floater). The shore and the falls have their own spray.
+  Delirium body (no floater). The shore and the falls have their own.
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

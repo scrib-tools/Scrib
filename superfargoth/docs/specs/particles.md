@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; slices 2-5 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only; clients play it from events.
 
 ## Reuse check
@@ -81,4 +81,4 @@ Kinds in `sf_fx`; no own record = id `default`.
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
 3-5. **Spells**, **hits** on bodies, **splashes**: built; `R/fx_tests.rs`, `tests_hit_fx.rs`, `water_fx_tests.rs`.
-6. **Level** `particles`: a stand per effect, switch `fx.enabled`; `every_shipped_effect_is_on_a_stand`.
+6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.
