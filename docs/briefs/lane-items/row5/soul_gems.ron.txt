@@ -1,0 +1,5 @@
+// The items that hold souls (`mw.soul_gems`; `mw_rpg` `souls.rs`). One more family is one more row. `prefix`: what the ids
+// of its MISC records start with, in lower case. How large a soul one holds: its value times the GMST `fSoulgemMult`.
+[
+  define(kind: "mw.soul_gems", id: "gems", value: (prefix: "misc_soulgem")),
+]
