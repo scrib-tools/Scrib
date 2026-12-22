@@ -273,7 +273,8 @@ impl Reaction {
 
     /// One flight tick (module docs): a run to the refuge, or a stand facing the threat.
     fn step_flee(&mut self, flight: &AiFlight, retry_s: f32, nav: &NavCorridor, ctx: &ExecContext, speed: f32, dt: f32) -> ExecOutput {
-        self.preempt(ctx.location.pos, ctx.yaw);
+        // Not where it stands now: a fighter that became a walker on the run has been running for a while.
+        self.preempt(flight.home.0, flight.home.1);
         if self.phase != Phase::Flee {
             self.phase = Phase::Flee;
             self.stats.flights += 1;

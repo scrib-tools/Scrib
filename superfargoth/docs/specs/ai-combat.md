@@ -157,6 +157,10 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   a load leaves nothing that would turn them into a fighter. It ends farther than `rally_m` and unseen for `rally_s` while
   standing, or `give_up_s` after the last blow, and the actor walks home. On in the game like `crime.witness.enabled`, whose
   gap it closes: without it a struck scholar just stands (decided by the agents, owner to confirm).
+- **Chased and cornered** (as built; decided by the agents, owner to confirm): `give_up_s` never ends a flight while the
+  threat is known within `rally_m` and there is somewhere to run; whoever stood for `rally_s` with the threat that near is
+  cornered and the clock ends it. A way that passes the threat nearer than `clear_m` is not taken (a dead end with the
+  attacker in the door): the actor stands and faces them until they move.
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -215,6 +219,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.rally_period_s | 2 | 0.5-10 s | rally check period |
 | ai.morale.give_up_s | 30 | 1-600 s | this long after the last blow: goes home |
 | ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
+| ai.morale.clear_m | 2 | 0-20 m | a way that passes the threat nearer: not taken |
 | ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
 | ai.flight.enabled | on | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |

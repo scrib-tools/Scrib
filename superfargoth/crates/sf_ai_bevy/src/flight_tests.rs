@@ -1,6 +1,7 @@
 //! `AI37`'s first piece, headless tests for [`crate::flight`]: a struck timid actor runs to a place far from who struck
 //! it, cries once and never fights; it stops, looks back and is sent home once the threat is far and unseen, or after
-//! `ai.morale.give_up_s`; the store's `ai.morale.flee_m` and `ai.flight.enabled` change it.
+//! `ai.morale.give_up_s`, unless it is still chased; it never runs past who struck it; the store's `ai.morale.flee_m` and
+//! `ai.flight.enabled` change it. A fighter (an action body) is steered along the same way, round walls.
 
 use std::collections::BTreeMap;
 
@@ -9,6 +10,8 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_ai::{Concern, ConcernRelation, HostileReason, Pin, RelationOf, TemperamentId};
+use sf_action_bevy::ActionBody;
+use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
 use sf_nav::{AgentClassId, GridBackend, GridCell, GridConfig, PolyFlags, QueryFilter};
@@ -17,9 +20,10 @@ use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::WorldspaceId;
 
 use crate::barks::{BarkCue, FLEE};
+use crate::fighter_tests::action_body;
 use crate::sight_tests::{PLAYER, Walls, app as sight_app, mover, step as fixed_update, target, wpos};
 use crate::{
-    AiActor, AiAwareness, AiCombat, AiConcernPlugin, AiConcernRules, AiDamaged, AiFlight, AiFlightConfig, AiHostilities, AiObserver, AiPin,
+    AiActor, AiAwareness, AiCombat, AiConcernPlugin, AiConcernRules, AiDamaged, AiEngaged, AiFlight, AiFlightConfig, AiHostilities, AiObserver, AiPin,
     AiRelations,
 };
 
@@ -187,6 +191,125 @@ fn a_cornered_actor_faces_the_threat_and_gives_up_in_the_end() {
     assert!(app.world().get::<AiFlight>(e).unwrap().over, "give_up_s after the blow");
 }
 
+/// A corridor two metres wide and a bend: east along z 9..11 from x 28, then south along x 48..50.
+fn bend() -> Vec<String> {
+    let open = |x: usize, z: usize| ((28..50).contains(&x) && (9..12).contains(&z)) || ((47..50).contains(&x) && (9..58).contains(&z));
+    (0..60).map(|z| (0..60).map(|x| if open(x, z) { '.' } else { '#' }).collect()).collect()
+}
+
+/// A promoted fighter's body at [`HOME`], on a yard of `rows`.
+fn fighter(app: &mut App) -> Entity {
+    let e = npc(app);
+    let mut body = action_body(100, HOME);
+    body.0.loco.position = wpos(HOME);
+    app.world_mut().entity_mut(e).remove::<Mover>().insert(body);
+    e
+}
+
+fn feet(app: &App, e: Entity) -> sf_coords::WorldPos {
+    app.world().get::<ActionBody>(e).unwrap().loco.position
+}
+
+/// `n` ticks of a host whose fighter runs where its stick points, 4 m/s at full.
+fn run_fighter(app: &mut App, e: Entity, n: usize, mut each: impl FnMut(&App)) {
+    for _ in 0..n {
+        step(app);
+        if let Some(s) = app.world().get::<NpcSteer>(e).copied() {
+            let mut b = app.world_mut().get_mut::<ActionBody>(e).unwrap();
+            let from = b.loco.position;
+            b.loco.position = from.offset(from.delta_f32(s.to).with_y(0.0).normalize_or_zero() * s.gait * 4.0 / 60.0);
+        }
+        each(app);
+    }
+}
+
+#[test]
+fn a_fleeing_fighter_is_steered_along_the_path_round_a_wall() {
+    let rows = bend();
+    let mut app = app("flee", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+    let e = fighter(&mut app);
+    let player = target(&mut app, HOME - Vec3::new(1.5, 0.0, 0.0));
+    step(&mut app);
+    hit(&mut app, e, player);
+    let mut slow = 0;
+    run_fighter(&mut app, e, 60 * 15, |app| {
+        let p = feet(app, e).to_f64();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // inside the yard
+        let cell = rows[p.z as usize].as_bytes()[p.x as usize];
+        assert_eq!(cell, b'.', "inside a wall at {p:?}");
+        assert!(app.world().get::<AiCombat>(e).is_none());
+        let f = app.world().get::<AiFlight>(e);
+        slow += usize::from(f.is_some_and(|f| f.way.len() > 1) && app.world().get::<NpcSteer>(e).is_some_and(|s| s.gait < 1.0));
+    });
+    assert_eq!(slow, 0, "full stick up to the last point");
+    let w = app.world();
+    let f = w.get::<AiFlight>(e).expect("in flight");
+    let away = wpos(HOME).delta_f32(feet(&app, e));
+    println!("it stands {away:?} from home");
+    assert!(f.next().is_none() && away.z > 15.0 && away.x > 15.0, "round the bend: {f:?}");
+    // At the end it stands and looks back, engaged with nobody.
+    assert_eq!(w.get::<NpcEngage>(e), Some(&NpcEngage { target: None }));
+    assert!(w.get::<NpcSteer>(e).is_none());
+    assert_eq!(w.get::<NpcLook>(e), Some(&NpcLook(f.threat_at)));
+    // Over: what the flight put on it goes, the flight stays for the walker it becomes.
+    let _ = app.world_mut().despawn(player);
+    run_fighter(&mut app, e, 60 * 6, |_| {});
+    let w = app.world();
+    assert!(w.get::<AiFlight>(e).is_some_and(|f| f.over && f.home.0 == wpos(HOME)));
+    assert!(w.get::<NpcEngage>(e).is_none() && w.get::<NpcLook>(e).is_none() && w.get::<AiEngaged>(e).is_none());
+}
+
+#[test]
+fn a_cornered_fighter_stands_and_faces_the_threat_instead_of_running_past_it() {
+    // A dead end: the only way out is where the player stands.
+    let rows = bend();
+    let build = |clear: Option<&'static str>| {
+        let mut app = app("flee", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+        if let Some(v) = clear {
+            set(&mut app, "ai.morale.clear_m", v);
+        }
+        let e = fighter(&mut app);
+        let player = target(&mut app, HOME + Vec3::new(3.0, 0.0, 0.0));
+        step(&mut app);
+        hit(&mut app, e, player);
+        run_fighter(&mut app, e, 60, |_| {});
+        (app, e)
+    };
+    let (app, e) = build(None);
+    let w = app.world();
+    let f = w.get::<AiFlight>(e).unwrap();
+    assert!(f.next().is_none() && !f.over, "{f:?}");
+    assert_eq!(w.get::<NpcLook>(e), Some(&NpcLook(f.threat_at)));
+    assert!(wpos(HOME).delta_f32(feet(&app, e)).length() < 0.1, "it did not run at them");
+    // The store's `ai.morale.clear_m`: with nothing to keep clear it takes the way past them.
+    let (app, e) = build(Some("0"));
+    assert!(wpos(HOME).delta_f32(feet(&app, e)).x > 2.0);
+}
+
+#[test]
+fn a_chased_actor_runs_on_after_give_up_s() {
+    let mut app = yard("flee");
+    app.world_mut().resource_mut::<AiFlightConfig>().give_up_s = 8.0;
+    let e = npc(&mut app);
+    let player = target(&mut app, HOME + Vec3::new(0.0, 0.0, 1.5));
+    step(&mut app);
+    hit(&mut app, e, player);
+    // The player stays about 6 m behind.
+    for _ in 0..60 * 16 {
+        run(&mut app, e, 1);
+        let to = at(&app, e);
+        let mut m = app.world_mut().get_mut::<Mover>(player).unwrap();
+        let d = m.loco.position.delta_f32(to);
+        m.loco.position = m.loco.position.offset(d.normalize_or_zero() * (d.length() - 6.0).clamp(0.0, 0.1));
+    }
+    let f = app.world().get::<AiFlight>(e).unwrap();
+    assert!(!f.over, "still at its heels: {f:?}");
+    // Left alone, it is over at once: the last blow is long past.
+    let _ = app.world_mut().despawn(player);
+    run(&mut app, e, 60 * 6);
+    assert!(app.world().get::<AiFlight>(e).unwrap().over);
+}
+
 #[test]
 fn flee_m_is_live_and_the_switch_turns_flight_off() {
     let refuge = |id: &'static str, value: &'static str| {
@@ -211,13 +334,13 @@ fn flee_m_is_live_and_the_switch_turns_flight_off() {
 #[test]
 fn every_flight_tunable_reaches_the_config() {
     let mut app = yard("flee");
-    let rows = [("ai.morale.replan_m", "7"), ("ai.morale.rally_m", "8"), ("ai.morale.rally_s", "9"), ("ai.morale.give_up_s", "11"), ("ai.morale.hurry", "3")];
+    let rows = [("ai.morale.replan_m", "7"), ("ai.morale.clear_m", "1.5"), ("ai.morale.rally_m", "8"), ("ai.morale.rally_s", "9"), ("ai.morale.give_up_s", "11"), ("ai.morale.hurry", "3")];
     for (id, v) in rows {
         set(&mut app, id, v);
     }
     let c = app.world().resource::<AiFlightConfig>();
     let got: BTreeMap<_, _> =
-        [("ai.morale.replan_m", c.replan_m), ("ai.morale.rally_m", c.rally_m), ("ai.morale.rally_s", c.rally_s), ("ai.morale.give_up_s", c.give_up_s), ("ai.morale.hurry", c.hurry)]
+        [("ai.morale.replan_m", c.replan_m), ("ai.morale.clear_m", c.clear_m), ("ai.morale.rally_m", c.rally_m), ("ai.morale.rally_s", c.rally_s), ("ai.morale.give_up_s", c.give_up_s), ("ai.morale.hurry", c.hurry)]
             .into_iter()
             .collect();
     for (id, v) in rows {

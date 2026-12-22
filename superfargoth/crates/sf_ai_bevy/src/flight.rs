@@ -12,8 +12,10 @@
 //!   `ai.morale.replan_m`, or after a new blow. The way is kept as points ([`AiFlight::way`]): the host's walkers go to
 //!   the last through their corridor, a fighter is steered from one to the next. The end of the way: stand and face the
 //!   threat ([`AiFlight::next`] is `None`), which is also what a cornered actor does (a partial way) and one with no way.
+//!   A way that leads past the threat, nearer than `ai.morale.clear_m`, is no way: nobody runs into who struck them.
 //! - **Over**: standing farther than `ai.morale.rally_m` with the threat unseen for `ai.morale.rally_s`, or
-//!   `ai.morale.give_up_s` after the last blow. The threat's awareness entry goes (else the actor would search for it) and
+//!   `ai.morale.give_up_s` after the last blow, unless the threat is still at its heels (known within `ai.morale.rally_m`
+//!   during the last `ai.morale.rally_s`) and it has somewhere to run. The threat's awareness entry goes (else the actor would search for it) and
 //!   [`AiFlight::over`] asks the host to walk it to [`AiFlight::home`] and take the component off.
 //! - Per-tick state, not saved: a load ends every flight where the actor stands.
 //! - **Tunables** ([`FLIGHT_TUNABLES`]), bound to [`AiFlightConfig`] by [`crate::AiConcernPlugin`].
@@ -53,6 +55,10 @@ pub const REPLAN_M: Def<f32> = gp(def!(float "ai.morale.replan_m" = 5.0)
     .range(0.5, 50.0)
     .unit(Unit::Meters)
     .help("A fleeing NPC picks a new way when the threat moved this far since it last picked one"));
+pub const CLEAR_M: Def<f32> = gp(def!(float "ai.morale.clear_m" = 2.0)
+    .range(0.0, 20.0)
+    .unit(Unit::Meters)
+    .help("A fleeing NPC never takes a way that leads past the threat nearer than this; with no other way it stands cornered"));
 pub const RALLY_M: Def<f32> = gp(def!(float "ai.morale.rally_m" = 20.0)
     .range(1.0, 200.0)
     .unit(Unit::Meters)
@@ -64,13 +70,13 @@ pub const RALLY_S: Def<f32> = gp(def!(float "ai.morale.rally_s" = 5.0)
 pub const GIVE_UP_S: Def<f32> = gp(def!(float "ai.morale.give_up_s" = 30.0)
     .range(1.0, 600.0)
     .unit(Unit::Seconds)
-    .help("Sim seconds after the last blow when a fleeing NPC goes home whatever it sees"));
+    .help("Sim seconds after the last blow when a fleeing NPC goes home, unless the threat still chases it"));
 pub const HURRY: Def<f32> = gp(def!(float "ai.morale.hurry" = 2.5)
     .range(1.0, 4.0)
     .help("A fleeing walker's speed as a multiple of its walk"));
 
 /// This module's tunables (the game's catalog lists them).
-pub const FLIGHT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FLEE_M, &REPLAN_M, &RALLY_M, &RALLY_S, &GIVE_UP_S, &HURRY];
+pub const FLIGHT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &FLEE_M, &REPLAN_M, &CLEAR_M, &RALLY_M, &RALLY_S, &GIVE_UP_S, &HURRY];
 
 /// The values of [`FLIGHT_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -78,6 +84,7 @@ pub struct AiFlightConfig {
     pub enabled: bool,
     pub flee_m: f32,
     pub replan_m: f32,
+    pub clear_m: f32,
     pub rally_m: f32,
     pub rally_s: f32,
     pub give_up_s: f32,
@@ -90,6 +97,7 @@ impl Default for AiFlightConfig {
             enabled: ENABLED.default_value(),
             flee_m: FLEE_M.default_value(),
             replan_m: REPLAN_M.default_value(),
+            clear_m: CLEAR_M.default_value(),
             rally_m: RALLY_M.default_value(),
             rally_s: RALLY_S.default_value(),
             give_up_s: GIVE_UP_S.default_value(),
@@ -150,6 +158,7 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&ENABLED).bind_resource(|c: &mut C, v| c.enabled = v);
     let _ = app.add_tunable(&FLEE_M).bind_resource(|c: &mut C, v| c.flee_m = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|c: &mut C, v| c.replan_m = v);
+    let _ = app.add_tunable(&CLEAR_M).bind_resource(|c: &mut C, v| c.clear_m = v);
     let _ = app.add_tunable(&RALLY_M).bind_resource(|c: &mut C, v| c.rally_m = v);
     let _ = app.add_tunable(&RALLY_S).bind_resource(|c: &mut C, v| c.rally_s = v);
     let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|c: &mut C, v| c.give_up_s = v);
@@ -243,7 +252,11 @@ pub fn run_flights(
         let safe = flight.stood.is_some_and(|stood| {
             pos.delta_f32(flight.threat_at).length() > cfg.rally_m && since(stood.max(seen.map_or(0, |s| s.0))) >= cfg.rally_s
         });
-        if safe || since(flight.struck) >= cfg.give_up_s || !cfg.enabled {
+        // At its heels, with somewhere to run: no clock ends that. A stand that lasts is a corner.
+        let chased = flight.stood.is_none_or(|stood| since(stood) < cfg.rally_s)
+            && pos.delta_f32(flight.threat_at).length() <= cfg.rally_m
+            && seen.is_some_and(|(t, _)| since(t) < cfg.rally_s);
+        if safe || (since(flight.struck) >= cfg.give_up_s && !chased) || !cfg.enabled {
             if let (Some(id), Some(q)) = (flight.request.take(), queries.as_deref_mut()) {
                 let _ = q.cancel(id);
             }
@@ -271,6 +284,9 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
             flight.request = None;
             // No way at all: it stands until the threat moves.
             flight.way = reply.result.map(|r| r.waypoints.into_iter().map(|l| l.pos).collect()).unwrap_or_default();
+            if leads_past(pos, &flight.way, flight.threat_at, cfg.clear_m) {
+                flight.way.clear();
+            }
         } else if q.is_pending(id) {
             return;
         } else {
@@ -289,4 +305,15 @@ fn plan(flight: &mut AiFlight, cfg: &AiFlightConfig, q: &mut NavQueries, nav: &N
     let query = PathQuery::new(nav.class, Location::new(ws.clone(), pos), goal, nav.filter.clone());
     flight.request = Some(q.request(actor.0, query, PathPriority::Combat));
     flight.planned = Some(flight.threat_at);
+}
+
+/// Whether the way from `pos` leads past `threat`: nearer than `clear_m`, and nearer than half of what lies between them now
+/// (who stands right beside the threat may still slip off).
+fn leads_past(pos: WorldPos, way: &[WorldPos], threat: WorldPos, clear_m: f32) -> bool {
+    let near = clear_m.min(0.5 * pos.delta_f32(threat).length());
+    std::iter::once(&pos).chain(way).zip(way).any(|(a, b)| {
+        let (leg, to) = (a.delta_f32(*b), a.delta_f32(threat));
+        let t = (to.dot(leg) / leg.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+        (to - leg * t).length() < near
+    })
 }

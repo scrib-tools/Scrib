@@ -496,6 +496,81 @@ fn a_struck_npc_that_fights_back_engages_and_swings_at_the_player() {
     assert!(swings.first().is_some_and(|&t| t <= t0 + 240), "the NPC swings within 4 s of the hit (tick {t0}): {swings:?}");
 }
 
+/// Everyone is timid (a made-up townsfolk).
+struct Timid(sf_ai::TemperamentId);
+
+impl sf_ai::RelationOf for Timid {
+    fn relation(&self, _: ActorKey, _: &sf_ai::Concern) -> sf_ai::ConcernRelation {
+        sf_ai::ConcernRelation::Stranger
+    }
+
+    fn temperament(&self, _: ActorKey) -> Option<sf_ai::TemperamentId> {
+        Some(self.0)
+    }
+}
+
+/// `AI37` from the blow on: the player strikes a timid townsperson with a drawn sword, so it is a fighter by then. It
+/// cries no fight: it runs round a wall of the navmesh, stands far off looking back, and there it is a walker again that
+/// still knows its way home (`mw_walkers_bevy` `a_fighter_that_becomes_a_walker_on_the_run_still_goes_home`).
+#[test]
+fn a_timid_person_struck_with_a_drawn_sword_runs_round_a_wall_and_becomes_a_walker_again() {
+    use sf_ai_bevy::{AiCombat, AiFlight, AiFlightConfig};
+    use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
+    use sf_nav::{AgentClassId, AreaId, GridBackend, GridCell, GridConfig, PolyFlags};
+    use sf_world::WorldspaceId;
+    let ws = WorldspaceId::new("yard");
+    let class = AgentClassId(0);
+    // Floor from x 0 and z 0, but for a wall 4 m behind the townsperson (the player stands at x 0, z 10 and strikes south).
+    let wall = |x: i32, z: i32| (-8..6).contains(&x) && z == 15;
+    let row = ".".repeat(32);
+    let behind = format!("{}{}", "#".repeat(6), ".".repeat(26));
+    let rows: Vec<&str> = (0..32).map(|z| if z == 15 { &*behind } else { &*row }).collect();
+    let mut grid = GridBackend::new(GridConfig { cell_size: 1.0, tile_cells: 32 }).unwrap();
+    grid.insert_rows(&ws, class, 0.5, &rows, |c| (c == '.').then_some(GridCell::new(0.0, AreaId(1), PolyFlags::WALK))).unwrap();
+    let (mut app, player) = armed_with(|app| {
+        mw_walkers_bevy::sight::add::<tests::Statics>(app);
+        app.add_plugins((sf_nav_bevy::NavPlugin, sf_nav_bevy::NavQueryPlugin)).insert_resource(sf_nav_bevy::NavMeshes(Box::new(grid)));
+    });
+    let timid = app.world().resource::<sf_ai_bevy::AiConcernRules>().0.temperaments().id("flee").expect("a shipped temperament");
+    app.insert_resource(sf_ai_bevy::AiRelations(Box::new(Timid(timid))));
+    {
+        // The test level is small.
+        let mut cfg = app.world_mut().resource_mut::<AiFlightConfig>();
+        (cfg.flee_m, cfg.rally_m) = (14.0, 10.0);
+    }
+    let npc = walker(&mut app, player, 1.2);
+    let nav = sf_nav_bevy::NavCorridor::new(ActorKey(7), class, ws, 1.4);
+    app.world_mut().entity_mut(npc).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8), nav));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_some(), "promoted by the drawn sword");
+    let home = app.world().get::<ActionBody>(npc).unwrap().loco.position;
+    assert!(!strike(&mut app, npc, 1, 6).is_empty(), "the player's hit");
+    let (mut steered, mut looked) = (false, false);
+    for _ in 0..60 * 12 {
+        frames(&mut app, 1);
+        let w = app.world();
+        assert!(w.get::<AiCombat>(npc).is_none(), "never a fight");
+        let Some(body) = w.get::<ActionBody>(npc) else { break };
+        assert!(!w.get::<Combatant>(npc).unwrap().fighter.hostile);
+        assert!(w.get::<NpcEngage>(npc).is_none_or(|e| e.target.is_none()));
+        let p = body.loco.position.to_f64();
+        #[allow(clippy::cast_possible_truncation)] // a small level
+        let cell = (p.x.floor() as i32, p.z.floor() as i32);
+        assert!(!wall(cell.0, cell.1), "through the wall at {p:?}");
+        steered |= w.get::<NpcSteer>(npc).is_some();
+        looked |= steered && w.get::<NpcLook>(npc).is_some();
+    }
+    let w = app.world();
+    assert!(steered && looked, "it ran, then stood looking back: {steered} {looked}");
+    let flight = w.get::<AiFlight>(npc).expect("a flight");
+    let at = w.get::<ActionBody>(player).unwrap().loco.position;
+    println!("home {home:?}, struck by {at:?}: {flight:?}");
+    assert!(home.delta_f32(flight.home.0).length() < 1.5, "home is where it was struck");
+    // Far from the sword it is a walker again (`walkers::attach` rebuilds its body from this).
+    assert!(w.get::<NpcFighter>(npc).is_none() && w.get::<ActionBody>(npc).is_none() && w.get::<ActionDriven>(npc).is_none(), "demoted");
+}
+
 // --- Creature fighters (C6f) ---------------------------------------------------------------------
 
 /// A creature rig on the biped fixture: one walk clip (1.4 m/s, 1 s) under the full-body slot, played as each of

@@ -9,6 +9,7 @@ use sf_ai::{AwarenessBand, CombatMethod, HostileReason, Pin};
 use sf_ai_bevy::{AiActor, AiFleeRequest, AiFlight, AiCombat, AiCombatConfig, AiConcernPlugin, AiHostilities, AiPerceptClock, AiPin};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
+use sf_nav_bevy::NavCorridor;
 
 use super::drive_tests::{Floor, home, wrap};
 use super::search_tests::{HZ, TARGET, app as search_app, clear, lkp, planar, raise, spawn_stationary_at};
@@ -128,4 +129,32 @@ fn a_walker_struck_by_the_player_runs_and_walks_home_after() {
     assert_eq!((r.phase(), r.stats.flights, r.stats.returned), (Phase::Routine, 1, 1), "{:?}", r.stats);
     assert!(w.get::<AiFlight>(e).is_none() && w.get::<AiPin>(e).is_none());
     assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home again");
+}
+
+/// A fighter whose weapon is no longer near becomes a walker again on the run (`walkers::attach` gives it a new
+/// [`Reaction`] and corridor, which know nothing of the flight): it still goes home, not to where it changed.
+#[test]
+fn a_fighter_that_becomes_a_walker_on_the_run_still_goes_home() {
+    let mut app = app();
+    let e = spawn_stationary_at(&mut app, home(), 0.0, GUARD);
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiWatchful>();
+    run(&mut app, 1);
+    let mut cfg = app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>();
+    (cfg.flee_m, cfg.rally_m, cfg.rally_s) = (10.0, 8.0, 2.0);
+    raise(&mut app, e, AwarenessBand::Alerted);
+    let actor = app.world().get::<AiActor>(e).unwrap().0;
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET) });
+    run(&mut app, 2);
+    let changed_at = app.world().get::<Mover>(e).unwrap().loco.position;
+    assert!(planar(changed_at, home()) > 1.0, "on the run");
+    assert!(app.world().get::<AiFlight>(e).is_some_and(|f| !f.over));
+    let old = app.world().get::<NavCorridor>(e).unwrap();
+    let nav = NavCorridor::new(actor, old.class, old.worldspace.clone(), super::drive_tests::SPEED).with_filter(old.filter.clone());
+    app.world_mut().entity_mut(e).insert((nav, Reaction::new(super::drive_tests::SPEED)));
+    run(&mut app, 30);
+    let w = app.world();
+    let r = w.get::<Reaction>(e).unwrap();
+    assert_eq!((r.phase(), r.stats.flights, r.stats.returned), (Phase::Routine, 1, 1), "{:?}", r.stats);
+    assert!(w.get::<AiFlight>(e).is_none());
+    assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home, not where it became a walker");
 }
