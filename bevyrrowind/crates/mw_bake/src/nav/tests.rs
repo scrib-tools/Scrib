@@ -11,7 +11,7 @@ use sf_controller::{CollisionMesh, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_nav::{BakedTile, NavLinks};
 use sf_vfs::VfsPath;
-use sf_world::{Placement, PlacementId, RecordRef};
+use sf_world::{Location, Placement, PlacementId, RecordRef};
 
 use super::*;
 
@@ -803,6 +803,65 @@ fn an_activator_blocks_the_floor_but_one_without_collision_does_not() {
     }
     assert!(counter.iter().all(|&y| y > 0.5), "no floor polygon under the counter: {counter:?}");
     assert!(trigger.iter().any(|&y| y.abs() < 0.5), "the trigger leaves the floor walkable: {trigger:?}");
+}
+
+const RAMP: &str = "meshes/ramp.nif";
+/// The ramp's foot: 3 m up over 3 m along +X, 2 m wide, then a 3 m landing at the top.
+const RAMP_AT: Vec3 = Vec3::new(3.0, 0.0, 3.0);
+
+/// A flight of stairs as the content has it: a plain 45 degree plane and its landing.
+fn ramp() -> CollisionMesh {
+    let positions = vec![
+        [0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [3.0, 3.0, -1.0], [3.0, 3.0, 1.0], [6.0, 3.0, -1.0], [6.0, 3.0, 1.0],
+    ];
+    let triangles = vec![[0, 1, 2], [2, 1, 3], [2, 3, 4], [4, 3, 5]];
+    CollisionMesh { positions, triangles, surfaces: vec![SurfaceId::default(); 4] }
+}
+
+/// [`FakeCollision`] plus the ramp.
+struct RampCollision;
+
+impl Step for RampCollision {
+    fn id(&self) -> &'static str {
+        COLLISION_COOK
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        if subject == RAMP { Ok(ramp().to_bytes()) } else { FakeCollision.run(subject, cx) }
+    }
+}
+
+/// BG-407: the body walks 45 degree stairs, so the navmesh must join their two storeys.
+#[test]
+fn stairs_the_body_can_walk_are_on_the_navmesh() {
+    use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
+    let placements = [placed(1, FLOOR, PlacementClass::Static, Vec3::ZERO), placed(2, RAMP, PlacementClass::Static, RAMP_AT)];
+    let terrain = BTreeSet::new();
+    let input = SpaceInput { extent: None, water: None, placements: placements.iter().collect(), terrain: &terrain, nodes: Vec::new() };
+    let bounds = |m: &str| if m == RAMP { Some((Vec3::new(0.0, 0.0, -1.0), Vec3::new(6.0, 3.0, 1.0))) } else { bounds_of(m) };
+    let space = NavSpace::build(&ws(), input, &bounds).unwrap();
+    let world = Arc::new(NavWorld::new(BTreeMap::from([(ws(), space)]), 0.9));
+
+    let dir = tempfile::tempdir().unwrap();
+    let (baker, bake, _) = session_with(dir.path(), &world, RampCollision);
+    let report = baker.bake(&bake.class_products(&[ws()], HUMANOID));
+    assert_eq!(report.failures().count(), 0, "{:?}", report.failures().collect::<Vec<_>>());
+    let mut backend = sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())).unwrap();
+    for k in bake.tile_keys(&ws(), HUMANOID) {
+        let b = bytes(&baker, &ProductKey::new(sf_nav_bake::TILES, sf_nav_bake::tile_subject(&k)));
+        let Some(t) = BakedTile::decode(&b).unwrap() else { continue };
+        backend.add_tile(k, &t.blob).unwrap();
+    }
+    let filter = QueryFilter::for_class(&areas(), HUMANOID);
+    let at = |p: Vec3| {
+        let loc = Location::new(ws(), WorldPos::from_f64(p.as_dvec3()));
+        backend.nearest(&loc, HUMANOID, Vec3::new(0.2, 0.4, 0.2), &filter).unwrap_or_else(|| panic!("no navmesh at {p}")).loc
+    };
+    let (foot, landing) = (at(RAMP_AT - Vec3::X), at(RAMP_AT + Vec3::new(4.5, 3.0, 0.0)));
+    let path = backend.find_path_now(PathQuery::new(HUMANOID, foot, Goal::Point(landing), filter.clone())).unwrap();
+    assert_eq!(path.status, PathStatus::Complete, "the flight joins the two storeys: {path:?}");
 }
 
 /// The shipped move rules, `traversal` in the mantle and vault file's place.
