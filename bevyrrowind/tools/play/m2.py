@@ -15,9 +15,12 @@ def gold():
 
 
 def talk(name):
-    step(f'walk to {name}', go_to(name), nearest(name))
-    key('KeyE')
-    step(f'{name} talks', until(lambda: find('Goodbye', True), 6))
+    """Walks up to somebody and talks; people walk on, so it turns to them again until the prompt is theirs."""
+    def meet():
+        if go_to(name, seconds=30) and until(lambda: find('Talk '), 1, .1):
+            key('KeyE', .3)
+            return until(lambda: find('Goodbye', True), 3)
+    step(f'{name} talks', until(meet, 90, .1), nearest(name))
 
 
 def goodbye():
@@ -33,13 +36,19 @@ def ask(topic, expect, choice=None):
     step(f'the reply says "{expect}"', until(lambda: find(expect), 5))
 
 
+def closest(doors):
+    """The nearest door, one on another floor counting as far."""
+    me = feet()
+    return min(doors, key=lambda d: flat_dist(d[0], me) + 4 * abs(d[0][1] - me[1]))
+
+
 def enter(cell):
-    door, behind = min(places.doors('outside', cell), key=lambda d: flat_dist(d[0], feet()))
+    door, behind = closest(places.doors('outside', cell))
     step(f'into {cell}', through(door, behind), f'at {feet()}')
 
 
 def leave(cell):
-    door, behind = min(places.doors(cell, 'outside'), key=lambda d: flat_dist(d[0], feet()))
+    door, behind = closest(places.doors(cell, 'outside'))
     step(f'out of {cell}', through(door, behind), f'at {feet()}')
 
 

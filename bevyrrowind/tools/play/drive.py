@@ -238,6 +238,7 @@ def route(goal):
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
     end, stuck = time.time() + seconds, 0
+    until(lambda: route(goal)[1], min(15, seconds / 2))  # after a ride or a door the navmesh comes a little later
     while time.time() < end and stuck < 4:
         if flat_dist(feet(), goal) <= near:
             return True
