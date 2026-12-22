@@ -477,6 +477,12 @@ slices append their detail there and keep a few lines here.
 
 ## Risks and open questions
 
+- **BW-3 notes** (code study 2026-12-22, nothing run). BW-3 stays open: it is built only if CPU-filled slots cannot hold the
+  tree count.
+  - One workgroup per job of 64 instances, not per tile (a stand tile holds about 2600 trees). `atomicAdd` per range; then a tail pass switches off the slots between this frame's and last frame's count. No readback needed for correctness.
+  - Record in `GpuInstanceBatchSystems::Publish`; make bind groups in `PrepareBindGroups`, keyed on the slot buffer's id. Visual and shadow ranges need separate batches (layers and `NotShadowCaster` are per entity). Shadow batches: `WorldspaceLayers::shadow_only()` plus `NotLampShadowCaster`. Never `NoCpuCulling` or `Mesh3d` on a batch.
+  - Dither: level `L = round(16 * (1 - mesh))`, the mesh tier takes `+L`, the impostor `L - 16`, so the two add up exactly.
+  - Traps: slots lost to an overflow race flicker, so size ranges for the worst case; the output fits only the game view; one bind group per species splits the batches, so use texture arrays.
 - **Slot path ceiling: the path holds, the content did not** (BW-2, BW-2b, 2026-11-26). The stop rule tripped on
   `stand` (14.96 ms with focus). BW-2b shows why: with no alpha test and nothing cast into the cascades the same
   254 k slots cost 1.84 ms (model 1.75); bookkeeping is 0.83-1.25 ms (model 0.55). The standalone indirect pass

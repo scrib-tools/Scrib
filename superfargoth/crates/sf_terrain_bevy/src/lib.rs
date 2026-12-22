@@ -2475,7 +2475,12 @@ mod tests {
     fn shader_param_slots_match_rust() {
         let wgsl = include_str!("shaders/common.wesl");
         let slot = |name: &str| -> usize {
-            let line = wgsl.lines().find(|l| l.starts_with(&format!("const {name}: u32 = "))).expect(name);
+            // A slot of optional code is declared under its def: `@if(CANOPY) const ...`.
+            let declares = |l: &&str| {
+                let l = l.strip_prefix("@if(").and_then(|l| l.split_once(") ")).map_or(*l, |(_, rest)| rest);
+                l.starts_with(&format!("const {name}: u32 = "))
+            };
+            let line = wgsl.lines().find(declares).expect(name);
             let value = line.split('=').nth(1).unwrap().trim();
             value.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
         };
@@ -2502,7 +2507,9 @@ mod tests {
         assert_eq!(slot("P_GROUND_PREV"), params::P_GROUND_PREV);
         assert_eq!(slot("P_GROUND_PREV_AXES"), params::P_GROUND_PREV_AXES);
         assert_eq!(slot("P_GROUND_SAND"), params::P_GROUND_SAND);
-        assert_eq!(params::SLOTS, params::P_GROUND_SAND + 1);
+        assert_eq!(slot("P_CANOPY"), params::P_CANOPY);
+        assert_eq!(params::P_CANOPY, params::P_GROUND_SAND + 1);
+        assert_eq!(params::SLOTS, params::P_CANOPY + CANOPY_SLOTS);
         assert_eq!(slot("LAYER_TRIPLANAR"), usize::try_from(params::LAYER_TRIPLANAR).unwrap());
         assert_eq!(slot("LAYER_PLAIN"), usize::try_from(params::LAYER_PLAIN).unwrap());
         assert_eq!(slot("HEIGHT_LEVELS"), HEIGHT_LEVELS);
