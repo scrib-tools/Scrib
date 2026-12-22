@@ -247,3 +247,8 @@ fn params_from_tunables() {
     assert_eq!(p, MemoryParams { recency_window_ticks: 54_000, max_entries: 8_192, per_speaker: 16 });
     assert_eq!(MemoryParams::new(0.0, 256, 1, 60.0).recency_window_ticks, 0);
 }
+
+#[test]
+fn a_rule_without_an_id_is_refused() {
+    assert!(matches!(def("").compile(&mut FactTable::new(), &NoResolver, 60.0), Err(RuleError::NoId { .. })));
+}

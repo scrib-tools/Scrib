@@ -19,3 +19,12 @@
     color: var(--key);
     text-shadow: 1px 1px black;
 }
+
+.sf-hud-bar-label {
+    color: var(--text);
+    text-shadow: 1px 1px black;
+}
+
+.sf-hud-bar.health .sf-bar-fill {
+    background-color: rgb(200, 60, 50);
+}

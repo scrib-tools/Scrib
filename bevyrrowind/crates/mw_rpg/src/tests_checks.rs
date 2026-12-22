@@ -129,3 +129,11 @@ fn pack_texts_read_by_path_and_fall_back_per_file() {
     let gone = PackTexts { replies: "()".into(), chat: "()".into(), ..PackTexts::builtin() };
     assert_eq!(gone.pack().expect("compiles").1.checks, shipped.checks);
 }
+
+#[test]
+fn a_rule_without_an_id_is_refused_by_its_file() {
+    use crate::checks::{CHECKS_PATH, PackTexts};
+    let texts = PackTexts { checks: r#"(rules: [(concept: Topic("weather"))])"#.into(), ..PackTexts::builtin() };
+    let error = texts.pack().expect_err("a rule needs its id");
+    assert!(error.starts_with(CHECKS_PATH) && error.contains("weather"), "{error}");
+}

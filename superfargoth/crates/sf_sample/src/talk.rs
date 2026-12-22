@@ -8,6 +8,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::TICK_HZ;
+use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
 use sf_records::{RecordDb, RecordId};
@@ -26,6 +27,7 @@ use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{DialogueRequestEvent, DialogueScreen, ScreenLabels, ScreenSystems};
 
 use crate::Player;
+use crate::death::alive;
 use crate::items::{Belongings, Items};
 use crate::people::Standing;
 
@@ -288,7 +290,7 @@ pub(crate) fn add_window(app: &mut App) {
             labels.goodbye = words;
         }
     })
-    .add_systems(Update, (open, answer).chain().after(ActivationSystems::Default).before(ScreenSystems::Spawn));
+    .add_systems(Update, (open.run_if(alive), answer).chain().after(DeathSystems).after(ActivationSystems::Default).before(ScreenSystems::Spawn));
 }
 
 /// A used person turns to the player, and the window opens.

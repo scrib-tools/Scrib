@@ -1,0 +1,22 @@
+// What the brute can do (fields: as in stick.ron). Which of it, and when: tactics/brute.ron. The time before a hit is what the
+// player has to see it coming; what is drawn meanwhile is in animation/weapon.ron and body.ron.
+(
+    id: "brute",
+    rig: "none",
+    weapon: (socket: "hand", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), radius: 0.09),
+    moves: {
+        "swipe": (
+            category: Attack, classes: [Light], from: [Any], rank: 10,
+            slots: ["brute.swipe"],
+            windows: [Turn(240.0, 0.0, 0.45), NoTurn(0.45, 0.72), Cancel([Light, Heavy, Move], 1.1, End)],
+            hits: [(window: (0.55, 0.72), mv: 1.0, kind: "swing", tier: Small)],
+        ),
+        "slam": (
+            category: Attack, classes: [Heavy], from: [Any], rank: 10,
+            slots: ["brute.slam"],
+            windows: [Turn(180.0, 0.0, 0.8), NoTurn(0.8, 1.05), Cancel([Light, Heavy, Move], 1.6, End)],
+            hits: [(window: (0.93, 1.05), mv: 2.0, kind: "swing", tier: Small)],
+        ),
+    },
+    reactions: { (Small, Front): (slot: "brute.hit"), (Death, Front): (slot: "brute.death") },
+)
