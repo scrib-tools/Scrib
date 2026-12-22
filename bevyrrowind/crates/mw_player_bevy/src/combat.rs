@@ -700,6 +700,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     crate::vitals::add(app);
     crate::takeover::add(app);
     crate::npc_fighters::add(app);
+    crate::shot_aim::add::<Physics>(app);
     app.insert_resource(combat)
         .insert_resource(SheetClips(clips.clone()))
         .init_resource::<CombatTuning>()

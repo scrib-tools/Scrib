@@ -66,6 +66,7 @@ pub mod creature_fighters;
 pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;
+pub mod shot_aim;
 pub mod swim_keys;
 pub mod takeover;
 pub mod vitals;

@@ -19,8 +19,10 @@ use mw_player_bevy::combat::{self, ArmedClass, PlayerCombat, Stance, StanceClips
 use mw_player_bevy::defense::{self, DefenseRecords};
 use mw_player_bevy::npc_fighters::{NpcFighter, StruckByShot};
 use mw_player_bevy::{PLAYER_CHARACTER, PlayerClips, rules_with_rigs};
-use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, PlayerId as InputPlayer, RuleKey};
+use sf_action::{ActionClass, LockRequest, ActionState, CharacterId, CharacterParams, PlayerId as InputPlayer, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerInput, SfActionPlugin};
+use sf_camera::{Look, ViewChoice};
+use sf_camera_bevy::{Lockable, PlayerCamera, SfCameraPlugin};
 use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
 use sf_character::{Hand, HeldItem, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, OutfitCacheKey, SmoothBodies};
@@ -128,7 +130,8 @@ impl Rig {
             .init_resource::<Toasts>()
             .add_plugins((SfActionPlugin::<Yard>::default(), ActionInputPlugin))
             .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), std::slice::from_ref(&bow)));
-        app.add_plugins(sf_combat_bevy::SfCombatPlugin::<combat::ModernRules>::default()).add_plugins(SfProjectilePlugin::<Yard>::default());
+        app.add_plugins(sf_combat_bevy::SfCombatPlugin::<combat::ModernRules>::default()).add_plugins((SfProjectilePlugin::<Yard>::default(), SfCameraPlugin::<Yard>::default()));
+        mw_player_bevy::shot_aim::add::<Yard>(&mut app);
         combat::add(&mut app, Some(sheet.clone()), &clips);
         app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
         // The bow's row with the sheet its clips would give.
@@ -186,6 +189,29 @@ impl Rig {
 
     fn ticks(&mut self, n: usize) {
         (0..n).for_each(|_| self.app.update());
+    }
+
+    /// The player's camera in `view`, turned until the middle of its picture covers `point`.
+    fn look_at(&mut self, view: ViewChoice, point: Vec3) {
+        for body in [self.body, self.target] {
+            self.app.world_mut().entity_mut(body).insert_if_new(Transform::IDENTITY);
+        }
+        let mut cams = self.app.world_mut().query::<(Entity, &PlayerCamera)>();
+        let cam = cams.iter(self.app.world()).next().map(|(e, _)| e);
+        let cam = cam.unwrap_or_else(|| self.app.world_mut().spawn((PlayerCamera::new(self.body), Transform::default())).id());
+        self.app.world_mut().get_mut::<PlayerCamera>(cam).unwrap().set_view(view);
+        for _ in 0..180 {
+            self.ticks(1);
+            let mut cam = self.app.world_mut().get_mut::<PlayerCamera>(cam).unwrap();
+            let to = cam.pose().unwrap().eye.delta_f32(WorldPos::ORIGIN.offset(point)).normalize();
+            cam.set_look(Look::new(to.x.atan2(to.z), to.y.asin()));
+        }
+        self.ticks(1);
+    }
+
+    /// The command's aim, from the origin.
+    fn aim(&self) -> Option<Vec3> {
+        self.app.world().get::<ActionCharacter>(self.body).unwrap().command.aim.map(|p| WorldPos::ORIGIN.delta_f32(p))
     }
 
     /// Attack held for `n` ticks, then let go for as long as the loose takes to send the arrow off.
@@ -355,4 +381,57 @@ fn a_hit_on_a_body_that_never_fights_is_dropped_and_leaves_no_mark() {
     assert!(!marked(&rig) && waiting(&rig) == 0);
     rig.ticks(60);
     assert!(rig.heard().hits.is_empty() && rig.app.world().get::<Combatant>(rat).is_none());
+}
+
+/// Both views aim at what the middle of their picture covers: the same spot on a wall, the same body in front of it, and the
+/// arrow gets there. Between the third-person camera and the player, something is no target.
+#[test]
+fn both_views_aim_at_what_they_look_at_and_the_arrow_gets_there() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.app.insert_resource(Yard(Some(20.0)));
+    let (spot, chest) = (Vec3::new(3.0, 2.5, 20.0), Vec3::new(0.0, 1.2, 8.0));
+    for view in [ViewChoice::FirstPerson, ViewChoice::ThirdPerson] {
+        rig.look_at(view, spot);
+        let aim = rig.aim().expect("a bow is out");
+        assert!(aim.distance(spot) < 0.05, "{view:?}: {aim}");
+        rig.look_at(view, chest);
+        let aim = rig.aim().unwrap();
+        assert!(aim.distance(chest) < 0.6 && aim.z < chest.z, "the body's near side, {view:?}: {aim}");
+        let before = rig.lost();
+        rig.draw(90);
+        rig.ticks(40);
+        assert!(rig.lost() > before, "{view:?}: it hits what was aimed at");
+        rig.ticks(60);
+    }
+    // Someone right behind the player, in the picture's middle.
+    let behind = rig.app.world_mut().get::<ActionBody>(rig.target).unwrap().clone();
+    let mut near = behind;
+    near.loco.position = WorldPos::ORIGIN.offset(Vec3::Z * -1.2);
+    rig.app.world_mut().entity_mut(rig.target).insert(near);
+    rig.look_at(ViewChoice::ThirdPerson, spot);
+    assert!(rig.aim().unwrap().distance(spot) < 0.05);
+}
+
+/// Nothing under the middle of the screen: the point as far as the trace goes, live. A lock wins over what the camera looks
+/// at. Without a bow out there is no aim.
+#[test]
+fn nothing_hit_is_the_far_point_the_lock_wins_and_a_sword_never_aims() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    let sky = Vec3::new(30.0, 60.0, 80.0);
+    for (view, far) in [(ViewChoice::FirstPerson, 200.0), (ViewChoice::ThirdPerson, 80.0)] {
+        rig.app.world_mut().write_message(SetTunable::new("combat.delivery.aim.trace_max_m", far.to_string(), SetBy::Console));
+        rig.look_at(view, sky);
+        let from_muzzle = (rig.aim().unwrap() - Vec3::Y * 1.4).length();
+        assert!((from_muzzle - far).abs() < 1.0, "{view:?}: {from_muzzle}");
+    }
+    rig.app.world_mut().entity_mut(rig.target).insert(Lockable { aim_height: 1.1 });
+    rig.look_at(ViewChoice::ThirdPerson, Vec3::new(1.5, 1.2, 8.0));
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.request_lock(LockRequest::Toggle);
+    rig.ticks(3);
+    assert!(rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.lock.is_some(), "locked");
+    let aim = rig.aim().unwrap();
+    assert!(aim.distance(Vec3::new(0.0, 1.1, 8.0)) < 1e-3, "{aim}");
+    *rig.app.world_mut().get_mut::<Stance>(rig.body).unwrap() = Stance::Sheathed;
+    rig.ticks(2);
+    assert_eq!(rig.aim(), None);
 }

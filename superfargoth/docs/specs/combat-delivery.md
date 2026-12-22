@@ -167,12 +167,14 @@ game sheet draws yet and nothing launches a shot.
   Silver and "normal weapon" are the arrow's alone. Strength already holds `floor`, so the least draw deals and flies at 0.35 of the way from least to most.
 - **Speed**: the projectile record's, else the two GMSTs, else 400 to 3000 units/s (not checked against the game's own values).
 - **From** 0.8 of the body's height on its axis (`mw.combat.ranged.height_frac`), not the hand's socket: no wall fits between, and nothing drawn decides it.
-- **Aim**: `Command.aim` and `combat.delivery.aim.min_point_m` are read, but **no input shell fills `aim` yet**: every arrow follows the view, from the chest,
-  so it lands below what the screen's centre covers by the eye's height over the chest (first person), more in third person.
+- **Aim** (S4, first part, 2026-12-22; decided by the agents, owner to confirm): `mw_player_bevy/src/shot_aim.rs` fills `Command.aim` each frame while a
+  launcher is out: the lock's point, else what the middle of the drawn picture covers (`sf_combat::shot::aim_point`), in both views, bodies included,
+  up to `aim.trace_max_m` past the shooter. The ray starts at the muzzle's depth, so nothing between camera and player is aimed at. The arrow starts
+  straight at that point and drops on the way: neither the drop nor a moving target is made up for, locked or not (the lead solver, C8e).
 - **A peaceful walker** hit, NPC or creature, becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit (an
   assault, as a blade's). One that is no fighter after `mw.combat.ranged.promote_wait_s` (0.5 s, guess; no sheet, a rig still building or without one) drops
   the hit, with a log line.
-- Not yet: the aim point, the arrow's look, its sound, enemies that shoot.
+- Not yet: shoulder camera and reticle, the arrow's look, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

@@ -7,7 +7,7 @@
 //!   (`combat/weapon_classes.ron` `ammo`), is the player's [`ReadiedShot`]; without one the draw is withheld and the press says
 //!   why ([`refuse`]). One piece leaves the stack as the shot does, never earlier.
 //! - **Launch** ([`loose`]): from `mw.combat.ranged.height_frac` of the body's height, on its axis, so no wall is ever between
-//!   the shooter and the arrow; at the command's aim, else along its view ([`sf_combat::shot_direction`]). How it flies: the
+//!   the shooter and the arrow; at the command's aim ([`mw_player_bevy::shot_aim`]), else along its view ([`sf_combat::shot_direction`]). How it flies: the
 //!   `sf.combat.projectile` record named after the ammunition, else after its type. What it is worth is fixed here
 //!   ([`mw_combat::ranged`]).
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
@@ -29,6 +29,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_player_bevy::combat::{ArmedClass, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
 use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_stats};
 use mw_player_bevy::npc_fighters::StruckByShot;
+use mw_player_bevy::shot_aim::ShotAimSettings;
 use mw_rpg::MwSlot;
 use mw_walkers_bevy::physics::Dead;
 use sf_action::ActionClass;
@@ -48,10 +49,9 @@ use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::stats::MwStats;
 
-/// The live values of `mw.combat.ranged.height_frac`, `.promote_wait_s` and `combat.delivery.aim.min_point_m`.
+/// The live values of `mw.combat.ranged.promote_wait_s` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ShotSettings {
-    pub height_frac: f32,
     pub promote_wait_s: f32,
     pub min_point_m: f32,
 }
@@ -59,7 +59,6 @@ pub struct ShotSettings {
 impl Default for ShotSettings {
     fn default() -> Self {
         Self {
-            height_frac: ranged::HEIGHT_FRAC.default_value(),
             promote_wait_s: ranged::PROMOTE_WAIT_S.default_value(),
             min_point_m: shot::MIN_POINT.default_value(),
         }
@@ -110,6 +109,7 @@ impl ShotsInFlight {
 /// Registers the arrows ([`crate::item_use::add`] calls it). They fly where `SfProjectilePlugin` runs.
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<ShotSettings>()
+        .init_resource::<ShotAimSettings>()
         .init_resource::<ShotsInFlight>()
         .init_resource::<ProjectileTokens>()
         .add_message::<ShotReleased>()
@@ -121,7 +121,6 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, deliver.after(ActionSystems::Command).before(CombatSystems::Step))
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
-    let _ = app.add_tunable(&ranged::HEIGHT_FRAC).bind_resource(|s: &mut ShotSettings, v| s.height_frac = v);
     let _ = app.add_tunable(&ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
     let _ = app.add_tunable(&shot::MIN_POINT).bind_resource(|s: &mut ShotSettings, v| s.min_point_m = v);
 }
@@ -180,6 +179,7 @@ fn refuse(
 #[derive(SystemParam)]
 struct Making<'w, 's> {
     settings: Res<'w, ShotSettings>,
+    aim: Res<'w, ShotAimSettings>,
     records: Res<'w, ItemRecords>,
     live: Option<Res<'w, LiveRecords>>,
     defense: Option<Res<'w, DefenseRecords>>,
@@ -212,7 +212,7 @@ impl Making<'_, '_> {
         let shot = Shot::of(&data.movesets, &combatant.fighter, true, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
         let command = &character.command;
         let (sin, cos) = command.view.pitch.sin_cos();
-        let from = body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac));
+        let from = self.aim.muzzle(body);
         let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.settings.min_point_m);
         let launch = Launch { token: 0, owner: character.id, spec: spec.clone(), from, vel: dir * speed, burst_m: 0.0 };
         Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }))

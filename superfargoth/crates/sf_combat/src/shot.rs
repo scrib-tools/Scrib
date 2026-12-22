@@ -8,6 +8,7 @@ use sf_action::{CharacterId, RuleKey, TagId};
 use sf_coords::WorldPos;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
+use crate::HurtShape;
 use crate::fighter::Fighter;
 use crate::sheet::{HitRow, HitSource, Movesets};
 
@@ -94,6 +95,43 @@ pub const MIN_POINT: Def<f32> = def!(float "combat.delivery.aim.min_point_m" = 1
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+pub const TRACE_MAX: Def<f32> = def!(float "combat.delivery.aim.trace_max_m" = 200.0)
+    .range(50.0, 500.0)
+    .unit(Unit::Meters)
+    .help("How far ahead a shot looks for what the middle of the screen covers; past it, it is aimed at this distance")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// A body a shot can be aimed at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AimBody {
+    pub feet: WorldPos,
+    pub yaw: f32,
+    pub hurt: HurtShape,
+}
+
+/// The point the ray from `eye` along the unit `dir` covers ([`sf_action::Command::aim`]): the nearest of the `world` (the distance
+/// from a point along a direction within a length) and the `bodies`, not counting what is nearer to the eye than the
+/// `muzzle` is deep; within `max` m of there, else that far.
+#[must_use]
+pub fn aim_point(
+    eye: WorldPos,
+    dir: Vec3,
+    muzzle: WorldPos,
+    max: f32,
+    world: impl FnOnce(WorldPos, Vec3, f32) -> Option<f32>,
+    bodies: impl IntoIterator<Item = AimBody>,
+) -> WorldPos {
+    let from = eye.offset(dir * eye.delta_f32(muzzle).dot(dir).max(0.0));
+    let struck = bodies.into_iter().filter_map(|b| {
+        let start = b.feet.delta_f32(from);
+        crate::projectile::entry(&b.hurt, b.yaw, start, start + dir * max, 0.0).map(|share| share * max)
+    });
+    from.offset(dir * struck.chain(world(from, dir, max)).fold(max, f32::min))
+}
+
 /// The unit direction of a shot from `muzzle`: at `aim` ([`sf_action::Command::aim`]), else along the unit `view`; also when
 /// the point is nearer than `min` or behind the muzzle.
 #[must_use]
@@ -119,5 +157,28 @@ mod tests {
         assert!((toward(Some(Vec3::new(10.0, 1.0, 10.0))) - Vec3::new(1.0, 0.0, 1.0).normalize()).length() < 1e-6);
         assert_eq!(toward(Some(Vec3::new(1.0, 1.0, 0.5))), Vec3::Z, "beside it");
         assert_eq!(toward(Some(Vec3::new(3.0, 1.0, -9.0))), Vec3::Z, "behind it");
+    }
+
+    /// The eye 3 m behind and over a shooter: what stands between them is not aimed at, the body ahead is before the wall behind it,
+    /// a wall before the body wins, and nothing at all is `max` past the shooter.
+    #[test]
+    fn the_aim_is_the_nearest_thing_past_the_shooter() {
+        let at = |v: Vec3| WorldPos::ORIGIN.offset(v);
+        let (eye, muzzle) = (at(Vec3::new(0.5, 1.5, -3.0)), at(Vec3::new(0.0, 1.4, 0.0)));
+        let body = |z: f32| AimBody { feet: at(Vec3::new(0.5, 0.0, z)), yaw: 0.0, hurt: HurtShape::from_capsule(0.4, 1.8) };
+        let wall = |z: f32| move |from: WorldPos, dir: Vec3, max: f32| Some((z - WorldPos::ORIGIN.delta_f32(from).z) / dir.z).filter(|d| (0.0..=max).contains(d));
+        let none = |_: WorldPos, _: Vec3, _: f32| None;
+        let z = |p: WorldPos| {
+            let p = WorldPos::ORIGIN.delta_f32(p);
+            assert!((p.x - 0.5).abs() < 1e-4 && (p.y - 1.5).abs() < 1e-4, "{p}");
+            p.z
+        };
+        let aim = |w: &dyn Fn(WorldPos, Vec3, f32) -> Option<f32>, bodies: &[AimBody]| z(aim_point(eye, Vec3::Z, muzzle, 100.0, w, bodies.iter().copied()));
+        assert!((aim(&none, &[]) - 100.0).abs() < 1e-3);
+        assert!((aim(&none, &[body(-1.5)]) - 100.0).abs() < 1e-3, "between the eye and the shooter");
+        assert!((aim(&wall(-1.0), &[]) - 100.0).abs() < 1e-3, "the same for the world");
+        assert!((aim(&wall(20.0), &[]) - 20.0).abs() < 1e-3);
+        assert!((9.5..9.95).contains(&aim(&wall(20.0), &[body(30.0), body(10.0)])), "the near side of the nearer body");
+        assert!((aim(&wall(5.0), &[body(10.0)]) - 5.0).abs() < 1e-3);
     }
 }

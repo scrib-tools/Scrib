@@ -183,7 +183,7 @@ pub struct Command {
     /// the feet stay planted until the view is past a limit. Input, as [`Self::face_view`].
     pub turn_with_view: bool,
     /// The point the player aims at (a lock's target, else what the camera's centre looks at): where a shot or a throw goes.
-    /// `None`: along `view`. Input, as [`Self::face_view`]. No input shell writes it yet (combat-delivery.md "Ranged sheet").
+    /// `None`: along `view`. Input, as [`Self::face_view`].
     #[serde(default)]
     pub aim: Option<WorldPos>,
 }
