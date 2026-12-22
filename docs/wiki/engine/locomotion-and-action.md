@@ -93,6 +93,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Without clips**: a weapon's path is a text file of timed points per slot (`sf_combat/src/socket_path.rs`
   `SocketTracks::from_ron`), and `StandardCombat` (`sf_combat_bevy/src/standard.rs`) is the engine's rules as a resource
   (`sf_sample/src/fight.rs` uses both).
+  A tactics table's lint (`sf_combat/src/lint.rs` `telegraph`) names every move its sheet lacks, in a row or in its `chain`.
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
   `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).

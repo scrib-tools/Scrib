@@ -22,4 +22,6 @@
             next: { Light: "left" },
         ),
     },
+    // What one does when hit (as in post.ron).
+    reactions: { (Small, Front): (slot: "stick.hit"), (Death, Front): (slot: "stick.death") },
 )

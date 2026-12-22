@@ -119,13 +119,13 @@ fn sky_camera(mut commands: Commands, cameras: Query<Entity, With<PlayerCamera>>
 }
 
 /// A capsule of the mover's own size, with a small box for a face; rebuilt when a tunable changes.
-fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, players: Query<Entity, With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    for (part, _) in old.iter().filter(|(_, of)| players.contains(of.parent())) {
-        commands.entity(part).despawn();
-    }
-    for player in &players {
+fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Query<(Entity, &ChildOf), With<Figure>>, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (body, _) in figures.iter().filter(|(_, of)| players.contains(of.parent())) {
+        for (part, _) in old.iter().filter(|(_, of)| of.parent() == body) {
+            commands.entity(part).despawn();
+        }
         let look = grey(&mut materials, sf_level::Material::White.srgb());
-        figure(&mut commands, player, (feel.height, feel.radius), look, &mut meshes);
+        figure(&mut commands, body, (feel.height, feel.radius), look, &mut meshes);
     }
 }
 

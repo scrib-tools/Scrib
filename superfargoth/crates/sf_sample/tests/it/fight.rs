@@ -11,27 +11,27 @@ const WALK: KeyCode = KeyCode::CapsLock;
 
 impl Run {
     /// The creature nearest to `at`.
-    fn creature(&mut self, at: Vec3) -> Entity {
+    pub(super) fn creature(&mut self, at: Vec3) -> Entity {
         let world = self.app.world_mut();
         let all: Vec<_> = world.query_filtered::<(Entity, &Transform), With<Creature>>().iter(world).map(|(e, t)| (e, t.translation.distance(at))).collect();
         all.into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).expect("a creature").0
     }
 
-    fn health(&self, who: Entity) -> f32 {
+    pub(super) fn health(&self, who: Entity) -> f32 {
         self.app.world().get::<Combatant>(who).expect("it fights").fighter.vitals.health.cur
     }
 
-    fn at(&self, who: Entity) -> Vec3 {
+    pub(super) fn at(&self, who: Entity) -> Vec3 {
         WorldPos::ORIGIN.delta_f32(self.app.world().get::<ActionBody>(who).expect("a body").loco.position)
     }
 
-    fn mouse(&mut self, down: bool) {
+    pub(super) fn mouse(&mut self, down: bool) {
         let mut buttons = self.app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         if down { buttons.press(MouseButton::Left) } else { buttons.release(MouseButton::Left) }
     }
 
     /// Clicks once and waits the swing out; whether a weapon was seen.
-    fn swing(&mut self) -> bool {
+    pub(super) fn swing(&mut self) -> bool {
         self.mouse(true);
         self.frames(3);
         self.mouse(false);

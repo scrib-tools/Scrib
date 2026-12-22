@@ -8,6 +8,7 @@ mod content;
 mod controls;
 mod doors;
 mod fight;
+mod foes;
 mod hud;
 mod items;
 mod list;
@@ -163,9 +164,10 @@ fn spawn_player(
             Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
         ))
+        .with_child((Figure, Transform::default(), Visibility::default()))
         .id();
     if let Some((combatant, blade)) = armed {
-        commands.entity(body).insert(combatant);
+        commands.entity(body).insert((combatant, foes::seen(feel.height)));
         fight::blade(&mut commands, body, blade);
     }
     controls::bind(&mut commands, &controls, &feel, body);

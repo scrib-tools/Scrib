@@ -1,10 +1,17 @@
 // Creatures a level can place (`placed: [(id: "<id>", at: ...)]` in levels/*.ron) and how the player fights. One more creature
 // is one more record and one line in the level. `height`, `radius`: meters. `material`: as in a level.
 // `fight`: `moveset` is the `id` of a sheet in combat/; `health` and `stamina` are full at the start (no move of these sheets
-// costs stamina); `attack` is what a hit of `mv` 1 takes from the other's health.
+// costs stamina); `attack` is what a hit of `mv` 1 takes from the other's health. `poise`, if there: hits make it
+// flinch only once they have used that up (10 for a hit of `mv` 1).
+// `senses`: it notices the player and attacks. Its numbers multiply how everyone here sees (`ai.*` in tunables.ron; names:
+// `PerceptionProfile` in superfargoth/crates/sf_ai/src/profile.rs), `()` is just that. Its moveset needs a table in tactics/.
 [
   define(kind: "sample.player", id: "sample/player", value: (moveset: "stick", health: 100.0, stamina: 100.0, attack: 10.0)),
   define(kind: "sample.creature", id: "sample/post", value: (
     height: 1.6, radius: 0.35, material: Orange, fight: (moveset: "post", health: 40.0, stamina: 100.0, attack: 0.0),
+  )),
+  define(kind: "sample.creature", id: "sample/brute", value: (
+    height: 2.0, radius: 0.4, material: Blue, fight: (moveset: "brute", health: 60.0, stamina: 100.0, attack: 12.0, poise: 25.0),
+    senses: Some((sight_range: 1.0, sight_gain: 1.0, decay: 3.0)),
   )),
 ]

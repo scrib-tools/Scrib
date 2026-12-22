@@ -73,18 +73,25 @@ Fighting (decided by the agents, owner to confirm):
 - What is drawn in a swing is the shape that hits. A creature's body leans and falls by `body.ron`; every creature's sheet needs a
   death with such a path, checked at the start, since nothing else would show it.
 - Dead, it lies where it stood, blocks no one, and stays. It is not saved yet.
+- A creature with `senses` attacks the player (`src/foes.rs`). Noticing, hunting, searching and giving up are the engine's
+  (`sf_ai_bevy` sight, combat drive, `fighter.rs`): they need no navmesh and little host code. It sees ahead, not behind; a wall hides.
+  Out of sight it looks where one was last, then goes back to its place and turns as it stood.
+- It walks straight, as there is no navmesh: something between them stops it.
+- Its moves are picked by a table per moveset (`tactics/*.ron`). A name that is not there stops the start; too short a windup is a warning.
+- Health does not come back by itself (the simplest rule; the engine has no other one yet). At none, one falls and lies there: slice 7.
 
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
-| `assets/records/creatures.ron` | creatures: size, colour, health, attack, moveset; the same for how the player fights |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
+| `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, everything people say |
 | `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list and the talk, the theme; its colours |
@@ -101,7 +108,7 @@ One more box, lamp, door, item, person, creature, moveset, topic, choice, kind o
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
 6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
-   6b (next): it comes and attacks (`sf_combat_bevy::npc`: `NpcFightPlugin`, `NpcEngage`, `DuelistSteer`).
+   6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
 7. **Dying and coming back.**
 8. **Save and load.**
 9. **A small job** with a reward.
@@ -142,3 +149,5 @@ Found only in the game part, so every new game writes it again. Most useful firs
     (`bevyrrowind/crates/mw_player_bevy/src/combat.rs`; here `src/fight.rs` `Fights::read`, `combatant`). The engine's
     `combat.*` tunables are registered by that host, so in the sample they stay at their defaults.
 13. **The dead:** a body that lies and blocks no one is each host's (`mw_player_bevy/src/npc_fighters.rs`; here `fall`).
+14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:127`; here
+    `src/foes.rs`), and `combat.npc.*` from the store (`mw_player_bevy/src/combat.rs:318` `read_tunables`; here `tune`).

@@ -1,4 +1,5 @@
-//! Fighting: a `placed` line of the level names a creature (`records/creatures.ron`), who stands there and can be beaten. Both
+//! Fighting: a `placed` line of the level names a creature (`records/creatures.ron`), who stands there and can be beaten; one
+//! with `senses` attacks (`foes.rs`). Both
 //! it and the player fight on the engine's combat (`sf_combat_bevy`): what they can do is a moveset sheet (`combat/*.ron`), how
 //! long it lasts `animation/slots.ron`, and since there are no clips, where the weapon and the body go meanwhile
 //! `animation/weapon.ron` and `animation/body.ron`.
@@ -7,19 +8,26 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use sf_ai::PerceptionProfile;
 use sf_action::{ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, ClassSet, MovesetKey, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotKey, SlotTable, WindowKind};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PhysicsHeld};
 use sf_camera_bevy::Lockable;
+use sf_combat::lint::{SheetWarning, TelegraphFloors, telegraph};
+use sf_combat::npc::Tactics;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, PoiseSpec, Side, SocketSource, SocketTracks, Tier, Vitals, WeaponShape};
+use sf_combat_bevy::npc::TacticsBook;
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, SfCombatPlugin, StandardCombat};
 use sf_controller::{Locomotion, MoverParams};
+use sf_ids::ActorKey;
+use sf_ui_bevy::UiLocalizer;
+use sf_ui_screens::{HudBar, HudView, ScreenSystems};
 use sf_coords::WorldPos;
 use sf_level::Material;
 use sf_physics_bevy::CharacterCapsule;
 use sf_records::{RecordDb, RecordId};
 
 use crate::items::{self, Held};
-use crate::{ActiveLevel, Feel, Player};
+use crate::{ActiveLevel, Feel, Player, foes};
 
 /// The record kind of a creature.
 pub const CREATURE_KIND: &str = "sample.creature";
@@ -44,6 +52,9 @@ pub struct Fight {
     pub stamina: f32,
     /// Damage of a hit of motion value 1.
     pub attack: f32,
+    /// Hits only make it flinch once they have used this up (`combat.poise.per_mv` each); 0: every hit does.
+    #[serde(default)]
+    pub poise: f32,
 }
 
 /// How the player fights (`sample.player`).
@@ -61,6 +72,10 @@ pub struct Creature {
     #[serde(default)]
     pub material: Material,
     pub fight: Fight,
+    /// How it notices the player, whom it then attacks (each number times the engine's `ai.perception.*`); without it, it
+    /// minds nobody.
+    #[serde(default)]
+    pub senses: Option<PerceptionProfile>,
 }
 
 impl Creature {
@@ -83,12 +98,14 @@ pub struct MoveFiles {
     pub slots: BTreeMap<String, SlotTime>,
     /// The moveset sheets, by path.
     pub sheets: BTreeMap<String, String>,
+    /// The tables creatures pick their moves by, by path.
+    pub tactics: BTreeMap<String, String>,
     /// Where the weapon (the sheet's socket) goes in a slot, and where the body does.
     pub weapon: String,
     pub body: String,
 }
 
-/// Where a creature's drawn body goes in each slot that moves it.
+/// Where a drawn body goes in each slot that moves it.
 #[derive(Resource)]
 struct BodyPaths(SocketTracks);
 
@@ -97,6 +114,7 @@ pub(crate) struct Fights {
     rules: ActionRules,
     data: CombatData,
     body: BodyPaths,
+    book: TacticsBook,
     cast: Cast,
 }
 
@@ -141,6 +159,19 @@ impl Fights {
             slots = sheet.fill(slots);
             data.movesets.insert(sheet);
         }
+        let mut book = TacticsBook::default();
+        for (path, text) in &files.tactics {
+            let table = Tactics::from_ron(text).map_err(|e| format!("{path}: {e}"))?;
+            let sheet = data.movesets.sheets.get(&MovesetKey::of(&table.sheet)).ok_or_else(|| format!("{path}: no moveset `{}` in combat/", table.sheet))?;
+            let (missing, short): (Vec<_>, Vec<_>) = telegraph(path, &table, sheet, &TelegraphFloors::default()).into_iter().partition(|w| matches!(w, SheetWarning::MoveMissing { .. }));
+            if !missing.is_empty() {
+                return Err(list(&missing));
+            }
+            for w in short {
+                warn!("{w}");
+            }
+            book.insert(sheet, table);
+        }
         let sheet = |who: &str, fight: &Fight| {
             data.movesets.sheets.get(&MovesetKey::of(&fight.moveset)).ok_or_else(|| format!("{who}: no moveset `{}` in combat/", fight.moveset))
         };
@@ -150,6 +181,12 @@ impl Fights {
         let creatures: BTreeMap<_, _> = records.iter::<Creature>().map(|(id, c)| (id.clone(), c.clone())).collect();
         for (id, creature) in &creatures {
             let sheet = sheet(id.as_str(), &creature.fight)?;
+            if let Some(senses) = &creature.senses {
+                senses.validate().map_err(|e| format!("{id}: senses: {e:?}"))?;
+                if !book.tables.contains_key(&sheet.key) {
+                    return Err(format!("{id}: it has senses, but no table in tactics/ is for moveset `{}`", creature.fight.moveset));
+                }
+            }
             // Dead is seen by the body alone.
             let death = sheet.reactions.lookup(Tier::Death, Side::Front).and_then(|mov| sheet.moves.moves.get(&mov));
             if !death.is_some_and(|m| m.slots.iter().all(|s| body.socket(s.key).is_some())) {
@@ -157,7 +194,7 @@ impl Fights {
             }
         }
         let rules = ActionRules { rules: rules.build().map_err(|e| format!("move rules: {e:?}"))?, slots: Box::new(slots) };
-        Ok(Self { rules, data, body: BodyPaths(body), cast: Cast { creatures, player } })
+        Ok(Self { rules, data, body: BodyPaths(body), book, cast: Cast { creatures, player } })
     }
 
     pub(crate) fn creatures(&self) -> &BTreeMap<RecordId, Creature> {
@@ -166,6 +203,7 @@ impl Fights {
 
     /// Needs the engine's action plugin.
     pub(crate) fn add(self, app: &mut App) {
+        foes::add(app, self.book);
         app.add_plugins(SfCombatPlugin::<StandardCombat>::default())
             .init_resource::<StandardCombat>()
             .insert_resource(self.rules)
@@ -173,7 +211,7 @@ impl Fights {
             .insert_resource(self.body)
             .insert_resource(self.cast)
             .add_systems(FixedUpdate, (fall.after(CombatSystems::Apply), let_go.after(ActionSystems::Command).before(CombatSystems::Gate)))
-            .add_systems(Update, (wield, sway, hold_back));
+            .add_systems(Update, (wield, sway, hold_back, show_health.before(ScreenSystems::Sync)));
     }
 }
 
@@ -182,7 +220,7 @@ fn combatant(id: CharacterId, fight: &Fight, sheet: &CompiledSheet, (radius, hei
     Combatant::new(Fighter {
         id,
         moveset: sheet.key,
-        vitals: Vitals { health: Pool::full(fight.health), stamina: Pool::full(fight.stamina), poise: None },
+        vitals: Vitals { health: Pool::full(fight.health), stamina: Pool::full(fight.stamina), poise: (fight.poise > 0.0).then(|| Pool::full(fight.poise)) },
         weapon: sheet.weapon,
         hurt: HurtShape::from_capsule(radius, height),
         offense: Offense { attack: fight.attack },
@@ -197,7 +235,7 @@ fn combatant(id: CharacterId, fight: &Fight, sheet: &CompiledSheet, (radius, hei
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Blade(pub WeaponShape);
 
-/// The drawn body of a creature, a child of the one that moves.
+/// The drawn body of one who fights, a child of the one that moves.
 #[derive(Component)]
 pub struct Figure;
 
@@ -214,7 +252,7 @@ pub(crate) fn blade(commands: &mut Commands, body: Entity, blade: Blade) {
 
 /// The creatures the level places.
 pub(crate) fn place(mut commands: Commands, level: Res<ActiveLevel>, cast: Res<Cast>, data: Res<CombatData>, feel: Res<Feel>) {
-    for ((id, _, at), n) in items::placed(&level.0).zip(FIRST..) {
+    for ((id, placement, at), n) in items::placed(&level.0).zip(FIRST..) {
         let Some(creature) = cast.creatures.get(&id) else { continue };
         let Some(sheet) = data.movesets.sheets.get(&MovesetKey::of(&creature.fight.moveset)) else { continue };
         // Level yaw 0 faces -z; the mover's 0 faces +z.
@@ -237,6 +275,7 @@ pub(crate) fn place(mut commands: Commands, level: Res<ActiveLevel>, cast: Res<C
             .with_child((Figure, Transform::default(), Visibility::default()))
             .id();
         blade(&mut commands, body, Blade(sheet.weapon));
+        foes::wake(&mut commands, body, ActorKey(placement.0), creature, (at.pos, yaw));
     }
 }
 
@@ -256,14 +295,27 @@ fn let_go(mut players: Query<(&mut Combatant, &ActionCharacter), With<Player>>) 
     }
 }
 
-/// Creatures that have not fallen yet.
-type Standing = (With<Creature>, Without<PhysicsHeld>);
+/// The player's health on the engine's HUD.
+fn show_health(players: Query<&Combatant, With<Player>>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+    let bar = |c: &Combatant| {
+        let Pool { cur, max } = c.fighter.vitals.health;
+        HudBar { id: "health".into(), label: strings.0.text("hud-health").unwrap_or_default(), current: cur, max }
+    };
+    let bars: Vec<_> = players.iter().map(bar).collect();
+    if hud.bars != bars {
+        hud.bars = bars;
+    }
+}
 
-/// A dead creature lies where it stood and is in nobody's way.
-fn fall(mut commands: Commands, creatures: Query<(Entity, &Combatant, &ActionBody), Standing>) {
-    for (entity, combatant, body) in &creatures {
+/// Who has not fallen yet.
+type Standing = Without<PhysicsHeld>;
+
+/// Who is dead lies where it stood and is in nobody's way.
+fn fall(mut commands: Commands, bodies: Query<(Entity, &Combatant, &ActionBody), Standing>) {
+    for (entity, combatant, body) in &bodies {
         if combatant.fighter.dead() && body.loco.grounded.is_some() {
             commands.entity(entity).insert(PhysicsHeld).remove::<CharacterCapsule>();
+            foes::sleep(&mut commands, entity);
         }
     }
 }
@@ -296,7 +348,7 @@ fn wield(
     }
 }
 
-/// A creature's drawn body follows its path in a move that has one; a dead one stays as its last move left it.
+/// A drawn body follows its path in a move that has one; a dead one stays as its last move left it.
 fn sway(data: Res<CombatData>, paths: Res<BodyPaths>, fighters: Query<(&Combatant, &ActionCharacter)>, mut figures: Query<(&ChildOf, &mut Transform), With<Figure>>) {
     for (body, mut at) in &mut figures {
         let Ok((fighter, character)) = fighters.get(body.parent()) else { continue };

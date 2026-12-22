@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+mod attack;
 mod door;
 mod fight;
 mod items;

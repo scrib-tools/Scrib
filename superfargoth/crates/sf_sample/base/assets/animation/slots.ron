@@ -8,6 +8,12 @@
     "air.land.hard": Once(0.5),
     "stick.left": Once(0.6),
     "stick.right": Once(0.6),
+    "stick.hit": Once(0.35),
+    "stick.death": Once(0.6),
+    "brute.swipe": Once(1.2),
+    "brute.slam": Once(1.7),
+    "brute.hit": Once(0.5),
+    "brute.death": Once(0.8),
     "post.hit": Once(0.35),
     "post.death": Once(0.6),
 }

@@ -26,6 +26,8 @@ const MOD_ID: &str = "sample";
 const LOCALE: &str = "en";
 /// Every file here is a moveset sheet.
 const MOVESETS: &str = "combat/";
+/// Every file here says how one with a moveset picks its moves.
+const TACTICS: &str = "tactics/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
@@ -34,7 +36,7 @@ pub struct Content {
     pub tunables: Vec<(String, TunableRecord, String)>,
     /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
     pub controls: BTreeMap<String, toml::Table>,
-    /// What the moves are made from (`combat/`, `animation/`).
+    /// What the moves are made from (`combat/`, `tactics/`, `animation/`).
     pub moves: MoveFiles,
     /// Every record of the loaded mods; the kinds of usable object (`sf.interact.*`), the people and what they say, the creatures and how the player fights are read from it.
     pub records: RecordDb,
@@ -88,13 +90,13 @@ impl Content {
         }
         let path = format!("levels/{level}.ron");
         let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
-        let mut sheets = BTreeMap::new();
-        for path in loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(MOVESETS)) {
-            sheets.insert(path.to_owned(), text(&loaded.vfs, path)?);
-        }
+        let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+            loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
+        };
         let moves = MoveFiles {
             slots: ron::from_str(&text(&loaded.vfs, "animation/slots.ron")?).map_err(|e| format!("animation/slots.ron: {e}"))?,
-            sheets,
+            sheets: folder(MOVESETS)?,
+            tactics: folder(TACTICS)?,
             weapon: text(&loaded.vfs, "animation/weapon.ron")?,
             body: text(&loaded.vfs, "animation/body.ron")?,
         };
