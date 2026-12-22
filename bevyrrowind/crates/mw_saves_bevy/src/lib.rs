@@ -21,6 +21,8 @@
 //!   - `sf/services`: merchant purses (`Rpg::services`; placement-id actors only). Old saves
 //!     without it load with none: each merchant restocks to its base on its next open. Open
 //!     trade sessions are never saved and close on load.
+//!   - `sf/map`: what each player uncovered and found on the map, their pins, where they last stood outside
+//!     (`sf_map_bevy::map_section`); an old save without it loads an empty map.
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
@@ -287,6 +289,7 @@ fn sync_identity(profile: Option<Res<GameProfile>>, mut identity: ResMut<SaveIde
 pub fn register(app: &mut App) {
     app.add_systems(First, sync_identity);
     app.on_load_reset(close_menus);
+    app.on_load_reset(sf_map_bevy::forget_map);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
@@ -351,6 +354,8 @@ pub fn register(app: &mut App) {
             }
         },
     ))
+    // What the players uncovered and found on the map.
+    .add_save_section(sf_map_bevy::map_section())
     // Every actor's directive stack (scripted AITravel, followers...), by stable actor key.
     .add_save_section(sections::ai(sf_ai_bevy::ai_save, sf_ai_bevy::ai_load))
     // Locks, traps and ownership play changed, each player's stolen goods (crime LW7, LW-WIRE).
@@ -2250,6 +2255,104 @@ End
         load(&mut app);
         assert_eq!(death(&app, dead_at), None);
         assert_eq!(spawned_dead(&mut app), (None, None), "nobody dead");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A made-up land with one place at its middle, and what the game's `map_ui` adds of the framework.
+    fn map_app(root: PathBuf) -> App {
+        use sf_map::{CompassRule, DiscoverRule, LocKey, MapBook, MapLayer, MapPlace, PlaceKind, Rect2};
+        use sf_records::RecordId;
+
+        let id = RecordId::new;
+        let layer = MapLayer { id: land(), bounds_m: Rect2::new(Vec2::ZERO, Vec2::splat(1024.0)), reveal_cell_m: None, m_per_px: 4.0, style: id("ink") };
+        let kind = PlaceKind {
+            icon: String::new(),
+            label_class: String::new(),
+            label_priority: 1,
+            zoom_min: None,
+            zoom_max: None,
+            compass: CompassRule::Never,
+            reveals_footprint: false,
+        };
+        let place = MapPlace {
+            id: id("mill"),
+            layer: land(),
+            name: LocKey("mill".into()),
+            match_name: "mill".into(),
+            kind: id("spot"),
+            pos: MILL,
+            footprint: None,
+            region: None,
+            discover: DiscoverRule::Near { radius_m: Some(50.0) },
+        };
+        let params = sf_map::MapParams::default();
+        let (book, issues) = MapBook::build([(land().0, layer)], [(id("spot"), kind)], [(id("mill"), place)], [], [], &params);
+        assert_eq!(issues, []);
+        let mut app = bare_app(root);
+        app.add_plugins(sf_map_bevy::MapPlugin).insert_resource(sf_map_bevy::MapBookRes(book));
+        app
+    }
+
+    const MILL: Vec2 = Vec2::splat(500.0);
+
+    fn land() -> sf_map::MapLayerId {
+        sf_map::MapLayerId::new("made.up.land")
+    }
+
+    fn explore(app: &mut App, at: Vec2) {
+        app.world_mut().resource_mut::<sf_map_bevy::MapMarks>().here = Some(sf_map_bevy::MapSpot { layer: land(), at });
+        app.world_mut().resource_mut::<sf_map_bevy::MapExplorers>().set(PlayerId::HOST, land(), at);
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+
+    /// Whether the mill is known, and whether the land at `at` is uncovered.
+    fn known(app: &App, at: Vec2) -> (bool, bool) {
+        let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST);
+        map.map_or((false, false), |m| (!m.places.is_empty(), m.is_revealed(&land(), at)))
+    }
+
+    fn nothing_known(app: &mut App) {
+        app.world_mut().run_schedule(FixedUpdate);
+        let world = app.world();
+        assert_eq!(*world.resource::<sf_map_bevy::MapRevealRes>(), sf_map_bevy::MapRevealRes::default(), "nobody stamps the old place either");
+        assert_eq!(*world.resource::<sf_map_bevy::MapMarks>(), sf_map_bevy::MapMarks::default());
+    }
+
+    #[test]
+    fn found_places_are_saved_a_new_game_knows_none_and_a_load_replaces_the_map() {
+        let root = temp_root("map");
+        let mut app = map_app(root.clone());
+        app.update();
+        sf_save_bevy::capture_baseline(app.world_mut());
+        explore(&mut app, MILL);
+        assert_eq!(known(&app, MILL), (true, true));
+        let file = save_file(&mut app);
+
+        sf_save_bevy::apply_baseline(app.world_mut()).unwrap();
+        nothing_known(&mut app);
+
+        // Loaded over a game that walked elsewhere: the saved map, not both.
+        let far = Vec2::splat(20.0);
+        explore(&mut app, far);
+        assert_eq!(known(&app, far), (false, true));
+        load_file(&mut app, file);
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_eq!(known(&app, MILL), (true, true));
+        assert_eq!(known(&app, far), (true, false));
+        let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).unwrap();
+        assert_eq!(map.last_stamp, Some((land(), MILL)), "where the arrow goes when this is a load indoors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Saved with nothing explored, a file has no `sf/map`: the same as one from before the section.
+    #[test]
+    fn a_save_without_a_map_loads_an_empty_one() {
+        let root = temp_root("map-old");
+        let mut app = map_app(root.clone());
+        save(&mut app);
+        explore(&mut app, MILL);
+        load(&mut app);
+        nothing_known(&mut app);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

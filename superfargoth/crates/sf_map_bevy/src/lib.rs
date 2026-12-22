@@ -14,7 +14,7 @@
 //!   (the error, or for a pin added the id it got); every new discovery is one
 //!   [`PlaceDiscoveredMsg`].
 //! - **Tunables:** [`TUNABLES`] (`map.*`) bound into [`MapSettings`], live where the def says so.
-//! - **Save:** [`map_section`], the `sf/map` provider (module [`save`]).
+//! - **Save:** [`map_section`], the `sf/map` provider, and [`forget_map`], its reset (module [`save`]).
 
 use std::collections::BTreeMap;
 
@@ -33,7 +33,7 @@ pub mod save;
 #[cfg(test)]
 mod tests;
 
-pub use save::{MAP_SECTION_ORDER, map_section};
+pub use save::{MAP_SECTION_ORDER, forget_map, map_section};
 pub use sf_map::TUNABLES;
 
 /// The core's host state as a resource; also what travel asks (module docs).

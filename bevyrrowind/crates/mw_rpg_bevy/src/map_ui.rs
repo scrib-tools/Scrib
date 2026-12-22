@@ -12,6 +12,9 @@
 //!   (`MapExplorers`): outside only, nothing is discovered indoors.
 //! - `ShowMap` in a dialogue result discovers every place whose name starts with its prefix ([`show_map`]).
 //!
+//! - A load and a new game forget all of it and bring back what was saved (`sf_map_bevy::map_section`, registered in
+//!   `mw_saves_bevy`); [`recall`] then marks the last place outside, for a player who loads indoors.
+//!
 //! While the map is closed: [`follow`] when the player's place changed, [`toggle`]'s read of the UI actions, and the
 //! framework's `apply_map` in `FixedUpdate`, which returns at once unless the player moved.
 
@@ -40,7 +43,7 @@ use sf_tunables_bevy::TunableSystems;
 use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{LoadingScreen, MapLabel, MapScreen, MapTiles, ScreenSystems};
-use sf_world_bevy::PlayerPlace;
+use sf_world_bevy::{FadeTransition, PlayerPlace};
 
 use crate::dialogue::crime_hooks::ShowMapRequest;
 
@@ -148,7 +151,8 @@ pub fn add(app: &mut App, data: Option<MapData>) {
     app.add_systems(
         Update,
         (
-            follow.run_if(resource_exists_and_changed::<PlayerPlace>.and_then(resource_exists::<MapData>)),
+            follow.run_if(settled_anew.and_then(resource_exists::<MapData>)),
+            recall.run_if(resource_exists_and_changed::<MapRevealRes>),
             toggle.before(ScreenSystems::Spawn).run_if(ready),
             show.after(ScreenSystems::Input).before(ScreenSystems::Sync).run_if(any_with_component::<MapScreen>),
         )
@@ -180,6 +184,24 @@ fn index_places(mut commands: Commands, data: Res<MapData>, mut places: ResMut<M
 /// `ShowMap "prefix"`: the places whose name starts with it are known from now on (their names, not the land around them).
 fn show_map(mut asked: MessageReader<ShowMapRequest>, mut out: MessageWriter<MapCommandMsg>) {
     out.write_batch(asked.read().map(|r| MapCommandMsg(MapCommand::Discover { player: ME, filter: PlaceFilter::NamePrefix(r.prefix.clone()) })));
+}
+
+/// The player's place changed, or a fade ended. Not while one runs: from its cut on, the worldspace is the new one while the
+/// body still has its old position, and a door's few metres of a cellar would uncover land and find towns near the origin.
+fn settled_anew(place: Option<Res<PlayerPlace>>, fade: Option<Res<FadeTransition>>, mut faded: Local<bool>) -> bool {
+    let fading = fade.is_some_and(|f| f.is_active());
+    let ended = std::mem::replace(&mut *faded, fading) && !fading;
+    place.is_some_and(|p| p.is_changed()) && !fading || ended
+}
+
+/// Nothing marked yet, but the map remembers where the player last stood on it (a load indoors): that is the mark.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn recall(known: Res<MapRevealRes>, mut marks: ResMut<MapMarks>) {
+    if marks.here.is_none()
+        && let Some((layer, at)) = known.0.player(ME).and_then(|p| p.last_stamp.clone())
+    {
+        marks.here = Some(MapSpot { layer, at });
+    }
 }
 
 /// The player's place outside → the mark, and where they explore. Indoors the last mark stays (where they went in) and

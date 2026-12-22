@@ -13,13 +13,15 @@ use sf_coords::WorldPos;
 use mw_world::map::{CELL_M, PlaceRule};
 use sf_map::{MapLayer, MapLayerId, PlaceKind, Rect2, TileId};
 use sf_map_bake::{INDEX_FORMAT, MapIndex, index_subject, tile_subject};
-use sf_map_bevy::{MapBookRes, MapExplorers, MapMarks, MapSpot};
+use sf_map_bevy::{MapBookRes, MapExplorers, MapMarks, MapRevealRes, MapSpot};
 use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_records::{RecordDb, RecordId};
 use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_ui_screens::MapScreen;
-use sf_world_bevy::{PlayerPlace, WorldspaceId};
+use sf_world_bevy::{
+    ActiveWorldspace, FadeCutHooks, FadeTransition, PlayerPlace, PlayerPlaceSource, StartBlackout, StreamingConfig, WorldStreamingPlugin, WorldspaceId, to_grid,
+};
 
 use tes3::esp::{Cell, CellFlags};
 
@@ -236,6 +238,56 @@ fn a_dialogue_that_shows_a_place_puts_its_name_on_the_map() {
     app.update();
     app.world_mut().run_schedule(FixedUpdate);
     assert_eq!(names(&mut app), ["Old Mill"]);
+}
+
+#[test]
+fn a_load_indoors_marks_where_the_player_went_in() {
+    let mut app = playing(Some(unbaked()), None);
+    walk_to(&mut app, 0.0, 0.0);
+    let saved = app.world().resource::<MapRevealRes>().clone();
+    let outside = app.world().resource::<MapMarks>().here.clone();
+    stand(&mut app, WorldspaceId::new("some cellar"), 7.0, 7.0);
+    sf_map_bevy::forget_map(app.world_mut());
+    app.update();
+    assert_eq!(app.world().resource::<MapMarks>().here, None, "a new game indoors: no arrow");
+    app.insert_resource(saved);
+    app.update();
+    assert_eq!(app.world().resource::<MapMarks>().here, outside);
+}
+
+/// From a fade's cut on, the worldspace is the new one while the body still has its old position: here the mill's, by its
+/// numbers, in a cellar.
+#[test]
+fn a_door_out_explores_only_where_the_player_comes_out() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::mesh::MeshPlugin, ImagePlugin::default(), bevy::image::TextureAtlasPlugin))
+        .add_plugins((WindowPlugin { primary_window: None, ..Default::default() }, bevy::input::InputPlugin))
+        .add_plugins((DefaultPickingPlugins, bevy::text::TextPlugin, bevy::ui::UiPlugin))
+        .init_asset::<StandardMaterial>()
+        .add_plugins(WorldStreamingPlugin { config: StreamingConfig::default() })
+        .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None });
+    super::add(&mut app, Some(unbaked()));
+    app.finish();
+    let at = |(x, z): (f64, f64)| to_grid(WorldPos::from_f64(DVec3::new(x, 5.0, z)));
+    let body = app.world_mut().spawn((PlayerPlaceSource, at(cell_middle(5.0, 0.0)))).id();
+    app.insert_resource(ActiveWorldspace(Some(WorldspaceId::new("some cellar"))));
+    app.world_mut().resource_mut::<FadeTransition>().fade_secs = 0.0;
+    app.world_mut().resource_mut::<FadeCutHooks>().add(|w| w.resource_mut::<ActiveWorldspace>().0 = Some(mw_world::ids::exterior()));
+    app.update();
+    app.world_mut().write_message(StartBlackout);
+    let step = |app: &mut App| {
+        app.update();
+        app.world_mut().run_schedule(FixedUpdate);
+    };
+    let outside = |app: &App| app.world().resource::<ActiveWorldspace>().0 == Some(mw_world::ids::exterior());
+    (0..10).for_each(|_| if !outside(&app) { step(&mut app) });
+    assert!(outside(&app), "the cut came");
+    app.world_mut().entity_mut(body).insert(at(cell_middle(0.0, 0.0)));
+    (0..5).for_each(|_| step(&mut app));
+    let map = app.world().resource::<MapRevealRes>().0.player(super::ME).cloned().unwrap();
+    let book = &app.world().resource::<MapBookRes>().0;
+    let found: Vec<_> = map.places.iter().map(|id| book.place(id).unwrap().match_name.clone()).collect();
+    assert_eq!(found, ["Ashfen"], "where they came out, and not by the cellar's numbers");
 }
 
 /// The subject has `|` and dots: it goes through the asset path, the baked source and the picture loader.

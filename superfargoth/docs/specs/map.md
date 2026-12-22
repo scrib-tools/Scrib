@@ -234,7 +234,8 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
 - **Pins:** personal, saved with the player; a **beacon** (one per player, not saved) is shared with the party
   (Elden Ring beacon). Tracked pins are personal.
 - **Save section `sf/map` v1** (host): per player: per layer `{ origin, cell_m, w, h, runs }` (alternating
-  run lengths, varint), sorted place ids, applied record ids, pins, next pin id. Typical < 16 KiB. Load: a removed
+  run lengths, varint), sorted place ids, applied record ids, pins, next pin id, the last stamp (where a load indoors shows
+  the player). Typical < 16 KiB. Load: a removed
   place, record or layer is dropped with one log line; a changed grid (cell size, bounds) is resampled
   conservatively (a target cell is revealed when any overlapping source cell was). The map camera (last centre and
   zoom) is presentation, kept in the screen's per-machine state, not the save.
