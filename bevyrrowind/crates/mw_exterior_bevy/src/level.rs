@@ -22,7 +22,8 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use sf_controller::{CollisionMesh, SurfaceId};
+use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
+use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, BodyKind, Layer, MeshShape, ShapeRef};
@@ -38,6 +39,7 @@ pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod cloud_lab;
 pub mod day;
+pub mod effects;
 pub mod nav;
 pub mod rock_lab;
 pub mod kit;
@@ -334,6 +336,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     sf_level_bevy::points::add(app, &setup.level);
     known::add(app, &setup.level);
+    effects::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
@@ -365,6 +368,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.surface_weather {
         app.insert_resource(crate::exterior::LevelSurface);
     }
+    app.init_resource::<Surfaces>();
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
         .add_systems(PreStartup, interior_environment)
@@ -387,6 +391,7 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
     mut registry: ResMut<WorldspaceRegistry>,
@@ -395,6 +400,7 @@ fn spawn(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut physics: Option<ResMut<Physics>>,
+    mut surfaces: ResMut<Surfaces>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -452,7 +458,7 @@ fn spawn(
         if object.collide
             && let Some(physics) = physics.as_deref_mut()
         {
-            let mesh = CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![SurfaceId::DEFAULT; data.indices.len() / 3] };
+            let mesh = collision(object, &data, &mut surfaces.0);
             if let Some(shape) = MeshShape::new(&mesh) {
                 let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
                 physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
@@ -576,6 +582,12 @@ fn report_ready(streaming: Res<Streaming>, level: Res<ActiveLevel>, mut done: Lo
             info!("level {} ready {:.2} s after start ({} frames)", level.0.level.name, t.elapsed().as_secs_f32(), *frames);
         }
     }
+}
+
+/// A static object's collision: its triangles, all of its `surface`.
+fn collision(object: &sf_level::Object, data: &sf_level::MeshData, names: &mut SurfaceNames) -> CollisionMesh {
+    let surface = object.surface.as_deref().map_or(SurfaceId::DEFAULT, |name| names.id(name));
+    CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![surface; data.indices.len() / 3] }
 }
 
 fn render_mesh(data: &sf_level::MeshData) -> Mesh {

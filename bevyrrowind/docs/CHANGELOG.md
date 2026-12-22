@@ -2,6 +2,15 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 The full-screen bench no longer animates every character in full (BG-437), and its report names the size it drew (BG-438).
+- 2026-12-22 A creature's blow is worth its damage times the chance the original would have given it to hit (`mw.combat.creature_damage.hit_roll`): bites of weak beasts hurt less (BG-433).
+- 2026-12-22 The rat hunt plays to the end twice with the scripted player on cheated health (owner; BG-433 stays open). Swords pass over low enemies: found, not fixed (BG-434).
+- 2026-12-22 Console `ai.near [metres]`: what every actor nearby has noticed and whom it fights. A held guard is shown to work on bites (BG-429); the first job now kills a new character (BG-433).
+- 2026-12-22 Somebody ready to fight steps out of an opening door's way too; a rat no longer holds the bedroom door shut (BG-408; seen in the game).
+- 2026-12-22 Creatures and bandits that should attack on sight now do; until now they only fought back when hit. Somebody ready to fight turns to steps behind them (BG-428; seen in the game).
+- 2026-12-22 Splashes, blood by a creature's kind and dust where a swing meets a wall, off (`fx.enabled`); level `level-particles` shows every effect on a stand (CHAIN-2b).
+- 2026-12-22 Trees at middle distance are drawn as pictures of themselves, off (`bigworld.impostor.enabled`); a switch in `level-forest` (BW-4).
+- 2026-12-22 The roof and tree maps for rain and snow always finish redrawing, also in places crowded with objects (BG-430; tests only).
 - 2026-12-22 Rows you cannot pick are grey (a bribe you cannot pay), and yes/no questions no longer show the menu behind them (BG-131, BG-389).
 - 2026-12-22 A damaged save no longer stops you: Continue, quickload and the death screen go past it and say so; Load offers the nearest good save (SV-6).
 - 2026-12-22 Saves: a wrong clock no longer brings an old save forward; a manual save written over an autosave is never rotated away; a save another program holds is never overwritten without a backup. A headless "leave, come back" test proves that every saved part returns.

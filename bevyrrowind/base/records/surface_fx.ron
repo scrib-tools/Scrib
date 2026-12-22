@@ -1,0 +1,13 @@
+// What a weapon's swing throws up where it meets a wall, a tree or a rock (`sf.fx.surface`, superfargoth/docs/specs/particles.md "Who
+// asks"): one record per surface, by its name. A dev build takes a saved file at the next blow. Drawn while `fx.enabled` is on; every
+// choice is a Guess until the owner looked.
+//
+// `hit` names a file's effect in `fx/`, which must end by itself (`Burst(n)` emitters), or is "none". A surface without a record here, and
+// a record without `hit`, take `default`'s. One more surface is one more record, under the word a level's object says (`surface: "..."`).
+// So far only test levels name their surfaces: every wall, tree and ground of the game itself is `default`, so that must fit anything.
+[
+  define(kind: "sf.fx.surface", id: "default", value: (hit: "hit_dust")),
+  define(kind: "sf.fx.surface", id: "stone", value: (hit: "hit_stone")),
+  define(kind: "sf.fx.surface", id: "wood", value: (hit: "hit_wood")),
+  define(kind: "sf.fx.surface", id: "metal", value: (hit: "hit_metal")),
+]

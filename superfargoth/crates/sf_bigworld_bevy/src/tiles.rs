@@ -8,7 +8,7 @@ use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use sf_bigworld::{Instance, InstanceSource, Ring, RingSettings, TileKey};
 
 /// Makes what is kept of a tile from its trees; runs on a worker thread.
-pub(crate) type Keep<T> = fn(TileKey, Vec<Instance>) -> T;
+pub(crate) type Keep<T> = Arc<dyn Fn(TileKey, Vec<Instance>) -> T + Send + Sync>;
 
 pub(crate) struct TreeTiles<T: Send + 'static> {
     source: Arc<dyn InstanceSource>,
@@ -29,8 +29,8 @@ impl<T: Send + 'static> TreeTiles<T> {
     }
 
     /// Follows the viewer: drops the tiles left behind, takes the finished ones in and starts new ones up to
-    /// `in_flight`. Whether [`Self::ready`] changed.
-    pub(crate) fn advance(&mut self, viewer: [f64; 2], ring: &RingSettings, in_flight: u32) -> bool {
+    /// `in_flight`, none from `within` metres on (nobody has room for them). Whether [`Self::ready`] changed.
+    pub(crate) fn advance(&mut self, viewer: [f64; 2], ring: &RingSettings, in_flight: u32, within: f64) -> bool {
         let mut changed = false;
         let delta = self.ring.update(viewer, ring);
         self.waiting.extend(delta.enter);
@@ -48,10 +48,10 @@ impl<T: Send + 'static> TreeTiles<T> {
         }
         while self.tasks.len() < in_flight as usize {
             let away = |key: &TileKey| key.distance_to(viewer[0], viewer[1], ring.tile_m);
-            let next = (0..self.waiting.len()).min_by(|a, b| away(&self.waiting[*a]).total_cmp(&away(&self.waiting[*b])));
-            let Some(next) = next else { break };
+            let next = (0..self.waiting.len()).map(|i| (away(&self.waiting[i]), i)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, next)) = next.filter(|(away, _)| *away < within) else { break };
             let key = self.waiting.swap_remove(next);
-            let (source, keep, tile_m) = (self.source.clone(), self.keep, ring.tile_m);
+            let (source, keep, tile_m) = (self.source.clone(), self.keep.clone(), ring.tile_m);
             let task = AsyncComputeTaskPool::get().spawn(async move {
                 let mut trees = Vec::new();
                 source.tile(key, tile_m, &mut trees);
@@ -67,8 +67,13 @@ impl<T: Send + 'static> TreeTiles<T> {
         self.ready.iter().map(|(key, tile)| (*key, tile))
     }
 
-    /// Every tile around the viewer is finished.
-    pub(crate) fn is_complete(&self) -> bool {
-        self.waiting.is_empty() && self.tasks.is_empty()
+    pub(crate) fn get(&self, key: TileKey) -> Option<&T> {
+        self.ready.get(&key)
+    }
+
+    /// Metres on the ground to the nearest tile around the viewer that is not finished; infinite when all are.
+    pub(crate) fn missing_from(&self, viewer: [f64; 2], tile_m: f32) -> f64 {
+        let missing = self.waiting.iter().chain(self.tasks.iter().map(|(key, _)| key));
+        missing.map(|key| key.distance_to(viewer[0], viewer[1], tile_m)).fold(f64::INFINITY, f64::min)
     }
 }

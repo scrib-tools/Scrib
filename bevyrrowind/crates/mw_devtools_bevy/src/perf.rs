@@ -281,7 +281,11 @@ fn record_meta(
         return;
     }
     settings.meta.insert("gpu".to_owned(), now.0.clone());
-    settings.meta.insert("resolution".to_owned(), format!("{}x{}", now.1, now.2));
+    let window_size = format!("{}x{}", now.1, now.2);
+    // Drawn into an image of its own size: that is what the frame cost, the window only shows it.
+    let drawn = render_size().map_or_else(|| window_size.clone(), |(w, h)| format!("{w}x{h}"));
+    settings.meta.insert("resolution".to_owned(), drawn);
+    settings.meta.insert("window".to_owned(), window_size);
     settings.meta.insert("present".to_owned(), format!("{:?}", window.present_mode));
     *last = Some(now);
 }

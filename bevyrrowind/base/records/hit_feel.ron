@@ -6,11 +6,21 @@
 // `feel`: `vfx` (an effect of `fx/` that ends by itself, "none": nothing), and the numbers of the spec, none of which is set here:
 // they come from the tunables `combat.feel.*`. `stop_s` changes the fight, the others only what is felt.
 [
-  // A body: bare skin and clothing are `flesh`, a worn piece is its weight class. Creatures are `flesh` all over.
+  // A body: bare skin and clothing are `flesh`, a worn piece is its weight class.
   define(kind: "sf.combat.hit_feel", id: "flesh", value: (material: "flesh", feel: (vfx: "hit_flesh"))),
   define(kind: "sf.combat.hit_feel", id: "light_armor", value: (material: "light_armor", feel: (vfx: "hit_wood"))),
   define(kind: "sf.combat.hit_feel", id: "medium_armor", value: (material: "medium_armor", feel: (vfx: "hit_metal"))),
   define(kind: "sf.combat.hit_feel", id: "heavy_armor", value: (material: "heavy_armor", feel: (vfx: "hit_metal"))),
+  // A creature is all of one stuff, by its record's blood type: type 0 is `flesh`, type n is `blood_n`, up to 7. The original game's
+  // names for them (OpenMW 47de293, files/openmw.cfg 198-200): 0 "Default (Red)", 1 "Skeleton (White)", 2 "Metal Sparks (Gold)"; the
+  // others have none and bleed like 0. To change one here, `patch` its row: a second row for the same material is refused.
+  define(kind: "sf.combat.hit_feel", id: "blood_1", value: (material: "blood_1", feel: (vfx: "hit_bone"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_2", value: (material: "blood_2", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_3", value: (material: "blood_3", feel: (vfx: "hit_flesh"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_4", value: (material: "blood_4", feel: (vfx: "hit_flesh"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_5", value: (material: "blood_5", feel: (vfx: "hit_flesh"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_6", value: (material: "blood_6", feel: (vfx: "hit_flesh"))),
+  define(kind: "sf.combat.hit_feel", id: "blood_7", value: (material: "blood_7", feel: (vfx: "hit_flesh"))),
   // A raised guard: the type of the weapon held in it (the words of `combat/weapon_classes.ron`). Bare hands: the body's.
   define(kind: "sf.combat.hit_feel", id: "guard_short_blade_1h", value: (material: "short_blade_1h", feel: (vfx: "hit_metal"))),
   define(kind: "sf.combat.hit_feel", id: "guard_long_blade_1h", value: (material: "long_blade_1h", feel: (vfx: "hit_metal"))),

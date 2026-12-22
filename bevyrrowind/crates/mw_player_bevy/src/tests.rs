@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
-use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId};
+use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId, SurfaceNames};
+use sf_controller_bevy::Surfaces;
 use sf_coords::WorldTransform;
 use sf_level::Level;
 
@@ -27,14 +28,15 @@ fn pos(v: Vec3) -> WorldPos {
     WorldPos::from_f64(v.as_dvec3())
 }
 
-fn statics(level: &Level) -> Statics {
+/// `level`'s colliders, their surfaces numbered by `names`.
+fn statics(level: &Level, names: &mut SurfaceNames) -> Statics {
     let mut world = StaticWorld::new(WorldPos::ORIGIN);
     for o in level.objects.iter().filter(|o| o.collide && o.dynamic.is_none()) {
         let data = o.mesh();
         let mesh = CollisionMesh {
             positions: data.positions.clone(),
             triangles: data.triangles(),
-            surfaces: vec![SurfaceId::DEFAULT; data.indices.len() / 3],
+            surfaces: vec![o.surface.as_deref().map_or(SurfaceId::DEFAULT, |s| names.id(s)); data.indices.len() / 3],
         };
         let shape = Arc::new(StaticShape::new(&mesh).expect("non-empty mesh"));
         world.insert(&shape, WorldTransform { pos: pos(o.at), rotation: o.rotation(), scale: Vec3::ONE });
@@ -61,11 +63,13 @@ pub(crate) fn app_setup(fps: u32, keymap: &sf_ui::Keymap, setup: impl FnOnce(&mu
 
 /// [`app_setup`] on `level`.
 pub(crate) fn app_on(level: &Level, fps: u32, keymap: &sf_ui::Keymap, setup: impl FnOnce(&mut App)) -> (App, Entity) {
+    let mut names = SurfaceNames::default();
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin))
         .add_plugins((SfActionPlugin::<Statics>::default(), ActionInputPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(fps))))
-        .insert_resource(statics(level))
+        .insert_resource(statics(level, &mut names))
+        .insert_resource(Surfaces(names))
         .insert_resource(rules(&[], None));
     setup(&mut app);
     // `EnhancedInputPlugin` creates its context registry in `finish` (`App::run` calls it).
@@ -562,7 +566,7 @@ fn arrival_waits_for_the_floor_cell_then_lands() {
         frames += 1;
         assert!(frames < 2000, "the floor's cell never activated");
     }
-    app.insert_resource(statics(&level));
+    app.insert_resource(statics(&level, &mut SurfaceNames::default()));
     for _ in 0..120 {
         app.update();
     }

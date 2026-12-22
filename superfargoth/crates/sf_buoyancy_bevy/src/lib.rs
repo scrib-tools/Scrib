@@ -261,6 +261,8 @@ pub struct EnteredWater {
     pub point: WorldPos,
     /// Downward speed relative to the water at entry, m/s (0 for a body sliding in sideways).
     pub speed: f32,
+    /// Its own downward speed, m/s, whatever the water does: about 0 for a body at rest that a wave washes over.
+    pub fall: f32,
     /// The body's mass, kg: its [`FloatBody::density`] times its pontoon volume, else the simulated
     /// mass (clamped by `PhysicsParams::mass_range`, so hosts give a density).
     pub mass: f32,
@@ -344,6 +346,7 @@ fn apply<W: FloatWater>(
         body: e.body,
         point: e.point,
         speed: e.speed,
+        fall: e.fall,
         mass: e.mass,
     }));
 }

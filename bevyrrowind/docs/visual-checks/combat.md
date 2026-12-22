@@ -22,7 +22,9 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   Tunables `mw.combat.clips.*` (rates, cancels, step-in) live in the console `set` / dev panel. Ask every question in third, then first person.
 - (1) Does each swing (light chain, heavy) read as a real attack, and is the retimed set (K) better than raw? (2) Started a step too far,
   does the swing step in and connect, never shoving through the dummy or sliding? (3) Does the dummy react as the blade arrives, and does a
-  hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings?
+  hit feel like a hit (N off for contrast; the armour or flesh sound)? (4) Is LMB x3 a fluent chain with no stall between swings? (5) Fight
+  tab, Particle effects on: does a swing into the grey wall (stone), the white post (wood), the dark box (metal) and the orange box (nothing
+  named; both 6 m behind the start, to its left) each throw up what fits, where the blade meets it?
 - Reachable: `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (level, dummies, the iron longsword the blade
   was measured on, hit sounds, the dummy's armour materials, partner reach) + `mw_bake`
   `the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys`; on the baked clips `swing_contact_tests`

@@ -1,0 +1,407 @@
+//! [`TreeImpostorsPlugin`]: pictures of the forest's trees and the material that draws them (big-world-rendering.md
+//! "Tiers", T1), from the same [`CanopyForest`] as the near trees and the far forest.
+//!
+//! Each species is pictured from [`ImpostorSettings::frames`]² directions on a worker thread ([`capture_species`]), from the
+//! very shape the near trees draw. A tree is then one card that faces the camera and blends the three nearest pictures. Cards
+//! are drawn in clusters of [`CLUSTER_CARDS`]: a cluster is one slot of a GPU instance batch, its trees are 16-byte instances
+//! in a storage buffer (`crate::blocks`), and the vertex shader leaves out the trees that are still meshes or already the far
+//! forest's. The cut-out is decided once, in the camera prepass ("Fill rules" 1 and 5).
+//!
+//! This module keeps the pictures and the material ([`TreeImpostors`]); `crate::far_trees` fills the clusters.
+
+use bevy_app::{App, Last, Plugin, PostUpdate};
+use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages, embedded_asset};
+use bevy_camera::Projection;
+use bevy_ecs::prelude::*;
+use bevy_image::Image;
+use bevy_material::{AlphaMode, OpaqueRendererMethod};
+use bevy_math::{UVec4, Vec3, Vec4};
+use bevy_mesh::{Indices, Mesh, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy_pbr::gpu_instance_batch::GpuInstanceBatchPlugin;
+use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy_reflect::TypePath;
+use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy_render::storage::ShaderBuffer;
+use bevy_shader::{ShaderRef, load_shader_library};
+use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
+use bevy_transform::TransformSystems;
+use sf_bigworld::{CanopySpecies, StandInMesh, StandInShape, ViewScale, stand_in, tunables};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, capture};
+use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass};
+use sf_diag_bevy::DiagCounters;
+use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
+use sf_tunables_bevy::TunablesAppExt;
+
+use crate::canopy::CanopyMathPlugin;
+use crate::far_trees::{self, TreeImpostorsStats};
+use crate::near::{self, NearTreesReach};
+use crate::upload::{self, SlotUploads};
+use crate::view::{self, MainPassHeights, ViewData};
+use crate::{CanopyForest, CanopySettings, NearTreesSettings};
+
+const SHADER: &str = "embedded://sf_bigworld_bevy/shaders/tree_impostor.wesl";
+const PREPASS_SHADER: &str = "embedded://sf_bigworld_bevy/shaders/tree_impostor_prepass.wesl";
+
+/// Cards of one cluster.
+// tunables: const (layout of the cluster mesh and of a place of the pool)
+pub(crate) const CLUSTER_CARDS: u32 = 128;
+
+/// The impostors' settings, each field one tunable of `sf_bigworld::tunables`. The size at which a mesh ends and the colours
+/// of a tree without a model are the near trees' ([`NearTreesSettings`]), the sizes at which trees leave the far forest's
+/// ([`CanopySettings`]).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct TreeImpostorsSettings {
+    pub enabled: bool,
+    pub frames: u32,
+    pub frame_px: u32,
+    pub alpha_cutoff: f32,
+    pub depth_equal: bool,
+    pub fade_band: f32,
+    pub max_clusters: u32,
+    pub clusters_per_frame: u32,
+    pub update_m: f32,
+}
+
+impl Default for TreeImpostorsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: tunables::IMPOSTOR_ENABLED.default_value(),
+            frames: tunables::IMPOSTOR_FRAMES.default_value(),
+            frame_px: tunables::IMPOSTOR_FRAME_PX.default_value(),
+            alpha_cutoff: tunables::IMPOSTOR_ALPHA_CUTOFF.default_value(),
+            depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
+            fade_band: tunables::FADE_BAND.default_value(),
+            max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
+            clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
+            update_m: tunables::IMPOSTOR_UPDATE_M.default_value(),
+        }
+    }
+}
+
+impl TreeImpostorsSettings {
+    pub(crate) fn capture(&self) -> ImpostorSettings {
+        ImpostorSettings { frames: self.frames, frame_px: self.frame_px.next_power_of_two(), ..ImpostorSettings::default() }
+    }
+}
+
+/// `tree_impostor_common.wesl`'s `TreeImpostorParams`, field for field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct TreeImpostorParams {
+    /// Frames per side, mode (0 hemi, 1 full), frame texels, 1 = the pictures' own colour without light (tests).
+    pub atlas: UVec4,
+    /// Entries of `trees` per cluster (its header and its trees), yzw unused.
+    pub pool: UVec4,
+    /// Edge of a tile (m), alpha cutoff, roughness, unused.
+    pub look: Vec4,
+    /// Metres: the trees leave between x and y; z a mesh's reach per metre of its tree's height (0: no meshes), w how far the
+    /// meshes may lag the camera.
+    pub reach: Vec4,
+    /// x: share of the mesh's reach over which a card comes in under it; y metres within which no mesh is missing.
+    pub fade: Vec4,
+}
+
+/// The cards of a forest, all species in one material: their pictures are the layers of two texture arrays.
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+#[bind_group_data(TreeImpostorKey)]
+pub struct TreeImpostorMaterial {
+    #[uniform(0)]
+    pub params: TreeImpostorParams,
+    /// [`SpeciesCard`] per species, as `[middle_m, radius_m, height_m, 0]`.
+    #[storage(1, read_only)]
+    pub species: Handle<ShaderBuffer>,
+    /// sRGB albedo + coverage.
+    #[texture(2, dimension = "2d_array")]
+    #[sampler(3)]
+    pub albedo: Handle<Image>,
+    /// Model-space normal + depth.
+    #[texture(4, dimension = "2d_array")]
+    pub normal_depth: Handle<Image>,
+    /// Clusters of trees (`crate::blocks`).
+    #[storage(5, read_only)]
+    pub trees: Handle<ShaderBuffer>,
+    /// The main pass tests depth-equal and never discards ([`depth_equal_main_pass`]). Not a binding: the pipeline key.
+    pub depth_equal: bool,
+}
+
+/// The pipeline key of [`TreeImpostorMaterial`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TreeImpostorKey {
+    depth_equal: bool,
+}
+
+impl From<&TreeImpostorMaterial> for TreeImpostorKey {
+    fn from(m: &TreeImpostorMaterial) -> Self {
+        Self { depth_equal: m.depth_equal }
+    }
+}
+
+impl Material for TreeImpostorMaterial {
+    fn vertex_shader() -> ShaderRef {
+        SHADER.into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        SHADER.into()
+    }
+    fn prepass_vertex_shader() -> ShaderRef {
+        PREPASS_SHADER.into()
+    }
+    fn prepass_fragment_shader() -> ShaderRef {
+        PREPASS_SHADER.into()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Mask(self.params.look.y)
+    }
+    fn opaque_render_method(&self) -> OpaqueRendererMethod {
+        // No G-buffer writer: shaded in the forward pass on every render path.
+        OpaqueRendererMethod::Forward
+    }
+    fn enable_shadows() -> bool {
+        // Fill rule 1: cards cast into no cascade.
+        false
+    }
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // For the prepass too.
+        descriptor.vertex.buffers =
+            vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_UV_0.at_shader_location(0), Mesh::ATTRIBUTE_UV_1.at_shader_location(1)])?];
+        if key.bind_group_data.depth_equal {
+            depth_equal_main_pass(descriptor, key.mesh_key);
+        }
+        Ok(())
+    }
+}
+
+/// The mesh of a cluster: [`CLUSTER_CARDS`] cards of four corners (UV 0, in [-1, 1]²) that know their number (UV 1, x). The
+/// positions only give the bounds, the cube of ±1: a slot's matrix makes that the box its trees are in.
+#[must_use]
+pub(crate) fn cluster_mesh() -> Mesh {
+    const CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+    let (mut positions, mut corners, mut cards, mut indices) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for card in 0..CLUSTER_CARDS {
+        for [x, y] in CORNERS {
+            // Four opposite-most corners of the cube.
+            positions.push([x, y, x * y]);
+            corners.push([x, y]);
+            #[allow(clippy::cast_precision_loss, reason = "below 128")]
+            cards.push([card as f32, 0.0]);
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|i| 4 * card + i));
+    }
+    // Kept in the main world: the batch reads the bounds there.
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, corners)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, cards)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Where a species' card is, at scale 1.
+#[allow(clippy::struct_field_names, reason = "metres")]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct SpeciesCard {
+    /// Height of the pictured sphere's centre over the foot.
+    pub middle_m: f32,
+    /// Its radius; 0 for a species that is not drawn.
+    pub radius_m: f32,
+    pub height_m: f32,
+}
+
+/// `species` pictured from every direction, as the near trees draw it, and where its card goes.
+pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
+    let drawn = species.dims.crown_m > 0.0;
+    let mesh = if drawn { stand_in(species, shape) } else { StandInMesh::default() };
+    let positions: Vec<Vec3> = mesh.positions.into_iter().map(Vec3::from).collect();
+    let (low, high) = positions.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+    let middle = if drawn { Vec3::Y * 0.5 * (low + high) } else { Vec3::ZERO };
+    let radius = positions.iter().map(|p| p.distance(middle)).fold(0.0, f32::max);
+    let model = CaptureMesh {
+        positions,
+        normals: mesh.normals.into_iter().map(Vec3::from).collect(),
+        colors: mesh.colors.into_iter().map(Vec4::from).collect(),
+        indices: mesh.indices,
+        ..CaptureMesh::default()
+    };
+    let atlas = capture(&model, middle, radius, settings, &|_, _, color| Some(color));
+    (atlas, SpeciesCard { middle_m: middle.y, radius_m: radius, height_m: species.dims.height_m })
+}
+
+/// What the pictures show.
+#[derive(Clone, PartialEq)]
+struct Pictured {
+    species: Vec<CanopySpecies>,
+    shape: StandInShape,
+    settings: ImpostorSettings,
+}
+
+/// The pictures of the forest there is, or on their way.
+#[derive(Resource, Default)]
+pub(crate) struct TreeImpostors {
+    of: Option<Pictured>,
+    tasks: Vec<Task<(ImpostorAtlas, SpeciesCard)>>,
+    /// There once every species is pictured; another one after a change of the species or of their look.
+    pub cards: Option<TreeCards>,
+}
+
+/// What a batch of clusters is drawn with.
+pub(crate) struct TreeCards {
+    pub mesh: Handle<Mesh>,
+    pub material: Handle<TreeImpostorMaterial>,
+    pub species: Vec<SpeciesCard>,
+    /// As the material has them.
+    pub params: TreeImpostorParams,
+}
+
+/// Absent in an app that draws nothing.
+type DrawAssets<'w> =
+    (ResMut<'w, Assets<Mesh>>, ResMut<'w, Assets<Image>>, ResMut<'w, Assets<ShaderBuffer>>, ResMut<'w, Assets<TreeImpostorMaterial>>);
+
+impl TreeCards {
+    fn new(taken: Vec<(ImpostorAtlas, SpeciesCard)>, settings: &ImpostorSettings, (meshes, images, buffers, materials): &mut DrawAssets) -> Self {
+        let (atlases, species): (Vec<ImpostorAtlas>, Vec<SpeciesCard>) = taken.into_iter().unzip();
+        // In the last mip whose texels hold one frame only a frame is one texel; the one before keeps its shape.
+        #[allow(clippy::cast_precision_loss, reason = "below 32")]
+        let last_mip = settings.frame_px.ilog2().saturating_sub(1) as f32;
+        let [albedo, normal_depth] = atlas_arrays(&atlases.iter().collect::<Vec<_>>(), Some(last_mip)).map(|i| images.add(i));
+        let shapes: Vec<[f32; 4]> = species.iter().map(|s| [s.middle_m, s.radius_m, s.height_m, 0.0]).collect();
+        let params = TreeImpostorParams {
+            atlas: UVec4::new(settings.frames, u32::from(settings.mode == OctaMode::Full), settings.frame_px, 0),
+            pool: UVec4::new(1 + CLUSTER_CARDS, 0, 0, 0),
+            ..TreeImpostorParams::default()
+        };
+        let material = TreeImpostorMaterial {
+            params,
+            species: buffers.add(ShaderBuffer::new(shapes, RenderAssetUsages::default())),
+            albedo,
+            normal_depth,
+            // One cluster without trees, until `TreeCards::pool`.
+            trees: buffers.add(ShaderBuffer::new(vec![[0_u32; 4]], RenderAssetUsages::default())),
+            depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
+        };
+        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, params }
+    }
+
+    /// `params` and `depth_equal` into the material, if they are not there.
+    fn show(&mut self, params: TreeImpostorParams, depth_equal: bool, materials: &mut Assets<TreeImpostorMaterial>) {
+        let same = materials.get(&self.material).is_some_and(|m| m.params == params && m.depth_equal == depth_equal);
+        if !same && let Some(mut m) = materials.get_mut(&self.material) {
+            m.params = params;
+            m.depth_equal = depth_equal;
+        }
+        self.params = params;
+    }
+}
+
+/// See the module docs. Pictures nothing until a [`CanopyForest`] exists and `bigworld.impostor.enabled` is on. Add it after
+/// `CanopyPlugin`, `NearTreesPlugin` and whoever else adds `GpuInstanceBatchPlugin`.
+#[derive(Default)]
+pub struct TreeImpostorsPlugin;
+
+impl Plugin for TreeImpostorsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<GpuInstanceBatchPlugin>() {
+            app.add_plugins(GpuInstanceBatchPlugin);
+        }
+        if !app.is_plugin_added::<CanopyMathPlugin>() {
+            app.add_plugins(CanopyMathPlugin);
+        }
+        if !app.is_plugin_added::<OctaShaderPlugin>() {
+            app.add_plugins(OctaShaderPlugin);
+        }
+        load_shader_library!(app, "shaders/packed_instance.wesl");
+        load_shader_library!(app, "shaders/tree_impostor_common.wesl");
+        embedded_asset!(app, "shaders/tree_impostor.wesl");
+        embedded_asset!(app, "shaders/tree_impostor_prepass.wesl");
+        register(app);
+        view::add(app);
+        app.add_plugins(MaterialPlugin::<TreeImpostorMaterial>::default())
+            .init_resource::<TreeImpostorsSettings>()
+            .init_resource::<NearTreesSettings>()
+            .init_resource::<CanopySettings>()
+            .init_resource::<TreeImpostors>()
+            .init_resource::<TreeImpostorsStats>()
+            .init_resource::<NearTreesReach>()
+            .init_resource::<TerrainOrigin>()
+            .init_resource::<SlotUploads>()
+            .add_systems(
+                PostUpdate,
+                (update, far_trees::update).chain().after(near::update).after(TransformSystems::Propagate).after(TerrainSystems::Origin),
+            )
+            .add_systems(Last, far_trees::publish_counters.run_if(resource_exists::<DiagCounters>));
+    }
+
+    fn finish(&self, app: &mut App) {
+        upload::finish(app);
+    }
+}
+
+fn register(app: &mut App) {
+    use TreeImpostorsSettings as S;
+    app.register_tunables(tunables::TUNABLES);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_FRAMES).bind_resource(|s: &mut S, v| s.frames = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_FRAME_PX).bind_resource(|s: &mut S, v| s.frame_px = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_ALPHA_CUTOFF).bind_resource(|s: &mut S, v| s.alpha_cutoff = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_DEPTH_EQUAL).bind_resource(|s: &mut S, v| s.depth_equal = v);
+    let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_UPDATE_M).bind_resource(|s: &mut S, v| s.update_m = v);
+}
+
+/// Where a view changes from meshes to cards to the far forest.
+fn reach(view: ViewScale, crown_m: f32, near: &NearTreesSettings, canopy: &CanopySettings) -> Vec4 {
+    // The two numbers the far forest takes over between.
+    let (start, end) = canopy.change_over_m(crown_m, view);
+    let mesh = if near.enabled { view.distance(1.0, near.switch_px) } else { 0.0 };
+    Vec4::new(start, end, mesh, near.update_m)
+}
+
+/// See the module docs.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn update(
+    (set, near, canopy): (Res<TreeImpostorsSettings>, Res<NearTreesSettings>, Res<CanopySettings>),
+    meshes: Res<NearTreesReach>,
+    forest: Option<Res<CanopyForest>>,
+    cameras: Query<ViewData, With<TerrainCamera>>,
+    heights: Res<MainPassHeights>,
+    assets: Option<DrawAssets>,
+    mut trees: ResMut<TreeImpostors>,
+) {
+    let (Some(forest), Some(mut assets)) = (forest.filter(|_| set.enabled), assets) else {
+        if trees.of.is_some() {
+            *trees = TreeImpostors::default();
+        }
+        return;
+    };
+    let Some(crown_m) = forest.crown_m() else { return };
+
+    let of = (&forest.species, near.shape(), set.capture());
+    if !trees.of.as_ref().is_some_and(|p| (&p.species, p.shape, p.settings) == of) {
+        let of = Pictured { species: of.0.clone(), shape: of.1, settings: of.2 };
+        let picture = |s: &CanopySpecies| {
+            let (species, shape, settings) = (*s, of.shape, of.settings);
+            AsyncComputeTaskPool::get().spawn(async move { capture_species(&species, &shape, &settings) })
+        };
+        *trees = TreeImpostors { tasks: of.species.iter().map(picture).collect(), of: Some(of), cards: None };
+    }
+    if !trees.tasks.is_empty() && trees.tasks.iter().all(Task::is_finished) {
+        let taken = std::mem::take(&mut trees.tasks).into_iter().map(block_on).collect();
+        trees.cards = Some(TreeCards::new(taken, &set.capture(), &mut assets));
+    }
+
+    let Some(cards) = &mut trees.cards else { return };
+    let Some((entity, camera, Projection::Perspective(lens), _)) = cameras.iter().next() else { return };
+    let Some(view) = heights.scale(entity, camera, lens) else { return };
+    let params = TreeImpostorParams {
+        look: Vec4::new(cards.params.look.x, set.alpha_cutoff, near.roughness, 0.0),
+        reach: reach(view, crown_m, &near, &canopy),
+        fade: Vec4::new(set.fade_band, meshes.all_within_m, 0.0, 0.0),
+        ..cards.params
+    };
+    cards.show(params, set.depth_equal, &mut assets.3);
+}

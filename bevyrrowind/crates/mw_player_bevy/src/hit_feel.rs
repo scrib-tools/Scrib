@@ -6,7 +6,7 @@
 //!   the outfit the record wears (`mw_actors::equip::auto_equip`, levelled lists by record, as the
 //!   footsteps read it): the piece's weight class (`mw_combat::feel::LIGHT_ARMOR` ...) or `flesh`
 //!   for an empty slot. The framework picks one per hit, `OpenMW`'s random armour slot (`local.lua`
-//!   20-47 @ `388d36c`). No guard material yet: the guard is the weapon's (a shield block, C2d,
+//!   20-47 @ `388d36c`). A creature is all of one material, its record's blood type ([`blood_material`]). No guard material yet: the guard is the weapon's (a shield block, C2d,
 //!   would set it).
 //! - **Sounds** ([`play_hit_sounds`], `FixedUpdate` after `CombatSystems::Apply`): each
 //!   `HitFeelCue` plays `mw_combat::feel::hit_sounds` (the armour's hit sound, then `Health Damage`
@@ -27,7 +27,7 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, auto_equip, npc_skills};
 use mw_actors::held::{LevelledSeed, inventory_items};
-use mw_actors::NPC_KIND;
+use mw_actors::{CREATURE_KIND, NPC_KIND, leveled_pick};
 use bevy_log::{error, warn};
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR, hit_sounds};
@@ -80,6 +80,21 @@ struct HitFeelRecords {
 /// without the record (a body without one is flesh all over).
 pub fn npc_materials(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<TagId> {
     with_npc_worn(db, rules, id, |worn| armour_materials(rules, worn)).unwrap_or_default()
+}
+
+/// What a body of blood type `n` is made of: 0 (the default) is `flesh`, any other `blood_<n>`, a word of the rows
+/// (`base/records/hit_feel.ron`), which alone decide what it looks like. The number is the record's, 0 to 7: `(FLAG >> 10) & 7`,
+/// as `OpenMW` reads it (`components/esm3/loadcrea.cpp` 151 @ `47de293`).
+pub fn blood_material(n: u8) -> TagId {
+    if n == 0 { FLESH } else { TagId::of(&format!("blood_{n}")) }
+}
+
+/// The material of a creature, or of the creature a levelled list shows (the pick its avatar is drawn with, [`leveled_pick`]);
+/// `None` for anybody else, a list that shows a person too.
+fn creature_material(db: &RecordDb, character: &Character) -> Option<TagId> {
+    let Character::Record { id, .. } = character else { return None };
+    let (kind, id) = leveled_pick(db, id)?;
+    (kind == CREATURE_KIND).then(|| db.get::<tes3::esp::Creature>(&id).map(|c| blood_material(c.blood_type)))?
 }
 
 /// `f` over the outfit an `NPC_` record wears (`auto_equip` of its inventory, levelled lists by record,
@@ -185,8 +200,8 @@ fn show_hits(
     }
 }
 
-/// A combatant without materials, or whose outfit changed (BG-308), takes its avatar's (`flesh` all over without an `NPC_`
-/// record).
+/// A combatant without materials, or whose outfit changed (BG-308), takes its avatar's: a person's outfit, a creature's
+/// blood type, else `flesh` all over.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn dress_materials(
     mut commands: Commands,
@@ -196,7 +211,8 @@ fn dress_materials(
 ) {
     for body in &bodies {
         let Some((_, character)) = dressed.of(body) else { continue };
-        let materials = with_worn_now(&records.db, &records.rules, character, |worn| armour_materials(&records.rules, worn)).unwrap_or_default();
+        let materials = with_worn_now(&records.db, &records.rules, character, |worn| armour_materials(&records.rules, worn))
+            .unwrap_or_else(|| creature_material(&records.db, character).into_iter().collect());
         commands.entity(body).insert(HitMaterial { body: materials, guard: None });
     }
 }

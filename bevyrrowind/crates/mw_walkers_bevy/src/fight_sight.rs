@@ -7,6 +7,10 @@
 //! content intent); only the flight differs, and morale (bravery from the Flee rating, `MA4f`'s `wants_to_flee`) waits
 //! for `AI37a`, so nothing here reads Flee.
 //!
+//! - **On watch** ([`watch_whom_it_would_fight`]): sight and footsteps of a target an actor has no concern about never
+//!   raise its awareness, so an actor that would attack the player from where it stands is [`AiWatchful`] ([`Aggressive`]
+//!   marks the ones this rule put on watch; a guard's own watch is not touched).
+//! - **Fighters**: an actor near a drawn weapon is an action character without a `Mover`; the rule reads either body.
 //! - **Input**: [`FightSetting`], put on a placed actor by [`crate::walkers`]'s `attach` from its record (`AiData`
 //!   Fight, creature or NPC, the record's disposition as a start). The game's modified Fight (scripts' `SetFight`,
 //!   persuasion) lives in the stats sheet; reading it here is left (the record is the base value).
@@ -24,8 +28,13 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_ai::settings::{EngageGates, FightGmst, FightInput, aggro_distance_units, engages_on_sight};
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
-use sf_ai_bevy::{AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiHostilities, AiPerceptClock, AiPerceptionSystems, Perceivable, PerceivablePose};
+use sf_action_bevy::ActionBody;
+use sf_ai_bevy::{
+    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiHostilities, AiPerceptClock, AiPerceptionSystems, AiWatchful, Perceivable,
+    PerceivablePose,
+};
 use sf_controller_bevy::Mover;
+use sf_coords::WorldPos;
 
 use crate::physics::Dead;
 use crate::walkers::WalkerContent;
@@ -44,6 +53,17 @@ pub struct FightSetting {
     pub ignore_height: bool,
 }
 
+/// Put on watch by its Fight rating (module docs, "On watch"): the [`AiWatchful`] on this actor is this rule's.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Aggressive;
+
+/// An actor's body: a walker's mover, or a fighter's action body.
+type Body = (Option<&'static Mover>, Option<&'static ActionBody>);
+
+fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Option<WorldPos> {
+    mover.map(|m| m.loco.position).or_else(|| action.map(|a| a.loco.position))
+}
+
 /// The on-sight rule's system: what writes [`FightSetting`] runs before it.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FightSightSystems;
@@ -51,6 +71,7 @@ pub struct FightSightSystems;
 /// Adds the on-sight rule, after sight and before the combat drive reads the hostilities.
 pub fn add(app: &mut App) {
     app.configure_sets(FixedUpdate, FightSightSystems.after(AiPerceptionSystems::Sight).before(AiCombatSystems))
+        .add_systems(FixedUpdate, watch_whom_it_would_fight.before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
 }
 
@@ -79,6 +100,29 @@ pub fn hostile_on_sight_of(s: &FightSetting, distance_units: f32, noticed: bool,
     engages_on_sight(&input, &gates, gmst)
 }
 
+/// Puts an actor that would attack the player from here on watch, and takes it off again (module docs, "On watch").
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+fn watch_whom_it_would_fight(
+    mut commands: Commands,
+    content: Option<Res<WalkerContent>>,
+    mut gmst: Local<Option<FightGmst>>,
+    players: Query<(&Perceivable, &PerceivablePose)>,
+    actors: Query<(Entity, Body, &FightSetting, Has<AiWatchful>, Has<Aggressive>), Without<Dead>>,
+) {
+    let Some(player) = players.iter().find(|(p, _)| matches!(p.target, PerceptTarget::Player(_))).map(|(_, pose)| pose.feet) else { return };
+    let gmst = *gmst.get_or_insert_with(|| content.as_ref().map_or_else(FightGmst::default, |c| FightGmst::from_db(&c.db)));
+    for (entity, body, setting, watchful, ours) in &actors {
+        let Some(at) = feet(body) else { continue };
+        let d = aggro_distance_units(bevy_math::Vec3::ZERO, at.delta_f32(player), setting.ignore_height);
+        let would = hostile_on_sight_of(setting, d, true, &gmst);
+        if would && !watchful {
+            commands.entity(entity).insert((AiWatchful, Aggressive));
+        } else if !would && ours {
+            commands.entity(entity).remove::<(AiWatchful, Aggressive)>();
+        }
+    }
+}
+
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 fn hostile_on_sight(
     content: Option<Res<WalkerContent>>,
@@ -87,7 +131,7 @@ fn hostile_on_sight(
     mut hostilities: ResMut<AiHostilities>,
     mut gmst: Local<Option<FightGmst>>,
     players: Query<(&Perceivable, &PerceivablePose)>,
-    actors: Query<(&AiActor, &AiAwareness, &Mover, &FightSetting), Without<Dead>>,
+    actors: Query<(&AiActor, &AiAwareness, Body, &FightSetting), Without<Dead>>,
 ) {
     let Some((target, pose)) = players.iter().find(|(p, _)| matches!(p.target, PerceptTarget::Player(_))).map(|(p, pose)| (p.target, pose))
     else {
@@ -95,11 +139,12 @@ fn hostile_on_sight(
     };
     let gmst = *gmst.get_or_insert_with(|| content.as_ref().map_or_else(FightGmst::default, |c| FightGmst::from_db(&c.db)));
     let now = clock.clock();
-    for (actor, meter, mover, setting) in &actors {
+    for (actor, meter, body, setting) in &actors {
         if meter.0.band(target) != AwarenessBand::Alerted || hostilities.hostile(actor.0, target) {
             continue;
         }
-        let d = aggro_distance_units(bevy_math::Vec3::ZERO, mover.loco.position.delta_f32(pose.feet), setting.ignore_height);
+        let Some(at) = feet(body) else { continue };
+        let d = aggro_distance_units(bevy_math::Vec3::ZERO, at.delta_f32(pose.feet), setting.ignore_height);
         if hostile_on_sight_of(setting, d, true, &gmst) {
             let _ = hostilities.entry(actor.0).add(target, HostileReason::Rating, now, &cfg.0);
         }

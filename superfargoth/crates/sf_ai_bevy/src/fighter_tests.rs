@@ -14,7 +14,7 @@ use glam::Vec3;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcSteer};
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_controller::MoverParams;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -92,6 +92,21 @@ fn a_hit_fighter_engages_the_player_steers_to_its_standoff_and_lets_go_when_the_
 }
 
 #[test]
+fn ai_near_says_whom_a_fighter_noticed_and_fights() {
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    let lines = crate::console::near_lines(app.world_mut(), 10.0);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(["4.00 m", "Alerted 1.00", "fight Engage", "CharacterId(1)"].iter().all(|w| lines[0].contains(w)), "{lines:?}");
+    let none = crate::console::near_lines(app.world_mut(), 1.0);
+    assert!(none.len() == 1 && none[0].starts_with("no actor"), "{none:?}");
+}
+
+#[test]
 fn a_walker_asks_to_be_promoted_only_inside_its_ring() {
     let mut app = app();
     let npc = app.world_mut().spawn((AiActor(ActorKey(1)), AiObserver { eye_m: EYE }, mover(Vec3::ZERO, 0.0))).id();
@@ -154,5 +169,39 @@ fn a_target_that_steps_behind_a_fighter_stays_its_target() {
         steps(&mut app, 3600);
         let engaged = app.world().get::<NpcEngage>(npc).is_some_and(|e| e.target == Some(PLAYER_ID));
         assert_eq!(engaged, kept, "keep_m {keep_m}: {:?}", app.world().get::<AiCombat>(npc));
+    }
+}
+
+/// BG-428: a fighter without a fight that hears steps behind its back looks there; one that has no concern about them does not.
+#[test]
+fn a_fighter_with_its_back_turned_looks_to_the_steps_it_hears() {
+    for watchful in [true, false] {
+        let mut app = app();
+        let npc = fighter(&mut app, 1);
+        if watchful {
+            app.world_mut().entity_mut(npc).insert(crate::AiWatchful);
+        }
+        let behind = wpos(Vec3::new(0.0, 0.0, -2.0));
+        player(&mut app, Vec3::new(0.0, 0.0, -2.0));
+        for _ in 0..60 {
+            app.world_mut().write_message(crate::NoiseEvent {
+                kind: sf_ai::NoiseKindId(0),
+                at: behind,
+                loudness_m: 12.0,
+                source: Some(PLAYER),
+                reveals_source: true,
+                notify: None,
+                space: None,
+                tick: 0,
+            });
+            step(&mut app);
+        }
+        let w = app.world();
+        assert_eq!(w.get::<NpcLook>(npc), watchful.then_some(&NpcLook(behind)), "watchful {watchful}");
+        assert_eq!(w.get::<NpcEngage>(npc).is_some(), watchful);
+        // Let the noise be forgotten: only what the reaction wrote goes.
+        steps(&mut app, 60 * 90);
+        let w = app.world();
+        assert!(w.get::<NpcLook>(npc).is_none() && w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none());
     }
 }

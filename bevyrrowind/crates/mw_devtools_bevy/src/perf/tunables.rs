@@ -94,6 +94,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_water::breath", mw_environment_bevy::breath::TUNABLES),
     ("sf_buoyancy_bevy", mw_environment_bevy::float::TUNABLES),
     ("mw_environment_bevy::float", mw_environment_bevy::float::CORPSE_TUNABLES),
+    ("mw_environment_bevy::water_fx", mw_environment_bevy::water_fx::TUNABLES),
     ("sf_tunables::presets", sf_tunables::presets::TUNABLES),
     ("sf_ai_bevy::perception", sf_ai_bevy::perception::PERCEPTION_TUNABLES),
     ("sf_ai_bevy::concerns", sf_ai_bevy::concerns::CONCERN_TUNABLES),

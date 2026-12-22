@@ -197,3 +197,68 @@ fn own_record_then_default() {
     assert_eq!(all("patched"), [None, Some("own"), Some("c"), Some("mine")]);
     assert_eq!(SpellFx::effect(&RecordDb::new(), &RecordId::new("made_up"), SpellPart::Cast), None, "no records at all");
 }
+
+/// A surface without a record, and a record without the field, are the default's; `none` is an answer.
+#[test]
+fn a_surface_without_an_answer_is_the_default() {
+    let of = |text: &str, name: &str| {
+        let (db, errors) = read(&[text]);
+        (SurfaceFx::hit(&db, name).map(|id| id.as_str().to_owned()), errors.len())
+    };
+    let text = r#"[define(kind: "sf.fx.surface", id: "default", value: (hit: "puff")), define(kind: "sf.fx.surface", id: "zorpstuff", value: (hit: "goo")),
+        define(kind: "sf.fx.surface", id: "bare", value: ()), define(kind: "sf.fx.surface", id: "still", value: (hit: "none"))]"#;
+    let told = ["zorpstuff", "ZorpStuff", "bare", "unknown", "default", "still"].map(|n| of(text, n).0);
+    assert_eq!(told.each_ref().map(Option::as_deref), [Some("goo"), Some("goo"), Some("puff"), Some("puff"), Some("puff"), None]);
+    assert_eq!(of("[]", "zorpstuff"), (None, 0), "no records at all");
+    assert_eq!(of(r#"[define(kind: "sf.fx.surface", id: "typo", value: (hti: "goo"))]"#, "typo"), (None, 1), "a wrong word is told");
+}
+
+const WATER: &str = r#"[define(kind: "sf.fx.water", id: "default", value: (max_size: 3.0, splash: [
+    (from_j: 100.0, effect: "a_wave"), (from_j: 2.0, effect: "a_drop"), (from_j: 5000.0, effect: "none"),
+]))]"#;
+
+/// The highest step the energy reaches, wherever it stands in the file; the fourth root of what it is over, up to the cap.
+#[test]
+fn a_splash_is_the_last_step_its_energy_reaches() {
+    let (db, errors) = read(&[WATER]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut fx = WaterFx::of(&db).unwrap().clone();
+    let of = |fx: &WaterFx, j: f32| fx.splash(j).map(|(id, size)| (id.as_str().to_owned(), size));
+    let all = |fx: &WaterFx| [1.9, 2.0, 32.0, 99.0, 100.0, 1600.0, 4999.0, 5000.0, 1e9].map(|j| of(fx, j));
+    let told = all(&fx);
+    let ids: Vec<_> = told.iter().map(|t| t.as_ref().map(|(id, _)| id.as_str())).collect();
+    assert_eq!(ids, [None, Some("a_drop"), Some("a_drop"), Some("a_drop"), Some("a_wave"), Some("a_wave"), Some("a_wave"), None, None]);
+    for (i, size) in [(1, 1.0), (2, 2.0), (4, 1.0), (5, 2.0)] {
+        assert!((told[i].as_ref().unwrap().1 - size).abs() < 1e-5, "{told:?}");
+    }
+    assert_eq!(of(&WaterFx { max_size: 1.5, ..fx.clone() }, 1600.0), Some(("a_wave".to_owned(), 1.5)));
+    fx.splash.reverse();
+    assert_eq!(all(&fx), told, "the order in the file does not matter");
+    fx.splash.sort_by(|a, b| a.from_j.total_cmp(&b.from_j));
+    assert_eq!(all(&fx), told);
+}
+
+#[test]
+fn no_number_makes_an_endless_splash() {
+    let (db, _) = read(&[WATER]);
+    let fx = WaterFx::of(&db).unwrap();
+    for j in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0, 0.0] {
+        assert_eq!(fx.splash(j), None, "{j} J");
+    }
+    for from_j in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::MIN_POSITIVE] {
+        let fx = WaterFx { splash: vec![SplashStep { from_j, effect: RecordId::new("a_drop") }], max_size: 3.0 };
+        assert!(fx.splash(f32::MAX).is_none_or(|(_, size)| size <= 3.0), "from {from_j} J");
+    }
+    assert_eq!(WaterFx { max_size: f32::NAN, ..fx.clone() }.splash(50.0), None);
+    assert_eq!(WaterFx { splash: Vec::new(), ..fx.clone() }.splash(50.0), None);
+    assert!((fall_energy_j(3.0, 4.0) - 24.0).abs() < 1e-5);
+    assert_eq!(fx.splash(fall_energy_j(80.0, -9.0)), None, "upward");
+}
+
+#[test]
+fn a_wrong_splash_record_is_told() {
+    for bad in ["max_size: 3.0, splash: [(from_j: 0.0, effect: \"a_drop\")]", "max_size: -1.0, splash: []", "max_size: 3.0, splash: [], splish: 1.0", "max_size: 3.0, splash: [(form_j: 2.0, effect: \"a_drop\")]"] {
+        let (db, errors) = read(&[&format!("[define(kind: \"sf.fx.water\", id: \"default\", value: ({bad}))]")]);
+        assert_eq!((errors.len(), WaterFx::of(&db)), (1, None), "{bad}: {errors:?}");
+    }
+}

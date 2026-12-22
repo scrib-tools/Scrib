@@ -6,7 +6,7 @@ use sf_records::{RecordDb, RecordId};
 
 /// Record kind of a magic effect's looks; the record id is the magic effect's key.
 pub const SPELL_KIND: &str = "sf.fx.spell";
-/// The record that answers where a magic effect has none, or leaves the field out.
+/// The record that answers where a magic effect has none, or leaves the field out; the only one of [`crate::WATER_KIND`].
 pub const DEFAULT: &str = "default"; // content: code (format word)
 /// In place of an effect's id: nothing plays, the default neither. A word and not an absent value, so that a patch and a TOML
 /// file can say it too.

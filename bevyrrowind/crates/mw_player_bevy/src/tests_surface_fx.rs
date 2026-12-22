@@ -1,0 +1,169 @@
+//! What a swing at the world asks to be drawn (`surface_fx`), headless, through the game's fight: the player's sword against walls of
+//! a made-up level, with the shipped records and rows of a saved file. Nothing is drawn here.
+
+use bevy_app::Last;
+use sf_combat_bevy::{Combatant, HitLanded};
+use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesAppExt, TunablesPlugin};
+use sf_fx::{FX_ENABLED, FxPlace, FxRequest, PlayFx};
+use sf_records::{RecordFormat, apply_record_file};
+
+use super::*;
+use crate::tests::Statics;
+use crate::tests_npc::{Log, armed_on, frames, strike, tap_f, walker};
+
+/// The near face of the wall, m ahead of the player (+Z): inside the slash (tip 1.15 m), outside the body.
+const WALL_Z: f32 = 0.8;
+
+#[derive(Resource, Default)]
+struct Asked(Vec<PlayFx>);
+
+/// The shipped effects and surfaces with `text` on top.
+fn records(text: &str) -> Arc<RecordDb> {
+    let mut db = RecordDb::new();
+    sf_fx::register_kinds(&mut db).unwrap();
+    let source = db.add_source("base", &[]);
+    for text in [&mw_base::GAME.text("records/surface_fx.ron"), text] {
+        assert!(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors.is_empty(), "{text}");
+    }
+    Arc::new(db)
+}
+
+/// A floor, the player at the origin looking along +Z, and `objects`.
+fn level(objects: &str) -> String {
+    format!(
+        r#"(name: "walls", cameras: [(name: "a", eye: (0.0, 2.0, -4.0), target: (0.0, 1.0, 0.0))], spawns: [(name: "start", at: (0.0, 0.0, 0.0))],
+            objects: [(shape: Ground(size: (40.0, 40.0))), {objects}])"#
+    )
+}
+
+/// A wall across the swing, `words` in its entry.
+fn wall(words: &str) -> String {
+    level(&format!("(shape: Box(size: (6.0, 3.0, 0.4)), at: (0.0, 0.0, {}), {words})", WALL_Z + 0.2))
+}
+
+/// The armed player on `level`, its sword drawn, effects on; `with`: the feature is there at all.
+fn armed(level: &str, text: &str, with: bool) -> (App, Entity) {
+    let (mut app, player) = armed_on(level, |app| {
+        app.add_plugins(TunablesPlugin).add_message::<FxRequest>();
+        let _ = app.add_tunable(&FX_ENABLED);
+        if with {
+            surface_fx::add::<Statics>(app, Some(records(text)));
+        }
+        app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
+            asked.0.extend(m.read().map(|r| match r {
+                FxRequest::Play(p) => p.clone(),
+                FxRequest::Stop(_) => panic!("a blow's effect ends by itself"),
+            }));
+        });
+    });
+    enable(&mut app, true);
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    (app, player)
+}
+
+fn enable(app: &mut App, on: bool) {
+    app.world_mut().write_message(SetTunable::new("fx.enabled", if on { "true" } else { "false" }, SetBy::Console));
+    frames(app, 2);
+}
+
+/// `n` light swings, a second each, at nobody: what was asked for.
+fn swing(app: &mut App, n: usize) -> Vec<PlayFx> {
+    let starts = |app: &App| app.world().resource::<Log>().starts.len();
+    let before = starts(app);
+    strike(app, Entity::PLACEHOLDER, 1, n);
+    assert!(starts(app) >= before + n, "it swings");
+    std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0)
+}
+
+fn ids(asked: &[PlayFx]) -> Vec<&str> {
+    asked.iter().map(|p| p.effect.as_str()).collect()
+}
+
+/// By the wall's name, at its face and out of it, once a swing; the shipped words, one nobody named, one no code knows.
+#[test]
+fn a_wall_throws_up_what_its_surface_names() {
+    let goo = r#"[define(kind: "sf.fx.surface", id: "zorpstuff", value: (hit: "my_goo")), define(kind: "sf.fx.surface", id: "hush", value: (hit: "none"))]"#;
+    for (words, effect) in [
+        (r#"surface: "stone""#, "hit_stone"),
+        (r#"surface: "wood""#, "hit_wood"),
+        (r#"surface: "metal""#, "hit_metal"),
+        ("", "hit_dust"),
+        (r#"surface: "zorpstuff""#, "my_goo"),
+        (r#"surface: "no_record""#, "hit_dust"),
+    ] {
+        let (mut app, _) = armed(&wall(words), goo, true);
+        let asked = swing(&mut app, 1);
+        assert_eq!(ids(&asked), [effect], "{words}");
+        let FxPlace::World(at) = asked[0].at else { panic!("at a place") };
+        let at = WorldPos::ORIGIN.delta_f32(at);
+        assert!((at.z - WALL_Z).abs() < 1e-2 && at.y > 0.5 && at.x.abs() < 1.2, "{words}: at the wall: {at}");
+        assert!(asked[0].dir.distance(Vec3::NEG_Z) < 1e-3 && asked[0].key.is_none(), "{words}: {asked:?}");
+    }
+    let (mut app, _) = armed(&wall(r#"surface: "hush""#), goo, true);
+    assert_eq!(ids(&swing(&mut app, 1)), [""; 0], "none is nothing");
+}
+
+#[test]
+fn once_a_swing_and_only_while_effects_are_on() {
+    let (mut app, _) = armed(&wall(r#"surface: "stone""#), "[]", true);
+    assert_eq!(ids(&swing(&mut app, 3)), ["hit_stone"; 3]);
+    enable(&mut app, false);
+    assert_eq!(ids(&swing(&mut app, 1)), [""; 0], "off");
+    enable(&mut app, true);
+    assert_eq!(ids(&swing(&mut app, 1)), ["hit_stone"], "on again, nothing left over");
+}
+
+#[test]
+fn a_swing_in_the_air_meets_nothing() {
+    let (mut app, _) = armed(&level(""), "[]", true);
+    assert_eq!(ids(&swing(&mut app, 2)), [""; 0]);
+}
+
+/// A saved file is taken at the next blow.
+#[test]
+fn a_saved_file_changes_the_next_blow() {
+    let (mut app, _) = armed(&wall(r#"surface: "stone""#), "[]", true);
+    swing(&mut app, 1);
+    app.insert_resource(mw_boot_bevy::hot_reload::LiveRecords(records(r#"[patch(kind: "sf.fx.surface", id: "stone", set: { "hit": "my_goo" })]"#)));
+    assert_eq!(ids(&swing(&mut app, 1)), ["my_goo"]);
+}
+
+/// What a fight came to: hits, move starts, deaths, the health left.
+type Told = (Vec<(u32, HitLanded)>, Vec<(u32, Entity, RuleKey)>, Vec<Entity>, Option<f32>);
+
+/// Swings at an NPC that stands at the wall until it was struck twice, then on through the reaction.
+fn fight(level: &str, with: bool) -> (Told, usize) {
+    let (mut app, player) = armed(level, "[]", with);
+    let npc = walker(&mut app, player, 1.2);
+    frames(&mut app, 5);
+    strike(&mut app, npc, 2, 6);
+    let asked = app.world().resource::<Asked>().0.len();
+    let health = app.world().get::<Combatant>(npc).map(|c| c.fighter.vitals.health.cur);
+    let log = app.world_mut().remove_resource::<Log>().unwrap();
+    // The feature's own resources shift the entity numbers: who is who instead.
+    let role = |e: Entity| Entity::from_raw_u32([player, npc].iter().position(|&x| x == e).map_or(9, |i| u32::try_from(i).unwrap())).unwrap();
+    let hits = log.hits.into_iter().map(|(t, h)| (t, HitLanded { attacker: role(h.attacker), defender: role(h.defender), credit: h.credit.map(role), ..h }));
+    let starts = log.starts.into_iter().map(|(t, e, m)| (t, role(e), m));
+    ((hits.collect(), starts.collect(), log.died.into_iter().map(role).collect(), health), asked)
+}
+
+/// A wall the blade reaches only after the body: behind the NPC on the side the slash ends at. The swing landed, so it is silent,
+/// though the same wall alone shows an effect.
+#[test]
+fn a_swing_that_struck_somebody_leaves_the_wall_alone() {
+    let side = level(r#"(shape: Box(size: (0.4, 3.0, 0.3)), at: (0.95, 0.0, 0.95), surface: "stone")"#);
+    let (mut app, _) = armed(&side, "[]", true);
+    assert_eq!(ids(&swing(&mut app, 1)), ["hit_stone"], "alone it is met");
+    let ((hits, ..), asked) = fight(&side, true);
+    assert_eq!((hits.len(), asked), (2, 0), "{hits:?}");
+}
+
+/// The fight is the same to the tick with and without the feature, past a wall that is met in every swing.
+#[test]
+fn the_fight_does_not_know() {
+    let near = level(r#"(shape: Box(size: (0.4, 3.0, 0.3)), at: (-0.95, 0.0, 0.95), surface: "stone")"#);
+    let ((with, asked), (without, none)) = (fight(&near, true), fight(&near, false));
+    assert!(asked > 0 && none == 0 && with.0.len() >= 2, "{asked} {none} {with:?}");
+    assert_eq!(with, without);
+}

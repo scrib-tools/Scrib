@@ -31,6 +31,8 @@
 //! - **Out of the way.** A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf,
 //!   whoever moved it, walks out of it: into the room of an opening one, to the nearer side of a closing one (`OpenMW`'s
 //!   `AiAvoidDoor`). Without this a door and the one who stands behind it wait for each other for good (BG-408).
+//!   A fighter has no `MoveIntent`: [`fighters_make_way`] gives it an [`NpcSteer`] over whatever its fight or its
+//!   reaction asked, and takes it back once it is clear ([`MakingWay`]).
 //! - **Open** with an `ActivateCommand` (`open`, no slot) as the walker's `InteractionUser` (one
 //!   is inserted when it has none: the serving directive's claim priority, else the ambient one);
 //!   it waits while the leaf moves, then walks through. A door still shut `ai.slots.repick_s`
@@ -46,8 +48,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
-use sf_ai_bevy::{AiActor, AiDirectives, AiLogicalBody, AiSlotSettings};
+use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_ai_bevy::{AiActor, AiDirectives, AiEngaged, AiLogicalBody, AiSlotSettings, AiWary};
 use sf_character_bevy::Character;
+use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_ids::ActorKey;
@@ -243,6 +247,49 @@ fn enqueue_answers(answered: &mut MessageReader<ClaimAnswered>) -> BTreeMap<User
         .collect()
 }
 
+/// The doors that swing this tick, and whether each opens.
+fn swinging(sweeps: &DoorSweeps, doors: &Doors) -> Vec<(Doorway, bool)> {
+    sweeps.iter().filter_map(|(id, _)| doors.get(id)).filter_map(|d| Some((Doorway::of(d)?, d.state.open))).collect()
+}
+
+/// A fighter that walks out of a swinging leaf's arc: its [`NpcSteer`] is [`fighters_make_way`]'s.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MakingWay;
+
+/// Fighters in the arc of a swinging leaf walk out of it (module docs, "Out of the way").
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub(crate) fn fighters_make_way(
+    sweeps: Res<DoorSweeps>,
+    doors: Res<Doors>,
+    fighters: Query<
+        (Entity, &ActionBody, Has<NpcEngage>, Has<MakingWay>, Has<AiWary>, Has<AiEngaged>),
+        (With<AiActor>, With<ActionCharacter>, Without<crate::physics::Dead>),
+    >,
+    mut commands: Commands,
+) {
+    let swinging = swinging(&sweeps, &doors);
+    for (entity, body, engaged, making_way, wary, fighting) in &fighters {
+        let feet = body.loco.position.to_f64().as_vec3();
+        let Some((way, opening)) = swinging.iter().find(|(way, _)| way.in_arc(feet, body.params.radius)) else {
+            if making_way {
+                let mut e = commands.entity(entity);
+                e.remove::<(MakingWay, NpcSteer)>();
+                // Nobody else steers it: the engagement was this system's.
+                if !wary && !fighting {
+                    e.remove::<NpcEngage>();
+                }
+            }
+            continue;
+        };
+        let to = body.loco.position.offset(way.way_out(feet, *opening) * way.clearance(1.0, body.params.radius));
+        let mut e = commands.entity(entity);
+        e.insert((MakingWay, NpcSteer { to, gait: 1.0 }));
+        if !engaged {
+            e.insert(NpcEngage { target: None });
+        }
+    }
+}
+
 /// `FixedUpdate`, after the corridor and the held intents: detects, steps and ends each walker's
 /// door pass (module docs). Runs only with the interaction shell's claim table.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)]
@@ -268,8 +315,7 @@ pub(crate) fn drive_door_passes(
     let slots = slots.map_or_else(AiSlotSettings::default, |s| *s);
     let answers = enqueue_answers(&mut answered);
     let tags: Vec<TagId> = npc_tags().collect();
-    let swinging: Vec<(Doorway, bool)> =
-        sweeps.iter().filter_map(|(id, _)| doors.get(id)).filter_map(|d| Some((Doorway::of(d)?, d.state.open))).collect();
+    let swinging = swinging(&sweeps, &doors);
     for ((entity, actor, mover, mut intent), (nav, pass, user, body, character), (dormant, logical)) in &mut walkers {
         let key = UserKey::Actor(actor.0);
         let walking = nav.filter(|n| n.goal.is_some() && n.corridor.is_some());
