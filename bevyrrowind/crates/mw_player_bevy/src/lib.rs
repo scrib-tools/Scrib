@@ -1233,6 +1233,7 @@ pub struct CorpseShape {
 /// `OpenMW`'s focus ray (`World::getFocusObject`, `apps/openmw/mwworld/worldimp.cpp`, commit
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
+/// Ours starts at the player's own depth: somebody between the camera and the player is behind them, not in reach (BG-405).
 /// The first thing the ray hits is the focus ([`focus_ray`]): a wall or a static in front
 /// blocks, and what it hits shows a prompt only if it is [`activatable`]. Terrain doesn't
 /// block (`OpenMW`'s default `terrain obstructs focus` is off).
@@ -1293,20 +1294,15 @@ fn update_focus(
             .map(|(h, _)| *h)
     };
     let world = physics.world(&here.worldspace);
-    let picked = focus_ray(world, here.pos, global.forward().as_vec3(), reach + arm, owner, &shapes);
-    let Some((handle, t)) = picked else { return };
-    let distance = t - arm;
-    if distance <= reach {
-        focus.hit = Some(FocusHit { handle, distance });
-    }
+    let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
+    let Some((handle, distance)) = picked else { return };
+    focus.hit = Some(FocusHit { handle, distance });
     let Some(placed) = placements.loaded.get(&handle) else { return };
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
     // A dead body offers its search, whatever the living record offers.
     let verb = if dead.contains(&handle) { dead_body_verb(db, &placed.record) } else { *verb };
-    if distance <= reach {
-        focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
-    }
+    focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
 }
 
 /// What the focus ray hits in the physics world: placed statics, doors and items. Terrain is
@@ -1327,17 +1323,20 @@ pub(crate) struct ActorShape {
     pub height: f32,
 }
 
-/// The nearest thing a ray from `origin` along `dir` (normalized) hits within `max` meters:
+/// The nearest thing a ray from `eye` along `dir` (normalized) hits past the player, who stands `arm` metres down the ray
+/// (0 in first person), within `max` meters of them:
 /// a physics body of `world` ([`FOCUS_LAYERS`], mapped to its placement by `owner`; a body
-/// with no placement blocks) or an actor. Returns the hit's handle and distance.
+/// with no placement blocks) or an actor. Returns the hit's handle and distance from the player.
 pub(crate) fn focus_ray(
     world: Option<&PhysicsWorld>,
-    origin: WorldPos,
+    eye: WorldPos,
     dir: Vec3,
+    arm: f32,
     max: f32,
     owner: impl Fn(BodyId) -> Option<ScriptHandle>,
     actors: &[ActorShape],
 ) -> Option<(ScriptHandle, f32)> {
+    let origin = eye.offset(dir * arm);
     let mut best: Option<(Option<ScriptHandle>, f32)> = world
         .and_then(|w| w.probe(FOCUS_LAYERS).cast(&ProbeQuery::ray(origin, dir, max)))
         .map(|(body, hit)| (owner(body), hit.distance));

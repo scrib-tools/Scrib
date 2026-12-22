@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 In third person the prompt goes to what is in front of you, no longer to somebody standing behind you (BG-405).
+- 2026-12-22 Joining a guild names your new rank ("You are now Varen the Associate in the Fighters Guild"); it was left blank.
 - 2026-12-22 **Continue indoors, then walk out**: you no longer end up under the ground (BG-404).
 - 2026-12-22 Join a guild and its topics are there in the same talk (BG-403; tests only so far).
 - 2026-12-22 Quest scripts read the time step, an open talk or message box, the player's cell and distances (`GetSecondsPassed`, `MenuMode`, `GetPCCell`, `CellChanged`, `GetDistance`; tests only so far).
