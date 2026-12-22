@@ -288,7 +288,7 @@ fn clicked_actor(world: &World) -> Result<ActorKey, String> {
         .and_then(|s| s.0)
         .ok_or(NO_ACTOR)?;
     world
-        .get::<crate::AiActor>(entity)
+        .get::<AiActor>(entity)
         .map(|a| a.0)
         .ok_or_else(|| format!("entity {entity} is not an AI actor (no AiActor component)"))
 }
