@@ -106,6 +106,10 @@
         (body: "attack.*.thrust.small", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust small")), to: Some(End("attack.follow", "thrust small"))),
         (body: "attack.*.thrust.medium", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust medium")), to: Some(End("attack.follow", "thrust medium"))),
         (body: "attack.*.thrust.large", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust large")), to: Some(End("attack.follow", "thrust large"))),
+        // A shot: bent, held, let go.
+        (body: "shoot.*.draw", clip: "{set}@shoot", to: Some(End("attack.charge", ""))),
+        (body: "shoot.*.hold", clip: "{set}@shoot", from: Some(End("attack.charge", "")), to: Some(End("attack.charge", ""))),
+        (body: "shoot.*.loose", clip: "{set}@shoot", from: Some(End("attack.charge", ""))),
         // A guard with a shield: raised, then held.
         (body: "guard.*.raise", clip: "Shield@block", to: Some(Start("block.hit", "")), off_hand: true),
         (body: "guard.*.idle", clip: "Shield@block", from: Some(Start("block.hit", "")), to: Some(Start("block.hit", "")), off_hand: true),

@@ -90,10 +90,23 @@ pub enum WindowDef {
     Step(f32, f32, f32, f32, At),
 }
 
+/// What carries a hit row's hit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HitSource {
+    /// The sheet's weapon segment, swept through the window.
+    #[default]
+    Blade,
+    /// Something that leaves the hand as the window opens (`CombatEvent::ShotReleased`; the window's end means
+    /// nothing). The host launches it; its contact lands with this row's numbers ([`crate::Shot`]).
+    Shot,
+}
+
 /// A hit row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HitDef {
+    #[serde(default)]
+    pub source: HitSource,
     pub window: (f32, At),
     /// Motion value.
     pub mv: f32,
@@ -201,6 +214,10 @@ pub struct MoveDef {
     /// (`CombatEvent::CastRelease`); the host decides what it is.
     #[serde(default)]
     pub cast: Option<CastDef>,
+    /// A draw (a bow bent while the button is held; combat-delivery.md "Ranged sheet"): the move lasts while one of its
+    /// `classes` is held, its last slot holding the drawn pose.
+    #[serde(default)]
+    pub draw: Option<DrawDef>,
     /// Starts only while the host's variant is one of these names (`Entry::variant`; empty = any): one
     /// cast move per way a spell leaves the hand.
     #[serde(default)]
@@ -232,6 +249,52 @@ pub struct UseItemDef {
 pub struct CastDef {
     /// The release: the cast happens here (move time, clip time for a phased move).
     pub release: f32,
+}
+
+/// A draw move's timing: let go at `min` or later, the sheet's move `loose` starts with strength
+/// `floor + (1 - floor) x (held - min) / (full - min)` (`min == full`: always 1); let go sooner, nothing leaves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawDef {
+    /// Move time, clip time for a phased move.
+    pub min: f32,
+    pub full: f32,
+    /// The strength at `min`, 0..=1.
+    #[serde(default)]
+    pub floor: f32,
+    /// The move the release starts (no `classes`, only a draw starts it).
+    pub loose: String,
+}
+
+/// A draw, compiled.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DrawSpec {
+    pub min: ClockTime,
+    pub full: ClockTime,
+    pub floor: f32,
+    pub loose: RuleKey,
+}
+
+impl DrawSpec {
+    /// How far a draw held for `held` is, 0..=1 from its first moment to its full strength (what a gauge shows; strength is
+    /// [`Self::strength`]).
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn share(&self, held: ClockTime) -> f32 {
+        if held >= self.full { 1.0 } else { held.0 as f32 / self.full.0.max(1) as f32 }
+    }
+
+    /// The strength after `held` (move time), `floor`..=1.
+    #[must_use]
+    pub fn strength(&self, held: ClockTime) -> f32 {
+        if held >= self.full {
+            return 1.0;
+        }
+        let span = self.full.0.saturating_sub(self.min.0);
+        #[allow(clippy::cast_precision_loss)]
+        let s = held.0.saturating_sub(self.min.0) as f32 / span.max(1) as f32;
+        self.floor + (1.0 - self.floor) * s
+    }
 }
 
 /// The hit-stop's ease back to full rate. The hold comes from the hit row's `stop` or the hit feel
@@ -289,6 +352,9 @@ pub struct Costs {
 #[serde(deny_unknown_fields)]
 pub struct SheetDef {
     pub id: String,
+    /// What this sheet takes from others ([`SheetDef::resolve`]): a roll is written once for every weapon.
+    #[serde(default)]
+    pub include: Vec<IncludeDef>,
     /// The graph family whose slots it names.
     pub rig: String,
     #[serde(default)]
@@ -310,6 +376,20 @@ pub struct SheetDef {
     /// Its swings lean toward a lower or higher target ([`crate::lean`]); `None`: never.
     #[serde(default)]
     pub lean: Option<crate::LeanDef>,
+}
+
+/// What a sheet takes from another, authored `(sheet: "sword", moves: ["roll", "drink"], reactions: true)`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IncludeDef {
+    /// The other sheet's name, as the host's reader knows it.
+    pub sheet: String,
+    /// Its moves taken, by name; the including sheet's own move of a name wins.
+    #[serde(default)]
+    pub moves: Vec<String>,
+    /// Takes its reactions, guard reactions included, where the including sheet has none.
+    #[serde(default)]
+    pub reactions: bool,
 }
 
 /// One reaction entry (combat.md "Reactions, ragdoll and Delirium", AN35): the forced move's slot,
@@ -373,6 +453,8 @@ pub struct SheetError {
 /// One hit row, compiled (move time).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HitRow {
+    #[serde(default)]
+    pub source: HitSource,
     pub start: ClockTime,
     pub end: ClockTime,
     pub mv: f32,
@@ -440,6 +522,8 @@ pub struct MoveSpec {
     pub sip: Option<ClockTime>,
     /// A casting move's release: the cast happens when the clock reaches it.
     pub release: Option<ClockTime>,
+    /// A draw move's timing, and the move its release starts.
+    pub draw: Option<DrawSpec>,
     /// The body's thuds (`MoveDef::thuds`), move time.
     pub thuds: Vec<(ClockTime, f32)>,
 }
@@ -549,6 +633,51 @@ impl SheetDef {
     pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
         ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text)
     }
+
+    /// Fills in what [`Self::include`] names from the sheets `read` finds (each resolved the same way) and empties the
+    /// list. An entry of this sheet wins over an included one, an earlier include over a later one.
+    ///
+    /// # Errors
+    /// A sheet `read` doesn't find, a move it doesn't have, or a circle of includes.
+    pub fn resolve(&mut self, read: &dyn Fn(&str) -> Result<Self, String>) -> Result<(), SheetError> {
+        self.resolve_in(read, &mut Vec::new())
+    }
+
+    fn resolve_in(&mut self, read: &dyn Fn(&str) -> Result<Self, String>, above: &mut Vec<String>) -> Result<(), SheetError> {
+        for inc in std::mem::take(&mut self.include) {
+            let fail = |why: String| SheetError { sheet: self.id.clone(), mov: None, message: format!("include '{}': {why}", inc.sheet) };
+            if above.contains(&inc.sheet) {
+                return Err(fail("the sheets include each other in a circle".into()));
+            }
+            let mut other = read(&inc.sheet).map_err(&fail)?;
+            above.push(inc.sheet.clone());
+            other.resolve_in(read, above)?;
+            above.pop();
+            for name in &inc.moves {
+                let m = other.moves.get(name).ok_or_else(|| fail(format!("it has no move '{name}'")))?;
+                self.moves.entry(name.clone()).or_insert_with(|| m.clone());
+            }
+            if inc.reactions {
+                for (k, r) in other.reactions {
+                    self.reactions.entry(k).or_insert(r);
+                }
+                self.guard_hit = self.guard_hit.take().or(other.guard_hit);
+                self.guard_break = self.guard_break.take().or(other.guard_break);
+            }
+        }
+        Ok(())
+    }
+
+    /// Every slot the sheet names (moves and reactions, a get-up's too), sorted, each once.
+    #[must_use]
+    pub fn slots(&self) -> Vec<String> {
+        let guard = self.guard_hit.iter().chain(&self.guard_break);
+        let reactions = self.reactions.values().chain(guard).flat_map(|r| std::iter::once(&r.slot).chain(r.get_up.as_ref().map(|g| &g.slot)));
+        let mut out: Vec<String> = self.moves.values().flat_map(|m| &m.slots).chain(reactions).cloned().collect();
+        out.sort();
+        out.dedup();
+        out
+    }
 }
 
 /// A move that may open from Loco or anything (`from` has `Any` or `Loco`).
@@ -657,6 +786,30 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             }
         }
     }
+    if !def.include.is_empty() {
+        errors.push(err(None, "its includes were never resolved".into()));
+    }
+    // The moves a draw's release starts: `(loose, draw)`.
+    let mut loosed: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (name, m) in &def.moves {
+        let Some(d) = &m.draw else { continue };
+        if !(d.min.is_finite() && d.min >= 0.0 && d.full.is_finite() && d.full >= d.min) {
+            errors.push(err(Some(name), "draw: min must be >= 0 and full >= min".into()));
+        }
+        if !(0.0..=1.0).contains(&d.floor) {
+            errors.push(err(Some(name), "draw: floor must be in [0, 1]".into()));
+        }
+        if m.classes.is_empty() {
+            errors.push(err(Some(name), "draw: a draw needs classes (the button held)".into()));
+        }
+        match def.moves.get(&d.loose) {
+            None => errors.push(err(Some(name), format!("draw: loose names unknown move '{}'", d.loose))),
+            Some(l) if !l.classes.is_empty() || !l.from.is_empty() || l.draw.is_some() => {
+                errors.push(err(Some(name), format!("draw: '{}' takes no classes, no from and no draw (only the release starts it)", d.loose)));
+            }
+            Some(_) => loosed.entry(d.loose.as_str()).or_default().push(name),
+        }
+    }
     let mut ranks = chain_ranks(def, &chained);
     for (&v, &(base, _)) in &variants {
         let above = ranks[base] + 1;
@@ -712,7 +865,8 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             continue;
         }
         // A hold move (Guard) lasts while held: its last slot loops, and `End` never comes.
-        let holds = !m.classes.is_empty() && m.classes.iter().all(|c| c.needs_hold());
+        let guards = !m.classes.is_empty() && m.classes.iter().all(|c| c.needs_hold());
+        let holds = guards || m.draw.is_some();
         let length = t;
         let end = if holds { ClockTime(u32::MAX) } else { length };
         let guard = match m.guard {
@@ -720,7 +874,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 errors.push(err(Some(name), "guard: raise must be >= 0 and arc in (0, 180] degrees".into()));
                 None
             }
-            Some(_) if !holds => {
+            Some(_) if !guards => {
                 errors.push(err(Some(name), "guard: only a hold move (classes [Guard]) guards".into()));
                 None
             }
@@ -786,6 +940,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             let n = u8::try_from(i).unwrap_or(u8::MAX);
             windows.push(Window { kind: WindowKind::Hit(n), start, end });
             hits.push(HitRow {
+                source: h.source,
                 start,
                 end,
                 mv: h.mv,
@@ -890,6 +1045,10 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             let sources = chained.get(o).map(Vec::as_slice).unwrap_or_default();
             from.extend(sources.iter().map(|(src, _)| Prev::Rule(full(src))));
         }
+        let draws = loosed.get(name.as_str());
+        from.extend(draws.into_iter().flatten().map(|d| Prev::Rule(full(d))));
+        let draw = m.draw.as_ref().map(|d| DrawSpec { min: at(d.min), full: at(d.full), floor: d.floor, loose: RuleKey::of(&full(&d.loose)) });
+        let exits = m.draw.iter().zip(&draw).map(|(d, c)| Exit { on: ExitOn::Released { after: c.min }, to: ExitTo::Rule(full(&d.loose)) }).collect();
         let rank = ranks.get(name.as_str()).copied().unwrap_or(m.rank);
         let id = full(name);
         rules.push(MoveRule {
@@ -900,9 +1059,10 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             slots: present,
             // A walking move (C32) is body-steered; the rest are clip-driven.
             owner: if m.move_scale.is_some() { Owner::Sim } else { Owner::Clip { root_scale: m.root_scale, square_up: m.square_up, warp } },
-            entry: Entry { classes: m.classes.clone(), still: m.still, load: m.load.clone(), variant: m.variant.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), ..Entry::default() },
+            entry: Entry { classes: m.classes.clone(), still: m.still, load: m.load.clone(), variant: m.variant.clone(), moveset: Some(def.id.clone()), from, lock: variant.map(|(_, s)| s), by_exit: draws.is_some(), ..Entry::default() },
             windows: WindowPolicy::Committed,
-            exits: Vec::new(),
+            exits,
+            hold: draw.is_some(),
             launch: None,
             steer: m.move_scale.is_some_and(|s| s > 0.0),
             redo_ticks: 0,
@@ -928,6 +1088,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 guard,
                 sip,
                 release,
+                draw,
                 thuds,
             },
         );
@@ -1069,6 +1230,7 @@ fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exi
         exits,
         launch: None,
         steer: false,
+        hold: false,
         redo_ticks: 0,
         look: None,
         eye_follow: None,
@@ -1094,6 +1256,7 @@ fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: 
         guard: None,
         sip: None,
         release: None,
+        draw: None,
         thuds: Vec::new(),
     }
 }

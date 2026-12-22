@@ -30,8 +30,8 @@ use mw_world::convert::{CELL_UNITS, UNIT_METERS_F64};
 use mw_world::ids;
 use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx};
 use sf_coords::WorldPos;
-use sf_nav::{EdgeKind, LinkSide, RouteNodeKind};
-use sf_nav_bake::{RouteBake, RouteInput, RouteSource, decode_routes, default_route_build_rules};
+use sf_nav::{EdgeKind, LinkSide, RouteBuildRules, RouteNodeKind};
+use sf_nav_bake::{RouteBake, RouteInput, RouteSource, decode_routes};
 use sf_records::RecordDb;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{DoorLink, LinkEnd, LinkId, WorldspaceId};
@@ -368,12 +368,12 @@ impl std::fmt::Display for RouteReport {
     }
 }
 
-/// Registers `nav.routes` over [`MwRouteSource`] (default rules) and bakes the exterior's.
-pub fn bake_routes(baker: &mut Baker, db: &RecordDb) -> RouteReport {
+/// Registers `nav.routes` over [`MwRouteSource`] with `rules` and bakes the exterior's.
+pub fn bake_routes(baker: &mut Baker, db: &RecordDb, rules: RouteBuildRules) -> RouteReport {
     let t = Instant::now();
     let source = Arc::new(MwRouteSource::new(db, RouteSourceRules::default()));
     let mut report = RouteReport { source: source.stats().clone(), prepare: t.elapsed(), ..RouteReport::default() };
-    let bake = RouteBake::new(source, default_route_build_rules());
+    let bake = RouteBake::new(source, rules);
     bake.register(baker);
     let keys = bake.products(&[ids::exterior()]);
     let t = Instant::now();
