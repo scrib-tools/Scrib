@@ -9,10 +9,9 @@
 // - rows: the openers light1 and heavy1; light2 -> light3 only as a chain (the R1 string),
 //   heavy2 only after heavy1. Heavies are rarer, cool down, and are favoured against a raised
 //   guard (they cost it more, sheet `guard_damage`).
-// - geometry: the sheet's swings travel 0 m (`root_scale` 0; no lock, so no step-in) and the blade
-//   reaches ~1.1 m past the hurt capsule's surface: a 1.4 m centre-to-centre reach against the
-//   player's 0.3 m radius (BG-124 measured contact up to ~1.5 m). Until the bake measures travel,
-//   sweep and arc from the swing tracks. Tune at CB-7 (docs/visual-checks/combat.md).
+// - geometry: the sheet's swings travel 0 m (`root_scale` 0; no lock, so no step-in). How far each swing reaches is
+//   measured from the weapon in the fighter's hand (BG-454, `combat.npc.pick.reach_inset_m`); `sweep_m` counts only for
+//   a move without a baked blade track, `arc_deg` always.
 (
     sheet: "sword_1h",
     skill: 0.5,

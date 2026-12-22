@@ -138,6 +138,25 @@ fn a_press_locks_the_dummy_ahead_and_mirrors_it_to_the_camera() {
     assert_eq!(app.world().get::<LockAim>(player).unwrap().0, None);
 }
 
+/// One who fights is picked before a bystander nearer to the middle of the view; with nobody fighting, the bystander is.
+#[test]
+fn a_press_picks_a_foe_before_a_bystander() {
+    for (hostile, picked) in [(true, CharacterId(3)), (false, DUMMY)] {
+        let mut app = app();
+        let player = spawn(&mut app, PLAYER, 0.0);
+        app.world_mut().entity_mut(player).insert(LockOwner::default());
+        for (id, z, hostile) in [(DUMMY, 3.0, false), (CharacterId(3), 9.0, hostile)] {
+            let e = spawn(&mut app, id, z);
+            let mut fighter = crate::tests_bars::fighter(id, 50.0);
+            fighter.hostile = hostile;
+            app.world_mut().entity_mut(e).insert((Lockable::default(), crate::Combatant::new(fighter)));
+        }
+        run(&mut app, 2);
+        press(&mut app);
+        assert_eq!(lock_of(&app, player), Some(TargetId(picked.0)), "hostile {hostile}");
+    }
+}
+
 #[test]
 fn a_wall_refuses_the_lock_and_a_traversal_breaks_it_until_touchdown() {
     let mut app = app();

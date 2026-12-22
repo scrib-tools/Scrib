@@ -402,6 +402,35 @@ fn a_fighter_death_taken_by_the_layer_leaves_no_limp_ragdoll() {
     assert!(w.get::<ActionBody>(npc).is_none() && w.get::<Combatant>(npc).is_none() && w.get::<NpcFighter>(npc).is_none());
 }
 
+/// BG-436: a person who fights can be locked on by the player's press, at the chest of a body of its size; the setting
+/// reaches the lock-on.
+#[test]
+fn the_player_locks_on_to_a_fighter() {
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins(TunablesPlugin);
+        combat::register_tunables(app);
+    });
+    app.world_mut().write_message(SetTunable::new("combat.lock.view_back", "2.5", SetBy::Console));
+    let npc = walker(&mut app, player, 4.0);
+    let press = |app: &mut App| {
+        app.world_mut().get_mut::<PlayerInput>(player).unwrap().sampler.request_lock(sf_action::LockRequest::Toggle);
+        frames(app, 3);
+        app.world().get::<ActionCharacter>(player).unwrap().state.lock
+    };
+    assert_eq!(press(&mut app), None, "a walker with every weapon away is nobody's target");
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    let (id, height) = {
+        let w = app.world();
+        (w.get::<ActionCharacter>(npc).expect("promoted").id, w.get::<ActionBody>(npc).unwrap().params.height)
+    };
+    assert_eq!(press(&mut app), Some(sf_action::TargetId(id.0)));
+    let aim = app.world().get::<sf_camera_bevy::Lockable>(npc).unwrap().aim_height;
+    assert!(aim > 0.6 * height && aim < 0.8 * height, "{aim} of {height}");
+    assert!((app.world().resource::<sf_combat_bevy::LockConfig>().params.view_back - 2.5).abs() < 1e-6);
+}
+
 #[test]
 fn a_fighter_left_alone_past_demote_s_is_a_walker_again() {
     let (mut app, player) = armed();

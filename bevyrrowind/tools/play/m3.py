@@ -4,7 +4,7 @@
 import re, sys, time
 from drive import *
 from m1 import new_game, to_menu
-from m2 import go_through, kill, locked
+from m2 import dead, go_through, locked
 import m1
 
 m1.DATA = OUT / time.strftime('m3-%m%d-%H%M%S')
@@ -44,11 +44,36 @@ def stand(done, seconds, guard):
         if guard and not held:
             ex('send_mouse_button', button='Right', duration_ms=int(seconds * 1000))
             held = 1
+            time.sleep(.5)
+            shot('m3-guard')
         face_foe(close=not guard)
         time.sleep(.2)
     if not find('You have died'):
         print(console('ai.near 8'), flush=True)  # a foe that stopped: what it thinks (BG-435)
     return hits_by(FOE)[before:]
+
+
+def duel(seconds=90):
+    """Wins the fight as a careful player does: guards her blows until her chain of them is over, then answers with two swings."""
+    before, end = dead(FOE), time.time() + seconds
+    swings = lambda: log().count(f'combat hit: {FOE}') + log().count(f'combat whiff: {FOE}')
+    while time.time() < end and dead(FOE) == before and not find('You have died'):
+        face_foe(close=not locked())
+        ex('send_mouse_button', button='Right', duration_ms=4000)
+        seen, last, hold = swings(), None, time.time() + 4
+        while time.time() < hold and not (last and time.time() - last > .7):
+            if (n := swings()) > seen:
+                seen, last = n, time.time()
+            time.sleep(.05)
+        ex('send_mouse_button', button='Right', duration_ms=20)
+        time.sleep(.1)
+        foe = nearest(FOE)
+        far = max(0, foe[0] - 1.6) if foe else 0
+        ex('send_keys', keys=['KeyW'], duration_ms=int(min(600, 100 + far * 300)))
+        for _ in range(2):
+            ex('click_mouse', button='Left')
+            time.sleep(.5)
+    return dead(FOE) > before
 
 
 if __name__ == '__main__':
@@ -72,12 +97,12 @@ if __name__ == '__main__':
     step('alive again at the way in', flat_dist(feet(), inside) < 8, f'{flat_dist(feet(), inside):.1f} m')
     key('KeyF')
     foe = until(lambda: nearest(FOE), 20)
-    walk(foe[1], 5, 60)
-    face_foe()
+    walk(foe[1], 9, 60)  # from afar: a cast in her reach is two free blows for her
+    face_foe(close=False)
     casts = log().count('leaves the hand')
     press('KeyX')
     step('a spell leaves the hand', until(lambda: log().count('leaves the hand') > casts, 6), stop_on_fail=False)
-    step('she falls', kill(FOE, 120), hits_by(FOE)[-8:])
+    step('she falls', duel(), hits_by(FOE)[-8:])
     key('KeyF')
     go_through(CAVE, 'outside', 'out of the cave')
     print('milestone 3 PASS')
