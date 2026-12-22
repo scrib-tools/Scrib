@@ -9,7 +9,7 @@ plugin, frame sampling, fly-through driver)
 > **Agent summary (2026-10-26).** Status: `sf_diag` and `sf_diag_bevy` built and used by the app (`sf_diag` is a dependency of the Bevyrrowind app; capture `ReadyGate` added 2026-10-25). ROADMAP 1.2 [~] (median 11 ms gates), 1.14 [~]; hard problem H1 open (render-thread bound). No visual-check IDs.
 > Built: counters, recorder, stats, gates, reports, baselines, camera paths, scenario runner, frame-pacing counters, `ReadyGate`. Designed, not built: A/B significance, clock locking (J9, P2), GPU total/VRAM ("Open questions").
 > Decisions that matter: not a profiler (Tracy), no overlay; synthetic worlds prove correctness only, gates run on real content ("Goal"); frame work = max(main, render, GPU timed) ("Frame pacing").
-> Read next: "Frame pacing" for counters; "Interfaces" for the API; "As built: capture readiness gate" for screenshots.
+> Read next: "Frame pacing" for counters; "Interfaces" for the API; "As built: capture readiness gate" for screenshots; "Crash report" for what a dead run leaves.
 <!-- /agent-summary -->
 
 ## Goal
@@ -314,6 +314,47 @@ and `GpuPending` (pipelines queued/compiling + visible draws skipped for them) h
 past the timeout it returns `TimedOut` with a `GateReceipt` instead of passing silently. The game's
 `--screenshot` runs (exterior + interior `view`) use N = 10, 120 s, counts from `PipelineCache::waiting_pipelines`
 in the render world (app `pipeline_watch.rs`); a timeout logs what was pending and exits 1 unless `--screenshot-anyway`.
+
+## Crash report
+
+A run that dies leaves a text file a player can send, with nothing in it about them; the next start says where it is.
+Core `sf_diag::crash` (Bevy-free), Bevy side `sf_diag_bevy::crash` (`log_layer`, `CrashPlugin`, `diag.crash.*`). The host
+calls `crash::install` first in `main`, `crash::end` on every clean way out and `crash::exit` instead of
+`std::process::exit`. Files, all in one folder of the host's choice (the game: `<user data>/crashes`):
+
+| File | What |
+|---|---|
+| `crash-<run>.txt` | the report: version, system, GPU and driver, each panic (thread, place, message, backtrace), last log lines |
+| `run-<run>.marker` | the run is not over; held by an OS file lock, so a running second copy is not called a crash |
+| `run-<run>.log`, `last.log` | the log as it is streamed, already scrubbed; renamed at a clean end or once told |
+
+**What each death leaves**
+
+| Death | What we have |
+|---|---|
+| A panic on any thread | The whole report, written by the hook before the unwinding |
+| An error exit that is no panic: Bevy answers a lost GPU or a wgpu error with `AppExit::error()` | A report with the last log lines and no backtrace (`Crash::fail`). **Never seen happen**: no GPU was lost while testing. A driver that takes the process with it is the next row |
+| A native crash (access violation, stack overflow, driver fault, out of memory), an abort, a kill, a power cut | **No hook runs.** The next start makes a report from the marker and the streamed log: version, GPU, last lines, no reason and no backtrace. It cannot tell these apart. The last moment's lines can be missing |
+| A hang | Nothing until the player kills it, then the row above |
+
+A native crash with a stack needs a second process that writes a minidump. A dump holds memory, so the player's text too:
+a separate feature, not started. A backtrace of a build without symbols (`dist`) is addresses.
+
+**Scrubbing** (`crash/scrub.rs`): known folders become labels (`<home>`, `<user data>`, `<game data>`, ...), whatever the
+slashes, escapes or case; any other absolute path keeps its last two parts; user and host names go wherever they stand as a
+word. Command line and environment are never written. What it cannot know: a name the log prints without a path (a
+character's), so a log line must not name one.
+
+**Decisions** (decided by the agents, owner to confirm)
+
+- The marker is held by a file lock, not a process id: ids are reused, and the lock goes with the process however it ends.
+- Only the player's start (no subcommand) gets the marker, the streamed log and the notice. Tools and test views leave a
+  report of a panic and say nothing later; the single-cell and character viewers, which make their own log, without log lines.
+- A panic something caught, followed by a clean end, keeps its report but is not announced.
+- The streamed log is not flushed to disk line by line: a dead process loses nothing by it, a power cut may.
+- Everything under the saves folder is hidden, file names included: they are the names the player gave.
+- A bench or a screenshot run that ends with an error code writes no report (a panic in one does). A second Ctrl+C ends the program at once and counts as a death.
+- The commit comes from `SCRIB_COMMIT` at build time; no script sets it yet, so the report says "unknown".
 
 ## Open questions
 
