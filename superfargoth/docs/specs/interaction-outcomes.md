@@ -113,6 +113,11 @@ A chain of links ends after a tunable number of steps.
 - **Chains** end at a link passed already or after `interact.link.max_steps` (8, 1-32, Guess) links, one report per data rebuild.
 - **Absent target**: per link the last verb waits. `LinkPended` asks the host to save it (`PendingLinks`, overlay owner `link`,
   on the target), `LinkPendingRest` on the target's insert gives it back, `LinkSettled` clears it.
+- **A target that never answers** (2026-12-22): one that is loaded (`ScriptPlacements`) and still has no def 2 ticks later is
+  `NoUses`, one that comes back without the verb `NoVerb`: one report each, and its waiting use is settled. A `ref:` name whose
+  file is not loaded, or whose number no loaded cell has, is no name (`links::check_refs`, at each data rebuild):
+  `UnknownTarget` or `UnknownSource`, nothing waits. Left: a use saved for a target that a changed mod later loads without a
+  def stays in the save (nothing reads it).
 - **The game's part** (2026-12-22): `mw_interaction_bevy::links` saves the waiting uses (owner `link`, class `State`), hands them
   back on each insert, warns each `LinkReport` and knows `ref:<content file>#<index>`; a level adds `level:<level>/<name>` for its
   hook objects and named `placed` records (`mw_exterior_bevy` `level/link_names.rs`).

@@ -3,10 +3,12 @@
 //!
 //! - **Names** ([`name_refs`]): `ref:<content file>#<index>` in a link is that file's reference, wherever its cell is
 //!   (`mw_world::ids::placement_id`). A level adds its own names (`level:<level>/<object>`); neither replaces the other's.
+//!   A file or number the loaded cells do not have ([`check_refs`]) is no name: one report, and nothing waits for it.
 //! - **Waiting uses** go to the target's overlay entry (owner [`PENDING_LINKS_OWNER`]), stamped `State` for the world's
 //!   reset, as they come in; each insert of a target hands them back, and the entry goes once the last one ran.
 //! - **Reports** are warnings in the log.
 
+use std::collections::BTreeSet;
 use std::sync::PoisonError;
 
 use bevy_app::{App, FixedUpdate, Update};
@@ -14,34 +16,83 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_interaction::{PENDING_LINKS_OWNER, PendingLinks};
 use sf_interaction_bevy::{
-    IndexChange, InteractionData, InteractionSystems, LinkNames, LinkPended, LinkPendingRest, LinkReport, LinkSettled, LinkSystems,
+    IndexChange, InteractionData, InteractionSystems, LinkNames, LinkPended, LinkPendingRest, LinkProblem,
+    LinkReport, LinkSettled, LinkSystems,
 };
+use sf_records::RecordDb;
 use sf_world::{PlacementId, ResetClass};
 use sf_world_bevy::{OverlayReset, WorldOverlay};
+use tes3::esp::Cell;
 
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, restore.before(InteractionSystems::Apply))
+    app.init_resource::<MissingRefs>().add_systems(FixedUpdate, restore.before(InteractionSystems::Apply))
         .add_systems(Update, (name_refs.before(LinkSystems), (save, report).after(LinkSystems)));
+}
+
+/// The content file and index in a link's name `ref:<content file>#<index>`.
+fn ref_parts(name: &str) -> Option<(&str, u32)> {
+    let (file, index) = name.strip_prefix("ref:")?.rsplit_once('#')?;
+    (!file.is_empty()).then_some((file, index.parse().ok()?))
 }
 
 /// The placement a link's name `ref:<content file>#<index>` means.
 #[must_use]
 pub fn ref_name(name: &str) -> Option<PlacementId> {
-    let (file, index) = name.strip_prefix("ref:")?.rsplit_once('#')?;
-    (!file.is_empty()).then(|| Some(mw_world::ids::placement_id(file, index.parse().ok()?)))?
+    ref_parts(name).map(|(file, index)| mw_world::ids::placement_id(file, index))
+}
+
+/// The references links name that no loaded cell has.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct MissingRefs(BTreeSet<String>);
+
+/// Looks the links' references up in the loaded cells, after the data was built from `db`. Without any cell (a synthetic
+/// level) nothing can be said and none counts as missing.
+pub(crate) fn check_refs(world: &mut World, db: &RecordDb) {
+    let Some(data) = world.get_resource::<InteractionData>() else { return };
+    let mut missing: BTreeSet<String> =
+        data.links().iter().flat_map(|l| std::iter::once(&l.from).chain(&l.to)).filter(|n| ref_parts(n).is_some()).cloned().collect();
+    if !missing.is_empty() {
+        let mut any = false;
+        let mut found = BTreeSet::new();
+        for (_, cell) in db.iter::<Cell>() {
+            any = true;
+            for name in &missing {
+                let Some((file, index)) = ref_parts(name) else { continue };
+                let here = |s: usize| u32::try_from(s).is_ok_and(|s| cell.references.contains_key(&(s, index)));
+                if db.sources().iter().enumerate().any(|(s, info)| info.name.eq_ignore_ascii_case(file) && here(s)) {
+                    found.insert(name.clone());
+                }
+            }
+        }
+        missing.retain(|n| any && !found.contains(n));
+    }
+    world.insert_resource(MissingRefs(missing));
 }
 
 /// The references the links name, after each change of the data.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn name_refs(data: Res<InteractionData>, mut names: ResMut<LinkNames>, mut seen: Local<Option<u64>>) {
+fn name_refs(
+    data: Res<InteractionData>,
+    missing: Res<MissingRefs>,
+    mut names: ResMut<LinkNames>,
+    mut reports: MessageWriter<LinkReport>,
+    mut seen: Local<Option<u64>>,
+) {
     if seen.replace(data.generation()) == Some(data.generation()) {
         return;
+    }
+    // An unknown target is reported by the shell; a link without its source is silent there.
+    for l in data.links().iter().filter(|l| missing.0.contains(&l.from)) {
+        reports.write(LinkReport { link: l.id.clone(), problem: LinkProblem::UnknownSource(l.from.clone()) });
+    }
+    if names.0.keys().any(|n| missing.0.contains(n)) {
+        names.0.retain(|n, _| !missing.0.contains(n));
     }
     let found: Vec<(String, PlacementId)> = data
         .links()
         .iter()
         .flat_map(|l| std::iter::once(&l.from).chain(&l.to))
-        .filter(|n| !names.0.contains_key(*n))
+        .filter(|n| !names.0.contains_key(*n) && !missing.0.contains(*n))
         .filter_map(|n| Some((n.clone(), ref_name(n)?)))
         .collect();
     // Only a real change rebuilds the shell's table.
@@ -180,5 +231,128 @@ mod tests {
         assert_eq!(names.get("ref:Made Up.esm#42"), Some(&mw_world::ids::placement_id("made up.esm", 42)));
         assert_eq!((names.get("level:mill/crank"), names.len()), (Some(&GATE), 2));
         assert_eq!(ref_name("ref:#1"), None);
+    }
+
+    const MILL: &str = r#"[
+        define(kind: "sf.interact.verb", id: "heave", value: (label: "Heave")),
+        define(kind: "sf.interact.def", id: "crank", value: (verbs: { "heave": () })),
+        define(kind: "sf.interact.def", id: "sluice", value: (verbs: { "heave": () })),
+        define(kind: "sf.interact.outcome", id: "sluice_up", value: (verb: "heave", def: "sluice", adds: { "raised": UntilRemoved })),
+        define(kind: "sf.interact.link", id: "flow", value: (from: "ref:Mill.esp#1", to: ["ref:Mill.esp#2"], runs: { "heave": "heave" })),
+        define(kind: "sf.interact.link", id: "gone_file", value: (from: "ref:Mill.esp#1", to: ["ref:Other.esp#2"], runs: { "heave": "heave" })),
+        define(kind: "sf.interact.link", id: "gone_ref", value: (from: "ref:Mill.esp#1", to: ["ref:Mill.esp#99"], runs: { "heave": "heave" })),
+        define(kind: "sf.interact.link", id: "gone_source", value: (from: "ref:Mill.esp#98", to: ["ref:Mill.esp#2"], runs: { "heave": "heave" })),
+    ]"#;
+
+    #[derive(Resource, Default)]
+    struct Seen {
+        used: Vec<PlacementId>,
+        reports: Vec<LinkReport>,
+    }
+
+    /// A game over a made-up content file with two references, and the world state `saved` left.
+    fn game(saved: Option<&[u8]>) -> App {
+        use sf_interaction_bevy::UseApproved;
+        let mut app = App::new();
+        app.add_plugins((sf_tunables_bevy::TunablesPlugin, sf_script_bevy::ScriptsPlugin, sf_interaction_bevy::InteractionPlugin));
+        app.init_resource::<WorldOverlay>().init_resource::<OverlayReset>().init_resource::<Seen>();
+        crate::object_states::add(&mut app);
+        add(&mut app);
+        app.add_systems(bevy_app::Last, |mut seen: ResMut<Seen>, mut used: MessageReader<UseApproved>, mut reports: MessageReader<LinkReport>| {
+            seen.used.extend(used.read().map(|u| PlacementId(u.activation.target.0)));
+            seen.reports.extend(reports.read().cloned());
+        });
+        if let Some(bytes) = saved {
+            *app.world().resource::<WorldOverlay>().0.write().unwrap() = sf_world::PlacementOverlay::from_bytes(bytes).expect("reads");
+        }
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).expect("kinds");
+        db.register::<Cell>("CELL").expect("cells");
+        let source = db.add_source("Mill.esp", &[]);
+        let references = [1, 2].map(|i| ((source.0, i), tes3::esp::Reference { refr_index: i, ..Default::default() }));
+        db.define(source, RecordId::new("mill"), Cell { name: "mill".into(), references: references.into_iter().collect(), ..Default::default() }).expect("a cell");
+        assert!(apply_record_file(&mut db, source, MILL, RecordFormat::Ron).expect("parses").errors.is_empty());
+        crate::data::rebuild(app.world_mut(), &db);
+        frames(&mut app, 2);
+        app
+    }
+
+    fn frames(app: &mut App, n: usize) {
+        for _ in 0..n {
+            app.world_mut().run_schedule(FixedUpdate);
+            app.update();
+        }
+    }
+
+    fn enter(app: &mut App, index: u32, record: &str) -> PlacementId {
+        let placement = mw_world::ids::placement_id("mill.esp", index);
+        let facts = sf_interaction::data::ObjectFacts { record: RecordId::new(record), model: None, class: TagId::default() };
+        let sf_interaction_bevy::Resolved::Data(def) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else {
+            panic!("{record} has a def")
+        };
+        let owner = app.world_mut().spawn_empty().id();
+        let def = Arc::new(def.def.clone());
+        app.world_mut().write_message(IndexChange::Insert { placement, def, object: Frame::default(), owner, disabled: SmallVec::new() });
+        frames(app, 6);
+        placement
+    }
+
+    fn save_file(app: &App) -> Vec<u8> {
+        let mut copy = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+        crate::object_states::persist_object_states(app.world(), &mut copy);
+        copy.to_bytes()
+    }
+
+    /// The whole path: the crank is used while the sluice is far away, the game is saved, closed and loaded, the player
+    /// walks to the sluice: it was raised, once, and no later load raises it again.
+    #[test]
+    fn a_use_saved_for_an_absent_target_runs_once_after_the_load() {
+        let mut app = game(None);
+        let crank = enter(&mut app, 1, "crank");
+        app.world_mut().write_message(sf_interaction_bevy::ActivateCommand {
+            user: sf_interaction::UserKey::Player(sf_ids::PlayerKey(1)),
+            actor: sf_script_bevy::PLAYER,
+            target: crank,
+            verb: Some(TagId::of("heave")),
+            slot: None,
+            priority: 200,
+            tags: SmallVec::new(),
+        });
+        frames(&mut app, 6);
+        assert_eq!(app.world().resource::<Seen>().used, [crank]);
+        let saved = save_file(&app);
+        drop(app);
+
+        let mut app = game(Some(&saved));
+        enter(&mut app, 1, "crank");
+        assert_eq!(app.world().resource::<Seen>().used, [], "nothing yet");
+        let sluice = enter(&mut app, 2, "sluice");
+        assert_eq!(app.world().resource::<Seen>().used, [sluice]);
+        let raised = |app: &App| app.world().resource::<sf_interaction_bevy::InteractionObjectStates>().0.has(sluice, TagId::of("raised"));
+        assert!(raised(&app));
+        assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().state(sluice, PENDING_LINKS_OWNER).is_none());
+        let saved = save_file(&app);
+
+        let mut app = game(Some(&saved));
+        enter(&mut app, 2, "sluice");
+        assert_eq!(app.world().resource::<Seen>().used, [], "it ran");
+        assert!(raised(&app), "and what it did stayed");
+    }
+
+    /// A file that is not loaded and a number no cell has are told once each, and are no names: nothing can wait for them.
+    #[test]
+    fn a_reference_that_does_not_exist_is_reported_and_is_no_name() {
+        let app = game(None);
+        let mut told: Vec<_> = app.world().resource::<Seen>().reports.iter().map(|r| (r.link.as_str().to_owned(), r.problem.clone())).collect();
+        told.sort();
+        assert_eq!(
+            told,
+            [
+                ("gone_file".to_owned(), LinkProblem::UnknownTarget("ref:Other.esp#2".into())),
+                ("gone_ref".to_owned(), LinkProblem::UnknownTarget("ref:Mill.esp#99".into())),
+                ("gone_source".to_owned(), LinkProblem::UnknownSource("ref:Mill.esp#98".into())),
+            ]
+        );
+        assert_eq!(app.world().resource::<LinkNames>().0.len(), 2);
     }
 }

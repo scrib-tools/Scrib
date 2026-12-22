@@ -9,6 +9,8 @@
 //!   already, and silent; a def without the verb at all is a report.
 //! - **Chains**: a target's use is passed on like any other. It ends at a link it went through already, or after
 //!   `interact.link.max_steps` links, with a report. Each fault is reported once per data rebuild.
+//! - **Loaded, but no def** (`ScriptPlacements` has it, the index still does not [`SETTLE_TICKS`] later): it offers nothing
+//!   and never will, so one report, and what waited for it is settled.
 //! - **Absent target** (no def): the last verb of each link waits in memory, and one [`LinkPended`] asks the host to
 //!   save it. When the target enters the index, the host sends its saved uses as one [`LinkPendingRest`] on that tick
 //!   (none saved: an empty one, which clears what an earlier world left here; no host: what waits in memory counts).
@@ -20,6 +22,7 @@ use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use sf_interaction::{Link, PendingLink, PendingLinks, TagId, Tick};
 use sf_records::RecordId;
+use sf_script_bevy::ScriptPlacements;
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
 use smallvec::SmallVec;
@@ -69,6 +72,10 @@ pub struct LinkReport {
 pub enum LinkProblem {
     /// The host knows no object of this name.
     UnknownTarget(String),
+    /// The host knows that the object of this name does not exist: the link never starts (sent by the host).
+    UnknownSource(String),
+    /// The target of this name is loaded and has no uses.
+    NoUses(String),
     /// The target of this name has no such verb.
     NoVerb(String),
     /// The chain came back to a link it went through.
@@ -171,6 +178,7 @@ struct Targeted<'w, 's> {
     defs: Res<'w, InteractionDefs>,
     state: Res<'w, InteractionStateTags>,
     users: Query<'w, 's, &'static InteractionUser>,
+    loaded: Option<Res<'w, ScriptPlacements>>,
 }
 
 enum Takes {
@@ -181,6 +189,10 @@ enum Takes {
 }
 
 impl Targeted<'_, '_> {
+    fn loaded(&self, target: PlacementId) -> bool {
+        self.loaded.as_ref().is_some_and(|l| l.loaded.contains_key(&Handle(target.0)))
+    }
+
     fn takes(&self, target: PlacementId, verb: TagId, actor: Handle) -> Takes {
         let Some(def) = self.defs.get(target) else { return Takes::Absent };
         if !def.slots.iter().map(|s| &s.verb).chain(&def.verbs).any(|v| v.verb == verb) {
@@ -243,6 +255,10 @@ fn run(
                         let entry = PendingLink { link: link.tag, verb, actor: actor.0 };
                         waiting.uses.entry(target).or_default().push(entry);
                         pended.write(LinkPended { target, entry });
+                        // Its def may be on its way; if none comes, it has none.
+                        if targeted.loaded(target) {
+                            waiting.settling.entry(target).or_insert(tick.0);
+                        }
                     }
                 }
             }
@@ -254,15 +270,38 @@ fn run(
         if tick.0.0 < since.0 + SETTLE_TICKS {
             return true;
         }
-        // Gone again meanwhile: they wait for the next time.
+        // The name a waiting use's link has for the target.
+        let named = |tag: TagId| {
+            let link = data.links().iter().find(|l| l.tag == tag)?;
+            let targets = by_source.values().flatten().filter(|(i, _)| data.links().get(*i).is_some_and(|l| l.tag == tag));
+            let n = targets.flat_map(|(_, t)| t).find(|(_, p)| *p == target)?.0;
+            Some((link, link.to[n].clone()))
+        };
         if targeted.defs.get(target).is_none() {
+            // Gone again meanwhile: they wait for the next time.
+            if !targeted.loaded(target) {
+                return false;
+            }
+            while let Some(p) = uses.get_mut(&target).and_then(PendingLinks::pop) {
+                if let Some((link, name)) = named(p.link) {
+                    report(reported, &mut reports, link, LinkProblem::NoUses(name));
+                }
+            }
+            uses.remove(&target);
+            settled.write(LinkSettled { target });
             return false;
         }
         let Some(owed) = uses.get_mut(&target) else { return false };
         if let Some(p) = owed.pop() {
             let actor = Handle(p.actor);
-            if matches!(targeted.takes(target, p.verb, actor), Takes::Yes) {
-                send(actor, target, p.verb, &[p.link]);
+            match targeted.takes(target, p.verb, actor) {
+                Takes::Yes => send(actor, target, p.verb, &[p.link]),
+                Takes::NoVerb => {
+                    if let Some((link, name)) = named(p.link) {
+                        report(reported, &mut reports, link, LinkProblem::NoVerb(name));
+                    }
+                }
+                Takes::NotNow | Takes::Absent => {}
             }
             if owed.is_empty() {
                 settled.write(LinkSettled { target });

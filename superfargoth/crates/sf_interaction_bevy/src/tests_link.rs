@@ -272,3 +272,27 @@ fn a_name_or_a_verb_that_does_not_exist_is_reported_once() {
     use_it(&mut app, CRANK, "ease");
     assert_eq!(use_it(&mut app, CRANK, "heave").reports, []);
 }
+
+#[test]
+fn a_loaded_target_without_uses_is_reported_and_nothing_waits() {
+    use sf_script_bevy::{Placed, ScriptPlacements};
+    let mut app = yard("[]");
+    let there = Placed { record: "stone".into(), worldspace: "yard".into(), position: [0.0; 3], radius: 1.0 };
+    app.world_mut().resource_mut::<ScriptPlacements>().loaded.insert(Handle(HATCH.0), there);
+    let seen = use_it(&mut app, CRANK, "heave");
+    let nothing = LinkReport { link: RecordId::new("hatch"), problem: LinkProblem::NoUses("hatch".into()) };
+    assert_eq!((seen.reports.as_slice(), seen.settled.as_slice()), (&[nothing][..], &[HATCH][..]));
+    use_it(&mut app, CRANK, "ease");
+    let again = use_it(&mut app, CRANK, "heave");
+    assert_eq!((again.reports.len(), again.settled.as_slice()), (0, &[HATCH][..]), "reported once, and never kept");
+
+    // One that waits and comes back without the verb: a report as well.
+    app.world_mut().resource_mut::<ScriptPlacements>().loaded.clear();
+    use_it(&mut app, CRANK, "ease");
+    assert_eq!(use_it(&mut app, CRANK, "heave").settled, []);
+    place(&mut app, HATCH, "wheel");
+    frames(&mut app, 6);
+    let seen = std::mem::take(&mut *app.world_mut().resource_mut::<Seen>());
+    let mute = LinkReport { link: RecordId::new("hatch"), problem: LinkProblem::NoVerb("hatch".into()) };
+    assert_eq!((seen.used.len(), seen.reports, seen.settled), (0, vec![mute], vec![HATCH]));
+}
