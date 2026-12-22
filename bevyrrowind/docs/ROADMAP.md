@@ -13,7 +13,7 @@ How things work: `docs/wiki/index.md`; what was tried: `docs/ledger/`.
 
 **Order.** The game comes first: section 3, one milestone at a time. Red CI, crashes and lost data (section 1) go before it; frame rate
 (section 2) runs beside it, because a milestone is only done at the frame target. Section 4 waits until milestone 4. World generation runs
-beside the game in its own repo (section 7, WG-T1), never before it. Section 5 goes on in the background. Section 6 is started work that is
+beside the game in cloud lanes (section 7, WG rows), never before it. Section 5 goes on in the background. Section 6 is started work that is
 not next: it moves when the owner picks a row. Stop starting visible work while more than 8 checks wait.
 
 ## Owner decisions in force
@@ -236,7 +236,13 @@ the game:
   Arbrume (`superfargoth/docs/research/flora-gen-sweep-a-2026-12-20.md`). Checked without eyes: valid meshes, triangle budgets per LOD, same
   seed same bytes, bake time. The looks go on the sitting list.
 
-- [p] The rest of **world generation**, after trees, with rocks, landforms, climate, sites, scatter: full rows; `superfargoth/docs/specs/worldgen.md`, `rockgen.md`.
+- [ ] WG-G1 **A whole generated world from text files** (`claude/lane-world`): one recipe and a seed give heights, climate, rocks and forests, no game
+  data; then a level to walk in, rivers, roads and settlements from `scrib-worldgen`, the generated trees. `superfargoth/docs/specs/worldgen.md`.
+- [ ] BW-3 to BW-8 **Forests to the horizon** (`claude/lane-forest`): the far forest drawn in the landscape shader first, then impostors, near trees,
+  shadows, streaming, one test level. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.
+- [p] WG-R1 **Our own trees and rocks in place of Morrowind's** (owner 2026-12-22): once the owner likes what the generators make. A text file in
+  `bevyrrowind/` says which generated species or rock class stands for which of the game's models; the original models stay a player's choice.
+- [p] The enlarged Morrowind map, and BW-9, BW-10 (the forest tiers in the game).
 - [p] **Co-op** N1-N8 (`superfargoth/docs/specs/net.md`). Net-ready rules in CONTRIBUTING still hold.
 - [p] **Ray tracing**, the Ultra tier: exterior, Solari sunset patch, `--rt` streamed view, DL-2, DL-4.
 - [p] **Ships** on the open sea, storm sea included.
