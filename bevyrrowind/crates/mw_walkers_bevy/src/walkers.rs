@@ -504,6 +504,7 @@ pub fn add_slot_uses(app: &mut App) {
         .add_message::<crate::activity::ActivityInPlace>()
         .add_observer(crate::slot_use::release_on_remove)
         .add_observer(crate::body_lost::on_mover_gone)
+        .add_observer(crate::body_lost::on_loan_over)
         .add_observer(crate::body_lost::on_held)
         .add_systems(
             FixedUpdate,

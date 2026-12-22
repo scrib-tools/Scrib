@@ -14,8 +14,9 @@ use sf_action::{ActionClass, Command, MoveKind, RuleSet};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, ActionTick, Operated, PhysicsHeld};
 use sf_ai::link_cross::{CrossFail, CrossPress, CrossRules, CrossSense, LinkClaims, LinkCross};
 use sf_combat_bevy::Combatant;
+use sf_controller_bevy::Mover;
 use sf_nav::{CorridorLink, NavBackend, NavPoint, TraverseKind};
-use sf_nav_bevy::{LinkAnswer, LinkFailure, NavCorridor, NavMeshes, NavSystems};
+use sf_nav_bevy::{LinkAnswer, LinkFailure, NavCorridor, NavMeshes};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::Location;
@@ -130,6 +131,14 @@ pub const LINK_PRESSES: Def<u32> = def!(count "ai.nav.link.presses" = 2)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.nav.link.walkers`: [`LinkCrossSettings::walkers`].
+pub const LINK_WALKERS: Def<bool> = def!(bool "ai.nav.link.walkers" = false)
+    .help("Walkers route over navmesh links and cross them with their own moves")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LINK_TIMEOUT_S,
@@ -143,6 +152,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &LINK_CLEARANCE_M,
     &LINK_BODY_WAIT_S,
     &LINK_PRESSES,
+    &LINK_WALKERS,
 ];
 
 /// How bodies cross links (bound live from [`TUNABLES`]).
@@ -157,6 +167,8 @@ pub struct LinkCrossSettings {
     pub clearance_m: f32,
     /// Seconds a walker without moves of its own waits for its host to give it an action body.
     pub body_wait_s: f32,
+    /// Whether walkers route over links: their host reads it, and lends them the body.
+    pub walkers: bool,
 }
 
 impl Default for LinkCrossSettings {
@@ -175,6 +187,7 @@ impl Default for LinkCrossSettings {
             wait_back_m: LINK_WAIT_BACK_M.default_value(),
             clearance_m: LINK_CLEARANCE_M.default_value(),
             body_wait_s: LINK_BODY_WAIT_S.default_value(),
+            walkers: LINK_WALKERS.default_value(),
         }
     }
 }
@@ -206,6 +219,11 @@ impl Crossing {
     }
 }
 
+/// A walker its host lent an action body for one link; its own mover waits here. To the AI it is still a
+/// walker, not a fighter.
+#[derive(Component, Clone, Debug)]
+pub struct LentBody(pub Mover);
+
 /// How long a walker has stood at a link without an action body.
 #[derive(Component, Clone, Copy, Debug, Default)]
 struct Bodyless(f32);
@@ -220,7 +238,8 @@ impl Plugin for LinkCrossPlugin {
                 FixedUpdate,
                 (end_crossings, begin_crossings)
                     .chain()
-                    .after(NavSystems::Corridor)
+                    // No order with the corridor: a host may step its walkers after the actions, and a
+                    // link reached is crossed a tick later then.
                     .before(ActionSystems::Command),
             )
             .add_systems(FixedUpdate, cross_links.in_set(ActionSystems::Command));
@@ -235,6 +254,7 @@ impl Plugin for LinkCrossPlugin {
         let _clearance_m = app.add_tunable(&LINK_CLEARANCE_M).bind_resource(|s: &mut LinkCrossSettings, v| s.clearance_m = v);
         let _body_wait_s = app.add_tunable(&LINK_BODY_WAIT_S).bind_resource(|s: &mut LinkCrossSettings, v| s.body_wait_s = v);
         let _presses = app.add_tunable(&LINK_PRESSES).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.presses = v);
+        let _walkers = app.add_tunable(&LINK_WALKERS).bind_resource(|s: &mut LinkCrossSettings, v| s.walkers = v);
     }
 }
 

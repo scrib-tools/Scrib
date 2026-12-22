@@ -13,6 +13,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::info;
 use mw_graphs::names::params;
 use sf_ai_bevy::AiLogicalBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_anim_bevy::Animator;
 use sf_controller_bevy::{Held, Mover};
 use sf_interaction_bevy::{ActiveUse, InterruptCause, InterruptUse};
@@ -79,9 +80,19 @@ impl Lost<'_, '_> {
     }
 }
 
-/// A fight took the body, or it despawns.
-pub(crate) fn on_mover_gone(removed: On<Remove<Mover>>, mut lost: Lost) {
+/// A fight took the body, or it despawns. One lent for a link ([`LentBody`]) comes back to what it was at.
+pub(crate) fn on_mover_gone(removed: On<Remove<Mover>>, lent: Query<(), With<LentBody>>, mut lost: Lost) {
+    if lent.contains(removed.entity) {
+        return;
+    }
     lost.end(removed.entity, "its body is no walker's any more");
+}
+
+/// A lent body that is not given back: a fight kept it, it died, or it despawns.
+pub(crate) fn on_loan_over(removed: On<Remove<LentBody>>, walks: Query<(), With<Mover>>, mut lost: Lost) {
+    if !walks.contains(removed.entity) {
+        lost.end(removed.entity, "its lent body stays a fighter's");
+    }
 }
 
 /// A death, a knockdown or another physics layer holds the body.

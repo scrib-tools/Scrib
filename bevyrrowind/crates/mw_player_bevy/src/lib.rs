@@ -63,6 +63,7 @@ pub mod hit_tint;
 pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
+mod link_bodies;
 pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;

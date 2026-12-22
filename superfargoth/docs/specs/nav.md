@@ -496,8 +496,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
 - **Not done**: a vault onto
   a floor more than a step lower or higher; `GridBackend` links. The body is the default mover (gravity 9.81).
 
-**As built, NV9a, corridor and operator** (decided by the agents, owner to confirm). No game body uses it yet: walkers
-have no action body on a link and their queries do not opt in.
+**As built, NV9a, corridor and operator** (decided by the agents, owner to confirm).
 - **Corridor** (`sf_nav_bevy::NavCorridor`): within `ai.nav.link.reach_m` of a link's start it holds (`at_link()`): no
   steering, no path request, a new goal waits. State on the component, not events, so no message can be lost when the body
   changes owner. `answer_link(Done | Failed(why))` ends it; `link_lost()` says the tile went or the link was disabled. As
@@ -520,7 +519,11 @@ have no action body on a link and their queries do not opt in.
   is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
   towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
-- **Not done**: the walker borrowing an action body and the switch that opts walkers in.
+- **A walker's loan** (`LentBody`; the game's `link_bodies.rs`): a walker at a link gets an action body for that link; its own
+  mover waits in the component, its corridor, goal and routine stay on it, and it is given back when it stands again. The AI
+  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's, its goal then lost).
+- **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
+- **Not done**: a fighter follows no corridor.
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.

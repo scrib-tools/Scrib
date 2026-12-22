@@ -486,6 +486,7 @@ fn drive_corridors(
     mut queries: Option<ResMut<NavQueries>>,
     mut debug_paths: Option<ResMut<NavDebugPaths>>,
     mut movers: Query<(&Mover, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
+    mut lent: Query<&mut NavCorridor, Without<Mover>>,
 ) {
     let Some(meshes) = meshes else { return };
     let Some(ref mut queries) = queries else {
@@ -513,6 +514,12 @@ fn drive_corridors(
             step_corridor(&body, &mut nav, dt, &settings, &*meshes.0, queries, debug_paths.as_deref_mut());
         if let Some(out) = out {
             intent.0 = out;
+        }
+    }
+    // A body another owner moves over a link: whether the link is still there.
+    for mut nav in &mut lent {
+        if nav.at_link().is_some() {
+            settle_link(&mut nav, &*meshes.0, queries, &settings);
         }
     }
 }

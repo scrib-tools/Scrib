@@ -199,12 +199,14 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
     named.unwrap_or(&level.cameras[0])
 }
 
-/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`): on
-/// at the preset layer, so a command line or the console still turns it off.
+/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`),
+/// and its walkers cross navmesh links (`ai.nav.link.walkers`): on at the preset layer, so a command line or the console still turns it off.
 fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
     let Some(mut t) = tunables else { return };
-    if let Ok(id) = t.0.id_of(&mw_walkers_bevy::stand_in::PERFORM_STAND_INS) {
-        let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
+    for switch in [&mw_walkers_bevy::stand_in::PERFORM_STAND_INS, &sf_ai_bevy::link_cross::LINK_WALKERS] {
+        if let Ok(id) = t.0.id_of(switch) {
+            let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
+        }
     }
 }
 

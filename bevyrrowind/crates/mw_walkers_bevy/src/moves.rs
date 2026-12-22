@@ -1,7 +1,7 @@
 //! Which moves a walker may make on a navmesh link (nav.md "Links"): the `sf.ai.moves_of` row of its record
 //! (`bevyrrowind/base/records/moves.ron`, keys [`mw_ai::moves`]), less a mantle or vault its own body has no
 //! root-motion clip for. [`crate::walkers`] puts them in the corridor's filter at spawn; reloaded records
-//! ([`load`]) reach everybody already there.
+//! ([`load`]) and move rules reach everybody already there.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -31,8 +31,14 @@ pub fn load(world: &mut World, db: &RecordDb) {
     world.insert_resource(LinkMoves(moves));
 }
 
+/// Whether the rows or the move rules are new.
+#[allow(clippy::needless_pass_by_value)]
+fn changed(moves: Option<Res<LinkMoves>>, rules: Option<Res<ActionRules>>) -> bool {
+    moves.is_some_and(|m| m.is_changed()) || rules.is_some_and(|r| r.is_changed())
+}
+
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, refresh.run_if(resource_exists_and_changed::<LinkMoves>).before(NavSystems::Corridor));
+    app.add_systems(FixedUpdate, refresh.run_if(changed).before(NavSystems::Corridor));
 }
 
 /// The row of the record `id` shows (a leveled list as the one it picks).
@@ -95,7 +101,7 @@ impl MoveSource<'_, '_> {
     }
 }
 
-/// The rows changed: everybody's limits again.
+/// The rows or the move rules changed (they may load after the first walkers): everybody's limits again.
 #[allow(clippy::needless_pass_by_value)]
 fn refresh(content: Option<Res<WalkerContent>>, source: MoveSource, mut walkers: Query<(&Character, &CharacterBody, &mut NavCorridor)>) {
     let Some(content) = content else { return };

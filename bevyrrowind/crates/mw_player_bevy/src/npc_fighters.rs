@@ -14,6 +14,7 @@
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
+//! - **A loan** for a navmesh link takes the same components and gives them back at once: [`crate::link_bodies`].
 //! - **Death** ([`bury`], the tick after its `CombatantDied`, after the takeover asked the physics hook): taken by the
 //!   layer (Delirium's dying window and fall, BG-168), the root is only marked `Dead`; else a `walkers::physics::Kill`
 //!   with the killing blow (the death move's push, else none), which the walkers answer with the `dead` clip and the
@@ -27,35 +28,41 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
 use bevy_time::prelude::*;
-use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND, NPC_KIND};
+use mw_walkers_bevy::performer::WalkerBody;
 use mw_walkers_bevy::physics::{Dead, Kill};
 use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
+use sf_ai::Pin;
+use sf_ai_bevy::AiPin;
+use sf_ai_bevy::link_cross::{LentBody, LinkCrossPlugin};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldPos;
-use sf_stats_bevy::{StatTableRes, Stats};
+use sf_nav_bevy::NavCorridor;
+use sf_stats_bevy::Stats;
 
 use crate::avatar::PlayerFeed;
-use crate::combat::{CombatTuning, PlayerCombat, Stance};
+use crate::combat::{CombatTuning, Stance};
 use crate::dummy::KnockdownPrimed;
+use crate::link_bodies::{Moveset, opt_in, settle};
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
 /// The first promoted NPC's character id: above the player (1) and any level's dummies (2..).
 pub const NPC_FIGHTER_IDS: u64 = 1 << 32;
 /// The action rules' idle move (where a fighter may become a walker again).
-const IDLE_MOVE: &str = "loco";
+pub(crate) const IDLE_MOVE: &str = "loco";
 /// Height of a killing blow without a push of its own above the feet, m (the chest, as the console `kill`).
 // tunables: const (where a zero push lands changes nothing: a marker point, as the console kill)
 const CHEST_M: f32 = 1.0;
@@ -100,12 +107,15 @@ impl Dressed<'_, '_> {
 
 /// The NPC fighter systems. Called from `combat::add`.
 pub(crate) fn add(app: &mut App) {
+    if !app.is_plugin_added::<LinkCrossPlugin>() {
+        app.add_plugins(LinkCrossPlugin);
+    }
     app.add_message::<Kill>()
         .init_resource::<NpcFighterIds>()
         .init_resource::<crate::creature_fighters::CreatureRigs>()
         .init_resource::<crate::creature_fighters::RigRules>()
         .add_systems(Update, (crate::creature_fighters::start_rig_builds, crate::creature_fighters::finish_rig_builds).chain())
-        .add_systems(FixedUpdate, (promote, demote).chain().before(ActionSystems::Command))
+        .add_systems(FixedUpdate, (opt_in, promote, demote, settle).chain().before(ActionSystems::Command))
         .add_systems(FixedUpdate, mark_dying.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
         .add_systems(FixedUpdate, bury.after(take_over).before(ActionSystems::Move));
 }
@@ -120,12 +130,12 @@ fn drawn(stance: Stance) -> bool {
 }
 
 /// The feet of every body with a drawn (or drawing) weapon.
-fn weapons_out(bodies: &Query<(&ActionBody, &Stance)>) -> Vec<WorldPos> {
+pub(crate) fn weapons_out(bodies: &Query<(&ActionBody, &Stance)>) -> Vec<WorldPos> {
     bodies.iter().filter(|(_, s)| drawn(**s)).map(|(b, _)| b.loco.position).collect()
 }
 
 /// The distance to the nearest of `weapons`, m.
-fn nearest(at: WorldPos, weapons: &[WorldPos]) -> f32 {
+pub(crate) fn nearest(at: WorldPos, weapons: &[WorldPos]) -> f32 {
     weapons.iter().map(|w| at.delta_f32(*w).length()).fold(f32::INFINITY, f32::min)
 }
 
@@ -139,45 +149,40 @@ type Walkers = (
     Option<&'static CharacterPlacement>,
     Option<&'static WalkerSlotUse>,
     Option<&'static NpcEngage>,
+    (Option<&'static NavCorridor>, Option<&'static WalkerBody>, Option<&'static AiPin>, Has<Held>),
 );
 
-/// Promotes walkers near a drawn weapon (module docs, "Promotion").
+/// Whether a walker stands at a link and nothing keeps it there.
+fn crosses((nav, body, pin, held): (Option<&NavCorridor>, Option<&WalkerBody>, Option<&AiPin>, bool)) -> bool {
+    nav.is_some_and(|n| n.at_link().is_some()) && !held && !body.is_some_and(WalkerBody::greets) && pin.is_none_or(|p| p.0 != Pin::Dialogue)
+}
+
+/// Promotes walkers near a drawn weapon, and lends one at a link its body ([`crate::link_bodies`]; module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 fn promote(
     mut commands: Commands,
-    (combat, tuning, table): (Option<Res<PlayerCombat>>, Option<Res<CombatTuning>>, Option<Res<StatTableRes>>),
+    tuning: Option<Res<CombatTuning>>,
+    moveset: Moveset,
     mut ids: ResMut<NpcFighterIds>,
     weapons: Query<(&ActionBody, &Stance)>,
     walkers: Query<Walkers, (Without<Dormant>, Without<Dead>, Without<ActionDriven>)>,
     mut lods: Query<&mut AnimLod>,
-    rigs: Res<crate::creature_fighters::CreatureRigs>,
 ) {
-    let (Some(sheet), Some(table)) = (combat.as_ref().and_then(|c| c.sheet.as_ref()), table) else { return };
-    let Some(pools) = crate::vitals::roles(&table.0) else { return };
     let weapons = weapons_out(&weapons);
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     // Near a drawn weapon, or engaged by the AI with someone (AI15c: an NPC that chose to fight).
+    let fights = |w: &<Walkers as QueryData>::Item<'_, '_>| w.7.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(w.3.loco.position, &weapons));
     let mut near: Vec<_> = walkers
         .iter()
-        .filter(|w| matches!(w.1, Character::Record { kind, .. } if [NPC_KIND, CREATURE_KIND, LEVELED_CREATURE_KIND].contains(&&**kind)))
-        .filter(|w| w.7.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(w.3.loco.position, &weapons)))
+        .filter_map(|w| {
+            let lent = !fights(&w);
+            (!lent || crosses(w.8)).then_some((w, lent))
+        })
         .collect();
-    near.sort_by_key(|w| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
-    for (root, character, body, mover, stats, _, slot, _) in near {
-        // A creature fights with its rig's own sheet (C6f); an NPC with the player's.
-        let creature_sheet;
-        let sheet = if matches!(character, Character::Record { kind, .. } if &**kind == NPC_KIND) {
-            sheet
-        } else {
-            // Built off the frame (`creature_fighters::start_rig_builds`): until then it waits as a walker.
-            let Some(own) = rigs.ready(&body.skeleton) else { continue };
-            creature_sheet = own.clone();
-            &creature_sheet
-        };
-        let vitals = crate::vitals::vitals_of(&stats.view(&table.0), pools, None);
-        if vitals.health.cur <= 0.0 {
-            continue;
-        }
+    near.sort_by_key(|(w, _)| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
+    for ((root, character, body, mover, stats, _, slot, ..), lent) in near {
+        // Not built yet, or dead: it waits as a walker.
+        let Some((sheet, vitals)) = moveset.of(character, body, stats) else { continue };
         let p = mover.params;
         let id = CharacterId(ids.0);
         ids.0 += 1;
@@ -198,6 +203,10 @@ fn promote(
             // Mid turn clip: the drawn body catches up from where it is.
             action = action.drawn_at(Mover::yaw_of(mover.drawn().rotation));
         }
+        if lent {
+            // Before the mover goes: what it was at stays (`mw_walkers_bevy` `body_lost.rs`).
+            commands.entity(root).insert(LentBody(mover.clone()));
+        }
         commands.entity(root).remove::<Mover>().insert((
             action,
             character,
@@ -209,7 +218,7 @@ fn promote(
         if let Ok(mut lod) = lods.get_mut(body.body) {
             lod.forced = Some(AnimTier::A0);
         }
-        info!("combat: {root} is a fighter (id {}, health {:.0})", id.0, vitals.health.cur);
+        info!("combat: {root} is {} (id {}, health {:.0})", if lent { "crossing a link" } else { "a fighter" }, id.0, vitals.health.cur);
     }
 }
 
@@ -225,13 +234,13 @@ type Fighters = (
 );
 
 /// Demotes fighters left alone long enough (module docs, "Demotion").
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn demote(
     mut commands: Commands,
     time: Res<Time>,
     tuning: Option<Res<CombatTuning>>,
     weapons: Query<(&ActionBody, &Stance)>,
-    mut fighters: Query<Fighters, (Without<Downed>, Without<Dying>)>,
+    mut fighters: Query<Fighters, (Without<Downed>, Without<Dying>, Without<LentBody>)>,
     mut lods: Query<&mut AnimLod>,
 ) {
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
@@ -247,7 +256,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
+        commands.entity(root).remove::<ActionSet>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -264,8 +273,11 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
     }
 }
 
+/// What makes a walker an action character: all of it goes when it walks again.
+pub(crate) type ActionSet = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, LentBody);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

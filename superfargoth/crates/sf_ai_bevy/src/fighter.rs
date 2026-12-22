@@ -29,6 +29,7 @@ use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
+use crate::link_cross::LentBody;
 use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_coords::WorldPos;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -111,6 +112,7 @@ type Actors = (
     Option<&'static NpcSteer>,
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
+    Has<LentBody>,
 );
 
 type Wary = (
@@ -122,6 +124,7 @@ type Wary = (
     Option<&'static NpcEngage>,
     Has<NpcLook>,
     Option<&'static mut AiWary>,
+    Has<LentBody>,
 );
 
 /// Turns a fighter with no fight to what it noticed (module docs, "Noticing").
@@ -133,7 +136,8 @@ pub fn wary_fighters(
     mut actors: Query<Wary, Or<(With<ActionCharacter>, With<AiWary>)>>,
     mut commands: Commands,
 ) {
-    for (entity, meter, body, fighter, fighting, engage, looking, wary) in &mut actors {
+    for (entity, meter, body, fighter, fighting, engage, looking, wary, lent) in &mut actors {
+        let fighter = fighter && !lent;
         // A fight (the drive's, a level's, a script's) or the walkers' own reaction takes over.
         if !fighter || fighting || engage.is_some_and(|e| e.target.is_some()) {
             if wary.is_some() {
@@ -196,7 +200,8 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, lent) in &actors {
+        let fighter = fighter && !lent;
         let Some(fight) = fight else {
             // The drive dropped: only what this module wrote goes.
             commands.entity(entity).remove::<(NpcEngage, NpcSteer, AiEngaged)>();
