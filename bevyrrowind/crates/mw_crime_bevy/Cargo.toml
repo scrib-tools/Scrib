@@ -50,6 +50,8 @@ sf_death_bevy.workspace = true
 # The host this crate configures and feeds.
 sf_crime_bevy.workspace = true
 sf_ids.workspace = true
+# `NavWorldGraph`: the doors a witness leaves by to find a guard (`witness.rs`).
+sf_nav_bevy.workspace = true
 # `VERB_OPEN`.
 sf_interaction.workspace = true
 sf_interaction_bevy.workspace = true
@@ -69,6 +71,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The door graph of a made-up shop (`tests_witness.rs`).
+sf_nav.workspace = true
 # The reach test (`tests_lock_reach.rs`): the prompt and the E key over real locks, as the game wires them.
 bevy_asset.workspace = true
 mw_base.workspace = true

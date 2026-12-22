@@ -14,8 +14,6 @@
 //! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon`, and an
 //!   open arrest for as long as it is open, calm everyone crime made hostile to that player (the robbed smith stands
 //!   back once the guard has the thief).
-//! - **Reports** ([`carry_reports`]): a witness that is not the law delivers `crime.report.arrive_s` after the offence
-//!   unless it died first ([`AiCannotReport`]). Scaffold until `AI22` walks it: nothing is seen on screen.
 //! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a guard notices again.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +28,7 @@ use sf_ai_bevy::{
 use sf_ai_bevy::body::AiHurry;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
-use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction, ReportEvent, ReportState, ReportTarget};
+use sf_crime::{CrimeEffect, JurisdictionId, LawStance, Reaction};
 use sf_ids::{ActorKey, PlayerId};
 use sf_interaction_bevy::InteractionTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -39,7 +37,7 @@ use sf_world::Location;
 
 use crate::arrest::{ArrestRequest, CrimeArrests, LawQuery, ticks_of};
 use crate::host::{CrimeHostSystems, CrimePlayer, CrimeView};
-use crate::reports::{CrimeLaw, LawCommand, LawEffect, OffenceAssessed, ReportUpdate};
+use crate::reports::{LawCommand, LawEffect, OffenceAssessed};
 
 const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
@@ -66,18 +64,13 @@ pub const RETRY_S: Def<f32> = gp(def!(float "crime.pursuit.retry_s" = 5.0)
 pub const HURRY: Def<f32> = gp(def!(float "crime.pursuit.hurry" = 2.0)
     .range(1.0, 4.0)
     .help("A pursuing guard's speed as a multiple of its walk (OpenMW's AiPursue runs)"));
-pub const REPORT_ARRIVE_S: Def<f32> = gp(def!(float "crime.report.arrive_s" = 20.0)
-    .range(0.0, 600.0)
-    .unit(Unit::Seconds)
-    .help("Sim seconds a witness who is no guard needs to tell the law; killing it first stops the report"));
-
 pub const LOOK_M: Def<f32> = gp(def!(float "crime.recognition.look_m" = 8.0)
     .range(0.0, 50.0)
     .unit(Unit::Meters)
     .help("A guard who sees a player this close knows them from a description; the described crimes are charged then. 0: never"));
 
 /// The tunables of this module, bound by [`crate::CrimeHostPlugin`].
-pub const PURSUIT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &REACH_M, &REPLAN_M, &GIVE_UP_S, &RETRY_S, &HURRY, &REPORT_ARRIVE_S, &LOOK_M];
+pub const PURSUIT_TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &REACH_M, &REPLAN_M, &GIVE_UP_S, &RETRY_S, &HURRY, &LOOK_M];
 
 /// The values of [`PURSUIT_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -88,7 +81,6 @@ pub struct CrimePursuitSettings {
     pub give_up_s: f32,
     pub retry_s: f32,
     pub hurry: f32,
-    pub report_arrive_s: f32,
     pub look_m: f32,
 }
 
@@ -101,13 +93,12 @@ impl Default for CrimePursuitSettings {
             give_up_s: GIVE_UP_S.default_value(),
             retry_s: RETRY_S.default_value(),
             hurry: HURRY.default_value(),
-            report_arrive_s: REPORT_ARRIVE_S.default_value(),
             look_m: LOOK_M.default_value(),
         }
     }
 }
 
-/// Adds the systems and binds [`PURSUIT_TUNABLES`]; without the AI's combat and sight only the reports move.
+/// Adds the systems and binds [`PURSUIT_TUNABLES`].
 pub(crate) fn add(app: &mut App) {
     type P = CrimePursuitSettings;
     app.init_resource::<P>()
@@ -121,18 +112,13 @@ pub(crate) fn add(app: &mut App) {
                 .run_if(resource_exists::<AiHostilities>)
                 .run_if(resource_exists::<AiPerceptClock>),
         )
-        .add_systems(FixedUpdate, seek_wanted.after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern))
-        .add_systems(
-            FixedUpdate,
-            carry_reports.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on),
-        );
+        .add_systems(FixedUpdate, seek_wanted.after(CrimeHostSystems::Arrest).before(CrimeHostSystems::Concern));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut P, v| s.enabled = v);
     let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut P, v| s.reach_m = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|s: &mut P, v| s.replan_m = v);
     let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|s: &mut P, v| s.give_up_s = v);
     let _ = app.add_tunable(&RETRY_S).bind_resource(|s: &mut P, v| s.retry_s = v);
     let _ = app.add_tunable(&HURRY).bind_resource(|s: &mut P, v| s.hurry = v);
-    let _ = app.add_tunable(&REPORT_ARRIVE_S).bind_resource(|s: &mut P, v| s.report_arrive_s = v);
     let _ = app.add_tunable(&LOOK_M).bind_resource(|s: &mut P, v| s.look_m = v);
 }
 
@@ -412,29 +398,4 @@ pub fn pursue(
         }
         false
     });
-}
-
-/// Reports of witnesses that are not the law themselves (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn carry_reports(
-    settings: Res<CrimePursuitSettings>,
-    law: Res<CrimeLaw>,
-    tick: Res<InteractionTick>,
-    fixed: Option<Res<Time<Fixed>>>,
-    silenced: Query<&AiActor, With<AiCannotReport>>,
-    mut updates: MessageWriter<ReportUpdate>,
-) {
-    let arrive = ticks_of(settings.report_arrive_s, fixed.as_deref());
-    for r in law.reports().filter(|r| r.state == ReportState::Pending) {
-        let guard = match r.target {
-            ReportTarget::Guard(g) if g == r.reporter => continue,
-            ReportTarget::Guard(g) => g,
-            ReportTarget::Post(_) => r.reporter,
-        };
-        if silenced.iter().any(|a| a.0 == r.reporter) {
-            updates.write(ReportUpdate { report: r.id, event: ReportEvent::ReporterDied });
-        } else if tick.0.0 >= r.born + arrive {
-            updates.write(ReportUpdate { report: r.id, event: ReportEvent::Arrived { guard } });
-        }
-    }
 }

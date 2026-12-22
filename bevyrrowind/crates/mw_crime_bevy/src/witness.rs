@@ -9,6 +9,9 @@
 //!   one `crime: assessed ...` line. Seeing the act itself alerts, so a seer's recognition reads the band `Alerted`.
 //!   A witness tells the nearest guard who is awake in the same worldspace (each has its own origin: distances across them
 //!   mean nothing), else the word gets out from the place (`ReportTarget::Post`).
+//! - **The walk to the guard** is the framework's (`sf_crime_bevy::walk_report`). It gets everybody's worldspace
+//!   ([`mirror_space`]) and an interior's doors ([`mirror_exits`]: with no guard inside, a witness who reaches one gets the
+//!   word out); one knocked to the ground tells nobody ([`silence_downed`]). One `crime: report ...` line per step.
 //! - **Feedback** ([`tell_bounty`]): a toast when a crime reaches the law.
 //! - Not applied yet: disposition changes, the `thief` / `intruder` barks, flight. MM = `mechanicsmanagerimp.cpp`, `ca5e2576`.
 
@@ -20,7 +23,7 @@ use mw_ai::settings::aggro_distance_units;
 use mw_crime::{MwOffence, MwReactionRules, MwReportRules, MwVictim, MwWitnessStats, clean, mw_assess};
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_walkers_bevy::fight_sight::FightSetting;
-use mw_walkers_bevy::physics::Dead;
+use mw_walkers_bevy::physics::{Dead, KnockedDown};
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 use sf_ai_bevy::{AiActor, AiCannotReport, AiDamaged, AiHostilities, AiPerceptionSettings, AiWitnesses};
@@ -28,17 +31,20 @@ use sf_character_bevy::Character;
 use sf_controller::GroundProbe;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_crime::{
-    JurisdictionId, JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, PlaceView, Reaction, ReportTarget, WitnessQuery,
-    WitnessRequest, WitnessView,
+    JurisdictionId, JurisdictionRules, LawActorView, OffenceAttempt, OffenceCtx, PlaceView, Reaction, ReportEvent, ReportTarget,
+    WitnessQuery, WitnessRequest, WitnessView,
 };
 use sf_crime_bevy::{
-    CrimeLawRules, CrimePursuits, CrimeReportSettings, CrimeView, LawEnforcer, OffenceAssessed, OffenceAttempted, OffenceCommitted,
+    CrimeLaw, CrimeLawRules, CrimePursuits, CrimeReportSettings, CrimeSpace, CrimeView, LawEnforcer, OffenceAssessed,
+    OffenceAttempted, OffenceCommitted, ReportExits, ReportStateChanged, ReportUpdate,
 };
 use sf_ids::{ActorKey, PlayerId};
 use sf_interaction_bevy::InteractionTick;
+use sf_nav_bevy::NavWorldGraph;
 use sf_records::RecordId;
 use sf_ui::{FluentArgs, FluentValue};
 use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::Npc;
 
 use crate::MwCrimeRecords;
@@ -82,6 +88,40 @@ pub fn mark_people(
 pub fn silence_dead(mut commands: Commands, dead: Query<Entity, (With<Dead>, Without<AiCannotReport>)>) {
     for e in &dead {
         commands.entity(e).try_insert(AiCannotReport);
+    }
+}
+
+/// Everybody's worldspace, for the walk of a report (module docs).
+pub fn mirror_space(mut commands: Commands, moved: Query<(Entity, &ActorSpace), Changed<ActorSpace>>) {
+    for (e, space) in &moved {
+        commands.entity(e).try_insert(CrimeSpace(space.0.clone()));
+    }
+}
+
+/// The doors out of the interior the player is in (module docs); the exterior has none: there a witness needs a guard.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn mirror_exits(active: Res<ActiveWorldspace>, graph: Res<NavWorldGraph>, mut exits: ResMut<ReportExits>) {
+    if !active.is_changed() && !graph.is_changed() {
+        return;
+    }
+    let inside = active.0.iter().filter(|ws| **ws != mw_world::ids::exterior());
+    exits.0 = inside.map(|ws| (ws.clone(), graph.0.exits_from(ws).map(|e| e.depart.pos).collect())).collect();
+}
+
+/// A witness knocked to the ground forgets what it saw (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn silence_downed(down: Query<&AiActor, With<KnockedDown>>, law: Res<CrimeLaw>, mut out: MessageWriter<ReportUpdate>) {
+    for actor in &down {
+        for r in law.reports().filter(|r| r.reporter == actor.0) {
+            out.write(ReportUpdate { report: r.id, event: ReportEvent::ReporterDowned });
+        }
+    }
+}
+
+/// One line per step of a report (module docs).
+pub fn log_reports(mut changed: MessageReader<ReportStateChanged>) {
+    for ReportStateChanged(c) in changed.read() {
+        info!("crime: report {} is {:?}", c.report.0, c.state);
     }
 }
 

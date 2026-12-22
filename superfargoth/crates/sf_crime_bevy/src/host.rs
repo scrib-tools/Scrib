@@ -659,6 +659,7 @@ impl Plugin for CrimeHostPlugin {
             .add_tunable(&crate::jail::SCENE_S)
             .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
         pursuit::add(app);
+        crate::walk_report::add(app);
         let _ = app.add_tunable(&REPORT_TIMEOUT_S).bind_resource(|s: &mut CrimeReportSettings, v| s.timeout_s = v);
         let _ = app.add_tunable(&IDENTIFY_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.identify_at = v);
         let _ = app.add_tunable(&DESCRIBE_AT).bind_resource(|s: &mut CrimeReportSettings, v| s.recognition.describe_at = v);

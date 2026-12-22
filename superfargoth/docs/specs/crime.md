@@ -313,6 +313,17 @@ so they can't be host rule slots); the host files, advances (`ReportUpdate`, `La
 `OffenceCommitted`, `LawEffect(CrimeEffect::{SetBounty, Pardon})`. `Identify`/`Pardon` are `LawCommand`s (not
 `CrimeCommand`, the lock scripts' stream). Tunables `crime.report.timeout_s`, `crime.recognition.*` (`CrimeReportSettings`).
 
+**The walk, as built (AI22, 2026-12-22, BG-381):** `sf_crime_bevy/src/walk_report.rs`; no separate `Report` directive, an
+`Investigate` with origin `crime.report`. One witness per crime walks (best recognition, then nearest), to the nearest awake
+guard in its worldspace, else, where the game lists ways out (`ReportExits`), to the nearest of those; the others take over
+when it is stopped. (decided by the agents, owner to confirm):
+- *A place without a guard:* reaching the way out gets the word out, so a theft in a shop is still reported and can still be
+  stopped on the way. Outdoors the report waits for a guard or the timeout.
+- *The offender leaves:* a walk begun ends `crime.report.away_s` later; else every door would be an escape. It needs no
+  distances, so it also holds for a witness whose cell is gone.
+- *A witness who fights the offender* walks once the fight is over; an offender who runs from it is reported.
+- *A knocked-down witness* reports nothing. A witness under a script's or quest's order, or in company, stays.
+
 **Concern (LW-AI1, 2026-12-01).** The AI's sight climbs past Curious only toward a target someone has a concern about
 (ai.md "Who sight concerns", `MA4g`); crime decides when a player concerns every observer: **wanted** (the bounty of its
 current jurisdiction `>= crime.concern.wanted_from`; a bounty elsewhere concerns no one here, as no bounty spreads) or
@@ -386,6 +397,9 @@ The settle's `MoveTo(jail_place)` stays the framework's default move; a game wit
 | Tunable | Unit | Range | Default | Source |
 |---|---|---|---|---|
 | `crime.report.timeout_s` | s (sim) | 30-900 | 180 | Guess |
+| `crime.report.reach_m` / `replan_m` | m | 1-6 / 0.5-10 | 2 / 1.5 | Guess (as `crime.pursuit.*`) |
+| `crime.report.hurry` | ratio to its walk | 1-4 | 1.5 | Guess |
+| `crime.report.stuck_s` / `away_s` | s (sim) | 2-60 / 0-600 | 8 / 20 | Guess |
 | `crime.recognition.identify_at` / `describe_at` | score 0-1 | 0-1 | 0.6 / 0.25 | Guess |
 | `crime.recognition.look_m` | m | 0-50 (0 never) | 8 | Guess |
 | `crime.stealth.light_near_m` | m | 0-20 | 3 | Guess |

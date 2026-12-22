@@ -20,7 +20,6 @@ use sf_script_bevy::{Scripts, ScriptsPlugin};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
 use super::*;
-use crate::CrimePursuitSettings;
 use crate::reports::{DESCRIBE_AT, IDENTIFY_AT, REPORT_TIMEOUT_S};
 
 pub(crate) const PASSER: ActorKey = ActorKey(12);
@@ -318,8 +317,6 @@ fn a_stopped_reporter_files_nothing() {
 #[test]
 fn the_timeout_tunable_cancels_a_report_that_never_arrives() {
     let mut app = app(vec![(PASSER, 1.0)]);
-    // Nobody carries it: the timed carrier (`crate::pursuit::carry_reports`) is off.
-    app.world_mut().resource_mut::<CrimePursuitSettings>().enabled = false;
     app.world_mut().write_message(SetTunable::new(REPORT_TIMEOUT_S.name(), "30", SetBy::Console));
     app.update();
     steal_in(&mut app, "a");

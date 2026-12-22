@@ -328,7 +328,7 @@ const GET_UP_CLIP: &str = "Knockout@tail";
 
 /// A knocked-down character: its mover stays [`Held`] (so [`Dormant`]) until it gets up;
 /// `body_local` is its body's local transform before the ragdoll moved it.
-#[derive(Component)]
+#[derive(Component, Default)]
 #[require(Held)]
 pub struct KnockedDown {
     body_local: Transform,

@@ -284,7 +284,16 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
             .run_if(resource_exists::<sf_ai_bevy::AiHostilities>)
             .run_if(resource_exists::<sf_ai_bevy::AiPerceptClock>),
     )
-    .add_systems(FixedUpdate, witness::tell_bounty.after(CrimeHostSystems::Reports));
+    .add_systems(
+        FixedUpdate,
+        (
+            witness::mirror_space,
+            witness::mirror_exits.run_if(resource_exists::<sf_nav_bevy::NavWorldGraph>).run_if(resource_exists::<ActiveWorldspace>),
+            witness::silence_downed,
+        )
+            .before(CrimeHostSystems::Assess),
+    )
+    .add_systems(FixedUpdate, (witness::tell_bounty, witness::log_reports).after(CrimeHostSystems::Reports));
 }
 
 /// One log line per filed offence (module docs).

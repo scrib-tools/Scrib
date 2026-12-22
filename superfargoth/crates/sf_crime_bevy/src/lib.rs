@@ -37,6 +37,7 @@ pub mod jail;
 pub mod pursuit;
 pub mod reports;
 pub mod save;
+pub mod walk_report;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -59,6 +60,8 @@ mod tests_pursuit;
 mod tests_reports;
 #[cfg(test)]
 mod tests_save;
+#[cfg(test)]
+mod tests_walk_report;
 
 pub use arrest::{
     ARREST_TUNABLES, ArrestEvent, ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeJurisdictions, LawQuery,
@@ -85,6 +88,7 @@ pub use reports::{
     REPORT_TUNABLES, ReportFiled, ReportStateChanged, ReportUpdate, advance_reports, file_assessed,
 };
 pub use save::{HeldLaw, adopt_held_law, crime_load, crime_save};
+pub use walk_report::{CrimeReportWalks, CrimeSpace, CrimeWalkSettings, ReportExits, WALK_TUNABLES, walk_reports};
 
 // --- Tunables ---------------------------------------------------------------------------------
 

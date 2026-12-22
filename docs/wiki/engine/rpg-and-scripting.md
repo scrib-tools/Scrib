@@ -201,8 +201,11 @@ line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit
 (`Host`), `Pursue` or a wanted player in sight = a guard's chase (`Investigate` directive, `AiHurry` pace), in reach `Warn` or
 `ArrestRequest::Confront` (it notices whom its own law wants twice as fast: `seek_wanted` writes the AI's `AiSeeks`, BG-378); a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
-arrests it and an open arrest is dismissed. A non-guard's report
-arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). Not applied: disposition, barks, flight.
+arrests it and an open arrest is dismissed. A non-guard walks
+its report (`sf_crime_bevy/src/walk_report.rs`, BG-381): one witness per crime, to the nearest awake guard in its worldspace, else
+(indoors) to a door (`ReportExits`, from `NavWorldGraph` in `mirror_exits`); the next takes over when it is stopped; killed or
+`KnockedDown` = no report; fighting, `Held` or ordered by a script = later; the player gone = `crime.report.away_s`. Log:
+`crime: report N is ...`. An NPC of Alarm 100 mostly attacks a thief instead (`fFightStealing` x value, OpenMW's rule). Not applied: disposition, barks, flight.
 
 The crime record (LW17, `sf_rpg_ui::crime_record`) turns a `PlayerLaw` and the game's bounty per jurisdiction into
 `BountyRow`s and per-crime `CrimeRow`s (offence, item, place, reporters, charged/held/paid) for the stats screen and the

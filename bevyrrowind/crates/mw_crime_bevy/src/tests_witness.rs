@@ -123,13 +123,17 @@ fn run(app: &mut App, n: usize) {
 }
 
 fn steal(app: &mut App) {
+    steal_worth(app, 150);
+}
+
+fn steal_worth(app: &mut App, value: i32) {
     let attempt = sf_crime::OffenceAttempt {
         offender: PlayerId::HOST,
         kind: RecordId::new(MwOffence::Theft.id()),
         victim: None,
         subject: None,
         item: None,
-        arg: 150,
+        arg: value,
         faction: None,
         victim_aware: false,
         place: PlaceView { worldspace: Some(mw_world::ids::exterior()), pos: WorldPos::ORIGIN },
@@ -330,6 +334,82 @@ fn told(near: Option<f32>) -> sf_crime::ReportTarget {
 fn a_witness_tells_a_guard_who_is_awake_in_the_same_place() {
     assert_eq!(told(Some(-40.0)), sf_crime::ReportTarget::Guard(GUARD), "not the nearer two");
     assert!(matches!(told(None), sf_crime::ReportTarget::Post(_)), "nobody to walk to");
+}
+
+/// A thief watched by one citizen, 3 m off, in a shop whose door is 9 m off; a sleeping guard stands outside.
+fn shop() -> (App, Entity) {
+    let (mut app, _) = field();
+    let shop = mw_world::ids::interior("a shop");
+    app.insert_resource(ActiveWorldspace(Some(shop.clone())));
+    let end = |ws: &sf_world::WorldspaceId, x: f32| {
+        let frame = sf_coords::WorldTransform::from_pos(WorldPos::ORIGIN.offset(glam::Vec3::X * x));
+        sf_world::LinkEnd { worldspace: ws.clone(), frame, arrival: frame, door: None, extent: glam::Vec2::ZERO }
+    };
+    let door = sf_world::DoorLink { a: end(&mw_world::ids::exterior(), 500.0), b: end(&shop, 9.0), two_way: true };
+    let front = |e: &sf_world::LinkEnd| Some(sf_world::Location::new(e.worldspace.clone(), e.frame.pos));
+    app.insert_resource(sf_nav_bevy::NavWorldGraph(sf_nav::WorldGraph::build(&[door], front, |_| sf_nav::LinkFlags::empty())));
+    let outside = person(&mut app, ActorKey(11), -4.0, true);
+    app.world_mut().entity_mut(outside).insert((sf_controller_bevy::Dormant, sf_ai_bevy::AiCannotReport, ActorSpace(mw_world::ids::exterior())));
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    app.world_mut().entity_mut(citizen).insert((MwPerson { alarm: 100, guard: false }, ActorSpace(shop)));
+    run(&mut app, 2);
+    // For something dear he would go for the thief himself (`MwReactionRules`).
+    steal_worth(&mut app, 1);
+    run(&mut app, 3);
+    (app, citizen)
+}
+
+fn walks(app: &App) -> bool {
+    let stack = app.world().resource::<AiDirectives>().get(CITIZEN).expect("a stack");
+    stack.iter().any(|d| matches!(d.spec.kind, DirectiveKind::Investigate(_)))
+}
+
+fn put(app: &mut App, who: Entity, to: glam::Vec3) {
+    app.world_mut().get_mut::<Mover>(who).expect("its mover").loco.position = WorldPos::ORIGIN.offset(to);
+}
+
+/// BG-381: the report of a witness who is no guard arrived after 20 s with nobody moving.
+#[test]
+fn a_shopkeeper_without_a_guard_brings_the_word_to_the_door() {
+    let (mut app, citizen) = shop();
+    run(&mut app, 60 * 40);
+    assert!(app.world().resource::<Seen>().committed.is_empty(), "never got there");
+    put(&mut app, citizen, glam::Vec3::X * 8.0);
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "at the door");
+    assert!(!walks(&app));
+}
+
+#[test]
+fn a_witness_killed_or_knocked_down_on_the_way_tells_nobody() {
+    for kill in [true, false] {
+        let (mut app, citizen) = shop();
+        assert!(walks(&app));
+        if kill {
+            app.world_mut().entity_mut(citizen).insert(Dead);
+        } else {
+            app.world_mut().entity_mut(citizen).insert(mw_walkers_bevy::physics::KnockedDown::default());
+        }
+        run(&mut app, 3);
+        assert_eq!(app.world().resource::<sf_crime_bevy::CrimeLaw>().reports().count(), 0, "killed: {kill}");
+        put(&mut app, citizen, glam::Vec3::X * 8.0);
+        run(&mut app, 3);
+        assert!(app.world().resource::<Seen>().committed.is_empty() && !walks(&app), "killed: {kill}");
+    }
+}
+
+/// A guard in the same shop is told instead of the street.
+#[test]
+fn a_guard_who_is_told_charges_the_thief() {
+    let (mut app, citizen) = shop();
+    let guard = person(&mut app, GUARD, -30.0, true);
+    app.world_mut().entity_mut(guard).insert(ActorSpace(mw_world::ids::interior("a shop")));
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<sf_crime_bevy::CrimeReportWalks>().guard_of(CITIZEN), Some(GUARD), "not the door");
+    put(&mut app, citizen, glam::Vec3::NEG_Z * 29.0);
+    run(&mut app, 3);
+    let seen = app.world().resource::<Seen>();
+    assert!(seen.committed.len() == 1 && seen.bounty.as_ref().is_some_and(|b| b.2 > 0), "{:?}", seen.committed);
 }
 
 /// The chain's two ends on the real records: a town guard enforces the law, a smith does not, and shop goods are owned.
