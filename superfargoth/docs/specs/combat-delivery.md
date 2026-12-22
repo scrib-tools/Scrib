@@ -71,7 +71,17 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
-### C8a, first slice as planned (2026-12-22, by the agents overnight, owner to confirm; not built)
+### C8a, first slice (2026-12-22, by the agents, owner to confirm): flight core built, not yet in the game
+
+**Built:** `sf_combat/src/projectile.rs` (`ProjectileSpec`, `ProjectileSet::{launch, step, clear}`, `Target`, `Ended`, `entry`). As built, against the plan below:
+- The caller hands over a list of `Target`s and the world as a closure; a peaceful character (a mover, no `Combatant`) is a target like any other.
+- Entry point: the closest approach, then bisection for the first touch (the gap along a line is convex); exact with the capsule's caps, where the
+  back-off of the plan holds only for an endless cylinder.
+- Every launch ends exactly once with its token (`Character`, `World`, `Expired`, `Cleared`). At the cap the oldest expires (decided by the agents, owner to confirm).
+
+**Not built:** the Bevy shell, the record kind, the game's cast wiring, the look. A target spell still does nothing in the game. No `light` in the spec until
+something draws it. Movers' ids are 128-bit (`ActorKey`), `CharacterId` is 64: the shell needs a stable fold for ties. The plan:
+
 
 A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet rows, stick, bounce, block) come on top with C8b.
 

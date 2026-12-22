@@ -32,6 +32,7 @@ pub mod npc;
 pub mod npc_react;
 mod packet;
 pub mod poise;
+pub mod projectile;
 mod react;
 pub mod rig;
 mod rules;
