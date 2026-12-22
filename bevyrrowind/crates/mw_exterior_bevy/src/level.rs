@@ -22,6 +22,7 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use mw_player_bevy::{FocusBodies, FocusBody};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
@@ -31,7 +32,8 @@ use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_world::{IndexParams, IndexReader, MemoryIndex, Placement, WorldIndex, WorldspaceId, build_directory, build_pages};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_app_bevy::WorldAlive;
-use sf_app_bevy::bevy_state::prelude::OnEnter;
+use sf_app_bevy::bevy_state::prelude::{OnEnter, OnExit};
+use sf_script_bevy::sf_script::Handle as ScriptHandle;
 use sf_world_bevy::{Streaming, WorldIndexSource, WorldspaceRegistry, to_grid};
 
 pub mod actors;
@@ -55,6 +57,8 @@ pub mod sparring_drinks;
 pub mod sparring_lab;
 pub mod steps;
 pub mod street_life;
+#[cfg(test)]
+mod aim_tests;
 #[cfg(test)]
 mod live;
 #[cfg(test)]
@@ -374,7 +378,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(PreStartup, interior_environment)
         .add_systems(Startup, stand_ins_on)
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
+        .init_resource::<FocusBodies>()
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
+        .add_systems(OnExit(WorldAlive), |mut aims: ResMut<FocusBodies>| aims.clear())
         .add_systems(Update, (orbit_lights, equip_player))
         .add_systems(Last, report_ready);
 }
@@ -401,6 +407,7 @@ fn spawn(
     mut images: ResMut<Assets<Image>>,
     mut physics: Option<ResMut<Physics>>,
     mut surfaces: ResMut<Surfaces>,
+    mut aims: ResMut<FocusBodies>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -408,6 +415,13 @@ fn spawn(
     let grid = images.add(grid_image());
     let mut palette: Vec<(Material, Handle<StandardMaterial>)> = Vec::new();
     let (mut bodies, mut props, mut triangles) = (0, 0, 0);
+    // What the player can aim at: each hook object's body, under the placement its def is indexed at (BG-240).
+    aims.clear();
+    let points = sf_level_bevy::points::points(level);
+    let aim = |i: usize, name: &str| {
+        let p = points.iter().find(|p| p.index == i)?;
+        Some(FocusBody { handle: ScriptHandle(p.placement.0), record: p.def.as_str().to_owned(), fallback: name.to_owned() })
+    };
     for (i, object) in level.objects.iter().enumerate() {
         let mut data = object.mesh();
         triangles += data.indices.len() / 3;
@@ -438,6 +452,9 @@ fn spawn(
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
+            if let Some(aim) = aim(i, &name) {
+                aims.insert(ws, id, aim);
+            }
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -461,7 +478,10 @@ fn spawn(
             let mesh = collision(object, &data, &mut surfaces.0);
             if let Some(shape) = MeshShape::new(&mesh) {
                 let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
-                physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
+                let id = physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC));
+                if let Some(aim) = aim(i, &name) {
+                    aims.insert(ws, id, aim);
+                }
                 bodies += 1;
             }
         }
@@ -496,9 +516,10 @@ fn spawn(
         info!("level {}: {dummies} dummies (training and sparring)", level.name);
     }
     info!(
-        "level {}: {} objects ({triangles} triangles), {bodies} static colliders, {props} props, {} actors, spawned in {:.2} ms (F11: player)",
+        "level {}: {} objects ({triangles} triangles), {bodies} static colliders, {props} props, {} to aim at, {} actors, spawned in {:.2} ms (F11: player)",
         level.name,
         level.objects.len(),
+        aims.len(),
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );

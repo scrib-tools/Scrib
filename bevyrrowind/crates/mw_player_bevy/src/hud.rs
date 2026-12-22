@@ -102,7 +102,7 @@ pub fn heading_degrees(forward: Vec3) -> Option<f32> {
 }
 
 /// A localized string, or `fallback` when the Fluent file lacks `key`.
-fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> String {
+pub(crate) fn localized(localizer: Option<&UiLocalizer>, key: &str, fallback: &str) -> String {
     match localizer {
         Some(l) if l.0.has(key) => l.0.format(key, None).into_owned(),
         _ => fallback.to_owned(),

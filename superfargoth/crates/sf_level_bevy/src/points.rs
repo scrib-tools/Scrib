@@ -5,7 +5,7 @@
 //! (`InteractionData::resolve`), and indexed again after every data rebuild (a dev build's live reload).
 //!
 //! A point has no body of its own: a host that finds the player's focus by a ray on bodies must tie the object's
-//! collider to [`Point::placement`] itself, or the player cannot aim at it.
+//! collider to [`Point::placement`] itself (its body is the one it made for object [`Point::index`]), or the player cannot aim at it.
 
 use std::sync::Arc;
 
@@ -22,6 +22,8 @@ use sf_world::PlacementId;
 /// One hook object: its placement id in the index, its frame and the def it names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
+    /// Which of the level's objects.
+    pub index: usize,
     pub placement: PlacementId,
     pub object: Frame,
     pub def: RecordId,
@@ -45,7 +47,7 @@ pub fn points(level: &Level) -> Vec<Point> {
         .filter_map(|(i, o)| {
             let def = o.interact.as_deref()?;
             let placement = PlacementId::from_key("level", format!("{}/interact/{i}", level.name).as_bytes());
-            Some(Point { placement, object: Frame { translation: o.at, rotation: o.rotation() }, def: RecordId::new(def) })
+            Some(Point { index: i, placement, object: Frame { translation: o.at, rotation: o.rotation() }, def: RecordId::new(def) })
         })
         .collect()
 }
