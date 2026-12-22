@@ -135,6 +135,9 @@ A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet r
 
 ## Ranged sheet (C8b)
 
+First step built (S1, 2026-12-22): the game picks a sheet per held weapon type from a data file (`combat-adapter.md` "Weapon
+classes as data"); bows still play the sword sheet. Draw, hold, loose and aim below are not built.
+
 - **Draw / charge** on the move (a `Heavy`-like hold, combat.md C3b): `MoveSpec.draw: Option<Draw { min_s, full_s, release:
   Hit(n) }>`; holding `Light` past `min_s` nocks, releasing fires with `strength = clamp((held − min_s) / (full_s − min_s))`
   (speed and damage scale); released before `min_s`: no shot, ammo kept (Skyrim, ER). `Guard` or `Dodge` cancels the draw.

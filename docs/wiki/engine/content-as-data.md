@@ -31,6 +31,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | States, when each applies, blends between them, body corrections (lean, look, feet) | none (a file each) | `bevyrrowind/base/animation/graphs/*.animgraph.ron` (words: `animation.md` "Short notation") |
 | Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |
 | The sword moveset (attacks, windows, costs), the sparring dummy's schedule | none (a file each) | `bevyrrowind/base/combat/movesets/sword_1h.ron`, `base/combat/sparring.ron` |
+| Which moveset and which draw and sheathe clips a held weapon type plays | none (a table; one more class = one more row) | `bevyrrowind/base/combat/weapon_classes.ron` |
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |

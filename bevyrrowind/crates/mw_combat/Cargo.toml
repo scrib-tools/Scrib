@@ -13,6 +13,8 @@ doctest = false
 # The shipped moveset and sparring files, for tests and viewers (`SWORD_1H`); the game reads them through the VFS.
 mw_base.workspace = true
 ron.workspace = true
+# The weapon class table (`weapon_classes`); in the graph through `sf_combat`.
+serde.workspace = true
 sf_action.workspace = true
 sf_combat.workspace = true
 # `windows`: the clip-window offsets are tunables (tunables.md).

@@ -149,6 +149,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
 
+**Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
+`base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types play the sword sheet) and waits for the
+running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
+chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
+
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.
 Own: mover, chooser, camera rig (Bevy has no character controller).

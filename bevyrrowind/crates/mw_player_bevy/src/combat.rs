@@ -18,7 +18,7 @@
 //!   shows no sheaths), and the graph's `stance` follows (`mw_actors_bevy` `feed_stance`).
 //! - **Draw and sheathe clips.** F starts a [`Stance::Changing`] (`sf_character::ReadyChange`)
 //!   timed by the baked clip ([`StanceClips`]: `base_anim`'s `WeaponOneHand` equip / unequip
-//!   sections, [`mw_combat::SWORD_1H_DRAW`]): the readiness flips at its `Equip Attach` /
+//!   sections, the held weapon's class): the readiness flips at its `Equip Attach` /
 //!   `Unequip Detach` key, not at the press. Gameplay time: [`advance_stance`] runs on the fixed
 //!   tick before the combat gate, so attacks stay withheld until a draw has played out and from
 //!   the first tick of a sheathe. The avatar plays the clip in the graph's `upper` (masked) slot
@@ -105,11 +105,70 @@ impl CombatRules for ModernRules {
     }
 }
 
-/// The player's compiled sheet (`None`: it didn't compile, the player has no combat). Health and
-/// fatigue are the character sheet's ([`crate::vitals`], stats.md S5).
+/// The sword sheet (`None`: it didn't compile, the player has no combat; NPC fighters and dummies fight by it) and
+/// the weapon classes the player's held weapon picks from. Health and fatigue are the character sheet's
+/// ([`crate::vitals`], stats.md S5).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct PlayerCombat {
     pub sheet: Option<CompiledSheet>,
+    /// The table's rows ([`mw_combat::weapon_classes::WeaponClasses::rows`]), the default first; empty without a sheet.
+    pub classes: Vec<ArmedClass>,
+}
+
+/// A weapon class ready to play: its compiled sheet, its draw and sheathe clips and their timing.
+#[derive(Clone, Debug)]
+pub struct ArmedClass {
+    pub row: mw_combat::weapon_classes::WeaponClass,
+    pub sheet: CompiledSheet,
+    pub clips: StanceClips,
+}
+
+impl PlayerCombat {
+    /// `sheet` and the classes of `clips`' files, their sheets cooked with `p`; a sheet that is missing or doesn't
+    /// compile (logged) is the sword's.
+    #[must_use]
+    pub fn new(sheet: Option<CompiledSheet>, clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Self {
+        let mut cooked = std::collections::HashMap::new();
+        for (name, text) in &clips.files.movesets {
+            if let Some(s) = compile_sheet(text, clips, p) {
+                cooked.insert(name, s);
+            }
+        }
+        let classes = sheet.iter().flat_map(|sword| {
+            clips.files.classes.rows().map(|row| ArmedClass {
+                row: row.clone(),
+                sheet: cooked.get(&row.sheet).unwrap_or(sword).clone(),
+                clips: StanceClips::from_clips(clips, row),
+            })
+        });
+        Self { classes: classes.collect(), sheet: sheet.clone() }
+    }
+
+    /// The class of a weapon type (the file's word): its row, else the default.
+    #[must_use]
+    pub fn class_of(&self, weapon_type: &str) -> usize {
+        self.classes.iter().skip(1).position(|c| c.row.types.iter().any(|t| t == weapon_type)).map_or(0, |i| i + 1)
+    }
+
+    /// The classes' sheets besides [`Self::sheet`], each once: they join the action rules and the movesets.
+    #[must_use]
+    pub fn class_sheets(&self) -> Vec<CompiledSheet> {
+        let mut out: Vec<CompiledSheet> = Vec::new();
+        for s in self.classes.iter().map(|c| &c.sheet) {
+            if self.sheet.as_ref().is_none_or(|own| own.key != s.key) && out.iter().all(|o| o.key != s.key) {
+                out.push(s.clone());
+            }
+        }
+        out
+    }
+}
+
+/// The weapon the player's moves and damage follow (on the body; [`arm`]): a change of the held weapon arrives here
+/// once the running move, draw or sheathe has ended. `class` indexes [`PlayerCombat::classes`].
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wielded {
+    pub weapon: Option<sf_records::RecordId>,
+    pub class: usize,
 }
 
 /// Which timing the Morrowind swings play (the feel gate's clip-source key, combat.md row C-G): AN34's
@@ -156,6 +215,8 @@ pub struct CombatTuning {
     pub poise: mw_combat::poise::PoiseParams,
     /// A knockdown blow's push per motion value, N·s ([`mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV`]; C2c).
     pub knockdown_impulse_per_mv: f32,
+    /// A hit deals the held weapon's own damage ([`mw_combat::modern::WEAPON_DAMAGE`]; `crate::defense`).
+    pub weapon_damage: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
     pub npc: mw_combat::npc::NpcParams,
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
@@ -178,6 +239,7 @@ impl Default for CombatTuning {
             accent: mw_combat::accent::AccentParams::default(),
             poise: mw_combat::poise::PoiseParams::default(),
             knockdown_impulse_per_mv: mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV.default_value(),
+            weapon_damage: mw_combat::modern::WEAPON_DAMAGE.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
             tint: mw_combat::tint::HitTintParams::default(),
@@ -274,6 +336,8 @@ pub fn read_tunables(
     }
     let mut next = *tuning;
     next.read_tunables(read);
+    let on = &mw_combat::modern::WEAPON_DAMAGE;
+    next.weapon_damage = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
     if next != *tuning {
         *tuning = next;
     }
@@ -324,9 +388,15 @@ pub fn retune_sheet(
     // The creature rigs built so far keep their rules (C6f).
     let rigs = rigs.as_deref().cloned().unwrap_or_default();
     let all: Vec<crate::SlotClip> = clips.0.slots.iter().chain(&rigs.clips).cloned().collect();
-    *rules = crate::rules_with_rigs(&clips.0.files, &all, Some(&sheet), &rigs.sheets);
-    data.movesets.insert(sheet.clone());
-    player.sheet = Some(sheet);
+    let next = PlayerCombat::new(Some(sheet.clone()), &clips.0, &tuning.cook_params());
+    let mut sheets = next.class_sheets();
+    for s in &sheets {
+        data.movesets.insert(s.clone());
+    }
+    sheets.extend(rigs.sheets);
+    *rules = crate::rules_with_rigs(&clips.0.files, &all, Some(&sheet), &sheets);
+    data.movesets.insert(sheet);
+    *player = next;
 }
 
 /// Copies [`CombatTuning`]'s hit feel switch into `HitFeelSettings`, its accent params into the avatar
@@ -387,9 +457,8 @@ impl Stance {
     }
 }
 
-/// The draw and sheathe clips' timing ([`mw_combat::SWORD_1H_DRAW`] and `_SHEATHE`, from the
-/// baked slot clips' text-key events); [`ReadyClip::INSTANT`] for a clip that isn't baked.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+/// A weapon class's draw and sheathe clips' timing (from the baked slot clips' text-key events); [`ReadyClip::INSTANT`] for a clip that isn't baked.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StanceClips {
     pub draw: ReadyClip,
     pub sheathe: ReadyClip,
@@ -402,10 +471,10 @@ impl Default for StanceClips {
 }
 
 impl StanceClips {
-    /// From `clips`: each clip's length and its attach (draw) or detach (sheathe) key. A clip
+    /// `row`'s clips from `clips`: each clip's length and its attach (draw) or detach (sheathe) key. A clip
     /// without the key moves the weapon halfway through (logged).
     #[must_use]
-    pub fn from_clips(clips: &PlayerClips) -> Self {
+    pub fn from_clips(clips: &PlayerClips, row: &mw_combat::weapon_classes::WeaponClass) -> Self {
         let timing = |slot: &str, event: &str| {
             let Some(c) = clips.slots.iter().find(|c| c.slot == slot) else {
                 info!("combat: no {slot} clip baked; the weapon pops in and out");
@@ -417,8 +486,8 @@ impl StanceClips {
             })
         };
         let out = Self {
-            draw: timing(mw_combat::SWORD_1H_DRAW, mw_anim::events::EQUIP_ATTACH),
-            sheathe: timing(mw_combat::SWORD_1H_SHEATHE, mw_anim::events::UNEQUIP_DETACH),
+            draw: timing(&row.draw, mw_anim::events::EQUIP_ATTACH),
+            sheathe: timing(&row.sheathe, mw_anim::events::UNEQUIP_DETACH),
         };
         info!(
             "combat: draw {:.2} s (attach at {:.2}), sheathe {:.2} s (detach at {:.2})",
@@ -462,8 +531,13 @@ pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
 
 /// [`load_sheet`] with the cook's params `p` (the live tunables, [`CombatTuning::cook_params`]).
 pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
+    compile_sheet(&clips.files.sword_1h, clips, p)
+}
+
+/// [`load_sheet_with`] for the sheet `text`.
+fn compile_sheet(text: &str, clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    let mut def = match mw_combat::parse_sheet(&clips.files.sword_1h) {
+    let mut def = match mw_combat::parse_sheet(text) {
         Ok(def) => def,
         Err(e) => {
             warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);
@@ -575,19 +649,31 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     }
     app.init_resource::<ModernRules>();
     register_tunables(app);
+    let combat = PlayerCombat::new(sheet.clone(), clips, &mw_combat::windows::WindowParams::default());
     if let Some(sheet) = &sheet {
-        let tracks = sockets(clips, sheet);
+        // The class sheets first: `sockets` makes one table, so its slots are every sheet's.
+        let mut every = sheet.clone();
+        let extra = combat.class_sheets();
+        every.slots.extend(extra.iter().flat_map(|s| s.slots.iter().cloned()));
+        let mut tracks = sockets(clips, &every);
+        for s in &extra {
+            if let Some(set) = hurt_limbs(clips).filter(|_| !tracks.is_empty()) {
+                tracks.set_limbs(s.key, set);
+            }
+        }
         let mut data = app.world_mut().get_resource_or_init::<CombatData>();
         data.sockets = tracks;
         data.movesets.insert(sheet.clone());
+        for s in extra {
+            data.movesets.insert(s);
+        }
         info!("combat: sheet {} with {} slots, {} moves", sheet.id, sheet.slots.len(), sheet.moves.moves.len());
         load_npc_tactics(app, sheet, &clips.files.tactics);
     }
     crate::vitals::add(app);
     crate::takeover::add(app);
     crate::npc_fighters::add(app);
-    app.insert_resource(PlayerCombat { sheet })
-        .insert_resource(StanceClips::from_clips(clips))
+    app.insert_resource(combat)
         .insert_resource(SheetClips(clips.clone()))
         .init_resource::<CombatTuning>()
         .init_resource::<PlayerView>()
@@ -699,16 +785,39 @@ fn toggle_gizmos(keys: Option<Res<bevy_input::ButtonInput<bevy_input::keyboard::
     }
 }
 
-/// A new player body gets its [`Combatant`] and [`Stance`]; the moveset stays set (a restored
-/// action state may lack it).
+/// A new player body gets its [`Combatant`] and [`Stance`]; the held weapon's class sets its moveset ([`Wielded`]) and
+/// it stays set (a restored action state may lack it). A changed weapon waits while a move of the old sheet, a draw or
+/// a sheathe runs.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn arm(
     mut commands: Commands,
     combat: Res<PlayerCombat>,
-    mut bodies: Query<(Entity, &mut ActionCharacter, Has<Combatant>), With<PlayerBody>>,
+    records: Option<Res<crate::defense::DefenseRecords>>,
+    dressed: crate::npc_fighters::Dressed,
+    mut bodies: Query<(Entity, &mut ActionCharacter, Option<&mut Combatant>, Option<&Stance>, Option<&mut Wielded>), With<PlayerBody>>,
 ) {
-    let Some(sheet) = &combat.sheet else { return };
-    for (entity, mut character, armed) in &mut bodies {
+    for (entity, mut character, combatant, stance, mut wielded) in &mut bodies {
+        let weapon = records.as_ref().and_then(|r| crate::defense::held_weapon(r.db(), dressed.of(entity)?.1));
+        let now = Wielded {
+            class: combat.class_of(weapon.map_or("none", |w| crate::defense::type_word(w.data.weapon_type))),
+            weapon: weapon.map(|w| sf_records::RecordId::new(&w.id)),
+        };
+        let busy = wielded.as_ref().and_then(|w| combat.classes.get(w.class)).is_some_and(|c| {
+            matches!(stance, Some(Stance::Changing(_))) || c.sheet.moves.moves.contains_key(&character.state.mov)
+        });
+        let playing = wielded.as_ref().filter(|_| busy).map_or(now.class, |w| w.class);
+        let Some(sheet) = combat.classes.get(playing).map(|c| &c.sheet) else { continue };
+        if !busy && wielded.as_ref().is_none_or(|w| **w != now) {
+            match wielded.as_mut() {
+                Some(w) => **w = now,
+                None => _ = commands.entity(entity).insert(now),
+            }
+        }
+        let armed = combatant.is_some();
+        if let Some(mut c) = combatant.filter(|c| c.fighter.moveset != sheet.key) {
+            c.fighter.moveset = sheet.key;
+            c.fighter.weapon = sheet.weapon;
+        }
         if character.state.mode.moveset != Some(sheet.key) {
             character.state.mode.moveset = Some(sheet.key);
         }
@@ -856,14 +965,15 @@ fn start_change(stance: &mut Stance, combatant: &mut Combatant, to: Readiness, c
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn ready_weapon(
     presses: Query<&ActionEvents, With<Action<ReadyWeaponAction>>>,
-    clips: Res<StanceClips>,
+    combat: Res<PlayerCombat>,
     rules: Option<Res<sf_action_bevy::ActionRules>>,
-    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter), With<PlayerBody>>,
+    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter, &Wielded), With<PlayerBody>>,
 ) {
     if !presses.iter().any(|e| e.contains(ActionEvents::START)) {
         return;
     }
-    for (mut stance, mut combatant, character) in &mut bodies {
+    for (mut stance, mut combatant, character, wielded) in &mut bodies {
+        let clips = combat.classes.get(wielded.class).map(|c| c.clips).unwrap_or_default();
         if upper_move(rules.as_deref(), character) {
             continue;
         }
@@ -909,11 +1019,12 @@ const STANCE_BLEND_OUT: f32 = 0.2;
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn play_stance(
     fixed: Res<Time<Fixed>>,
-    mut bodies: Query<(&Stance, &PlayerFeed, &mut StancePlay)>,
+    combat: Res<PlayerCombat>,
+    mut bodies: Query<(&Stance, &PlayerFeed, &mut StancePlay, &Wielded)>,
     mut animators: Query<&mut Animator>,
 ) {
     let ahead = fixed.overstep_fraction().clamp(0.0, 1.0) * fixed.timestep().as_secs_f32();
-    for (stance, feed, mut play) in &mut bodies {
+    for (stance, feed, mut play, wielded) in &mut bodies {
         let Some(mut a) = feed.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let want = match *stance {
             Stance::Changing(c) => Some((c.to, (c.elapsed + ahead).min(c.clip.length))),
@@ -926,7 +1037,8 @@ pub fn play_stance(
                 if let Some((slot, _)) = current {
                     a.instance.stop_slot(&asset.binding(), slot, STANCE_BLEND_OUT);
                 }
-                let name = if to == Readiness::Drawn { mw_combat::SWORD_1H_DRAW } else { mw_combat::SWORD_1H_SHEATHE };
+                let Some(row) = combat.classes.get(wielded.class).map(|c| &c.row) else { continue };
+                let name = if to == Readiness::Drawn { &row.draw } else { &row.sheathe };
                 let graph = &asset.graph;
                 let (Some(slot), Some(clip)) = (graph.slot(mw_graphs::names::slots::UPPER), graph.slot_clip(name)) else {
                     bevy_log::warn_once!("player avatar: the graph has no upper slot or no clip for {name}");
