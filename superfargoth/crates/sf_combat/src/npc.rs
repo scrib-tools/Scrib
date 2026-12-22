@@ -6,6 +6,7 @@
 //!
 //! - **Reach** per move ([`MoveReach`]): the timing comes from the compiled move ([`MoveReach::timing`]);
 //!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
+//!   A blade's sweep comes from the weapon in the fighter's hand ([`blade_reach`]), less `combat.npc.pick.reach_inset_m`.
 //!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both) and
 //!   `|bearing| ≤ arc / 2`.
 //! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
@@ -22,13 +23,16 @@
 
 use std::collections::BTreeMap;
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sf_action::{CharacterId, ClockTime, TICK_HZ, TagId, Tick};
 use sf_tunables::{Def, Net, Unit, def};
 
 use crate::npc_react::{ReactOdds, Reaction};
 use crate::react::Tier;
-use crate::sheet::MoveSpec;
+use crate::shape::{HurtSet, HurtShape, PosedLimbs, WeaponShape};
+use crate::sheet::{HitSource, MoveSpec};
+use crate::step::SocketSource;
 use crate::tokens::{TokenBook, TokenKind, TokenRequest, TokenTuning};
 
 pub const MEMORY_LEN: Def<u32> = def!(count "combat.npc.pick.memory_len" = 3)
@@ -67,6 +71,12 @@ pub const RING_MARGIN_M: Def<f32> = def!(float "combat.npc.ring_margin_m" = 1.5)
     .help("A waiting fighter circles this far outside its own best reach")
     .net(Net::Gameplay);
 
+pub const REACH_INSET_M: Def<f32> = def!(float "combat.npc.pick.reach_inset_m" = 0.2)
+    .range(0.0, 0.5)
+    .unit(Unit::Meters)
+    .help("A fighter swings once its target stands this far inside the reach measured from its own blade (it may turn or lean away while the swing runs)")
+    .net(Net::Gameplay);
+
 /// The duelist's steering scaffold (C6e `DuelistSteer`, removed when AI15/AI36 steer fighters): the stick share of
 /// its sidestep while it waits on its ring.
 pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.4)
@@ -94,7 +104,7 @@ pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Opt
 }
 
 /// The picker tunables of `f32` type.
-pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
+pub const TUNABLES: [&Def<f32>; 7] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M];
 
 /// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
 pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
@@ -109,6 +119,7 @@ pub struct PickTuning {
     pub habit_decay_s: f32,
     pub habit_min: f32,
     pub ring_margin_m: f32,
+    pub reach_inset_m: f32,
 }
 
 impl Default for PickTuning {
@@ -129,6 +140,7 @@ impl PickTuning {
             habit_decay_s: read(&HABIT_DECAY_S),
             habit_min: read(&HABIT_MIN),
             ring_margin_m: read(&RING_MARGIN_M),
+            reach_inset_m: read(&REACH_INSET_M),
         }
     }
 }
@@ -345,7 +357,7 @@ impl MoveGeometry {
     /// reaches nobody). `arc_deg` = twice the smaller side the points cover around straight ahead, plus `turn_deg`, at
     /// most a full turn. `None`: no point touches a body ahead.
     #[must_use]
-    pub fn measure(travel_m: f32, points: impl IntoIterator<Item = glam::Vec3>, radius_m: f32, body_m: f32, turn_deg: f32) -> Option<Self> {
+    pub fn measure(travel_m: f32, points: impl IntoIterator<Item = Vec3>, radius_m: f32, body_m: f32, turn_deg: f32) -> Option<Self> {
         let touch = radius_m.max(0.0) + body_m.max(0.0);
         let (mut far, mut lo, mut hi) = (f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
         for p in points {
@@ -368,6 +380,51 @@ impl MoveGeometry {
     }
 }
 
+/// The farthest centre distance straight ahead at which a move's blade touches `target` standing there and facing the
+/// attacker, m: the blade the fighter really holds (`weapon`, fitted to its item) along the move's baked track, against the
+/// very volumes a hit is tested on (the limbs at rest, else the capsule), so a dagger's swings are chosen from closer than a
+/// claymore's. `None`: no blade row, no baked track, or nothing touches ahead.
+#[must_use]
+pub fn blade_reach(spec: &MoveSpec, sockets: &dyn SocketSource, weapon: &WeaponShape, target: &HurtShape, limbs: Option<&HurtSet>) -> Option<f32> {
+    // tunables: const (sampling: steps per hit window, a swing's window is 5 to 15 ticks)
+    const STEPS: u16 = 16;
+    // tunables: const (numerical precision of the measured distance)
+    const PRECISION_M: f32 = 0.02;
+    let mut blades = Vec::new();
+    for hit in spec.hits.iter().filter(|h| h.source == HitSource::Blade) {
+        for i in 0..=STEPS {
+            let t = hit.start.0 + (hit.end.0.saturating_sub(hit.start.0)) * u32::from(i) / u32::from(STEPS);
+            let Some((slot, clip_t)) = spec.slot_at(ClockTime(t)) else { continue };
+            let Some(track) = sockets.socket(slot) else { continue };
+            blades.push((track.point(clip_t, weapon.a), track.point(clip_t, weapon.b)));
+        }
+    }
+    let scale = target.rig_scale.max(1e-3);
+    let mut posed = PosedLimbs::new();
+    if let Some(l) = limbs {
+        l.pose(&l.rest, Vec3::ZERO, std::f32::consts::PI, &mut posed);
+    }
+    // No body is touched farther out than its rim past the blade's farthest point.
+    let rim = |own: f32, (a, b, radius): &(Vec3, Vec3, f32)| own.max((a.with_y(0.0).length().max(b.with_y(0.0).length()) + radius) * scale);
+    let extent = if limbs.is_some() { posed.iter().fold(0.0, rim) } else { target.radius.max(target.head_radius) };
+    let far = blades.iter().map(|(p, q)| p.z.max(q.z)).filter(|z| z.is_finite()).fold(f32::NEG_INFINITY, f32::max) + weapon.radius + extent;
+    let touches = |d: f32| {
+        let at = Vec3::new(0.0, 0.0, d);
+        blades.iter().any(|&(p, q)| match limbs {
+            None => target.gap(at, std::f32::consts::PI, p, q, weapon.radius) <= 0.0,
+            Some(_) => HurtSet::nearest(&posed, (p - at) / scale, (q - at) / scale, weapon.radius / scale).is_some_and(|(g, ..)| g <= 0.0),
+        })
+    };
+    let mut d = far;
+    while d > 0.0 {
+        if touches(d) {
+            return Some(d);
+        }
+        d -= PRECISION_M;
+    }
+    None
+}
+
 impl Tactics {
     /// Parses a table (`Option` fields take a bare value; unknown fields, such as C6f's `phases`,
     /// are ignored for now).
@@ -384,10 +441,12 @@ impl Tactics {
         self.rows.iter().find(|r| r.mov == mov)
     }
 
-    /// A row move's reach: the compiled move's timing with its row's geometry (else the table's).
+    /// A row move's reach: the compiled move's timing with its row's geometry (else the table's, its sweep replaced by
+    /// `sweep_m` where the fighter's own blade was measured: [`blade_reach`] less the target's radius).
     #[must_use]
-    pub fn reach_of(&self, mov: &str, spec: &MoveSpec) -> MoveReach {
-        let g = self.row(mov).and_then(|r| r.reach).unwrap_or(self.geometry);
+    pub fn reach_of(&self, mov: &str, spec: &MoveSpec, sweep_m: Option<f32>) -> MoveReach {
+        let row = self.row(mov).and_then(|r| r.reach);
+        let g = row.unwrap_or(MoveGeometry { sweep_m: sweep_m.unwrap_or(self.geometry.sweep_m), ..self.geometry });
         MoveReach::of(spec, g.travel_m, g.sweep_m, g.arc_deg)
     }
 }

@@ -100,6 +100,8 @@ def kill(name, seconds=90, guard=False):
     while time.time() < end:
         if dead(name) > before:
             return True
+        if find('You have died'):
+            return False
         up = min((n for e in named(name) if e not in down and (p := place(e)) and (n := (math.dist(feet(), p), e, p))), default=None)
         if not up:
             return False

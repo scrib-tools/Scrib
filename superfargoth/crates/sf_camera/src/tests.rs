@@ -295,6 +295,10 @@ fn acquire_scores_cone_range_and_line_of_sight() {
     let list = [cand(1, 3.0, 8.0, true), cand(2, 0.2, 6.0, true), cand(3, 20.0, 1.0, true), cand(4, 0.0, 16.0, true), cand(5, 0.0, 3.0, false)];
     assert_eq!(acquire(o, 0.0, &list, &p), Some(2));
     assert_eq!(acquire(o, PI, &list, &p), None);
+    // At the character's side: on screen for the camera behind it, off the cone of its own eye.
+    let beside = [cand(7, 1.2, 0.3, true)];
+    assert_eq!(acquire(o, 0.0, &beside, &p), Some(7));
+    assert_eq!(acquire(o, 0.0, &beside, &LockParams { view_back: 0.0, ..p }), None);
     // Switching: from 2, screen right (toward -X at yaw 0) has nothing; left has 1.
     let wide = [cand(1, 3.0, 8.0, true), cand(2, 0.2, 6.0, true), cand(6, -4.0, 6.0, true)];
     assert_eq!(switch_target(o, 2, &wide, false, &p), Some(1));

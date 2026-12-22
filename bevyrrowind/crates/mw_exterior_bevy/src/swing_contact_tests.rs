@@ -771,6 +771,43 @@ fn bg123_landing_reach_without_step() {
     }
 }
 
+/// BG-454: from how far each held blade lands on a standing body, per attack, beside the reach a fighter counts on
+/// (`sf_combat::npc::blade_reach` less `combat.npc.pick.reach_inset_m`): a move is chosen up to that
+/// distance, so it must land there.
+#[test]
+#[ignore = "measurement: BG-454 where swings land against the measured reach, dagger to longsword (prints)"]
+fn bg454_where_each_blade_lands() {
+    let (Some(mut real), Some(content)) = (load(), mw_testkit::vanilla()) else { return };
+    let params = mw_player_bevy::feel::mover_params();
+    let hurt = HurtShape::from_capsule(params.radius, params.height);
+    let inset = sf_combat::npc::REACH_INSET_M.default_value();
+    let sheet = real.sheet.weapon;
+    for id in ["chitin dagger", "iron shortsword", "iron longsword"] {
+        let Some((_, blade)) = sword_blade(&content.vfs, &content.db, id, sheet) else {
+            println!("BG-454 {id}: no blade fit, the sheet's stays");
+            continue;
+        };
+        real.sheet.weapon = blade;
+        let mut table: std::collections::BTreeMap<String, (Vec<u32>, Vec<u32>)> = std::collections::BTreeMap::new();
+        for cm in (40..=180).step_by(10) {
+            #[allow(clippy::cast_precision_loss)]
+            let d = cm as f32 / 100.0;
+            for class in [ActionClass::Light, ActionClass::Heavy] {
+                for s in run(&real, class, d, true, false, 1.5) {
+                    let e = table.entry(s.mov.clone()).or_default();
+                    if s.contact.is_some() { e.0.push(cm) } else { e.1.push(cm) }
+                }
+            }
+        }
+        let tracks = sockets(&real);
+        for (mov, (landed, missed)) in &table {
+            let spec = &real.sheet.moves.moves[&real.sheet.rule_key(mov)];
+            let reach = sf_combat::npc::blade_reach(spec, &tracks, &blade, &hurt, tracks.limbs(real.sheet.key));
+            println!("BG-454 {id} (tip {:.2}) {mov}: counts on {:?} m (measured {reach:?}); landed from {landed:?}, missed from {missed:?} cm", blade.tip(), reach.map(|r| r - inset));
+        }
+    }
+}
+
 /// Each attack's blade in its root frame over its move (every 2 ticks, `*` = a hit window open): the clip time, the
 /// tip (x, y up, z ahead) and the reach toward a capsule straight ahead (the largest feet-to-feet distance at which a
 /// hurt capsule there touches the blade).

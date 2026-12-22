@@ -76,6 +76,7 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
   reach_max` and `|bearing| ≤ arc_deg / 2`.
+  As built (BG-454): a blade's reach comes from the held weapon and the target's limbs at run time (`blade_reach`), not from the table.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
   cooldown, `rules.can_start` true, row gates pass, token held or kind `None`, phase gate (boss phases).
 - **Weight** = `weight × Π bias(gate) × repeat_mult^(times in memory) × punish`. **Punish rule**: target in `Recovery {
