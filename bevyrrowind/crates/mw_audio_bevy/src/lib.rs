@@ -12,6 +12,7 @@
 //!   and audible.
 //! - Music ([`music`]): the moods of the `sf.audio.music` records, by whether somebody fights the player and whether the
 //!   player is dead.
+//! - Scripts ([`script_sound`]): the voice lines and tracks a script plays (`Say`, `StreamMusic`).
 //! - Footsteps: animated movers near the listener step on their clips' `SoundGen` text keys (the
 //!   graph's `footstep` events); movers without an animator fall back to a `StrideTimer`. The
 //!   sound follows the vanilla boots weight rule (`Footwear`).
@@ -28,6 +29,9 @@
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
 mod music;
+mod script_sound;
+
+pub use script_sound::end_script_sounds;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -109,6 +113,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
         );
     if let Some(db) = &db {
         music::add(app, db, vfs);
+        script_sound::add(app, db, vfs);
     }
     #[cfg(feature = "dev")]
     if let Some(db) = db {
@@ -432,10 +437,10 @@ pub mod voices {
     use bevy_tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
     use bevy_time::Time;
     use bevy_transform::components::GlobalTransform;
-    use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, ducking, voice_cue};
+    use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, voice_cue};
     use mw_rpg::{MwDialogue, voice_concept};
     use mw_walkers_bevy::greeting::Greeting;
-    use sf_audio_bevy::{AudioBank, AudioDucking, AudioSystems, CueInstance, PlaySound, Sound, SoundAt};
+    use sf_audio_bevy::{AudioBank, AudioSystems, CueInstance, PlaySound, Sound, SoundAt};
     use sf_character_bevy::{Character, CharacterPlacement};
     use sf_records::{RecordDb, RecordId};
     use sf_rpg::ActorKey;
@@ -514,7 +519,7 @@ pub mod voices {
         decoding: Vec<(String, Task<Envelope>)>,
     }
 
-    /// Needs `SfAudioPlugin` (the bank with `mw_audio`'s voice cues, the ducker) first.
+    /// Needs `SfAudioPlugin` (the bank with `mw_audio`'s voice cues) first.
     pub struct VoicePlugin {
         pub db: Arc<RecordDb>,
     }
@@ -530,11 +535,6 @@ pub mod voices {
             };
             let rules = VoiceRules::from_db(&self.db);
             info!("audio: NPC voices on ({rules:?})");
-            if let Some(mut ducker) = app.world_mut().get_resource_mut::<AudioDucking>() {
-                for rule in ducking() {
-                    ducker.0.add_rule(rule);
-                }
-            }
             app.insert_resource(VoiceContent { db: Arc::clone(&self.db), dialogue })
                 .insert_resource(Director(VoiceDirector::new(rules, 0x5eed)))
                 .insert_resource(BarkPresenter)
@@ -555,6 +555,18 @@ pub mod voices {
     /// (`mw_rpg_bevy::dialogue::key`).
     pub fn key(e: Entity, placement: Option<&CharacterPlacement>) -> ActorKey {
         placement.map_or(ActorKey(u128::from(e.to_bits())), |p| ActorKey(p.0.0))
+    }
+
+    /// The line a script makes `e` speak is its line like any other: its mouth moves with it, and no other one starts over it.
+    pub(crate) fn script_line(commands: &mut Commands, e: Entity, actor: ActorKey, cue: RecordId, path: String) {
+        commands.queue(move |world: &mut World| {
+            let Some(mut director) = world.get_resource_mut::<Director>() else { return };
+            director.0.begin(actor);
+            world.resource_mut::<Saying>().0.insert(e, actor);
+            if let Ok(mut speaker) = world.get_entity_mut(e) {
+                speaker.insert((Speaking { cue, path, elapsed: 0.0, heard: false }, LipSync::default()));
+            }
+        });
     }
 
     #[allow(clippy::needless_pass_by_value)]
@@ -761,6 +773,8 @@ pub mod voices {
 #[cfg(test)]
 mod music_tests;
 #[cfg(test)]
+mod script_sound_tests;
+#[cfg(test)]
 mod door_tests;
 
 #[cfg(all(test, feature = "dev"))]
@@ -856,6 +870,7 @@ mod tests {
             .add_plugins(VoicePlugin { db: Arc::clone(db) })
             .init_resource::<Cues>()
             .add_systems(Update, hear.after(sf_audio_bevy::AudioSystems));
+        script_sound::duck_music(&mut app);
         // An eye 1.6 m above the floor the NPCs stand on.
         let eye = Transform::from_xyz(0.0, 1.6, 0.0);
         app.world_mut().spawn((SpatialListener::new(0.2), eye, GlobalTransform::from(eye)));

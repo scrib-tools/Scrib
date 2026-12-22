@@ -1,4 +1,4 @@
-//! What the host binds: the music's tunables.
+//! What the host binds: the music's and the scripts' tunables.
 
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 
@@ -28,5 +28,10 @@ pub const MUSIC_MIN_HOLD_S: Def<f32> = def!(float "audio.music.min_hold_s" = 0.0
     .help("A mood's music plays at least this long before another mood's replaces it (0: at once)")
     .source(Source::Guess);
 
+/// `audio.script.enabled`: the switch of the voice lines and tracks a script plays.
+pub const SCRIPT_SOUND: Def<bool> = def!(bool "audio.script.enabled" = false)
+    .help("Voice lines and music that a script plays are heard (off until the owner passed it: a line shows as text only)")
+    .source(Source::Guess);
+
 /// This crate's tunables, for the plugin and the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&MUSIC_BATTLE, &MUSIC_BATTLE_HOLD_S, &MUSIC_CROSSFADE_S, &MUSIC_MIN_HOLD_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&MUSIC_BATTLE, &MUSIC_BATTLE_HOLD_S, &MUSIC_CROSSFADE_S, &MUSIC_MIN_HOLD_S, &SCRIPT_SOUND];

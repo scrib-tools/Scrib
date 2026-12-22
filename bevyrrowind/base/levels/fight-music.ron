@@ -1,4 +1,4 @@
-// Synthetic test level (docs/specs/test-levels.md): the music of a fight (superfargoth audio.md "Moods"; visual check AU-7).
+// Synthetic test level (docs/specs/test-levels.md): the music of a fight and what scripts play (superfargoth audio.md "Moods", "Scripts"; visual checks AU-7, AU-8).
 // Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player starts 6 m in front of a guard the game's own AI
 // drives, with a sword in the hand (F draws it). Open with `bevyrrowind scene level-fight-music`.
 (

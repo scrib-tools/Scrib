@@ -31,7 +31,7 @@ is an event and an `info!` line.
   the script runtime plays them); footsteps by boots weight class; a music folder's tracks via the VFS (`vfs_tracks`); NPC voices (`voice.rs`): INFO selection, idle chatter timing (quiet while a greeting is in progress),
   lip-sync envelope. The greeting itself (when to say Hello, stop, turn) is the walkers'
   (`mw_walkers_bevy/src/greeting.rs`, MA4c2), not `voice.rs`.
-- **Game glue** (`mw_audio_bevy::add`, `lib.rs:79`, called at `mw_exterior_bevy/src/exterior.rs:226`): listener on the
+- **Game glue** (`mw_audio_bevy::add`, `lib.rs:83`, called at `mw_exterior_bevy/src/exterior.rs:288`): listener on the
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
   cell's near level and unloaded with it (`emitter_census` logs counts); music (below); footsteps from clip
   `SoundGen` text keys (graph `footstep` events; walkers and action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`; a swing door's open or close sound on each toggle
@@ -41,8 +41,13 @@ is an event and an `info!` line.
   player is dead (`sf_death_bevy::Dead`); `sf_audio_bevy/src/mood.rs` `choose` asks for the mood. A fighter is an `AiCombat` on the
   player that is neither `Dormant` nor dead: only `decide_combat` removes `AiCombat`, and it skips dormant bodies, so corpses and
   those left behind keep it. A knocked-down enemy is dormant too: past the 5 s hold its fight's music stops until it is up.
-- **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:492`): NPC voices (the Hello the walker greeting asks
-  for, answered by `say_hellos` `lib.rs:547` on the fixed tick; idle chatter, `SayVoice`, `LipSync`), NPC boots.
+- **Scripts** (`mw_audio_bevy/src/script_sound.rs`): a script's `Say` plays on its speaker (an actor by its key; the player: not
+  positional) and cuts that speaker's old line; the file joins the bank on demand, as mp3 or wav whatever the name says.
+  `StreamMusic` is `MusicPlayer::play_now`: a crossfade, then no mood until the track ends, cannot load, or `clear_now` (a loaded
+  game, the main menu, the switch turned off). Speech ducks music in every build. In `dev`, the line is the speaker's `Speaking` too:
+  lip sync, and no bark over it.
+- **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:523`): NPC voices (the Hello the walker greeting asks
+  for, spoken by `present_lines` `lib.rs:628`; idle chatter, `SayVoice`, `LipSync`), NPC boots.
   Without them no NPC greets (nobody can say Hello). Gated until the owner hears them (visual-checks AU-3..AU-5).
 
 ## Bevy features used
@@ -51,12 +56,14 @@ is an event and an `info!` line.
 ## Switches and counters
 Volume sliders via the options screen (audio page). Log lines per start/stop; `emitter_census`. No `--off` part for
 audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_hold_s,crossfade_s,min_hold_s}`. Test scene
-`level-fight-music` (AU-7), log line `audio: music <path>`.
+`level-fight-music` (AU-7, AU-8), log line `audio: music <path>`. `audio.script.enabled` (off): what scripts play; log
+`audio: a script says <path>`, `no file` when it is missing. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
-Script `Say` and `StreamMusic` are not heard yet (BG-146). Interior `AmbienceLayers` "cell" beds
+Script lines and tracks are off in the game (AU-8). `SayDone` always says done, `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
+A script's line comes from the speaker's feet, as every voice does (OpenMW: its head). Interior `AmbienceLayers` "cell" beds
 are missing (not built, a follow-up); any pack with interiors needs them. Voices are dev-only. No reverb or
 occlusion in the code reviewed here.
 
 ## Specs
-`superfargoth/docs/specs/audio.md` ("Moods"), [ledger](../../ledger/audio.md), `video.md` (movie bus).
+`superfargoth/docs/specs/audio.md` ("Moods", "Scripts"), [ledger](../../ledger/audio.md), `video.md` (movie bus).

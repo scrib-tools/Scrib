@@ -33,6 +33,15 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
   character (a hybrid); research and pick in `audio` spec before changing.
 - Status: known bug (owner pass 2026-10-30).
 
+### AU-8: A script's voice lines and music are heard (`scene level-fight-music`, with `--sound`)
+- Kind: test level. Panel (Insert), section Script: buttons let the guard speak, you speak, a track play; the switch.
+- Asks: does the guard's voice come from the guard, and yours from no direction; does a second press start the line again; does
+  the track play on through a fight, and does other music come back after it?
+- Log: `audio: a script says sound/vo/...`, `audio: music music/special/mw_triumph.mp3`; `no file ...` if a file is not there.
+- Reach: the rules, the switch and the buttons' lines are tested headless (`mw_audio_bevy` `script_sound_tests`,
+  `fight_music_tests`). Not checked: that the install has the three files the buttons name, and the scene itself was not run.
+- Status: awaiting owner.
+
 ### AU-7: Battle music starts and ends with a fight (`scene level-fight-music`, with `--sound`)
 - Kind: test level. Start 6 m from a guard; F draws the sword, strike the guard until it fights back, kill it; again, and
   let it kill you. Panel (Insert): on / off, how long it plays on, crossfade. Needs Morrowind's `Music` folder.

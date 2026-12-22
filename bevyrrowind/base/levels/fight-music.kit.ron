@@ -8,12 +8,24 @@ Kit(
       Slider( id: "crossfade", label: "Crossfade", tunable: "audio.music.crossfade_s", min: 0, max: 30, step: 0.5, unit: "s" ),
       Slider( id: "min-hold", label: "Each mood plays at least", tunable: "audio.music.min_hold_s", min: 0, max: 120, step: 5, unit: "s" ),
     ]),
+    // "console <line>" runs the line as typed in the console. The files are Morrowind's own.
+    ( name: "Script", rows: [
+      Toggle( id: "script", label: "What a script plays is heard", tunable: "audio.script.enabled" ),
+      Button( id: "track", label: "A script plays a track", action: "console StreamMusic \"Special\\MW_Triumph.mp3\"" ),
+      Button( id: "guard-says", label: "A script makes the guard speak", action: "console \"hlaalu guard\"->Say \"Vo\\d\\m\\Hlo_DM001.mp3\" \"(the guard speaks)\"" ),
+      Button( id: "you-say", label: "A script makes you speak", action: "console player->Say \"Vo\\d\\m\\Idl_DM001.mp3\" \"(you speak)\"" ),
+    ]),
   ],
   checks: [
     ( id: "AU-7", look_for: "F draws the sword; strike the guard until it fights, then kill it; again, and let it kill you", questions: [
       "Does the music change to battle music soon after the guard starts to fight?",
       "Does it go back to calm music a few seconds after the guard is dead, without a hard cut?",
       "When you die, does the death music play once?",
+    ]),
+    ( id: "AU-8", look_for: "Script buttons: let the guard speak and walk around it, press again while it speaks, speak yourself; then the track, and strike the guard while it plays", questions: [
+      "Does the guard's voice come from the guard, and yours from no direction?",
+      "Does a second press cut the guard's line and start it again?",
+      "Does the script's track play on through the fight, and does other music come back after it ends?",
     ]),
   ],
 )

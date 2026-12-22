@@ -325,10 +325,13 @@ pub fn vfs_tracks(vfs: &sf_vfs::Vfs, dir: &str) -> Vec<String> {
     tracks
 }
 
+/// The file a sound path names, as mp3 or wav whatever the path says (Bethesda turned files into mp3 and left the names).
+pub fn vfs_file(vfs: &sf_vfs::Vfs, raw: &str) -> Option<String> {
+    let path = sf_vfs::VfsPath::new(raw).ok()?;
+    vfs.resolve_preferring(&path, &["mp3", "wav"]).map(|(p, _)| p.as_str().to_owned())
+}
+
 /// [`build`] over a VFS (wav or mp3 alternates, as the weather bank).
 pub fn vfs_sounds(db: &RecordDb, vfs: &sf_vfs::Vfs) -> MwSounds {
-    build(db, |raw| {
-        let path = sf_vfs::VfsPath::new(raw).ok()?;
-        vfs.resolve_preferring(&path, &["mp3", "wav"]).map(|(p, _)| p.as_str().to_owned())
-    })
+    build(db, |raw| vfs_file(vfs, raw))
 }

@@ -112,6 +112,15 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   has none) and keeps moods in records. No layers or stingers (Wwise, FMOD): a later step.
   Decided by the agents, owner to confirm: one switch for fight and death, the 5 s hold, the death track over a fight's, then
   whatever applies; only fights against the player count.
+- **Scripts** (2026-12-22; `MusicPlayer::play_now`, `clear_now`, `playing_now`): a script's track crossfades in over whatever plays
+  and holds the moods until it ends, cannot be played or is cleared; the mood wanted then fades in. Only another such track
+  replaces it. A script's voice line is a cue on the Voice bus at its speaker, one per speaker, the newest wins. The game resolves
+  both (`mw_audio_bevy/src/script_sound.rs`), `audio.script.enabled` (off) switches both. Compared with OpenMW
+  (`apps/openmw/mwsound/soundmanagerimp.cpp` at 4e718b50): the same rules. Its playlists, the death track among them, cannot
+  interrupt a script's music (`streamMusic`, `MusicType::MWScript`; Lua always streams as `Normal`), `clear` ends it at a load, `say`
+  stops the speaker's old line and a missing file does not. It fades the old track out before the new one starts; ours crossfades.
+  Decided by the agents, owner to confirm: a script's track plays on through a fight and the player's death (the death track comes
+  after it); one switch for lines and tracks; the crossfade.
 - **Footsteps** (`sf_audio::FootstepMap`, `StrideTimer`): (animation event, surface tag) -> cue,
   falling back to the event's any-surface entry; event names come from animation text keys /
   notifies, surface tags from the host's ground query; both are content strings. `StrideTimer` is

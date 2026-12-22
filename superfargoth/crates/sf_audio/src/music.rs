@@ -1,6 +1,6 @@
 //! Music player (audio.md "Music"): playlists keyed by a generic mood tag ("explore", "battle",
 //! whatever the content defines), shuffle without repeats, crossfade on a mood change and the
-//! next track when one ends. Pure state machine: the host plays the commands and reports ends.
+//! next track when one ends. A track asked for by name ([`MusicPlayer::play_now`]) holds the moods until it ends. Pure state machine: the host plays the commands and reports ends.
 
 use std::collections::HashMap;
 
@@ -42,6 +42,8 @@ pub struct MusicPlayer {
     playlists: HashMap<String, Playlist>,
     wanted: Option<String>,
     playing: Option<String>,
+    /// The voice of the [`Self::play_now`] track, until it ends.
+    now: Option<MusicVoiceId>,
     voices: Vec<Playing>,
     next_id: MusicVoiceId,
     since_switch_s: f32,
@@ -60,6 +62,7 @@ impl MusicPlayer {
             playlists: HashMap::new(),
             wanted: None,
             playing: None,
+            now: None,
             voices: Vec::new(),
             next_id: 0,
             since_switch_s: 0.0,
@@ -107,7 +110,29 @@ impl MusicPlayer {
         }
     }
 
-    /// The mood currently playing (or fading in).
+    /// Crossfades to the one track `path`, over any mood and any track asked for before. The moods wait until it ends, cannot
+    /// play or is [cleared](Self::clear_now); then the one wanted at that moment fades in.
+    pub fn play_now(&mut self, path: &str) {
+        self.drop_unstarted();
+        self.fade_out();
+        self.playing = None;
+        self.now = Some(self.start_track(path.to_owned(), 0.0));
+    }
+
+    /// Fades the [`Self::play_now`] track out; the moods go on. Without one nothing happens.
+    pub fn clear_now(&mut self) {
+        if self.now.take().is_some() {
+            self.drop_unstarted();
+            self.fade_out();
+        }
+    }
+
+    /// The [`Self::play_now`] track that holds the moods.
+    pub fn playing_now(&self) -> Option<&str> {
+        self.voices.iter().find(|v| Some(v.id) == self.now).map(|v| v.path.as_str())
+    }
+
+    /// The mood currently playing (or fading in); `None` while a [`Self::play_now`] track plays.
     pub fn playing(&self) -> Option<&str> {
         self.playing.as_deref()
     }
@@ -123,6 +148,9 @@ impl MusicPlayer {
         let was_current = self.voices[i].target > 0.0;
         self.voices.remove(i);
         self.out.push(MusicCommand::Stop { voice });
+        if self.now == Some(voice) {
+            self.now = None;
+        }
         if was_current && let Some(tag) = self.playing.clone() {
             match self.playlists.get_mut(&tag).filter(|l| l.once) {
                 Some(list) => {
@@ -155,10 +183,8 @@ impl MusicPlayer {
         self.since_switch_s += dt.max(0.0);
         let held = self.playing.is_none() || self.wanted.is_none() || self.since_switch_s >= self.min_hold_s;
         let playable = self.wanted.as_deref().is_none_or(|tag| self.can_play(tag));
-        if self.wanted != self.playing && held && playable {
-            for v in &mut self.voices {
-                v.target = 0.0;
-            }
+        if self.now.is_none() && self.wanted != self.playing && held && playable {
+            self.fade_out();
             self.playing.clone_from(&self.wanted);
             self.since_switch_s = 0.0;
             if let Some(tag) = self.wanted.clone() {
@@ -177,6 +203,31 @@ impl MusicPlayer {
         });
         self.out.extend(stops);
         std::mem::take(&mut self.out)
+    }
+
+    /// Forgets the tracks the host was not told of yet: started and stopped in one go, it would never find them to stop.
+    fn drop_unstarted(&mut self) {
+        let out = std::mem::take(&mut self.out);
+        for c in out {
+            match c {
+                MusicCommand::Start { voice, .. } => self.voices.retain(|v| v.id != voice),
+                stop @ MusicCommand::Stop { .. } => self.out.push(stop),
+            }
+        }
+    }
+
+    fn fade_out(&mut self) {
+        for v in &mut self.voices {
+            v.target = 0.0;
+        }
+    }
+
+    fn start_track(&mut self, path: String, level: f32) -> MusicVoiceId {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        self.voices.push(Playing { id, path: path.clone(), level, target: 1.0 });
+        self.out.push(MusicCommand::Start { voice: id, path });
+        id
     }
 
     fn start(&mut self, tag: &str, level: f32) {
@@ -198,11 +249,8 @@ impl MusicPlayer {
         }
         let Some(track) = list.bag.pop() else { return };
         list.last = Some(track);
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1);
         let path = list.tracks[track].clone();
-        self.voices.push(Playing { id, path: path.clone(), level, target: 1.0 });
-        self.out.push(MusicCommand::Start { voice: id, path });
+        self.start_track(path, level);
     }
 }
 
@@ -337,6 +385,61 @@ mod tests {
         // It ends as ever: its own mood's next track.
         p.finished(explore);
         assert!(started(&p.tick(0.1))[0].1.starts_with('e'));
+    }
+
+    #[test]
+    fn play_now_holds_moods_until_it_ends() {
+        let mut p = player();
+        p.request(Some("explore"));
+        let explore = started(&p.tick(0.0))[0].0;
+        p.tick(MUSIC_FADE_S);
+        p.play_now("song.mp3");
+        let song = started(&p.tick(MUSIC_FADE_S / 2.0))[0].0;
+        let levels: HashMap<_, _> = p.voices().collect();
+        assert!((levels[&explore] - 0.5).abs() < 1e-5 && (levels[&song] - 0.5).abs() < 1e-5, "a crossfade: {levels:?}");
+        // The old mood's track ending meanwhile starts no other; a wish and new playlists wait.
+        p.finished(explore);
+        p.request(Some("battle"));
+        p.clear_playlists();
+        p.set_playlist("battle", vec!["b1.mp3".into()]);
+        for _ in 0..5 {
+            assert!(started(&p.tick(MUSIC_FADE_S)).is_empty());
+            assert_eq!((p.playing(), p.playing_now()), (None, Some("song.mp3")));
+        }
+        p.finished(song);
+        let c = p.tick(0.1);
+        assert!(c.contains(&MusicCommand::Stop { voice: song }));
+        assert_eq!(started(&c)[0].1, "b1.mp3");
+        assert_eq!((p.playing(), p.playing_now()), (Some("battle"), None));
+    }
+
+    #[test]
+    fn a_newer_track_replaces_and_a_cleared_or_broken_one_gives_the_mood_back() {
+        let mut p = player();
+        // Both before a tick: the host never hears of the first.
+        p.play_now("a.mp3");
+        p.play_now("b.mp3");
+        assert_eq!(p.tick(0.1), [MusicCommand::Start { voice: 1, path: "b.mp3".into() }]);
+        assert_eq!(p.voices().count(), 1);
+        p.play_now("c.mp3");
+        assert_eq!(started(&p.tick(MUSIC_FADE_S)), [(2, "c.mp3")]);
+        assert_eq!(p.voices().collect::<Vec<_>>(), [(2, 1.0)]);
+
+        p.request(Some("explore"));
+        p.clear_now();
+        assert!(started(&p.tick(0.1))[0].1.starts_with('e'));
+        assert_eq!((p.playing(), p.playing_now()), (Some("explore"), None));
+
+        p.play_now("broken.mp3");
+        let broken = started(&p.tick(0.1))[0].0;
+        p.failed(broken);
+        assert!(started(&p.tick(0.1))[0].1.starts_with('e'));
+        p.play_now("a.mp3");
+        p.clear_now();
+        assert!(started(&p.tick(0.1))[0].1.starts_with('e'), "never heard of");
+        p.clear_now();
+        assert_eq!(p.playing(), Some("explore"), "nothing to clear");
+        assert!(p.voices().any(|(_, level)| level > 0.0));
     }
 
     #[test]
