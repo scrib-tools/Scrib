@@ -24,8 +24,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
-- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit; art buttons when VFS has
-  `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
+- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit, as text at the lower left; sizes and
+  colours are the `--menu-*` tokens of the theme sheet (vh). One focus for keys, pad and a moving mouse (class `focused`, marker). `menu_*.dds` buttons
+  only under a `ui.theme` record with `menu_art: true` (none ships). `MainMenuEntry::detail` is a second line (Continue does not fill it yet); backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in

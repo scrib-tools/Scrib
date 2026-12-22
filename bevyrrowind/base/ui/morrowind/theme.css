@@ -113,36 +113,76 @@
 /* ---------------------------------------------------------------- dialogue window */
 
 /* ---------------------------------------------------------------- main menu
-   OpenMW's title menu (`mainmenu.cpp`; research openmw-ui-look-2026-11-11.md §2): no window or
-   frame, a column of image buttons centred and 24 px off the bottom. An `.image` entry shows its
-   `menu_<id>.dds` art stretched to 128x64 (HD art scales down to it); the art carries 16 px of
-   transparent padding, so neighbours overlap by 16 px (a 48 px step). Entries without art
-   (Continue, or a missing file) are text centred in the same 128 px column. The version text is
-   bottom-right in OpenMW's 280x50 box, right-aligned, black shadow. */
+   Text at the lower left over a drawn background, sharp at any size. Sizes are in vh and only here: 1vh = 10.8 px of a
+   1080 px high screen. The scrim keeps the text readable over any picture: solid behind the column, then clear. An entry
+   shows its `menu_<id>.dds` art (`.image`) only under a theme with `menu_art`. */
+
+:root {
+    --menu-entry-size: 3.7vh;
+    --menu-entry-pitch: 5.56vh;
+    --menu-detail-size: 2.6vh;
+    --menu-version-size: 2.04vh;
+    --menu-side: 8.9vh;
+    --menu-bottom: 5vh;
+    --menu-column: 60vh;
+    --menu-quiet: rgb(186, 176, 156);
+    --menu-focus: rgb(255, 250, 238);
+    --menu-mark: rgb(223, 201, 159);
+    --menu-scrim: rgba(8, 8, 12, 0.84);
+    --menu-clear: rgba(8, 8, 12, 0);
+    --menu-back-low: rgb(9, 9, 12);
+    --menu-back-high: rgb(38, 35, 34);
+}
 
 .sf-main-menu {
+    align-items: flex-start;
     justify-content: flex-end;
-    padding-bottom: 24px;
+    padding: 0px 0px var(--menu-bottom) var(--menu-side);
+    background-image: linear-gradient(to top, var(--menu-back-low), var(--menu-back-high));
+}
+
+.sf-main-menu-scrim {
+    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-clear) 110vh);
 }
 
 .sf-main-menu-entries {
     background-color: transparent;
     padding: 0px;
     row-gap: 0px;
-    min-width: 0px;
-    align-items: center;
+    width: var(--menu-column);
+    align-items: stretch;
 }
 
 .sf-main-menu-entry {
-    width: 128px;
+    flex-direction: column;
     justify-content: center;
-    align-items: center;
+    align-items: flex-start;
+    min-height: var(--menu-entry-pitch);
+    padding: 0px 0px 0px 2vh;
+    color: var(--menu-quiet);
+    font-size: var(--menu-entry-size);
 }
 
-.sf-main-menu-entry.image {
-    height: 64px;
-    padding: 0px;
-    margin-top: -16px;
+/* The mouse moves the focus, so only the focused entry is lit: a pointer left on another one lights nothing. */
+.sf-main-menu-entry:hover,
+.sf-main-menu-entry:focus-visible {
+    color: var(--menu-quiet);
+}
+
+.sf-main-menu-entry.focused,
+.sf-main-menu-entry.focused:hover,
+.sf-main-menu-entry.focused:focus-visible {
+    color: var(--menu-focus);
+}
+
+.sf-main-menu-marker {
+    width: 0.4vh;
+    background-color: var(--menu-mark);
+}
+
+.sf-main-menu-detail {
+    color: var(--menu-quiet);
+    font-size: var(--menu-detail-size);
 }
 
 .sf-main-menu-entry-image {
@@ -151,11 +191,10 @@
 }
 
 .sf-main-menu-version {
-    right: 0px;
-    bottom: 0px;
-    width: 280px;
-    height: 50px;
-    text-align: right;
+    right: var(--menu-side);
+    bottom: var(--menu-bottom);
+    color: var(--menu-quiet);
+    font-size: var(--menu-version-size);
     text-shadow: 1px 1px black;
 }
 

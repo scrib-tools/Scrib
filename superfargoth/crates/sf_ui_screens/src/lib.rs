@@ -214,6 +214,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(map_screen::on_map_drag)
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(main_menu::on_main_menu_part)
+            .add_observer(main_menu::on_main_menu_point)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
             .add_observer(options::on_options_checkbox)

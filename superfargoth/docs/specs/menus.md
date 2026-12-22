@@ -112,6 +112,14 @@ to Frontend. The save screen opens over the main menu (`DeferLoads` → `LoadCho
   video.md), `title_image` an optional title image from the same hook.
 - Menu music: the pack names a cue (`MenuMusic`), played on the music bus in `Frontend`.
 
+*As built (2026-12-22; decided by the agents, owner to confirm):* entries are the theme's text, a column at the lower left, 40 px
+of 1080 lines at a 60 px pitch, 96 px from the side and 54 from the bottom, in vh: sharp at any size. Pictures of words are for a
+theme that asks (`ThemeDef::menu_art`). Exactly one entry is lit (full bright and a marker); a moving mouse takes the focus, one at
+rest does not. Quiet and lit text keep 4.5:1 on the scrim even over white (XAG 102 as quoted in third-party notes, github.com/RoyalNoob/game-ui-design-skill).
+OpenMW draws `menu_<id>.dds` 64 units high in a centred column and has no Continue (`apps/openmw/mwgui/mainmenu.cpp`).
+Without a picture or video the theme's gradient shows. Not built: the candidate records with a sharp width, the Automatic / Drawn /
+Original setting, `contain` for 4:3 media, Continue's second line and picture.
+
 ### 3. Intro videos and loading screen
 
 - Intro list from the adapter (`IntroVideos`: ordered paths), played in `Boot`, each skippable (Confirm, Back,

@@ -20,7 +20,7 @@
 //!   Options, Quit. Continue and Load are listed only while a single-player save of any world
 //!   exists (`OpenMW` hides `loadgame` rather than disabling it; checked at open and again when the
 //!   save/load screen closes, a delete may have emptied it). No Credits (no credits screen yet).
-//! - **Art** (look pass L2, `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
+//! - **Art**, only under a theme whose record says `menu_art` (else every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
 //!   Continue (ours, no art) stays text. The version text (`Bevyrrowind <version>`) sits
@@ -58,7 +58,7 @@ use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyReques
 
 use crate::phase::LoadingSave;
 use sf_ui::{BackdropCandidate, BackdropKind, UiRegistry, cover_size, resolve_backdrop};
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettings, UiSettingsStore};
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
 use sf_video_bevy::{VideoFinished, VideoPlayer, VideoSystems};
@@ -239,11 +239,13 @@ fn open_main_menu(
     storage: Option<Res<SaveStorage>>,
     config: Option<Res<SaveConfig>>,
     backdrop: (Res<MenuBackdropCandidates>, Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    look: Option<Res<UiSettings>>,
 ) {
+    let wants_art = look.is_some_and(|l| registry.0.theme(l.theme.as_str()).is_some_and(|t| t.def.menu_art));
     let saves = any_save(storage.as_deref(), config.as_deref());
     let (candidates, vfs, assets) = backdrop;
     let art = match (vfs.as_deref(), assets.as_deref()) {
-        (Some(vfs), Some(assets)) => MenuArt::find(&vfs.0, assets),
+        (Some(vfs), Some(assets)) if wants_art => MenuArt::find(&vfs.0, assets),
         _ => MenuArt::default(),
     };
     let screen = MainMenuScreen::new(model(localizer.as_deref(), saves, &art));
@@ -1046,10 +1048,22 @@ pub(crate) mod tests {
 
     /// A release start over an in-memory VFS of `files`; `video`: with the video players.
     fn release_with_vfs(files: &[(&str, &[u8])], video: bool) -> App {
+        release_with_theme(files, video, "[]")
+    }
+
+    /// The same under the theme `made_up` of `themes` (RON records).
+    fn release_with_theme(files: &[(&str, &[u8])], video: bool, themes: &str) -> App {
+        let mut db = RecordDb::new();
+        sf_ui::register_kinds(&mut db).expect("UI kinds");
+        let src = db.add_source("made_up", &[]);
+        let out = sf_records::apply_record_file(&mut db, src, themes, sf_records::RecordFormat::Ron).expect("themes");
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
         let source = files.iter().fold(sf_vfs::MemSource::new("test"), |s, (path, bytes)| s.with(path, bytes.to_vec()));
         let vfs = std::sync::Arc::new(Vfs::builder().mount(source).build());
         app_with(|app| {
             app.insert_resource(mw_assets::SharedVfs(vfs));
+            app.world_mut().resource_mut::<UiRegistryRes>().0.extend_themes(&UiRegistry::build(&db).0);
+            app.insert_resource(UiSettings { theme: sf_ui::ThemeId::from("made_up"), ..UiSettings::default() });
             if video {
                 app.add_plugins(sf_video_bevy::VideoPlugin);
             }
@@ -1184,7 +1198,11 @@ pub(crate) mod tests {
             ("textures/menu_exitgame_over.dds", b"dds"),
             ("textures/menu_exitgame_pressed.dds", b"dds"),
         ];
+        // The default look is text, whatever art there is.
         let mut app = release_with_vfs(files, false);
+        assert!(menu(&mut app).model.entries.iter().all(|e| e.images.is_none()));
+
+        let mut app = release_with_theme(files, false, r#"[define(kind: "ui.theme", id: "made_up", value: (name: "x", stylesheet: "x.css", menu_art: true))]"#);
         let screen = menu(&mut app);
         assert_eq!(screen.model.ids(), [NEW_GAME, OPTIONS, QUIT]);
         let images = |id: &str| screen.model.entry(id).and_then(|e| e.images.clone());

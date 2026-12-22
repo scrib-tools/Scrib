@@ -1,7 +1,6 @@
 //! Main menu entry art (look pass L2): an entry with images shows its image part instead of its
 //! label and swaps it by state; an entry without shows its label; the version text slot.
 
-use bevy_input_focus::InputFocusVisible;
 use bevy_picking::hover::Hovered;
 use bevy_ui::Pressed;
 
@@ -71,23 +70,17 @@ fn an_entry_with_art_shows_its_image_instead_of_its_label() {
 }
 
 #[test]
-fn art_follows_visible_focus_and_the_press() {
+fn art_follows_the_focus_and_the_press() {
     let (mut ui, root, images) = open_with_art();
     let new = main_menu_parts(&ui, root).entry("new").unwrap();
     assert_eq!(ui.focus(), Some(new));
-    ui.world_mut().insert_resource(InputFocusVisible(false));
-    ui.frames(1);
-    assert_eq!(drawn(&ui, new), Some(images.normal.clone()), "focus not visible (mouse): normal");
-    ui.world_mut().insert_resource(InputFocusVisible(true));
-    ui.frames(1);
-    assert_eq!(drawn(&ui, new), Some(images.over.clone()), "pad or key focus: over");
+    assert_eq!(drawn(&ui, new), Some(images.over.clone()), "focused, by any device: over");
     ui.world_mut().entity_mut(new).insert(Pressed);
     ui.frames(1);
     assert_eq!(drawn(&ui, new), Some(images.pressed.clone()), "held: pressed");
     ui.world_mut().entity_mut(new).remove::<Pressed>();
-    ui.world_mut().insert_resource(InputFocusVisible(false));
     ui.frames(1);
-    assert_eq!(drawn(&ui, new), Some(images.normal.clone()));
+    assert_eq!(drawn(&ui, new), Some(images.over.clone()));
 
     // Art taken away by the app: the label again, same entity.
     ui.world_mut()
@@ -137,4 +130,50 @@ fn the_version_text_shows_when_set() {
         .clear();
     ui.frames(1);
     assert_eq!(display(&ui, version), Display::None);
+}
+
+/// The entries that show themselves as focused: the class and the marker together.
+fn lit(ui: &Ui, root: Entity) -> Vec<String> {
+    let parts = main_menu_parts(ui, root);
+    let on = |id: &&String| {
+        let entry = parts.entry(id).unwrap();
+        let class = ui.class_of(entry).split_whitespace().any(|c| c == "focused");
+        let marker = ui.world().get::<MainMenuEntryArt>(entry).unwrap().marker();
+        assert_eq!(class, display(ui, marker) == Display::Flex, "{id}");
+        class
+    };
+    parts.order().iter().filter(on).cloned().collect()
+}
+
+/// The pad and the mouse move one focus: one entry is lit, and a disabled one never is.
+#[test]
+fn one_entry_is_lit_whatever_moves_the_focus() {
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    assert_eq!(lit(&ui, root), ["new"]);
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(lit(&ui, root), ["load"]);
+    let point = |ui: &mut Ui, id: &str| {
+        let entity = main_menu_parts(ui, root).entry(id).unwrap();
+        let (pointer, hit) = pointer_hit(ui);
+        ui.world_mut().trigger(bevy_picking::events::PointerMove { entity, pointer, hit, delta: Vec2::X });
+        ui.frames(2);
+    };
+    point(&mut ui, "options");
+    assert_eq!(lit(&ui, root), ["options"]);
+    assert_eq!(ui.focus(), main_menu_parts(&ui, root).entry("options"), "Enter takes the one under the mouse");
+    point(&mut ui, "continue");
+    assert_eq!(lit(&ui, root), ["options"], "disabled");
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(lit(&ui, root), ["load"]);
+}
+
+#[test]
+fn an_entry_shows_its_second_line_when_it_has_one() {
+    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let entry = main_menu_parts(&ui, root).entry("new").unwrap();
+    let line = ui.world().get::<MainMenuEntryArt>(entry).unwrap().detail();
+    assert_eq!(display(&ui, line), Display::None);
+    ui.world_mut().get_mut::<MainMenuScreen>(root).unwrap().model.entries[1].detail = "Somewhere, day 3".into();
+    ui.frames(1);
+    assert_eq!((display(&ui, line), ui.text_of(line)), (Display::Flex, "Somewhere, day 3".into()));
 }

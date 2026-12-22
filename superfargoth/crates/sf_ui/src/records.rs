@@ -210,6 +210,9 @@ pub struct ThemeDef {
     /// Accessibility sub-sheets by token set (`high_contrast`, `deuteranopia`).
     #[serde(default)]
     pub variants: BTreeMap<String, String>,
+    /// The main menu's entries show the game's pictures where it has them, instead of their text.
+    #[serde(default)]
+    pub menu_art: bool,
 }
 
 /// `ui.preset`: a layout preset over the shared view-models.
