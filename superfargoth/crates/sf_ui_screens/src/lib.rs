@@ -96,6 +96,8 @@ mod tests;
 #[cfg(test)]
 mod tests_services;
 #[cfg(test)]
+mod tests_quests;
+#[cfg(test)]
 mod tests_replies;
 
 use bevy_app::{App, Plugin, Update};
@@ -113,7 +115,7 @@ pub use container::{
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudMarks, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
-pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
+pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;

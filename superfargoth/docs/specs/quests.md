@@ -206,6 +206,9 @@ Over the flat store, before DQ-17's statuses and objectives.
 - **Host** (`mw_rpg_bevy/src/quest_track.rs`): `Rpg::quests` is the host player's; `follow` runs in `Update` (an open
   journal pauses virtual time) after `Rpg` changed, on a copy, written back only when it moved. Morrowind's `QuestNames`
   is the journal table (`mw_rpg/src/db.rs`): the `QSTN` name, case-folded; an empty or missing one is bookkeeping.
+- **Journal** (`sf_ui_screens/src/journal.rs`): the button under the list, while an unfinished listed quest is open: "Track
+  this quest" or "Stop tracking" (`TrackAsked`); the followed quest's rows say "(tracked)", every row of that name. No
+  key: it is reached by mouse, Tab or the pad's directions. The HUD line is not built yet.
 - **Automatic picks are not a setting** (decided by the agents, owner to confirm): with nothing followed the newest open
   quest is picked, a finished one hands over, and the player's one switch is the journal's stop button, which stays off.
   `quests.track.auto_new`, `.auto_next` and `.max` are therefore not declared. Why: The Witcher 3 picks the next quest

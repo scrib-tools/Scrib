@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{EntryDraft, GameTime, RpgCommand, StageFlags};
 use sf_rpg::tracked::TrackCommand;
+use sf_ui_screens::{JournalSource, ScreenLabels, TrackAsked};
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, QuestState};
 
 use super::add;
@@ -89,4 +90,26 @@ fn an_unchanged_choice_is_not_written() {
     app.update();
     app.update();
     assert_eq!(app.world().resource::<Changes>().0, before, "an open journal would be laid out again");
+}
+
+/// The journal's button, the names of one quest, and the button's words in the builtin strings.
+#[test]
+fn the_journals_button_reaches_the_followed_quest() {
+    let mut app = app();
+    stage(&mut app, KETTLE, 10, false);
+    stage(&mut app, KETTLE_HOME, 10, false);
+    stage(&mut app, MILL, 10, false);
+    app.world_mut().write_message(TrackAsked(TrackCommand::Track(RecordId::new(MILL))));
+    app.update();
+    assert_eq!(tracked(&app).as_deref(), Some(MILL));
+    let rpg = app.world().resource::<Rpg>();
+    assert!(rpg.can_track(&RecordId::new(KETTLE)) && !rpg.can_track(&RecordId::new(NAMELESS)));
+    app.world_mut().write_message(TrackAsked(TrackCommand::Track(RecordId::new(KETTLE))));
+    app.update();
+    let rpg = app.world().resource::<Rpg>();
+    assert!(rpg.is_tracked(&RecordId::new(KETTLE)) && rpg.is_tracked(&RecordId::new(KETTLE_HOME)) && !rpg.is_tracked(&RecordId::new(MILL)));
+
+    let (strings, words) = (mw_controls_bevy::strings(), ScreenLabels::default());
+    let shipped = [("journal-track", &[] as &[&str]), ("journal-untrack", &[]), ("journal-tracked", &["quest"])].map(|(key, args)| strings.0.template(key, args));
+    assert_eq!(shipped, [Some(words.track), Some(words.untrack), Some(words.tracked)]);
 }

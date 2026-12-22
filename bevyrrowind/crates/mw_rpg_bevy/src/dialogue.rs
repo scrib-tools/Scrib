@@ -641,6 +641,18 @@ impl JournalSource for Rpg {
     fn labels(&self) -> &dyn JournalLabels {
         self
     }
+
+    fn tracked(&self) -> Option<&RecordId> {
+        self.quests.tracked()
+    }
+
+    fn is_tracked(&self, quest: &RecordId) -> bool {
+        self.quests.is_tracked(quest, self.journal_db())
+    }
+
+    fn can_track(&self, quest: &RecordId) -> bool {
+        sf_rpg::tracked::can_track(quest, &self.state.world, self.journal_db())
+    }
 }
 
 /// Journal labels: quest names from the journal's name INFO, topic names from DIAL, dates from the calendar.
