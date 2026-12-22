@@ -91,6 +91,14 @@ fn trap_gate(gated: Res<Gated>, mut pending: ResMut<PendingUses>) {
     }
 }
 
+/// The targets the game's own handler answers (not a script's `Activate` of them).
+#[derive(Resource, Default)]
+struct Answered(Vec<Handle>);
+
+fn handler(answered: Res<Answered>, mut pending: ResMut<PendingUses>) {
+    pending.take_handled(|u| !u.from_script && answered.0.contains(&u.activation.target));
+}
+
 fn gather(
     mut seen: ResMut<Seen>,
     mut activated: MessageReader<Activated>,
@@ -152,6 +160,8 @@ fn app() -> App {
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .init_resource::<Gated>()
         .init_resource::<Seen>()
+        .init_resource::<Answered>()
+        .add_systems(Update, handler.in_set(ActivationSystems::Handlers))
         .add_systems(Update, (lock_gate, trap_gate.after(lock_gate)).in_set(ActivationSystems::Gates))
         .add_systems(Update, gather.after(ActivationSystems::Default));
     let placed = |record: &str| Placed { record: record.into(), worldspace: "test".into(), position: [0.0; 3], radius: 0.5 };
@@ -263,6 +273,27 @@ fn a_script_activate_passes_gates_and_default_once_and_skips_the_scripts() {
     assert_eq!(seen.refused[0].verb, Some(TagId::of("open")));
     // The chest's script would have handled it: scripts never saw either.
     assert_eq!(seen_by_scripts(&app), "");
+}
+
+#[test]
+fn a_use_a_handler_takes_reaches_neither_gates_nor_default_until_its_script_activates() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Answered>().0.extend([handle(DOOR), handle(CHAIR)]);
+    app.world_mut().resource_mut::<Gated>().0.push(handle(DOOR));
+    send(&mut app, vec![cmd(DOOR, None), cmd(CHAIR, Some(sit())), cmd(LAMP, None)]);
+    let seen = app.world().resource::<Seen>();
+    assert_eq!(seen.activated.len(), 2, "the unlit lamp offers nothing");
+    assert!(seen.approved.is_empty() && seen.refused.is_empty(), "handled: no approval, no refusal");
+    assert!(app.world().resource::<PendingUses>().uses().is_empty());
+    // The scripts' own `Activate`s pass the handler: the lock refuses the door, the chair is used.
+    for (target, verb) in [(DOOR, None), (CHAIR, Some(sit()))] {
+        app.world_mut().write_message(ScriptActivate { target: handle(target), actor: PLAYER, verb });
+    }
+    app.update();
+    app.update();
+    let seen = app.world().resource::<Seen>();
+    assert_eq!(seen.refused.iter().map(|r| (r.activation.target, r.reason)).collect::<Vec<_>>(), [(handle(DOOR), locked())]);
+    assert_eq!(seen.approved.iter().map(|a| (a.activation.target, a.verb)).collect::<Vec<_>>(), [(handle(CHAIR), Some(sit()))]);
 }
 
 #[test]
