@@ -288,12 +288,12 @@ fn table_and_state_round_trip() {
 /// covers 30° and the volume's own width to each side, plus the turn.
 #[test]
 fn a_strike_volume_measures_its_sweep_and_arc() {
-    let at = |deg: f32, d: f32| glam::Vec3::new(deg.to_radians().sin() * d, 1.0, deg.to_radians().cos() * d);
+    let at = |deg: f32, d: f32| Vec3::new(deg.to_radians().sin() * d, 1.0, deg.to_radians().cos() * d);
     let g = MoveGeometry::measure(0.3, [at(-30.0, 1.0), at(0.0, 0.9), at(30.0, 1.0)], 0.25, 0.0, 90.0).unwrap();
     let wide = 30.0 + 0.25_f32.asin().to_degrees();
     assert!((g.sweep_m - 1.15).abs() < 1e-5 && (g.arc_deg - (2.0 * wide + 90.0)).abs() < 1e-3 && g.travel_m == 0.3, "{g:?}");
     // A zero-length strike at the root: only the radius, on every side.
-    let g = MoveGeometry::measure(-1.0, [glam::Vec3::ZERO], 0.35, 0.3, 720.0).unwrap();
+    let g = MoveGeometry::measure(-1.0, [Vec3::ZERO], 0.35, 0.3, 720.0).unwrap();
     assert!(g.travel_m == 0.0 && (g.sweep_m - 0.35).abs() < 1e-5 && g.arc_deg == 360.0, "{g:?}");
 }
 
@@ -301,7 +301,7 @@ fn a_strike_volume_measures_its_sweep_and_arc() {
 /// point's distance, never the tail's. Before, any of them counted as reach all around.
 #[test]
 fn a_strike_reaches_ahead_only_where_it_lands_ahead() {
-    let at = |deg: f32, d: f32| glam::Vec3::new(deg.to_radians().sin() * d, 0.2, deg.to_radians().cos() * d);
+    let at = |deg: f32, d: f32| Vec3::new(deg.to_radians().sin() * d, 0.2, deg.to_radians().cos() * d);
     assert_eq!(MoveGeometry::measure(0.0, [at(170.0, 2.0), at(-100.0, 1.8), at(120.0, 2.0)], 0.35, 0.3, 90.0), None);
     let g = MoveGeometry::measure(0.0, [at(170.0, 2.0), at(0.0, 0.6)], 0.35, 0.3, 0.0).unwrap();
     assert!((g.sweep_m - 0.95).abs() < 1e-5, "{g:?}");
