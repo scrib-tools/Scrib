@@ -8,7 +8,9 @@
 //!   gives up after `crime.pursuit.give_up_s` without sight, and waits `crime.pursuit.retry_s` before asking again. At
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
 //! - **Looking for the wanted** ([`seek_wanted`]): the players its own jurisdiction wants (Warn and up) are whom an
-//!   enforcer [`AiSeeks`], so it notices them sooner; the law owns the player entries of its enforcers' lists.
+//!   enforcer [`AiSeeks`], so it notices them sooner; the law owns the player entries of its enforcers' lists. With
+//!   `ai.awareness.sought_alertness` at 1 it looks for no player: being sought is also a concern, which would wake an
+//!   enforcer to a bounty that is none where the player stands.
 //! - **Recognising** ([`pursue`]): an enforcer that sees (Alerted) a player within `crime.recognition.look_m` whose crimes
 //!   its law only has a description for writes [`LawCommand::Identify`]: the held sums become bounty.
 //! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon`, and an
@@ -26,7 +28,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use sf_ai::{AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, HostileReason, ModernPolicy, PerceptTarget};
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiHostilities, AiPerceptClock, AiSeeks,
+    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiHostilities, AiPerceptClock, AiPerceptionSettings, AiSeeks,
 };
 use sf_ai_bevy::body::AiHurry;
 use sf_controller_bevy::{Dormant, Mover};
@@ -290,12 +292,14 @@ pub struct PursuitIn<'w> {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn seek_wanted(
     q: PursuitIn,
+    perception: Option<Res<AiPerceptionSettings>>,
     mut commands: Commands,
     guards: Query<(Entity, &AiActor, &LawEnforcer, Option<&AiSeeks>), Without<Dormant>>,
 ) {
+    let on = q.settings.enabled && perception.is_none_or(|p| p.awareness.sought_alertness > 1.0);
     for (entity, actor, law, seeks) in &guards {
         let wanted = q.view.players.iter().filter(|p| {
-            q.settings.enabled && !matches!(q.law.stance(p.id, actor.0, &law.0, true), LawStance::Ignore)
+            on && !matches!(q.law.stance(p.id, actor.0, &law.0, true), LawStance::Ignore)
         });
         let others = seeks.into_iter().flat_map(|s| &s.0).filter(|t| !matches!(t, PerceptTarget::Player(_))).copied();
         let list: Vec<PerceptTarget> = others.chain(wanted.map(|p| PerceptTarget::Player(p.key))).collect();

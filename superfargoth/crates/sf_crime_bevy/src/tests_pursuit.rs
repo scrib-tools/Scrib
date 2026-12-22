@@ -2,7 +2,7 @@
 
 use bevy_app::{App, FixedUpdate};
 use sf_ai::PerceptTarget;
-use sf_ai_bevy::{AiActor, AiSeeks};
+use sf_ai_bevy::{AiActor, AiPerceptionSettings, AiSeeks};
 use sf_ids::{ActorKey, PlayerKey};
 use sf_tunables_bevy::{SetBy, SetTunable};
 
@@ -34,6 +34,13 @@ fn only_the_law_that_wants_a_player_looks_for_it_and_only_while_it_does() {
     assert!(sought(&mut app, here).is_empty(), "switched off");
     app.world_mut().write_message(SetTunable::new("crime.witness.enabled", "true", SetBy::Console));
     app.update();
+    assert_eq!(sought(&mut app, here), [WANTED]);
+
+    app.world_mut().insert_resource(AiPerceptionSettings::default());
+    app.world_mut().resource_mut::<AiPerceptionSettings>().awareness.sought_alertness = 1.0;
+    assert!(sought(&mut app, here).is_empty(), "no faster than a stranger: no mark, which would be a concern");
+    assert_eq!(sought(&mut app, elsewhere), [quarry], "others' marks stay");
+    app.world_mut().resource_mut::<AiPerceptionSettings>().awareness.sought_alertness = 2.0;
     assert_eq!(sought(&mut app, here), [WANTED]);
 
     app.world_mut().resource_mut::<CrimeView>().bounties.insert((P, jur("a")), 0);

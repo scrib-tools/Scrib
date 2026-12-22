@@ -10,7 +10,7 @@ use sf_ai_bevy::{
 };
 use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery, SurfaceId};
 use sf_controller_bevy::Mover;
-use sf_crime::CrimeEffect;
+use sf_crime::{CrimeEffect, JurisdictionId};
 use sf_ids::PlayerKey;
 use sf_crime_bevy::{ArrestRequest, CrimeArrests, CrimePursuits, LawEffect, LawEnforcer, OffenceCommitted};
 use sf_tunables_bevy::{SetBy, SetTunable};
@@ -51,7 +51,7 @@ struct Seen {
     filed: Vec<String>,
     committed: Vec<(String, i32)>,
     confronts: Vec<ActorKey>,
-    bounty: Option<(PlayerId, sf_crime::JurisdictionId, i32)>,
+    bounty: Option<(PlayerId, JurisdictionId, i32)>,
 }
 
 fn gather(
@@ -78,7 +78,7 @@ fn bounty_stat(seen: Res<Seen>, mut view: ResMut<CrimeView>) {
     }
 }
 
-fn law() -> sf_crime::JurisdictionId {
+fn law() -> JurisdictionId {
     mw_crime::jurisdiction_id(mw_crime::DEFAULT_JURISDICTION)
 }
 
@@ -267,6 +267,26 @@ fn a_guard_finds_whom_its_law_wants_in_half_the_time() {
         println!("wanted, 8 m, light {sky}: chased after {before:.2} s before, {after:.2} s now");
         assert!(after < 0.7 * before, "{after} against {before}");
     }
+}
+
+/// A guard whose own law wants the player, who stands where another law holds: a bounty elsewhere concerns no one there.
+#[test]
+fn a_bounty_of_another_law_leaves_its_guard_calm_while_the_sharper_looking_is_off() {
+    let chases = |sought: &'static str, wanted_by: JurisdictionId| {
+        let (mut app, _) = field();
+        app.world_mut().write_message(SetTunable::new("ai.awareness.sought_alertness", sought, SetBy::Console));
+        app.update();
+        app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, wanted_by.clone(), 60));
+        let guard = person(&mut app, GUARD, -8.0, true);
+        run(&mut app, 1);
+        app.world_mut().entity_mut(guard).insert(LawEnforcer(wanted_by));
+        run(&mut app, 600);
+        app.world().resource::<CrimePursuits>().chasing(GUARD).is_some()
+    };
+    let far = || JurisdictionId(RecordId::new("zorp hollow"));
+    assert!(!chases("1", far()), "calm, as without the feature");
+    assert!(chases("1", law()), "the law of the place still comes");
+    assert!(chases("2", far()), "switched on, it looks for whom its own law wants");
 }
 
 /// BG-383: the victim went on hitting the player behind the arrest talk, to the death.
