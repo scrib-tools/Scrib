@@ -11,7 +11,7 @@ use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
 use sf_controller_bevy::Mover;
 use sf_crime::CrimeEffect;
 use sf_ids::PlayerKey;
-use sf_crime_bevy::{ArrestRequest, CrimePursuits, LawEffect, LawEnforcer, OffenceCommitted};
+use sf_crime_bevy::{ArrestRequest, CrimeArrests, CrimePursuits, LawEffect, LawEnforcer, OffenceCommitted};
 use sf_tunables_bevy::{SetBy, SetTunable};
 
 use super::*;
@@ -192,9 +192,32 @@ fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted()
     assert_eq!(app.world().resource::<Seen>().confronts, [GUARD], "once");
     assert!(app.world().resource::<AiDirectives>().get(GUARD).expect("a stack").is_empty(), "the walk ended");
 
-    app.world_mut().write_message(LawEffect(CrimeEffect::GuardFights { guard: GUARD, player: PlayerId::HOST }));
-    run(&mut app, 2);
+    app.world_mut().write_message(ArrestRequest::Choose { player: PlayerId::HOST, option: RecordId::new(mw_crime::ARREST_RESIST) });
+    run(&mut app, 3);
     assert!(app.world().resource::<AiHostilities>().hostile(GUARD, PerceptTarget::Player(PlayerKey(1))), "resisted: it fights");
+}
+
+/// BG-383: the victim went on hitting the player behind the arrest talk, to the death.
+#[test]
+fn an_arrest_calms_the_victim_and_a_refusal_wakes_only_the_guard() {
+    let (mut app, me) = field();
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    let guard = person(&mut app, GUARD, -5.0, true);
+    run(&mut app, 2);
+    hit(&mut app, citizen, me);
+    run(&mut app, 4);
+    let target = PerceptTarget::Player(PlayerKey(1));
+    let hostile = |app: &App, who| app.world().resource::<AiHostilities>().hostile(who, target);
+    assert!(hostile(&app, CITIZEN), "struck, it strikes back");
+    let near = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, -1.5));
+    app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = near;
+    run(&mut app, 120);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_some(), "the guard has the player");
+    assert!(!hostile(&app, CITIZEN), "the victim leaves it to the guard");
+
+    app.world_mut().write_message(ArrestRequest::Choose { player: PlayerId::HOST, option: RecordId::new(mw_crime::ARREST_RESIST) });
+    run(&mut app, 3);
+    assert!(hostile(&app, GUARD) && !hostile(&app, CITIZEN), "resisted: the guard fights");
 }
 
 /// Seen in Meldor's shop (2026-12-22): two people watched a theft by candlelight and nobody was ever charged.

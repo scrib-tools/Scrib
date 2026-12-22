@@ -9,8 +9,9 @@
 //!   kill on sight, or while another enforcer of that jurisdiction fights the player, it fights instead.
 //! - **Recognising** ([`pursue`]): an enforcer that sees (Alerted) a player within `crime.recognition.look_m` whose crimes
 //!   its law only has a description for writes [`LawCommand::Identify`]: the held sums become bounty.
-//! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon` calms
-//!   everyone crime made hostile to that player and ends the chases.
+//! - **Law effects** ([`apply_law_fights`]): `GuardFights` (a resisted arrest) makes that guard hostile; a `Pardon`, and an
+//!   open arrest for as long as it is open, calm everyone crime made hostile to that player (the robbed smith stands
+//!   back once the guard has the thief).
 //! - **Reports** ([`carry_reports`]): a witness that is not the law delivers `crime.report.arrive_s` after the offence
 //!   unless it died first ([`AiCannotReport`]). Scaffold until `AI22` walks it: nothing is seen on screen.
 //! - Off: `crime.witness.enabled` (the game's assess reads it too). Chases are not saved: a guard notices again.
@@ -187,11 +188,24 @@ pub struct Fights<'w> {
 }
 
 impl Fights<'_> {
+    /// `actor` fights `target` for a reason of its own (its nature, a script): not only as the answer to a blow.
+    fn own_quarrel(&self, actor: ActorKey, target: PerceptTarget) -> bool {
+        self.book.get(actor).and_then(|h| h.get(target)).is_some_and(|h| h.reason != HostileReason::Attacked)
+    }
+
     fn add(&mut self, pursuits: &mut CrimePursuits, actor: ActorKey, player: PlayerId, target: PerceptTarget) {
-        if !self.book.hostile(actor, target) {
+        if !self.own_quarrel(actor, target) {
             let _ = self.book.entry(actor).add(target, HostileReason::Host, self.clock.clock(), &self.cfg.0);
             pursuits.fights.insert((actor, player));
         }
+    }
+
+    /// Ends every fight crime started with `player`.
+    fn calm(&mut self, pursuits: &mut CrimePursuits, player: PlayerId, target: PerceptTarget) {
+        for (actor, _) in pursuits.fights.iter().filter(|(_, who)| *who == player) {
+            self.book.entry(*actor).drop_target(target);
+        }
+        pursuits.fights.retain(|(_, who)| *who != player);
     }
 }
 
@@ -206,6 +220,13 @@ pub fn apply_reactions(
 ) {
     for OffenceAssessed { attempt, assessment } in assessed.read() {
         let Some(target) = target_of(&view, attempt.offender) else { continue };
+        // A struck victim fights back by itself (combat may answer the blow after this), whatever its reaction: that
+        // fight is the crime's too.
+        if let Some(victim) = attempt.victim
+            && !fights.own_quarrel(victim, target)
+        {
+            pursuits.fights.insert((victim, attempt.offender));
+        }
         for r in &assessment.per_witness {
             match r.response.reaction {
                 Reaction::Fight => fights.add(&mut pursuits, r.witness, attempt.offender, target),
@@ -216,14 +237,20 @@ pub fn apply_reactions(
     }
 }
 
-/// A resisted arrest's fight and a pardon's calm (module docs).
+/// A resisted arrest's fight, and the calm of a pardon and of an open arrest (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn apply_law_fights(
     mut effects: MessageReader<LawEffect>,
     view: Res<CrimeView>,
+    arrests: Res<CrimeArrests>,
     mut pursuits: ResMut<CrimePursuits>,
     mut fights: Fights,
 ) {
+    for p in view.players.iter().filter(|p| arrests.session(p.id).is_some()) {
+        if pursuits.fights.iter().any(|(_, who)| *who == p.id) {
+            fights.calm(&mut pursuits, p.id, PerceptTarget::Player(p.key));
+        }
+    }
     for LawEffect(e) in effects.read() {
         match e {
             CrimeEffect::GuardFights { guard, player } => {
@@ -233,10 +260,7 @@ pub fn apply_law_fights(
             }
             CrimeEffect::Pardon(p) => {
                 let Some(target) = target_of(&view, p.player) else { continue };
-                for (actor, _) in pursuits.fights.iter().filter(|(_, who)| *who == p.player) {
-                    fights.book.entry(*actor).drop_target(target);
-                }
-                pursuits.fights.retain(|(_, who)| *who != p.player);
+                fights.calm(&mut pursuits, p.player, target);
             }
             _ => {}
         }

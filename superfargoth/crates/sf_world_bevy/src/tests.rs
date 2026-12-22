@@ -1767,3 +1767,43 @@ fn despawn_from_a_near_cell_refuses() {
     assert!(app.world().get_entity(body).is_ok());
     assert_eq!(entity_count(&mut app), entities);
 }
+
+/// Wraps a spawner as an item's physics hook does: what it spawns goes under a pivot of its own.
+struct PivotHook(Arc<dyn PlacementSpawner>);
+
+#[derive(Component)]
+struct Pivot;
+
+impl PlacementSpawner for PivotHook {
+    fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, p: &IndexedPlacement) -> u32 {
+        let pivot = world.spawn((Pivot, cx.local, ChildOf(cx.parent))).id();
+        1 + self.0.spawn(world, &SpawnCx { parent: pivot, local: Transform::IDENTITY, ..*cx }, p)
+    }
+    fn needs_model(&self, p: &IndexedPlacement) -> bool {
+        self.0.needs_model(p)
+    }
+}
+
+/// BG-384: an item whose model the bake skipped came from the uncooked hook alone, without its pivot, so a take
+/// that despawns the pivot left it drawn.
+#[test]
+fn a_wrapped_class_wraps_its_uncooked_models_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = streaming_app(dir.path());
+    let mut spawners = PlacementSpawners::default();
+    spawners.set_uncooked(Some(Arc::new(TagSpawner))).fold_uncooked();
+    for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Door] {
+        let inner = spawners.for_class(class).cloned().unwrap();
+        spawners.set(class, Arc::new(PivotHook(inner)));
+    }
+    app.insert_resource(spawners);
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;
+    let (cell, transform) = to_grid(WorldPos::from_f64(DVec3::new(0.0, 2.0, 0.0)));
+    app.world_mut().spawn((cell, transform, StreamingAnchor::visual(), FloatingOrigin, ChildOf(root)));
+    app.world_mut().resource_mut::<Streaming>().begin_burst();
+    settle(&mut app);
+    let parents: Vec<Entity> = app.world_mut().query_filtered::<&ChildOf, With<Tagged>>().iter(app.world()).map(ChildOf::parent).collect();
+    assert!(!parents.is_empty(), "the uncooked models are drawn by the uncooked hook");
+    assert!(parents.iter().all(|p| app.world().get::<Pivot>(*p).is_some()), "each under its class's pivot");
+    assert!(count::<With<Mesh3d>>(&mut app) > 0, "and the cooked ones still by the class");
+}

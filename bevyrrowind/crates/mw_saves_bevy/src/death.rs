@@ -1,6 +1,8 @@
 //! The death screen's host (`superfargoth/docs/specs/player-death.md`): `sf_death_bevy` runs the
 //! cycle, `sf_ui_screens::death_screen` draws it; this wires the two to the save folder.
 //!
+//! - **Close the rest**: the death closes every Menu screen (a talk, a container) as a load does; each one's owner
+//!   settles it as a closed one.
 //! - **Open**: while the cycle is fading or on the screen, and no load runs, the screen
 //!   ("death", Menu layer, does not pause: the body is still falling behind it) is open; a load
 //!   clears the Menu layer, so a failed one finds it reopened. The cycle back to alive closes it.
@@ -12,7 +14,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sf_calendar::CalendarView;
 use sf_death_bevy::{DeathPhase, DeathTiming, LoadMostRecent, PlayerDeath};
-use sf_ui::UiRegistry;
+use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, SaveLoadMode, ScreenSystems};
 use sf_world_bevy::FadeTransition;
@@ -38,7 +40,7 @@ pub fn add(app: &mut App) {
     app.add_message::<OpenSaveLoad>();
     app.add_systems(
         Update,
-        (open, sync, host).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>).run_if(resource_exists::<PlayerDeath>),
+        (close_menus, open, sync, host).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>).run_if(resource_exists::<PlayerDeath>),
     );
 }
 
@@ -64,6 +66,14 @@ fn model(
         format!("{place} · {}", subtitle(l, cal, meta))
     });
     DeathScreenModel { recent, fade: death.fade(&timing) }
+}
+
+/// The death closes what was open, once: a menu opened later (load a save) stays.
+fn close_menus(death: Res<PlayerDeath>, mut stack: ResMut<ScreenStackRes>, mut was_dead: Local<bool>) {
+    if death.is_dead() && !*was_dead {
+        stack.0.clear(Layer::Menu);
+    }
+    *was_dead = death.is_dead();
 }
 
 /// Opens the screen when the fade starts, and again after a failed load cleared it.

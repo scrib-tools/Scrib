@@ -176,6 +176,7 @@ pub fn arrest_talks(
     mut events: MessageReader<ArrestEvent>,
     mut closed: MessageReader<TalkClosed>,
     arrests: Res<CrimeArrests>,
+    view: Res<CrimeView>,
     mut talks: MessageWriter<TalkRequest>,
     mut requests: MessageWriter<ArrestRequest>,
 ) {
@@ -188,11 +189,11 @@ pub fn arrest_talks(
         if c.cause != TalkCause::Arrest || arrests.session(c.player).is_none_or(|s| s.guard != c.speaker) {
             continue;
         }
-        if c.opened {
+        if c.opened && view.players.iter().any(|p| p.id == c.player) {
             info!("crime: arrest talk with {:?} closed unsettled: resisting", c.speaker);
             requests.write(ArrestRequest::Choose { player: c.player, option: RecordId::new(ARREST_RESIST) });
         } else {
-            info!("crime: arrest talk with {:?} could not open: dismissed", c.speaker);
+            info!("crime: arrest talk with {:?} could not open, or the player died: dismissed", c.speaker);
             requests.write(ArrestRequest::Dismiss { player: c.player });
         }
     }

@@ -130,6 +130,39 @@ pub struct PlacementSpawners {
     by_class: HashMap<PlacementClass, Arc<dyn PlacementSpawner>>,
     default: Option<Arc<dyn PlacementSpawner>>,
     uncooked: Option<Arc<dyn PlacementSpawner>>,
+    /// [`Self::fold_uncooked`] ran: the class spawners serve uncooked models too.
+    folded: bool,
+}
+
+/// A class's spawner that hands uncooked models to the uncooked hook ([`PlacementSpawners::fold_uncooked`]).
+struct UncookedFallback {
+    cooked: Arc<dyn PlacementSpawner>,
+    uncooked: Arc<dyn PlacementSpawner>,
+}
+
+impl UncookedFallback {
+    fn pick(&self, model: Option<&LoadedModel>) -> &Arc<dyn PlacementSpawner> {
+        if matches!(model, Some(LoadedModel::Uncooked(_))) { &self.uncooked } else { &self.cooked }
+    }
+}
+
+impl PlacementSpawner for UncookedFallback {
+    fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
+        self.pick(cx.model).spawn(world, cx, placement)
+    }
+    fn needs_model(&self, placement: &IndexedPlacement) -> bool {
+        self.cooked.needs_model(placement)
+    }
+    fn prepare(&self, assets: &AssetServer, placement: &IndexedPlacement, model: Option<&LoadedModel>) -> Option<UntypedHandle> {
+        self.pick(model).prepare(assets, placement, model)
+    }
+    // Activation never went by the model: it stays the class's.
+    fn activate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
+        self.cooked.activate(world, cx, placement);
+    }
+    fn deactivate(&self, world: &mut World, cx: &ActivateCx<'_>, placement: &IndexedPlacement) {
+        self.cooked.deactivate(world, cx, placement);
+    }
 }
 
 impl Default for PlacementSpawners {
@@ -139,7 +172,7 @@ impl Default for PlacementSpawners {
         for class in [PlacementClass::Static, PlacementClass::Dynamic, PlacementClass::Actor, PlacementClass::Light, PlacementClass::Door] {
             by_class.insert(class, statics.clone());
         }
-        Self { by_class, default: Some(statics), uncooked: None }
+        Self { by_class, default: Some(statics), uncooked: None, folded: false }
     }
 }
 
@@ -168,6 +201,22 @@ impl PlacementSpawners {
         self
     }
 
+    /// Puts the uncooked hook under every class's spawner and the default, so whatever wraps a class from here on
+    /// (an item's physics pivot, a door's) wraps its uncooked models too. Without it a wrapper never sees them:
+    /// an item with an uncooked model had a body and no pivot, and stayed drawn once taken (BG-384). Call it
+    /// after the base spawners are set and before the first wrapper; nothing happens without an uncooked hook.
+    pub fn fold_uncooked(&mut self) -> &mut Self {
+        let Some(uncooked) = self.uncooked.clone().filter(|_| !self.folded) else { return self };
+        let fold = |cooked: &Arc<dyn PlacementSpawner>| -> Arc<dyn PlacementSpawner> {
+            Arc::new(UncookedFallback { cooked: cooked.clone(), uncooked: uncooked.clone() })
+        };
+        for spawner in self.by_class.values_mut().chain(self.default.as_mut()) {
+            *spawner = fold(spawner);
+        }
+        self.folded = true;
+        self
+    }
+
     pub fn for_class(&self, class: PlacementClass) -> Option<&Arc<dyn PlacementSpawner>> {
         match class {
             PlacementClass::Marker => self.by_class.get(&class),
@@ -180,10 +229,11 @@ impl PlacementSpawners {
     }
 
     /// The hook for `placement` once its model resolved to `model`: the
-    /// uncooked hook for models the bake didn't cook, else its class's.
+    /// uncooked hook for models the bake didn't cook (unless [`Self::fold_uncooked`]
+    /// put it under the classes), else its class's.
     pub fn spawner_for(&self, placement: &IndexedPlacement, model: Option<&LoadedModel>) -> Option<&Arc<dyn PlacementSpawner>> {
         match model {
-            Some(LoadedModel::Uncooked(_)) => self.uncooked(),
+            Some(LoadedModel::Uncooked(_)) if !self.folded => self.uncooked(),
             _ => self.for_class(placement.placement.class),
         }
     }

@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 A stolen item leaves its shelf (BG-384: items with an unbaked model had no pivot), and the victim stands back while the guard talks; dying closes the talk (BG-383). Seen in the game.
 - 2026-12-22 **A new game starts as somebody** (character creation slice 1): a Dark Elf Spellsword under the Lady, 45 health, five skills at 30 or more, 8 spells, from a file (`base/records/chargen.ron`); saved; console `chargen class <id>`.
 - 2026-12-22 A theft indoors is charged: nobody is unknown face to face in the dark, and a guard knows a described thief within 8 m. Seen in the game without the console: steal, bounty 45, the guard's arrest talk. New bugs BG-383, BG-384.
 - 2026-12-22 Fog on see-through surfaces is no longer computed behind solid ground and walls (`sky.translucent_fog.depth_cut`, BG-357): 0.72 to 0.39 ms on the graphics card at 1440p High, same picture.

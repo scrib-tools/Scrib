@@ -4,6 +4,8 @@ Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../
 
 ## 2026-12-22
 
+- BG-383 | fixed 2026-12-22 (this commit; `tests_witness`, seen in Meldor's shop) | The robbed smith hit the player to death behind the arrest talk, and the talk stayed over the death screen. An open arrest calms everyone the crime made fight; a death closes every menu and dismisses the arrest.
+- BG-384 | fixed 2026-12-22 (this commit; `a_wrapped_class_wraps_its_uncooked_models_too`, seen in Meldor's shop) | A taken item stayed drawn: an item whose model the bake skips (animated or skinned) was spawned by the uncooked hook alone, without its pivot, so taking it removed only its body (`PlacementSpawners::fold_uncooked`).
 - BG-367 | fixed 2026-12-22 (this commit; found and seen in the first steered run) | A lock attempt told the player nothing: a failed pick, a broken tool and a disarmed trap were only log lines. Now a toast (`mw_crime_bevy/src/lock_view.rs` `tell_attempts`).
 - BG-368 | fixed 2026-12-22 (this commit; `tests_lock_reach`) | "Pick lock" and "Disarm trap" did not say on what: `primary_prompt` dropped the name.
 - BG-369 | fixed 2026-12-22 (this commit) | A spoken line was drawn over the quick replies and over the lock screen's key line: the toast column stood at a fixed height (`UnderToasts`, `sf_ui_bevy/src/notify.rs`).

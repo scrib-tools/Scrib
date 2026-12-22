@@ -330,4 +330,15 @@ fn an_arrest_opens_the_guards_talk_and_walking_away_resists() {
     assert_eq!(stat(&mut app, "bounty"), 0, "paid");
     assert_eq!(app.world().resource::<Talks>().heat, 1, "no resist after paying");
     assert_eq!(app.world().resource::<Talks>().asked, vec![talk; 3], "one talk per arrest");
+
+    // The player dies in the middle of it (out of `CrimeView`): the talk's close is no refusal.
+    guard_saw_theft(&mut app, "hlaalu", 150);
+    let _ = confront(&mut app, guard);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_some());
+    let me = app.world_mut().query_filtered::<Entity, With<PlayerCharacter>>().single(app.world()).unwrap();
+    app.world_mut().despawn(me);
+    app.world_mut().write_message(closed(guard, true));
+    ticks(&mut app, 2);
+    assert!(app.world().resource::<CrimeArrests>().session(PlayerId::HOST).is_none(), "the arrest is dropped");
+    assert_eq!(app.world().resource::<Talks>().heat, 1, "and nobody resisted");
 }

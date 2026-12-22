@@ -5328,6 +5328,7 @@ dependencies = [
  "sf_coords",
  "sf_crime",
  "sf_crime_bevy",
+ "sf_death_bevy",
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",

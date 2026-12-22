@@ -45,6 +45,8 @@ sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_crime.workspace = true
+# `PlayerDeath`: a dead player is out of the law's reach.
+sf_death_bevy.workspace = true
 # The host this crate configures and feeds.
 sf_crime_bevy.workspace = true
 sf_ids.workspace = true

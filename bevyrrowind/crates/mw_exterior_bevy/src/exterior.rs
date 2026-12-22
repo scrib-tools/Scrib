@@ -1186,6 +1186,8 @@ fn setup_spawners(
         spawners.set_default(Some(tint));
     }
     mw_devtools_bevy::perf::apply_off(&mut spawners, &off);
+    // Before the wrappers: an item, door or chair whose model runs from the NIF gets its pivot too.
+    spawners.fold_uncooked();
     mark_lamp_shadow_statics(&mut spawners);
     if walkers.is_some() {
         mw_walkers_bevy::walkers::hook_colliders(&mut spawners);
