@@ -3,7 +3,8 @@
 //!
 //! - **Readied** ([`keep_ready`]): the book's own selected source (saved with it); without one, the first the player
 //!   can cast ([`leaves_as`]).
-//!   The next-spell key goes round the book in its order. How the spell leaves the hand (its first entry's range, as
+//!   The next-spell key goes round the book in its order; the magic window picks one ([`PickSpell`]). A switch shows at
+//!   once and lands in the book on the next fixed tick, also when the world is paused until then. How the spell leaves the hand (its first entry's range, as
 //!   `OpenMW`'s `CharacterController::updateWeaponState`) names the cast move: `ReadiedCast`.
 //! - **Refused early**: a cast that would be refused now (no magicka, silenced, recharging) withholds the move, and
 //!   the press says why. The fixed step still plans it again at the release: this is only what the player sees.
@@ -91,7 +92,13 @@ pub struct Readied {
     pub refused: Option<CastFailReason>,
     /// The source of the cast move under way (latched at its start).
     casting: Option<RecordId>,
+    /// Switched to, and not yet the book's selection: the ops wait for the next fixed tick.
+    pending: Option<RecordId>,
 }
+
+/// Makes this known source the one the cast press uses (the magic window's pick). One the player cannot cast is left out.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct PickSpell(pub RecordId);
 
 /// Registers the player's casting (on the effects layer: [`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
@@ -100,6 +107,7 @@ pub(super) fn add(app: &mut App) {
         .init_resource::<HudMarks>()
         .register_tunables(TUNABLES)
         .add_message::<NextSpell>()
+        .add_message::<PickSpell>()
         .add_message::<CastCue>()
         .add_message::<PlaySound>();
     let _ = app.add_tunable(&TOUCH_REACH_M).bind_resource(|s: &mut CastSettings, v| s.reach_m = v);
@@ -147,7 +155,7 @@ pub fn touch_target<T>(feet: Vec3, yaw: f32, settings: &CastSettings, bodies: im
 
 /// What a cast is planned from.
 #[derive(SystemParam)]
-struct Plans<'w, 's> {
+pub(crate) struct Plans<'w, 's> {
     sources: Option<Res<'w, SourceTableRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
     rules: Option<Res<'w, EffectRulesRes>>,
@@ -159,12 +167,13 @@ struct Plans<'w, 's> {
 }
 
 impl Plans<'_, '_> {
-    /// Why casting `def` now would be refused (the step's own order: recharge, then the cast model's plan).
-    fn refusal(&self, fx: &Effects, def: &SourceDef) -> Option<CastFailReason> {
+    /// What casting `def` now would come to (the step's own order: recharge, then the cast model's plan); `None`: no
+    /// rules, no table or no sheet.
+    pub(crate) fn plan(&self, fx: &Effects, def: &SourceDef) -> Option<CastPlan> {
         let (defs, rules, table) = (self.defs.as_ref()?, self.rules.as_ref()?, self.table.as_ref()?);
         let stats = self.sheets.get(self.index.as_ref()?.get(fx.owner)?).ok()?;
         if self.clock.as_ref().is_some_and(|c| fx.book.recharging(&def.id, def.recharge, c.0)) {
-            return Some(CastFailReason::Recharging);
+            return Some(CastPlan::Refused(CastFailReason::Recharging));
         }
         let query = CastQuery {
             defs: &defs.0,
@@ -179,16 +188,13 @@ impl Plans<'_, '_> {
             caster: stats.sheet.view(&table.0),
             skill: def.skill.as_ref().and_then(|k| table.0.find(k.as_str())),
         };
-        match rules.0.cast.plan(&query) {
-            CastPlan::Refused(reason) => Some(reason),
-            CastPlan::Ready { .. } => None,
-        }
+        Some(rules.0.cast.plan(&query))
     }
 }
 
-/// The book → [`Readied`] and the body's `ReadiedCast`; the next-spell key moves the book's selection (module docs).
+/// The book → [`Readied`] and the body's `ReadiedCast`; the next-spell key and a pick move the book's selection (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
-fn keep_ready(
+pub(crate) fn keep_ready(
     mut commands: Commands,
     plans: Plans,
     bolts: Res<BoltSettings>,
@@ -196,24 +202,39 @@ fn keep_ready(
     books: Query<&Effects>,
     bodies: Query<(Entity, Option<&ReadiedCast>), With<PlayerBody>>,
     mut next: MessageReader<NextSpell>,
+    mut picks: MessageReader<PickSpell>,
     mut readied: ResMut<Readied>,
     mut ops: MessageWriter<EffectCommand>,
 ) {
     let presses = next.read().count();
+    let picked = picks.read().last().map(|p| p.0.clone());
     let owner = StatOwner::Player(HOST_KEY);
     let Some(fx) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
     let Some(sources) = &plans.sources else { return };
     let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| leaves_as(d, bolts.enabled).is_some());
-    let mut pick = fx.book.selected().filter(|id| offered(id)).or_else(|| next_source(fx.book.known(), None, offered));
+    let can = |id: &RecordId| fx.book.knows(id) && offered(id);
+    let picked = picked.filter(can);
+    // The selection lands on the next fixed tick; until then the last switch stands in for it.
+    let waiting = readied.pending.clone().filter(|id| fx.book.selected() != Some(id) && can(id));
+    let from = picked.as_ref().or(waiting.as_ref()).or(fx.book.selected());
+    let mut pick = from.filter(|id| offered(id)).or_else(|| next_source(fx.book.known(), None, offered));
     for _ in 0..presses {
         pick = next_source(fx.book.known(), pick, offered);
     }
-    // The selection lands on the next fixed tick; until then a frame without a press shows the old one.
-    if presses > 0 && pick != fx.book.selected() {
+    let mut pending = waiting.clone();
+    // A switch back to the book's own selection is written too while an earlier one waits: the last op wins.
+    if (presses > 0 || picked.is_some()) && (pick != fx.book.selected() || waiting.is_some()) {
         ops.write(EffectCommand::new(owner, vec![EffectOp::Select { source: pick.cloned() }]));
+        pending = pick.cloned();
+    }
+    if readied.pending != pending {
+        readied.pending = pending;
     }
     let def = pick.and_then(|id| sources.0.get(id));
-    let refused = def.and_then(|d| plans.refusal(fx, d));
+    let refused = def.and_then(|d| plans.plan(fx, d)).and_then(|p| match p {
+        CastPlan::Refused(reason) => Some(reason),
+        CastPlan::Ready { .. } => None,
+    });
     if readied.source.as_ref() != pick || readied.refused != refused {
         readied.source = pick.cloned();
         readied.refused = refused;
@@ -288,7 +309,7 @@ fn say(l: Option<&UiLocalizer>, key: &str, name: Option<&str>) -> String {
 }
 
 /// The Fluent key of a refused or failed cast.
-const fn reason_key(reason: CastFailReason) -> &'static str {
+pub(crate) const fn reason_key(reason: CastFailReason) -> &'static str {
     match reason {
         CastFailReason::NoMana => "spell-no-magicka",
         CastFailReason::Silenced => "spell-silenced",
@@ -341,11 +362,12 @@ fn name_mark(
     stats: Option<Res<MwStats>>,
     localizer: Option<Res<UiLocalizer>>,
     mut switched: MessageReader<NextSpell>,
+    mut picked: MessageReader<PickSpell>,
     mut cues: MessageReader<CastCue>,
     mut marks: ResMut<HudMarks>,
     mut left: Local<f32>,
 ) {
-    if switched.read().count() + cues.read().filter(|c| c.at == CastMoment::Start).count() > 0 {
+    if switched.read().count() + picked.read().count() + cues.read().filter(|c| c.at == CastMoment::Start).count() > 0 {
         *left = settings.name_shown_s;
     }
     *left -= time.map_or(0.0, |t| t.delta_secs());

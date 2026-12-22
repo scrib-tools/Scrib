@@ -335,6 +335,16 @@
     color: var(--mw-disabled);
 }
 
+/* A row nothing would come of now (a spell that cannot be cast): quiet, and still lit by the mouse and the focus. */
+.sf-sheet-row.muted {
+    color: var(--mw-disabled);
+
+    &:hover,
+    &:focus-visible {
+        color: var(--mw-normal-over);
+    }
+}
+
 /* ---------------------------------------------------------------- message boxes */
 
 #sf-message-box {

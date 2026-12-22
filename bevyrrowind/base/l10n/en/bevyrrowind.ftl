@@ -311,6 +311,7 @@ main-menu-quit = Quit
 pause-main-menu = Main menu
 pause-level-up = Level up
 pause-character = Character
+pause-magic = Magic
 pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
@@ -512,6 +513,27 @@ character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
 character-detail-changed = { $value } now, { $base } without effects
+
+# The magic window (records/magic_window.ron)
+magic-title = Magic
+magic-powers = Powers
+magic-other = Other spells
+magic-cost = { $cost }
+magic-cost-chance = { $cost } · { $chance }%
+magic-not-yet = Spells that fly at a target cannot be cast yet.
+magic-no-effect = This does nothing yet.
+magic-effect-stat = { $effect }: { $stat }
+magic-effect-nothing = { $effect } (does nothing yet)
+magic-effect-points = { $points ->
+    [one] { $points } point
+   *[other] { $points } points
+}
+magic-effect-range-points = { $low } to { $high } points
+magic-effect-seconds = for { $seconds } s
+magic-effect-area = within { $metres } m
+magic-on-self = on yourself
+magic-on-touch = on touch
+magic-on-target = on a target
 
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
