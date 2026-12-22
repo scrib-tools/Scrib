@@ -79,8 +79,8 @@ fn a_held_lockpick_or_probe_is_offered_first_on_a_locked_or_trapped_chest_or_doo
     let src = db.add_source("locks", &[]);
     let outcome = apply_record_file(&mut db, src, &mw_base::GAME.text("records/interaction.ron"), RecordFormat::Ron).expect("parses");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let app = rebuilt(&db);
-    let defs = app.world().resource::<InteractionData>();
+    let mut app = rebuilt(&db);
+    let mut defs = app.world_mut().resource_mut::<InteractionData>();
     assert!(defs.issues().is_empty(), "{:?}", defs.issues());
     let id = RecordId::new("chest_small_01");
     for (class, record) in [("cont", mw_interaction::RecordClass::Container), ("door", mw_interaction::RecordClass::Door)] {
