@@ -46,7 +46,7 @@ impl Run {
         }
     }
 
-    fn pad(&mut self, button: GamepadButton) {
+    pub(super) fn pad(&mut self, button: GamepadButton) {
         let world = self.app.world_mut();
         let pad = world.query_filtered::<Entity, With<Gamepad>>().iter(world).next().unwrap_or_else(|| world.spawn(Gamepad::default()).id());
         for down in [true, false] {

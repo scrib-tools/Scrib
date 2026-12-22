@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use sf_action_bevy::PlayerControls;
 use sf_rpg::StackId;
-use sf_ui_bevy::{ScreenStackRes, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::items::{Belongings, Items};
@@ -30,7 +30,8 @@ pub(crate) fn add(app: &mut App) {
 }
 
 fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    let context = commands.spawn(ScreenKeys).id();
+    // Before the open screen's own keys, which would take the press.
+    let context = commands.spawn((ScreenKeys, ContextPriority::<ScreenKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
     let action = commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id();
     for binding in controls::inputs(&keys, controls::ITEMS) {
         commands.spawn((BindingOf(action), binding));

@@ -111,7 +111,7 @@ impl Look {
 
 /// An item that lies in the world.
 #[derive(Component)]
-pub struct Lying(pub PlacementId);
+pub struct Lying(pub Placement);
 
 /// The item in the character's hand, on the character, and where it is held.
 #[derive(Component)]
@@ -162,7 +162,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
 fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
-        let there = lying.iter().any(|l| l.0 == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
+        let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
         let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: Attrs::new() };
         match has.0.apply(add) {
@@ -244,7 +244,8 @@ fn lay(
 ) {
     let Some(ws) = &active.0 else { return };
     let now = overlay.0.read().unwrap_or_else(PoisonError::into_inner).apply(ws, Partition::Single, IVec3::ZERO, &authored.0);
-    for (entity, &Lying(id)) in lying.iter().filter(|(_, l)| now.iter().all(|p| p.placement.id != l.0)) {
+    // An id alone is not the same item: after a load it may be another one, or lie elsewhere.
+    for (entity, &Lying(Placement { id, .. })) in lying.iter().filter(|(_, l)| now.iter().all(|p| p.placement != l.0)) {
         commands.entity(entity).despawn();
         index.write(IndexChange::Remove { placement: id, reason: InvalidReason::OwnerDestroyed });
         if let Some(i) = usables.0.iter().position(|u| u.placement == id)
@@ -253,14 +254,14 @@ fn lay(
             world.remove(body);
         }
     }
-    for p in now.iter().map(|p| &p.placement).filter(|p| lying.iter().all(|(_, l)| l.0 != p.id)) {
+    for p in now.iter().map(|p| &p.placement).filter(|p| lying.iter().all(|(_, l)| l.0 != **p)) {
         let Some(item) = items.0.get(&p.base.id) else {
             warn!("no `{ITEM_KIND}` record `{}`", p.base.id);
             continue;
         };
         let at = Frame { translation: WorldPos::ORIGIN.delta_f32(p.transform.pos), rotation: p.transform.rotation };
         let place = Transform::from_translation(at.translation).with_rotation(at.rotation);
-        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.id), Look::of(item), place, Visibility::default())).id();
+        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), Look::of(item), place, Visibility::default())).id();
         offer(&mut data, &mut index, (ITEM_KIND, &item.interact), p.id, at, owner);
         let body = solid(&mut physics, ws, &item.shape, p.transform);
         let mut usable = Usable::new(None, p.id, at, &item.shape);
