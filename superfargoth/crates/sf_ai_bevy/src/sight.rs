@@ -482,6 +482,7 @@ fn queue_sight(
                         facing,
                         target: t.chest,
                         seen_before: seen_recently(&meter.0, t.target, tick, period),
+                        kept: meter.0.keeps(t.target, t.feet, s.sight.keep_m),
                         visibility: check_visibility(
                             rules,
                             &t.factors,

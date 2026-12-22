@@ -334,7 +334,8 @@ then drops to the Searching floor after `alert_hold_s`. Decay starts `decay_dela
 rate. Bands and `LastSeen` feed world-state keys and drives.
 
 - **Sight gain** per check: `rate × dt × f_dist × f_cone × visibility × alertness`; `f_dist` linear from 1 at `near_m`
-  to 0 at range (`lose_sight_range_m` once seen, UE-style); `f_cone` 1 central, `peripheral_mul` peripheral, 0 behind;
+  to 0 at range (`lose_sight_range_m` once seen, UE-style); `f_cone` 1 central, `peripheral_mul` peripheral, 0 behind,
+  except a target an Alerted observer still has within `keep_m` of where it last saw it (then `peripheral_mul`);
   `visibility = clamp(1 - concealment / 100, 0, 1)` from `DetectionRules::concealment` (crime.md), fed `VisibilityFactors
   { light, stance, speed_mps, size, noise_mul, disguise, modifiers: [(StatId, f32)] }`; `alertness` higher from
   Suspicious up, lower while groggy.
@@ -440,6 +441,7 @@ unless noted; `hearing_mul` and the other `PerceptionProfile` / `PerceptionState
 | Names | Defaults | Ranges |
 |---|---|---|
 | `sight_range_m` / `lose_sight_range_m` / `near_m` (Industry: UE SightRadius, LoseSightRadius) | 30 / 36 / 3 | 1-200 |
+| `keep_m` (Industry: UE AutoSuccessRangeFromLastSeenLocation, off by default there) | 5 | 0-50 |
 | `central_half_deg` / `peripheral_half_deg` / `peripheral_mul` | 30 / 80 / 0.35 | 0-180, 0-1 |
 | `rate` (full visibility at `near_m`) / `skip_gain` | 2.0 / 0.01 | 0.05-20, 0-1 |
 | band thresholds Curious / Suspicious / Searching; `band_hysteresis` | 0.1 / 0.35 / 0.65; 0.05 | 0-1, 0-0.3 |

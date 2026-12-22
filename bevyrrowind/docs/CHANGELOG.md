@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 Creatures bite with the head or claw in front of them instead of a swinging tail, and only from where it reaches (BG-422). Step behind one in a fight and it still knows you are there (BG-419). Tests only so far.
 - 2026-12-22 A creature with a narrow attack turns to you when you stand at its side; before, it could stop attacking for good (BG-420; tests only). The dev build starts faster (BG-391).
 - 2026-12-22 The player no longer walks through people: they block him and he slides round them (BG-28).
 - 2026-12-22 The roof and tree maps for rain and snow are redrawn in parts over several frames, same maps, to take stutters out of walking (BG-356; not measured yet).

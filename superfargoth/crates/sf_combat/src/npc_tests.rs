@@ -283,14 +283,26 @@ fn table_and_state_round_trip() {
     assert_eq!(back, state);
 }
 
-/// C6f: a strike volume's geometry from its sampled points. A bite 0.5 m ahead swinging from 30° left to 30° right,
-/// radius 0.25, 90° of startup turn: sweep = the farthest point + the radius, arc = the 60° span + the turn.
+/// C6f: a strike volume's geometry from its sampled points. A bite 1 m ahead swinging from 30° left to 30° right,
+/// radius 0.25, 90° of startup turn: it reaches a body straight ahead as far as the middle point plus the radius, and
+/// covers 30° and the volume's own width to each side, plus the turn.
 #[test]
 fn a_strike_volume_measures_its_sweep_and_arc() {
     let at = |deg: f32, d: f32| glam::Vec3::new(deg.to_radians().sin() * d, 1.0, deg.to_radians().cos() * d);
-    let g = MoveGeometry::measure(0.3, [at(-30.0, 0.5), at(0.0, 0.4), at(30.0, 0.5)], 0.25, 90.0);
-    assert!((g.sweep_m - 0.75).abs() < 1e-5 && (g.arc_deg - 150.0).abs() < 1e-3 && g.travel_m == 0.3, "{g:?}");
-    // A zero-length strike at the root (no bearing): only the radius and the turn; never more than a full turn.
-    let g = MoveGeometry::measure(-1.0, [glam::Vec3::ZERO], 0.35, 720.0);
-    assert_eq!((g.travel_m, g.sweep_m, g.arc_deg), (0.0, 0.35, 360.0));
+    let g = MoveGeometry::measure(0.3, [at(-30.0, 1.0), at(0.0, 0.9), at(30.0, 1.0)], 0.25, 0.0, 90.0).unwrap();
+    let wide = 30.0 + 0.25_f32.asin().to_degrees();
+    assert!((g.sweep_m - 1.15).abs() < 1e-5 && (g.arc_deg - (2.0 * wide + 90.0)).abs() < 1e-3 && g.travel_m == 0.3, "{g:?}");
+    // A zero-length strike at the root: only the radius, on every side.
+    let g = MoveGeometry::measure(-1.0, [glam::Vec3::ZERO], 0.35, 0.3, 720.0).unwrap();
+    assert!(g.travel_m == 0.0 && (g.sweep_m - 0.35).abs() < 1e-5 && g.arc_deg == 360.0, "{g:?}");
+}
+
+/// BG-422: a tail that whips far behind and beside its owner gives no reach ahead; one point near the front does, at that
+/// point's distance, never the tail's. Before, any of them counted as reach all around.
+#[test]
+fn a_strike_reaches_ahead_only_where_it_lands_ahead() {
+    let at = |deg: f32, d: f32| glam::Vec3::new(deg.to_radians().sin() * d, 0.2, deg.to_radians().cos() * d);
+    assert_eq!(MoveGeometry::measure(0.0, [at(170.0, 2.0), at(-100.0, 1.8), at(120.0, 2.0)], 0.35, 0.3, 90.0), None);
+    let g = MoveGeometry::measure(0.0, [at(170.0, 2.0), at(0.0, 0.6)], 0.35, 0.3, 0.0).unwrap();
+    assert!((g.sweep_m - 0.95).abs() < 1e-5, "{g:?}");
 }

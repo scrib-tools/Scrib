@@ -121,7 +121,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
   the walkers rebuild it. **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
-  their keys, reach measured from the strike joint's track, `MoveGeometry::measure`); a rig with no attacks is a
+  their keys, reach measured straight ahead from the strike joint's track, `MoveGeometry::measure`; the strike joint is the one that moves most in front of the body); a rig with no attacks is a
   reactions-only target; one whose sheet fails stays a walker.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
