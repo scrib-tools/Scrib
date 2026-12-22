@@ -640,7 +640,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     // the body faces the target, standing still too; else the view, when the command asks for it.
     // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
     // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
-    let lock = lock_facing(sense, facts.mode).or_else(|| view_facing(p, cmd, sense, facts.mode));
+    let lock = lock_facing(sense, facts.mode).filter(|_| !cmd.aim_view).or_else(|| view_facing(p, cmd, sense, facts.mode));
     let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
     out.steers = cur.is_none_or(|i| steers(rules.at(i)));
     out.intent = match (sense.swim, stick_active, out.steers) {
@@ -1221,8 +1221,12 @@ const STANDING_MPS: f32 = 0.1;
 /// first-person-eye.md "Body faces the view"); `None`: no facing of its own. Moving, the view, but
 /// a sprint inside the forward cone faces its run. Standing, the view once it is past the limit
 /// off the body: inside it `None`, and the mover keeps the facing goal it was last given
-/// (`sf_controller::MotionState::facing_goal`), so a turn once begun ends on that goal.
+/// (`sf_controller::MotionState::facing_goal`), so a turn once begun ends on that goal. Aiming
+/// ([`Command::aim_view`]): the view, always.
 fn view_facing(p: &CharacterParams, cmd: &Command, sense: &Sense, mode: Mode) -> Option<f32> {
+    if cmd.aim_view {
+        return Some(cmd.view.yaw);
+    }
     if !cmd.turn_with_view {
         return None;
     }

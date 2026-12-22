@@ -186,6 +186,11 @@ pub struct Command {
     /// `None`: along `view`. Input, as [`Self::face_view`].
     #[serde(default)]
     pub aim: Option<WorldPos>,
+    /// The player aims by the view (a drawn bow, the aim button held): the body faces it at once, standing still and sprinting
+    /// too, whatever [`Self::turn_with_view`] leaves to the feet, and a held lock no longer turns it (the lock itself stays).
+    /// Input, as [`Self::face_view`].
+    #[serde(default)]
+    pub aim_view: bool,
 }
 
 impl Command {
@@ -302,6 +307,7 @@ impl SharedButton {
 /// consumed on the first tick that samples them). The Bevy shell feeds it from
 /// `bevy_enhanced_input` actions; nothing here knows about devices or bindings.
 #[derive(Clone, Debug, Default)]
+#[allow(clippy::struct_excessive_bools)] // independent input bits
 pub struct InputSampler {
     stick: Vec2,
     view: ViewDir,
@@ -313,6 +319,7 @@ pub struct InputSampler {
     face_view: bool,
     turn_with_view: bool,
     aim: Option<WorldPos>,
+    aim_view: bool,
     shared: Vec<SharedButton>,
     /// What the current move buffers ([`crate::ActionOutput::buffering`]).
     buffering: ClassSet,
@@ -420,6 +427,17 @@ impl InputSampler {
         self.aim = aim;
     }
 
+    /// [`Command::aim_view`] from now on.
+    pub fn set_aim_view(&mut self, aim_view: bool) {
+        self.aim_view = aim_view;
+    }
+
+    /// The button of `c` is down now (frame rate, before the tick that samples it).
+    #[must_use]
+    pub fn holds(&self, c: ActionClass) -> bool {
+        self.held.contains(c)
+    }
+
     /// A tap edge: `c` goes down and up within this tick.
     fn tap(&mut self, c: ActionClass) {
         self.pressed.insert(c);
@@ -472,6 +490,7 @@ impl InputSampler {
             face_view: self.face_view,
             turn_with_view: self.turn_with_view,
             aim: self.aim,
+            aim_view: self.aim_view,
         };
         self.pressed = ClassSet::EMPTY;
         self.released = ClassSet::EMPTY;
