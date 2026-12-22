@@ -95,6 +95,9 @@ const fn gp(d: Def<f32>) -> Def<f32> {
 pub const LIGHT_CONCEALMENT: Def<f32> = gp(def!(float "crime.stealth.light_concealment" = 100.0)
     .range(0.0, 200.0)
     .help("Concealment in full darkness (scaled by 1 - light), points; 100 keeps an upright still target's visibility = its light"));
+pub const LIGHT_NEAR_M: Def<f32> = gp(def!(float "crime.stealth.light_near_m" = 3.0)
+    .range(0.0, 20.0)
+    .help("Up to this distance (m) darkness hides nobody; its effect is back to full at twice it. 0: darkness hides at any distance"));
 pub const CROUCHED_CONCEALMENT: Def<f32> = gp(def!(float "crime.stealth.crouched_concealment" = 30.0)
     .range(0.0, 100.0)
     .help("Concealment from crouching, points (Skyrim/AC: crouch hides about a third of a lit target)"));
@@ -123,6 +126,7 @@ pub const MAX_CONCEALMENT: Def<f32> = gp(def!(float "crime.stealth.max_concealme
 /// The stealth tunables (`crime.stealth.*`), bound by [`CrimeStealthPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LIGHT_CONCEALMENT,
+    &LIGHT_NEAR_M,
     &CROUCHED_CONCEALMENT,
     &PRONE_CONCEALMENT,
     &SPEED_FREE_MPS,
@@ -161,6 +165,7 @@ impl Plugin for CrimeStealthPlugin {
             install_rules.after(TunableSystems::Bind).run_if(resource_changed::<CrimeStealthSettings>),
         );
         bind!(app, LIGHT_CONCEALMENT, |c, v| c.light_concealment = v);
+        bind!(app, LIGHT_NEAR_M, |c, v| c.light_near_m = v);
         bind!(app, CROUCHED_CONCEALMENT, |c, v| c.crouched_concealment = v);
         bind!(app, PRONE_CONCEALMENT, |c, v| c.prone_concealment = v);
         bind!(app, SPEED_FREE_MPS, |c, v| c.speed_free_mps = v);

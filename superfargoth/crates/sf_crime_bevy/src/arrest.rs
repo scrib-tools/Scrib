@@ -369,6 +369,12 @@ pub struct LawQuery<'w> {
 }
 
 impl LawQuery<'_> {
+    /// Whether `jurisdiction` holds crimes of `player` it only has a description for.
+    #[must_use]
+    pub fn described(&self, player: PlayerId, jurisdiction: &JurisdictionId) -> bool {
+        self.law.ledger(player, jurisdiction).is_some_and(|l| !l.held.is_empty())
+    }
+
     /// What `guard`, enforcing `jurisdiction`, does about `player` now.
     #[must_use]
     pub fn stance(&self, player: PlayerId, guard: ActorKey, jurisdiction: &JurisdictionId, wanted_known: bool) -> LawStance {

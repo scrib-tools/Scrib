@@ -147,6 +147,8 @@ pub fn visibility_from_concealment(c: f32) -> f32 {
 pub struct StandardDetectionConfig {
     /// Concealment in full darkness (scaled by `1 − light`), points (range 0-200).
     pub light_concealment: f32,
+    /// Up to this distance darkness hides nothing; its effect grows back to full at twice it, metres (range 0-20).
+    pub light_near_m: f32,
     /// Concealment from crouching, points (range 0-100).
     pub crouched_concealment: f32,
     /// Concealment from lying prone, points (range 0-150).
@@ -170,6 +172,8 @@ impl Default for StandardDetectionConfig {
         Self {
             // tunables: const (bound from crime.stealth.light_concealment in sf_crime_bevy; 100 keeps an upright still target's visibility = its light, the AI8d2 light-only sight)
             light_concealment: 100.0,
+            // tunables: const (bound from crime.stealth.light_near_m in sf_crime_bevy; Guess: across a counter a face is known by one candle)
+            light_near_m: 3.0,
             // tunables: const (bound from crime.stealth.crouched_concealment in sf_crime_bevy; Guess: Skyrim/AC crouch hides about a third of a lit target)
             crouched_concealment: 30.0,
             // tunables: const (bound from crime.stealth.prone_concealment in sf_crime_bevy; Guess: prone hides more than crouched, MGS/AC)
@@ -215,7 +219,9 @@ impl DetectionRules for StandardDetection {
         let f = &i.factors;
 
         let light = if f.light.is_finite() { f.light.clamp(0.0, 1.0) } else { 1.0 };
-        let from_light = non_neg(c.light_concealment) * (1.0 - light);
+        let near = non_neg(c.light_near_m);
+        let dark = if near > 0.0 && i.distance_m.is_finite() { (i.distance_m / near - 1.0).clamp(0.0, 1.0) } else { 1.0 };
+        let from_light = non_neg(c.light_concealment) * (1.0 - light) * dark;
 
         let from_stance = match f.stance {
             Stance::Upright => 0.0,
@@ -256,6 +262,16 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn darkness_hides_nobody_face_to_face() {
+        let dark = |distance_m| conceal(&DetectIn { distance_m, ..input(0.0, Stance::Upright, 0.0, 0.0) });
+        assert!(close(dark(2.5), 0.0));
+        assert!(close(dark(4.5), 50.0));
+        assert!(close(dark(6.0), 100.0));
+        // A crouch still hides, however near.
+        assert!(close(conceal(&DetectIn { distance_m: 2.0, ..input(0.0, Stance::Crouched, 0.0, 0.0) }), 30.0));
     }
 
     #[test]
@@ -331,6 +347,7 @@ mod tests {
     fn bad_config_counts_as_zero() {
         let rules = StandardDetection::new(StandardDetectionConfig {
             light_concealment: f32::NAN,
+            light_near_m: f32::NAN,
             crouched_concealment: -5.0,
             behind_concealment: f32::INFINITY,
             facing_front_rad: 4.0,

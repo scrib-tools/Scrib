@@ -71,6 +71,7 @@ fn def_defaults_are_the_struct_defaults() {
     let d = StandardDetectionConfig::default();
     let pairs = [
         (&LIGHT_CONCEALMENT, d.light_concealment),
+        (&LIGHT_NEAR_M, d.light_near_m),
         (&CROUCHED_CONCEALMENT, d.crouched_concealment),
         (&PRONE_CONCEALMENT, d.prone_concealment),
         (&SPEED_FREE_MPS, d.speed_free_mps),

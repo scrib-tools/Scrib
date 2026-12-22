@@ -15,7 +15,7 @@ use sf_crime_bevy::{ArrestRequest, CrimePursuits, LawEffect, LawEnforcer, Offenc
 use sf_tunables_bevy::{SetBy, SetTunable};
 
 use super::*;
-use crate::witness::{MwPerson, assess_offences};
+use crate::witness::{MwPerson, assess_offences, mark_people};
 
 const GUARD: ActorKey = ActorKey(10);
 const CITIZEN: ActorKey = ActorKey(20);
@@ -195,4 +195,41 @@ fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted()
     app.world_mut().write_message(LawEffect(CrimeEffect::GuardFights { guard: GUARD, player: PlayerId::HOST }));
     run(&mut app, 2);
     assert!(app.world().resource::<AiHostilities>().hostile(GUARD, PerceptTarget::Player(PlayerKey(1))), "resisted: it fights");
+}
+
+/// Seen in Meldor's shop (2026-12-22): two people watched a theft by candlelight and nobody was ever charged.
+#[test]
+fn a_theft_in_the_dark_is_charged_once_the_guard_who_saw_it_is_close() {
+    let (mut app, _) = field();
+    app.insert_resource(sf_ai_bevy::AiLightInputs { sky: 0.0, interior: true, sources: Vec::new() });
+    let guard = person(&mut app, GUARD, -5.9, true);
+    run(&mut app, 2);
+    steal(&mut app);
+    run(&mut app, 4);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "a guard always has a description");
+    assert!(app.world().resource::<Seen>().bounty.is_none(), "a shape in the dark, 6 m away");
+    let near = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, -2.5));
+    app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = near;
+    run(&mut app, 120);
+    assert!(app.world().resource::<Seen>().bounty.as_ref().is_some_and(|b| b.2 > 0), "face to face it knows the thief");
+}
+
+/// The chain's two ends on the real records: a town guard enforces the law, a smith does not, and shop goods are owned.
+#[test]
+fn a_real_guard_enforces_the_law_and_real_shop_goods_are_owned() {
+    let Some(v) = mw_testkit::game() else { return };
+    let mut app = tests::app(v.db.clone());
+    app.insert_resource(ActiveWorldspace(Some(mw_world::ids::exterior())));
+    let mut spawn = |key: ActorKey, id: &str| {
+        let who = sf_character_bevy::Character::record("npc", RecordId::new(id));
+        let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        app.world_mut().spawn((AiActor(key), who, mover, mw_walkers_bevy::walkers::ActorSpace(mw_world::ids::exterior()))).id()
+    };
+    let (guard, smith) = (spawn(GUARD, "hlaalu guard"), spawn(CITIZEN, "meldor"));
+    app.world_mut().run_system_cached(mark_people).expect("people are marked");
+    assert!(app.world().get::<LawEnforcer>(guard).is_some() && app.world().get::<MwPerson>(guard).is_some_and(|p| p.guard && p.alarm == 100));
+    assert!(app.world().get::<LawEnforcer>(smith).is_none() && app.world().get::<MwPerson>(smith).is_some_and(|p| !p.guard));
+    let law = RefLaw::from_records(&v.db, &StandardLockRules(app.world().resource::<CrimeHostSettings>().lock));
+    let (shelf, _) = law.objects.iter().find(|(_, l)| matches!(l.ownership.owner, Owner::Actor(_))).expect("owned goods");
+    assert!(app.world().resource::<ObjectLaws>().get(*shelf).is_some(), "the host knows them");
 }

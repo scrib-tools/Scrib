@@ -385,6 +385,8 @@ The settle's `MoveTo(jail_place)` stays the framework's default move; a game wit
 |---|---|---|---|---|
 | `crime.report.timeout_s` | s (sim) | 30-900 | 180 | Guess |
 | `crime.recognition.identify_at` / `describe_at` | score 0-1 | 0-1 | 0.6 / 0.25 | Guess |
+| `crime.recognition.look_m` | m | 0-50 (0 never) | 8 | Guess |
+| `crime.stealth.light_near_m` | m | 0-20 | 3 | Guess |
 | `crime.concern.wanted_from` | bounty | 1-100000 | 1 | Guess (any bounty here: Skyrim's hold guards) |
 | `crime.concern.offending_s` | s (sim) | 0-300 | 20 | Guess |
 | `crime.law.warn_window_s` | s (sim) | 2-30 | 8 | Guess (KCD2, Skyrim warn beat) |
@@ -432,7 +434,8 @@ pub struct DetectIn { pub target: TargetView, pub observer: ObserverView, pub di
   `clamp(1 - c/100, 0, 1)`) or **Classic**: one seeded roll per sight check inside `sf_ai`, so no roll enters
   `DetectIn`. Bevyrrowind's Classic rules are MA5, Morrowind's `awarenessCheck` ported as a `DetectionRules`.
 - **Default rules.** `StandardDetection` (modern): light, stance (crouched, prone), behind the observer's facing, minus
-  a speed reveal above a free speed, clamped. It ignores distance (the meter's `f_dist`), size, disguise and
+  a speed reveal above a free speed, clamped. Darkness hides nothing up to `light_near_m` and all again at twice it (2026-12-22: a guard 3 m from a thief in a candle-lit shop
+  did not know him). It ignores other distance (the meter's `f_dist`), size, disguise and
   modifiers. Upright, still and in front equals the old light-only visibility. Tunables: the 9 `crime.stealth.*` in
   `sf_crime_bevy/src/lib.rs` (`TUNABLES`; Guess, Live; defaults = `StandardDetectionConfig::default()`).
 - **Host.** `sf_ai_bevy/src/detection.rs`: `AiDetectionRules(Arc<dyn DetectionRules>)` (default `StandardDetection`,
