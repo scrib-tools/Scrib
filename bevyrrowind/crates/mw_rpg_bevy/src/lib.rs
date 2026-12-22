@@ -28,6 +28,7 @@ pub mod inventory_ui;
 pub mod magic_window;
 pub mod map_ui;
 pub mod feel;
+pub mod wear;
 pub mod wear_camera;
 pub mod item_drop;
 pub mod item_pictures;

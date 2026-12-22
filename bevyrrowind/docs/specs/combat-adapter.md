@@ -608,6 +608,13 @@ made for it and the `live_only` routing above never runs. The same hole covers f
 - **Classic rules** (C5): OpenMW's melee hit is a reach and angle test with no per-bone shapes; the classic resolver
   keeps that (bound capsule only); hurt shapes serve the modern rules.
 
+*As built (BG-395, wear) (2026-12-22, headless tests, no look):* `mw_rpg_bevy/src/wear.rs`, tests `wear_tests.rs`; ported from OpenMW `ca5e2576`
+(files in the module docs). Behind `mw.rules.item_wear`, off. Weapon by its blow, shield by the blow it held, armour by what it took off, on
+the piece the hit met (`StruckMaterial::place`: eight equal places, where OpenMW weighs them and may pick the shield). Decided by the agents,
+owner to confirm: only the player's gear wears; a toast at 0 (OpenMW says nothing); a swing that misses wears nothing; a broken guard counts
+as a hit on the armour; no creature's blow wears armour, a skeleton's sword included, because every creature strikes with its own attacks here.
+Not built: a worn piece still hits and protects as a new one (`weapon_stats` gives `condition: 1.0`, `defend_stats` ignores it).
+
 As built C1b, C2a, C2b (still the running code; CB-1/CB-2, CB-3a, CB-3b): [archive](archive/combat-adapter-history.md#as-built-pointers-moved-from-combat-adaptermd-2026-11-26).
 
 ## Reuse check (C0d mappings)

@@ -178,6 +178,9 @@ load-player-unread = This version cannot read your character's name and race. Th
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.
 
+## Gear worn out in a fight or by bashing comes off (mw_rpg_bevy wear.rs).
+item-broken = { $name } is broken.
+
 ## The graphics page (mw_exterior_bevy graphics_page.rs, tunables T5d): the overall preset and its
 ## groups (keys `sf.graphics_preset`, `sg.*`); options `-<level>`, `custom` shown when the values
 ## match no level.
@@ -420,6 +423,7 @@ inventory-value = Value
 inventory-owner = Owner
 inventory-refuse-nothing = Nothing to do with it here
 inventory-refuse-cannot = You can't use this
+inventory-refuse-broken = It is broken and has to be repaired first
 inventory-refuse-drop = You can't drop this
 inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again

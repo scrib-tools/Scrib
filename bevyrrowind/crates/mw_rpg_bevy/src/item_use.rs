@@ -14,6 +14,7 @@
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
 //!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
 //!   stack takes it off (modern toggle, SkyUI/Cyberpunk; `OpenMW` takes off by picking it up).
+//!   A broken weapon or piece of armour is refused (`sInventoryMessage1`, `crate::wear::is_broken`).
 //!   What the player holds in the hands (carried right, then left) is written to the avatar's
 //!   `EquippedHeld` ([`hold_equipped`]), the seam `mw_actors_bevy::held` reads, so a drawn
 //!   weapon is the equipped one. What is worn everywhere else goes to the avatar's
@@ -285,6 +286,14 @@ pub fn apply_item_use(
             continue;
         }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
+            let loadout = &rpg.state.pc.loadout;
+            // Taking a broken piece off stays allowed.
+            if !loadout.is_equipped(request.stack) && loadout.inventory().get(request.stack).is_some_and(|s| crate::wear::is_broken(&records.0, s)) {
+                debug!("use {item}: broken, not equipped");
+                let why = crate::dialogue::gmst_text(&records.0, "sInventoryMessage1", "inventory-refuse-broken");
+                answer(request, InventoryOutcome::Refused(why));
+                continue;
+            }
             match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack, request.slot.as_ref())) {
                 Some(Ok(on)) => {
                     info!("use {item}: {}", if on { "equipped" } else { "taken off" });

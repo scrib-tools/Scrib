@@ -122,7 +122,10 @@ SOFTWARE.
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`
   (`Ingredient::use`), `apps/openmw/mwmechanics/spellutil.cpp` (`rollIngredientEffect`) and
-  `apps/openmw/mwmechanics/spellcasting.cpp` (`CastSpell::cast(const ESM::Ingredient*)`).
+  `apps/openmw/mwmechanics/spellcasting.cpp` (`CastSpell::cast(const ESM::Ingredient*)`);
+  gear wear (`mw_rpg_bevy` `wear.rs`): `apps/openmw/mwmechanics/combat.cpp` (`reduceWeaponCondition`, the shield in
+  `blockMeleeAttack`), `files/data-mw/scripts/omw/combat/local.lua` (`applyArmor`) and
+  `files/data/scripts/omw/mechanics/globalcontroller.lua` (`onModifyItemCondition`).
 - Licence: GPL-3.0 (OpenMW: "GNU General Public License version 3"; the full text is the repository's `LICENSE`,
   identical to the GNU GPL v3 at https://www.gnu.org/licenses/gpl-3.0.txt). Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_effects/src/source.rs` (`map_ingredient`, `ingredient_chance`; the game; behaviour
