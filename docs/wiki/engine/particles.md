@@ -3,7 +3,7 @@
 ## What it does
 
 A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
-only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells ask for effects; weapon hits and splashes do not yet.
+only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells and weapon hits on bodies ask for effects; hits on the world and splashes do not yet.
 
 ## How it works
 
@@ -34,6 +34,17 @@ Tint: the magic effect's colour. The first entry of the spell speaks for cast, t
 
 `cast`, `burst` and `hit` must be effects that end by themselves.
 
+### Weapon hits
+
+`show_hits` (`bevyrrowind/crates/mw_player_bevy/src/hit_feel.rs:161`) asks once per `HitLanded`, at the contact, along attacker to
+defender, hit feel on or off. The effect is the `vfx` of the matching `sf.combat.hit_feel` row (`base/records/hit_feel.ron`; by weapon
+weight, tier, material); an id that is no effect is warned of at load and asks for nothing.
+
+- **Bodies**: `flesh` (also clothing, every creature), `light_armor`, `medium_armor`, `heavy_armor`: one worn slot picked per hit, the
+  one the sound uses (`StruckMaterial`, `superfargoth/crates/sf_combat_bevy/src/feel.rs`).
+- **Guarded**: the type of the defender's held weapon (`long_blade_1h`, `bow`); bare hands: the body's.
+- No body is wood or stone: `hit_wood` serves light armour and wooden weapons, `hit_stone` nobody yet.
+
 ## Bevy features used
 
 `bevy_hanabi` 0.20 (compute and render), shared with the falls' spray ([water bodies](water-bodies.md)).
@@ -49,6 +60,8 @@ Tint: the magic effect's colour. The first entry of the spell speaks for cast, t
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
 - Spells: only the player casts so far; an NPC's cast would show by itself once it goes through `EffectOp::Cast`. In first person `cast`
   plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
+- Hits: a skeleton or a metal construct bleeds (creatures carry no material). A swing at a wall or a tree shows nothing: it tests bodies
+  only, and no static knows its surface. An NPC that holds its record's own weapon guards as with bare hands.
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

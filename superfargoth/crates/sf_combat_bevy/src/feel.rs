@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_input::gamepad::{Gamepad, GamepadRumbleIntensity, GamepadRumbleRequest};
 use sf_action::{CharacterId, TagId};
 use sf_action::EventKind;
@@ -92,6 +93,26 @@ impl HitMaterial {
     }
 }
 
+/// What a landed hit meets, the same for everyone who asks in the hit's tick (after `CombatSystems::Step`), hit feel on or
+/// off.
+#[derive(SystemParam)]
+pub struct StruckMaterial<'w, 's> {
+    tick: Res<'w, ActionTick>,
+    materials: Query<'w, 's, &'static HitMaterial>,
+    fighters: Query<'w, 's, &'static Combatant>,
+}
+
+impl StruckMaterial<'_, '_> {
+    /// The material `h` meets ([`HitMaterial::of`]); the pick hashes (tick, attacker, defender, hit row) by character id, so
+    /// peers agree.
+    #[must_use]
+    pub fn of(&self, h: &HitLanded) -> TagId {
+        let id = |e: Entity| self.fighters.get(e).map_or(CharacterId(e.to_bits()), |c| c.fighter.id);
+        let roll = sf_combat::roll(id(h.attacker).0.rotate_left(32) ^ u64::from(h.hit), id(h.defender), self.tick.0);
+        self.materials.get(h.defender).map_or(FLESH, |m| m.of(h.guard, roll))
+    }
+}
+
 /// One landed hit's feel, for the content's sound and VFX players.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct HitFeelCue {
@@ -111,9 +132,8 @@ pub struct HitFeelCue {
 pub(crate) fn hit_feel(
     (settings, thud): (Res<HitFeelSettings>, Res<ThudFeel>),
     data: Res<CombatData>,
-    tick: Res<ActionTick>,
     mut hits: MessageReader<HitLanded>,
-    (materials, fighters): (Query<&HitMaterial>, Query<&Combatant>),
+    struck: StruckMaterial,
     mut cameras: Query<&mut PlayerCamera>,
     gamepads: Query<Entity, With<Gamepad>>,
     mut cues: MessageWriter<HitFeelCue>,
@@ -124,10 +144,7 @@ pub(crate) fn hit_feel(
         return;
     }
     for h in hits.read() {
-        // The pick hashes (tick, attacker, defender, hit row) by character id, so peers agree.
-        let id = |e: Entity| fighters.get(e).map_or(CharacterId(e.to_bits()), |c| c.fighter.id);
-        let roll = sf_combat::roll(id(h.attacker).0.rotate_left(32) ^ u64::from(h.hit), id(h.defender), tick.0);
-        let material = materials.get(h.defender).map_or(FLESH, |m| m.of(h.guard, roll));
+        let material = struck.of(h);
         let feel = data.movesets.feel.feel(h.feel, h.tier, material);
         cues.write(HitFeelCue {
             attacker: h.attacker,

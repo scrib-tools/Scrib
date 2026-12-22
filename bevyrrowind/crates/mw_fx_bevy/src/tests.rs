@@ -176,3 +176,17 @@ fn every_effect_a_shipped_spell_names_is_shipped() {
     let all: std::collections::BTreeSet<_> = parts.iter().filter_map(|p| SpellFx::effect(&db, &default, *p)).collect();
     assert_eq!(all.len(), parts.len(), "a bolt that strikes somebody bursts and hits: two pictures, not one twice");
 }
+
+/// As for the spells: no hit feel row names an effect that is not there, or one that would never end.
+#[test]
+fn every_effect_a_shipped_hit_names_is_shipped() {
+    use sf_combat::HitFeelRowDef;
+    use sf_fx_bevy::sf_fx::NOTHING;
+    let db = base_record_db();
+    let named: Vec<_> = db.iter::<HitFeelRowDef>().filter_map(|(id, r)| Some((id, r.feel.vfx.as_ref()?))).filter(|(_, v)| *v != NOTHING).collect();
+    assert!(!named.is_empty());
+    for (row, vfx) in named {
+        let effect = db.get::<EffectDef>(&RecordId::new(vfx)).unwrap_or_else(|| panic!("{}: no effect {vfx}", row.as_str()));
+        assert!(effect.ends(), "{}: {vfx} never ends", row.as_str());
+    }
+}

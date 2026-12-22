@@ -1,0 +1,29 @@
+// What a landed hit feels and looks like (`sf.combat.hit_feel`, superfargoth/docs/specs/combat-hit-feel.md "Data"). A dev build takes a
+// saved file at the next hit. One more material is one more row, under any id; which effect a row names is a Guess until the owner looked.
+//
+// `class`: the attacker's weapon weight (light, medium, heavy, unarmed); `tier`: Additive, Small, Medium, Large, Knockdown, Death;
+// `material`: what is struck. Left out: every one. A row with a tier wins over one without, field by field.
+// `feel`: `vfx` (an effect of `fx/` that ends by itself, "none": nothing), and the numbers of the spec, none of which is set here:
+// they come from the tunables `combat.feel.*`. `stop_s` changes the fight, the others only what is felt.
+[
+  // A body: bare skin and clothing are `flesh`, a worn piece is its weight class. Creatures are `flesh` all over.
+  define(kind: "sf.combat.hit_feel", id: "flesh", value: (material: "flesh", feel: (vfx: "hit_flesh"))),
+  define(kind: "sf.combat.hit_feel", id: "light_armor", value: (material: "light_armor", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "medium_armor", value: (material: "medium_armor", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "heavy_armor", value: (material: "heavy_armor", feel: (vfx: "hit_metal"))),
+  // A raised guard: the type of the weapon held in it (the words of `combat/weapon_classes.ron`). Bare hands: the body's.
+  define(kind: "sf.combat.hit_feel", id: "guard_short_blade_1h", value: (material: "short_blade_1h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_1h", value: (material: "long_blade_1h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_long_blade_2h", value: (material: "long_blade_2h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_1h", value: (material: "blunt_1h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_close", value: (material: "blunt_2h_close", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_blunt_2h_wide", value: (material: "blunt_2h_wide", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_spear", value: (material: "spear", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_axe_1h", value: (material: "axe_1h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_axe_2h", value: (material: "axe_2h", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_bow", value: (material: "bow", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_crossbow", value: (material: "crossbow", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_thrown", value: (material: "thrown", feel: (vfx: "hit_metal"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_arrow", value: (material: "arrow", feel: (vfx: "hit_wood"))),
+  define(kind: "sf.combat.hit_feel", id: "guard_bolt", value: (material: "bolt", feel: (vfx: "hit_metal"))),
+]

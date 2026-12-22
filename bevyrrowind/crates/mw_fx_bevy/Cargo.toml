@@ -34,6 +34,7 @@ bevy_time = { workspace = true, features = ["std"] }
 mw_base.workspace = true
 mw_install.workspace = true
 semver.workspace = true
+sf_combat.workspace = true
 sf_coords.workspace = true
 sf_mods.workspace = true
 sf_tunables_bevy.workspace = true

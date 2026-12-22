@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; slices 2, 3 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; slices 2-4 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only: gameplay never
 reads it; clients play it from events.
 
@@ -12,7 +12,7 @@ reads it; clients play it from events.
 ## Industry comparison
 - OpenMW: ids on the magic effect (cast, bolt, hit, area; `mwmechanics/spellcasting.cpp:66,443,521`, `mwworld/projectilemanager.cpp:153`).
 - Source: surface type to effect (source-sdk-2013 `fx_impact.cpp:219`).
-- Godot: shape, velocity, damping, scale (`particle_process_material.h:51-91`). Ours: all three.
+- Godot: shape, velocity, damping, scale (`particle_process_material.h:51-91`).
 
 ## File
 (D) Own RON, record kind `sf.fx.effect` (readable, patchable), one file each in `records/fx/` (`sf_mods/src/adapter.rs:149`).
@@ -60,7 +60,7 @@ frame's requests keep their order. `Rate` or `PerMetre` at `World` without a key
 - **Pool** per asset and texture: idle = hidden, reused once its particles are dead. A new fog volume: new instances, particles lost.
 - Off screen it simulates on, undrawn (`Aabb`). `DrawBand::Sorted`. Beyond `max_distance_m`: never starts.
 - **Over budget** the lowest `size / distance` goes at once, then the oldest.
-- **Reload**: what runs takes new numbers; another asset: a new instance, the old one drains.
+- **Reload**: what runs takes new numbers; another asset: a new instance.
 
 Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the level sets it), `fx.amount` 1, `fx.distance_scale` 1,
 `fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25.
@@ -69,17 +69,17 @@ Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the leve
 Kinds in `sf_fx`; no own record = id `default`.
 - **`sf.fx.spell`** (built, `R/fx.rs`), id = magic effect key as in `projectiles.ron`: `cast`, `trail`, `burst`, `hit`; per field own,
   else default; `"none"` = nothing. Tint = its colour. (D) Cast also on a fizzle, not a refusal: OpenMW plays it before the roll
-  (`character.cpp:1590`, roll `spellcasting.cpp:343`). (D) Struck body: burst and hit, two pictures; OpenMW: hit alone without an area
+  (`character.cpp:1590`, roll `spellcasting.cpp:343`). (D) Struck body: burst and hit; OpenMW: hit alone without an area
   (`:51`). Hit: `Applied.class` cast, power, item.
-- **`FeelPatch.vfx`** (exists: `sf_combat/src/feel.rs:261`; per class, tier, material) = effect id. `HitFeelCue`
-  (`sf_combat_bevy/src/feel.rs:97`), read in `mw_player_bevy/src/hit_feel.rs:144`.
-- **`sf.fx.surface`**, id = surface name: `hit`. Later: no `SurfaceId` yet.
+- **`sf.combat.hit_feel`** (built, `mw_player_bevy/src/hit_feel.rs`): row per class, tier, material; `vfx` = effect id. From
+  `HitLanded`, hit feel on or off. Guard: its weapon's type.
+- **`sf.fx.surface`**, id = surface name: `hit`. Not built: swings test bodies only (no sweep against statics), and
+  every static is `SurfaceId::DEFAULT` (needs a table in the collision bake).
 - **`sf.fx.water`**: `splash: [(min_j, effect)]`, ½mv². `EnteredWater` (`sf_buoyancy_bevy/src/lib.rs:256`); people: dry-to-wet edge of
   `person` (`mw_environment_bevy/src/reactive_bodies.rs:36`), new `water_fx.rs`.
 
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (real renderer, llvmpipe too).
-3. **Spells**: built; `R/fx_tests.rs`.
-4. **Hits**: `feel_row_picks_the_effect`, `guard_uses_its_material`. Along attacker to defender.
+3, 4. **Spells**, **hits** on bodies: built; `R/fx_tests.rs`, `tests_hit_fx.rs`.
 5. **Splashes**: `one_splash_per_entry`, `harder_is_bigger`.
 6. **Level** `particles`: a stand per effect, switch `fx.enabled`; `every_shipped_effect_is_on_a_stand`.
