@@ -464,6 +464,18 @@ pub fn step<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, units: &mut [Unit<'_>]
     }
 }
 
+/// The strength of the draw that let go into `u`'s move; `None`: no draw's. `drawn`: the draw move played last tick and
+/// how long.
+fn let_loose(ctx: &CombatCtx<'_>, u: &Unit<'_>, drawn: Option<(RuleKey, ClockTime)>) -> Option<f32> {
+    let of = |mov: &RuleKey| ctx.movesets.spec(u.fighter.moveset, *mov).and_then(|m| m.draw).filter(|d| d.loose == u.action.mov);
+    if let Some((d, held)) = drawn.and_then(|(mov, held)| Some((of(&mov)?, held))) {
+        return Some(d.strength(held));
+    }
+    let moves = &ctx.movesets.sheets.get(&u.fighter.moveset)?.moves.moves;
+    let least = moves.values().filter_map(|m| m.draw).filter(|d| d.loose == u.action.mov).map(|d| d.strength(d.min));
+    least.min_by(f32::total_cmp)
+}
+
 /// Item 4: a combat move start begins its swing and charges its start cost; an opening hit window
 /// charges its row's stamina; a jump (a launch start) and sprinting cost the sheet's `costs` while
 /// a hostile is `near`; regen while open (not in a combat move, or past its first `Cancel(Move)`;
@@ -477,15 +489,9 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
     }
     let spec = ctx.movesets.spec(u.fighter.moveset, u.action.mov);
     let (t0, t1) = u.output.clock;
-    // The draw this tick's move lets loose, held to the end of its last tick.
-    let strength = u
-        .fight
-        .draw
-        .take()
-        .filter(|_| u.output.started)
-        .and_then(|(mov, held)| Some((ctx.movesets.spec(u.fighter.moveset, mov)?.draw?, held)))
-        .filter(|(d, _)| d.loose == u.action.mov)
-        .map_or(1.0, |(d, held)| d.strength(held));
+    // The draw this tick's move lets loose, held to the end of its last tick; one that nobody timed is the least draw.
+    let drawn = u.fight.draw.take();
+    let strength = if u.output.started { let_loose(ctx, u, drawn).unwrap_or(1.0) } else { 1.0 };
     if spec.is_some_and(|s| s.draw.is_some()) {
         u.fight.draw = Some((u.action.mov, t1));
     }

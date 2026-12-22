@@ -132,13 +132,18 @@ impl Plugin for ActionInputPlugin {
     }
 }
 
-/// Frame rate: action state into the sampler (edges are kept until the next tick samples them).
-fn gather(mut players: Query<(&mut PlayerInput, &Actions<PlayerControls>)>, actions: Query<(&PlayerAction, &TriggerState, &ActionValue)>) {
-    for (mut input, list) in &mut players {
+/// Frame rate: action state into the sampler (edges are kept until the next tick samples them). While the context is off,
+/// its buttons are lost, not let go ([`InputSampler::lose`]).
+fn gather(
+    mut players: Query<(&mut PlayerInput, &Actions<PlayerControls>, &ContextActivity<PlayerControls>)>,
+    actions: Query<(&PlayerAction, &TriggerState, &ActionValue)>,
+) {
+    for (mut input, list, active) in &mut players {
         for entity in list.iter() {
             let Ok((tag, state, value)) = actions.get(entity) else { continue };
             match *tag {
                 PlayerAction::Stick => input.sampler.set_stick(value.as_axis2d()),
+                PlayerAction::Button(class) if !**active => input.sampler.lose(class),
                 PlayerAction::Button(class) if *state == TriggerState::Fired => input.sampler.press(class),
                 PlayerAction::Button(class) => input.sampler.release(class),
                 PlayerAction::Walk => input.walk = *state == TriggerState::Fired,

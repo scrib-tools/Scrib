@@ -319,8 +319,9 @@ pub enum ExitOn {
     /// An [`Owner::Physics`] move's exit: the physics layer handed the body back this tick
     /// ([`crate::Sense::handed_back`]). Not on its first tick.
     HandBack,
-    /// A [`MoveRule::hold`] move's exit: none of its classes is held any more, `after` or later into the
-    /// move (a bow drawn far enough). Let go sooner, the move only lapses. Not on its first tick.
+    /// A [`MoveRule::hold`] move's exit: the last of its classes held is let go, `after` or later into the move (a bow
+    /// drawn far enough). Let go sooner, or gone with no release (the controls went away, a save was loaded), the move
+    /// only lapses. Not on its first tick.
     Released { after: ClockTime },
 }
 

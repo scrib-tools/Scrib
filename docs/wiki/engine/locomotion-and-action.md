@@ -68,7 +68,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
   (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
-  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; `sf_combat/src/sheet.rs`
+  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; a button lost with the
+  controls or a load, `InputSampler::lose`, is no release and drops it; `sf_combat/src/sheet.rs`
   `DrawSpec`); a `source: Shot` row sends `ShotReleased`, the host launches, `LandShot` lands `sf_combat::Shot` (`sf_combat/src/shot.rs`,
   `step.rs` `land`). A shot's worth is fixed as it leaves (`ShotPower`:
   damage, poise, skill, trait bits; the rules read `Contact.shot`, never what the shooter holds later). Shared moves: a sheet's `include`

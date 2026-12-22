@@ -32,6 +32,13 @@ fn held(c: ActionClass) -> Command {
     cmd
 }
 
+/// The button of `c` goes up.
+fn let_go(c: ActionClass) -> Command {
+    let mut cmd = Command::default();
+    cmd.buttons.released.insert(c);
+    cmd
+}
+
 /// Draws for `ticks` and lets go; the shots that left, `(ticks after the release, strength)`.
 fn shoot(w: &mut World, ticks: u32) -> Vec<(u32, f32)> {
     w.press(ActionClass::Heavy);
@@ -40,7 +47,7 @@ fn shoot(w: &mut World, ticks: u32) -> Vec<(u32, f32)> {
         w.run(&[held(ActionClass::Heavy)]);
         assert_eq!(w.actors[0].state.mov, w.key("draw"), "held, the draw goes on");
     }
-    w.idle();
+    w.run(&[let_go(ActionClass::Heavy)]);
     let let_go = w.tick;
     w.until_loco(0, 100);
     let shot = |(t, e): &(Tick, CombatEvent)| match *e {
@@ -107,6 +114,46 @@ fn a_press_let_go_within_the_tick_draws_nothing_and_a_dodge_ends_a_draw() {
     assert!(!w.log.iter().any(|(_, e)| matches!(e, CombatEvent::ShotReleased { .. })), "{:?}", w.log);
 }
 
+/// The button is gone and nobody let it go (a menu took the controls, a save was loaded): the draw is dropped, at any length.
+#[test]
+fn a_draw_whose_button_is_gone_without_a_release_is_dropped() {
+    for loaded in [false, true] {
+        for ticks in [5, 40, 90] {
+            let mut w = world_with(TWANGER);
+            let before = w.actors[0].fighter.vitals.stamina.cur;
+            w.press(ActionClass::Heavy);
+            for _ in 1..ticks {
+                w.run(&[held(ActionClass::Heavy)]);
+            }
+            assert_eq!(w.actors[0].state.mov, w.key("draw"));
+            if loaded {
+                // A save keeps the action state, not the fight.
+                w.actors[0].fight = FightState::default();
+            }
+            w.idle();
+            assert_ne!(w.actors[0].state.mov, w.key("loose"), "{ticks} ticks, loaded {loaded}");
+            w.until_loco(0, 100);
+            assert!(!w.log.iter().any(|(_, e)| matches!(e, CombatEvent::ShotReleased { .. })), "{:?}", w.log);
+            assert_eq!(w.actors[0].fighter.vitals.stamina.cur, before);
+        }
+    }
+}
+
+/// A loose whose draw left no record of how long it was held is the least one.
+#[test]
+fn a_draw_nobody_timed_is_never_a_full_one() {
+    let mut w = world_with(&TWANGER.replace("full: 1.0", "full: 1.0, floor: 0.25"));
+    w.press(ActionClass::Heavy);
+    for _ in 1..90 {
+        w.run(&[held(ActionClass::Heavy)]);
+    }
+    w.actors[0].fight = FightState::default();
+    w.run(&[let_go(ActionClass::Heavy)]);
+    w.until_loco(0, 100);
+    let shots: Vec<f32> = w.log.iter().filter_map(|(_, e)| if let CombatEvent::ShotReleased { strength, .. } = e { Some(*strength) } else { None }).collect();
+    assert_eq!(shots, [0.25]);
+}
+
 #[test]
 fn a_stagger_ends_a_draw_or_a_loose_before_its_shot() {
     for loose in [false, true] {
@@ -116,7 +163,7 @@ fn a_stagger_ends_a_draw_or_a_loose_before_its_shot() {
             w.run(&[held(ActionClass::Heavy)]);
         }
         if loose {
-            w.idle();
+            w.run(&[let_go(ActionClass::Heavy)]);
             assert_eq!(w.actors[0].state.mov, w.key("loose"));
         }
         let from = w.actors[1].fighter.clone();

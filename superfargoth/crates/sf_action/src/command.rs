@@ -133,7 +133,7 @@ pub struct ButtonEdges {
     pub pressed: ClassSet,
     /// Down at the sample.
     pub held: ClassSet,
-    /// Went up since the last tick.
+    /// Went up since the last tick. One the player lost with the controls ([`InputSampler::lose`]) leaves `held` without it.
     pub released: ClassSet,
 }
 
@@ -314,6 +314,8 @@ pub struct InputSampler {
     pressed: ClassSet,
     held: ClassSet,
     released: ClassSet,
+    /// Held as the controls went away and not seen up since ([`Self::lose`]).
+    lost: ClassSet,
     hold_ticks: [u16; CLASSES],
     lock: LockRequest,
     face_view: bool,
@@ -351,10 +353,22 @@ impl InputSampler {
     }
 
     pub fn press(&mut self, c: ActionClass) {
-        if !self.held.contains(c) {
+        if !self.held.contains(c) && !self.lost.contains(c) {
             self.pressed.insert(c);
         }
+        self.lost.remove(c);
         self.held.insert(c);
+    }
+
+    /// The controls are gone (a menu, a conversation) and `c` with them: a button that was down is held no more and was not
+    /// let go either, so what waits for a release (a drawn bow) is dropped. Still down when the controls are back, it
+    /// is held again without a new press.
+    pub fn lose(&mut self, c: ActionClass) {
+        if self.held.contains(c) {
+            self.held.remove(c);
+            self.pressed.remove(c);
+            self.lost.insert(c);
+        }
     }
 
     /// Releases `c`, unless a shared button still down holds it (the host releases every idle
@@ -363,6 +377,7 @@ impl InputSampler {
         if self.shared.iter().any(|b| b.down && b.bound.hold == c && b.holds()) {
             return;
         }
+        self.lost.remove(c);
         if self.held.contains(c) {
             self.released.insert(c);
             self.held.remove(c);
