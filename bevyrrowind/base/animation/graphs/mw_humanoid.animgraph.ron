@@ -581,6 +581,9 @@
     Lean(joints: [(Rig("chest"), 0.45), (Rig("upperChest"), 0.4), (Rig("neck"), 0.15)],
       counter: [(Rig("head"), 0.9), (Rig("leftUpperArm"), 0.85), (Rig("rightUpperArm"), 0.85)], gain: 0.0,
       grade: (up: 0.3, down: 0.075, max: 0.15, rise_from: 0.2, rise_to: 1.2), halflife: 0.3, gate: "lean"),
+    // A swing at a target lower or higher bends the trunk (the moveset's `lean:`); the head follows half. Never the lowest spine
+    // joint: the legs hang off it.
+    AimPitch(joints: [(Rig("chest"), 0.5), (Rig("upperChest"), 0.5)], counter: [(Rig("head"), 0.5)], max_lod: 1),
     // Trunk, neck and head toward what the body looks at: (joint, its share of what is left, its limit: 8, 10, 30, 60
     // degrees), 80 in all. Past 120 degrees the look lets go, back at 105. forward: the level gaze in the head's frame.
     LookAt(chain: [(Rig("chest"), 0.1, 0.13962634), (Rig("upperChest"), 0.15, 0.17453292), (Rig("neck"), 0.35, 0.5235988),

@@ -90,6 +90,9 @@ pub struct HurtShape {
     pub radius: f32,
     pub head: Vec3,
     pub head_radius: f32,
+    /// How much larger the body is than its rig: a rig's limbs ([`HurtSet`]) grow by it about the feet. The capsule above is
+    /// the body's own size already.
+    pub rig_scale: f32,
 }
 
 impl HurtShape {
@@ -108,6 +111,7 @@ impl HurtShape {
             radius: r,
             head: Vec3::new(0.0, height * Self::HEAD_HEIGHT, 0.0),
             head_radius: Self::HEAD_RADIUS,
+            rig_scale: 1.0,
         }
     }
 

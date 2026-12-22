@@ -133,6 +133,19 @@ set-intro-videos-desc = Whether the studio and intro videos play when the game s
 set-inventory-cell = Inventory Item Size
 set-inventory-cell-desc = How big the squares of the inventory are. Smaller squares show more items at once.
 
+## The display page (superfargoth/base/framework/ui/display.ron; mw_exterior_bevy display_page.rs).
+set-page-display = Display
+set-window-mode = Window Mode
+set-window-mode-borderless = Borderless
+set-window-mode-windowed = Windowed
+set-window-mode-desc = Borderless fills the monitor. Windowed plays in a window you can move and resize.
+set-resolution = Window Size
+set-resolution-auto = Automatic
+set-resolution-desc = The size of the window, in pixels. Automatic picks one that suits the monitor, and stands in for a size that does not fit it.
+set-resolution-borderless = Only for Windowed. Borderless always has the size of the monitor.
+set-vsync = Vertical Sync
+set-vsync-desc = Shows only whole pictures, in step with the monitor. Off answers a little faster, but the picture can tear.
+
 ## The gameplay page (sf_combat_bevy settings.rs, C28c / C30a): difficulty, assists, the enemy bars.
 set-page-gameplay = Gameplay
 set-combat-difficulty = Combat Difficulty
@@ -527,6 +540,7 @@ spell-no-magicka = You do not have enough magicka.
 spell-silenced = You are silenced.
 spell-recharging = You have already used that power today.
 spell-failed = The spell failed.
+item-no-charge = The item does not have enough charge.
 
 # The character window (mw_rpg_bevy::character_sheet; sections: records/character_sheet.ron).
 character-condition = Condition
@@ -561,6 +575,8 @@ magic-on-target = on a target
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
+service-spells-empty = This person has nothing more to teach you.
+service-spells-done = You learned { $entry } for { $price }.
 
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.

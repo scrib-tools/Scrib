@@ -17,6 +17,7 @@ use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_rpg::NoSheets;
 use mw_rpg_bevy::chargen::PlayerIdentity;
+use mw_rpg_bevy::created::{CreatedRecords, get_or_create};
 use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg};
 use mw_rpg_bevy::effects::test_records;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
@@ -84,6 +85,7 @@ pub(crate) fn content_game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
         let mut rpg = Rpg::new(db.clone()).expect("the made-up content");
         app.insert_resource(GlobalScripts::new_game(&mut rpg))
             .insert_resource(rpg)
+            .insert_resource(CreatedRecords::new(db.clone()))
             .init_resource::<WorldWeather>()
             .init_resource::<WorldSurface>()
             .insert_resource(WeatherRecords(Arc::default()))
@@ -189,6 +191,10 @@ pub(crate) fn play(app: &mut App) {
     let id = RecordId::new;
     let feet = WorldPos::new(IVec3::new(2, 0, -1), Vec3::new(10.0, 4.0, 3.0));
     let w = app.world_mut();
+
+    // `sf/records`: a drink nobody's content holds.
+    let drink = tes3::esp::Alchemy { name: "Miller's Rest".into(), ..default() };
+    get_or_create(w, "ALCH", "potion", &drink).expect("the content takes a drink made in play");
 
     // `mw/scripts`, `sf/rpg`: the start script wrote the journal, the chest counted; a topic learnt.
     w.resource_scope(|w, mut scripts: Mut<GlobalScripts>| {

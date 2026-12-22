@@ -157,6 +157,23 @@ hook (`StatOp::UseSkill`, stats.md "Consumers"): one per successful unit, as Ope
 
 ### Created records (the real framework work)
 
+**As built (2026-12-22, CR2 in its smallest form; decided by the agents, owner to confirm).** Items 2, 4 and 6 below
+stand, without `sf_crafting`:
+
+- `sf_records::RecordDb::over(base)`: a layer over the shared `Arc<RecordDb>`. It reads through, keeps its own writes, and
+  the base never changes. Not a copy (the content is large), not a lock (`get` returns a plain reference), not
+  append-only (another save must drop this game's records). Replaced whole, so nothing stays behind.
+- Game side `bevyrrowind/crates/mw_rpg_bevy/src/created.rs`: `CreatedRecords` (the content and the save's
+  `RecordOverlay`), `get_or_create(world, kind, stem, &value)`, `publish`, `replace` (load, new game). A record's own `id`
+  field is stored empty. Value equality over the overlay is the dedup (`RecordOverlay::find`), a plain search: no
+  fingerprint index until a measurement asks for one. A value that does not read back as itself is refused.
+- `publish` reaches the bag, the trade, use, drop, pickup and the focus prompt. A created potion needs no `SourceDef`:
+  drinking maps the record on use.
+- Waiting: `Derived` drafts (enchanted items), `SourceDef` entries for created spells (before the characters load),
+  hosts that keep the content's own `Arc` (the crime host values a stolen created item at 0), clean-up of unused records.
+
+The full design:
+
 Existing, built: `sf_save_bevy::sections::records::RecordOverlay` (`create(kind, stem, &T) -> save:<stem>.<n>`,
 `patch`, `apply`), saved as section `sf/records`, applied after all mods as one more source; skipped entries are
 reported and kept. Missing, in this spec:

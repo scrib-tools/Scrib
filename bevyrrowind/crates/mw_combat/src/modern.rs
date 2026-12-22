@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use sf_action::{ActionClass, CharacterId, TagId};
 use sf_combat::{CombatRules, Contact, DamagePacket, DamageType, Fighter, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, add_capped, packet_sum};
-use sf_tunables::{Def, Net, Source, def};
+use sf_tunables::{Def, Net, Source, Unit, def};
 
 use crate::poise::ArmourPart;
 
@@ -104,8 +104,21 @@ pub const CREATURE_DAMAGE: Def<bool> = def!(bool "mw.combat.creature_damage.enab
     .help("A creature's bite or claw deals its record's own attack damage (a rat a little, a daedroth a lot); off: every creature deals the same flat 10")
     .net(Net::Gameplay);
 
+/// `mw.combat.creature_limbs.enabled`: creatures are hit on their own limbs, people always are.
+pub const CREATURE_LIMBS: Def<bool> = def!(bool "mw.combat.creature_limbs.enabled" = false)
+    .help("A creature is hit on its own limbs as it moves; off: on one upright capsule around its body, larger than a low creature. Read when a kind of creature first appears: restart to compare")
+    .net(Net::Gameplay);
+
+/// How much of the original's hit roll weakens a creature's blow ([`ModernParams::creature_share`]).
+pub const HIT_ROLL: Def<f32> = def!(float "mw.combat.creature_damage.hit_roll" = 1.0)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("The original's creatures miss by a dice roll and their damage counts on it; ours always land. 1: a blow is worth its damage times that chance (combat skill, Agility and Luck against yours); 0: always the full damage")
+    .source(Source::Reference("OpenMW mwmechanics/combat.cpp getHitChance, commit f1e92f59"))
+    .net(Net::Gameplay);
+
 /// The modern rules' tunables, for live registration.
-pub const TUNABLES: [&Def<f32>; 11] = [
+pub const TUNABLES: [&Def<f32>; 12] = [
     &ABSORB_MAX,
     &AR_HALF,
     &DIR_MIN_FRAC,
@@ -117,6 +130,7 @@ pub const TUNABLES: [&Def<f32>; 11] = [
     &SLASH_POISE,
     &THRUST_POISE,
     &BLUNT_MULT,
+    &HIT_ROLL,
 ];
 
 /// A hit row's swing type (its `kind`).
@@ -195,7 +209,11 @@ impl WeaponStats {
 /// What each of a creature's own attacks takes, least to most: its record's `attack1`, `attack2`, `attack3`. The hit row's
 /// `kind` names which one a move deals.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct NaturalAttacks(pub [(f32, f32); 3]);
+pub struct NaturalAttacks {
+    pub ranges: [(f32, f32); 3],
+    /// Its side of the original's hit roll, in points of 100 ([`hit_term`] with its combat skill).
+    pub accuracy: f32,
+}
 
 impl NaturalAttacks {
     /// The damage of a row of `kind` at `luck` (`0..1`); `None` for any other kind. `OpenMW` deals
@@ -204,8 +222,8 @@ impl NaturalAttacks {
     /// plays an attack the record has no number for.
     #[must_use]
     pub fn damage(&self, kind: TagId, luck: f32) -> Option<f32> {
-        let own = ["attack1", "attack2", "attack3"].iter().zip(self.0).find(|(name, _)| TagId::of(name) == kind)?.1;
-        let (min, max) = if own.1 > 0.0 { own } else { self.0.into_iter().fold((0.0, 0.0), |b, r| if r.1 > b.1 { r } else { b }) };
+        let own = ["attack1", "attack2", "attack3"].iter().zip(self.ranges).find(|(name, _)| TagId::of(name) == kind)?.1;
+        let (min, max) = if own.1 > 0.0 { own } else { self.ranges.into_iter().fold((0.0, 0.0), |b, r| if r.1 > b.1 { r } else { b }) };
         Some(min + (max - min) * luck.clamp(0.0, 1.0))
     }
 }
@@ -231,6 +249,8 @@ pub struct DefendStats {
     pub resist_normal: f32,
     /// Silver weapons deal [`ModernParams::silver_mult`].
     pub werewolf: bool,
+    /// Its side of the original's hit roll, in points of 100 ([`hit_term`] without a skill).
+    pub evasion: f32,
 }
 
 impl DefendStats {
@@ -250,6 +270,14 @@ pub struct CombatStats {
     pub defend: Option<DefendStats>,
     /// The attributes the hit push reads ([`crate::push`]), attacker and defender side.
     pub body: Option<crate::push::BodyStats>,
+}
+
+/// One side of the original's hit roll, rested: `(skill + Agility / 5 + Luck / 10) x fFatigueBase` (`OpenMW` `getHitChance`,
+/// `mwmechanics/combat.cpp` 316, commit f1e92f59; the defender's `getEvasion` is the same without a skill). The chance in
+/// percent is the attacker's minus the defender's.
+#[must_use]
+pub fn hit_term(skill: f32, agility: f32, luck: f32, fatigue_base: f32) -> f32 {
+    (skill + agility / 5.0 + luck / 10.0) * fatigue_base
 }
 
 /// Morrowind's Strength damage term: `base + Strength × mult × 0.1` (`OpenMW` `adjustWeaponDamage`,
@@ -298,6 +326,8 @@ pub struct ModernParams {
     /// Hit poise per swing type: chop, slash, thrust.
     pub dir_poise: [f32; 3],
     pub blunt_mult: f32,
+    /// [`HIT_ROLL`].
+    pub hit_roll: f32,
     /// The hit push ([`crate::push`]).
     pub push: crate::push::PushParams,
     /// `fWereWolfSilverWeaponDamageMult` (a record value: 1 until the mapping sets it).
@@ -323,9 +353,17 @@ impl ModernParams {
             weight_exp: read(&WEIGHT_EXP),
             dir_poise: [read(&CHOP_POISE), read(&SLASH_POISE), read(&THRUST_POISE)],
             blunt_mult: read(&BLUNT_MULT),
+            hit_roll: read(&HIT_ROLL),
             push: crate::push::PushParams::from_values(&read),
             silver_mult: 1.0,
         }
+    }
+
+    /// What a creature's blow is worth of its record's damage: the original's hit chance, so that over a fight it takes as
+    /// much as the original's bites and misses together. Our blows land when they touch, no dice.
+    #[must_use]
+    pub fn creature_share(&self, accuracy: f32, evasion: f32) -> f32 {
+        1.0 - self.hit_roll * (1.0 - ((accuracy - evasion) / 100.0).clamp(0.0, 1.0))
     }
 
     /// The share of physical damage an armour rating absorbs: `absorb_max × AR / (AR + ar_half)`.
@@ -393,7 +431,10 @@ impl CombatRules for ModernRules {
             let t = a.weapon.swing(t, self.params.dir_min_frac);
             (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
         } else {
-            let natural = self.stats.get(&c.attacker).and_then(|s| s.natural?.damage(c.kind, c.luck));
+            let natural = self.stats.get(&c.attacker).and_then(|s| s.natural).and_then(|n| {
+                let share = defend.map_or(1.0, |d| self.params.creature_share(n.accuracy, d.evasion));
+                Some(n.damage(c.kind, c.luck)? * share)
+            });
             (natural.unwrap_or(attacker.offense.attack), swing)
         };
         let guarded = c.defender_state.guarded;
@@ -493,7 +534,7 @@ mod tests {
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
         let mut r = ModernRules::default();
         r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, natural: None, body: None });
-        let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf };
+        let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf, evasion: 0.0 };
         r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), natural: None, body: None });
         r
     }
@@ -510,7 +551,7 @@ mod tests {
         let mut r = ModernRules::default();
         let deals = |r: &ModernRules, kind: &str| -r.resolve_contact(&contact(kind, DamageSplit::single(PHYSICAL), false), &a, &d).defender.health / (1.5 * 0.5);
         let flat = deals(&r, "attack1");
-        r.stats.insert(A, CombatStats { natural: Some(NaturalAttacks([(3.0, 3.0), (1.0, 9.0), (0.0, 0.0)])), ..Default::default() });
+        r.stats.insert(A, CombatStats { natural: Some(NaturalAttacks { ranges: [(3.0, 3.0), (1.0, 9.0), (0.0, 0.0)], accuracy: 0.0 }), ..Default::default() });
         let near = |x: f32, y: f32| (x - y).abs() < 1e-3;
         assert!(near(deals(&r, "attack1") / flat, 3.0 / a.offense.attack), "{} of {flat}", deals(&r, "attack1"));
         assert!(near(deals(&r, "attack2") / flat, 3.0 / a.offense.attack), "1 + 8 x the swing's luck of 0.25");
@@ -524,6 +565,27 @@ mod tests {
         let mean = swings.iter().sum::<f32>() / 2000.0;
         assert!((mean - 5.0).abs() < 0.3, "{mean}");
         assert!(swings.iter().any(|d| *d < 1.5) && swings.iter().any(|d| *d > 8.5));
+    }
+
+    /// A rat's numbers against a new character: the bite is worth the share of bites that landed in the original.
+    #[test]
+    fn a_creatures_blow_is_worth_its_chance_to_hit() {
+        let (a, d) = fighters();
+        let deals = |r: &ModernRules| -r.resolve_contact(&contact("attack1", DamageSplit::single(PHYSICAL), false), &a, &d).defender.health;
+        let mut r = ModernRules::default();
+        let bite = NaturalAttacks { ranges: [(8.0, 8.0); 3], accuracy: hit_term(40.0, 50.0, 50.0, 1.25) };
+        r.stats.insert(A, CombatStats { natural: Some(bite), ..Default::default() });
+        let evasion = hit_term(0.0, 40.0, 40.0, 1.25);
+        assert!(close(bite.accuracy, 68.75) && close(evasion, 15.0));
+        r.stats.insert(D, CombatStats { defend: Some(DefendStats { evasion, ..Default::default() }), ..Default::default() });
+        let share = |r: &mut ModernRules, on: f32| {
+            r.params.hit_roll = on;
+            deals(r)
+        };
+        let full = share(&mut r, 0.0);
+        assert!((share(&mut r, 1.0) / full - 0.5375).abs() < 1e-4 && (share(&mut r, 0.5) / full - 0.768_75).abs() < 1e-4);
+        assert!(close(r.params.creature_share(300.0, 15.0), 1.0), "a strong beast never misses");
+        assert!(close(ModernParams::default().creature_share(10.0, 15.0), 0.0));
     }
 
     #[test]

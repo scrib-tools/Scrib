@@ -189,6 +189,31 @@ fn a_guards_greeting_offers_replies_a_pick_answers_and_opens_the_window() {
     scenario(Arc::new(synthetic()), "dq_guard");
 }
 
+/// BG-129: a guard whose greeting got no answer offers the same replies with the next one; an answer holds them.
+#[test]
+fn an_ignored_offer_comes_back_with_the_next_greeting() {
+    let (mut app, [(guard, _), _]) = app(Arc::new(synthetic()), "dq_guard");
+    app.world_mut().resource_mut::<ReplySettings>().gap_s = 0.0;
+    // Past the offer's window and the greeting's own gaps.
+    let wait = |app: &mut App| (0..900).for_each(|_| tick(app));
+
+    hello(&mut app, guard);
+    let first = offered(&app);
+    wait(&mut app);
+    assert!(app.world().resource::<ReplyOffers>().is_empty());
+    assert_eq!(app.world().resource::<Seen>().resolved.last().map(|r| r.end.clone()), Some(ReplyEnd::Ignored));
+
+    hello(&mut app, guard);
+    assert_eq!(offered(&app), first, "the second greeting offers them again");
+    pick(&mut app, 0);
+    wait(&mut app);
+    let greetings = |app: &App| app.world().resource::<Seen>().lines.iter().filter(|l| l.concept.as_str() == barks::GREET).count();
+    let before = greetings(&app);
+    hello(&mut app, guard);
+    assert_eq!(greetings(&app), before + 1, "he still greets");
+    assert!(app.world().resource::<ReplyOffers>().is_empty(), "answered: the attach rule's cooldown holds them");
+}
+
 /// The first NPC of class Guard placed in Seyda Neen's exterior cells (by record id).
 fn seyda_neen_guard(db: &RecordDb) -> Option<String> {
     let mut guards: Vec<String> = db

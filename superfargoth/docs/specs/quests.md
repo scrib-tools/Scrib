@@ -1,7 +1,7 @@
 # Quests: status, objectives, aliases, facts, tracking (`sf_rpg`, `sf_rpg_ui`)
 
-Status: **spec (DQ-16, 2026-11-26)**, nothing built beyond the flat quest store (rpg.md "Quests", as built:
-`QuestLog` of stage + finished, `superfargoth/crates/sf_rpg/src/quest.rs:34`). Lane roadmap:
+Status: **spec (DQ-16, 2026-11-26)**; built: the flat quest store (rpg.md "Quests": `QuestLog` of stage + finished,
+`superfargoth/crates/sf_rpg/src/quest.rs:34`) and, over it, the tracked quest's rules and steps ("As built" below). Lane roadmap:
 `docs/roadmaps/dialogue-quests.md` Stage 3 (DQ-17..DQ-21), decisions 4, 7, 9. Related: [rpg.md](rpg.md) (journal,
 commands, `WorldRpg`), [journal-ui.md](journal-ui.md) "Quest log and tracked quest" (view-models),
 [map.md](map.md) "Compass (MAP4)" and "Guidance" (the one compass and the one route), [save.md](save.md),
@@ -186,6 +186,23 @@ pub enum TrackCommand { Track(RecordId), Untrack(RecordId), Clear }
 - Ownership: per-player presentation state (decision 9). The client applies `TrackCommand` at once (no round trip)
   and sends it to the host only so the save carries it; the host never reads it for gameplay. Saved in the
   player's `CharacterSave` (Saves).
+
+### As built (2026-12-22, `sf_rpg/src/tracked.rs`)
+
+Over the flat store, before DQ-17's statuses and objectives; no host, save or screen yet (ROADMAP 2.4, next slices).
+
+- `PlayerQuests { tracked: Option<RecordId>, off: bool }`: one quest. `off` is the player's own Untrack: nothing is
+  picked until they track again. `TrackCommand::{Track(quest), Untrack}`; tracking a finished, unlisted or unbegun
+  quest is refused.
+- `follow(world, names)` replaces `on_quest_changed`: a pure pass over the world's state, so a load needs no event. With
+  nothing tracked, or once the tracked quest is finished or gone, it picks the unfinished listed quest of the newest
+  journal entry (what `auto_new` and `auto_next` describe, always on). A newer quest never takes over an open one.
+- `QuestNames::listed_as(quest)` is the adapter's: `None` = bookkeeping, never picked; quests that share a name are one
+  to the player, finished as soon as one is, and the member written about last is the tracked one.
+- **Steps:** records `sf.quest.steps` (`QuestSteps { steps: [(from, text)] }`, id = the quest's, game file
+  `records/quest_steps.ron`, any mod adds or patches them). `current_step`: the step with the highest `from` not above the
+  stage, so it follows a stage down too; before the first step, or without a record, the latest journal entry. They stand
+  in for the authored objectives until DQ-17.
 
 ## Markers (decision 7)
 

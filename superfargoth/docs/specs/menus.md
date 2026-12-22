@@ -271,6 +271,22 @@ enabled with changes, one yes/no question on closing with unsaved ones).
 - **Options given while running:** the record's own `options` first, then the list. Before the first list (or after an empty one) any text is
   accepted, since the file is read before the window exists; then a value not offered goes to the default, except one on trial.
 
+*As built (S3, 2026-12-22; decided by the agents, owner to confirm):* the Display page: window mode, resolution, vsync. Compared with
+OpenMW `5ce1fd460873` `apps/openmw/mwgui/settingswindow.cpp` (behaviour only): its resolution list is off, with a hint, in windowed
+fullscreen (`onWindowModeChanged`), comes from the display's modes without doubles, and a new resolution asks first.
+- **Borderless or windowed, no exclusive fullscreen:** winit 0.30.13 (`platform_impl/windows/window.rs:744`, `:761`) asserts that the
+  mode change worked, so a refused mode would end the game instead of going back. Exclusive waits for a winit that reports it.
+- **Resolution is the window's size**, in physical pixels, greyed out while borderless (as OpenMW). Offered: the monitor's modes and
+  `ui.window_sizes` records, from 1280 x 720 up to smaller than the monitor, so the frame stays on screen. `auto` (default): the
+  biggest listed size within 0.8 of the monitor. Both numbers are ours, in `framework/ui/display.ron`.
+- **A size too big for the present monitor** (undocked, unplugged) acts as `auto` and stays chosen and listed, so it is back with the
+  monitor. A window dragged to a size by the player is left alone, and that size is not saved.
+- **Vsync is live:** on `Fifo`, off `AutoNoVsync`.
+- **One step a frame** (`DisplayPlan`): the mode, then the size, since leaving fullscreen restores the old window. The first frame
+  already has the saved window: it is set on the `Window` before winit creates it. `auto` gets its size once monitors are known.
+- **Who reads the saved values:** the release start without a given resolution. Dev runs, benches and screenshots follow a row only when it
+  changes. Not built: monitor choice, frame cap, UI scale (§6).
+
 ## Industry comparison
 
 | Engine/game | Has | Us |

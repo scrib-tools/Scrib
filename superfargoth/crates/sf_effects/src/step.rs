@@ -17,7 +17,10 @@ use crate::op::{
     Delivery, EffectCtx, EffectEntry, EffectEvent, EffectList, EffectOp, EffectOut, EffectRequest, EndReason, Range,
     Rejection, RequestPhase, RollSeed,
 };
-use crate::rules::{CastFailReason, CastModel, CastPlan, CastQuery, EffectRules, LandModel, ResistQuery, RollQuery, roll};
+use crate::rules::{
+    CastFailReason, CastModel, CastPlan, CastQuery, EffectRules, ItemModel, ItemQuery, LandModel, ResistQuery, RollQuery,
+    roll,
+};
 
 /// What the step reads besides the active set and the book: content tables, the rules, the
 /// target's own sheet (the caster of `Cast`) and the world clock (power recharges).
@@ -28,6 +31,7 @@ pub struct EffectEnv<'a> {
     pub sources: &'a SourceTable,
     pub land: &'a dyn LandModel,
     pub cast: &'a dyn CastModel,
+    pub items: &'a dyn ItemModel,
     /// The target's sheet; `None` refuses casts (`NotCastable`).
     pub sheet: Option<SheetRead<'a>>,
     /// The world clock now.
@@ -44,7 +48,7 @@ impl<'a> EffectEnv<'a> {
         sheet: Option<SheetRead<'a>>,
         time: GameMinutes,
     ) -> Self {
-        Self { defs, stats, sources, land: &*rules.land, cast: &*rules.cast, sheet, time }
+        Self { defs, stats, sources, land: &*rules.land, cast: &*rules.cast, items: &*rules.items, sheet, time }
     }
 }
 
@@ -63,6 +67,19 @@ impl CastModel for NoCast {
     }
 }
 
+/// The item model of the rule-less [`apply`]: the record's own numbers.
+struct FixedCharge;
+
+impl ItemModel for FixedCharge {
+    fn charge_cost(&self, q: &ItemQuery<'_>) -> f32 {
+        q.cost.unwrap_or(0.0)
+    }
+
+    fn max_charge(&self, q: &ItemQuery<'_>) -> f32 {
+        q.capacity.unwrap_or(0.0)
+    }
+}
+
 /// Runs `ops` in order on `set` (the context's target) with no book and no source table, as
 /// E1: `Learn` reports `BookRejected { UnknownSource }`, `Cast` fails `UnknownSource`, tag cures
 /// match nothing. Hosts with books use [`apply_book`].
@@ -76,7 +93,16 @@ pub fn apply(
     out: &mut EffectOut,
 ) {
     let sources = SourceTable::default();
-    let env = EffectEnv { defs, stats, sources: &sources, land, cast: &NoCast, sheet: None, time: GameMinutes::default() };
+    let env = EffectEnv {
+        defs,
+        stats,
+        sources: &sources,
+        land,
+        cast: &NoCast,
+        items: &FixedCharge,
+        sheet: None,
+        time: GameMinutes::default(),
+    };
     apply_book(&env, set, &mut SpellBook::new(), ops, ctx, out);
 }
 
@@ -112,6 +138,11 @@ pub fn apply_book(
             EffectOp::Cast { source, target, rolls } => {
                 let cast = CastOp { source, target: *target, rolls: *rolls };
                 step.cast(env, set, book, &cast, ctx.ids, out);
+            }
+            EffectOp::UseItem { item, source, entries, cost, charge, target, rolls } => {
+                let source = SourceRef { record: source.clone(), item: Some(*item) };
+                let cast = Leaving { source: &source, class: SourceClass::ItemCast, entries, target: *target, rolls: *rolls };
+                step.use_item(env, set, book, &cast, (*cost, *charge), ctx.ids, out);
             }
             EffectOp::Learn { source } => step.learn(env.land, set, book, source, ctx.ids, out),
             EffectOp::Forget { source } => step.forget(set, book, source, out),
@@ -192,18 +223,27 @@ struct CastOp<'a> {
     rolls: RollSeed,
 }
 
-/// A cast's entries by range: self entries land now on the caster, the rest leave as requests
+/// What leaves the caster's hand: a cast's entries, or a used item's.
+struct Leaving<'a> {
+    source: &'a SourceRef,
+    class: SourceClass,
+    entries: &'a [EffectEntry],
+    target: Option<ActorRef>,
+    rolls: RollSeed,
+}
+
+/// The entries by range: self entries land now on the caster, the rest leave as requests
 /// (touch only with a contact; dropped without one).
-fn split_delivery(def: &SourceDef, c: &CastOp<'_>, caster: ActorRef) -> (EffectList, SmallVec<[EffectRequest; 2]>) {
+fn split_delivery(c: &Leaving<'_>, caster: ActorRef) -> (EffectList, SmallVec<[EffectRequest; 2]>) {
     let (mut own, mut touch, mut far) = (EffectList::new(), EffectList::new(), EffectList::new());
-    for e in &def.effects {
+    for e in c.entries {
         match e.range {
             Range::OnSelf => own.push(e.clone()),
             Range::Touch => touch.push(e.clone()),
             Range::Target => far.push(e.clone()),
         }
     }
-    let delivery = |entries| Delivery { source: def.source_ref(), class: def.class, caster, entries, rolls: c.rolls };
+    let delivery = |entries| Delivery { source: c.source.clone(), class: c.class, caster, entries, rolls: c.rolls };
     let mut requests = SmallVec::new();
     if let Some(target) = c.target
         && !touch.is_empty()
@@ -852,16 +892,55 @@ impl Step<'_> {
             out.events.push(EffectEvent::PowerUsed { caster, source: def.id.clone(), time: env.time, tick });
         }
         out.events.push(EffectEvent::CastSucceeded { caster, source: def.id.clone(), tick });
-        let (own, requests) = split_delivery(def, c, caster);
+        let source = def.source_ref();
+        let leaving = Leaving { source: &source, class: def.class, entries: &def.effects, target: c.target, rolls: c.rolls };
+        self.deliver(env, set, book, &leaving, ids, out);
+    }
+
+    /// Lands the caster's own entries and asks for the rest ([`split_delivery`]).
+    fn deliver(
+        &self,
+        env: &EffectEnv<'_>,
+        set: &mut ActiveSet,
+        book: &mut SpellBook,
+        c: &Leaving<'_>,
+        ids: &mut EffectIdAlloc,
+        out: &mut EffectOut,
+    ) {
+        let (own, requests) = split_delivery(c, self.target);
         if !own.is_empty() {
-            let sref = def.source_ref();
             let flags = InstanceFlags::default();
             let landing =
-                Landing { source: &sref, class: def.class, caster: Some(caster), entries: &own, flags, rolls: c.rolls };
+                Landing { source: c.source, class: c.class, caster: Some(self.target), entries: &own, flags, rolls: c.rolls };
             let cured = self.inflict(env.land, set, &landing, ids, out);
             self.unlearn(book, &cured, out);
         }
         out.requests.extend(requests);
+    }
+
+    /// `UseItem` (effects.md "Casting", Items): the item rules' charge cost against what the item has, then delivery.
+    #[allow(clippy::too_many_arguments)]
+    fn use_item(
+        &self,
+        env: &EffectEnv<'_>,
+        set: &mut ActiveSet,
+        book: &mut SpellBook,
+        c: &Leaving<'_>,
+        (cost, charge): (Option<f32>, Option<f32>),
+        ids: &mut EffectIdAlloc,
+        out: &mut EffectOut,
+    ) {
+        let (user, tick) = (self.target, self.tick);
+        let Some(item) = c.source.item else { return };
+        let source = c.source.record.clone();
+        let query = ItemQuery { defs: self.defs, source: &source, entries: c.entries, cost, capacity: None, user: env.sheet, skill: None };
+        let spent = charge.map_or(0.0, |_| env.items.charge_cost(&query));
+        if charge.is_some_and(|has| has < spent) {
+            out.events.push(EffectEvent::CastFailed { caster: user, source, reason: CastFailReason::NoCharge, tick });
+            return;
+        }
+        out.events.push(EffectEvent::ItemUsed { user, item, source, spent, tick });
+        self.deliver(env, set, book, c, ids, out);
     }
 
     /// A handler's `Invalidate`: a `Request` effect ends `Invalid` with no `End` request; any

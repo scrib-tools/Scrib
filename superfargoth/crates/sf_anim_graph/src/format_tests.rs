@@ -6,7 +6,7 @@ use sf_bake::Digest;
 use crate::{Blend, CompiledGraph, Condition, GRAPH_FORMAT, NodeKind, Op};
 
 /// The format number and the digest of [`EVERYTHING`]'s bytes after it.
-const PINNED: (u32, &str) = (22, "51705c2c27f8bcc5");
+const PINNED: (u32, &str) = (23, "c714afc26f331af4");
 
 const RAISE: &str = "the compiled graph format changed. A graph baked before would not decode, or would decode wrongly, and \
     every character would stand without animation: raise GRAPH_FORMAT (compiled.rs) by one, give the fixture here the new \
@@ -61,6 +61,7 @@ const EVERYTHING: &str = r#"(
     (max_lod: 1, op: ChainIk(joints: [0, 1], solver: Ccd, target: 0, weight: Const(1.0))),
     (max_lod: 1, op: HitReact((joints: [(1, 0.5)], depth: 2, falloff: 0.5, gain: 1.0, max_angle: 0.25, halflife: 0.1))),
     (max_lod: 1, op: SpringBones((chains: [[0, 1]], frequency: 2.0, damping: 0.5, gravity: 9.5, inertia: 0.25, max_angle: 1.0))),
+    (max_lod: 1, op: AimPitch(joints: [(0, 0.5)], counter: [(1, 0.5)])),
   ],
   mirror: Some((axis: X, pairs: [1, 0], corrections: [(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)])),
   slots: [(name: "upper", group: 0)], slot_groups: ["full"], slot_clips: [("a", 0)],
@@ -97,6 +98,7 @@ fn op(o: &Op) -> usize {
         Op::ChainIk { .. } => 10,
         Op::HitReact(_) => 11,
         Op::SpringBones(_) => 12,
+        Op::AimPitch { .. } => 13,
     }
 }
 
@@ -128,7 +130,7 @@ fn blend(b: Blend) -> usize {
 fn a_changed_format_has_a_new_number() {
     let g: CompiledGraph = ron::from_str(EVERYTHING).unwrap_or_else(|e| panic!("{RAISE} ({e})"));
     assert!(g.nodes.iter().map(|n| node(&n.kind)).eq(0..9), "the fixture has every node, in the order of the enum");
-    assert!(g.ops.iter().map(|o| op(&o.op)).eq(0..13), "and every op");
+    assert!(g.ops.iter().map(|o| op(&o.op)).eq(0..14), "and every op");
     let NodeKind::StateMachine(m) = &g.nodes[4].kind else { panic!("the machine") };
     assert!(m.transitions.iter().flat_map(|t| &t.when).map(condition).eq(0..10), "and every condition");
     assert!(m.transitions.iter().map(|t| blend(t.blend)).eq(0..4), "and every blend");
