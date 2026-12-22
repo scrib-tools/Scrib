@@ -332,9 +332,18 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
   erosion that later carries it. `lem` at 32 m with a 1 km margin: 4 steady rounds rescale each region's uplift to its
   relief, then a young run (rough start, uplift / 0.8, stopped at that relief) for WG-S5 D3's reason; 8 steps on the
   output grid; troughs, beds; then `apply_cliffs` and `place`. The coast is a function of the sketch, not of a grid.
-- **Trough:** `floor + wall (d / W)^b`, the ground cut to it; a floor under the sea is a fjord and base level from the
-  start. `b` 2 after Svensson 1959 (U: seen in a search summary only; it also gives 1.54 for Fiordland's glacial valleys).
-- **Bed:** a monotone height map: a cliff under the bed's top, flat ground on it (mesas, steps). Own form, no source.
+- **Trough:** `floor + wall (d / W)^b`, the ground cut to it, never raised; a floor under the sea is a fjord and base
+  level from the start. `b` = 2: the parabola [siim](https://github.com/ericdealgeomorph/siim) carves (`carve.py`
+  @8f5c4524, MIT, read 2026-12-22). The papers (Svensson 1959, Harbor 1992, Cordonnier 2023) were not reachable:
+  unverified. Simulated ice (IGM `glerosion.py` @0c206850: erosion ~ sliding speed squared) needs an ice-flow solver:
+  not for sketched valleys. Open: `wall_m` stays constant while the width narrows, so inner reaches are steeper; siim
+  keeps depth over width constant. That changes the look: after the owner's look.
+- **Bed:** a monotone height map, the usual terrace operator (libnoise `terrace.cpp` @9ce0737b, HighMap `canyonize.cpp`
+  @609d6f23, both read, not ported); riser 0.25 of a step as aerialsynth `world.rs` @2d1983ff. It never goes under
+  `sea + (1 - bed_flat)(h - sea)`, so heights keep their order beside the sea too. Limits: it multiplies slope by
+  1 / `bed_run`, so gentle ground gets a step, not a cliff; ground above a bed ends `bed_flat x cliff_m` lower.
+  Canonical route, not built: erodibility by height at each `lem` step (Landlab `lithology.py` @41cf1cd9, MIT) through
+  `GeologyMap::bed_at`; it breaks the linear relief calibration.
 - **Rocks and plants** (`world::scatter`; decided by the agents, owner to confirm): `species = "<file>"` in the recipe
   runs the scatter v2 passes ([worldgen-scatter.md](worldgen-scatter.md)) on the folder's own products, prior 1; the file
   is copied to `scatter_species.toml` (recipe or `--set` `scatter.*` values written in). `bake` reads `water.json`,

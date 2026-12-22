@@ -138,7 +138,11 @@ impl Sketch<'_> {
             } else {
                 (cliff_m - run) * (1.0 - (under - run) / (self.v.bed_fade * cliff_m)).max(0.0)
             };
-            h -= drop * smooth((h - sea) / (2.0 * cliff_m));
+            // Never under this share of its own height, so dry ground stays dry and keeps its order beside the sea too
+            // (the larger of two monotone maps is monotone).
+            if h > sea {
+                h = (h - drop).max(sea + (1.0 - self.v.bed_flat) * (h - sea));
+            }
         }
         h
     }

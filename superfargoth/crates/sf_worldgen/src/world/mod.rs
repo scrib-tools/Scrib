@@ -86,10 +86,10 @@ values! {
     coast_wave_m: f64 = 900.0, "m", 10.0, 50_000.0, "Guess", "wavelength of the coast's wander";
     shelf_depth_m: f64 = 70.0, "m", 1.0, 5000.0, "Guess", "depth of the open sea bed";
     shelf_width_m: f64 = 700.0, "m", 1.0, 50_000.0, "Guess", "distance offshore at which 63 % of that depth is reached";
-    trough_exponent: f64 = 2.0, "ratio", 1.0, 8.0, "Reference(Svensson 1959: fitted exponent near 2, U)", "cross-section of an ice trough, height ~ distance^this";
+    trough_exponent: f64 = 2.0, "ratio", 1.0, 8.0, "Reference(siim carve.py @8f5c4524: parabolic trough)", "cross-section of an ice trough, height ~ distance^this";
     trough_wobble: f64 = 0.35, "ratio", 0.0, 2.0, "Guess", "how far a trough wanders, share of its half width";
     trough_bar_m: f64 = 12.0, "m", 0.0, 500.0, "Guess", "rock bars and basins along a trough floor, +- m";
-    bed_run: f64 = 0.25, "ratio", 0.02, 0.95, "Guess", "ground height that becomes a bed's cliff, share of the cliff";
+    bed_run: f64 = 0.25, "ratio", 0.02, 0.95, "Reference(aerialsynth world.rs @2d1983ff: riser 0.25 of a step)", "ground height that becomes a bed's cliff, share of the cliff";
     bed_fade: f64 = 3.0, "ratio", 1.1, 50.0, "Guess", "depth under a cliff over which the ground is back at its own height, in cliffs";
     bed_flat: f64 = 0.8, "ratio", 0.0, 0.99, "Guess", "how flat ground lies on a bed";
     bed_warp_m: f64 = 10.0, "m", 0.0, 500.0, "Guess", "how far a bed bends up and down";

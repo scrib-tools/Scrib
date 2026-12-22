@@ -113,6 +113,18 @@ fn a_trough_is_a_power_law_and_a_bed_keeps_the_order_of_heights() {
 }
 
 #[test]
+fn a_bed_beside_the_sea_keeps_the_order_of_heights_and_the_land_dry() {
+    // The bed's top lies lower than its cliff is high, so the cliff would reach under the sea.
+    let text = format!("{RECIPE}\n[[bed]]\nname = \"low cap\"\ntop_m = 16\ncliff_m = 40\n");
+    let r = WorldRecipe::parse_toml(&text).unwrap();
+    let v = WorldValues::from_declared(&r.declared("world", declared_defaults(), &[]).unwrap());
+    let sk = Sketch { recipe: &r, v: &v, seed: 1 };
+    let cut: Vec<f64> = (1..800).map(|h| sk.bedded_m([0.0, 0.0], f64::from(h) * 0.25)).collect();
+    assert!(cut.windows(2).all(|w| w[1] >= w[0]));
+    assert!(cut[0] > 0.0, "{}", cut[0]);
+}
+
+#[test]
 fn shipped_recipes_hold() {
     let dir = sf_base::FRAMEWORK.dir().unwrap().join("framework/worldgen/worlds");
     let mut n = 0;
