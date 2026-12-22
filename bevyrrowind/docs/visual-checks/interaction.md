@@ -80,11 +80,19 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - **PASS (owner 2026-12-07, e8133681):** the round run from the activity record, "everything is exactly as before" (the tankard and chair scene approved earlier that day). Live log: two full rounds, each `is over: done`, no refusal. The start view has the player between the camera and the table.
 
 ### IN-TOUCH: Touch lab, objects that do what their record says, also to each other (`owner_launch.sh scene level-touch-lab --sound`; IN49b, IN34)
-- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 9 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
+- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 10 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
 - Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
 - Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: the gate opens and closes, the bell rings?
 - Known, not part of this check: grey shapes, no gesture of the hand, no particles; the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
+### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
+- Kind: test scene `level-touch-lab`; the ladder (yellow, orange posts) stands behind the row, north of the basin, against a dark platform 3.2 m high.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_ladder_is_climbed_up_and_down_and_let_go` (the shipped level and records, the prompt at the foot and from the top, a tap, forward, back, a jump).
+- Do: `E` at the foot, forward to the top; look down at the ladder's upper edge, `E`, back to the ground; again, and jump halfway.
+- Ask (yes/no): (1) Do you get on, up and down without a fight with the controls? (2) Is the speed right, up and down? (3) Do you fall when you jump off halfway?
+- Known, not part of this check: no climbing animation, the body slides up in its standing pose; a drawn weapon stays drawn.
 - Status: awaiting owner (2026-12-22; never run in the game).
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)

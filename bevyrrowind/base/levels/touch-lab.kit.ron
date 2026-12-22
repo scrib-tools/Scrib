@@ -10,5 +10,10 @@ Kit(
       "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice, the stuck lever)?",
       "Do the lever and the button do what you expect: the gate opens and closes, the bell rings?",
     ]),
+    ( id: "IN-LADDER", look_for: "the ladder behind the row, at its foot and from the platform: the interact key, then forward and back; jump off halfway", questions: [
+      "Do you get on the ladder, up onto the platform and down again without a fight with the controls?",
+      "Is the speed right, up and down?",
+      "Do you fall when you jump off halfway?",
+    ]),
   ],
 )

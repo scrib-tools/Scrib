@@ -207,7 +207,7 @@ fn the_labs_records_and_texts_have_no_issue() {
     let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
-    assert_eq!(kit.checks.len(), 1);
+    assert_eq!(kit.checks.len(), 2);
     let words = &app.world().resource::<UiLocalizer>().0;
     for p in sf_level_bevy::points::points(&shipped()) {
         assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);
@@ -467,4 +467,98 @@ fn the_items_and_sounds_exist_in_the_install() {
     for id in SOUNDS {
         assert!(game.db.get::<tes3::esp::Sound>(&RecordId::new(id)).is_some(), "no sound {id}");
     }
+}
+
+/// `IN43`: the ladder as the player climbs it: the prompt says Climb at its foot, a tap puts the body on it, forward goes
+/// up onto the platform; from there down again; a jump halfway falls.
+#[test]
+fn the_ladder_is_climbed_up_and_down_and_let_go() {
+    use sf_action::{ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, Origin, RuleKey, RuleSetBuilder, SlotInfo, SlotTable, ViewDir};
+    use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, Carried, SfActionPlugin};
+    use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
+    use sf_coords::WorldPos;
+
+    /// The lab's floor and its platform.
+    #[derive(Resource)]
+    struct Floor;
+    impl GroundProbe for Floor {
+        fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+            for (q, out) in queries.iter().zip(out) {
+                let at = q.origin.to_f64().as_vec3();
+                let floor = if at.z < -4.0 && at.y > 3.19 { 3.2 } else { 0.0 };
+                let gap = at.y - q.radius - q.half_height - floor;
+                let point = WorldPos::from_f64(Vec3::new(at.x, floor, at.z).as_dvec3());
+                *out = (q.dir.y < -0.99 && gap <= q.max).then(|| GroundHit::new(point, Vec3::Y, gap.max(0.0), SurfaceId::default()));
+            }
+        }
+    }
+    #[derive(Resource, Default)]
+    struct Keys(f32, bool);
+
+    let mut app = lab();
+    let slots = ["loco.move", "air.fall"].into_iter().fold(SlotTable::new(), |t, s| t.with(s, SlotInfo::looping()));
+    let slots = ["air.jump", "air.land.normal", "air.land.hard"].into_iter().fold(slots, |t, s| t.with(s, SlotInfo::once(0.3)));
+    let mut rules = RuleSetBuilder::new();
+    rules.add_ron(&Origin::Framework, &BASE_RULES);
+    app.add_plugins(SfActionPlugin::<Floor>::default())
+        .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
+        .insert_resource(Floor)
+        .init_resource::<Keys>()
+        .add_systems(
+            bevy::app::FixedUpdate,
+            (|mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>| {
+                for mut c in &mut bodies {
+                    // The player looks north, at the ladder; the stick is in world axes.
+                    c.command.view = ViewDir { yaw: std::f32::consts::PI, pitch: 0.0 };
+                    c.command.stick = Vec2::new(0.0, -keys.0);
+                    c.command.buttons = sf_action::ButtonEdges::default();
+                    if std::mem::take(&mut keys.1) {
+                        c.command.buttons.pressed.insert(ActionClass::Jump);
+                    }
+                }
+            })
+            .in_set(ActionSystems::Sample),
+        );
+    let me = app.world_mut().query_filtered::<Entity, With<PlayerBody>>().single(app.world()).expect("the player");
+    let at = |v: Vec3| Locomotion::new(WorldPos::from_f64(v.as_dvec3()), 0.0);
+    let character = ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    app.world_mut().entity_mut(me).insert((character, ActionBody::new(at(Vec3::new(0.3, 0.0, -2.9)), MoverParams::default(), WorldPos::ORIGIN)));
+    let feet = |app: &App| app.world().get::<ActionBody>(me).expect("a body").loco.position.to_f64().as_vec3();
+    let hold = |app: &mut App, forward: f32, n: usize| {
+        app.world_mut().resource_mut::<Keys>().0 = forward;
+        frames(app, n);
+        app.world_mut().resource_mut::<Keys>().0 = 0.0;
+        frames(app, 5);
+    };
+
+    let foot = |app: &mut App| {
+        look(app, Vec3::new(0.3, 1.7, -2.9), Vec3::new(0.0, 1.4, -3.9));
+        frames(app, 6);
+        assert_eq!(prompt(app), offers("Climb", "Ladder", None));
+        tap(app, false);
+        frames(app, 30);
+        assert!(app.world().get::<Carried>(me).is_some(), "on the ladder");
+    };
+    foot(&mut app);
+    hold(&mut app, 1.0, 200);
+    let top = feet(&app);
+    assert!((top.y - 3.2).abs() < 0.02 && top.z < -4.3, "on the platform: {top}");
+    assert!(app.world().get::<Carried>(me).is_none(), "its own again");
+    assert!(app.world().resource::<sf_interaction_bevy::LadderUses>().get(mw_interaction_bevy::PLAYER_USER).is_none());
+    assert!(app.world().resource::<sf_interaction_bevy::InteractionClaims>().0.hold(mw_interaction_bevy::PLAYER_USER).is_none(), "and the ladder free");
+
+    look(&mut app, top + Vec3::Y * 1.7, Vec3::new(0.0, 3.4, -3.98));
+    frames(&mut app, 6);
+    assert_eq!(prompt(&app), offers("Climb", "Ladder", None), "from the top as well");
+    tap(&mut app, false);
+    hold(&mut app, -1.0, 200);
+    assert!(feet(&app).y.abs() < 0.02 && feet(&app).z > -3.3, "down again: {}", feet(&app));
+
+    *app.world_mut().get_mut::<ActionBody>(me).expect("a body") = ActionBody::new(at(Vec3::new(0.3, 0.0, -2.9)), MoverParams::default(), WorldPos::ORIGIN);
+    foot(&mut app);
+    hold(&mut app, 1.0, 80);
+    assert!(feet(&app).y > 1.3 && app.world().get::<Carried>(me).is_some());
+    app.world_mut().resource_mut::<Keys>().1 = true;
+    frames(&mut app, 60);
+    assert!(feet(&app).y.abs() < 0.02 && app.world().get::<Carried>(me).is_none(), "it fell: {}", feet(&app));
 }

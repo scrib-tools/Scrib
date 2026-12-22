@@ -4,10 +4,11 @@
 // Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint centre at the bottom.
 // Open with `bevyrrowind scene level-touch-lab`.
 //   stuck lever x -8 | button x -6 | bell x -4 | supply crate x -2 | basin x 0 | cookpot x 2 | shrine x 4 | lever x 6 | gate x 8
+// Behind the row, z -4: a ladder onto a platform 3.2 m high.
 // The lever works the gate, the button the bell: the links are records too, and name the objects as they are named here.
 (
     name: "touch-lab",
-    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate and one that is stuck; each does what its record says when used",
+    description: "Touch lab: a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that works a gate, one that is stuck and a ladder onto a platform; each does what its record says when used",
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
@@ -29,6 +30,10 @@
         (name: "lever", shape: Box(size: (0.2, 1.1, 0.2)), at: (6.0, 0.0, 0.0), material: Red, interact: Some("touch/lever")),
         (name: "gate post west", shape: Box(size: (0.15, 2.2, 0.15)), at: (6.9, 0.0, 0.0), material: Dark),
         (name: "gate", shape: Box(size: (2.0, 2.0, 0.1)), at: (8.0, 0.0, 0.0), material: Orange, interact: Some("touch/gate")),
+        (name: "platform", shape: Box(size: (3.0, 3.2, 2.4)), at: (0.0, 0.0, -5.2), material: Dark),
+        (name: "ladder", shape: Box(size: (0.6, 3.45, 0.1)), at: (0.0, 0.0, -3.95), material: Yellow, interact: Some("touch/ladder")),
+        (name: "ladder post west", shape: Box(size: (0.08, 4.2, 0.08)), at: (-0.36, 0.0, -3.95), material: Orange),
+        (name: "ladder post east", shape: Box(size: (0.08, 4.2, 0.08)), at: (0.36, 0.0, -3.95), material: Orange),
         (name: "gate post east", shape: Box(size: (0.15, 2.2, 0.15)), at: (9.1, 0.0, 0.0), material: Dark),
     ],
 )
