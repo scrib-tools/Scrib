@@ -26,7 +26,7 @@
 //! - **Moved by a use** (`IN9b`, [`FurnitureProp`]): an entity standing for the piece as an object use's prop (a
 //!   chair pulled out by its backrest). While its `UseProp` exists the piece is promoted and every fixed tick moves
 //!   to the use's prop pose (the rigid move from where the use started), so the slide follows the clip's
-//!   playhead; when the use ends the moves stop and the piece rests. `keep_claims`: the move is its own holder's
+//!   playhead; when the use ends the moves stop and the piece rests (at once when it ended before the first move). `keep_claims`: the move is its own holder's
 //!   (the pull-out before the seat its user claimed), so the rest re-anchors the claims instead of ending them
 //!   (`InteractionFrames::reanchor`). [`lead_in`] finds a class's use that leads into a slot verb.
 //!
@@ -295,7 +295,20 @@ pub(crate) fn build(app: &mut App) {
             FixedUpdate,
             ((bridge, drive, loosen).chain().in_set(FurnitureSystems::Drive), (rest, rest_loose).in_set(FurnitureSystems::Rest)),
         )
-        .add_systems(Update, follow.after(PhysicsSystems::Stream));
+        .add_systems(Update, follow.after(PhysicsSystems::Stream))
+        .add_observer(unmoved);
+}
+
+/// A use that ends between its piece's promotion and the first move (its user was taken from it on that tick) leaves the
+/// piece at rest where it always stood: nothing would rest it later, and one that is not at rest cannot be loosened. It did
+/// not move, so nothing is recorded or told.
+fn unmoved(gone: On<Remove<FurnitureProp>>, props: Query<&FurnitureProp>, mut furniture: ResMut<Furniture>, physics: Option<ResMut<Physics>>) {
+    let (Ok(prop), Some(mut physics)) = (props.get(gone.entity), physics) else { return };
+    let Some(piece) = furniture.0.get_mut(&prop.placement) else { return };
+    let PieceState::Promoted { body } = piece.state else { return };
+    if physics.world_mut(&piece.worldspace).is_some_and(|w| w.set_fixed_kinematic(body, false)) {
+        piece.state = PieceState::Rested { body };
+    }
 }
 
 /// Pieces moved by a use: promoted, then moved to the use's prop pose each tick (module docs).

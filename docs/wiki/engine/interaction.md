@@ -368,7 +368,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
   `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
   kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
-  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
+  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`; a use that ends before the first move leaves it at rest, `unmoved`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
   IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state

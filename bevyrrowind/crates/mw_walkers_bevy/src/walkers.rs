@@ -2279,6 +2279,9 @@ mod slot_use_real_tests;
 #[path = "lead_in_tests.rs"]
 mod lead_in_tests;
 #[cfg(test)]
+#[path = "lead_cut_tests.rs"]
+mod lead_cut_tests;
+#[cfg(test)]
 #[path = "door_pass_tests.rs"]
 mod door_pass_tests;
 
