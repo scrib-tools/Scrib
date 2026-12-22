@@ -549,6 +549,8 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                 let fresh = started.contains(&i);
                 // A hold move lasts while one of its classes is held.
                 let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
+                // The player let go. A button that is just gone (the controls went away, a load) only makes it lapse.
+                let let_go = released && !cmd.buttons.released.intersection(r.classes).is_empty();
                 let exit = r.exits.iter().find(|(on, _)| match on {
                     ExitOn::End => g.ended,
                     ExitOn::Touchdown => (landed || entered_water) && !fresh,
@@ -556,7 +558,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
                     ExitOn::HandBack => sense.handed_back && !fresh,
-                    ExitOn::Released { after } => released && state.clock.elapsed >= *after,
+                    ExitOn::Released { after } => let_go && state.clock.elapsed >= *after,
                 });
                 // An automatic move lasts while its entry holds.
                 let quit = approach.is_some_and(|a| a.quits(i)) && !fresh;

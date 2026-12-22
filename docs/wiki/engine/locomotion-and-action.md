@@ -71,7 +71,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
   (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
-  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; `sf_combat/src/sheet.rs`
+  held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; a button lost with the
+  controls or a load, `InputSampler::lose`, is no release and drops it; `sf_combat/src/sheet.rs`
   `DrawSpec`); a `source: Shot` row sends `ShotReleased`, the host launches, `LandShot` lands `sf_combat::Shot` (`sf_combat/src/shot.rs`,
   `step.rs` `land`). A shot's worth is fixed as it leaves (`ShotPower`:
   damage, poise, skill, trait bits; the rules read `Contact.shot`, never what the shooter holds later). Shared moves: a sheet's `include`
@@ -85,7 +86,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. The blade is
+  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
+  moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
+  smallest bend whose blade meets the target's limbs, solved until the first hit window opens, then held; no lock or soft aim:
+  the nearest body within `seek` and `cone`). The blade is
   refitted per held item and sheet (`WeaponShape::fit`, BG-136, BG-397). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
   (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets

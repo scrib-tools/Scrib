@@ -150,6 +150,9 @@ pub struct FightState {
     /// The draw move playing, and how long it has been held (move time).
     #[serde(default)]
     pub draw: Option<(RuleKey, sf_action::ClockTime)>,
+    /// The trunk's bend toward the swing's target ([`crate::lean`]).
+    #[serde(default)]
+    pub lean: crate::Lean,
 }
 
 impl FightState {

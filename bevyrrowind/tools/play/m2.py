@@ -3,8 +3,8 @@
 # One cheat, the owner's order of 2026-12-22 for the test: the player gets HEALTH through the console after New Game, because a new
 # character does not survive the rats (BG-433, open). A PASS here says nothing about the fight being fair.
 # (The Nerano key of the Thieves Guild needs a trader's tongue: a new character's bribes only make Sovor angrier.)
-#   python bevyrrowind/tools/play/m2.py
-import re, time
+#   python bevyrrowind/tools/play/m2.py [console line ...]      e.g. "combat.lean.enabled true": run after New Game, said in the log
+import re, sys, time
 from drive import *
 from m1 import carry_on, facts, new_game, same_world, save_and_quit, to_menu
 import m1, places
@@ -163,6 +163,8 @@ if __name__ == '__main__':
     to_menu()
     new_game()
     cheat_health()
+    for line in sys.argv[1:]:
+        print('CONSOLE', line, console(line), flush=True)
     ride('darvame hleran', 'Balmora')
     enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')

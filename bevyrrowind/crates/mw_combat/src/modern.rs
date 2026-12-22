@@ -104,6 +104,11 @@ pub const CREATURE_DAMAGE: Def<bool> = def!(bool "mw.combat.creature_damage.enab
     .help("A creature's bite or claw deals its record's own attack damage (a rat a little, a daedroth a lot); off: every creature deals the same flat 10")
     .net(Net::Gameplay);
 
+/// `mw.combat.creature_limbs.enabled`: creatures are hit on their own limbs, people always are.
+pub const CREATURE_LIMBS: Def<bool> = def!(bool "mw.combat.creature_limbs.enabled" = false)
+    .help("A creature is hit on its own limbs as it moves; off: on one upright capsule around its body, larger than a low creature. Read when a kind of creature first appears: restart to compare")
+    .net(Net::Gameplay);
+
 /// How much of the original's hit roll weakens a creature's blow ([`ModernParams::creature_share`]).
 pub const HIT_ROLL: Def<f32> = def!(float "mw.combat.creature_damage.hit_roll" = 1.0)
     .range(0.0, 1.0)

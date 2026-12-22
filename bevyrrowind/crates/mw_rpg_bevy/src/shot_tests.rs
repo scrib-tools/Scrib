@@ -268,6 +268,59 @@ fn an_early_release_keeps_the_arrow() {
     assert_eq!((rig.flying(), rig.left(), rig.lost(), rig.toasts()), (0, 3, 0.0, 0));
 }
 
+/// The controls go in the middle of a full draw (a menu, a conversation), the button let go meanwhile or still down as they come
+/// back: nothing flies, nothing is spent. A press after that, let go by the player, shoots.
+#[test]
+fn a_menu_over_a_drawn_bow_keeps_the_arrow() {
+    use bevy_enhanced_input::prelude::{ActionMock, ContextActivity, MockSpan, TriggerState};
+    use sf_action_bevy::{PlayerAction, PlayerControls, spawn_player_actions};
+    for held_on in [false, true] {
+        let mut rig = Rig::new(true, "blunt_twig");
+        let body = rig.body;
+        rig.app.world_mut().entity_mut(body).insert(PlayerControls);
+        let actions = spawn_player_actions(&mut rig.app.world_mut().commands(), body);
+        rig.app.world_mut().flush();
+        let light = actions.iter().find(|(a, _)| *a == PlayerAction::Button(ActionClass::Light)).unwrap().1;
+        let mut play = |down: bool, on: bool, ticks: usize| {
+            let state = if down { TriggerState::Fired } else { TriggerState::None };
+            rig.app.world_mut().entity_mut(light).insert(ActionMock::new(state, down, MockSpan::Manual));
+            rig.app.world_mut().entity_mut(body).insert(ContextActivity::<PlayerControls>::new(on));
+            rig.ticks(ticks);
+            (rig.flying(), rig.left(), rig.app.world().get::<Combatant>(body).unwrap().fight.draw.is_some())
+        };
+        play(false, true, 2);
+        assert_eq!(play(true, true, 90), (0, 3, true), "drawn");
+        assert_eq!(play(held_on, false, 20), (0, 3, false), "the menu is open");
+        assert_eq!(play(held_on, true, 90), (0, 3, false), "closed, held {held_on}");
+        assert_eq!(play(false, true, 20), (0, 3, false));
+        assert_eq!(play(true, true, 90), (0, 3, true));
+        assert_eq!(play(false, true, 12), (1, 2, false));
+    }
+}
+
+/// A game saved with the bow drawn and loaded with no button held (the action state is saved, the fight is not): the draw is
+/// dropped, into a new session or over a full draw of this one, and the bow shoots as ever after.
+#[test]
+fn a_game_saved_with_the_bow_drawn_loads_without_a_shot() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+    rig.ticks(90);
+    let saved = rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.clone();
+    let fresh = Rig::new(true, "blunt_twig");
+    let loco = fresh.app.world().get::<ActionCharacter>(fresh.body).unwrap().state.mov;
+    assert_ne!(saved.mov, loco);
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler = sf_action::InputSampler::new();
+    for mut rig in [fresh, rig] {
+        rig.app.world_mut().get_mut::<ActionCharacter>(rig.body).unwrap().state = saved.clone();
+        rig.ticks(1);
+        assert_eq!(rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.mov, loco);
+        rig.ticks(60);
+        assert_eq!((rig.flying(), rig.left(), rig.lost()), (0, 3, 0.0));
+        rig.draw(90);
+        assert_eq!((rig.flying(), rig.left()), (1, 2));
+    }
+}
+
 /// Ammunition of another kind: no draw at all, and the press says so.
 #[test]
 fn the_wrong_ammunition_is_never_drawn() {

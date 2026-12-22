@@ -143,6 +143,8 @@ game sheet draws yet and nothing launches a shot.
 - `MoveDef.draw: (min, full, floor, loose)`: the move lasts while its button is held (`sf_action` `MoveRule.hold`, any class, not only Guard); let go at
   `min` or later it exits (`ExitOn::Released`) into the move `loose`, which nothing else starts (`Entry.by_exit`). Strength
   `floor + (1 - floor) x (held - min) / (full - min)`; `min == full` (a crossbow) is always 1. A press let go before the move could start is dropped.
+  Only a release shoots: a button that is gone without one (the controls went to a menu or a conversation, `InputSampler::lose`; a save was
+  loaded) drops the draw and keeps the ammunition, and still down when the controls are back it is no new press. A loose without a timed draw is the least one.
 - A hit row with `source: Shot` is not swept: as its window opens, `CombatEvent::ShotReleased` (message `sf_combat_bevy::ShotReleased`) tells the host to
   launch. A stagger, a dodge or death before that: no event, no stamina paid.
 - `sf_combat::Shot` is what a flight carries (shooter as it let go, row, strength, damage, blame); the message `LandShot` lands it on the next combat
