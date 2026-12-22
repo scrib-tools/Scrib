@@ -2385,3 +2385,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (owner) World generation as a whole and forests to the horizon are built beside the game, each in its own cloud lane; far forests follow the
   Chlorophyll idea (forest density blended into the landscape shader) unless the lane finds a better one. Once our generators are ready, our own trees
   and rocks replace Morrowind's, which are too few and too plain.
+- 2026-12-22 (owner) Four things join the plan: GPU particles on `bevy_hanabi` (no longer parked), selecting objects through the console with an outline,
+  all tunables in one easy-to-edit place, and finishing the water slice (MWSE-water-volumes among the references). ROADMAP CHAIN-2b, HOUSE-4, HOUSE-5, section 6.
