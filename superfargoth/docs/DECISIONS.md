@@ -2376,3 +2376,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (decided by the agents overnight, owner to confirm) Character creation: one screen, a tab per step in any order, a live preview, quick
   start; steps and options are records (`sf.chargen.flow`, `sf.chargen.option`), the preview is built by the code that starts the game.
   `specs/character-creation.md`.
+- 2026-12-22 (decided by the agents overnight, owner to confirm) A game started without creation is the quick start, the defaults of
+  `sf.chargen.flow` (Varen, Dark Elf Spellsword, The Lady), no longer the untrained `player` record; old saves keep theirs.

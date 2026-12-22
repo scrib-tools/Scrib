@@ -403,6 +403,14 @@ rest-hours = { $hours ->
    *[other] { $hours } hours
 }
 
+# Character creation's steps (records/chargen.ron).
+chargen-step-name = Name
+chargen-step-race = Race
+chargen-step-sex = Sex
+chargen-step-class = Class
+chargen-step-birthsign = Birthsign
+chargen-step-review = Review
+
 # The level-up (mw_rpg_bevy::level_up): the screen, the HUD mark and the one message when it becomes ready.
 level-up-heading = Level { $level }
 level-up-note = { $left ->

@@ -6,6 +6,7 @@
 //! stable ids.
 
 pub mod barks;
+pub mod chargen;
 pub mod checks;
 mod dialogue;
 mod equip;

@@ -1,0 +1,14 @@
+// Character creation (superfargoth/docs/specs/character-creation.md), kind `sf.chargen.flow`, id `new_game`.
+// The `default` of each step is the quick start: a new game that skips creation is this character. `source` `Host(..)`
+// asks the game for `name`, `race`, `sex` (`male` / `female`), `class` or `birthsign`; the picks are record ids.
+// Race and sex match the `player` record (avatar and dialogue still read it).
+[
+  define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
+    (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
+    (id: "race", title: "chargen-step-race", kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
+    (id: "sex", title: "chargen-step-sex", kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
+    (id: "class", title: "chargen-step-class", kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true),
+    (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
+    (id: "review", title: "chargen-step-review", kind: review),
+  ])),
+]

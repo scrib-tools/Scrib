@@ -5,9 +5,10 @@
 //!   `openmw_rules` into `StatTableRes` / `StatRules`, plus [`MwStats`] for the glue.
 //! - **Player**: the sheet lives on its own entity, [`PlayerCharacter`], not on the body (the
 //!   body comes and goes with the free camera; the character stays). Owner
-//!   `StatOwner::Player(HOST_KEY)`, built from the `player` record ([`player_start_ops`]: chargen
-//!   is skipped) with its start spells learned (the record's race's powers, then the
-//!   [`PlayerBirthsign`]'s spells: [`MwStats::player_spells`]). A save restores it
+//!   `StatOwner::Player(HOST_KEY)`, built from who the player is ([`PlayerIdentity`]: chargen's
+//!   picks, else the flow's quick start; without one the `player` record, [`player_start_ops`])
+//!   with its start spells learned (race powers, birthsign spells, then the skills' own:
+//!   [`MwStats::player_spells`]). [`apply_identity`] replaces it; a save restores it
 //!   ([`restore_player_sheet`]).
 //! - **NPCs and creatures**: every new `Character::Record` of an NPC or creature record (not the
 //!   player's avatar) gets `Stats` and `Effects` (same owner, [`crate::effects`]) before the next
@@ -31,7 +32,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
-use mw_stats::{MwGmst, MwTable, creature_ops, npc_ops, ops_for_missing, player_start_ops};
+use mw_stats::{Chargen, MwGmst, MwTable, chargen_ops, creature_ops, npc_ops, ops_for_missing, player_start_ops};
 use sf_character_bevy::{Character, CharacterPlacement, CharacterSpawner};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{
@@ -42,21 +43,17 @@ use sf_effects_bevy::{EffectSystems, Effects};
 use sf_stats_bevy::{SfStatsPlugin, StatRules, StatSystems, StatTableRes, StatTick, Stats};
 use sf_world::{IndexedPlacement, PlacementOverlay};
 use sf_world_bevy::{ActivateCx, PlacementSpawner, SpawnCx, WorldOverlay};
-use tes3::esp::{Birthsign, Creature, Npc, Race, Spell};
+use tes3::esp::{Birthsign, Class, Creature, Npc, Race, Spell};
+
+use crate::chargen::PlayerIdentity;
 
 /// Owner name of the per-placement stats blob (`PlacementOverlay::set_state`): a postcard
 /// [`SheetSave`].
 pub const STATS_BLOB: &str = "stats";
 /// Its schema version (`sf_save_bevy::sections::BlobVersions`).
 pub const STATS_BLOB_VERSION: u32 = 1;
-/// The player record (chargen skipped: the dev and release start).
+/// The player record: level and the rest a chargen keeps, and the whole start without a [`PlayerIdentity`].
 const PLAYER_RECORD: &str = "player";
-
-/// The new player's birthsign (BSGN id), read when the player character is built (a new game,
-/// or a save without effects): chargen's choice, none until chargen exists (the dev start
-/// skips it). Not saved: the book holds what it gave.
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlayerBirthsign(pub Option<RecordId>);
 
 /// The Morrowind side of the stats: the table with its indices and the GMST snapshot.
 #[derive(Resource, Clone)]
@@ -89,13 +86,15 @@ impl MwStats {
         self.start_spells(id, lists)
     }
 
-    /// The new player's start spells (`buildPlayer`): the `player` record's race's powers, then
-    /// `birthsign`'s spells, then the `F_PCStart` spells its skills are good enough for
-    /// (`mw_effects::auto_player_spells`); never the record's own list.
-    pub fn player_spells(&self, birthsign: Option<&RecordId>) -> Vec<RecordId> {
+    /// The new player's start spells (`buildPlayer`): the race's powers, then the birthsign's
+    /// spells, then the `F_PCStart` spells its skills are good enough for
+    /// (`mw_effects::auto_player_spells`); never the record's own list. `identity`: who the player
+    /// is; `None`: the `player` record's race and no birthsign.
+    pub fn player_spells(&self, identity: Option<&PlayerIdentity>) -> Vec<RecordId> {
         let player = RecordId::new(PLAYER_RECORD);
-        let race = self.db.get::<Npc>(&player).and_then(|p| self.db.get::<Race>(&RecordId::new(&p.race)));
-        let sign = birthsign.and_then(|b| {
+        let race = self.identity_records(identity).map(|(race, _)| race);
+        let race = race.or_else(|| self.db.get::<Npc>(&player).and_then(|p| self.db.get::<Race>(&RecordId::new(&p.race))));
+        let sign = identity.and_then(|i| i.birthsign.as_ref()).and_then(|b| {
             let sign = self.db.get::<Birthsign>(b);
             if sign.is_none() {
                 warn!("effects: birthsign {b:?} has no BSGN record");
@@ -103,8 +102,14 @@ impl MwStats {
             sign
         });
         let powers = race.map_or(&[][..], |r| &r.spells);
-        let by_skill = self.skill_spells(&self.player_ops(), powers);
+        let by_skill = self.skill_spells(&self.player_ops(identity), powers);
         self.start_spells(&player, [powers, sign.map_or(&[][..], |s| &s.spells), &by_skill])
+    }
+
+    /// The identity's race and class records, if both are there.
+    fn identity_records(&self, identity: Option<&PlayerIdentity>) -> Option<(&Race, &Class)> {
+        let i = identity?;
+        self.db.get::<Race>(&i.race).zip(self.db.get::<Class>(&i.class))
     }
 
     /// The `F_PCStart` spells of a new player with the init ops `ops` (their base attributes and skills). The dev
@@ -133,16 +138,23 @@ impl MwStats {
         s.known
     }
 
-    /// The player's init ops (chargen skipped); none without a `player` record.
-    pub fn player_ops(&self) -> Vec<StatOp> {
-        self.db
-            .get::<Npc>(&RecordId::new(PLAYER_RECORD))
-            .map(|p| player_start_ops(&self.table, &self.gmst, &self.db, p))
-            .unwrap_or_default()
+    /// The player's init ops: chargen over `identity`'s race, sex and class (`mw_stats::chargen_ops`).
+    /// `None`, or a race or class without a record (warned): the `player` record as it is. None
+    /// without a `player` record.
+    pub fn player_ops(&self, identity: Option<&PlayerIdentity>) -> Vec<StatOp> {
+        let Some(player) = self.db.get::<Npc>(&RecordId::new(PLAYER_RECORD)) else { return Vec::new() };
+        if let Some(i) = identity {
+            if let Some((race, class)) = self.identity_records(identity) {
+                let choice = Chargen { race: Some(race), female: i.female, class: Some(class) };
+                return chargen_ops(&self.table, &self.gmst, player, choice);
+            }
+            warn!("stats: no race {:?} or class {:?}: the `player` record's start", i.race, i.class);
+        }
+        player_start_ops(&self.table, &self.gmst, &self.db, player)
     }
 }
 
-/// The new-game player's sheet (chargen skipped) with its table, as the host player's
+/// The `player` record's sheet (no identity) with its table, as the host player's
 /// [`mw_rpg::MwSheets`] (no actor sheets): dialogue runs over records without an app (tests,
 /// tools). `None`: the records have no stat table.
 pub struct NewGameSheets {
@@ -156,7 +168,7 @@ impl NewGameSheets {
         let (gmst, _) = MwGmst::from_db(&db);
         let rules = mw_stats::openmw_rules(&table, &gmst);
         let stats = MwStats { table, gmst, db };
-        let player = new_sheet(&stats, &rules, StatOwner::Player(HOST_KEY), &player_inputs(), &stats.player_ops());
+        let player = new_sheet(&stats, &rules, StatOwner::Player(HOST_KEY), &player_inputs(), &stats.player_ops(None));
         Some(Self { table: stats.table, player })
     }
 }
@@ -246,16 +258,19 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     crate::effects::add(app, &fx_db);
     crate::fall::add(app);
     let owner = StatOwner::Player(HOST_KEY);
-    let character = new_player(app.world_mut(), &stats, &rules, owner);
+    let identity = app.world().get_resource::<PlayerIdentity>().cloned().or_else(|| crate::chargen::quick_start(&stats.db));
+    if let Some(identity) = &identity {
+        app.insert_resource(identity.clone());
+    }
+    let character = new_player(app.world_mut(), &stats, &rules, owner, identity.as_ref());
     app.world_mut().spawn((Name::new("player character"), PlayerCharacter { key: HOST_KEY }, character));
 }
 
 /// A new player character's sheet and effects: init ops, then the start spells' modifiers, then
 /// one settle with full pools.
-fn new_player(world: &mut World, stats: &MwStats, rules: &Rules, owner: StatOwner) -> (Stats, Effects) {
-    let birthsign = world.get_resource::<PlayerBirthsign>().and_then(|b| b.0.clone());
-    let (fx, modifiers) = crate::effects::learn_in_world(world, owner, &stats.player_spells(birthsign.as_ref()));
-    let sheet = fresh_sheet(stats, rules, owner, &player_inputs(), &stats.player_ops(), &modifiers);
+fn new_player(world: &mut World, stats: &MwStats, rules: &Rules, owner: StatOwner, identity: Option<&PlayerIdentity>) -> (Stats, Effects) {
+    let (fx, modifiers) = crate::effects::learn_in_world(world, owner, &stats.player_spells(identity));
+    let sheet = fresh_sheet(stats, rules, owner, &player_inputs(), &stats.player_ops(identity), &modifiers);
     (Stats::new(owner, sheet, player_inputs()), fx)
 }
 
@@ -411,7 +426,8 @@ pub fn player_sheet_save(world: &World, key: sf_rpg::PlayerKey) -> Option<SheetS
 pub fn restore_player_sheet(world: &mut World, key: sf_rpg::PlayerKey, save: Option<&SheetSave>, effects: Option<&EffectsSave>) {
     let (Some(stats), Some(rules)) = (world.get_resource::<MwStats>().cloned(), world.get_resource::<StatRules>().cloned()) else { return };
     let owner = StatOwner::Player(key);
-    let init = stats.player_ops();
+    let identity = world.get_resource::<PlayerIdentity>().cloned();
+    let init = stats.player_ops(identity.as_ref());
     let inputs = player_inputs();
     let character = match (save, effects) {
         (Some(save), Some(effects)) => {
@@ -419,12 +435,35 @@ pub fn restore_player_sheet(world: &mut World, key: sf_rpg::PlayerKey, save: Opt
             (Stats::new(owner, load_sheet(&stats.table, &rules.0, owner, save, &init, &inputs, &modifiers), inputs), fx)
         }
         (Some(save), None) => {
-            let birthsign = world.get_resource::<PlayerBirthsign>().and_then(|b| b.0.clone());
-            let (fx, modifiers) = crate::effects::learn_in_world(world, owner, &stats.player_spells(birthsign.as_ref()));
+            let (fx, modifiers) = crate::effects::learn_in_world(world, owner, &stats.player_spells(identity.as_ref()));
             (Stats::new(owner, load_sheet(&stats.table, &rules.0, owner, save, &init, &inputs, &modifiers), inputs), fx)
         }
-        (None, _) => new_player(world, &stats, &rules.0, owner),
+        (None, _) => new_player(world, &stats, &rules.0, owner, identity.as_ref()),
     };
+    set_player_character(world, key, character);
+}
+
+/// Makes the living player `key` the character `identity` describes: a new sheet and book, as a
+/// new game builds them. The body's inputs stay.
+pub fn apply_identity(world: &mut World, key: sf_rpg::PlayerKey, identity: PlayerIdentity) -> Result<(), String> {
+    let stats = world.get_resource::<MwStats>().cloned().ok_or("no stats in this run")?;
+    let rules = world.get_resource::<StatRules>().cloned().ok_or("no stats in this run")?;
+    crate::chargen::validate(&stats.db, &identity)?;
+    let owner = StatOwner::Player(key);
+    let (mut sheet, fx) = new_player(world, &stats, &rules.0, owner, Some(&identity));
+    let mut q = world.query::<(&PlayerCharacter, &Stats)>();
+    if let Some((_, old)) = q.iter(world).find(|(p, _)| p.key == key) {
+        sheet.inputs.clone_from(&old.inputs);
+    }
+    set_player_character(world, key, (sheet, fx));
+    if key == HOST_KEY {
+        world.insert_resource(identity);
+    }
+    Ok(())
+}
+
+/// `character` on the player `key`'s entity (spawned if there is none).
+fn set_player_character(world: &mut World, key: sf_rpg::PlayerKey, character: (Stats, Effects)) {
     let found = world.try_query::<(Entity, &PlayerCharacter)>().and_then(|mut q| q.iter(world).find(|(_, p)| p.key == key).map(|(e, _)| e));
     match found {
         Some(e) => {

@@ -103,7 +103,7 @@ fn effects_attach_beside_stats_and_a_fortify_lands_and_expires() {
 use super::test_records::{
     NPC, NPC_ABILITY, NPC_SPELL, POOL_ABILITY, RACE_ABILITY, RACE_POWER, SIGN, SIGN_ABILITY,
 };
-use crate::stats::PlayerBirthsign;
+use crate::chargen::PlayerIdentity;
 
 fn spell_app(sign: Option<&str>) -> App {
     let mut app = App::new();
@@ -111,8 +111,11 @@ fn spell_app(sign: Option<&str>) -> App {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / 60.0,
         )))
-        .insert_resource(Time::<Fixed>::from_hz(60.0))
-        .insert_resource(PlayerBirthsign(sign.map(RecordId::new)));
+        .insert_resource(Time::<Fixed>::from_hz(60.0));
+    // No race or class of this name: the `player` record's start, with the sign.
+    if let Some(sign) = sign {
+        app.insert_resource(PlayerIdentity { birthsign: Some(RecordId::new(sign)), ..PlayerIdentity::default() });
+    }
     crate::stats::add(&mut app, Some(super::test_records::spell_db(&[])));
     app.update();
     app
@@ -423,5 +426,5 @@ fn a_real_new_mage_has_spells_to_cast() {
     let mage = stats.skill_spells(&mw_stats::chargen_ops(&stats.table, &stats.gmst, player, choice), &[]);
     println!("a new high elf mage knows {mage:?}");
     assert!(!mage.is_empty());
-    assert!(stats.skill_spells(&stats.player_ops(), &[]).is_empty());
+    assert!(stats.skill_spells(&stats.player_ops(None), &[]).is_empty());
 }

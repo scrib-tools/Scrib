@@ -120,6 +120,7 @@ pub fn base_record_db() -> RecordDb {
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
+    sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -533,6 +534,8 @@ impl ContentAdapter for MwAdapter {
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");
+        // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
+        sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

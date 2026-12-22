@@ -233,7 +233,7 @@ mod tests {
         let (gmst, _) = MwGmst::from_db(db);
         let rules = openmw_rules(&table, &gmst);
         let stats = MwStats { table: table.clone(), gmst, db: db.clone() };
-        let mut ops = stats.player_ops();
+        let mut ops = stats.player_ops(None);
         ops.push(StatOp::CounterSet { stat: table.idx.bounty, value: bounty });
         let pc = Inputs { is_player: true, ..Inputs::default() };
         let player = mw_stats::new_sheet(&table, &rules, StatOwner::Player(HOST_KEY), &pc, &ops).0;

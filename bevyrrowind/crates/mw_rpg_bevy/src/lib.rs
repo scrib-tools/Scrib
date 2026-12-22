@@ -7,6 +7,7 @@ pub mod bash;
 pub mod body_loot;
 pub mod breakable;
 pub mod cast;
+pub mod chargen;
 pub mod container_door;
 pub mod dialogue;
 pub mod effects;

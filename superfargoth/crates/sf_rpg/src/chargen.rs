@@ -1,0 +1,140 @@
+//! Character creation as data (`superfargoth/docs/specs/character-creation.md`): a flow of steps (record
+//! [`FLOW_RECORD`]) and the player's picks ([`ChargenChoices`]). No game, no UI, no rules: what a pick means is the
+//! host's. The step defaults are the quick start.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sf_records::{RecordDb, RecordError};
+
+/// The record kind of [`ChargenFlow`].
+pub const FLOW_RECORD: &str = "sf.chargen.flow";
+
+/// The steps of a new character, in tab order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChargenFlow {
+    pub steps: Vec<ChargenStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChargenStep {
+    pub id: String,
+    /// Fluent id of the tab's title.
+    pub title: String,
+    pub kind: StepKind,
+    /// Where the step's options come from; `None` for a step without any.
+    #[serde(default)]
+    pub source: Option<StepSource>,
+    /// The quick start's pick.
+    #[serde(default)]
+    pub default: Option<String>,
+    /// The character can't be confirmed without a pick.
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// What a step does (the verbs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    /// Free text.
+    Text,
+    /// One of a list.
+    PickOne,
+    /// Shows what was picked; takes no pick.
+    Review,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StepSource {
+    /// Option records of this group.
+    Options(String),
+    /// The game's provider of this name.
+    Host(String),
+}
+
+/// The picks: step id to option id (or text).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChargenChoices(pub BTreeMap<String, String>);
+
+impl ChargenChoices {
+    /// The flow's defaults as choices.
+    #[must_use]
+    pub fn defaults(flow: &ChargenFlow) -> Self {
+        Self(flow.steps.iter().filter_map(|s| Some((s.id.clone(), s.default.clone()?))).collect())
+    }
+
+    #[must_use]
+    pub fn get(&self, step: &str) -> Option<&str> {
+        self.0.get(step).map(String::as_str)
+    }
+
+    pub fn set(&mut self, step: impl Into<String>, pick: impl Into<String>) {
+        self.0.insert(step.into(), pick.into());
+    }
+
+    /// The required steps without a pick (blank text is none), in flow order.
+    #[must_use]
+    pub fn missing<'a>(&self, flow: &'a ChargenFlow) -> Vec<&'a str> {
+        flow.steps
+            .iter()
+            .filter(|s| s.required && s.kind != StepKind::Review && self.get(&s.id).is_none_or(|v| v.trim().is_empty()))
+            .map(|s| s.id.as_str())
+            .collect()
+    }
+
+    /// The pick of the first step that asks the host's provider `name`.
+    #[must_use]
+    pub fn of_host<'a>(&'a self, flow: &ChargenFlow, name: &str) -> Option<&'a str> {
+        let step = flow.steps.iter().find(|s| matches!(&s.source, Some(StepSource::Host(h)) if h == name))?;
+        self.get(&step.id)
+    }
+}
+
+/// Registers [`FLOW_RECORD`] with `db`.
+pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<ChargenFlow>(FLOW_RECORD)
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_records::{RecordFormat, RecordId, apply_record_file};
+
+    use super::*;
+
+    const FILE: &str = r#"[
+        define(kind: "sf.chargen.flow", id: "made_up", value: (steps: [
+            (id: "moniker", title: "t-moniker", kind: text, source: Some(Host("nom")), required: true),
+            (id: "keepsake", title: "t-keep", kind: pick_one, source: Some(Options("keepsakes")), default: Some("locket"), required: true),
+            (id: "hat", title: "t-hat", kind: pick_one),
+            (id: "summary", title: "t-sum", kind: review, required: true),
+        ])),
+    ]"#;
+
+    fn flow() -> ChargenFlow {
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        let source = db.add_source("test", &[]);
+        let outcome = apply_record_file(&mut db, source, FILE, RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        db.get::<ChargenFlow>(&RecordId::new("made_up")).unwrap().clone()
+    }
+
+    #[test]
+    fn a_flow_parses_and_its_defaults_leave_what_is_missing() {
+        let flow = flow();
+        assert_eq!(flow.steps.len(), 4);
+        assert_eq!(flow.steps[1].source, Some(StepSource::Options("keepsakes".into())));
+        let mut choices = ChargenChoices::defaults(&flow);
+        assert_eq!(choices.get("keepsake"), Some("locket"));
+        assert_eq!(choices.missing(&flow), ["moniker"], "optional and review steps are never missing");
+        choices.set("moniker", "  ");
+        assert_eq!(choices.missing(&flow), ["moniker"], "blank text is no pick");
+        choices.set("moniker", "Ash");
+        assert!(choices.missing(&flow).is_empty());
+        assert_eq!(choices.of_host(&flow, "nom"), Some("Ash"));
+        assert_eq!(choices.of_host(&flow, "other"), None);
+    }
+}

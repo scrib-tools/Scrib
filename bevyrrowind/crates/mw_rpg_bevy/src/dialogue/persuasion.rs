@@ -460,7 +460,7 @@ mod tests {
         let stats = MwStats { table: Arc::new(MwTable::from_db(db).unwrap()), gmst, db: db.clone() };
         let rules = mw_stats::openmw_rules(&stats.table, &stats.gmst);
         let pc = Inputs { is_player: true, ..Inputs::default() };
-        let player = mw_stats::new_sheet(&stats.table, &rules, StatOwner::Player(HOST_KEY), &pc, &stats.player_ops()).0;
+        let player = mw_stats::new_sheet(&stats.table, &rules, StatOwner::Player(HOST_KEY), &pc, &stats.player_ops(None)).0;
         let npc_ops = stats.actor_ops(&id("fargoth")).unwrap();
         let npc = mw_stats::new_sheet(&stats.table, &rules, StatOwner::Actor(FARGOTH), &Inputs::default(), &npc_ops).0;
         TestSheets { table: stats.table, player, npc }

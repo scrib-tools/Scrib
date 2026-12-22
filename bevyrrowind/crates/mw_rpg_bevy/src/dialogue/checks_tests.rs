@@ -55,7 +55,7 @@ impl LabSheets {
         let (gmst, _) = MwGmst::from_db(db);
         let stats = MwStats { table: Arc::new(MwTable::from_db(db).unwrap()), gmst, db: db.clone() };
         let rules = mw_stats::openmw_rules(&stats.table, &stats.gmst);
-        let mut ops = stats.player_ops();
+        let mut ops = stats.player_ops(None);
         ops.extend(skills.iter().map(|(s, v)| StatOp::SetBase { stat: stats.table.table.find(s).unwrap(), value: *v }));
         let pc = Inputs { is_player: true, ..Inputs::default() };
         let player = mw_stats::new_sheet(&stats.table, &rules, StatOwner::Player(HOST_KEY), &pc, &ops).0;

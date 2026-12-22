@@ -90,7 +90,7 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 
 The list with today's state per step: [`specs/player-chain.md`](specs/player-chain.md). In the order the chain breaks:
 
-- [ ] CHAIN-1 **Character creation** (steps 2, 3): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
+- [~] CHAIN-1 **Character creation** (steps 2, 3; rules and quick start built 2026-12-22, next the screen): race, class, name, birthsign, appearance; the new game starts from the result. **Needs the
   owner's design first.** Stats side built (`specs/stats-adapter.md`).
 - [~] 2.1e **Walk input** (step 4): built and run in the game 2026-12-22: Caps Lock, held by default, toggle in the keybinds screen; a light stick walks by itself.
   Left: a look in the running game (WALK-0 can be judged with it).

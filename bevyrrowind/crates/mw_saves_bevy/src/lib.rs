@@ -70,6 +70,7 @@ use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use mw_rpg::NpcStates;
+use mw_rpg_bevy::chargen::PlayerIdentity;
 use serde::{Deserialize, Serialize};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
@@ -115,9 +116,10 @@ pub const SCRIPTS_VERSION: u32 = 2;
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
 /// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
-/// clothes are in the bag. The shape is v1's; the version is the mark that they were given, so a
-/// v1 save gets them once, on load ([`restore_characters`]).
-pub const PLAYER_EXT_VERSION: u32 = 2;
+/// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
+/// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
+/// older save has none and loads as the `player` record.
+pub const PLAYER_EXT_VERSION: u32 = 3;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -197,9 +199,29 @@ impl AiRunsSave {
 }
 
 /// The host character's `mw` extension blob.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerExt {
     pub view: ViewChoice,
+    pub identity: Option<PlayerIdentity>,
+}
+
+/// [`PlayerExt`] up to v2.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV2 {
+    view: ViewChoice,
+}
+
+/// The saved blob at its own version's shape; `None`: a newer or broken one.
+fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
+    let decoded = match blob.version {
+        ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: None }),
+        PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
+        newer => {
+            warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
+            return None;
+        }
+    };
+    decoded.map_err(|e| warn!("load: the player's mw blob: {e}")).ok()
 }
 
 /// A placement id, not entity bits (`dialogue.rs` keys characters without a placement by their
@@ -463,11 +485,13 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     let Some(rpg) = world.get_resource::<Rpg>() else { return Vec::new() };
     let (location, facing, view) =
         player_pose(world).unwrap_or_else(|| (Location::new(WorldspaceId::new(""), WorldPos::default()), 0.0, ViewChoice::default()));
-    let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view });
+    let identity = world.get_resource::<PlayerIdentity>().cloned();
+    let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
+    let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
     let ext = BTreeMap::from([(OWNER.to_owned(), sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })]);
     vec![sections::CharacterSave {
         player: HOST_KEY,
-        name: "Player".to_owned(),
+        name,
         location,
         facing,
         body: player_body(world),
@@ -490,9 +514,15 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
             rpg.give_starting_outfit();
         }
     }
+    let ext = ext.and_then(decode_player_ext);
+    // Before the sheet: stats and spells the save lacks come from who the player is. None saved: the `player` record.
+    match ext.as_ref().and_then(|e| e.identity.clone()) {
+        Some(identity) => world.insert_resource(identity),
+        None => {
+            world.remove_resource::<PlayerIdentity>();
+        }
+    }
     mw_rpg_bevy::stats::restore_player_sheet(world, HOST_KEY, host.stats.as_ref(), host.effects.as_ref());
-    // v1's shape is v2's.
-    let ext = ext.filter(|b| b.version <= PLAYER_EXT_VERSION).and_then(|b| sf_save_bevy::sf_save::decode::<PlayerExt>(&b.bytes).ok());
     if host.location.worldspace.as_str().is_empty() {
         return;
     }
@@ -994,6 +1024,46 @@ mod tests {
         app.world_mut().resource_mut::<Rpg>().state = RpgState::default();
         load(&mut app);
         assert_eq!((worn(&app), bag(&app)), (vec!["boots".into(), "shirt".into(), "pants".into()], all.clone()), "nothing is added twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A save from before identities: the `mw` blob at version 2, its bytes without one.
+    fn host_character_v2(world: &World) -> Vec<sections::CharacterSave> {
+        let mut all = host_character(world);
+        for c in &mut all {
+            let bytes = sf_save_bevy::sf_save::encode(&PlayerExtV2 { view: ViewChoice::default() });
+            c.ext.insert(OWNER.to_owned(), sections::VersionedBlob { version: 2, bytes });
+        }
+        all
+    }
+
+    /// Who the player is comes back with the save; a save without it loads as the `player` record, its sheet as
+    /// saved, never the identity of the game it is loaded into.
+    #[test]
+    fn who_the_player_is_is_saved_and_an_older_save_has_nobody() {
+        let root = temp_root("identity");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let who = PlayerIdentity { name: "Made Up".into(), female: true, ..PlayerIdentity::default() };
+        let mut new = app(root.clone(), Rpg::new(db.clone()).unwrap());
+        new.world_mut().insert_resource(who.clone());
+        save(&mut new);
+        new.world_mut().remove_resource::<PlayerIdentity>();
+        load(&mut new);
+        assert_eq!(new.world().get_resource::<PlayerIdentity>(), Some(&who));
+        assert_eq!(host_character(new.world())[0].name, "Made Up");
+
+        let mut writer = App::new();
+        writer.add_plugins(SfSavePlugin { config: SaveConfig { root: root.clone(), background: false, ..Default::default() } });
+        writer.add_save_section(sections::characters(host_character_v2, restore_characters));
+        writer.insert_resource(Rpg::new(db).unwrap()).insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        writer.world_mut().write_message(SaveRequest::quick());
+        writer.update();
+        let old = writer.world_mut().resource_mut::<Messages<SaveDone>>().drain().next().unwrap().0.expect("saved").path;
+        new.world_mut().write_message(LoadRequest::path(old));
+        new.update();
+        let done: Vec<_> = new.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        done[0].0.as_ref().expect("the older file loads");
+        assert_eq!(new.world().get_resource::<PlayerIdentity>(), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1575,7 +1645,7 @@ mod tests {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(seconds)));
         };
         app.add_plugins(TimePlugin).insert_resource(Time::<Fixed>::from_hz(60.0));
-        app.insert_resource(mw_rpg_bevy::stats::PlayerBirthsign(Some(RecordId::new(SIGN))));
+        app.insert_resource(PlayerIdentity { birthsign: Some(RecordId::new(SIGN)), ..PlayerIdentity::default() });
         step(&mut app, 1.0 / 60.0);
         mw_rpg_bevy::stats::add(&mut app, Some(db));
         app.update();

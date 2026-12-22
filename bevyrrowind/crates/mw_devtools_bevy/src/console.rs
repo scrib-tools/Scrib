@@ -137,6 +137,17 @@ fn register_cheats(app: &mut App) {
             Ok(())
         },
     );
+    // character-creation.md: until the screen, the console shows and changes who the player is.
+    app.add_console_command(
+        CommandSpec::new("chargen")
+            .help("Who the player is; `chargen class|race|sex|birthsign|name <value>` rebuilds the character with that pick")
+            .param(Param::rest("pick").optional()),
+        |inv| {
+            let text = mw_rpg_bevy::chargen::console(inv.ctx, inv.args.str("pick").unwrap_or_default())?;
+            inv.log.info(&text);
+            Ok(())
+        },
+    );
     // exposure-tonemap.md: the numbers `exposure.expected.*` and `exposure.adapt.*` are corrected from.
     app.add_console_command(
         CommandSpec::new("exposure").help(

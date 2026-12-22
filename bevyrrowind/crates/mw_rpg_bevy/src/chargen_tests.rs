@@ -1,0 +1,124 @@
+//! Character creation over the real install and the shipped flow (`base/records/chargen.ron`).
+
+#![allow(clippy::float_cmp, reason = "exact values: chargen is logic")]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy_app::prelude::*;
+use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+use mw_game_core::player::PlayerCharacter;
+use sf_effects_bevy::Effects;
+use sf_records::{RecordDb, RecordFormat, apply_record_file};
+use sf_stats_bevy::{StatTableRes, Stats};
+
+use super::*;
+
+/// The install's records with the shipped flow file, `edit` applied to its text. `None`: no install.
+fn db(edit: impl Fn(String) -> String) -> Option<Arc<RecordDb>> {
+    let mut db = mw_testkit::fresh_records()?;
+    sf_rpg::chargen::register_kinds(&mut db).unwrap();
+    let source = db.add_source("chargen-test", &[]);
+    let text = edit(mw_base::GAME.text("records/chargen.ron"));
+    let outcome = apply_record_file(&mut db, source, &text, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    Some(Arc::new(db))
+}
+
+fn game(db: Arc<RecordDb>) -> App {
+    let mut app = App::new();
+    app.add_plugins(TimePlugin)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(Time::<Fixed>::from_hz(60.0));
+    crate::stats::add(&mut app, Some(db));
+    app.update();
+    app
+}
+
+/// `(base, modified or a pool's max)` of `key` on the player's sheet.
+fn stat(app: &mut App, key: &str) -> (f32, f32) {
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let idx = table.find(key).unwrap_or_else(|| panic!("no stat {key}"));
+    let mut q = app.world_mut().query_filtered::<&Stats, With<PlayerCharacter>>();
+    let v = q.single(app.world()).unwrap().view(&table);
+    let pool = matches!(key, "health" | "magicka" | "fatigue");
+    (v.base(idx), if pool { v.max(idx) } else { v.modified(idx) })
+}
+
+fn known(app: &mut App) -> Vec<String> {
+    let mut q = app.world_mut().query_filtered::<&Effects, With<PlayerCharacter>>();
+    q.single(app.world()).unwrap().book.known().iter().map(|s| s.as_str().to_ascii_lowercase()).collect()
+}
+
+#[test]
+fn the_quick_start_is_a_character_that_can_fight_and_cast() {
+    let Some(db) = db(|t| t) else { return };
+    let mut app = game(db.clone());
+    let identity = app.world().resource::<PlayerIdentity>().clone();
+    println!("{}", describe(&identity));
+    // The game's own load (mods, record kinds) gives the same character.
+    assert_eq!(quick_start(&mw_testkit::game().unwrap().db), Some(identity.clone()));
+    let skills = ["block", "restoration", "longblade", "destruction", "alteration"];
+    for key in skills.into_iter().chain(["strength", "endurance", "health", "magicka", "fatigue"]) {
+        println!("{key} {:?}", stat(&mut app, key));
+    }
+    println!("spells {:?}", known(&mut app));
+    assert!(skills.into_iter().all(|k| stat(&mut app, k).0 >= 30.0), "every major skill is trained");
+    assert!(stat(&mut app, "longblade").0 > 30.0 && stat(&mut app, "destruction").0 > 30.0);
+    let stats = app.world().resource::<crate::stats::MwStats>().clone();
+    let by_skill = stats.skill_spells(&stats.player_ops(Some(&identity)), &[]);
+    assert!(!by_skill.is_empty(), "the skills give start spells");
+    let spells = known(&mut app);
+    assert!(by_skill.iter().all(|s| spells.contains(&s.to_ascii_lowercase())), "{spells:?}");
+    let health = stat(&mut app, "health").1;
+    let bare = game(mw_testkit::vanilla().unwrap().db.clone());
+    let mut bare = bare;
+    assert!(bare.world().get_resource::<PlayerIdentity>().is_none(), "no flow: the `player` record");
+    assert!(health > stat(&mut bare, "health").1, "{health}");
+}
+
+#[test]
+fn a_high_elf_mage_under_the_apprentice_has_race_class_and_sign() {
+    let Some(db) = db(|t| t) else { return };
+    let mut app = game(db);
+    let identity = PlayerIdentity {
+        name: "Made Up".into(),
+        race: RecordId::new("High Elf"),
+        female: true,
+        class: RecordId::new("Mage"),
+        birthsign: Some(RecordId::new("Elfborn")),
+    };
+    crate::stats::apply_identity(app.world_mut(), HOST_KEY, identity).unwrap();
+    app.update();
+    // OpenMW buildPlayer: 5 + race bonus, +25 major, +10 minor, +5 specialization.
+    assert_eq!(stat(&mut app, "destruction").0, 45.0);
+    assert_eq!(stat(&mut app, "enchant").0, 30.0);
+    assert_eq!(stat(&mut app, "longblade").0, 5.0);
+    // Intelligence 50 + 10 favoured; magicka x (1 + High Elf 1.5 + Apprentice 1.5).
+    assert_eq!(stat(&mut app, "intelligence").0, 60.0);
+    assert_eq!(stat(&mut app, "magicka").1, 240.0);
+    let spells = known(&mut app);
+    for wanted in ["magicka mult bonus_15", "weakness fire_50", "elfborn ability"] {
+        assert!(spells.contains(&wanted.to_owned()), "{wanted}: {spells:?}");
+    }
+    assert!(spells.len() > 7, "skill spells beside the race's and the sign's: {spells:?}");
+}
+
+#[test]
+fn the_flow_file_decides_the_character_and_a_bad_pick_falls_back() {
+    let Some(warrior) = db(|t| t.replace("Some(\"Spellsword\")", "Some(\"Warrior\")")) else { return };
+    let mut app = game(warrior);
+    assert_eq!(app.world().resource::<PlayerIdentity>().class, RecordId::new("Warrior"));
+    assert_eq!(stat(&mut app, "destruction").0, 15.0, "no longer a caster");
+    assert_eq!(stat(&mut app, "heavyarmor").0, 35.0);
+
+    // The console changes one pick on the living player.
+    console(app.world_mut(), "class Spellsword").unwrap();
+    assert_eq!(stat(&mut app, "destruction").0, 45.0);
+    assert!(console(app.world_mut(), "class nonesuch").is_err());
+    assert_eq!(stat(&mut app, "destruction").0, 45.0);
+
+    let mut app = game(db(|t| t.replace("Some(\"Dark Elf\")", "Some(\"Nonesuch\")")).unwrap());
+    assert!(app.world().get_resource::<PlayerIdentity>().is_none());
+    assert_eq!(stat(&mut app, "health").1, 30.0, "the `player` record");
+}

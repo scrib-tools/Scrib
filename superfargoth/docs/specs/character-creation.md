@@ -1,6 +1,6 @@
 # Character creation
 
-Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); nothing built. Research, sources and the
+Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slice 1 built (rules, identity, quick start). Research, sources and the
 comparison with shipped games: [`../research/character-creation-2026-12-22.md`](../research/character-creation-2026-12-22.md).
 
 ## Decision
@@ -35,13 +35,15 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
 
 - `mw_stats::chargen_ops(table, gmst, player, Chargen { race, female, class })` (`mw_stats/src/init.rs:321`): attributes, skills, health.
 - `MwStats::player_spells(birthsign)` with `skill_spells`: start spells by skill, race powers, birthsign spells.
-- `new_player` (`mw_rpg_bevy/src/stats.rs`) builds the sheet once, in plugin build, from the `player` record. It takes no choice yet.
-- `PlayerBirthsign` is a resource and is saved. Name, race, sex and class are not stored: slice 1 adds them.
+- `sf_rpg::chargen`: `ChargenFlow` / `ChargenChoices`; the flow `new_game` in `bevyrrowind/base/records/chargen.ron`, whose
+  defaults are the quick start (a Dark Elf spellsword under The Lady). `sf.chargen.option` and grants: slice 2.
+- `new_player` (`mw_rpg_bevy/src/stats.rs`) takes the `PlayerIdentity` (`chargen.rs`), saved with the character;
+  `apply_identity` replaces the living player. Without one (older save, no flow): the `player` record.
 - New Game: `mw_exterior_bevy/src/main_menu.rs`. Dev runs (`view`, `scene`) skip creation (owner, DECISIONS 2026-10-26).
 
 ## Slices
 
-1. **Rules, headless.** `ChargenChoices` + a `PlayerIdentity` (name, race, sex, class, birthsign) saved with the character;
+1. **Rules, headless (built).** `ChargenChoices` + a `PlayerIdentity` (name, race, sex, class, birthsign) saved with the character;
    `new_player` takes it; applying it to the living player replaces sheet and book. Tests: a high elf mage under the Apprentice has
    the numbers and spells of OpenMW's rules; an old save without identity loads as today.
 2. **The flow and the screen.** The records, the screen, the host. New Game opens it; dev runs open it by console (`chargen`).

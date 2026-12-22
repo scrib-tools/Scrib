@@ -40,6 +40,7 @@ sf_map.workspace = true
 sf_map_bake.workspace = true
 mw_world.workspace = true
 sf_records.workspace = true
+sf_rpg.workspace = true
 # The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).
 sf_terrain.workspace = true
 # The `sf.tunable` / `sf.tunable_preset` record kinds (the builtin mod's graphics presets).

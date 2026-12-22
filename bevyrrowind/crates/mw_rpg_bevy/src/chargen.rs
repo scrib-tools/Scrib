@@ -1,0 +1,116 @@
+//! Who the player is (`superfargoth/docs/specs/character-creation.md`): the host side of the framework's
+//! flow (`sf_rpg::chargen`) over Morrowind's records. It answers the providers `name`, `race`, `sex`, `class`
+//! and `birthsign`; the sheet is built by `stats` ([`crate::stats::apply_identity`], the new player's path).
+
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use mw_game_core::player::HOST_KEY;
+use serde::{Deserialize, Serialize};
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::chargen::{ChargenChoices, ChargenFlow};
+use tes3::esp::{Birthsign, Class, Race};
+
+/// The flow a new game runs (`base/records/chargen.ron`).
+pub const NEW_GAME_FLOW: &str = "new_game";
+
+/// Chargen's picks, saved with the character. Absent: the `player` record (no flow, or a save from before
+/// identities).
+#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerIdentity {
+    pub name: String,
+    pub race: RecordId,
+    pub female: bool,
+    pub class: RecordId,
+    pub birthsign: Option<RecordId>,
+}
+
+/// Nobody: names no record, so the sheet is the `player` record's.
+impl Default for PlayerIdentity {
+    fn default() -> Self {
+        Self { name: String::new(), race: RecordId::new(""), female: false, class: RecordId::new(""), birthsign: None }
+    }
+}
+
+/// Every record `identity` names is there.
+pub fn validate(db: &RecordDb, identity: &PlayerIdentity) -> Result<(), String> {
+    if db.get::<Race>(&identity.race).is_none() {
+        return Err(format!("no race {:?}", identity.race.as_str()));
+    }
+    if db.get::<Class>(&identity.class).is_none() {
+        return Err(format!("no class {:?}", identity.class.as_str()));
+    }
+    match &identity.birthsign {
+        Some(b) if db.get::<Birthsign>(b).is_none() => Err(format!("no birthsign {:?}", b.as_str())),
+        _ => Ok(()),
+    }
+}
+
+/// The character `choices` describe: nothing required missing, every record there.
+pub fn identity_of(db: &RecordDb, flow: &ChargenFlow, choices: &ChargenChoices) -> Result<PlayerIdentity, String> {
+    let missing = choices.missing(flow);
+    if !missing.is_empty() {
+        return Err(format!("nothing picked for {}", missing.join(", ")));
+    }
+    let pick = |provider| choices.of_host(flow, provider).ok_or_else(|| format!("the flow gives no {provider}"));
+    let female = match pick("sex")? {
+        "female" => true, // content: code (the sex provider's two answers)
+        "male" => false,
+        other => return Err(format!("sex {other:?}: want male or female")),
+    };
+    let identity = PlayerIdentity {
+        name: pick("name")?.to_owned(),
+        race: RecordId::new(pick("race")?),
+        female,
+        class: RecordId::new(pick("class")?),
+        birthsign: choices.of_host(flow, "birthsign").map(RecordId::new),
+    };
+    validate(db, &identity)?;
+    Ok(identity)
+}
+
+/// The flow's defaults as a character. `None`, warned: no flow, or a default that doesn't resolve.
+pub fn quick_start(db: &RecordDb) -> Option<PlayerIdentity> {
+    let Some(flow) = db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)) else {
+        warn!("chargen: no {NEW_GAME_FLOW:?} flow record: the `player` record's start");
+        return None;
+    };
+    identity_of(db, flow, &ChargenChoices::defaults(flow))
+        .map_err(|e| warn!("chargen: the quick start doesn't resolve ({e}): the `player` record's start"))
+        .ok()
+}
+
+/// The console's `chargen`: who the player is, or (`<field> <value>`) one pick changed and applied.
+pub fn console(world: &mut World, line: &str) -> Result<String, String> {
+    let current = world.get_resource::<PlayerIdentity>().cloned();
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(current.map_or_else(|| "no identity: the `player` record".to_owned(), |i| describe(&i)));
+    }
+    let (field, value) = line.split_once(char::is_whitespace).ok_or(USAGE)?;
+    let value = value.trim().trim_matches('"');
+    let db = world.get_resource::<crate::stats::MwStats>().ok_or("no stats in this run")?.db.clone();
+    let mut identity = current.or_else(|| quick_start(&db)).ok_or("no identity to change (no flow)")?;
+    match field {
+        "name" => value.clone_into(&mut identity.name),
+        "race" => identity.race = RecordId::new(value),
+        "sex" if value == "female" || value == "male" => identity.female = value == "female",
+        "class" => identity.class = RecordId::new(value),
+        "birthsign" => identity.birthsign = Some(RecordId::new(value)),
+        _ => return Err(USAGE.into()),
+    }
+    let text = describe(&identity);
+    crate::stats::apply_identity(world, HOST_KEY, identity)?;
+    Ok(text)
+}
+
+const USAGE: &str = "usage: chargen [name|race|sex|class|birthsign <value>]";
+
+fn describe(i: &PlayerIdentity) -> String {
+    let sex = if i.female { "female" } else { "male" };
+    let sign = i.birthsign.as_ref().map_or("none", RecordId::as_str);
+    format!("{}: {sex} {} {}, born under {sign}", i.name, i.race.as_str(), i.class.as_str())
+}
+
+#[cfg(test)]
+#[path = "chargen_tests.rs"]
+mod tests;
