@@ -6,10 +6,15 @@
 //!   texture and fills the terrain's [`sf_terrain_bevy::CanopyLayer`]. Off by default (`bigworld.canopy.enabled`).
 //! - [`NearTreesPlugin`] (T0): the trees around the camera as meshes, from the same forest, each a slot of its species' GPU
 //!   instance batch. Off by default (`bigworld.mesh.enabled`).
+//! - [`TreeImpostorsPlugin`] (T1): pictures of the same trees and the material that draws them as clusters of cards. Nothing
+//!   fills the clusters yet. Off by default (`bigworld.impostor.enabled`).
 //! - Example `forest_ceiling` (BW-2): a bench of the retained GPU instance batches (`GpuBatchedMesh3d`) the near trees
 //!   use.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "the impostors' tiles (slice S3) draw with it; so far only a test does"))]
+mod blocks;
 mod canopy;
+mod impostor;
 mod near;
 mod slots;
 mod tiles;
@@ -17,6 +22,7 @@ mod upload;
 mod view;
 
 pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
+pub use impostor::{TreeImpostorKey, TreeImpostorMaterial, TreeImpostorParams, TreeImpostorsPlugin, TreeImpostorsSettings};
 pub use near::{NearTreeBatch, NearTreesPlugin, NearTreesSettings, NearTreesStats};
 pub use sf_bigworld;
 pub use slots::canopy_slots;
@@ -25,5 +31,7 @@ pub use slots::canopy_slots;
 mod tests;
 #[cfg(test)]
 mod tests_gpu;
+#[cfg(test)]
+mod tests_impostor;
 #[cfg(test)]
 mod tests_near;

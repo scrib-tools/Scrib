@@ -73,7 +73,7 @@ pub const IMPOSTOR_ENABLED: Def<bool> = def!(bool "bigworld.impostor.enabled" = 
     .group(Group::Foliage);
 
 pub const IMPOSTOR_FRAMES: Def<u32> = def!(count "bigworld.impostor.frames" = 16)
-    .range(4, 32)
+    .range(4, 24)
     .unit(Unit::Count)
     .help("Directions a tree's picture is taken from, along each side of a square; more make a tree change less from one to the next and cost memory. A change takes all pictures again")
     .source(Source::Guess)
@@ -81,7 +81,7 @@ pub const IMPOSTOR_FRAMES: Def<u32> = def!(count "bigworld.impostor.frames" = 16
     .group(Group::Foliage);
 
 pub const IMPOSTOR_FRAME_PX: Def<u32> = def!(count "bigworld.impostor.frame_px" = 64)
-    .range(16, 256)
+    .range(16, 128)
     .unit(Unit::Texels)
     .help("Size of the picture of a tree from one direction, rounded up to a power of two; below bigworld.mesh.switch_px the nearest cards are blurred. A change takes all pictures again")
     .source(Source::Guess)

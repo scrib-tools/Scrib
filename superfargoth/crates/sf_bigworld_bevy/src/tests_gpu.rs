@@ -1,7 +1,8 @@
 //! The far forest on a real device, through the whole app without a window: the ground's pipelines compile with the
 //! canopy in the main pass and the prepass, nothing raises a render error, and the picture's numbers
 //! (`TerrainDebug::probe_albedo`: the surface's albedo, unlit) are the trees' where trees stand and the ground's in a
-//! clearing. The near trees' batches draw their trunks and crowns where trees stand, and nothing in a clearing.
+//! clearing. The near trees' batches draw their trunks and crowns where trees stand, and nothing in a clearing. A block of
+//! impostors covers what the near trees' meshes cover, in their colours, and nothing else.
 //!
 //! `cargo test -p sf_bigworld_bevy --lib tests_gpu -- --ignored --nocapture`: needs a GPU adapter, opens no window.
 
@@ -17,15 +18,23 @@ use bevy::render::error_handler::RenderErrorHandler;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
+use bevy::render::storage::ShaderBuffer;
 use bevy::render::view::Msaa;
 use bevy::render::{RenderApp, RenderPlugin};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
+use sf_bigworld::{Instance, InstanceSource, TileKey, canopy_math};
+use bevy::shader::Shader;
+use sf_lod_bevy::DEPTH_EQUAL_MAIN_DEF;
 use sf_terrain_bevy::{CanopyLayer, TerrainCamera, TerrainDebug, TerrainPlugin, TerrainStats, TerrainWorld};
 use sf_tunables_bevy::sf_tunables::SetBy;
 use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 
+use crate::blocks::TreeBlock;
+use crate::impostor::TreeImpostors;
+use crate::upload::{SlotUploads, SlotWrite, WriteTarget};
 use crate::{CanopyForest, CanopyPlugin, CanopyStats, NearTreesPlugin, NearTreesSettings, NearTreesStats};
+use crate::{TreeImpostorMaterial, TreeImpostorsPlugin, TreeImpostorsSettings};
 
 #[path = "tests_land.rs"]
 mod world;
@@ -63,7 +72,7 @@ fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
             .disable::<WinitPlugin>()
             .disable::<PipelinedRenderingPlugin>(),
     )
-    .add_plugins((TunablesPlugin, TerrainPlugin::default(), CanopyPlugin, NearTreesPlugin))
+    .add_plugins((TunablesPlugin, TerrainPlugin::default(), CanopyPlugin, NearTreesPlugin, TreeImpostorsPlugin))
     .insert_resource(RenderErrorHandler(|error, _, _| panic!("render error: {error:?}")))
     .insert_resource(TerrainWorld::new(land.clone()))
     .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species() })
@@ -116,6 +125,7 @@ fn picture(app: &mut App, canopy: bool) -> Picture {
             && world.resource::<CanopyLayer>().enabled == canopy
             && (!canopy || world.resource::<CanopyStats>().complete)
             && (!world.resource::<NearTreesSettings>().enabled || world.resource::<NearTreesStats>().complete)
+            && (!world.resource::<TreeImpostorsSettings>().enabled || world.resource::<TreeImpostors>().cards.is_some())
             && app.sub_app(RenderApp).world().resource::<PipelineCache>().waiting_pipelines().next().is_none();
         still = if ready { still + 1 } else { 0 };
         if still > 6 {
@@ -267,4 +277,192 @@ fn near_trees_show_trunks_and_crowns_where_they_stand_and_nothing_in_a_clearing(
     let [open, trees] = count(&wooded);
     assert_eq!(open, [0; 3], "a tree in the clearing");
     assert!(trees[0] > 30 && trees[1] > 300 && trees[2] > 300, "{trees:?}");
+}
+
+const TILE_M: f32 = 256.0;
+
+/// The trees of one tile only, in a strip of it that both tiers can reach.
+struct OneTile(Woods, TileKey);
+
+impl InstanceSource for OneTile {
+    fn tile(&self, key: TileKey, tile_m: f32, out: &mut Vec<Instance>) {
+        if key == self.1 {
+            self.0.tile(key, tile_m, out);
+            out.retain(|t| (140.0..240.0).contains(&t.pos[2]));
+        }
+    }
+    fn max_scale(&self) -> f32 {
+        1.3
+    }
+}
+
+/// Every material without light, so the picture holds albedos.
+fn unlit(app: &mut App) {
+    app.update();
+    app.update();
+    for (_, m) in app.world_mut().resource_mut::<Assets<StandardMaterial>>().iter_mut() {
+        m.unlit = true;
+    }
+}
+
+/// Draws `trees` of tile `key` as one block, the plugin's cards being there.
+fn stand(app: &mut App, key: TileKey, trees: &mut [Instance]) -> TreeBlock {
+    app.world_mut().resource_scope(|world, mut set: Mut<TreeImpostors>| {
+        let cards = set.cards.as_mut().expect("pictures");
+        cards.params.atlas.w = 1;
+        let block = TreeBlock::pack(key, TILE_M, trees, &cards.species);
+        // At the second of three places of the pool, with slots to spare.
+        world.resource_scope(|world, mut buffers: Mut<Assets<ShaderBuffer>>| {
+            cards.reserve((3, block.count + 9, TILE_M), &mut buffers, &mut world.resource_mut::<Assets<TreeImpostorMaterial>>());
+        });
+        let batch = world.spawn(cards.batch(block.clusters() + 5)).id();
+        let zero = world.resource::<sf_terrain_bevy::TerrainOrigin>().0.to_f64();
+        let mut slots = Vec::new();
+        for cluster in 0..block.clusters() {
+            block.push_slot(&mut slots, 1, cluster, zero);
+        }
+        slots.resize((block.clusters() as usize + 5) * crate::upload::SLOT_BYTES, 0);
+        let buffer = world.resource::<Assets<TreeImpostorMaterial>>().get(&cards.material).expect("kept").trees.id();
+        world.resource_mut::<SlotUploads>().0.extend([
+            SlotWrite { target: WriteTarget::Buffer(buffer), offset: cards.offset(1), bytes: block.bytes.clone() },
+            SlotWrite { target: WriteTarget::Batch(batch), offset: 0, bytes: slots },
+        ]);
+        block
+    })
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+#[allow(clippy::too_many_lines, reason = "one app, five pictures of the same block")]
+fn a_block_of_impostors_covers_what_the_meshes_cover() {
+    let fov = 0.4_f32;
+    let (eye, at) = (Vec3::new(128.0, 60.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let key = TileKey::new(0, -1);
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    let mut app = app(land(), 60.0, eye, at);
+    let support = app.sub_app(RenderApp).world().resource::<GpuPreprocessingSupport>();
+    assert!(support.is_culling_supported(), "instance batches draw nothing on this adapter");
+    let source = OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, key);
+    let mut trees = Vec::new();
+    source.tile(key, TILE_M, &mut trees);
+    app.insert_resource(CanopyForest { source: Arc::new(source), species: Woods::species() });
+    for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+        if let Projection::Perspective(p) = &mut *lens {
+            p.fov = fov;
+        }
+    }
+    let look = |app: &mut App, eye: Vec3| {
+        for mut place in app.world_mut().query_filtered::<&mut Transform, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+            *place = Transform::from_translation(eye).looking_at(at, Vec3::Y);
+        }
+    };
+    // From farther back, for the trees that leave.
+    let back = eye + Vec3::new(0.0, 0.0, 60.0);
+    look(&mut app, back);
+    let bare_back = picture(&mut app, false);
+    look(&mut app, eye);
+    let bare = picture(&mut app, false);
+    // Every tree in the picture a mesh: the smallest reach 188 m at this lens, the strip's corners, 225 m away, are outside.
+    set(&mut app, "bigworld.mesh.switch_px", "20");
+    set(&mut app, "bigworld.mesh.enabled", "true");
+    unlit(&mut app);
+    let meshes = picture(&mut app, false);
+    assert!(app.world().resource::<NearTreesStats>().drawn + 3 >= trees.len());
+    // Every tree a card.
+    set(&mut app, "bigworld.mesh.enabled", "false");
+    set(&mut app, "bigworld.impostor.enabled", "true");
+    picture(&mut app, false);
+    let block = stand(&mut app, key, &mut trees);
+    assert!(block.clusters() > 1);
+    let cards = picture(&mut app, false);
+
+    let shader = app.world().resource::<AssetServer>().load::<Shader>("embedded://sf_bigworld_bevy/shaders/tree_impostor.wesl").id();
+    let mut main = (0, 0);
+    for p in app.sub_app(RenderApp).world().resource::<PipelineCache>().pipelines() {
+        let PipelineDescriptor::RenderPipelineDescriptor(d) = &p.descriptor else { continue };
+        if let Some(f) = d.fragment.as_ref().filter(|f| f.shader.id() == shader) {
+            main.0 += 1;
+            main.1 += u32::from(f.shader_defs.iter().any(|def| *def == DEPTH_EQUAL_MAIN_DEF.into()));
+        }
+    }
+    assert!(main.0 > 0 && main.0 == main.1, "main-pass pipelines, and those that test depth-equal: {main:?}");
+
+    let side = SIDE as usize;
+    let tree = |p: &Picture, i: usize| (0..3).any(|c| (p[i][c] - bare[i][c]).abs() > 0.02);
+    // A tree of `p` within one pixel of pixel `i`.
+    let by = |p: &Picture, i: usize| {
+        let (x, y) = (i % side, i / side);
+        (y.saturating_sub(1)..(y + 2).min(side)).any(|y| (x.saturating_sub(1)..(x + 2).min(side)).any(|x| tree(p, y * side + x)))
+    };
+    let all = 0..side * side;
+    let count = |p: &Picture| all.clone().filter(|i| tree(p, *i)).count();
+    let stray = all.clone().filter(|i| tree(&cards, *i) && !by(&meshes, *i)).count();
+    let missed = all.clone().filter(|i| tree(&meshes, *i) && !by(&cards, *i)).count();
+    // The mean colour of the pixels nearest to each species' own.
+    let colours: Vec<[f32; 3]> = Woods::species().iter().map(|s| s.albedo).collect();
+    let mean = |p: &Picture, s: usize| {
+        let off = |q: &[f32; 4], c: &[f32; 3]| q.iter().zip(c).map(|(a, b)| (a / b - 1.0).powi(2)).sum::<f32>();
+        let of: Vec<_> = all.clone().filter(|i| tree(p, *i) && off(&p[*i], &colours[s]) < off(&p[*i], &colours[1 - s]).min(0.3)).collect();
+        [0, 1, 2].map(|c| of.iter().map(|i| p[*i][c]).sum::<f32>() / of.len() as f32)
+    };
+    println!("pixels: meshes {}, cards {}; cards away from any mesh {stray}, meshes away from any card {missed}", count(&meshes), count(&cards));
+    println!("means: meshes {:?} {:?}, cards {:?} {:?}, species {colours:?}", mean(&meshes, 0), mean(&meshes, 1), mean(&cards, 0), mean(&cards, 1));
+    let share = count(&cards) as f32 / count(&meshes) as f32;
+    // A card's outline is known to half a texel of its picture and half a pixel: on crowns some 15 pixels wide 10 %.
+    assert!(count(&meshes) > 1000 && (share - 1.0).abs() < 0.1, "{share}");
+    assert!(stray * 200 < count(&meshes) && missed * 50 < count(&meshes), "{stray} {missed}");
+    for (s, c) in colours.iter().enumerate() {
+        assert!(mean(&cards, s).iter().zip(c).all(|(a, b)| (a - b).abs() < 0.08 * b), "species {s}");
+    }
+
+    // Meshes up to the middle of the strip, cards under and past them: no pixel that was a tree's is empty.
+    set(&mut app, "bigworld.mesh.switch_px", "40");
+    set(&mut app, "bigworld.mesh.enabled", "true");
+    unlit(&mut app);
+    let both = picture(&mut app, false);
+    let drawn = app.world().resource::<NearTreesStats>().drawn;
+    let hole = all.clone().filter(|i| tree(&meshes, *i) && !by(&both, *i)).count();
+    println!("{drawn} of {} trees are meshes; pixels {}, holes {hole}", trees.len(), count(&both));
+    assert!(drawn > 10 && drawn + 10 < trees.len());
+    assert!(hole * 50 < count(&meshes), "{hole}");
+    set(&mut app, "bigworld.mesh.enabled", "false");
+
+    // Trees leave: where one stays its middle is a tree, where one has left and no other is near there is ground.
+    set(&mut app, "bigworld.aggregate.switch_px", "16");
+    set(&mut app, "bigworld.aggregate.end_px", "14");
+    look(&mut app, back);
+    let thinned = picture(&mut app, false);
+    let reach = app.world().resource::<TreeImpostors>().cards.as_ref().expect("kept").params.reach;
+    let shapes = app.world().resource::<TreeImpostors>().cards.as_ref().expect("kept").species.clone();
+    let view = Transform::from_translation(back).looking_at(at, Vec3::Y);
+    let wide = Woods::species().iter().map(|s| s.dims.crown_m).collect::<Vec<_>>();
+    // Middle of each tree's card, half the crown's width and the card's in pixels, and whether the tree stays.
+    let seen: Vec<(Vec2, Vec2, bool)> = trees
+        .iter()
+        .map(|t| {
+            let foot = Vec3::new(t.pos[0], t.pos[1], t.pos[2] - TILE_M);
+            let card = shapes[usize::from(t.species)];
+            let p = view.rotation.inverse() * (foot + Vec3::Y * card.middle_m * t.scale - back);
+            let px = 0.5 * SIDE as f32 / (0.5 * fov).tan() / -p.z;
+            let stays = canopy_math::rank(t.seed) < canopy_math::keep(foot.distance(back), reach.x, reach.y);
+            (Vec2::new(p.x, -p.y) * px + 0.5 * SIDE as f32, Vec2::new(0.5 * wide[usize::from(t.species)], card.radius_m) * t.scale * px, stays)
+        })
+        .filter(|(p, ..)| p.cmpgt(Vec2::ONE).all() && p.cmplt(Vec2::splat(SIDE as f32 - 1.0)).all())
+        .collect();
+    let (mut kept, mut left) = (0, 0);
+    for (middle, _, stays) in &seen {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "inside the picture")]
+        let i = middle.y as usize * side + middle.x as usize;
+        let there = (0..3).any(|c| (thinned[i][c] - bare_back[i][c]).abs() > 0.02);
+        if *stays {
+            kept += 1;
+            assert!(there, "a tree that stays is missing at {middle}");
+        } else if seen.iter().all(|(other, r, stays)| !stays || (*other - *middle).abs().cmpgt(*r + 1.0).any()) {
+            left += 1;
+            assert!(!there, "a tree that left is still at {middle}");
+        }
+    }
+    println!("thinned: {kept} stay, {left} left with nothing near them");
+    assert!(kept > 5 && left > 5);
 }

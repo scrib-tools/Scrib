@@ -22,7 +22,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::CanopyForest;
 use crate::tiles::TreeTiles;
-use crate::upload::{self, SLOT_BYTES, SlotUploads, SlotWrite};
+use crate::upload::{self, SLOT_BYTES, SlotUploads, SlotWrite, WriteTarget};
 use crate::view::{self, MainPassHeights, ViewData};
 
 /// The near trees' settings, each field one tunable of `sf_bigworld::tunables`.
@@ -54,6 +54,13 @@ impl Default for NearTreesSettings {
             trunk_width: tunables::STAND_IN_TRUNK_WIDTH.default_value(),
             trunk_albedo: tunables::STAND_IN_TRUNK_ALBEDO.default_value(),
         }
+    }
+}
+
+impl NearTreesSettings {
+    /// What a tree without a model looks like, near as in its impostor's pictures.
+    pub(crate) const fn shape(&self) -> StandInShape {
+        StandInShape { trunk_width: self.trunk_width, trunk_albedo: self.trunk_albedo }
     }
 }
 
@@ -215,13 +222,7 @@ pub(crate) fn mesh_slots<'a>(
     for (_, at, tree) in picked {
         let up = Vec3::from(tree.up).try_normalize().unwrap_or(Vec3::Y);
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(tree.yaw);
-        let m = Mat3::from_quat(turn) * tree.scale;
-        let out = &mut slots[usize::from(tree.species)];
-        for (i, t) in at.to_array().into_iter().enumerate() {
-            out.extend(m.row(i).extend(t).to_array().into_iter().flat_map(f32::to_le_bytes));
-        }
-        // Active; no tag; padding.
-        out.extend([1_u32, 0, 0, 0].into_iter().flat_map(u32::to_le_bytes));
+        upload::push_slot(&mut slots[usize::from(tree.species)], Mat3::from_quat(turn) * tree.scale, at, 0);
     }
     (slots, overflow)
 }
@@ -247,7 +248,7 @@ fn write_batches(near: &mut Near, slots: Vec<Vec<u8>>, commands: &mut Commands, 
         batch.written = count;
         if !bytes.is_empty() {
             sent += bytes.len();
-            uploads.push(SlotWrite { batch: batch.entity, first_slot: 0, bytes });
+            uploads.push(SlotWrite { target: WriteTarget::Batch(batch.entity), offset: 0, bytes });
         }
     }
     sent
@@ -269,15 +270,15 @@ fn update(
     mut uploads: ResMut<SlotUploads>,
     mut stats: ResMut<NearTreesStats>,
 ) {
-    let shape = StandInShape { trunk_width: set.trunk_width, trunk_albedo: set.trunk_albedo };
+    let shape = set.shape();
     let stale = |n: &Near| {
         n.shape != shape || n.tile_m.to_bits() != set.tile_m.to_bits() || !forest.as_ref().is_some_and(|f| set.enabled && f.species == n.species)
     };
     if let Some(old) = near.take_if(|n| stale(n)) {
         for batch in old.batches.into_iter().flatten() {
             commands.entity(batch.entity).despawn();
+            uploads.drop_target(WriteTarget::Batch(batch.entity));
         }
-        uploads.0.clear();
         *stats = NearTreesStats::default();
     }
     let (true, Some(forest), Some((mut meshes, mut materials))) = (set.enabled, forest, assets) else { return };

@@ -211,7 +211,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// A tree comes out of its 16 bytes on the GPU as on the CPU, and stands turned as a near tree's mesh does.
 #[test]
-#[allow(clippy::cast_possible_truncation, reason = "bits cut out of a hash")]
+#[allow(clippy::float_cmp, reason = "whole numbers")]
 fn an_instance_unpacks_and_turns_as_on_the_cpu() {
     // Scattered words, then every up axis at every yaw step of 16.
     let mut words: Vec<[u32; 4]> = (0..20_000_u32).map(|i| [1, 2, 3, 4].map(|k: u32| (i * 4 + k).wrapping_mul(0x9e37_79b1).rotate_left(13).wrapping_mul(0x85eb_ca6b))).collect();
@@ -283,6 +283,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 /// The GPU blends the pictures the capture took, by the capture's own directions.
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "a few thousand points, frame numbers below 16")]
+#[allow(clippy::float_cmp, reason = "whole numbers")]
 fn an_atlas_is_read_the_way_it_was_captured() {
     let mut points = Vec::new();
     for mode in [0.0, 1.0] {
