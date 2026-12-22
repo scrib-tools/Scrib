@@ -61,6 +61,8 @@ mod tests_bar_nodes;
 #[cfg(test)]
 mod tests_bars;
 #[cfg(test)]
+mod tests_burst;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;

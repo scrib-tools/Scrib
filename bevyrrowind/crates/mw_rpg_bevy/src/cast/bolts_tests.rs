@@ -83,9 +83,14 @@ impl Rig {
     /// The player at the origin facing +Z with `spell` alone in the book, and a rat minding its own business (a mover,
     /// no fighter) at `rat`.
     pub(super) fn new(spell: &str, rat: Vec3) -> Self {
+        Self::over::<Wall>(spell, rat)
+    }
+
+    /// [`Self::new`] in the world of the probe `G`.
+    pub(super) fn over<G: GroundProbe + Resource + Default>(spell: &str, rat: Vec3) -> Self {
         let mut app = app();
         switch(&mut app, true);
-        app.add_plugins(SfProjectilePlugin::<Wall>::default()).init_resource::<Wall>().insert_resource(ActiveWorldspace(Some(space("here"))));
+        app.add_plugins(SfProjectilePlugin::<G>::default()).init_resource::<G>().insert_resource(ActiveWorldspace(Some(space("here"))));
         // The game's order of the layers (`mw_player_bevy::vitals`): a cycle with the bolts' systems would panic here.
         app.configure_sets(FixedUpdate, (StatSystems::Apply.before(CombatSystems::Stats), StatSystems::Combat.after(CombatSystems::Step)));
         let hero = player(&mut app);
@@ -295,7 +300,7 @@ fn another_launchers_flight_lands_no_spell() {
     let spec = ProjectileSpec { radius: 0.1, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2 };
     let token = rig.app.world_mut().resource_mut::<ProjectileTokens>().take();
     let from = at(Vec3::new(0.0, 1.0, 1.0));
-    rig.app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CharacterId(1), spec, from, vel: Vec3::Z * 30.0 }));
+    rig.app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CharacterId(1), spec, from, vel: Vec3::Z * 30.0, burst_m: 0.0 }));
     rig.cast();
     let in_the_air = |rig: &Rig| (rig.app.world().resource::<BoltsInFlight>().len(), rig.app.world().resource::<Projectiles>().0.iter().count());
     assert_eq!(in_the_air(&rig), (1, 2));

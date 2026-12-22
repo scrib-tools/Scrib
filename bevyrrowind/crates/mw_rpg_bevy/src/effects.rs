@@ -353,6 +353,9 @@ pub mod test_records {
     pub const TARGET_SPELL: &str = "test_target_drain";
     /// SPEL spell: [`TARGET_SPELL`]'s entry after Fortify Strength 10 for 10 s on self (in no list).
     pub const MIXED_SPELL: &str = "test_self_and_target";
+    /// SPEL spell: three drains for 10 s on target, cost 5 (in no list): Endurance 7 without an area, Strength 10 within
+    /// 10 feet, Agility 5 within 20.
+    pub const BURST_SPELL: &str = "test_target_burst";
     /// RACE: [`RACE_ABILITY`], [`RACE_POWER`].
     pub const RACE: &str = "test_race";
     /// BSGN: [`SIGN_ABILITY`].
@@ -585,6 +588,12 @@ pub mod test_records {
         };
         let drain = Effect { range: EffectRange::OnTouch, ..on_self(EffectId2::DrainAttribute, AttributeId2::Strength, 10, 10) };
         let bolt = Effect { range: EffectRange::OnTarget, ..drain.clone() };
+        let burst = |attribute, magnitude, area| Effect {
+            range: EffectRange::OnTarget,
+            area,
+            ..on_self(EffectId2::DrainAttribute, attribute, magnitude, 10)
+        };
+        let burst = vec![burst(AttributeId2::Endurance, 7, 0), burst(AttributeId2::Strength, 10, 10), burst(AttributeId2::Agility, 5, 20)];
         let max_magicka = on_self(
             EffectId2::FortifyMagickaMultiplier,
             AttributeId2::None,
@@ -606,6 +615,7 @@ pub mod test_records {
             ability(TOUCH_SPELL, SpellType::Spell, vec![touch]),
             ability(HARM_SPELL, SpellType::Spell, vec![drain]),
             ability(TARGET_SPELL, SpellType::Spell, vec![bolt.clone()]),
+            ability(BURST_SPELL, SpellType::Spell, burst),
             ability(MIXED_SPELL, SpellType::Spell, vec![strength(10, 10), bolt]),
         ] {
             db.define(src, RecordId::new(&s.id), s).expect("spel");

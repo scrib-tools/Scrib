@@ -11,12 +11,18 @@
 //!   ([`mw_effects::bolt_speed_units`]).
 //! - **Who can be hit** ([`offer_targets`]): every action body (the framework's), and here every living walker with stats, each only in
 //!   the active worldspace.
-//! - **Land** ([`land`]): every flight ends once with its token, so the entry always goes; the character hit gets the entries
-//!   on the next fixed tick (`Delivery::inflict`). A wall, a miss or a clear lands nothing.
+//! - **Land** ([`land`]): every flight ends once with its token, so the entry always goes; the character hit gets every
+//!   entry on the next fixed tick (`Delivery::inflict`), once.
+//! - **Burst** ([`burst_radius`], [`reaching`]): where a bolt strikes a character or the world, each entry with an area lands in
+//!   full on everyone else within that entry's own radius (`OpenMW` ca5e2576 `mwmechanics/spellcasting.cpp:41-141` `explodeSpell`: per
+//!   entry, not again on the actor hit). Whom it reaches is the framework's (`ProjectileEnded::reached`: hurt shapes, walls,
+//!   dodges). The caster is reached too, `magic.bolt.burst_hits_caster`: combat-delivery.md "Friendly fire"; `OpenMW`, as
+//!   Morrowind, spares them. A bolt that runs out in the air or is cleared bursts nowhere (`OpenMW` `mwworld/projectilemanager.cpp`
+//!   `cleanupMagicBolt`: only a hit or water sets one off).
 //! - **Clear** ([`clear_on_travel`]): a door, a trip or a load (all arrive as `TravelArrived`, also in the same worldspace) and
 //!   another active worldspace end every flight.
 //!
-//! What is seen of a flight: [`super::bolt_look`]. Not yet: its sound and impact, area bursts, `OpenMW`'s refusal under water, leading a moving target.
+//! What is seen of a flight: [`super::bolt_look`]. Not yet: its sound and impact, the look and sound of a burst, `OpenMW`'s refusal under water, leading a moving target.
 
 use std::collections::BTreeMap;
 
@@ -37,7 +43,7 @@ use sf_combat_bevy::CombatSystems;
 use sf_combat_bevy::projectile::{BodyTarget, ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTargets, ProjectileTokens, Projectiles, prev_feet};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
-use sf_effects_bevy::sf_effects::Delivery;
+use sf_effects_bevy::sf_effects::{Delivery, EffectList};
 use sf_effects_bevy::{EffectCommand, SourceTableRes};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::Stats;
@@ -75,19 +81,27 @@ pub const HEIGHT_FRAC: Def<f32> = def!(float "magic.bolt.height_frac" = 0.75)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+pub const BURST_HITS_CASTER: Def<bool> = def!(bool "magic.bolt.burst_hits_caster" = true)
+    .help("A target spell's area reaches its own caster too; off: it spares them, as in Morrowind")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The bolts' tunables (the game catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &HEIGHT_FRAC];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &HEIGHT_FRAC, &BURST_HITS_CASTER];
 
 /// The live values of [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct BoltSettings {
     pub enabled: bool,
     pub height_frac: f32,
+    pub burst_hits_caster: bool,
 }
 
 impl Default for BoltSettings {
     fn default() -> Self {
-        Self { enabled: ENABLED.default_value(), height_frac: HEIGHT_FRAC.default_value() }
+        Self { enabled: ENABLED.default_value(), height_frac: HEIGHT_FRAC.default_value(), burst_hits_caster: BURST_HITS_CASTER.default_value() }
     }
 }
 
@@ -131,6 +145,7 @@ pub(super) fn add(app: &mut App) {
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut BoltSettings, v| s.enabled = v);
     let _ = app.add_tunable(&HEIGHT_FRAC).bind_resource(|s: &mut BoltSettings, v| s.height_frac = v);
+    let _ = app.add_tunable(&BURST_HITS_CASTER).bind_resource(|s: &mut BoltSettings, v| s.burst_hits_caster = v);
 }
 
 /// The record a bolt of `effect` flies as (module docs).
@@ -191,6 +206,7 @@ impl Launcher<'_, '_> {
             spec,
             from: body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac)),
             vel: (forward(view.yaw) * cos + Vec3::Y * sin) * speed,
+            burst_m: burst_radius(d),
         }));
         Ok(())
     }
@@ -230,8 +246,22 @@ fn offer_targets(
     }));
 }
 
-/// A flight that ended lands its entries on the character it hit, if any; its token goes either way.
+/// How far the farthest reaching entry of `d` goes, m; 0 without an area.
+fn burst_radius(d: &Delivery) -> f32 {
+    d.entries.iter().map(|e| e.area).fold(0.0, f32::max)
+}
+
+/// The part of `d` that lands `distance` m from its impact; `None` when nothing does.
+fn reaching(d: &Delivery, distance: f32) -> Option<Delivery> {
+    let entries: EffectList = d.entries.iter().filter(|e| e.area > 0.0 && distance <= e.area).cloned().collect();
+    (!entries.is_empty()).then(|| Delivery { entries, ..d.clone() })
+}
+
+/// A flight that ended lands its entries on the character it hit, if any, and those with an area on whoever its burst reaches;
+/// its token goes either way.
+#[allow(clippy::needless_pass_by_value)] // system parameters
 fn land(
+    settings: Res<BoltSettings>,
     mut ended: MessageReader<ProjectileEnded>,
     mut bolts: ResMut<BoltsInFlight>,
     who: Query<(Option<&Stats>, Has<PlayerBody>)>,
@@ -241,11 +271,19 @@ fn land(
         // Not a spell's: whoever launched it answers for it.
         let Some(d) = bolts.by_token.remove(&end.ended.token) else { continue };
         let hit = end.hit.filter(|_| matches!(end.ended.end, End::Character(_)));
-        let target = hit.and_then(|e| who.get(e).ok()).and_then(|(stats, player)| owner_of(stats, player));
-        info!("cast: {} ends: {:?}, lands on {target:?}", d.source.record, end.ended.end);
+        let owner = |e| who.get(e).ok().and_then(|(stats, player)| owner_of(stats, player));
+        let target = hit.and_then(owner);
+        let around: Vec<(StatOwner, Delivery)> = end
+            .reached
+            .iter()
+            .filter_map(|r| Some((owner(r.entity)?, reaching(&d, r.distance)?)))
+            .filter(|(o, _)| settings.burst_hits_caster || *o != d.caster)
+            .collect();
+        info!("cast: {} ends: {:?}, lands on {target:?}, its area on {} more", d.source.record, end.ended.end, around.len());
         if let Some(target) = target {
             commands.write(EffectCommand::new(target, vec![d.inflict()]));
         }
+        commands.write_batch(around.into_iter().map(|(who, part)| EffectCommand::new(who, vec![part.inflict()])));
     }
 }
 
