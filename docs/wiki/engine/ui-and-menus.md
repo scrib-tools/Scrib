@@ -61,6 +61,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. Skill books teach nothing yet; no page sounds.
 - **Book text and messages**: `mw_ui` (Bevy-free): BOOK markup to `RichDoc`, MessageBox formatting (ported from OpenMW).
 
+- **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
+  `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
 (gamepad focus, `sf_ui_bevy/src/lib.rs:211`), `Time<Virtual>` pause.
@@ -70,7 +73,7 @@ Console variables (`help`, `vars`); settings `sf.intro_videos` (`first_launch`/`
 touch UI. `ui_frames` (`mw_boot_bevy/src/ui_frames.rs`) holds the Morrowind frame art.
 
 ## Known limits
-No Credits screen. Options changes apply only where a consumer reads the store (audio and graphics pages do); the
+No Credits screen. Options changes apply only where a consumer reads the store (audio, graphics and the rows of `options.ron` do); the
 rest are stored. No console in screenshot or benchmark runs. Visual state of menus is owner-judged (`visual-checks`, MM-1).
 
 ## Death screen (2026-12-18)

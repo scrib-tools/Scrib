@@ -157,6 +157,9 @@ running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refre
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
+- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/player_view.rs` `tune` ->
+  `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
+  `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

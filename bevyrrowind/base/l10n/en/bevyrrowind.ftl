@@ -151,6 +151,16 @@ set-combat-hud-enemy-bars-desc = Shows a health bar over the enemy you fight, an
 set-combat-hud-poise = Enemy Poise Meter
 set-combat-hud-poise-desc = Shows how close an enemy is to being staggered, under its health bar.
 
+## The player's view (base/ui/options.ron; tunables `camera.look.*`, `camera.fov_deg`).
+set-mouse-sensitivity = Mouse Sensitivity
+set-mouse-sensitivity-desc = How fast the mouse turns the view.
+set-stick-sensitivity = Controller Sensitivity
+set-stick-sensitivity-desc = How fast the controller's look stick turns the view.
+set-invert-y = Invert Up and Down
+set-invert-y-desc = Moving the mouse or the look stick up looks down.
+set-fov = Field of View
+set-fov-desc = How much you see at once, in degrees from the top to the bottom of the picture.
+
 ## Automatic saves (base/ui/options.ron; tunables `save.*`).
 set-autosave-interval = Autosave Every (Minutes)
 set-autosave-interval-desc = Minutes of play between automatic saves. 0 turns the timed saves off.

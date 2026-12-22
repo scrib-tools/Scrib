@@ -1218,6 +1218,7 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     view_quality: sf_sky_bevy::ViewQualityParam,
     terrain_world: Option<Res<TerrainWorld>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
 ) {
     let entry = registry.ensure(&mut commands, &start.worldspace);
     let (cell, mut transform) = to_grid(WorldPos::from_f64(start.eye));
@@ -1241,7 +1242,8 @@ fn setup(
         // those meshes drew depth only (walls missing for seconds, SH-17).
         bevy::camera::Hdr,
         Projection::Perspective(PerspectiveProjection {
-            fov: 70f32.to_radians(),
+            // The player's setting from the first frame; `PlayerCamera` follows it live.
+            fov: mw_player_bevy::player_view::fov_deg(tunables.as_deref()).to_radians(),
             near: 0.1,
             far: 60_000.0,
             ..PerspectiveProjection::default()

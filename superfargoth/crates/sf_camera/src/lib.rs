@@ -32,6 +32,7 @@ pub mod feel;
 pub mod first_person;
 pub mod lockon;
 pub mod orbit;
+pub mod player;
 pub mod stride;
 pub mod view_model;
 
@@ -61,6 +62,7 @@ pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use stride::{Stride, StrideClock};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};
+pub use player::LookSpeed;
 pub use view_model::{ViewModelProjection, fov_scale};
 
 /// A look direction in radians, same convention as `sf_action::ViewDir`: yaw about +Y (0 faces

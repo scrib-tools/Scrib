@@ -554,3 +554,34 @@ fn the_rig_runs_in_post_update_before_propagation() {
     );
     run(&mut app, 3);
 }
+
+/// The lens is the setting made wider by the speed layer, frame after frame, never over itself; a camera let go keeps the setting.
+#[cfg(feature = "projection")]
+#[test]
+fn the_lens_is_the_setting_and_the_speed_layer_together() {
+    use bevy_camera::{PerspectiveProjection, Projection};
+    let mut app = App::new();
+    app.add_systems(bevy_app::Update, apply_fov).add_observer(hand_back_fov);
+    let mut cam = PlayerCamera::new(Entity::PLACEHOLDER);
+    let layers = FeelParams::from_values(Def::default_value);
+    let sprint = FeelInput { velocity: Vec3::Z * 8.0, turn_rate: 0.0, sprinting: true, events: FeelEvents::default() };
+    for _ in 0..60 {
+        cam.feel.update(&sprint, Look::default(), &layers, 1.0 / 60.0);
+    }
+    let wide = cam.fov_widening();
+    assert!(wide > 0.05, "{wide}");
+    let camera = app.world_mut().spawn((cam, Projection::Perspective(PerspectiveProjection::default()))).id();
+    let fov = |app: &App| {
+        let Some(Projection::Perspective(p)) = app.world().get::<Projection>(camera) else { panic!("a perspective") };
+        p.fov
+    };
+    for setting in [70f32, 90.0] {
+        app.world_mut().get_mut::<PlayerCamera>(camera).unwrap().settings.fov_world = setting;
+        for _ in 0..3 {
+            app.update();
+            assert!((fov(&app) - sf_camera::feel::widened(setting.to_radians(), wide)).abs() < 1e-6, "{setting}");
+        }
+    }
+    app.world_mut().entity_mut(camera).remove::<PlayerCamera>();
+    assert!((fov(&app) - 90f32.to_radians()).abs() < 1e-6);
+}

@@ -64,6 +64,7 @@ pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod npc_fighters;
+pub mod player_view;
 pub mod poise;
 mod screen_edges;
 mod surface_fx;
@@ -102,7 +103,7 @@ use sf_action_bevy::{
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
-use sf_camera_bevy::{CameraAction, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
+use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spawn_camera_actions};
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
@@ -124,10 +125,6 @@ pub use mw_game_core::player::{FocusUpdate, PlayerBody, PlayerMode};
 
 /// Switches between the player and the free camera.
 pub const TOGGLE_KEY: KeyCode = KeyCode::F11;
-/// Mouse look, radians per mouse count.
-const LOOK_RAD_PER_COUNT: f32 = 0.0025;
-/// Stick look at full deflection, radians per second (~150 deg/s, a common console default).
-const STICK_LOOK_RAD_PER_S: f32 = 2.6;
 /// `iMaxActivateDist` when the GMST is missing, game units (Morrowind.esm's value).
 const DEFAULT_ACTIVATE_UNITS: f32 = 192.0;
 /// A fall this far below the last ground puts the player back there, meters (a hole in the
@@ -405,6 +402,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     }
     avatar::add_first_person(app);
     dodge_sprint::add(app);
+    player_view::add(app);
     fp_eye::add(app, &first_person);
     fp_feel::add(app);
     fp_arms::add(app);
@@ -527,7 +525,7 @@ fn plain(_: &Binding, _: &mut EntityCommands<'_>) {}
 
 /// The player's actions on `body` (its `PlayerControls` context), bound from `keymap`
 /// (`controls.rs`).
-fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
+pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity) {
     use mw_controls_bevy::{Control, bind};
     for (tag, action) in spawn_player_actions(commands, body) {
         match tag {
@@ -568,10 +566,10 @@ fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Entity)
             // Mouse counts are a per-frame delta already; a stick is a rate (times delta time).
             CameraAction::Look => bind(commands, keymap, Control::Look, action, |b, e| {
                 if matches!(b, Binding::MouseMotion { .. }) {
-                    e.insert((Scale::splat(LOOK_RAD_PER_COUNT), Negate::y()));
+                    LookDevice::Mouse.insert_on(e);
                 } else {
                     stick_axis(b, e);
-                    e.insert((DeltaScale::default(), Scale::splat(STICK_LOOK_RAD_PER_S)));
+                    LookDevice::Stick.insert_on(e);
                 }
             }),
             CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
