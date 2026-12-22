@@ -112,9 +112,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
-  List services (training, travel, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
+  List services (training, travel, spells, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
   press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
-  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells: button only, empty list (A5).
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells (`mw_rpg/src/spell_sale.rs`): the
+  castable ones of the seller's book and record the player lacks, no race powers; an autocalc seller's are computed
+  (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`). A bought one waits in `Rpg::paid_spells`, known to the
+  lists, until the fixed tick puts it in the book (`services::teach_spells`).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
@@ -130,6 +133,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
+
+**Records made in play** (`mw_rpg_bevy/src/created.rs`; no player-visible maker yet): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`.
 
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.
