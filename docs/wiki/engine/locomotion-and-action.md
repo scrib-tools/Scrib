@@ -92,7 +92,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
-  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup). `HitLanded.raw` is the blow before
+  the defender's guard, armour and resistances, `absorbed` what the armour alone took off; the difficulty scales neither (for
+  gear that wears; nothing reads them yet). `StruckMaterial::place` is the part of the body a hit met, the same roll as its material.
   Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
   absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
   swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until

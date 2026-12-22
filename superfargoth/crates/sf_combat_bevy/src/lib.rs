@@ -230,6 +230,11 @@ pub struct HitLanded {
     /// The rules' push on the defender's body, N·s (`sf_combat::Outcome::push`): the impulse its physical reaction
     /// takes at `point`, along the blow. 0: none.
     pub push: f32,
+    /// Health damage the blow carried before the defender's guard, armour, resistances and the difficulty
+    /// (`sf_combat::Outcome::raw`).
+    pub raw: f32,
+    /// Health damage the armour alone took off (`sf_combat::Outcome::absorbed`).
+    pub absorbed: f32,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -362,12 +367,12 @@ fn step<R: CombatRules + Resource>(
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, .. } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, .. } => {
                 if let (Some(&attacker), Some(&defender)) = (ids.get(&attacker), ids.get(&defender)) {
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
                     bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}", name(attacker), name(defender), damage.total());
-                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push });
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed });
                 }
             }
             CombatEvent::Died { who, killer } => {

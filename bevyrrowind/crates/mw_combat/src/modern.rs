@@ -438,16 +438,22 @@ impl CombatRules for ModernRules {
             (natural.unwrap_or(attacker.offense.attack), swing)
         };
         let guarded = c.defender_state.guarded;
-        let mut total = base * c.mv * c.strength;
+        let blow = base * c.mv * c.strength;
+        let mut total = blow;
+        let flat = defender.defense.absorb.clamp(0.0, 1.0);
         if defend.is_none() {
             // `StandardRules`' flat absorb, in its order (no stats = exactly its numbers).
-            total *= 1.0 - defender.defense.absorb.clamp(0.0, 1.0);
+            total *= 1.0 - flat;
         }
-        if guarded {
-            total *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
-        }
+        let through = if guarded { 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0) } else { 1.0 };
+        total *= through;
+        // What the armour takes off a type; resistances are not its work.
+        let armour = |ty| defend.map_or(flat, |d| if ty == PHYSICAL { self.params.armour_absorb(d.armor_rating) } else { 0.0 });
+        let (mut raw, mut absorbed) = (0.0, 0.0);
         let mut damage = DamagePacket::new();
         for &(ty, ratio) in c.damage.parts() {
+            raw += (blow * ratio).max(0.0);
+            absorbed += (blow * ratio * through * armour(ty)).max(0.0);
             add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, attack, defend)).max(0.0));
         }
         let health = -packet_sum(&damage);
@@ -466,11 +472,11 @@ impl CombatRules for ModernRules {
         });
         if !guarded {
             let poise = -(c.poise * c.armor * mult).max(0.0);
-            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, push, ..Outcome::miss() };
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, push, raw, absorbed, ..Outcome::miss() };
         }
         let stamina = self.standard.guard_stamina_damage(c.guard_damage, defender);
         let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
-        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, push, ..Outcome::miss() }
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, push, raw, absorbed, ..Outcome::miss() }
     }
 
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
@@ -671,6 +677,26 @@ mod tests {
         let out = rules(sword(), false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), true), &a, &d);
         assert!(out.guarded && !out.guard_break, "{out:?}");
         assert!(close(out.defender.health, -0.378) && close(out.defender.stamina, -11.0) && out.defender.poise == 0.0, "{out:?}");
+    }
+
+    /// What the weapon did and what the armour took: 3.6 and its 0.4 of the physical part, whatever the resistances
+    /// (here half against normal weapons, and fire) took after it.
+    #[test]
+    fn the_blow_reports_its_damage_before_armour() {
+        let (a, d) = fighters();
+        let out = rules(sword(), false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), false), &a, &d);
+        assert!(close(out.raw, 3.6) && close(out.absorbed, 1.44) && close(out.defender.health, -1.08), "{out:?}");
+        let (split, _) = DamageSplit::from_ratios(&[(PHYSICAL, 0.75), (FIRE, 0.25)]).unwrap();
+        let out = rules(sword(), false).resolve_contact(&contact("slash", split, false), &a, &d);
+        assert!(close(out.raw, 3.6) && close(out.absorbed, 1.08), "armour does nothing against fire: {out:?}");
+    }
+
+    /// The guard changes nothing for the weapon; the armour meets what the guard let through (3.6 x 0.35 x 0.4).
+    #[test]
+    fn a_guarded_blow_reports_its_full_damage() {
+        let (a, d) = fighters();
+        let out = rules(sword(), false).resolve_contact(&contact("slash", DamageSplit::single(PHYSICAL), true), &a, &d);
+        assert!(out.guarded && close(out.raw, 3.6) && close(out.absorbed, 0.504), "{out:?}");
     }
 
     /// Without stats the rules are exactly `StandardRules`, guarded or not, on any split.

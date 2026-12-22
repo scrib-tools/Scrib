@@ -137,6 +137,13 @@ pub struct Outcome {
     /// 0: no push ([`StandardRules`] models none).
     #[serde(default)]
     pub push: f32,
+    /// Health damage the blow carried before the defender's guard, armour and resistances, and before the difficulty: what
+    /// the weapon itself did (its wear).
+    #[serde(default)]
+    pub raw: f32,
+    /// Health damage the armour alone took off, of what the guard let through; before the difficulty: what the armour did.
+    #[serde(default)]
+    pub absorbed: f32,
 }
 
 impl Outcome {
@@ -153,6 +160,8 @@ impl Outcome {
             feel: None,
             events: SmallVec::new(),
             push: 0.0,
+            raw: 0.0,
+            absorbed: 0.0,
         }
     }
 }
@@ -227,23 +236,29 @@ impl CombatRules for StandardRules {
     }
 
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
-        let mut total = attacker.offense.attack * c.mv * c.strength * (1.0 - defender.defense.absorb.clamp(0.0, 1.0));
+        let blow = attacker.offense.attack * c.mv * c.strength;
+        let absorb = defender.defense.absorb.clamp(0.0, 1.0);
+        let mut total = blow * (1.0 - absorb);
         let guarded = c.defender_state.guarded;
+        let through = if guarded { 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0) } else { 1.0 };
         if guarded {
-            total *= 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0);
+            total *= through;
         }
+        let (mut raw, mut absorbed) = (0.0, 0.0);
         let mut damage = DamagePacket::new();
         for &(ty, ratio) in c.damage.parts() {
+            raw += (blow * ratio).max(0.0);
+            absorbed += (blow * ratio * through * absorb).max(0.0);
             add_capped(&mut damage, ty, total * ratio);
         }
         let health = -packet_sum(&damage);
         if !guarded {
             let poise = -(c.poise * c.armor).max(0.0);
-            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, ..Outcome::miss() };
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, raw, absorbed, ..Outcome::miss() };
         }
         let stamina = self.guard_stamina_damage(c.guard_damage, defender);
         let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
-        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, ..Outcome::miss() }
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, raw, absorbed, ..Outcome::miss() }
     }
 
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
