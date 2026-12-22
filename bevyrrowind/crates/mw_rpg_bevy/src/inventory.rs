@@ -55,8 +55,7 @@
 //!   and Excise Office (exterior Seyda Neen, cell -2,-9), so this is the ring's path.
 //! - Not yet (leftovers): weight and encumbrance (container capacity: `sContentsMessage3`),
 //!   drop, equip, theft (the Census office items are owned: vanilla counts the take as
-//!   stealing), locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
-//!   (the ring's `CharGen_ring_keley` shows the magic menu), books opening to read, dropping
+//!   stealing), locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), books opening to read, dropping
 //!   gold back as a pile (`OpenMW` `createGold` picks the pile size for the amount).
 
 use std::collections::{HashMap, HashSet};
@@ -266,7 +265,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 /// `take` (its primary use reads it, `reading.rs`). A pose verb (`sit` on a def'd chest)
 /// opens nothing: the seat default runs it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn request_takes(
+pub(crate) fn request_takes(
     mut approved: MessageReader<UseApproved>,
     placements: Option<Res<ScriptPlacements>>,
     records: Res<ItemRecords>,
