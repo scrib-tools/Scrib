@@ -753,6 +753,12 @@ fn map_wrap(c: vec2<i32>, n: i32) -> vec2<i32> {
     return ((c % n) + n) % n;
 }
 
+// The texel after the wrapped texel `c` on each axis: `map_wrap(c + 1, n)` without the divisions, which are slow (by a
+// run-time `n`) and run for every water vertex and pixel (BG-358).
+fn map_next(c: vec2<i32>, n: i32) -> vec2<i32> {
+    return select(c + 1, vec2<i32>(0), c + 1 == vec2<i32>(n));
+}
+
 // Bilinear tap of one map level at render-space `xz` (texel centres at +0.5, toroidal wrap, `textureLoad`:
 // channel A is Rgba32Float, not filterable everywhere).
 fn map_texel(t: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f32>) -> vec4<f32> {
@@ -760,11 +766,40 @@ fn map_texel(t: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f
     let q = (xz - origin.xy) / origin.z - 0.5;
     let i = vec2<i32>(floor(q));
     let f = q - vec2<f32>(i);
-    let c00 = textureLoad(t, map_wrap(i, n), i32(level), 0);
-    let c10 = textureLoad(t, map_wrap(i + vec2<i32>(1, 0), n), i32(level), 0);
-    let c01 = textureLoad(t, map_wrap(i + vec2<i32>(0, 1), n), i32(level), 0);
-    let c11 = textureLoad(t, map_wrap(i + vec2<i32>(1, 1), n), i32(level), 0);
+    let lo = map_wrap(i, n);
+    let hi = map_next(lo, n);
+    let c00 = textureLoad(t, lo, i32(level), 0);
+    let c10 = textureLoad(t, vec2<i32>(hi.x, lo.y), i32(level), 0);
+    let c01 = textureLoad(t, vec2<i32>(lo.x, hi.y), i32(level), 0);
+    let c11 = textureLoad(t, hi, i32(level), 0);
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+struct MapTexels {
+    a: vec4<f32>,
+    b: vec4<f32>,
+}
+
+// `map_texel` of both channels (one size, one grid): the texels are found once.
+fn map_texels(ta: texture_2d_array<f32>, tb: texture_2d_array<f32>, level: u32, xz: vec2<f32>, origin: vec4<f32>) -> MapTexels {
+    let n = i32(textureDimensions(ta).x);
+    let q = (xz - origin.xy) / origin.z - 0.5;
+    let i = vec2<i32>(floor(q));
+    let f = q - vec2<f32>(i);
+    let lo = map_wrap(i, n);
+    let hi = map_next(lo, n);
+    let l = i32(level);
+    let a = mix(
+        mix(textureLoad(ta, lo, l, 0), textureLoad(ta, vec2<i32>(hi.x, lo.y), l, 0), f.x),
+        mix(textureLoad(ta, vec2<i32>(lo.x, hi.y), l, 0), textureLoad(ta, hi, l, 0), f.x),
+        f.y,
+    );
+    let b = mix(
+        mix(textureLoad(tb, lo, l, 0), textureLoad(tb, vec2<i32>(hi.x, lo.y), l, 0), f.x),
+        mix(textureLoad(tb, vec2<i32>(lo.x, hi.y), l, 0), textureLoad(tb, hi, l, 0), f.x),
+        f.y,
+    );
+    return MapTexels(a, b);
 }
 
 // Whether render-space `xz` lies inside map level `origin`'s window with one texel to spare on every side (the
@@ -797,14 +832,14 @@ fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: Wat
     let hi = min(lo + 1u, last);
     let t = lod - f32(lo);
     let w = t * t * (3.0 - 2.0 * t);
-    let a0 = map_texel(map_a, lo, xz, p.map_origins[lo]);
-    let b0 = map_texel(map_b, lo, xz, p.map_origins[lo]);
-    let a1 = select(a0, map_texel(map_a, hi, xz, p.map_origins[hi]), hi != lo);
-    let b1 = select(b0, map_texel(map_b, hi, xz, p.map_origins[hi]), hi != lo);
-    let a = mix(a0, a1, w);
-    let b = mix(b0, b1, w);
+    var m = map_texels(map_a, map_b, lo, xz, p.map_origins[lo]);
+    // (At the last level `t` is 0.)
+    if w > 0.0 {
+        let coarser = map_texels(map_a, map_b, hi, xz, p.map_origins[hi]);
+        m = MapTexels(mix(m.a, coarser.a, w), mix(m.b, coarser.b, w));
+    }
     let sea = p.map_shape.w;
-    return MapSample(sea + a.x, sea + a.y, saturate(a.z), b.xy, b.z, b.w);
+    return MapSample(sea + m.a.x, sea + m.a.y, saturate(m.a.z), m.b.xy, m.b.z, m.b.w);
 }
 
 // Who draws the water at render-space `xz` (water-seams.md J5 amended, "one owner per pixel"): the map's mesh share
@@ -875,13 +910,21 @@ fn map_depth_smooth(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>,
 // scattering). The water draw's vertex shader, its motion vectors and the waterline grid all call it, so the drawn
 // surface and the grid cannot drift.
 fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, x0: vec2<f32>, camera: vec2<f32>, spacing: f32) -> vec4<f32> {
-    let sh = shore_at(p, shore, shore_s, x0);
-    let scales = shore_scales(p, sh.xy, x0);
-    let slope = shore_slope(p, bed, shore_s, x0);
-    let g = shore_wave_offset(p, sh, slope, x0, camera, p.misc2.x);
-    let l = local_swell_at(p.local_swell, x0, distance(x0, camera) / LOCAL_SWELL_SPACING_D);
-    let ocean = displaced(p, disp, wave_s, x0, camera, scales, local_chop_att(p, sh, slope, x0)) + vec4(g, g.y) + vec4(0.0, l.x, 0.0, l.x);
-    let m = map_sample(map_a, map_b, p, x0, spacing);
+    return surface_from(p, disp, wave_s, shore, shore_s, bed, map_sample(map_a, map_b, p, x0, spacing), x0, camera);
+}
+
+// `surface_at` with the map already read at `x0` (`m`): the motion vectors draw two surfaces over one read.
+fn surface_from(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shore: texture_2d<f32>, shore_s: sampler, bed: texture_2d<f32>, m: MapSample, x0: vec2<f32>, camera: vec2<f32>) -> vec4<f32> {
+    // Where the map owns the water outright, the sea's function is not drawn.
+    var ocean = vec4<f32>(0.0);
+    if m.weight < 1.0 {
+        let sh = shore_at(p, shore, shore_s, x0);
+        let scales = shore_scales(p, sh.xy, x0);
+        let slope = shore_slope(p, bed, shore_s, x0);
+        let g = shore_wave_offset(p, sh, slope, x0, camera, p.misc2.x);
+        let l = local_swell_at(p.local_swell, x0, distance(x0, camera) / LOCAL_SWELL_SPACING_D);
+        ocean = displaced(p, disp, wave_s, x0, camera, scales, local_chop_att(p, sh, slope, x0)) + vec4(g, g.y) + vec4(0.0, l.x, 0.0, l.x);
+    }
     if m.weight <= 0.0 { return ocean; }
     let depth = max(m.level - m.ground, 0.0);
     let k = m.sea_share * ocean_attenuation(depth, 0.0, 1.0, p.chop_k);

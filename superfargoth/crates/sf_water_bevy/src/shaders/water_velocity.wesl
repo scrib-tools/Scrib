@@ -5,7 +5,7 @@
 // frame's unjittered view. Without it DLSS/TAA move the waves with the bed's motion (smear).
 
 import super::water_local_swell::local_swell_earlier;
-import super::water_common::{WaterParams, clipmap_xz, covered_by_finer, ring_spacing, surface_at};
+import super::water_common::{WaterParams, clipmap_xz, covered_by_finer, map_sample, ring_spacing, surface_from};
 
 struct VelocityView {
     clip_from_world: mat4x4<f32>,
@@ -48,11 +48,12 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ring: u32) ->
     let spacing = ring_spacing(water, min(ring, max(u32(water.clip.z), 1u) - 1u));
     // The drawn surface now and at the previous frame's time (shore waves, local swell and the water level map, M4),
     // as the water draw's vertex places it; the map is this frame's for both (no last frame's map is kept).
-    let now = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, x0, camera, spacing).xyz;
+    let m = map_sample(level_map_a, level_map_b, water, x0, spacing);
+    let now = surface_from(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, m, x0, camera).xyz;
     var earlier_p = water;
     earlier_p.misc2.x = water.swash.w;
     earlier_p.local_swell = local_swell_earlier(water.local_swell, water.local_swell.step.x);
-    let prev = surface_at(earlier_p, prev_displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, x0, camera, spacing).xyz;
+    let prev = surface_from(earlier_p, prev_displacement, wave_sampler, shore_field, shore_sampler, shore_bed, m, x0, camera).xyz;
     out.clip_now = vel.clip_from_world * vec4(now, 1.0);
     out.clip_prev = vel.prev_clip_from_world * vec4(prev, 1.0);
     out.position = out.clip_now;

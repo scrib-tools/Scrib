@@ -22,7 +22,7 @@ offset, ground = level - depth, weight, body -1; flow xy, foam x, sea share 1 (t
 texel size through Swash's `water_level_at`); texels outside keep the sea default. `water.level_map.levels/texels/finest_m`
 are bound live to `LevelMapSettings`. The clipmap draws the map (M4): `water_common.wesl` `map_sample` blends the two
 map levels around the vertex spacing (smoothstep in `log2(spacing / finest)`, `textureLoad` bilinear with toroidal wrap),
-and `surface_at` evaluates `mix(ocean(xz), map_level + K x chop, weight)` (`ocean` = the FFT cascades, shore waves and
+and `surface_at` (`surface_from` with the map already read; the motion vectors read it once for both frames) evaluates `mix(ocean(xz), map_level + K x chop, weight)` (`ocean` = the FFT cascades, shore waves and
 local swell; `K` = sea share `S` x `ocean_attenuation` at the mapped depth, scaling the FFT displacement at unit shore
 scales). The clipmap vertex, the motion-vector redraw (`water_velocity.wesl`: the current map for both now and prev), the
 waterline grid (`water_waterline.wesl`) and the shafts inject call the same surface; the material binds the map channels at

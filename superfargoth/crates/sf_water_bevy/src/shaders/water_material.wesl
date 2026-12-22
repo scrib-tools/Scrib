@@ -706,13 +706,17 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // J5 (owner 2026-12-20, amended): one owner per pixel between the clipmap and the meshes of rivers and lakes. Both
     // read the map's mesh share at the visible surface point (`map_owner`, footprint-free) against the same dither: a
     // mesh whose body is in the map keeps the pixel where the share is above it (`join.x`), the clipmap where it is
-    // not (`join.y`, below). The shore window writes share 0 over its weighted area, its held rim at the river's level,
+    // not (`join.y`). The shore window writes share 0 over its weighted area, its held rim at the river's level,
     // so the two meet at one height; a dilated texel is 0 too, so the clipmap draws the body's level past its mesh.
     @if(TEMPORAL_JITTER)
     let owner_dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
     @else
     let owner_dither = interleaved_gradient_noise(in.position.xy, 0u);
     if water.join.x > 0.5 && map_owner(level_map_a, water, in.world_position.xz) <= owner_dither {
+        discard;
+    }
+    // (Before the pixel's own work: what is discarded here is never shaded.)
+    if water.join.y > 0.5 && map_owner(level_map_a, water, in.world_position.xz) > owner_dither {
         discard;
     }
     // A river's join (`WATER_RIVERNESS`, `sf_water::joins`): over its mixing zone the ribbon thins out and
@@ -783,10 +787,6 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // a river or the shore window above the sea's level) is (M1). (The swash lifts the water up to its land margin onto
     // the beach, W-GERSTNER.)
     if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
-        discard;
-    }
-    // J5 amended: the clipmap leaves to a body's own mesh the pixels the map gives it (see `owner_dither` above).
-    if water.join.y > 0.5 && map_owner(level_map_a, water, in.world_position.xz) > owner_dither {
         discard;
     }
     // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;
@@ -1292,7 +1292,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     var color = apply_pbr_lighting(pbr).rgb;
     let R = reflect(-V, N);
+    // The sky's mirror image, read only where something replaces it: below the horizon, under a local reflection.
     var sky = vec3(0.0);
+    var sky_read = false;
     @if(WATER_TERMS) var terms: Terms;
     @if(WATER_TERMS) {
         // A black surface keeps only what it mirrors; the rest is the base colour's, shared between body and foam.
@@ -1305,8 +1307,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         terms.body = (color - mirrored) * (1.0 - foam_part);
     }
     if is_front {
-        sky = environment_specular(pbr, R);
         @if(WATER_TERMS) {
+            sky = environment_specular(pbr, R);
+            sky_read = true;
             terms.sky = select(vec3(0.0), sky, R.y >= 0.0);
             terms.down = sky - terms.sky;
         }
@@ -1315,6 +1318,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         // turned up by its own Fresnel; the rest is what this water shows here: its bed through its own depth (BG-314: not a
         // bottomless sea's one colour), and its body over that depth. At the horizon both are the same ray: no edge.
         if water.reflection.w > 0.5 && R.y < 0.0 {
+            sky = environment_specular(pbr, R);
+            sky_read = true;
             let mirror = 0.02 + 0.98 * pow(1.0 - saturate(-R.y), 5.0);
             let F_ab = F_AB(pbr.material.perceptual_roughness, max(dot(N, V), 0.0001));
             let F0 = calculate_F0_dielectric(pbr.material.reflectance);
@@ -1343,6 +1348,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         @if(WATER_MAP_FLOW) hit *= mix(1.0, mirror_share(ms.level - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.x), (1.0 - ms.sea_share) * smoothstep(0.0, 1.0, ms.weight));
         @if(WATER_FALL) hit *= 1.0 - falls;
         if hit.a > 0.0 {
+            if !sky_read { sky = environment_specular(pbr, R); }
             let NdotV = max(dot(N, V), 0.0001);
             let F0 = calculate_F0_dielectric(pbr.material.reflectance);
             let F_ab = F_AB(pbr.material.perceptual_roughness, NdotV);

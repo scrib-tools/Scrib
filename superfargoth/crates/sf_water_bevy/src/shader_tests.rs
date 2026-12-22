@@ -268,10 +268,10 @@ fn clipmap_vertex_draws_the_shared_surface() {
     assert!(clipmap.contains("surface_at"), "the clipmap draw does not link surface_at");
     assert!(!mesh.contains("surface_at"), "the flat mesh path links the displaced surface");
     let common = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_common.wesl")).expect("source");
-    let body = common.split("fn surface_at(").nth(1).expect("water_common defines surface_at");
-    let body = &body[..body.find("\n}").expect("surface_at ends")];
+    let body = common.split("fn surface_from(").nth(1).expect("water_common defines surface_from");
+    let body = &body[..body.find("\n}").expect("surface_from ends")];
     for step in ["shore_at(", "shore_scales(", "shore_slope(", "shore_wave_offset(", "displaced("] {
-        assert!(body.contains(step), "surface_at skips {step}");
+        assert!(body.contains(step), "surface_from skips {step}");
     }
     let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
     let vertex = src.split("fn vertex(v: WaterVertex)").nth(1).expect("the clipmap vertex shader");
@@ -1607,7 +1607,7 @@ fn the_clipmap_draws_the_level_map_in_every_water_variant() {
     let material = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
     assert!(material.contains("map_sample(") && material.contains("surface_at("), "the draw does not read the map");
     let velocity = compile("sf_water_bevy::shaders::water_velocity", &[]).expect("compiles");
-    assert!(velocity.contains("surface_at("), "the motion vectors do not draw the map's surface");
+    assert!(velocity.contains("map_sample(") && velocity.contains("surface_from("), "the motion vectors do not draw the map's surface");
     let waterline = compile("sf_water_bevy::shaders::water_waterline", &[]).expect("compiles");
     assert!(waterline.contains("map_sample("), "the waterline grid does not read the map");
     for defs in [
