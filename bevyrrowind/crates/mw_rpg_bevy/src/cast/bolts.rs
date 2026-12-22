@@ -16,7 +16,7 @@
 //! - **Clear** ([`clear_on_travel`]): a door, a trip or a load (all arrive as `TravelArrived`, also in the same worldspace) and
 //!   another active worldspace end every flight.
 //!
-//! Not yet: the bolt's look, light and sound, area bursts, `OpenMW`'s refusal under water, leading a moving target.
+//! What is seen of a flight: [`super::bolt_look`]. Not yet: its sound and impact, area bursts, `OpenMW`'s refusal under water, leading a moving target.
 
 use std::collections::BTreeMap;
 
@@ -98,6 +98,12 @@ pub struct BoltsInFlight {
 }
 
 impl BoltsInFlight {
+    /// What the flight of `token` will land; `None` when it is no spell's.
+    #[must_use]
+    pub fn get(&self, token: u64) -> Option<&Delivery> {
+        self.by_token.get(&token)
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.by_token.len()

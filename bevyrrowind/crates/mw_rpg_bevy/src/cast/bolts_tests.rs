@@ -40,11 +40,11 @@ use crate::effects::test_records::{MIXED_SPELL, TARGET_SPELL};
 /// How far off the rat stands, m: 0.7 s at Morrowind's 1000 units (14.3 m) a second.
 const RANGE_M: f32 = 10.0;
 /// Longer than the test record's `life_s`, in ticks.
-const A_WHOLE_FLIGHT: usize = 150;
+pub(super) const A_WHOLE_FLIGHT: usize = 150;
 
 /// The world: a wall across `z`, if any.
 #[derive(Resource, Default)]
-struct Wall(Option<f32>);
+pub(super) struct Wall(pub(super) Option<f32>);
 
 impl GroundProbe for Wall {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
@@ -55,23 +55,23 @@ impl GroundProbe for Wall {
     }
 }
 
-struct Rig {
-    app: App,
-    hero: Entity,
-    body: Entity,
-    rat: Entity,
+pub(super) struct Rig {
+    pub(super) app: App,
+    pub(super) hero: Entity,
+    pub(super) body: Entity,
+    pub(super) rat: Entity,
 }
 
-fn at(v: Vec3) -> WorldPos {
+pub(super) fn at(v: Vec3) -> WorldPos {
     WorldPos::ORIGIN.offset(v)
 }
 
-fn space(name: &str) -> WorldspaceId {
+pub(super) fn space(name: &str) -> WorldspaceId {
     WorldspaceId::new(name)
 }
 
 /// The switch, as the console sets it (`magic.bolt.enabled`).
-fn switch(app: &mut App, on: bool) {
+pub(super) fn switch(app: &mut App, on: bool) {
     if !app.is_plugin_added::<TunablesPlugin>() {
         app.add_plugins(TunablesPlugin);
     }
@@ -82,7 +82,7 @@ fn switch(app: &mut App, on: bool) {
 impl Rig {
     /// The player at the origin facing +Z with `spell` alone in the book, and a rat minding its own business (a mover,
     /// no fighter) at `rat`.
-    fn new(spell: &str, rat: Vec3) -> Self {
+    pub(super) fn new(spell: &str, rat: Vec3) -> Self {
         let mut app = app();
         switch(&mut app, true);
         app.add_plugins(SfProjectilePlugin::<Wall>::default()).init_resource::<Wall>().insert_resource(ActiveWorldspace(Some(space("here"))));
@@ -104,18 +104,18 @@ impl Rig {
         rig
     }
 
-    fn ahead(spell: &str) -> Self {
+    pub(super) fn ahead(spell: &str) -> Self {
         Self::new(spell, forward(0.0) * RANGE_M)
     }
 
-    fn ticks(&mut self, n: usize) {
+    pub(super) fn ticks(&mut self, n: usize) {
         for _ in 0..n {
             self.app.update();
         }
     }
 
     /// The cast move from its start to its release; the bolt is in the air after it.
-    fn cast(&mut self) {
+    pub(super) fn cast(&mut self) {
         for at in [CastMoment::Start, CastMoment::Release] {
             self.app.world_mut().write_message(CastCue { who: self.body, at });
             self.ticks(3);
@@ -128,7 +128,7 @@ impl Rig {
     }
 
     /// Bolts in the air, by the shell and by what they will land: the two never differ.
-    fn flying(&self) -> usize {
+    pub(super) fn flying(&self) -> usize {
         let (bolts, shell) = (self.app.world().resource::<BoltsInFlight>().len(), self.app.world().resource::<Projectiles>().0.iter().count());
         assert_eq!(bolts, shell, "a token without a flight, or a flight without one");
         bolts

@@ -71,7 +71,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
-### C8a, first slice (2026-12-22, by the agents, owner to confirm): built and wired into the game, switched off, no look yet
+### C8a, first slice (2026-12-22, by the agents, owner to confirm): built and wired into the game, switched off, its look never seen
 
 **Built:** `sf_combat/src/projectile.rs` (`ProjectileSpec`, `ProjectileSet::{launch, step, clear}`, `Target`, `Ended`, `entry`). As built, against the plan below:
 - The caller hands over a list of `Target`s and the world as a closure; a peaceful character (a mover, no `Combatant`) is a target like any other.
@@ -103,8 +103,19 @@ the running game. All of it (decided by the agents, owner to confirm):
   spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
   flies on and lands, so no token is left behind.
 
-**Not built:** the bolt's look, light and sound (a flight is invisible: the log says `cast: ... flies at` and `cast: ... ends:`), area bursts (C8c: only the character
-hit gets the entries), the refusal under water, leading a moving target. No `light` in the spec until something draws it. The plan:
+**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`, `BoltBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
+measured its cost. All of it (decided by the agents, owner to confirm):
+- Model: the MGEF bolt static (`BVFX`) of the first target entry's effect, its NIF as `WorldAssetRoot`; the model's front (Morrowind's north, engine -Z) along
+  the flight. No static, no model or a failed load: a glowing ball in the effect's colour with the flight's own `radius`, `magic.bolt.ball.glow` (4 x a fully
+  lit surface, guess). Each fault warns once a run.
+- Light: `LightCalibration::point_light` in the MGEF colour (missing or black: white), radius `magic.bolt.light.radius_m` (0.94, OpenMW's 66 units), no shadows.
+  Both tunables are read when a bolt is first seen; the record has no `light` field.
+- One look per flight in `Projectiles` after `CombatSystems::Delivery`, under the active worldspace's root, blended between the last two ticks into
+  `CellCoord` + `Transform`; gone on the tick the flight is, so the last part of a tick up to the hit is not drawn. Launched and ended in one tick: no look.
+- A worldspace is not released while a bolt's look is under its root; leaving it ends the flight on the next tick, and the release is tried every frame.
+
+**Not built:** the bolt's sound and impact (the log says `cast: ... flies at` and `cast: ... ends:`), area bursts (C8c: only the character
+hit gets the entries), the refusal under water, leading a moving target. The plan:
 
 A spell that flies, hits a body or a wall and lands its entries. Arrows (sheet rows, stick, bounce, block) come on top with C8b.
 
