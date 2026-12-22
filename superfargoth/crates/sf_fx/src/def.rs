@@ -10,9 +10,10 @@ pub const MAX_KEYS: usize = 4; // tunables: const (format: the shader's key slot
 /// The most particles one emitter can have alive.
 pub const MAX_CAPACITY: u32 = 4096; // tunables: const (capacity: the largest slab an emitter gets)
 
-/// Registers [`KIND`] with `db`.
+/// Registers [`KIND`] and who asks for effects ([`crate::SPELL_KIND`]) with `db`.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<EffectDef>(KIND)
+    db.register_serde::<EffectDef>(KIND)?;
+    db.register_serde::<crate::SpellFx>(crate::SPELL_KIND)
 }
 
 /// One effect (record [`KIND`]): emitters that play together.

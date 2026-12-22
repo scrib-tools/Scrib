@@ -156,3 +156,23 @@ fn off_until_the_tunable_says_so() {
     tune(&mut app, "fx.enabled", "false");
     assert_eq!(app.world().resource::<FxStats>().running, 0);
 }
+
+/// Over the loaded base records, as the game has them: no spell names an effect that is not there, or one that would never end.
+#[test]
+fn every_effect_a_shipped_spell_names_is_shipped() {
+    use sf_fx_bevy::sf_fx::{DEFAULT, NOTHING, SpellFx, SpellPart};
+    let db = base_record_db();
+    let parts = [SpellPart::Cast, SpellPart::Trail, SpellPart::Burst, SpellPart::Hit];
+    let spells: Vec<_> = db.iter::<SpellFx>().collect();
+    assert!(spells.len() > 1, "the default and one of its own");
+    for (spell, record) in spells {
+        for part in parts {
+            let Some(id) = record.get(part).filter(|id| id.as_str() != NOTHING) else { continue };
+            let effect = db.get::<EffectDef>(id).unwrap_or_else(|| panic!("{} {part:?}: no effect {}", spell.as_str(), id.as_str()));
+            assert!(part == SpellPart::Trail || effect.ends(), "{} {part:?}: {} never ends", spell.as_str(), id.as_str());
+        }
+    }
+    let default = RecordId::new(DEFAULT);
+    let all: std::collections::BTreeSet<_> = parts.iter().filter_map(|p| SpellFx::effect(&db, &default, *p)).collect();
+    assert_eq!(all.len(), parts.len(), "a bolt that strikes somebody bursts and hits: two pictures, not one twice");
+}

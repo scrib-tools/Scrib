@@ -1,0 +1,22 @@
+// A spell leaves the hand: a short puff of light along the look of the caster. White here: it takes the spell's colour.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "spell_cast", value: (
+    max_distance_m: 40.0,
+    emitters: [
+      (
+        spawn: Burst(28),
+        shape: Cone(radius: 0.06, angle_deg: 40.0), // the direction is where the caster looks
+        speed: (0.4, 1.8),
+        life_s: (0.2, 0.5),
+        gravity: -0.05, // it rises a little
+        drag: 3.0,
+        size_m: [(0.0, 0.02), (0.2, 0.05), (1.0, 0.0)],
+        color: [(0.0, (1.0, 1.0, 1.0, 1.0)), (1.0, (0.7, 0.7, 0.7, 0.0))],
+        blend: Add,
+        light: Glow(nits: 500.0, on_screen: 0.8),
+        capacity: 64,
+      ),
+    ],
+  )),
+]

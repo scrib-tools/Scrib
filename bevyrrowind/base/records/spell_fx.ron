@@ -1,0 +1,14 @@
+// The particles of a spell (`sf.fx.spell`, superfargoth/docs/specs/particles.md "Who asks"). A dev build takes a saved file at the next
+// cast. Drawn while `fx.enabled` is on; every choice is a Guess until the owner looked.
+//
+// `cast` at the caster's hand; `trail` behind the bolt; `burst` where the bolt strikes a body or the world, as large as the spell's
+// area; `hit` on whoever takes the effect. Each names a file's effect in `fx/`. Left out: `default`'s. "none": nothing.
+// `cast`, `burst` and `hit` must end by themselves (`Burst(n)` emitters); a `trail` ends with its bolt (`PerMetre(n)`, `Rate(n)`).
+//
+// One magic effect of its own: a record under its key in lower case, as in `projectiles.ron` (`firedamage`, `soultrap`,
+// `drainattribute`). The colour comes with the request, the magic effect's own: an emitter with `inherit_tint: false` keeps its file's.
+[
+  define(kind: "sf.fx.spell", id: "default", value: (cast: "spell_cast", trail: "spell_trail", burst: "spell_burst", hit: "spell_hit")),
+  define(kind: "sf.fx.spell", id: "firedamage", value: (trail: "fire_trail", burst: "fire_burst")),
+  define(kind: "sf.fx.spell", id: "frostdamage", value: (burst: "frost_burst")),
+]

@@ -174,3 +174,26 @@ fn how_far_a_particle_gets() {
     assert!((e(0.006).falls_m() - e(0.004).falls_m()).abs() < 0.1, "no step where the form changes");
     assert!(e(2.0).flies_m() < 5.0 && e(2.0).falls_m() < 9.81);
 }
+
+/// Each field by itself: the magic effect's own, else the default's; `none` is an answer, not a gap, and a patch can say it.
+#[test]
+fn own_record_then_default() {
+    use sf_records::{RecordFormat, RecordId, apply_record_file};
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let text = r#"[
+        define(kind: "sf.fx.spell", id: "default", value: (cast: "a", trail: "b", burst: "c")),
+        define(kind: "sf.fx.spell", id: "made_up", value: (trail: "own", burst: "none")),
+        define(kind: "sf.fx.spell", id: "patched", value: (trail: "own")),
+        patch(kind: "sf.fx.spell", id: "patched", set: { "cast": "none", "hit": "mine" }),
+        define(kind: "sf.fx.spell", id: "typo", value: (trial: "own")),
+    ]"#;
+    let applied = apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap();
+    assert_eq!(applied.errors.len(), 1, "a wrong word is told: {:?}", applied.errors);
+    let all = |key: &str| [SpellPart::Cast, SpellPart::Trail, SpellPart::Burst, SpellPart::Hit].map(|p| SpellFx::effect(&db, &RecordId::new(key), p).map(RecordId::as_str));
+    assert_eq!(all("unknown"), [Some("a"), Some("b"), Some("c"), None]);
+    assert_eq!(all("made_up"), [Some("a"), Some("own"), None, None]);
+    assert_eq!(all("patched"), [None, Some("own"), Some("c"), Some("mine")]);
+    assert_eq!(SpellFx::effect(&RecordDb::new(), &RecordId::new("made_up"), SpellPart::Cast), None, "no records at all");
+}

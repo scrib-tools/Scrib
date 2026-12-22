@@ -1,5 +1,5 @@
 //! Particle effects as data, Bevy-free (`docs/specs/particles.md`): the effect record (kind [`KIND`], one per file by
-//! custom), when its particles are born ([`Emission`]), what gives way when too much runs ([`Budget`]) and the loaded
+//! custom), which of them a spell plays ([`SpellFx`]), when its particles are born ([`Emission`]), what gives way when too much runs ([`Budget`]) and the loaded
 //! set ([`Library`]). `sf_fx_bevy` draws them. No game's effect names live here.
 //!
 //! With the feature `bevy`, also the message gameplay asks with (`FxRequest`): a crate that only asks needs nothing else.
@@ -11,6 +11,7 @@ mod library;
 #[cfg(feature = "bevy")]
 mod request;
 mod settings;
+mod spell;
 
 pub use budget::{Budget, Load};
 pub use def::{Blend, EffectDef, EmitterDef, Facing, KIND, Light, MAX_CAPACITY, MAX_KEYS, Shape, Spawn, register_kinds};
@@ -19,6 +20,7 @@ pub use library::Library;
 #[cfg(feature = "bevy")]
 pub use request::{FxKey, FxPlace, FxRequest, PlayFx};
 pub use settings::*;
+pub use spell::{DEFAULT, NOTHING, SPELL_KIND, SpellFx, SpellPart};
 
 #[cfg(test)]
 mod tests;

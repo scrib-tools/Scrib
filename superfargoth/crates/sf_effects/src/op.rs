@@ -168,7 +168,8 @@ pub enum Rejection {
 /// What the effect step tells the world (plain data, net rule 8).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum EffectEvent {
-    Applied { target: ActorRef, instance: InstanceId, effect: EffectKey, magnitude: f32, caster: Option<ActorRef>, tick: u32 },
+    /// `class`: what it came from (a spell, a potion, an ability), for whoever shows it: an instant effect leaves no source to ask.
+    Applied { target: ActorRef, instance: InstanceId, effect: EffectKey, class: SourceClass, magnitude: f32, caster: Option<ActorRef>, tick: u32 },
     Resisted { target: ActorRef, effect: EffectKey, caster: Option<ActorRef>, tick: u32 },
     Ended { target: ActorRef, instance: InstanceId, effect: EffectKey, reason: EndReason, tick: u32 },
     /// A `non_recastable` landing while its source is active.
