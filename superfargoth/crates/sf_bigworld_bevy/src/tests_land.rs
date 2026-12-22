@@ -1,4 +1,4 @@
-//! A made-up wooded land for the example `far_forest` and the canopy's GPU test (`src/tests_gpu.rs`): hills as a sum of
+//! A made-up wooded land for the canopy's GPU test (`tests_gpu.rs`): hills as a sum of
 //! waves, a round clearing, bare tops, and trees that stand on the same ground. Everything is a function of the place,
 //! so nothing is baked.
 

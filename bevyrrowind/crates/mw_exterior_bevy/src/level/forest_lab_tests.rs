@@ -1,0 +1,179 @@
+//! What the owner's BW-far check asks is there to see (CONTRIBUTING "A check is proven reachable first"), in the shipped
+//! `levels/forest-lab.ron`: its trees stand on its land, it plants the far forest and nothing else does, the scene turns the
+//! switch on, and each camera sees woods where the far forest draws them.
+
+#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // metres to f32, block indices
+
+use std::sync::Arc;
+
+use bevy::prelude::*;
+use glam::DVec2;
+use sf_bigworld_bevy::sf_bigworld::{Instance, InstanceSource, TileKey, tunables};
+use sf_bigworld_bevy::{CanopyForest, ForestDensity};
+use sf_level::{Land, Level};
+use sf_scenekit_bevy::sf_scenekit::Kit;
+use sf_terrain_bevy::sf_terrain::{TerrainTiles, TileCoord};
+
+use super::scatter::{self, LevelTrees};
+
+const TILE_M: f32 = 256.0;
+
+fn level() -> Level {
+    crate::level::find("forest-lab").expect("the forest lab parses").1
+}
+
+fn land() -> Arc<Land> {
+    Arc::new(level().land.expect("a land"))
+}
+
+fn trees(land: &Arc<Land>, density: f32, at: DVec2) -> Vec<(DVec2, Instance)> {
+    let key = TileKey::containing(at.x, at.y, TILE_M);
+    let mut out = Vec::new();
+    LevelTrees::new(land.clone(), ForestDensity(density)).expect("a scatter").tile(key, TILE_M, &mut out);
+    let corner = DVec2::from(key.min_corner(TILE_M));
+    out.into_iter().map(|t| (corner + DVec2::new(f64::from(t.pos[0]), f64::from(t.pos[2])), t)).collect()
+}
+
+fn wooded(land: &Land, p: DVec2) -> bool {
+    land.scatter.as_ref().is_some_and(|s| s.grows(p, land.height(p)))
+}
+
+#[test]
+fn trees_stand_on_the_ground_and_only_where_they_grow() {
+    let land = land();
+    let scatter = land.scatter.as_ref().expect("a scatter");
+    let clearing = scatter.clearings[0];
+    let mut seen = vec![0_usize; scatter.species.len()];
+    for at in [DVec2::new(3000.0, 3000.0), clearing.at + DVec2::X * clearing.radius, DVec2::new(600.0, 1100.0), DVec2::new(15_990.0, 0.0)] {
+        for (p, t) in trees(&land, 1.0, at) {
+            assert!((f64::from(t.pos[1]) - land.height(p)).abs() < 1e-3 && p.x <= 16_000.0, "{p}: {t:?}");
+            assert!(p.distance(clearing.at) > clearing.radius && t.pos[1] <= 425.0, "{p}: {t:?}");
+            seen[usize::from(t.species)] += 1;
+        }
+    }
+    assert!(seen[0] > seen[1] && seen[1] > 100, "both species by their shares: {seen:?}");
+    assert!(trees(&land, 1.0, clearing.at).is_empty(), "the clearing is bare");
+    assert!(trees(&land, 1.0, DVec2::new(600.0, 1600.0)).is_empty(), "the top is bare");
+}
+
+#[test]
+fn the_density_changes_the_count_and_moves_no_tree() {
+    let land = land();
+    let at = DVec2::new(3000.0, 3000.0);
+    let [none, half, one, two] = [0.0, 0.5, 1.0, 2.0].map(|d| trees(&land, d, at));
+    assert!(none.is_empty());
+    assert!(half.iter().all(|t| one.contains(t)) && one.iter().all(|t| two.contains(t)));
+    let per_ha = |n: usize| f64::from(u32::try_from(n).expect("few")) / (256.0 * 256.0 / 1e4);
+    for (set, want) in [(&half, 110.0), (&one, 220.0), (&two, 440.0)] {
+        assert!((per_ha(set.len()) / want - 1.0).abs() < 0.12, "{} a hectare, {want} asked", per_ha(set.len()));
+    }
+}
+
+/// The tunable reaches the trees, and a change replaces the forest, which measures the far forest again.
+#[test]
+fn the_level_plants_a_far_forest_that_follows_the_density_tunable() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>().init_asset::<Shader>();
+    app.add_plugins(sf_bigworld_bevy::CanopyPlugin);
+    scatter::add(&mut app, &crate::level::find("coast-lab").expect("a level without trees").1);
+    app.update();
+    assert!(!app.world().contains_resource::<CanopyForest>(), "no scatter, no forest");
+    scatter::add(&mut app, &level());
+    let count = |app: &App| {
+        let forest = app.world().resource::<CanopyForest>();
+        assert_eq!(forest.species.len(), 2);
+        let mut out = Vec::new();
+        forest.source.tile(TileKey::containing(3000.0, 3000.0, TILE_M), TILE_M, &mut out);
+        out.len()
+    };
+    app.update();
+    let (before, source) = (count(&app), app.world().resource::<CanopyForest>().source.clone());
+    app.update();
+    assert!(Arc::ptr_eq(&source, &app.world().resource::<CanopyForest>().source), "planted once");
+    let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let id = store.0.id_of(&tunables::DENSITY_SCALE).expect("registered by the plugin");
+    store.0.write(id, 0.5, sf_tunables_bevy::SetBy::Console).expect("in range");
+    app.update();
+    app.update();
+    let after = count(&app);
+    assert!(after * 10 < before * 6 && after * 10 > before * 4, "{before} trees, then {after}");
+}
+
+#[test]
+fn the_scene_turns_the_far_forest_on_and_the_panel_binds() {
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = &scenes[scenes.find("name: \"level-forest\"").expect("the scene")..];
+    let scene = &scene[..scene.find("\n        ),").expect("its end")];
+    assert!(scene.contains("level: \"forest-lab\"") && scene.contains("\"bigworld.canopy.enabled=true\"") && scene.contains("\"BW-far\""));
+    assert!(!tunables::CANOPY_ENABLED.default_value(), "off in the game");
+    let kit = Kit::parse(&mw_base::GAME.text("levels/forest-lab.kit.ron")).expect("the kit parses");
+    let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    for name in kit.tunables() {
+        assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
+    }
+    assert!(kit.quick_keys().is_empty());
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["BW-far"]);
+}
+
+/// Where a look from `eye` meets the land: the place and how far.
+fn meets(land: &Land, eye: Vec3, way: Vec3) -> Option<(DVec2, f32)> {
+    let mut t = 5.0;
+    while t < 15_000.0 {
+        let at = eye + way * t;
+        let over = at.y - land.height(at.xz().as_dvec2()) as f32;
+        if over <= 0.0 {
+            return Some((at.xz().as_dvec2(), t));
+        }
+        t += (over * 2.0).clamp(4.0, 60.0);
+    }
+    None
+}
+
+#[test]
+fn the_cameras_stand_over_the_ground_and_see_far_woods() {
+    let (level, land) = (level(), land());
+    for c in &level.cameras {
+        let over = f64::from(c.eye.y) - land.height(c.eye.xz().as_dvec2());
+        assert!(over > 1.5, "{}: {over} m over the ground", c.name);
+        // A 60 by 34 degree view: where its looks past 3 km end.
+        let view = Transform::from_translation(c.eye).looking_at(c.target, Vec3::Y);
+        let (mut woods, mut open, mut skyline) = (0, 0, 0);
+        for x in -15_i16..=15 {
+            let mut top = None;
+            for y in -17_i16..=17 {
+                let way = view.rotation * Vec3::new((2.0 * f32::from(x)).to_radians().tan(), f32::from(y).to_radians().tan(), -1.0).normalize();
+                let end = meets(&land, c.eye, way);
+                top = end.or(top);
+                if let Some((p, _)) = end.filter(|(_, t)| *t > 3000.0) {
+                    if wooded(&land, p) { woods += 1 } else { open += 1 }
+                }
+            }
+            skyline += usize::from(top.is_some_and(|(p, t)| t > 3000.0 && wooded(&land, p)));
+        }
+        println!("{}: {over:.1} m up, {woods} looks end in far woods, {open} on open ground, skyline wooded in {skyline} of 31", c.name);
+        match c.name.as_str() {
+            "ridge" | "overview" => assert!(woods > 100 && woods > 2 * open, "{}", c.name),
+            "clearing" => assert!(woods > 50 && open > 10),
+            "skyline" => assert!(woods > 50 && skyline > 15),
+            _ => {}
+        }
+    }
+}
+
+/// A coarse tile's bounds hold the hills between its samples.
+#[test]
+fn coarse_tiles_hold_the_hills_between_their_samples() {
+    let land = land();
+    let tiles = super::terrain::LevelTiles::new(crate::level::worldspace("forest-lab"), land.clone());
+    let c = TileCoord::containing(sf_coords::WorldPos::from_f64(glam::DVec3::new(100.0, 0.0, 100.0)), 6);
+    let tile = tiles.tile(c).expect("on the land").expect("a tile");
+    let (x0, z0) = c.first_sample();
+    let block = f64::from(c.spacing()) * 16.0;
+    let corner = DVec2::new(sf_terrain_bevy::sf_terrain::sample_meters(x0), sf_terrain_bevy::sf_terrain::sample_meters(z0));
+    for k in 0..4000_u32 {
+        let q = DVec2::new(f64::from(k % 61) * 0.523, f64::from(k % 67) * 0.477);
+        let (lo, hi) = tile.bounds.get(q.x as usize, q.y as usize);
+        let h = land.height(corner + q * block) as f32;
+        assert!(lo <= h && h <= hi, "{q}: {h} outside {lo}..{hi}");
+    }
+}

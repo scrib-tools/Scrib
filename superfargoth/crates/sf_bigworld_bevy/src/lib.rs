@@ -10,7 +10,7 @@
 mod canopy;
 mod slots;
 
-pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems};
+pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
 pub use sf_bigworld;
 pub use slots::canopy_slots;
 

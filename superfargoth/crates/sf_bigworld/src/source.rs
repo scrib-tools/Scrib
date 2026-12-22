@@ -65,6 +65,27 @@ impl SyntheticForest {
     }
 }
 
+/// `source` with only a share of its instances. A hash of the instance's tile and place in it decides which ones stay,
+/// so a smaller share is always part of a larger one: moving [`Self::keep`] adds or removes instances, none moves. A
+/// source for a live density (`bigworld.density_scale`) is made at its densest and thinned from there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thinned<S> {
+    pub source: S,
+    /// Share that stays: 0 none, 1 all.
+    pub keep: f32,
+}
+
+impl<S: InstanceSource> InstanceSource for Thinned<S> {
+    fn tile(&self, key: TileKey, tile_m: f32, out: &mut Vec<Instance>) {
+        // tunables: const (hash domain: a draw of its own, whatever seeds the source uses)
+        const THIN: u64 = 0x7468_696e; // "thin"
+        let first = out.len();
+        self.source.tile(key, tile_m, out);
+        let all = out.split_off(first);
+        out.extend((0_u64..).zip(all).filter(|(i, _)| Stream::new(cell_seed(THIN, key, *i)).unit() < self.keep).map(|(_, t)| t));
+    }
+}
+
 /// `v` if it is below `max`, else the largest `f32` below `max` (guards f32 rounding up to an open bound).
 fn below(v: f32, max: f32) -> f32 {
     if v < max { v } else { max.next_down() }

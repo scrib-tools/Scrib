@@ -53,6 +53,16 @@ impl CanopyForest {
     }
 }
 
+/// `bigworld.density_scale`: who makes a tree source reads it, and makes the source anew when it changes.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct ForestDensity(pub f32);
+
+impl Default for ForestDensity {
+    fn default() -> Self {
+        Self(tunables::DENSITY_SCALE.default_value())
+    }
+}
+
 /// The far forest's settings, each field one tunable of `sf_bigworld::tunables` (the field names are theirs).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct CanopySettings {
@@ -144,6 +154,7 @@ impl Plugin for CanopyPlugin {
         register(app);
         let heights = MainPassHeights::default();
         app.init_resource::<CanopySettings>()
+            .init_resource::<ForestDensity>()
             .init_resource::<CanopyStats>()
             .init_resource::<CanopyLayer>()
             .init_resource::<TerrainOrigin>()
@@ -169,6 +180,7 @@ impl Plugin for CanopyPlugin {
 fn register(app: &mut App) {
     use CanopySettings as S;
     app.register_tunables(tunables::TUNABLES);
+    let _ = app.add_tunable(&tunables::DENSITY_SCALE).bind_resource(|s: &mut ForestDensity, v| s.0 = v);
     let _ = app.add_tunable(&tunables::CANOPY_ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
     let _ = app.add_tunable(&tunables::CANOPY_TEXELS).bind_resource(|s: &mut S, v| s.texels = v);
     let _ = app.add_tunable(&tunables::CANOPY_TILES_PER_FRAME).bind_resource(|s: &mut S, v| s.tiles_per_frame = v);

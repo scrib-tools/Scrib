@@ -26,7 +26,7 @@ pub use canopy_clip::{ClipRect, ClipSettings, CoverClipmap};
 pub use crowns::{CROWNS, CrownTexture, TEXELS_PER_CROWN};
 pub use instance::{Instance, PackedInstance, PackedTile, TileHeader};
 pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
-pub use source::{InstanceSource, SyntheticForest};
+pub use source::{InstanceSource, SyntheticForest, Thinned};
 pub use tile::TileKey;
 
 #[cfg(test)]

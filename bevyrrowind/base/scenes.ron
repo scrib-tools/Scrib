@@ -1393,6 +1393,17 @@
             look_for: "terrain land with sand, rock and grass layers by region; sea from the west; the lake at 5 m and the river down to its mouth on the beach",
             flags: ["--weather", "clear", "--set", "terrain.sand_look.style=swash", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.reactive=true"],
         ),
+        // ---- forest lab (levels/forest-lab.ron; big-world-rendering.md BW-8: the far forest in the terrain) ----
+        (
+            name: "level-forest",
+            level: "forest-lab",
+            camera: "ridge",
+            hour: 10.0,
+            description: "The far forest (big-world-rendering.md, BW-8): 32 km of made-up hills with woods, a round clearing and bare tops; past about 2 km the ground itself draws the forest, nearer it is bare until single trees are built. Panel: far forest on / off, trees per hectare, where it starts, lift, shade, reach (cameras ridge, clearing, skyline, wood, overview)",
+            look_for: "forest on the hills from about 2 km to the horizon, the round clearing and the tops above the tree line bare",
+            flags: ["--weather", "clear", "--set", "bigworld.canopy.enabled=true"],
+            checks: ["BW-far"],
+        ),
         // ---- Swash lab (levels/swash-lab.ron; audit 2026-12-20 W4: the shore port judged on Swash's own scene contract) ----
         (
             name: "level-swash",

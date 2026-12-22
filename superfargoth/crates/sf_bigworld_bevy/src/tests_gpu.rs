@@ -26,7 +26,7 @@ use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 
 use crate::{CanopyForest, CanopyPlugin, CanopyStats};
 
-#[path = "../examples/far_forest/world.rs"]
+#[path = "tests_land.rs"]
 mod world;
 use world::{GRASS, Land, MEADOW, Woods};
 

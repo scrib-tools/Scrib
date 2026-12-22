@@ -1,6 +1,6 @@
 //! Tier band tests (spec big-world-rendering.md "Tiers"): tunables golden, view scale, switch distances, fades.
 
-use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, FADE_BAND, MESH_SWITCH_PX, TILE_M, TUNABLES};
+use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, DENSITY_SCALE, FADE_BAND, MESH_SWITCH_PX, TILE_M, TUNABLES};
 use crate::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 
 // tunables: const (test fixture: the High preset's internal render height)
@@ -43,6 +43,7 @@ fn tunables_golden() {
         (&TILE_M, "bigworld.tile_m", 256.0, (64.0, 1024.0)),
         (&MESH_SWITCH_PX, "bigworld.mesh.switch_px", 80.0, (20.0, 400.0)),
         (&AGGREGATE_SWITCH_PX, "bigworld.aggregate.switch_px", 3.0, (1.0, 16.0)),
+        (&DENSITY_SCALE, "bigworld.density_scale", 1.0, (0.0, 2.0)),
         (&FADE_BAND, "bigworld.fade_band", 0.1, (0.0, 0.5)),
         (&CANOPY_RADIUS_M, "bigworld.canopy.radius_m", 16_000.0, (2000.0, 64_000.0)),
         (&CANOPY_TEXEL_M, "bigworld.canopy.texel_m", 32.0, (4.0, 256.0)),

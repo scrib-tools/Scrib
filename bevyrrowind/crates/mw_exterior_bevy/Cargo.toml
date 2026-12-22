@@ -88,6 +88,8 @@ sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
+# The far forest and a level's trees (`level/scatter.rs`).
+sf_bigworld_bevy.workspace = true
 sf_level.workspace = true
 sf_level_bevy.workspace = true
 sf_shore.workspace = true

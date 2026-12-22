@@ -36,6 +36,14 @@ pub const AGGREGATE_END_PX: Def<f32> = def!(float "bigworld.aggregate.end_px" = 
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const DENSITY_SCALE: Def<f32> = def!(float "bigworld.density_scale" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("Trees per hectare, times what the world asks for; fewer trees are always some of the same ones, none moves. A change measures the far forest again, near to far")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const FADE_BAND: Def<f32> = def!(float "bigworld.fade_band" = 0.1)
     .range(0.0, 0.5)
     .unit(Unit::Ratio)
@@ -159,6 +167,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &MESH_SWITCH_PX,
     &AGGREGATE_SWITCH_PX,
     &AGGREGATE_END_PX,
+    &DENSITY_SCALE,
     &FADE_BAND,
     &HYSTERESIS_TILES,
     &CANOPY_RADIUS_M,

@@ -803,6 +803,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(TerrainPlugin { settings: TerrainSettings { layer_cap, select_gate, gpu_fill, cliff, ..TerrainSettings::default() } })
         .insert_resource(TerrainWorld::new(terrain))
         .insert_resource(TerrainDebug { lod_colors: options.terrain_lod, wireframe: options.wireframe, no_far_shadows: perf.off.has(Part::FarShadows), ..TerrainDebug::default() });
+    // The far forest (`bigworld.canopy.enabled`, off): draws nothing without a `CanopyForest`, which only a level with a
+    // `scatter` inserts (`level/scatter.rs`).
+    app.add_plugins(sf_bigworld_bevy::CanopyPlugin);
 
     // Before `Start` takes the worldspace: where an interior start puts the player (`player.rs`).
     let player_start = mw_player_bevy::PlayerStart::of(&options.world, &options.worldspace);
