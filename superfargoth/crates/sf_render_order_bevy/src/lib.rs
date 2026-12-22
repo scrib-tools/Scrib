@@ -41,7 +41,7 @@ mod light;
 mod medium;
 mod passes;
 mod sky_motion;
-pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text};
+pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text, particle_fog_text};
 pub use light::{LightItem, LightTransmittance, light_of, light_pairs, view_ambient};
 pub use medium::{MEDIUM_NONE, MEDIUM_PLANE, MEDIUM_TEXELS, MEDIUM_WHOLE, NO_MEDIUM, TranslucentMedium, ViewMedium, medium_texels};
 pub use passes::{PassStage, add_pass};

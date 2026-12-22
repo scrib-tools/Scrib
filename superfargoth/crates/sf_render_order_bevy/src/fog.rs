@@ -44,6 +44,14 @@ pub fn froxel_fog_lookup_text() -> &'static str {
     &rest[..rest.find("\n}").expect("froxel_fog_lookup ends") + 2]
 }
 
+/// The fog of a GPU particle effect (`bevy_hanabi`), as functions for its render stage: `particle_fog_point` (one look for a small
+/// card) and `particle_fog_pixel` (each pixel of a wide one), with the lookup they call. The effect's texture slot 0 is
+/// [`TranslucentFog::volume`]; the params come with each particle.
+#[must_use]
+pub fn particle_fog_text() -> String {
+    format!("{}\n{}", froxel_fog_lookup_text(), include_str!("particle_fog.wgsl"))
+}
+
 /// Inserts [`TranslucentFog`] (a clear 1³ volume) unless present, and loads the
 /// `sf_render_order_bevy::translucent_fog` shader module.
 pub(crate) fn init(app: &mut App) {

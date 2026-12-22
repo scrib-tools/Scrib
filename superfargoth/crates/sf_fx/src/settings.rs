@@ -48,5 +48,13 @@ pub const FX_ANCHOR_REACH_M: Def<f32> = def!(float "fx.anchor_reach_m" = 500.0)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `fx.sky_fill`.
+pub const FX_SKY_FILL: Def<f32> = def!(float "fx.sky_fill" = 0.25)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Particle effects: how much of the sun's light also reaches lit smoke and dust from all round (their shaded side)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL];

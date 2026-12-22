@@ -8965,6 +8965,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_fx_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_hanabi",
+ "bevy_image",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_fx",
+ "sf_records",
+ "sf_render_order_bevy",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "sf_wind",
+ "sf_wind_bevy",
+ "sf_world_bevy",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_gi"
 version = "0.1.0"
 dependencies = [

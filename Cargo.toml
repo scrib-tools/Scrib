@@ -76,7 +76,7 @@ bevy_flair = { version = "0.9", default-features = false }
 # Grass blades (sf_groundcover_bevy only, groundcover.md "Blades: integration facts (GC-3R)"). Exact pin: struct
 # literals break between 0.20.x releases (its CHANGELOG). Features avian, rapier, debug stay off.
 bevy_grass = { version = "=0.20.6", default-features = false }
-# GPU particles (sf_water_fx_bevy only: a waterfall's droplets and mist, water-river-flow.md RF-6). Exact pin: our modifiers are
+# GPU particles (sf_water_fx_bevy: a waterfall's droplets and mist, water-river-flow.md RF-6; sf_fx_bevy: particles.md). Exact pin: our modifiers are
 # text in its shader templates. Never its defaults (`2d`, `gpu_tests`).
 bevy_hanabi = { version = "=0.20.0", default-features = false, features = ["3d"] }
 # declared for a later adoption, not used yet (owner 2026-11-30); first use: superfargoth/docs/specs/audio.md "Backend"
@@ -249,6 +249,7 @@ sf_effects = { path = "superfargoth/crates/sf_effects", version = "0.1.0" }
 sf_emitters = { path = "superfargoth/crates/sf_emitters", version = "0.1.0" }
 sf_effects_bevy = { path = "superfargoth/crates/sf_effects_bevy", version = "0.1.0" }
 sf_fx = { path = "superfargoth/crates/sf_fx", version = "0.1.0" }
+sf_fx_bevy = { path = "superfargoth/crates/sf_fx_bevy", version = "0.1.0" }
 sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }
