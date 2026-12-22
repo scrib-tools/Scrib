@@ -96,6 +96,8 @@ pub const WATER: AreaId = AreaId(3);
 
 /// The two agent classes (ai-adapter.md "Navigation"; NV0 calibration, nav.md "Tiles"), without links.
 pub fn classes() -> Vec<BuildConfig> {
+    // A slope the mover walks is a slope the navmesh keeps: many flights of stairs are 45 degree ramps (BG-407).
+    let max_slope_deg = MoverParams::default().max_slope_deg;
     vec![
         BuildConfig {
             class: AgentClass {
@@ -103,7 +105,7 @@ pub fn classes() -> Vec<BuildConfig> {
                 radius: 0.3,
                 height: 1.8,
                 max_climb: 0.4,
-                max_slope_deg: 45.0,
+                max_slope_deg,
                 can_swim: true,
                 links: sf_nav::LinkRules::NONE,
             },
@@ -117,7 +119,7 @@ pub fn classes() -> Vec<BuildConfig> {
                 radius: 1.0,
                 height: 3.0,
                 max_climb: 0.6,
-                max_slope_deg: 45.0,
+                max_slope_deg,
                 can_swim: false,
                 links: sf_nav::LinkRules::NONE,
             },

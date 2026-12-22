@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, night of 22 to 23 December 2026</h1>
-<p>From New Game you can now play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays all of it with keys and mouse, twice in a row. Two things keep it from counting as finished: the player in that script has 500 health instead of 45, and its frame rate is not measured on that route.</p>
+<p>From New Game you can now play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays all of it with keys and mouse, twice in a row. On 23 December it also got through once with a normal character of 45 health, with weapons set to deal their own damage (that switch is still off by default). Two things keep it from counting as finished: that run has to work twice in a row, and its frame rate is not measured on that route.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
 <table>
@@ -23,11 +23,12 @@
 <li><b>Travel by silt strider</b>, for gold and hours.</li>
 <li><b>Do the first job of the Fighters Guild</b>, to the 100 gold.</li>
 <li><b>Cast spells.</b> X casts, Z (the key marked W on your keyboard) changes spell. On yourself and by touch.</li>
-<li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out and not sold (tested, not seen yet; BG-450).</li>
+<li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
 <li><b>Pick locks and disarm traps</b> with the tool in hand, on E. The chance is Morrowind's.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Read</b> letters and notes from your bag.</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
+<li><b>Meet people on every floor.</b> Stairs that rise at 45 degrees are now on their walking map (BG-407). The scripted player used it to walk down them; a person following you up them was not tried.</li>
 <li><b>Walk</b> with Caps Lock held.</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
@@ -39,6 +40,8 @@
 <li>Your own footsteps, by the boots you wear.</li>
 <li>People block your way. You slide round them; they may still walk into you (BG-431).</li>
 <li>Murder counts as a crime.</li>
+<li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
+<li>Hit in the middle of a climb, you no longer end up inside the ledge; walking slowly off an edge, you slide off it.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
@@ -51,6 +54,7 @@
 <tr><td>Weapons deal their own damage, not a flat 10</td><td><code>set mw.combat.weapon_damage.enabled true</code></td></tr>
 <tr><td>A fighter leans toward a low target (12 hits of 23 with it, 10 of 21 without)</td><td><code>set combat.lean.enabled true</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
+<tr><td>Bows: draw, aim, shoot</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
 <tr><td>Pictures in the save list</td><td><code>set save.thumbnail.on true</code></td></tr>
 <tr><td>Effects on spells and hits; forests to the horizon</td><td>their test scenes, in the list</td></tr>
 </table>
@@ -67,10 +71,9 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
-<li><b>The first job is too hard with a normal character.</b> With 45 health the scripted player dies to the rats. The best try killed two of three. The last one died after entering the storage room with its sword put away; the script now draws first and has not been run again.</li>
+<li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage the script won it once; with the flat 10 it has not.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is not played through.</b> The first smuggler kills a new character in about eight seconds and holding the guard did not help (BG-436). Once she stopped fighting (BG-435).</li>
-<li><b>Nobody can follow you up many stairs.</b> They rise at 45 degrees, where people's walking map ends. The fix is in the next batch (BG-407).</li>
 <li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). Most of the cause is not known.</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees (BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
@@ -82,6 +85,7 @@
 <li>Walking is on Caps Lock because the test scenes use Alt. Lockpicking by hand adds no key.</li>
 <li>Casting is a move like drinking: slow walking only, and being knocked out of it costs no magicka.</li>
 <li>If you choose nothing, you are a Dark Elf Spellsword born under the Lady.</li>
+<li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>

@@ -236,7 +236,7 @@ Ends with: shoot an archer who keeps her distance; cast a fireball that arcs and
 | ID | Deliverable | Crate | Depends | Verify |
 |---|---|---|---|---|
 | C8a | `Projectile` source: host entity, swept segment per tick, gravity/drag, stick, spawn event | `sf_combat`, `sf_combat_bevy` | C0c, S5 | no tunnelling at 100 m/s; stuck arrow persists |
-| C8b | Ranged sheet: draw/charge window (`MoveSpec.draw`: named by the adapter spec, absent today, `sf_combat/src/sheet.rs:290-305`), aim modes (lock, over-shoulder, crosshair), slowed walk | `sf_combat`, `mw_combat` | C8a, AN33 (ranged keys) | exact charge; owner CB-12 |
+| C8b | [~] bows merged 2026-12-23, off (`mw.combat.ranged.enabled`). Ranged sheet: draw/charge window (`MoveSpec.draw`: named by the adapter spec, absent today, `sf_combat/src/sheet.rs:290-305`), aim modes (lock, over-shoulder, crosshair), slowed walk | `sf_combat`, `mw_combat` | C8a, AN33 (ranged keys) | exact charge; owner CB-12 |
 | C8c | `Area` and `Beam` sources: ground reticle, overlap with falloff + LOS | `sf_combat` | C8a | exact falloff |
 | C8d | Cast action: upper-body Morrowind `SpellCast` clips over locomotion, release tick → `Cast` → C8a/C8c | `sf_combat_bevy`, `mw_combat` | C8c, effects A5b | headless cast lands; owner CB-13 |
 | C8e | Ranged fighters: band with LOS, `ranged` token pool, lead solver | `sf_combat` | C8b, C6a | exact band keeping |
