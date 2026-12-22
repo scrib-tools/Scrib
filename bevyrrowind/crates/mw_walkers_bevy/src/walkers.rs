@@ -166,7 +166,7 @@ impl GroundProbe for MwGround {
 /// The walkers' ground runs on physics (`PhysicsProbe` over the active
 /// world: statics, terrain chunks and props, physics.md "Queries"); false
 /// with `--off physics`, where [`MwGround`]'s `StaticWorld` stays the ground.
-#[derive(Resource, Clone, Copy)]
+#[derive(Default, Resource, Clone, Copy)]
 pub(crate) struct GroundOnPhysics(pub(crate) bool);
 
 /// The ground the mover uses, for the scaffold's own probes and stats.
@@ -1495,7 +1495,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
 /// and [`drive`] on the fixed tick before [`NavSystems::Corridor`] (which turns its `MoveTo` goals
 /// into `MoveIntent`), then [`apply_held_intent`] after it. Shared by [`add`] and the headless
 /// drive tests, so they run the game's schedule.
-fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
+pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     if !app.is_plugin_added::<AiPlugin>() {
         app.add_plugins(AiPlugin::default());
     }
@@ -1504,6 +1504,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         report: None,
     })
     .insert_resource(WanderVocab(vocab))
+    .init_resource::<MwGround>()
+    .init_resource::<GroundOnPhysics>()
     .init_resource::<AiExecSettings>()
     .init_resource::<WanderSettings>()
     .init_resource::<AiExecTick>()

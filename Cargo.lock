@@ -6006,6 +6006,7 @@ dependencies = [
  "mw_actors",
  "mw_ai",
  "mw_anim",
+ "mw_bake",
  "mw_base",
  "mw_boot_bevy",
  "mw_combat",

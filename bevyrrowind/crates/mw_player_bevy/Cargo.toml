@@ -108,6 +108,8 @@ sf_level.workspace = true
 # A seated walker's corridor (the promotion of a sitter).
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
+# The followers' door test: the navmesh regions of the walkers.
+mw_bake.workspace = true
 sf_mods.workspace = true
 # The avatar feed test: a tiny graph from the fixture skeleton.
 sf_anim.workspace = true

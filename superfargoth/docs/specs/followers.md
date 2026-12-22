@@ -191,6 +191,10 @@ holds. The host re-aims the path only once the leader moved on. As built: `stand
 0.5, `reaim_m` 1, `reaim_share` 0.1, `face_deg` 45 (sources on the tunables, `sf_ai_bevy/src/follow.rs`). `run_m` below is a
 distance to a slot: AI38 takes it over with the slots.
 
+**A fighter as built:** a follower or an escort the host made an action character (near a drawn weapon) and that has no fight goes
+on under its directive: the same walk, its intent steered into its own commands (`sf_ai_bevy::fighter`, `AiWalks`). It stays a body a
+swing can strike, and a fight takes over the tick it starts.
+
 **Through doors as built:** the game moves followers near the leader at the fade's cut, not by a walk: `StartTravel::party` says
 whether a travel takes them, the host takes each body out of its cell (`Streaming::despawn_from`), keeps it at the landing and
 brings it in there under the black screen, on a clear navmesh spot behind or beside the leader. Never as tier 0, which gets a body

@@ -21,7 +21,8 @@
 //! - **The end** (:174-191): its hours are the directive's `Limit`; at its end point
 //!   ([`mw_ai::packages::PackageExtra::FollowUntil`], a script's in [`FollowEnds`]), within the distance it stands from the leader, it is finished.
 //!
-//! A flyer (or any actor without a corridor) does not follow: the routine keeps it.
+//! A follower near a drawn weapon is a fighter ([`AiWalks`]) and follows on as one until it has a fight of its own; a leader
+//! may be one as well. A flyer (or any actor without a corridor) does not follow: the routine keeps it.
 
 use std::collections::BTreeMap;
 
@@ -32,9 +33,10 @@ use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
 use sf_ai::follow::{EscortTuning, FollowPace, FollowTuning, follow_speed, follow_step};
 use sf_ai::{DirectiveId, yaw_toward};
-use sf_ai_bevy::{AiActor, AiEscortSettings, AiFollowSettings};
+use sf_ai_bevy::body::{AiBody, loco};
+use sf_ai_bevy::{AiActor, AiEscortSettings, AiFollowSettings, AiWalks};
 use sf_controller::{Gait, LocomotionIntent, wrap_angle};
-use sf_controller_bevy::{Avoider, Dormant, Held, MoveIntent, Mover, MoverMode};
+use sf_controller_bevy::{Avoider, Dormant, Held, MoveIntent, MoverMode};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_interaction_bevy::sf_interaction::performer::Channel;
@@ -116,7 +118,7 @@ pub(crate) struct Leaders<'w, 's> {
     settings: Option<Res<'w, AiFollowSettings>>,
     escort: Option<Res<'w, AiEscortSettings>>,
     players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
-    others: Query<'w, 's, (&'static AiActor, &'static Mover, &'static ActorSpace)>,
+    others: Query<'w, 's, (&'static AiActor, AiBody, &'static ActorSpace)>,
     ends: Option<Res<'w, FollowEnds>>,
     /// How many followers have set off.
     set_off: Local<'s, u64>,
@@ -148,8 +150,9 @@ impl Leaders<'_, '_> {
             let body = self.players.iter().next()?;
             return Some(of(active.cloned().unwrap_or_else(mw_world::ids::exterior), body.loco.position, body.loco.motion.velocity));
         }
-        let (_, m, space) = self.others.iter().find(|(a, ..)| a.0 == who)?;
-        Some(of(space.0.clone(), m.loco.position, m.loco.motion.velocity))
+        let (_, body, space) = self.others.iter().find(|(a, ..)| a.0 == who)?;
+        let l = loco(body);
+        Some(of(space.0.clone(), l.position, l.motion.velocity))
     }
 
     /// The end point a script gave the follow `id` of `follower`.
@@ -255,9 +258,10 @@ fn turn(f: &mut Following, s: &Step<'_>, leader: &Leader) {
 /// `FixedUpdate`, after the corridor (which writes an idle intent without a goal): the followers that stand turn to their
 /// leader.
 #[allow(clippy::type_complexity)]
-pub(crate) fn face_leaders(mut followers: Query<(&DirectiveDrive, &WalkerBody, &mut MoveIntent), (Without<Dormant>, Without<Held>)>) {
-    for (drive, body, mut intent) in &mut followers {
-        if let Some(yaw) = drive.following().and_then(|f| f.facing).filter(|_| body.taken(Part::Walk, Channel::Pose).is_none()) {
+pub(crate) fn face_leaders(mut followers: Query<(&DirectiveDrive, &WalkerBody, Has<AiWalks>, &mut MoveIntent), (Without<Dormant>, Without<Held>)>) {
+    for (drive, body, fighter, mut intent) in &mut followers {
+        // What a walker was at says nothing of the fighter it became.
+        if let Some(yaw) = drive.following().and_then(|f| f.facing).filter(|_| fighter || body.taken(Part::Walk, Channel::Pose).is_none()) {
             intent.0 = LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE };
         }
     }

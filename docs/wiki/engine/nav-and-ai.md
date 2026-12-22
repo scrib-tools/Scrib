@@ -82,7 +82,10 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `follow_ends.rs` `FollowEnds`, saved as `mw/follow_ends`, not on the body). A follower minds no crowding or
   tailing by its leader (`personal_space.rs`) and says no Hello. Left
   behind, it stays where it stood (tier 0 knows no place of the player's, so it never jumps there) and walks on once they are back.
-  Through a load door (`follow_doors.rs`): `StartTravel.party` (true for doors and paid trips) has the living followers within
+  Near a drawn weapon a follower is a fighter like everybody (so it can be struck): with no fight of its own `drive_directives` goes on
+  serving its `Follow` or `Escort` (`in_company`), the corridor reads its feet from `sf_nav_bevy::NavBody`, and `AiWalks` has
+  `sf_ai_bevy/src/fighter.rs` `walk_fighters` steer the fighter by its `MoveIntent` (`NpcSteer`, `NpcLook`). A fight takes over at once.
+  Through a load door (`follow_doors.rs`; both kinds of body, `AiBody`): `StartTravel.party` (true for doors and paid trips) has the living followers within
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
   of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
   their body stands beside the player (`mw.ai.follow.door_step_m`). Staying: `stayoutside` (hook `StaysOutside`, answered by

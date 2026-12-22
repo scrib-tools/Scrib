@@ -9,6 +9,8 @@
 //! - **Who** (`OpenMW` `actors.cpp` @ 4e718b50 `getActorsFollowing`, `actionteleport.cpp` 24-83): the living whose stack
 //!   holds a Follow of the player, or of someone who follows them, under nothing but wandering and reactions
 //!   ([`leader_of`]; an escort leads, it does not follow), at most `mw.ai.follow.door_m` from the player.
+//!   A follower near a drawn weapon is a fighter (its body an `ActionBody`): it comes along the same, out as the one body it
+//!   is, in as a walker.
 //! - **Who stays**: one whose script says `stayoutside`, when going inside from the exterior ([`StaysOutside`]); one
 //!   who fights the player, who then gives the fight up.
 //! - **On a trip**: the same, with its [`StartTravel::party`]; [`travel_company`] tells the counter beforehand whom to
@@ -36,6 +38,7 @@ use mw_game_core::doors::ARRIVAL_EYE_M;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
 use sf_ai::{DirectiveKind, DirectiveStack, FaceTarget, PerceptTarget};
+use sf_ai_bevy::body::{AiBody, loco};
 use sf_ai_bevy::{AiActor, AiDirectives, AiHostilities, AiLogical};
 use sf_character_bevy::{CharacterPlacement, Characters};
 use sf_controller_bevy::{Dormant, Mover};
@@ -140,7 +143,7 @@ pub struct Company<'w, 's> {
     stacks: Option<Res<'w, AiDirectives>>,
     players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
     #[allow(clippy::type_complexity)]
-    bodies: Query<'w, 's, (&'static AiActor, &'static CharacterPlacement, &'static Mover, &'static ActorSpace), Without<Dead>>,
+    bodies: Query<'w, 's, (&'static AiActor, &'static CharacterPlacement, AiBody, &'static ActorSpace), Without<Dead>>,
 }
 
 impl Company<'_, '_> {
@@ -155,8 +158,8 @@ impl Company<'_, '_> {
         let who = party_of(ActorKey::player(HOST_KEY), &led)
             .into_iter()
             .filter_map(|key| {
-                let (_, id, mover, space) = self.bodies.iter().find(|(a, ..)| a.0 == key)?;
-                let near = space.0 == from && at.delta_f32(mover.loco.position).length() <= door_m;
+                let (_, id, body, space) = self.bodies.iter().find(|(a, ..)| a.0 == key)?;
+                let near = space.0 == from && at.delta_f32(loco(body).position).length() <= door_m;
                 near.then_some((key, id.0))
             })
             .collect();
@@ -185,7 +188,7 @@ pub fn travel_company(world: &World, company: Company<'_, '_>) -> TravelCompany 
 }
 
 /// Registers the door party on the walkers' schedule.
-pub(crate) fn add(app: &mut App) {
+pub fn add(app: &mut App) {
     app.init_resource::<DoorParty>().init_resource::<FollowDoorSettings>();
     let _door = app.add_tunable(&FOLLOW_DOOR_M).bind_resource(|s: &mut FollowDoorSettings, v| s.door_m = v);
     let _step = app.add_tunable(&FOLLOW_DOOR_STEP_M).bind_resource(|s: &mut FollowDoorSettings, v| s.step_m = v);
@@ -389,7 +392,8 @@ fn bring_in(world: &mut World, streaming: &mut Streaming, spawners: &PlacementSp
         c.out = false;
         return false;
     }
-    if world.get::<Mover>(entity).is_none() {
+    let there = world.entity(entity);
+    if !there.contains::<Mover>() && !there.contains::<ActionBody>() {
         return false;
     }
     let step_m = world.get_resource::<FollowDoorSettings>().copied().unwrap_or_default().step_m;
@@ -422,6 +426,10 @@ fn stand(world: &mut World, entity: Entity, at: WorldPos, yaw: f32) {
         mover.loco.motion.yaw = yaw;
         mover.measured = Vec3::ZERO;
         mover.snap();
+    }
+    // Near a drawn weapon the body may be a fighter's already.
+    if let Some(mut body) = world.get_mut::<ActionBody>(entity) {
+        body.teleport(at, yaw);
     }
     if let Some(mut walker) = world.get_mut::<Walker>(entity) {
         walker.release_held_intent();
