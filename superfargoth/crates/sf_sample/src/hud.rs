@@ -15,6 +15,8 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, UiCssPlugin)).add_systems(Startup, open);
+        crate::list::add(app);
+        crate::talk::add_window(app);
     }
 }
 

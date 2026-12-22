@@ -8,6 +8,10 @@ mod content;
 mod controls;
 mod doors;
 mod hud;
+mod items;
+mod list;
+mod people;
+mod talk;
 mod tunables;
 mod usable;
 mod view;
@@ -30,8 +34,11 @@ use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-pub use content::{BASE, Content};
+pub use content::{BASE, Content, items};
 pub use hud::HudPlugin;
+pub use items::{Belongings, Held, Item, Items, Look, Lying};
+pub use people::{People, Person, Standing};
+pub use talk::{Lines, Story, StorySave};
 pub use tunables::{Feel, TUNABLES};
 pub use view::ViewPlugin;
 
@@ -47,7 +54,7 @@ pub struct ActiveLevel(pub Level);
 pub struct Player;
 
 /// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
-pub struct SamplePlugin(Mutex<Option<(Content, UiKeymap)>>);
+pub struct SamplePlugin(Mutex<Option<(Content, UiKeymap, People, Lines)>>);
 
 impl SamplePlugin {
     /// # Errors
@@ -57,14 +64,17 @@ impl SamplePlugin {
         if content.level.spawn(START).is_none() {
             return Err(format!("level {}: no spawn named `{START}`", content.level.name));
         }
-        Ok(Self(Mutex::new(Some((content, keymap)))))
+        let people = people::people(&content.records);
+        items::check(&content.level, &content.items, &people)?;
+        let lines = Lines::read(&content.records, &content.items, &content.strings)?;
+        Ok(Self(Mutex::new(Some((content, keymap, people, lines)))))
     }
 }
 
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap) = taken.expect("a plugin builds once");
+        let (content, keymap, people, lines) = taken.expect("a plugin builds once");
         app.add_plugins((
             TunablesPlugin,
             EnhancedInputPlugin,
@@ -75,6 +85,8 @@ impl Plugin for SamplePlugin {
         ));
         tunables::add(app);
         usable::add(app, &content);
+        items::add(app, &content.level, content.items);
+        app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
         doors::add(app);
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
@@ -89,7 +101,7 @@ impl Plugin for SamplePlugin {
             .insert_resource(keymap)
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
-            .add_systems(Startup, (collide, spawn_player).chain())
+            .add_systems(Startup, (collide, spawn_player, people::stand).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
     }
 }

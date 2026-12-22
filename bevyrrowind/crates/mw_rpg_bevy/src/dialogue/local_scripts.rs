@@ -135,8 +135,31 @@ pub struct ScriptRegion {
 struct ScriptRef {
     base: String,
     script: Option<String>,
+    class: UseClass,
     cell: RegionCell,
     pos: [f64; 3],
+}
+
+/// What a use of a scripted reference does by default, as its script sees it ([`super::script_uses`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UseClass {
+    /// Nothing: only its script answers.
+    Activator,
+    /// It holds things (containers, actors): a script's `Activate` always opens it.
+    Holder,
+    Other,
+}
+
+impl UseClass {
+    fn of(db: &RecordDb, base: &RecordId) -> Self {
+        if db.get::<Activator>(base).is_some() {
+            Self::Activator
+        } else if base_targetable(db, base) {
+            Self::Holder
+        } else {
+            Self::Other
+        }
+    }
 }
 
 /// Every placed reference whose base has a script, by cell, and every reference a script can
@@ -183,8 +206,8 @@ impl ScriptRefs {
     /// One pass over every cell's references (bases resolved once each).
     pub(super) fn build(db: &RecordDb) -> Self {
         let files: Vec<String> = db.sources().iter().map(|s| s.name.to_ascii_lowercase()).collect();
-        // Per base: its script, and whether it is indexed at all.
-        let mut bases: HashMap<RecordId, (Option<String>, bool)> = HashMap::new();
+        // Per base: its script, whether it is indexed at all, and its use.
+        let mut bases: HashMap<RecordId, (Option<String>, bool, UseClass)> = HashMap::new();
         let mut out = Self::default();
         for (_, cell) in db.iter::<Cell>() {
             for (&(source, refr_index), reference) in &cell.references {
@@ -192,10 +215,10 @@ impl ScriptRefs {
                     continue;
                 }
                 let base = RecordId::new(&reference.id);
-                let (script, indexed) = bases.entry(base.clone()).or_insert_with(|| {
+                let (script, indexed, class) = bases.entry(base.clone()).or_insert_with(|| {
                     let script = base_script(db, &base);
                     let indexed = script.is_some() || base_targetable(db, &base);
-                    (script, indexed)
+                    (script, indexed, UseClass::of(db, &base))
                 });
                 let (true, Some(file)) = (*indexed, files.get(source as usize)) else { continue };
                 let region = if cell.is_interior() {
@@ -210,7 +233,7 @@ impl ScriptRefs {
                 }
                 out.by_base.entry(base.as_str().to_owned()).or_default().push(placement);
                 let pos = mw_world::convert::engine_f64(reference.translation).to_array();
-                let r = ScriptRef { base: base.as_str().to_owned(), script: script.clone(), cell: region, pos };
+                let r = ScriptRef { base: base.as_str().to_owned(), script: script.clone(), class: *class, cell: region, pos };
                 out.refs.insert(placement, r);
             }
         }
@@ -240,6 +263,11 @@ impl ScriptRefs {
     /// The base record id of indexed reference `placement`.
     pub(super) fn base(&self, placement: u128) -> Option<String> {
         self.refs.get(&placement).map(|r| r.base.clone())
+    }
+
+    /// The script id and use class of scripted reference `placement`.
+    pub(super) fn use_of(&self, placement: u128) -> Option<(&str, UseClass)> {
+        self.refs.get(&placement).and_then(|r| Some((r.script.as_deref()?, r.class)))
     }
 
     /// The script id of scripted reference `placement`.

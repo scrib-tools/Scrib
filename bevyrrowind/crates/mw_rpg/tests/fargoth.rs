@@ -274,6 +274,8 @@ impl Host<'_> {
             | ResultEffect::StreamMusic { .. }
             | ResultEffect::Crime(_)
             | ResultEffect::ShowMap { .. }
+            | ResultEffect::Activate { .. }
+            | ResultEffect::ShowRestMenu { .. }
             | ResultEffect::DeathSeen { .. }) => {
                 self.events.push(e);
             }

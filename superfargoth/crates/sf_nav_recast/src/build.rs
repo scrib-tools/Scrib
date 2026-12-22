@@ -19,7 +19,9 @@ use navmesh_rs::recast::{
     self, CompactHeightfield, ContourSet, Heightfield, PolyMesh, PolyMeshDetail,
 };
 use navmesh_rs::{Error, Workspace};
-use sf_nav::{AreaId, AreaTable, BuildConfig, MAX_AREAS, NavError, TileInput};
+use sf_nav::{
+    AreaId, AreaTable, BuildConfig, LinkReport, MAX_AREAS, NavError, PolyFlags, TileInput,
+};
 
 const MAX_EDGE_LEN_M: f32 = 12.0;
 const MAX_SIMPLIFICATION_ERROR: f32 = 1.3;
@@ -29,7 +31,7 @@ const VERTS_PER_POLY: i32 = 6;
 const DETAIL_SAMPLE_CELLS: f32 = 6.0;
 const DETAIL_SAMPLE_MAX_ERROR_CELLS: f32 = 1.0;
 
-fn stage(what: &'static str) -> impl Fn(Error) -> NavError {
+pub(crate) fn stage(what: &'static str) -> impl Fn(Error) -> NavError {
     move |e| NavError::Backend(format!("tile bake, {what}: {e}"))
 }
 
@@ -80,6 +82,7 @@ pub(crate) fn build_tile(
     input: &TileInput,
     cfg: &BuildConfig,
     areas: &AreaTable,
+    report: &mut LinkReport,
 ) -> Result<Vec<u8>, NavError> {
     cfg.validate()?;
     check_input(input, cfg)?;
@@ -176,6 +179,14 @@ pub(crate) fn build_tile(
         .iter()
         .map(|&a| areas.flags(AreaId(a)).bits())
         .collect();
+    *report = crate::links::generate(input, cfg, &mesh)?;
+    let links = &report.links;
+    let ends: Vec<f32> = links
+        .iter()
+        .flat_map(|l| [l.a, l.b])
+        .flat_map(|v| v.to_array())
+        .collect();
+    let kinds: Vec<u32> = links.iter().map(|l| u32::from(l.kind.code())).collect();
     let to_i32 = |n: usize| i32::try_from(n).map_err(|_| stage("tile data")(Error::SizeOverflow));
     detour::create_nav_mesh_data(&NavMeshCreateParams {
         verts: &mesh.verts,
@@ -190,6 +201,13 @@ pub(crate) fn build_tile(
         detail_verts_count: to_i32(detail.verts.len() / 3)?,
         detail_tris: &detail.tris,
         detail_tri_count: to_i32(detail.tris.len() / 4)?,
+        off_mesh_con_verts: &ends,
+        off_mesh_con_rad: &vec![class.radius.max(cs); links.len()],
+        off_mesh_con_flags: &vec![PolyFlags::LINK.bits(); links.len()],
+        off_mesh_con_areas: &vec![class.links.area.0; links.len()],
+        off_mesh_con_dir: &vec![0; links.len()],
+        off_mesh_con_user_id: &kinds,
+        off_mesh_con_count: to_i32(links.len())?,
         tile_x: input.tile_x,
         tile_y: input.tile_z,
         tile_layer: 0,

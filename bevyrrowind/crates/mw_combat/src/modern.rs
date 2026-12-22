@@ -180,7 +180,17 @@ pub struct WeaponStats {
     pub silver: bool,
 }
 
+/// [`sf_combat::ShotPower::traits`]: a normal weapon, a silver one.
+pub const NORMAL: u32 = 1;
+pub const SILVER: u32 = 2;
+
 impl WeaponStats {
+    /// Its [`NORMAL`] and [`SILVER`] bits.
+    #[must_use]
+    pub fn traits(&self) -> u32 {
+        (u32::from(self.normal) * NORMAL) | (u32::from(self.silver) * SILVER)
+    }
+
     /// The record max of a swing type.
     #[must_use]
     pub fn max(&self, t: SwingType) -> f32 {
@@ -400,19 +410,17 @@ pub struct ModernRules {
 impl ModernRules {
     /// The damage multiplier on `ty` for this attacker and defender: armour and resistances (1 without the
     /// defender's stats: its flat absorb is already in the total).
-    fn type_mult(&self, ty: DamageType, attack: Option<&AttackStats>, defend: Option<&DefendStats>) -> f32 {
+    fn type_mult(&self, ty: DamageType, traits: u32, defend: Option<&DefendStats>) -> f32 {
         let Some(d) = defend else { return 1.0 };
         if ty != PHYSICAL {
             return resist_mult(d.resist_of(ty));
         }
         let mut mult = 1.0 - self.params.armour_absorb(d.armor_rating);
-        if let Some(a) = attack {
-            if a.weapon.normal {
-                mult *= resist_mult(d.resist_normal);
-            }
-            if a.weapon.silver && d.werewolf {
-                mult *= self.params.silver_mult;
-            }
+        if traits & NORMAL != 0 {
+            mult *= resist_mult(d.resist_normal);
+        }
+        if traits & SILVER != 0 && d.werewolf {
+            mult *= self.params.silver_mult;
         }
         mult
     }
@@ -426,19 +434,27 @@ impl CombatRules for ModernRules {
     fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
         let attack = self.stats.get(&c.attacker).and_then(|s| s.attack.as_ref());
         let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
-        let swing = SwingType::of_kind(c.kind);
-        let (base, swing) = if let (Some(a), Some(t)) = (attack, swing) {
-            let t = a.weapon.swing(t, self.params.dir_min_frac);
-            (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
-        } else {
-            let natural = self.stats.get(&c.attacker).and_then(|s| s.natural).and_then(|n| {
-                let share = defend.map_or(1.0, |d| self.params.creature_share(n.accuracy, d.evasion));
-                Some(n.damage(c.kind, c.luck)? * share)
-            });
-            (natural.unwrap_or(attacker.offense.attack), swing)
-        };
         let guarded = c.defender_state.guarded;
-        let mut total = base * c.mv * c.strength;
+        // A shot brings its own numbers, whatever its shooter holds or is by now; only a blow asks for the attacker's.
+        let blow = c.shot.unwrap_or_else(|| {
+            let (base, poise) = if let (Some(a), Some(t)) = (attack, SwingType::of_kind(c.kind)) {
+                let t = a.weapon.swing(t, self.params.dir_min_frac);
+                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, self.params.poise_mult(&a.weapon, t))
+            } else {
+                let natural = self.stats.get(&c.attacker).and_then(|s| s.natural).and_then(|n| {
+                    let share = defend.map_or(1.0, |d| self.params.creature_share(n.accuracy, d.evasion));
+                    Some(n.damage(c.kind, c.luck)? * share)
+                });
+                (natural.unwrap_or(attacker.offense.attack), 1.0)
+            };
+            sf_combat::ShotPower {
+                damage: base * c.strength,
+                poise,
+                skill: attack.map_or(1.0, |a| a.skill_term),
+                traits: attack.map_or(0, |a| a.weapon.traits()),
+            }
+        });
+        let mut total = blow.damage * c.mv;
         if defend.is_none() {
             // `StandardRules`' flat absorb, in its order (no stats = exactly its numbers).
             total *= 1.0 - defender.defense.absorb.clamp(0.0, 1.0);
@@ -448,18 +464,15 @@ impl CombatRules for ModernRules {
         }
         let mut damage = DamagePacket::new();
         for &(ty, ratio) in c.damage.parts() {
-            add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, attack, defend)).max(0.0));
+            add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, blow.traits, defend)).max(0.0));
         }
         let health = -packet_sum(&damage);
-        let mult = match (attack, swing) {
-            (Some(a), Some(t)) => self.params.poise_mult(&a.weapon, t),
-            _ => 1.0,
-        };
+        let mult = blow.poise;
         let stamina_share = if defender.vitals.stamina.max > 0.0 { defender.vitals.stamina.cur / defender.vitals.stamina.max } else { 1.0 };
         let push = self.params.push.push(&crate::push::Blow {
             mv: c.mv * c.strength,
             weapon: mult,
-            skill_term: attack.map_or(1.0, |a| a.skill_term),
+            skill_term: blow.skill,
             attacker: self.stats.get(&c.attacker).and_then(|s| s.body),
             defender: self.stats.get(&c.defender).and_then(|s| s.body),
             stamina: stamina_share,
@@ -521,6 +534,7 @@ mod tests {
             side: Side::Front,
             defender_state: DefenderState { guarded, ..DefenderState::default() },
             luck: 0.25,
+            shot: None,
         }
     }
 
@@ -633,6 +647,21 @@ mod tests {
         assert!(out.damage[0].0 == PHYSICAL && close(out.damage[0].1, 1.08));
         let out = r.resolve_contact(&contact("thrust", DamageSplit::single(PHYSICAL), false), &a, &d);
         assert!(close(out.defender.health, -1.35) && close(out.defender.poise, -24.0), "{out:?}");
+    }
+
+    /// A normal shot's own 9 x mv 1.5 replaces the held weapon's numbers and the strength: 13.5 x (1 - 0.4) x resist normal 0.5 = 4.05.
+    #[test]
+    fn a_shot_deals_the_damage_it_left_with() {
+        let (a, d) = fighters();
+        let power = sf_combat::ShotPower { damage: 9.0, poise: 2.0, skill: 1.0, traits: NORMAL };
+        let shot = Contact { shot: Some(power), ..contact("slash", DamageSplit::single(PHYSICAL), false) };
+        let out = rules(sword(), false).resolve_contact(&shot, &a, &d);
+        assert!(close(out.defender.health, -4.05), "{out:?}");
+        // The held weapon's traits and poise are not the shot's.
+        let plain = Contact { shot: Some(sf_combat::ShotPower { traits: 0, ..power }), ..shot };
+        let other = rules(WeaponStats { weight: 90.0, silver: true, ..sword() }, true).resolve_contact(&plain, &a, &d);
+        assert!(close(other.defender.health, -8.1), "neither normal nor silver: {other:?}");
+        assert!(close(other.defender.poise, out.defender.poise) && close(other.push, out.push));
     }
 
     /// 3.6 split 0.75 physical / 0.25 fire: physical 2.7 x 0.6 x 0.5 = 0.81, fire 0.9 x (1 - 0.25) = 0.675

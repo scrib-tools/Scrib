@@ -6,14 +6,17 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sf_camera_bevy::PlayerCamera;
 use sf_coords::WorldPos;
+use sf_level::{MeshData, Shape};
 use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
+use sf_ui_bevy::ScreenStackRes;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::Usables;
-use crate::{ActiveLevel, Feel, HudPlugin, Player};
+use crate::people::Standing;
+use crate::{ActiveLevel, Feel, HudPlugin, Look, Player};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -31,7 +34,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, draw_items, draw_people, hold_cursor));
     }
 }
 
@@ -39,25 +42,39 @@ fn grey(materials: &mut Assets<StandardMaterial>, [r, g, b]: [f32; 3]) -> MeshMa
     MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..default() }))
 }
 
+fn mesh(shape: &Shape) -> Mesh {
+    let data: MeshData = shape.mesh();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, data.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, data.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, data.uvs)
+        .with_inserted_indices(Indices::U32(data.indices))
+}
+
+/// An item as it lies or is held.
+fn draw_items(mut commands: Commands, items: Query<(Entity, &Look), Added<Look>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, look) in &items {
+        commands.entity(entity).insert((Mesh3d(meshes.add(mesh(&look.shape))), grey(&mut materials, look.material.srgb())));
+    }
+}
+
+/// A part of the drawn character.
+#[derive(Component)]
+struct Skin;
+
 /// A drawn object the player can use.
 #[derive(Component)]
 struct Drawn(PlacementId);
 
 fn draw_level(mut commands: Commands, level: Res<ActiveLevel>, usables: Res<Usables>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for (i, object) in level.0.objects.iter().enumerate() {
-        let data = object.mesh();
-        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, data.positions)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, data.normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, data.uvs)
-            .with_inserted_indices(Indices::U32(data.indices));
         let mut drawn = commands.spawn((
             Name::new(object.name.clone().unwrap_or_else(|| format!("object {i}"))),
-            Mesh3d(meshes.add(mesh)),
+            Mesh3d(meshes.add(mesh(&object.shape))),
             grey(&mut materials, object.material.srgb()),
             Transform::from_translation(object.at).with_rotation(object.rotation()),
         ));
-        if let Some(u) = usables.0.iter().find(|u| u.object == i) {
+        if let Some(u) = usables.0.iter().find(|u| u.object == Some(i)) {
             drawn.insert(Drawn(u.placement));
         }
     }
@@ -102,23 +119,39 @@ fn sky_camera(mut commands: Commands, cameras: Query<Entity, With<PlayerCamera>>
 }
 
 /// A capsule of the mover's own size, with a small box for a face; rebuilt when a tunable changes.
-fn draw_player(mut commands: Commands, feel: Res<Feel>, players: Query<Entity, With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let (h, r) = (feel.height, feel.radius);
+fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<Entity, With<Skin>>, players: Query<Entity, With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for part in &old {
+        commands.entity(part).despawn();
+    }
     for player in &players {
-        commands.entity(player).despawn_children().with_children(|body| {
-            let look = grey(&mut materials, sf_level::Material::White.srgb());
-            body.spawn((Mesh3d(meshes.add(Capsule3d::new(r, (h - 2.0 * r).max(0.0)))), look.clone(), Transform::from_xyz(0.0, 0.5 * h, 0.0)));
-            // The face points along the mover's forward, +z.
-            body.spawn((Mesh3d(meshes.add(Cuboid::from_length(r))), look, Transform::from_xyz(0.0, h - r, r)));
-        });
+        let look = grey(&mut materials, sf_level::Material::White.srgb());
+        figure(&mut commands, player, (feel.height, feel.radius), look, &mut meshes);
     }
 }
 
-/// The mouse turns the camera: the window holds the cursor while it has the focus.
-#[allow(clippy::type_complexity)] // system parameters
-fn hold_cursor(mut windows: Query<(&Window, &mut CursorOptions), (With<PrimaryWindow>, Changed<Window>)>) {
+fn draw_people(mut commands: Commands, people: Query<(Entity, &Standing), Added<Standing>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, Standing { person, .. }) in &people {
+        let look = grey(&mut materials, person.material.srgb());
+        figure(&mut commands, entity, (person.height, person.radius), look, &mut meshes);
+    }
+}
+
+/// A capsule with a box for a face, on `body`.
+fn figure(commands: &mut Commands, body: Entity, (h, r): (f32, f32), look: MeshMaterial3d<StandardMaterial>, meshes: &mut Assets<Mesh>) {
+    commands.entity(body).with_children(|body| {
+        body.spawn((Skin, Mesh3d(meshes.add(Capsule3d::new(r, (h - 2.0 * r).max(0.0)))), look.clone(), Transform::from_xyz(0.0, 0.5 * h, 0.0)));
+        // The face points along the mover's forward, +z.
+        body.spawn((Skin, Mesh3d(meshes.add(Cuboid::from_length(r))), look, Transform::from_xyz(0.0, h - r, r)));
+    });
+}
+
+/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen makes the game wait.
+fn hold_cursor(stack: Res<ScreenStackRes>, mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
     for (window, mut cursor) in &mut windows {
-        cursor.grab_mode = if window.focused { CursorGrabMode::Locked } else { CursorGrabMode::None };
-        cursor.visible = !window.focused;
+        let hold = window.focused && !stack.0.pauses_game();
+        if cursor.visible == hold {
+            cursor.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
+            cursor.visible = !hold;
+        }
     }
 }

@@ -613,6 +613,23 @@
       root: Progress,
       fallback: Clip("WeaponOneHand@thrust.small"),
     ),
+    // The bow (C8b; `bow.ron`): bent (`Start`..`Max Attack`), held (the one frame at `Max Attack`) and let go (`Max Attack`..the
+    // section's end; the arrow leaves at `Release`). Another launcher is three more rows with its group.
+    "shoot.bow.draw": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("BowAndArrow@shoot.draw"),
+    ),
+    "shoot.bow.hold": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("BowAndArrow@shoot.hold"),
+    ),
+    "shoot.bow.loose": (
+      graph: "humanoid",
+      root: Progress,
+      fallback: Clip("BowAndArrow@shoot.loose"),
+    ),
     // Rolls: Morrowind has none, so no fallback (a roll without a clip refuses the move).
     "dodge.roll.fwd": (
       graph: "humanoid",
