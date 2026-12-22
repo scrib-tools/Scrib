@@ -1,5 +1,7 @@
 # m2.py: milestone 2, played with keys and mouse only: from New Game to a paid job and back to the same world after a restart.
 # The job is Eydis' rat hunt for the Fighters Guild in Balmora: three rats, 100 gold. PASS or FAIL per step, exit code 1 on a fail.
+# One cheat, the owner's order of 2026-12-22 for the test: the player gets HEALTH through the console after New Game, because a new
+# character does not survive the rats (BG-433, open). A PASS here says nothing about the fight being fair.
 # (The Nerano key of the Thieves Guild needs a trader's tongue: a new character's bribes only make Sovor angrier.)
 #   python bevyrrowind/tools/play/m2.py
 import re, time
@@ -7,12 +9,21 @@ from drive import *
 from m1 import carry_on, facts, new_game, same_world, save_and_quit, to_menu
 import m1, places
 
+HEALTH = 500
 GOLD = re.compile(r"Gold\D*(\d+)")
 m1.DATA = OUT / time.strftime('m2-%m%d-%H%M%S')
 
 
 def gold():
     return next((int(m[1]) for t in facts()['bag'] if (m := GOLD.search(t))), 0)
+
+
+def cheat_health():
+    """Extra health for the scripted player, by the console; the step fails when the game does not answer with the new number."""
+    said = console(f'player->SetHealth {HEALTH}')
+    # A message box still open pauses the game, and the change waits with it.
+    more = lambda: not click('Ok', True, wait=.5) and any('enough' in t for t in console(f'if ( player->GetHealth >= {HEALTH} )\nMessageBox "enough"\nendif'))
+    step(f'CHEAT: the player has {HEALTH} health', until(more, 20), said)
 
 
 def talk(name):
@@ -148,8 +159,10 @@ def ride(operator, town):
 
 
 if __name__ == '__main__':
+    print(f'CHEATED RUN: the player gets {HEALTH} health (BG-433 is open)', flush=True)
     to_menu()
     new_game()
+    cheat_health()
     ride('darvame hleran', 'Balmora')
     enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')
@@ -189,5 +202,5 @@ if __name__ == '__main__':
     save_and_quit()
     carry_on()
     same_world(first)
-    print('milestone 2 PASS')
+    print(f'milestone 2 PASS (cheated: {HEALTH} health)')
     stop()
