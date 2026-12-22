@@ -1,4 +1,4 @@
-// A spell leaves the hand: a short puff of light along the look of the caster. White here: it takes the spell's colour.
+// A spell leaves the hand: a short puff of light the way the caster looks. White here: it takes the spell's colour.
 // (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
 [
   define(kind: "sf.fx.effect", id: "spell_cast", value: (

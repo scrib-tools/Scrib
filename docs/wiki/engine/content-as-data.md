@@ -40,6 +40,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
+| Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works

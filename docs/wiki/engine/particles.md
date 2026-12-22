@@ -3,7 +3,7 @@
 ## What it does
 
 A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
-only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`), and nothing asks for an effect yet.
+only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells ask for effects; weapon hits and splashes do not yet.
 
 ## How it works
 
@@ -19,6 +19,21 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   `fx.max_instances` or `fx.max_particles` the smallest and farthest go.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
+### Spells
+
+`bevyrrowind/crates/mw_rpg_bevy/src/cast/fx.rs` asks, from `sf.fx.spell` records (`base/records/spell_fx.ron`), one per magic effect by its
+key; a field left out takes the `default` record's, `"none"` plays nothing (`SpellFx::effect`, `superfargoth/crates/sf_fx/src/spell.rs:57`).
+Tint: the magic effect's colour. The first entry of the spell speaks for cast, trail and burst.
+
+| Field | When | Where |
+|---|---|---|
+| `cast` | the cast goes off or fizzles, not when refused (OpenMW plays it before the roll) | the right hand; without a drawn rig where a bolt leaves, at the body's front |
+| `trail` | a bolt gets its look (model or ball) | follows it, ends with it |
+| `burst` | a bolt strikes a body or the world; not run out, not cleared | the impact, along the normal, as large as the area in metres (at least 1) |
+| `hit` | `EffectEvent::Applied` of a spell, power or item cast (`class`); once per effect, body and tick | the middle of the body |
+
+`cast`, `burst` and `hit` must be effects that end by themselves.
+
 ## Bevy features used
 
 `bevy_hanabi` 0.20 (compute and render), shared with the falls' spray ([water bodies](water-bodies.md)).
@@ -32,6 +47,8 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
 
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
+- Spells: only the player casts so far; an NPC's cast would show by itself once it goes through `EffectOp::Cast`. In first person `cast`
+  plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

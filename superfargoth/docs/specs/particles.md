@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; slice 2 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; slices 2, 3 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only: gameplay never
 reads it; clients play it from events.
 
@@ -67,9 +67,10 @@ Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the leve
 
 ## Who asks
 Kinds in `sf_fx`; no own record = id `default`.
-- **`sf.fx.spell`**, id = effect key as in `projectiles.ron` (D: `MGEF` stays untouched): `cast`, `trail`, `burst`, `hit`. New
-  `R/fx.rs`: cast at `R/readied.rs:256`; trail follows the look, `R/bolt_look.rs:213`; burst on `ProjectileEnded` (as `land`, `R/bolts.rs`;
-  `World`, `Character` only; size `burst_m`); hit on `EffectEvent::Applied`. Tint = `presentation.colour`.
+- **`sf.fx.spell`** (built, `R/fx.rs`), id = magic effect key as in `projectiles.ron`: `cast`, `trail`, `burst`, `hit`; per field own,
+  else default; `"none"` = nothing. Tint = its colour. (D) Cast also on a fizzle, not a refusal: OpenMW plays it before the roll
+  (`character.cpp:1590`, roll `spellcasting.cpp:343`). (D) Struck body: burst and hit, two pictures; OpenMW: hit alone without an area
+  (`:51`). Hit: `Applied.class` cast, power, item.
 - **`FeelPatch.vfx`** (exists: `sf_combat/src/feel.rs:261`; per class, tier, material) = effect id. `HitFeelCue`
   (`sf_combat_bevy/src/feel.rs:97`), read in `mw_player_bevy/src/hit_feel.rs:144`.
 - **`sf.fx.surface`**, id = surface name: `hit`. Later: no `SurfaceId` yet.
@@ -78,7 +79,7 @@ Kinds in `sf_fx`; no own record = id `default`.
 
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (real renderer, llvmpipe too).
-3. **Spells** (after C8c): `cast_trail_burst_ask_once`, `own_record_then_default`, `expired_flight_bursts_nothing`.
+3. **Spells**: built; `R/fx_tests.rs`.
 4. **Hits**: `feel_row_picks_the_effect`, `guard_uses_its_material`. Along attacker to defender.
 5. **Splashes**: `one_splash_per_entry`, `harder_is_bigger`.
 6. **Level** `particles`: a stand per effect, switch `fx.enabled`; `every_shipped_effect_is_on_a_stand`.
