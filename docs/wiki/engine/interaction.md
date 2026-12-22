@@ -166,7 +166,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
   script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Handlers / Gates / Default`
   (`Update`, after the script slot) gather the rest, let a game's own handler take the uses it answers itself
-  (`PendingUses::take_handled`: no approval, no refusal; no game handler uses it yet), let gate systems refuse, and
+  (`PendingUses::take_handled`: no approval, no refusal; Morrowind's: `mw_rpg_bevy/src/dialogue/script_uses.rs`), let gate systems refuse, and
   write one `UseApproved` or `UseRefused` each (`activate.rs` `finish`). A script's own `Activate` enters at the gates, never the scripts.
   Verb defaults read `UseApproved` after `ActivationSystems::Default`.
 - **Seats.** `seat_requests` (`seat.rs:388`, `Update`) turns an approved pose use into a claim request;
