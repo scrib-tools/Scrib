@@ -1,0 +1,172 @@
+//! Talking: walked up to, asked, answered with a choice that takes and gives, remembered; one more person, topic and choice.
+
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use sf_records::{RecordFormat, apply_record_file};
+use sf_rpg::rules::DialogueTick;
+use sf_sample::{Belongings, Standing, Story, StorySave};
+use sf_ui_screens::DialogueScreen;
+
+use super::*;
+
+const WALK: KeyCode = KeyCode::CapsLock;
+
+/// The last line, the choices (words, can be picked), the topics.
+type Window = (String, Vec<(String, bool)>, Vec<String>);
+
+impl Run {
+    /// The open window.
+    fn window(&mut self) -> Option<Window> {
+        let world = self.app.world_mut();
+        let mut screen = world.query::<&mut DialogueScreen>().iter_mut(world).next()?;
+        let view = &mut screen.view;
+        let line = view.entries().rev().find_map(|e| if let sf_rpg_ui::EntryKind::Line(l) = &e.kind { Some(l.text()) } else { None });
+        let topics = view.topic_order().to_vec().iter().filter_map(|t| view.topics().get(t).map(|r| r.name.clone())).collect();
+        Some((line.unwrap_or_default(), view.options().iter().map(|o| (o.text(), o.enabled)).collect(), topics))
+    }
+
+    fn line(&mut self) -> String {
+        self.window().expect("the window is open").0
+    }
+
+    fn bag(&self) -> Vec<String> {
+        self.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().map(|s| s.item.to_string()).collect()
+    }
+
+    fn walk_to(&mut self, key: KeyCode, prompt: &str) {
+        assert!(self.until(&[key, WALK], 600, |r| r.prompt() == Some(("E", prompt))), "{:?} at {}", self.prompt(), self.feet());
+    }
+
+    /// A number key as the window reads it: a real key event, pressed and released.
+    fn digit(&mut self, key: KeyCode) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let logical_key = Key::Unidentified(NativeKey::Unidentified);
+            self.app.world_mut().write_message(KeyboardInput { key_code: key, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
+            self.frames(4);
+        }
+    }
+
+    fn pad(&mut self, button: GamepadButton) {
+        let world = self.app.world_mut();
+        let pad = world.query_filtered::<Entity, With<Gamepad>>().iter(world).next().unwrap_or_else(|| world.spawn(Gamepad::default()).id());
+        for down in [true, false] {
+            let mut pad = self.app.world_mut().get_mut::<Gamepad>(pad).expect("a pad");
+            pad.analog_mut().set(button, f32::from(u8::from(down)));
+            if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
+            self.frames(5);
+        }
+    }
+}
+
+fn with(placed: &str, records: &str) -> Content {
+    let mut content = Content::load("start").expect("the sample's files load");
+    let text = BASE.text("assets/levels/start.ron").replacen("placed: [", &format!("placed: [{placed}"), 1);
+    content.level = Level::parse(&text).expect("the level parses");
+    let source = content.records.add_source("test", &[]);
+    let read = apply_record_file(&mut content.records, source, records, RecordFormat::Ron).expect("the records parse");
+    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    content
+}
+
+#[test]
+fn a_stone_is_given_to_her_for_a_plank_and_she_remembers() {
+    let mut run = Run::start();
+    run.walk_to(KeyCode::KeyD, "Talk to Ann");
+    run.until(&[KeyCode::KeyD, WALK], 240, |_| false);
+    assert!(run.feet().x < 4.5, "she lets the character through to {}", run.feet());
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.window(), Some(("Hello. I have not seen you before.".into(), vec![], vec!["The door".into(), "The stone".into()])));
+    let at = run.feet();
+    run.until(&[KeyCode::KeyA], 30, |_| false);
+    run.tap(KeyCode::KeyI);
+    assert_eq!((run.feet(), run.window().is_some()), (at, true), "the game waits");
+    let world = run.app.world_mut();
+    let faces = world.query_filtered::<&Transform, With<Standing>>().single(world).expect("one person").rotation * Vec3::Z;
+    assert!(faces.x < -0.9, "she faces {faces}");
+
+    run.tap(KeyCode::Enter);
+    assert_eq!(run.line(), "It opens both ways. Mind who stands behind it.");
+    run.tap(KeyCode::ArrowDown);
+    run.tap(KeyCode::Enter);
+    let choices = run.window().expect("open").1;
+    assert_eq!(choices, [("[Stone 0/1] Here is a stone for you.".to_owned(), false), ("Maybe later.".to_owned(), true)]);
+    run.digit(KeyCode::Digit1);
+    assert_eq!(run.line(), "There is a stone lying west of here. I could use it.", "a greyed choice does nothing");
+    run.digit(KeyCode::Digit2);
+    assert_eq!(run.line(), "No hurry.");
+    run.tap(KeyCode::Escape);
+    assert_eq!(run.window(), None);
+
+    run.walk_to(KeyCode::KeyA, "Pick up Stone");
+    run.tap(KeyCode::KeyE);
+    run.walk_to(KeyCode::KeyD, "Talk to Ann");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.line(), "Hello again.");
+    run.tap(KeyCode::ArrowDown);
+    run.tap(KeyCode::Enter);
+    run.digit(KeyCode::Digit1);
+    assert_eq!((run.line().as_str(), run.bag()), ("Just right. Take this plank for it.", vec!["sample/plank".to_owned()]));
+
+    // Written as a save writes it and read back, she still knows.
+    let save = run.app.world().resource::<Story>().save(DialogueTick(500));
+    let read = sf_save::decode::<StorySave>(&sf_save::encode(&save)).expect("it is read");
+    assert_eq!(read, save);
+    run.app.insert_resource(Story::load(read, DialogueTick(500)));
+    run.tap(KeyCode::Escape);
+    run.tap(KeyCode::KeyE);
+    run.tap(KeyCode::ArrowDown);
+    run.tap(KeyCode::Enter);
+    assert_eq!(run.window().map(|w| (w.0, w.1.len())), Some(("It holds my papers down. Thank you.".into(), 0)));
+}
+
+/// The pad does it all, and the button that says goodbye does not make the character jump.
+#[test]
+fn the_pad_talks_too() {
+    let mut run = Run::start();
+    run.walk_to(KeyCode::KeyD, "Talk to Ann");
+    run.pad(GamepadButton::West);
+    run.pad(GamepadButton::South);
+    assert_eq!(run.line(), "It opens both ways. Mind who stands behind it.");
+    run.pad(GamepadButton::DPadDown);
+    run.pad(GamepadButton::DPadDown);
+    run.pad(GamepadButton::South);
+    assert_eq!(run.window(), None);
+    assert!(run.grounded(), "it jumped");
+}
+
+/// One more person is a record and a line; one more topic and one more choice are a record each.
+#[test]
+fn a_new_person_topic_and_choice_are_records() {
+    let mut run = Run::new(with(
+        r#"(id: "test/bo", at: (0.0, 0.0, 6.0)),"#,
+        r#"[
+        define(kind: "sample.person", id: "test/bo", value: (name: "Bo", interact: "sample/person", height: 1.5, radius: 0.4)),
+        define(kind: "sf.dialogue.rule", id: "test/hey", value: (concept: Greeting, criteria: ["speaker.id is test/bo"],
+            line: Some((topic: "greeting", response: "hey.")), options: Some("test/hey"))),
+        define(kind: "sf.dialogue.rule", id: "test/well", value: (concept: Topic("well"), criteria: ["speaker.id is test/bo"],
+            line: Some((topic: "well", response: "it is dry.")), effects: [Item(item: "sample/stone", count: 2)])),
+        define(kind: "sf.dialogue.rule", id: "test/ask", value: (concept: Named("option.test/hey"),
+            line: Some((topic: "greeting", response: "and the well?")), then: Some((concept: "ann/fine", who: Speaker)))),
+        ]"#,
+    ));
+    run.frames(120);
+    run.walk_to(KeyCode::KeyW, "Talk to Bo");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.window(), Some(("hey.".into(), vec![("and the well?".into(), true)], vec!["well".into()])), "only what is Bo's");
+    run.digit(KeyCode::Digit1);
+    assert_eq!(run.line(), "No hurry.");
+    run.tap(KeyCode::Enter);
+    assert_eq!((run.line().as_str(), run.bag()), ("it is dry.", vec!["sample/stone".to_owned()]));
+}
+
+#[test]
+fn a_rule_the_sample_cannot_run_is_refused() {
+    let refused = |rest: &str| {
+        let rule = format!(r#"[define(kind: "sf.dialogue.rule", id: "test/x", value: (concept: Greeting, {rest}))]"#);
+        SamplePlugin::new(with("", &rule)).err().is_some_and(|e| e.contains("test/x"))
+    };
+    assert!(!refused(r#"criteria: ["player.item.sample/stone >= 1"]"#));
+    assert!(refused(r#"criteria: ["player.item.test/none >= 1"]"#));
+    assert!(refused(r#"criteria: ["player.mood = 1"]"#));
+    assert!(refused("effects: [Gold(5)]"));
+}
