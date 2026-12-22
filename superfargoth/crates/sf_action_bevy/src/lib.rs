@@ -84,6 +84,7 @@ impl<G: GroundProbe + Resource> Plugin for SfActionPlugin<G> {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(f64::from(TICK_HZ)))
             .init_resource::<ActionTick>()
+            .init_resource::<OtherBodies>()
             .configure_sets(
                 FixedUpdate,
                 (ActionSystems::Sample, ActionSystems::Command, ActionSystems::Step, ActionSystems::Move).chain(),
@@ -545,6 +546,20 @@ fn clip_root(loco: &Locomotion, clip: &ClipOutput) -> RootMotion {
     RootMotion { delta: RootDelta { translation, yaw, tilt: Vec2::ZERO }, drive_weight: 1.0, traversal: false }
 }
 
+/// Standing or walking bodies another mover owns (townspeople, animals): an [`ActionBody`] doesn't walk through them
+/// ([`sf_controller::block_by`]), it slides round. The host fills the list before [`ActionSystems::Move`], every tick, with
+/// the bodies of the space the action bodies are in.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct OtherBodies(pub Vec<OtherBody>);
+
+/// One of the [`OtherBodies`].
+#[derive(Clone, Copy, Debug)]
+pub struct OtherBody {
+    /// The feet.
+    pub position: WorldPos,
+    pub radius: f32,
+}
+
 /// Bodies the mover steps: none awaits ground or is held by a physics layer.
 type Free = (Without<AwaitingGround>, Without<PhysicsHeld>);
 
@@ -555,6 +570,7 @@ type Holding = Or<(With<AwaitingGround>, With<PhysicsHeld>)>;
 fn move_bodies<G: GroundProbe + Resource>(
     time: Res<Time>,
     ground: Option<Res<G>>,
+    others: Res<OtherBodies>,
     mut mover: Local<KinematicMover>,
     mut characters: Query<(&ActionCharacter, &mut ActionBody, Option<&NoClip>), Free>,
     mut waiting: Query<&mut ActionBody, Holding>,
@@ -606,6 +622,7 @@ fn move_bodies<G: GroundProbe + Resource>(
     drop(items);
     drop(ghosts);
     block_actors(&mut bodies, &solid);
+    block_by_others(&mut bodies, &solid, &others.0);
     for (_, body, _) in &mut bodies {
         body.curr = TickPose::of(&body.loco);
     }
@@ -626,15 +643,31 @@ fn block_actors(bodies: &mut [(&ActionCharacter, Mut<'_, ActionBody>, Option<&No
     let mut out = vec![Vec3::ZERO; solid.len()];
     sf_controller::separate_moved(&positions, &radii, &moved, &mut out);
     for (&(i, _), fix) in solid.iter().zip(out) {
-        let len = fix.length();
-        if len < 1e-6 {
-            continue;
-        }
-        let loco = &mut bodies[i].1.loco;
-        let n = fix / len;
-        loco.position = loco.position.offset(fix);
-        loco.motion.velocity -= n * loco.motion.velocity.dot(n).min(0.0);
+        move_back(&mut bodies[i].1.loco, fix);
     }
+}
+
+/// The same against the [`OtherBodies`], which this step doesn't move: only the action body gives way.
+fn block_by_others(bodies: &mut [(&ActionCharacter, Mut<'_, ActionBody>, Option<&NoClip>)], solid: &[(usize, WorldPos)], others: &[OtherBody]) {
+    for &(i, before) in solid {
+        let body = &mut *bodies[i].1;
+        for other in others {
+            let loco = &mut body.loco;
+            let fix = sf_controller::block_by(loco.position, body.params.radius, before.delta_f32(loco.position), other.position, other.radius);
+            move_back(loco, fix);
+        }
+    }
+}
+
+/// Moves a body out of another by `fix` and takes away its velocity into it, as the mover's wall slide does.
+fn move_back(loco: &mut Locomotion, fix: Vec3) {
+    let len = fix.length();
+    if len < 1e-6 {
+        return;
+    }
+    let n = fix / len;
+    loco.position = loco.position.offset(fix);
+    loco.motion.velocity -= n * loco.motion.velocity.dot(n).min(0.0);
 }
 
 #[allow(clippy::needless_pass_by_value)]

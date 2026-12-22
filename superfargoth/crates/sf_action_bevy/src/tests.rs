@@ -579,3 +579,41 @@ fn a_swimming_body_senses_its_depth_and_runs_the_swim_rule() {
     assert!(c.state.body.swimming, "the step sensed the swim");
     assert_eq!(c.state.mov, RuleKey::of("loco.swim"));
 }
+
+/// Walks forward (or stands) for `ticks` with one body of another mover at `other`; where the walker's feet end.
+fn walk_at(other: Vec3, walks: bool, ticks: u32) -> Vec3 {
+    let mut app = app(60);
+    if walks {
+        app.add_systems(FixedUpdate, write_forward.in_set(ActionSystems::Command));
+    }
+    app.insert_resource(OtherBodies(vec![OtherBody { position: WorldPos::ORIGIN.offset(other), radius: 0.3 }]));
+    let e = spawn(&mut app);
+    while app.world().resource::<ActionTick>().0.0 < ticks {
+        app.update();
+    }
+    WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(e).expect("body").loco.position)
+}
+
+#[test]
+fn a_body_of_another_mover_stops_a_walker_and_he_slides_round_it() {
+    let reach = MoverParams::default().radius + 0.3;
+    let free = walk_at(Vec3::new(50.0, 0.0, 0.0), true, 240);
+    let ahead = free.normalize() * 2.0;
+    assert!(free.length() > 4.0, "the walk is long enough: {free}");
+    // Straight ahead: stopped at arm's length of the two radii.
+    let stopped = walk_at(ahead, true, 240);
+    let gap = (ahead - stopped).length();
+    assert!((gap - reach).abs() < 0.02, "stopped {gap} m away, the radii are {reach}");
+    // Off the line: past it, never through it.
+    let aside = ahead + Vec3::Y.cross(ahead).normalize() * 0.2;
+    let past = walk_at(aside, true, 240);
+    assert!(past.length() > 3.0, "stuck at {past}");
+    // On another floor: free.
+    assert!((walk_at(ahead + Vec3::Y * 3.0, true, 240) - free).length() < 1e-3);
+}
+
+#[test]
+fn a_standing_body_is_not_pushed_by_one_that_walked_into_it() {
+    let still = walk_at(Vec3::new(50.0, 0.0, 0.0), false, 60);
+    assert!((walk_at(Vec3::new(0.1, 0.0, 0.1), false, 60) - still).length() < 1e-5);
+}
