@@ -46,6 +46,7 @@ use sf_ai_bevy::link_cross::{LentBody, LinkCrossPlugin};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::{Dormant, Held, Mover};
@@ -228,6 +229,7 @@ fn promote(
             NpcFighter::default(),
             ActionDriven,
             feed,
+            Lockable::of_height(p.height),
         ));
         if let Ok(mut lod) = lods.get_mut(body.body) {
             lod.forced = Some(AnimTier::A0);
@@ -291,10 +293,10 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What makes a walker an action character: all of it goes when it walks again.
-pub(crate) type ActionSet = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+pub(crate) type ActionSet = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable);
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, (Dying, Falls), Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, LentBody);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, (Dying, Falls), Downed, PlayerFeed, PhysicsHandBack, (KnockdownPrimed, Lockable), LentBody);
 
 /// Fighters [`bury`] reads.
 type ToBury = (Entity, &'static Dying, &'static ActionBody, &'static ActionCharacter, Option<&'static Downed>, Has<Falls>);

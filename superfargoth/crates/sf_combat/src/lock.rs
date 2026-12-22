@@ -14,6 +14,13 @@
 use sf_action::{LockRequest, LockSide, TargetId};
 use sf_camera::{BreakReason, Candidate, LockParams, LockTimers, acquire, switch_target};
 use sf_coords::WorldPos;
+use sf_tunables::{Def, Net, Unit, def};
+
+pub const VIEW_BACK: Def<f32> = def!(float "combat.lock.view_back" = 3.2)
+    .range(0.0, 8.0)
+    .unit(Unit::Meters)
+    .help("How far behind the character's eye the lock-on looks from: the third-person camera's distance")
+    .net(Net::Gameplay);
 
 /// What the shell senses for one character's lock this tick.
 #[derive(Clone, Copy, Debug)]

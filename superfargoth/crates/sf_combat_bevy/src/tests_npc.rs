@@ -12,6 +12,7 @@ use sf_combat::tokens::{TokenEventKind, TokenKind};
 use sf_coords::WorldPos;
 
 use crate::npc::{DuelistSteer, FighterIntent, NpcEngage, NpcFightPlugin, NpcSteer, NpcTuning, TacticsBook, TokenLedger, TokenNote};
+use crate::Combatant;
 use crate::tests::{DUMMY, Log, Sheet, app, spawn};
 
 /// The fighter's id (the harness's attacker id 1 never spawns: its script would press for it).
@@ -95,6 +96,43 @@ fn an_engaged_fighter_closes_and_lands_under_its_token() {
     assert!(notes[granted..].iter().any(|n| n.0 == NPC && matches!(n.2, TokenEventKind::Released(_))), "released: {notes:?}");
     let d = feet(&app, npc) - feet(&app, dummy);
     assert!(Vec2::new(d.x, d.z).length() < 2.5, "closed in: {d}");
+}
+
+/// The farthest a standing fighter swings at a standing target from (m, in steps of 0.1), and whether that swing lands: its
+/// table believes in a sweep of 3 m, `blade_m` is the length of the blade in its hand.
+fn swings_from(blade_m: f32, inset: Option<f32>) -> (f32, bool) {
+    let table = TABLE.replace("sweep_m: 0.8", "sweep_m: 3.0").replace("band: Some((0.8, 1.1)), ", "");
+    for dm in (3_u8..=30).rev() {
+        let from = f32::from(dm) / 10.0;
+        let mut app = fight_app(&table);
+        if let Some(m) = inset {
+            app.world_mut().resource_mut::<NpcTuning>().pick.reach_inset_m = m;
+        }
+        spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, from), std::f32::consts::PI);
+        app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.weapon.b.z = blade_m;
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let mut swung = false;
+        for _ in 0..90 {
+            app.update();
+            swung |= matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }));
+        }
+        if swung {
+            return (from, !app.world().resource::<Log>().0.is_empty());
+        }
+    }
+    panic!("it never attacks with {blade_m} m of blade");
+}
+
+/// BG-454: a fighter swings from where the blade in its hand reaches, not from where its table's number says: with a blade
+/// half as long it must stand that much closer, and both land. `combat.npc.pick.reach_inset_m` brings it closer still.
+#[test]
+fn a_fighter_comes_as_close_as_its_own_blade_needs() {
+    let ((long, long_lands), (short, short_lands)) = (swings_from(1.0, None), swings_from(0.5, None));
+    assert!(long_lands && short_lands, "from {long} m: {long_lands}, from {short} m: {short_lands}");
+    assert!((0.35..0.65).contains(&(long - short)), "from {long} m with 1 m of blade, from {short} m with half of it");
+    let (closer, _) = swings_from(1.0, Some(0.4));
+    assert!(closer < long - 0.1, "inset 0.4: from {closer} m, before {long} m");
 }
 
 /// Engaged with nobody, an `NpcSteer` walks it toward its point and nothing is decided or pressed.
