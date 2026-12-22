@@ -50,7 +50,7 @@ use sf_ui::{Layer, SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore, UiSystems};
 use sf_ui_screens::{
     OptionsChange, OptionsEvent, OptionsModel, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
-    ScreenLabels, ScreenSystems,
+    ScreenSystems,
 };
 
 use mw_player_bevy::PlayerMode;
@@ -102,7 +102,7 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (localize_labels, keep_hud, open_pause_menu).chain().after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
+            (keep_hud, open_pause_menu).chain().after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
             (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows, pause_time).chain().after(ScreenSystems::Input),
         ),
     );
@@ -141,40 +141,6 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
         model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
     }
     model
-}
-
-/// The framework strings the game localizes from the builtin mod's Fluent file (English
-/// fallbacks in `ScreenLabels::default`).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<ScreenLabels>) {
-    let Some(localizer) = localizer.filter(DetectChanges::is_changed) else { return };
-    let set = |field: &mut String, key: &str| {
-        if localizer.0.has(key) {
-            *field = localizer.0.format(key, None).into_owned();
-        }
-    };
-    let labels = &mut *labels;
-    set(&mut labels.main_menu, "pause-main-menu");
-    set(&mut labels.pause_level_up, "pause-level-up");
-    set(&mut labels.pause_character, "pause-character");
-    set(&mut labels.pause_magic, "pause-magic");
-    set(&mut labels.pause_rest, "pause-rest");
-    set(&mut labels.death_title, "death-title");
-    set(&mut labels.death_load_recent, "death-load-recent");
-    set(&mut labels.death_choose_save, "death-choose-save");
-    set(&mut labels.confirm_main_menu, "pause-confirm-main-menu");
-    set(&mut labels.restart, "options-restart");
-    set(&mut labels.default, "options-default");
-    set(&mut labels.apply, "options-apply");
-    set(&mut labels.revert, "options-revert");
-    set(&mut labels.confirm_leave, "options-confirm-leave");
-    set(&mut labels.keep, "options-keep");
-    if let Some(t) = localizer.0.template("options-confirm-keep", &["seconds"]) {
-        labels.confirm_keep = t;
-    }
-    if let Some(t) = localizer.0.template("dialogue-interjection", &["skill", "text"]) {
-        labels.interjection = t;
-    }
 }
 
 /// Keeps the HUD screen open (a load clears only the Menu and Modal layers).
@@ -840,7 +806,7 @@ pub(crate) mod tests {
             let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
             app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
             tap(&mut app, KeyCode::Escape);
-            assert_eq!(app.world().resource::<ScreenLabels>().confirm_quit.contains("saved first"), release);
+            assert_eq!(app.world().resource::<sf_ui_screens::ScreenLabels>().confirm_quit.contains("saved first"), release);
             let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
             if !release {
                 // A test level never saves by itself, so it never becomes Continue's save.

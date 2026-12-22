@@ -2603,6 +2603,9 @@ mod options_footer;
 #[path = "tests_options_apply.rs"]
 mod options_apply;
 
+#[path = "tests_stock_words.rs"]
+mod stock_words;
+
 /// A preset driver's choice (levels plus `custom`): steps cycle the levels and skip `custom`,
 /// wrapping; from `custom` right goes to the first level, left to the last; a choice of only
 /// `custom` doesn't step.

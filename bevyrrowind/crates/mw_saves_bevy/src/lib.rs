@@ -62,7 +62,7 @@
 //! - **Save/load screen** (part 2): [`menu`], from the pause menu and the main menu.
 //! - **Continue** (the main menu): `LoadSource::Newest` of any reason. It, quickload and the death screen go past saves that
 //!   do not load, and [`notices`] names the newest of those.
-//! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs), else log.
+//! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs; strings `saves-*`), else log.
 //! - Not yet (leftovers): the load-side identity check and mod diff (S3), a save during dialogue, the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
 
@@ -701,6 +701,7 @@ fn keys(
     load_keys: Query<&ActionEvents, With<Action<QuickLoadAction>>>,
     fade: Option<Res<FadeTransition>>,
     session: Res<SaveSession>,
+    localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
     mut saves: MessageWriter<SaveRequest>,
     mut loads: MessageWriter<LoadRequest>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
@@ -713,7 +714,7 @@ fn keys(
         return;
     }
     if fade.is_some_and(|f| f.is_active()) {
-        notice(toasts.as_deref_mut(), "Can't load during a transition");
+        notice(toasts.as_deref_mut(), &menu::tr(localizer.as_ref().map(|l| &l.0), "saves-cant-load", &[]));
         return;
     }
     // A fresh run: the newest quicksave of any world.
@@ -742,17 +743,18 @@ fn notices(
     calendar: Option<Res<sf_calendar::CalendarView>>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
+    let l = localizer.as_ref().map(|l| &l.0);
     for done in saved.read() {
         match &done.0 {
             Ok(r) => {
                 info!("saved {} ({} B, {} sections)", r.path.display(), r.bytes, r.sections);
                 match r.reason {
-                    SaveReason::Quick => notice(toasts.as_deref_mut(), "Quicksaved"),
-                    SaveReason::Manual => notice(toasts.as_deref_mut(), "Saved"),
+                    SaveReason::Quick => notice(toasts.as_deref_mut(), &menu::tr(l, "saves-done-quick", &[])),
+                    SaveReason::Manual => notice(toasts.as_deref_mut(), &menu::tr(l, "saves-done", &[])),
                     _ => {}
                 }
             }
-            Err(e) => notice(toasts.as_deref_mut(), &format!("Save failed: {e}")),
+            Err(e) => notice(toasts.as_deref_mut(), &menu::tr(l, "saves-failed", &[("error", e.to_string().into())])),
         }
     }
     if let Some(LoadRequest(source)) = asked.read().last() {
@@ -762,14 +764,14 @@ fn notices(
         match &done.0 {
             Ok(r) => {
                 info!("loaded {} (prepare {:?}, apply {:?})", r.path.display(), r.prepare, r.apply);
-                let told = menu::fell_back(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), &r.passed_over, &r.meta);
-                notice(toasts.as_deref_mut(), told.as_deref().unwrap_or("Loaded"));
+                let told = menu::fell_back(l, calendar.as_deref(), &r.passed_over, &r.meta);
+                notice(toasts.as_deref_mut(), &told.unwrap_or_else(|| menu::tr(l, "saves-loaded", &[])));
                 if unread.as_ref().is_some_and(|u| u.0.is_some()) {
                     let text = localizer.as_ref().map_or_else(|| UNREAD_TEXT.to_owned(), |l| l.0.format(UNREAD_TEXT, None).into_owned());
                     notice(toasts.as_deref_mut(), &text);
                 }
             }
-            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), e, *quick)),
+            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(l, calendar.as_deref(), e, *quick)),
         }
     }
 }
@@ -868,6 +870,42 @@ mod tests {
         let told: Vec<_> = app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();
         assert!(told.iter().any(|t| t == "saves-fell-back-damaged"), "{told:?}");
         assert!(newest.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Saved, not saved and loaded are said with the game's strings: a made-up language here, and the builtin file has the lines.
+    #[test]
+    fn a_save_and_a_load_are_told_in_the_games_words() {
+        use sf_ui::{L10nSource, LanguageIdentifier, Localizer};
+        const LINES: &str = "saves-done-quick = zo quick\nsaves-done = zo done\nsaves-loaded = zo loaded\nsaves-failed = zo failed { $error }\n";
+        let builtin = mw_controls_bevy::strings();
+        for key in LINES.lines().filter_map(|l| l.split(' ').next()) {
+            assert!(builtin.0.has(key), "bevyrrowind.ftl has no line {key}");
+        }
+        let locale: LanguageIdentifier = "en".parse().unwrap();
+        let source = L10nSource { mod_id: "made-up".into(), locale: locale.clone(), path: String::new(), text: LINES.into() };
+        let root = temp_root("told");
+        let mut app = bare_app(root.clone());
+        app.init_resource::<GameClock>()
+            .init_resource::<sf_ui_bevy::Toasts>()
+            .insert_resource(sf_ui_bevy::UiLocalizer(Localizer::build(&[locale], &[source], false).0))
+            .add_systems(Update, notices);
+        let told = |app: &mut App| {
+            app.update();
+            app.update();
+            let toasts = std::mem::take(&mut *app.world_mut().resource_mut::<sf_ui_bevy::Toasts>());
+            toasts.queue().visible().iter().map(|t| t.text.clone()).collect::<Vec<_>>()
+        };
+        app.world_mut().write_message(SaveRequest::quick());
+        assert_eq!(told(&mut app), ["zo quick"]);
+        app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+        assert_eq!(told(&mut app), ["zo done"]);
+        app.world_mut().write_message(LoadRequest::latest(Some(SaveReason::Quick)));
+        assert_eq!(told(&mut app), ["zo loaded"]);
+        app.world_mut().resource_mut::<SaveGate>().refuse("why");
+        app.world_mut().write_message(SaveRequest::quick());
+        let failed = told(&mut app);
+        assert!(failed.len() == 1 && failed[0].starts_with("zo failed ") && failed[0].contains("why"), "{failed:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -349,7 +349,7 @@ main-menu-load = Load Game
 main-menu-options = Options
 main-menu-quit = Quit
 
-## Pause menu (sf_ui_screens pause_menu.rs; mw_exterior_bevy pause_menu.rs localizes these):
+## Pause menu (sf_ui_screens pause_menu.rs):
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
 pause-level-up = Level up
@@ -365,7 +365,7 @@ leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
 
-## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
+## Death screen (sf_ui_screens death_screen.rs).
 death-title = You have died
 death-load-recent = Load the most recent save
 death-choose-save = Choose a save
@@ -592,3 +592,97 @@ map-not-baked = This map has not been drawn yet. Close the game and run: bevyrro
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon
+
+# The fixed words of the engine's screens (sf_ui_screens stock_words.rs has each one's id; those not here are with their
+# screen above).
+dialogue-goodbye = Goodbye
+dialogue-journal-updated = Your journal has been updated.
+journal-tab-journal = Journal
+journal-tab-quests = Quests
+journal-tab-topics = Topics
+journal-quests-active = Active
+journal-quests-finished = Finished
+journal-quests-all = All
+book-prev = <
+book-next = >
+keybinds-press = Press an input...
+keybinds-conflict = { $input } is also bound to { $action }.
+keybinds-swap = Swap
+keybinds-unbind = Unbind the other
+keybinds-keep-both = Keep both
+keybinds-cancel = Cancel
+keybinds-reset = Reset
+keybinds-reset-all = Reset all
+keybinds-hold = Hold
+keybinds-toggle = Toggle
+keybinds-unbound = -
+keybinds-kbm = Keyboard / mouse
+keybinds-gamepad = Gamepad
+inventory-split = Split stack
+inventory-split-ok = OK
+inventory-money = Gold
+container-take-all = Take all
+container-take-count = How many?
+container-inventory = Inventory
+saveload-save-title = Save game
+saveload-load-title = Load game
+saveload-save = Save
+saveload-load = Load
+saveload-delete = Delete
+saveload-back = Back
+saveload-yes = Yes
+saveload-new = New save
+saveload-empty = No saves yet.
+saveload-damaged = Unreadable
+saveload-confirm-overwrite = Overwrite "{ $name }"?
+saveload-confirm-delete = Delete "{ $name }"? This cannot be undone.
+pause-title = Paused
+pause-resume = Resume
+pause-save = Save game
+pause-load = Load game
+pause-options = Options
+pause-quit = Quit
+pause-no = No
+main-confirm-quit = Quit the game?
+options-keybinds = Key bindings
+options-on = On
+options-off = Off
+options-reset-page = Reset page
+options-confirm-reset-page = Reset the settings on this page to their defaults?
+service-item = Item
+service-count = Count
+service-price = Price
+trade-buying = Buying
+trade-selling = Selling
+trade-not-traded = not traded
+trade-all-staged = on the bar
+trade-buy-total = Buy
+trade-sell-total = Sell
+service-your-gold = Your gold
+trade-merchant-gold = Merchant
+trade-unlimited = plenty
+trade-you-pay = You pay { $n }
+trade-you-receive = You receive { $n }
+trade-even = Even trade
+trade-gold-after = Gold after: { $n }
+trade-reset = Reset
+trade-accept = Accept
+service-cancel = Cancel
+trade-how-many = How many?
+trade-not-enough-gold = Not enough gold.
+trade-merchant-cant-afford = The merchant can't afford that.
+trade-haggle-refused = The merchant refuses your offer.
+service-refused = The merchant won't do that.
+trade-deal-done = Deal done.
+service-confirm-buy = Buy { $entry } for { $price }?
+service-bought = { $entry } bought for { $price }.
+service-too-expensive = Too expensive
+service-hours = { $n } h
+service-empty = Nothing on offer.
+service-close = Close
+
+# What saving and loading say when they are done (mw_saves_bevy lib.rs).
+saves-done-quick = Quicksaved
+saves-done = Saved
+saves-failed = Save failed: { $error }
+saves-loaded = Loaded

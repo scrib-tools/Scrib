@@ -23,7 +23,7 @@ use sf_rpg::{
 use sf_rpg_ui::{DialogueRequest, DialogueView, OddsEdges, OptionLabels, option_row};
 use sf_ui::Localizer;
 use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
-use sf_ui_screens::{DialogueRequestEvent, DialogueScreen, ScreenLabels, ScreenSystems};
+use sf_ui_screens::{DialogueRequestEvent, DialogueScreen, ScreenSystems};
 
 use crate::Player;
 use crate::items::{Belongings, Items};
@@ -283,12 +283,7 @@ impl Host<'_> {
 }
 
 pub(crate) fn add_window(app: &mut App) {
-    app.add_systems(Startup, |strings: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>| {
-        if let Some(words) = strings.0.text("dialogue-goodbye") {
-            labels.goodbye = words;
-        }
-    })
-    .add_systems(Update, (open, answer).chain().after(ActivationSystems::Default).before(ScreenSystems::Spawn));
+    app.add_systems(Update, (open, answer).chain().after(ActivationSystems::Default).before(ScreenSystems::Spawn));
 }
 
 /// A used person turns to the player, and the window opens.

@@ -1,5 +1,5 @@
-//! Fixed strings of the stock screens, already localized by the app (Fluent ids in the
-//! comments; English fallbacks here).
+//! Fixed strings of the stock screens: the English when no mod words them. Their Fluent ids are the table in
+//! `stock_words.rs`; a new field needs its row there.
 
 use bevy_ecs::prelude::*;
 

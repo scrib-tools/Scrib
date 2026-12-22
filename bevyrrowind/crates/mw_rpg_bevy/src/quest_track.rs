@@ -11,7 +11,7 @@ use sf_rpg_ui::JournalLabels;
 use sf_rpg_ui::tracked_line::{FADE_S, FLASH_S, LINES, TRACKED_LINE, TrackedLine};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::UiLocalizer;
-use sf_ui_screens::{QuestLine, QuestLineSettings, QuestLineView, ScreenLabels, ScreenSystems, TrackAsked};
+use sf_ui_screens::{QuestLine, QuestLineSettings, QuestLineView, ScreenSystems, TrackAsked};
 
 use crate::dialogue::Rpg;
 use crate::stats::MwStats;
@@ -23,7 +23,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<LastShown>()
         .init_resource::<QuestLineView>()
         .init_resource::<QuestLineSettings>()
-        .add_systems(Update, (localize_labels.before(ScreenSystems::Spawn), (track_asked, follow, tell_hud).chain().after(ScreenSystems::Sync)));
+        .add_systems(Update, (track_asked, follow, tell_hud).chain().after(ScreenSystems::Sync));
     let _ = app.add_tunable(&TRACKED_LINE).bind_resource(|s: &mut QuestLineSettings, v| s.shown = TrackedLine::from_choice(v));
     let _ = app.add_tunable(&LINES).bind_resource(|s: &mut QuestLineSettings, v| s.lines = v);
     let _ = app.add_tunable(&FLASH_S).bind_resource(|s: &mut QuestLineSettings, v| s.flash_s = v);
@@ -119,22 +119,6 @@ fn one_line(entry: &str) -> String {
 fn track_asked(mut asked: MessageReader<TrackAsked>, mut rpg: ResMut<Rpg>) {
     for TrackAsked(command) in asked.read() {
         rpg.track(command.clone());
-    }
-}
-
-/// The button's words (English fallbacks in `ScreenLabels::default`).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<ScreenLabels>>) {
-    let (Some(localizer), Some(mut labels)) = (localizer.filter(DetectChanges::is_changed), labels) else { return };
-    let labels = &mut *labels;
-    for (field, key, args) in [
-        (&mut labels.track, "journal-track", &[] as &[&str]),
-        (&mut labels.untrack, "journal-untrack", &[]),
-        (&mut labels.tracked, "journal-tracked", &["quest"]),
-    ] {
-        if let Some(words) = localizer.0.template(key, args) {
-            *field = words;
-        }
     }
 }
 
