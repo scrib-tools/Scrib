@@ -3,11 +3,11 @@
 //! trade session's requests, settled into the world. The trade screen over them is
 //! `trade_screen.rs` (TR2; [`Rpg::trade_quotes`] gives its money and price columns).
 //!
-//! List services (slice A3, training first): opening one lists its rows (`EntriesListed`, kept
+//! List services (training A3, travel A4, repair A6): opening one lists its rows (`EntriesListed`, kept
 //! as an [`OpenList`] and re-sent whenever they change, [`relist_services`]: a sheet stepped
 //! after a purchase); `BuyEntry` on an open list re-checks the row ([`purchase`]) and applies
 //! its effects in order ([`Rpg::apply_service_effects`]: the payment into the provider's pool,
-//! the skill raise, the time passed), then `EntryBought`. The list screen is
+//! the skill raise, the time passed, a stack's condition), then `EntryBought`. The list screen is
 //! `service_list_screen.rs`.
 //!
 //! Net-ready (services.md "Co-op"): [`ServiceRequest`]s in ([`Rpg::service_request`]),
@@ -1012,8 +1012,8 @@ impl Rpg {
     /// [`mw_rpg::mercantile_use`]) and `RaiseStat` (training: `RaiseSkill` from
     /// `IncreaseSource::Training`): stat ops on the player's sheet, the stat looked up by key,
     /// sent with the dialogue's other stat commands. `PassTime`: the player's rest
-    /// (`StatOp::Rest`) and the clocks ([`Rpg::pass_time`]). Teleport, grants and attrs are
-    /// A4-A6.
+    /// (`StatOp::Rest`) and the clocks ([`Rpg::pass_time`]). `SetAttr` (a repaired item's condition):
+    /// an item command. Teleport is travel's own path; grants are A5.
     fn apply_service_effects(
         &mut self,
         talk: &mut Talk,
@@ -1095,7 +1095,12 @@ impl Rpg {
                     debug!("services: only the player rests (OpenMW rests every actor in range)");
                     self.pass_time(hours);
                 }
-                other => debug!("services: effect {other:?} not applied yet (A4-A6)"),
+                ServiceEffect::SetAttr { holder, stack, key, value } => {
+                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }) {
+                        warn!("services: {stack:?} of {holder:?}: {e}");
+                    }
+                }
+                other => debug!("services: effect {other:?} not applied (A5, A7)"),
             }
         }
     }

@@ -1,0 +1,23 @@
+// A flying spell strikes: sparks off what it struck. A spell with an area asks for it as large as its radius in metres (cards,
+// shape and speeds times that), so this file is the burst of about one metre. White here: it takes the spell's colour.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "spell_burst", value: (
+    max_distance_m: 100.0,
+    emitters: [
+      (
+        spawn: Burst(48),
+        shape: Sphere(radius: 0.1),
+        speed: (1.0, 4.0),
+        life_s: (0.2, 0.5),
+        drag: 4.0, // it stops within a metre
+        size_m: [(0.0, 0.08), (1.0, 0.0)],
+        color: [(0.0, (1.0, 1.0, 1.0, 1.0)), (1.0, (0.6, 0.6, 0.6, 0.0))],
+        blend: Add,
+        light: Glow(nits: 600.0, on_screen: 1.0),
+        facing: Velocity, stretch_s: 0.03,
+        capacity: 64,
+      ),
+    ],
+  )),
+]

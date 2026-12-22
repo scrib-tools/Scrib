@@ -19,7 +19,7 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
 
 use super::CastRequest;
-use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, TOUCH_SPELL};
+use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, TARGET_SPELL, TOUCH_SPELL};
 
 pub(super) const HERO: StatOwner = StatOwner::Player(HOST_KEY);
 
@@ -359,4 +359,88 @@ fn a_dead_player_casts_nothing() {
         app.update();
     }
     assert_eq!((stat(&app, hero, "health").1, stat(&app, hero, "magicka").1), (0.0, magicka), "still dead, nothing spent");
+}
+
+/// The readied spell the player sees, and the one the book has.
+fn readied(app: &mut App) -> (Option<RecordId>, Option<RecordId>) {
+    let hero = player(app);
+    let book = app.world().get::<Effects>(hero).unwrap().book.selected().cloned();
+    (app.world().resource::<super::readied::Readied>().source.clone(), book)
+}
+
+fn pick(app: &mut App, spell: &str) {
+    app.world_mut().write_message(super::readied::PickSpell(RecordId::new(spell)));
+    app.update();
+}
+
+/// The window pauses the world: the pick shows at once and is the book's on the first tick after.
+#[test]
+fn a_spell_picked_while_paused_is_readied_at_once_and_selected_on_the_next_tick() {
+    use bevy_time::Virtual;
+    let mut app = app();
+    for spell in [HEAL_SPELL, TOUCH_SPELL, HARM_SPELL] {
+        learn(&mut app, spell);
+    }
+    app.update();
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    app.update();
+    let (_, before) = readied(&mut app);
+    for spell in [HARM_SPELL, TOUCH_SPELL] {
+        pick(&mut app, spell);
+        for _ in 0..5 {
+            assert_eq!(readied(&mut app), (Some(RecordId::new(spell)), before.clone()), "at once, and it stays");
+            app.update();
+        }
+    }
+    app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+    for _ in 0..3 {
+        app.update();
+    }
+    let touch = Some(RecordId::new(TOUCH_SPELL));
+    assert_eq!(readied(&mut app), (touch.clone(), touch), "the last pick");
+}
+
+#[test]
+fn a_target_spell_is_not_picked_while_bolts_are_off() {
+    let mut app = app();
+    for spell in [HEAL_SPELL, TARGET_SPELL] {
+        learn(&mut app, spell);
+    }
+    pick(&mut app, HEAL_SPELL);
+    for unknown_or_flying in [TARGET_SPELL, HARM_SPELL] {
+        pick(&mut app, unknown_or_flying);
+        for _ in 0..3 {
+            app.update();
+        }
+        let heal = Some(RecordId::new(HEAL_SPELL));
+        assert_eq!(readied(&mut app), (heal.clone(), heal), "{unknown_or_flying}");
+    }
+    app.world_mut().resource_mut::<super::bolts::BoltSettings>().enabled = true;
+    pick(&mut app, TARGET_SPELL);
+    assert_eq!(readied(&mut app).0, Some(RecordId::new(TARGET_SPELL)));
+}
+
+#[test]
+fn a_next_spell_press_goes_on_from_a_pending_pick() {
+    use bevy_time::Virtual;
+    use mw_player_bevy::combat::NextSpell;
+    let mut app = app();
+    for spell in [HEAL_SPELL, TOUCH_SPELL, HARM_SPELL] {
+        learn(&mut app, spell);
+    }
+    pick(&mut app, HEAL_SPELL);
+    app.update();
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    pick(&mut app, TOUCH_SPELL);
+    app.world_mut().write_message(NextSpell);
+    app.update();
+    assert_eq!(readied(&mut app).0, Some(RecordId::new(HARM_SPELL)), "after the picked one, not after the book's");
+    // Back to the book's own: the ops that wait must not win.
+    pick(&mut app, HEAL_SPELL);
+    app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+    for _ in 0..3 {
+        app.update();
+    }
+    let heal = Some(RecordId::new(HEAL_SPELL));
+    assert_eq!(readied(&mut app), (heal.clone(), heal));
 }

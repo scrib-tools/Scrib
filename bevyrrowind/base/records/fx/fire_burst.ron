@@ -1,0 +1,37 @@
+// A fire spell strikes: a ball of flame and the smoke it leaves. As large as the spell's area; this file is one metre.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "fire_burst", value: (
+    max_distance_m: 100.0,
+    emitters: [
+      (
+        spawn: Burst(56),
+        shape: Sphere(radius: 0.15),
+        speed: (1.0, 4.0),
+        life_s: (0.25, 0.6),
+        gravity: -0.1,
+        drag: 4.0,
+        size_m: [(0.0, 0.1), (0.3, 0.3), (1.0, 0.0)],
+        color: [(0.0, (1.0, 0.8, 0.4, 1.0)), (0.4, (1.0, 0.3, 0.05, 0.7)), (1.0, (0.3, 0.04, 0.01, 0.0))],
+        blend: Add,
+        light: Glow(nits: 900.0, on_screen: 1.0),
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The smoke, lit by the sun and the sky.
+      (
+        spawn: Burst(10),
+        shape: Sphere(radius: 0.2),
+        speed: (0.2, 0.8),
+        life_s: (0.8, 1.6),
+        gravity: -0.05,
+        drag: 1.5,
+        wind: 0.6,
+        size_m: [(0.0, 0.2), (1.0, 0.7)],
+        color: [(0.0, (0.12, 0.11, 0.1, 0.0)), (0.2, (0.12, 0.11, 0.1, 0.4)), (1.0, (0.2, 0.19, 0.18, 0.0))],
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+]

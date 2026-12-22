@@ -1,0 +1,24 @@
+// Behind a flying fire spell: flame that thins out, in its own colours.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "fire_trail", value: (
+    max_distance_m: 80.0,
+    emitters: [
+      (
+        spawn: PerMetre(18.0),
+        shape: Sphere(radius: 0.06),
+        speed: (0.1, 0.6),
+        life_s: (0.2, 0.6),
+        gravity: -0.1,
+        drag: 2.0,
+        wind: 0.3,
+        size_m: [(0.0, 0.12), (0.4, 0.08), (1.0, 0.0)],
+        color: [(0.0, (1.0, 0.75, 0.35, 0.9)), (0.5, (1.0, 0.3, 0.05, 0.6)), (1.0, (0.4, 0.05, 0.01, 0.0))],
+        blend: Add,
+        light: Glow(nits: 700.0, on_screen: 1.0),
+        capacity: 512, // room for 47 m/s
+        inherit_tint: false, // fire keeps its colours
+      ),
+    ],
+  )),
+]

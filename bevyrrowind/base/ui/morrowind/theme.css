@@ -335,6 +335,16 @@
     color: var(--mw-disabled);
 }
 
+/* A row nothing would come of now (a spell that cannot be cast): quiet, and still lit by the mouse and the focus. */
+.sf-sheet-row.muted {
+    color: var(--mw-disabled);
+
+    &:hover,
+    &:focus-visible {
+        color: var(--mw-normal-over);
+    }
+}
+
 /* ---------------------------------------------------------------- message boxes */
 
 #sf-message-box {
@@ -503,4 +513,22 @@
 
 .sf-carry-arrow.worse {
     -bevy-image-color: var(--quiet-worse);
+}
+
+/* ---------------------------------------------------------------- map
+   Land nobody explored is blank paper: lighter than any land of the painted style (`background` of mw.map.style.painted), so
+   it is not taken for a plain. The names are dark, over the paper and the painted land alike; the text colour of `:root` is
+   made for dark plates. Guess: the owner tunes both by looking. */
+
+:root {
+    --map-cover: rgb(226, 208, 168);
+    --map-ink: rgb(20, 20, 26);
+}
+
+.sf-map-cover {
+    -bevy-image-color: var(--map-cover);
+}
+
+.sf-map-name {
+    color: var(--map-ink);
 }

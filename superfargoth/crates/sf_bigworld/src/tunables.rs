@@ -20,11 +20,73 @@ pub const MESH_SWITCH_PX: Def<f32> = def!(float "bigworld.mesh.switch_px" = 80.0
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const MESH_ENABLED: Def<bool> = def!(bool "bigworld.mesh.enabled" = false)
+    .help("Single trees stand around the camera as meshes while they are at least bigworld.mesh.switch_px pixels tall; off removes them and all their work")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const MESH_MAX_INSTANCES: Def<u32> = def!(count "bigworld.mesh.max_instances" = 16_384)
+    .range(256, 65_536)
+    .unit(Unit::Count)
+    .help("Trees drawn as meshes at the same time, all species together; past it the farthest ones are left out (counter bigworld/overflow)")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const MESH_UPDATE_M: Def<f32> = def!(float "bigworld.mesh.update_m" = 1.0)
+    .range(0.0, 16.0)
+    .unit(Unit::Meters)
+    .help("How far the camera moves before the trees drawn as meshes are picked again; a tree can appear this much late")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const TREES_IN_FLIGHT: Def<u32> = def!(count "bigworld.trees.tiles_in_flight" = 16)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("World tiles whose single trees are placed on worker threads at the same time")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const STAND_IN_TRUNK_WIDTH: Def<f32> = def!(float "bigworld.stand_in.trunk_width" = 0.06)
+    .range(0.0, 0.5)
+    .unit(Unit::Ratio)
+    .help("Trunk width of a tree that has no model of its own, as a share of its crown's width")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const STAND_IN_TRUNK_ALBEDO: Def<[f32; 3]> = def!(float3 "bigworld.stand_in.trunk_albedo" = [0.09, 0.06, 0.04])
+    .range([0.0; 3], [1.0; 3])
+    .unit(Unit::Ratio)
+    .help("Trunk colour (linear RGB) of a tree that has no model of its own")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const AGGREGATE_SWITCH_PX: Def<f32> = def!(float "bigworld.aggregate.switch_px" = 3.0)
     .range(1.0, 16.0)
     .unit(Unit::Pixels)
     .help("A tree keeps its own impostor while its crown is at least this many pixels wide, then only the tile aggregate draws it")
     .source(Source::Industry("Chlorophyll tile proxies past ~1 km, SmartImposter ~3 km"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const AGGREGATE_END_PX: Def<f32> = def!(float "bigworld.aggregate.end_px" = 1.5)
+    .range(0.25, 16.0)
+    .unit(Unit::Pixels)
+    .help("The far forest has fully taken over once a tree's crown is this many pixels wide; from bigworld.aggregate.switch_px down to here trees leave one by one")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const DENSITY_SCALE: Def<f32> = def!(float "bigworld.density_scale" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("Trees per hectare, times what the world asks for; fewer trees are always some of the same ones, none moves. A change measures the far forest again, near to far")
+    .source(Source::Guess)
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
@@ -44,4 +106,133 @@ pub const HYSTERESIS_TILES: Def<u32> = def!(count "bigworld.ring.hysteresis_tile
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&TILE_M, &MESH_SWITCH_PX, &AGGREGATE_SWITCH_PX, &FADE_BAND, &HYSTERESIS_TILES];
+pub const CANOPY_RADIUS_M: Def<f32> = def!(float "bigworld.canopy.radius_m" = 16000.0)
+    .range(2000.0, 64000.0)
+    .unit(Unit::Meters)
+    .help("The far forest reaches this far from the camera; past it the ground is bare")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TEXEL_M: Def<f32> = def!(float "bigworld.canopy.texel_m" = 32.0)
+    .range(4.0, 256.0)
+    .unit(Unit::Meters)
+    .help("Size of the finest far forest cell; rounded so that a world tile holds a power of two of them")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TEXELS: Def<u32> = def!(count "bigworld.canopy.texels" = 128)
+    .range(32, 512)
+    .unit(Unit::Count)
+    .help("Cells along the edge of each far forest level (rounded up to a power of two); every further level is twice as wide")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_ENABLED: Def<bool> = def!(bool "bigworld.canopy.enabled" = false)
+    .help("The ground draws the forest past the last single trees; off keeps what was measured, so switching back is instant")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_BLEND_TEXELS: Def<f32> = def!(float "bigworld.canopy.blend_texels" = 8.0)
+    .range(0.0, 64.0)
+    .unit(Unit::Texels)
+    .help("Width of the soft change from one far forest level to the next coarser one, in cells of the finer level")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TILES_PER_FRAME: Def<u32> = def!(count "bigworld.canopy.tiles_per_frame" = 16)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("World tiles of the far forest uploaded per frame at most; more fills a new place sooner and costs more of a frame")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TILES_IN_FLIGHT: Def<u32> = def!(count "bigworld.canopy.tiles_in_flight" = 32)
+    .range(1, 512)
+    .unit(Unit::Count)
+    .help("World tiles of the far forest measured on worker threads at the same time")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_LIFT: Def<f32> = def!(float "bigworld.canopy.lift" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("How much of its height the far forest raises the ground by; 0 paints it flat on the ground")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_SHADE: Def<f32> = def!(float "bigworld.canopy.shade" = 0.5)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("How strongly far crowns darken each other in a dense stand and under a low sun; 0 is no darkening")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_SHADE_FLOOR: Def<f32> = def!(float "bigworld.canopy.shade_floor" = 0.35)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of the light that reaches the far forest even where its crowns shade each other fully")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_HOTSPOT_DEG: Def<f32> = def!(float "bigworld.canopy.hotspot_deg" = 12.0)
+    .range(0.5, 60.0)
+    .unit(Unit::Degrees)
+    .help("Width of the bright spot of the far forest opposite the sun, where every shadow hides behind its crown")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_ROUGHNESS: Def<f32> = def!(float "bigworld.canopy.roughness" = 0.95)
+    .range(0.1, 1.0)
+    .unit(Unit::Ratio)
+    .help("Roughness of the far forest's surface and of near trees without a model")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const CANOPY_TINT: Def<f32> = def!(float "bigworld.canopy.tint" = 0.25)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("How much the far crowns differ from each other in brightness")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &TILE_M,
+    &MESH_SWITCH_PX,
+    &MESH_ENABLED,
+    &MESH_MAX_INSTANCES,
+    &MESH_UPDATE_M,
+    &TREES_IN_FLIGHT,
+    &STAND_IN_TRUNK_WIDTH,
+    &STAND_IN_TRUNK_ALBEDO,
+    &AGGREGATE_SWITCH_PX,
+    &AGGREGATE_END_PX,
+    &DENSITY_SCALE,
+    &FADE_BAND,
+    &HYSTERESIS_TILES,
+    &CANOPY_RADIUS_M,
+    &CANOPY_TEXEL_M,
+    &CANOPY_TEXELS,
+    &CANOPY_ENABLED,
+    &CANOPY_BLEND_TEXELS,
+    &CANOPY_TILES_PER_FRAME,
+    &CANOPY_TILES_IN_FLIGHT,
+    &CANOPY_LIFT,
+    &CANOPY_SHADE,
+    &CANOPY_SHADE_FLOOR,
+    &CANOPY_HOTSPOT_DEG,
+    &CANOPY_ROUGHNESS,
+    &CANOPY_TINT,
+];

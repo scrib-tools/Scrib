@@ -1,19 +1,30 @@
-//! The character window: full screen and quiet, columns of sections of rows (name, value, a thin progress line) and one
-//! line about the focused row. The app fills [`SheetScreenModel`] and rewrites it when the character changes; the screen
-//! knows no stat and no rule. Up and down move in a column, left and right between columns, a click chooses a row; Back
-//! closes it like any stack screen.
+//! A window of rows, full screen and quiet: columns of sections of rows (name, value, a thin progress line) and a few
+//! lines about the focused row. The app fills [`SheetScreenModel`] and rewrites it when what it shows changes; the screen
+//! knows no stat, no spell and no rule. Up and down move in a column, left and right between columns, the mouse focuses
+//! the row under it. A click or confirm on a row with a `key` sends [`SheetRowChosen`]; the app answers by the model
+//! (`chosen`, `muted`). Back closes it like any stack screen.
 
 use std::collections::HashMap;
 
+use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::CompassOctant;
+use bevy_math::{CompassOctant, Vec2};
+use bevy_picking::Pickable;
+use bevy_picking::events::PointerOver;
+use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
+use sf_ui::ScreenId;
 use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
-use crate::widgets::{ScreenColors, StatBar, button, label, part, relabel, set_label, spawn_bar};
+use crate::widgets::{ScreenColors, StatBar, button, classes, label, part, relabel, set_label, spawn_bar};
 use crate::{is_target, on_target, screen_of};
+
+/// The lines the detail keeps free under the rows, so they stay where they are from row to row.
+const DETAIL_LINES: f32 = 4.0; // tunables: const (UI layout, lines of text)
+/// A line's height in font sizes.
+const LINE_HEIGHT: f32 = 1.2; // tunables: const (UI layout, Bevy's default line height)
 
 /// How a value stands to its base.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,8 +42,14 @@ pub struct SheetRow {
     pub tone: SheetTone,
     /// 0 to 1: the line under the row.
     pub progress: Option<f32>,
-    /// Shown while the row has the focus.
+    /// Shown while the row has the focus; may hold several lines.
     pub detail: String,
+    /// The app's id of the row, sent when it is chosen; empty: the row cannot be chosen.
+    pub key: String,
+    /// The one in use: a mark at its start, class `chosen`.
+    pub chosen: bool,
+    /// Nothing would come of it now: quiet, class `muted`. It can still be chosen: the app says why not.
+    pub muted: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,18 +79,27 @@ pub struct SheetPart {
     pub row: usize,
 }
 
-/// On a screen root: the character window.
+/// A click or confirm on a row that has a key.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SheetRowChosen {
+    pub screen: ScreenId,
+    pub key: String,
+}
+
+/// On a screen root: a window of rows.
 #[derive(Component, Clone, Debug, Default)]
 #[require(Node, UiOwnsFocus)]
 pub struct SheetScreen {
     pub model: SheetScreenModel,
     focus: SheetPart,
+    /// Where the mouse stood when a key or the pad last moved the focus: rows that scroll under it there don't take it.
+    still: Option<Vec2>,
 }
 
 impl SheetScreen {
     #[must_use]
     pub fn new(model: SheetScreenModel) -> Self {
-        Self { model, focus: SheetPart::default() }
+        Self { model, ..Self::default() }
     }
 
     #[must_use]
@@ -85,6 +111,14 @@ impl SheetScreen {
     #[must_use]
     pub fn focused(&self) -> Option<&SheetRow> {
         self.model.rows(self.focus.column).nth(self.focus.row)
+    }
+
+    /// Focuses the row with this key, if there is one.
+    pub fn focus_key(&mut self, key: &str) {
+        let at = (0..self.model.columns.len()).find_map(|column| self.model.rows(column).position(|r| r.key == key).map(|row| SheetPart { column, row }));
+        if let Some(at) = at.filter(|_| !key.is_empty()) {
+            self.focus = at;
+        }
     }
 
     /// One step; clamped, and a column without rows is never entered.
@@ -106,6 +140,7 @@ impl SheetScreen {
 
 struct RowParts {
     button: Entity,
+    mark: Entity,
     value: Entity,
     bar: Option<Entity>,
 }
@@ -126,6 +161,12 @@ impl SheetScreenParts {
     #[must_use]
     pub fn row(&self, part: SheetPart) -> Option<Entity> {
         self.rows.get(&part).map(|r| r.button)
+    }
+
+    /// The mark at the start of a row, visible on the chosen one.
+    #[must_use]
+    pub fn mark(&self, part: SheetPart) -> Option<Entity> {
+        self.rows.get(&part).map(|r| r.mark)
     }
 
     /// The text entity of a row's value.
@@ -155,6 +196,7 @@ pub(crate) fn spawn_sheet_screen(mut commands: Commands, colors: Res<ScreenColor
         let grow = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: Val::Percent(4.0), ..Node::default() };
         let body = commands.spawn((part("sf-sheet-body"), grow, ChildOf(root))).id();
         let detail = commands.spawn((label("sf-sheet-detail", "", &colors), ChildOf(root))).id();
+        commands.entity(detail).insert(Node { flex_shrink: 0.0, min_height: Val::Px(colors.font_size * LINE_HEIGHT * DETAIL_LINES), ..Node::default() });
         commands.entity(root).insert(SheetScreenParts { heading, about, body, detail, rows: HashMap::new(), seen: None });
     }
 }
@@ -174,13 +216,16 @@ fn build(commands: &mut Commands, body: Entity, model: &SheetScreenModel, colors
                 let at = SheetPart { column, row };
                 let button = commands.spawn((button("sf-sheet-row", "", colors), at, ChildOf(holder))).id();
                 commands.entity(button).insert(Node { justify_content: JustifyContent::SpaceBetween, flex_shrink: 0.0, padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() });
+                // After the name (`relabel` writes a row's first child), drawn in the row's left padding.
+                let line = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(2.0), bottom: Val::Px(2.0), width: Val::Px(3.0), ..Node::default() };
+                let mark = commands.spawn((part("sf-sheet-mark"), line, BackgroundColor(colors.text), Visibility::Hidden, Pickable::IGNORE, ChildOf(button))).id();
                 let value = commands.spawn((label("sf-sheet-value", "", colors), ChildOf(button))).id();
                 let bar = view.progress.map(|_| {
                     let bar = spawn_bar(commands, button, "sf-sheet-progress", StatBar { current: 0.0, max: 1.0, kind: String::new() }, colors);
                     commands.entity(bar).insert(Node { position_type: PositionType::Absolute, bottom: Val::Px(0.0), left: Val::Px(8.0), right: Val::Px(8.0), height: Val::Px(2.0), ..Node::default() });
                     bar
                 });
-                rows.insert(at, RowParts { button, value, bar });
+                rows.insert(at, RowParts { button, mark, value, bar });
                 row += 1;
             }
         }
@@ -213,12 +258,15 @@ pub(crate) fn sync_sheet_screen(
             for column in 0..model.columns.len() {
                 for (row, view) in model.rows(column).enumerate() {
                     let Some(at) = parts.rows.get(&SheetPart { column, row }) else { continue };
+                    let plain = if view.muted { colors.unavailable } else { colors.text };
                     let color = match view.tone {
-                        SheetTone::Plain => colors.text,
+                        SheetTone::Plain => plain,
                         SheetTone::Better => colors.better,
                         SheetTone::Worse => colors.worse,
                     };
-                    relabel(&mut commands, at.button, view.name.clone(), colors.text);
+                    commands.entity(at.button).insert(classes("sf-sheet-row", &[("chosen", view.chosen), ("muted", view.muted)]));
+                    commands.entity(at.mark).insert(if view.chosen { Visibility::Inherited } else { Visibility::Hidden });
+                    relabel(&mut commands, at.button, view.name.clone(), plain);
                     set_label(&mut commands, at.value, view.value.clone(), color);
                     if let (Some(bar), Some(current)) = (at.bar, view.progress) {
                         commands.entity(bar).insert(StatBar { current, max: 1.0, kind: String::new() });
@@ -240,15 +288,20 @@ pub(crate) fn sync_sheet_screen(
     }
 }
 
-pub(crate) fn sheet_screen_input(mut navs: MessageReader<UiNavEvent>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
+pub(crate) fn sheet_screen_input(
+    mut navs: MessageReader<UiNavEvent>,
+    mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
+    pointers: Query<(&PointerId, &PointerLocation)>,
+) {
     for nav in navs.read() {
         for (_, mut screen) in screens.iter_mut().filter(|(root, _)| nav.screen == root.0) {
             screen.navigate(nav.direction);
+            screen.still = pointers.iter().find(|(id, _)| id.is_mouse()).and_then(|(_, at)| at.location()).map(|l| l.position);
         }
     }
 }
 
-/// A click or confirm on a row chooses it.
+/// A click or confirm on a row focuses it, and chooses it when it has a key.
 pub(crate) fn on_sheet_part(
     activate: On<Activate>,
     kinds: Query<&SheetPart>,
@@ -256,11 +309,36 @@ pub(crate) fn on_sheet_part(
     roots: Query<&UiScreenRoot>,
     mut screens: Query<&mut SheetScreen>,
     stack: Res<ScreenStackRes>,
+    mut chosen: MessageWriter<SheetRowChosen>,
 ) {
     let Ok(at) = kinds.get(activate.entity).copied() else { return };
     if on_target(activate.entity, &parents, &roots, &stack)
-        && let Some(mut screen) = screen_of(activate.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok())
+        && let Some(root) = screen_of(activate.entity, &parents, |e| screens.contains(e))
+        && let (Ok(mut screen), Ok(id)) = (screens.get_mut(root), roots.get(root))
     {
         screen.focus = at;
+        if let Some(key) = screen.focused().map(|r| &r.key).filter(|k| !k.is_empty()) {
+            chosen.write(SheetRowChosen { screen: id.0.clone(), key: key.clone() });
+        }
+    }
+}
+
+/// The mouse focuses the row it comes over (not a row that scrolls under a mouse at rest).
+pub(crate) fn on_sheet_row_over(
+    over: On<PointerOver>,
+    kinds: Query<&SheetPart>,
+    parents: Query<&ChildOf>,
+    roots: Query<&UiScreenRoot>,
+    mut screens: Query<&mut SheetScreen>,
+    stack: Res<ScreenStackRes>,
+) {
+    let Ok(at) = kinds.get(over.entity).copied() else { return };
+    if on_target(over.entity, &parents, &roots, &stack)
+        && let Some(mut screen) = screen_of(over.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok())
+        && screen.focus != at
+        && screen.still != Some(over.pointer.position)
+    {
+        screen.focus = at;
+        screen.still = None;
     }
 }

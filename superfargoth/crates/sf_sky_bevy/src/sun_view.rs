@@ -99,6 +99,28 @@ pub fn depth_view_anchor() -> (DepthViewAnchor, SyncToRenderWorld) {
     (DepthViewAnchor, SyncToRenderWorld::default())
 }
 
+/// Which part of a redraw a request draws, when its casters are spread over several frames: part 0 clears the target, the
+/// others draw into what is there. The same serial for all of them, in order, one a frame at most; [`SunViewReport`] answers
+/// for the whole redraw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewPart {
+    pub index: u32,
+    pub of: u32,
+}
+
+impl Default for ViewPart {
+    /// The whole redraw.
+    fn default() -> Self {
+        Self { index: 0, of: 1 }
+    }
+}
+
+impl ViewPart {
+    fn last(self) -> bool {
+        self.index + 1 >= self.of
+    }
+}
+
 /// One redraw of an extra sun view (main-world entities).
 #[derive(Clone, Debug)]
 pub struct SunViewRequest {
@@ -108,7 +130,7 @@ pub struct SunViewRequest {
     pub camera: Entity,
     /// Subview index among the light's subviews (cascades use 0..4).
     pub subview: u32,
-    /// The `Depth32Float` target (cleared to 0, reverse Z).
+    /// The `Depth32Float` target (cleared to 0 by the first part, reverse Z).
     pub image: AssetId<Image>,
     /// Target edge in texels.
     pub size: u32,
@@ -116,8 +138,10 @@ pub struct SunViewRequest {
     pub clip_from_world: Mat4,
     /// Casters as `(render entity, main entity)`.
     pub casters: Vec<(Entity, MainEntity)>,
-    /// The host's number for this request, a new one each time: [`SunViewReport`] answers by it.
+    /// The host's number for this redraw, a new one each time: [`SunViewReport`] answers by it.
     pub serial: u64,
+    /// The whole redraw by default.
+    pub part: ViewPart,
 }
 
 impl SunViewRequest {
@@ -378,8 +402,9 @@ fn spawn_view<S: SunViewSource>(
     // Like Bevy's cascades: casters between the light and the near plane still cast.
     let near = frustum.half_spaces[ViewFrustum::NEAR_PLANE_IDX].normal();
     frustum.half_spaces[ViewFrustum::NEAR_PLANE_IDX] = HalfSpace::new(near.extend(f32::INFINITY));
-    let depth_attachment =
-        DepthStencilViewAttachment::new(DepthStencilViews::DepthOnly { depth_view: gpu.texture_view.clone() }, Some(0.0), None);
+    // Without a clear value the pass loads what the parts before drew.
+    let clear = (req.part.index == 0).then_some(0.0);
+    let depth_attachment = DepthStencilViewAttachment::new(DepthStencilViews::DepthOnly { depth_view: gpu.texture_view.clone() }, clear, None);
     let mut entity = commands.spawn((
         ShadowView { depth_attachment, pass_name: S::PASS_NAME.into() },
         ExtractedView {
@@ -424,6 +449,55 @@ enum Missing {
     Pipelines(Vec<CachedRenderPipelineId>),
     /// Drawn, without these casters.
     Casters(Vec<Owed>),
+}
+
+impl Missing {
+    /// Of two parts of a redraw: what has to be there before asking for it again is worth it.
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (view @ Self::View { .. }, _) | (_, view @ Self::View { .. }) => view,
+            (Self::Pipelines(mut a), Self::Pipelines(b)) => {
+                a.extend(b);
+                Self::Pipelines(a)
+            }
+            (pipelines @ Self::Pipelines(_), _) | (_, pipelines @ Self::Pipelines(_)) => pipelines,
+            (Self::Casters(mut a), Self::Casters(b)) => {
+                a.extend(b);
+                Self::Casters(a)
+            }
+            (casters @ Self::Casters(_), Self::Nothing) | (Self::Nothing, casters @ Self::Casters(_)) => casters,
+            (Self::Nothing, Self::Nothing) => Self::Nothing,
+        }
+    }
+
+    /// What the redraw is worth with this missing: a map, or nothing yet.
+    fn capture(&self) -> Capture {
+        match self {
+            Self::Nothing | Self::Casters(_) => Capture::Drawn,
+            Self::View { .. } | Self::Pipelines(_) => Capture::Waiting,
+        }
+    }
+}
+
+/// The redraw [`report_view`] answers for.
+#[derive(Debug, Default)]
+struct Redraw {
+    serial: u64,
+    missing: Missing,
+    /// Parts of it are still to come.
+    open: bool,
+}
+
+impl Redraw {
+    /// Takes in a part and what it missed; what the redraw is worth now.
+    fn take(&mut self, serial: u64, part: ViewPart, missing: Missing) -> Capture {
+        let before = core::mem::take(&mut self.missing);
+        let first = part.index == 0;
+        self.missing = if first || self.serial != serial { missing } else { before.and(missing) };
+        self.serial = serial;
+        self.open = !part.last();
+        if self.open { Capture::Waiting } else { self.missing.capture() }
+    }
 }
 
 /// A light or an anchor.
@@ -510,15 +584,14 @@ fn report_view<S: SunViewSource>(
     views: Query<(Entity, &ExtractedView, Has<SkipRootViewRendering>, Has<PreprocessBindGroups>), With<ShadowView>>,
     phases: Res<ViewBinnedRenderPhases<Shadow>>,
     drawable: Drawable,
-    mut last: Local<(u64, Missing)>,
+    mut last: Local<Redraw>,
 ) {
     let Some(req) = source.request() else {
-        let (serial, missing) = &mut *last;
-        if drawable.arrived(missing) {
-            log::debug!("sun view {}: capture {serial}: something it missed is there", S::PASS_NAME);
-            match core::mem::take(missing) {
+        if !last.open && drawable.arrived(&last.missing) {
+            log::debug!("sun view {}: capture {}: something it missed is there", S::PASS_NAME, last.serial);
+            match core::mem::take(&mut last.missing) {
                 Missing::Casters(_) => report.tell_arrived(),
-                _ => report.tell(*serial, Capture::Redraw),
+                _ => report.tell(last.serial, Capture::Redraw),
             }
         }
         return;
@@ -531,8 +604,8 @@ fn report_view<S: SunViewSource>(
         if let Some((_, _, skipped, _)) = view {
             log::warn!("sun view {}: capture not drawn: in camera list {listed}, skip flag {skipped}", S::PASS_NAME);
         }
-        report.tell(req.serial, Capture::Waiting);
-        *last = (req.serial, Missing::View { image: req.image, light: req.light, camera: req.camera });
+        let missing = Missing::View { image: req.image, light: req.light, camera: req.camera };
+        report.tell(req.serial, last.take(req.serial, req.part, missing));
         return;
     };
     let building: Vec<_> = phase_pipelines(phase).filter(|id| !drawable.settled(*id)).collect();
@@ -541,16 +614,18 @@ fn report_view<S: SunViewSource>(
     let queue = drawable.pending.get(&key);
     let owed: Vec<_> = queue.into_iter().flat_map(|q| &q.current_frame).map(|(_, caster)| drawable.owed(*caster, None)).collect();
     log::debug!(
-        "sun view {}: capture {}: casters {}, still loading {}, pipelines not built {}, preprocessing ready {preprocessed}",
+        "sun view {}: capture {} part {} of {}: casters {}, still loading {}, pipelines not built {}, preprocessing ready {preprocessed}",
         S::PASS_NAME,
         req.serial,
+        req.part.index + 1,
+        req.part.of,
         req.casters.len(),
         owed.len(),
         building.len()
     );
     let drawn = preprocessed && building.is_empty();
-    report.tell(req.serial, if drawn { Capture::Drawn } else { Capture::Waiting });
-    *last = (req.serial, if drawn { Missing::Casters(owed) } else { Missing::Pipelines(building) });
+    let missing = if drawn { Missing::Casters(owed) } else { Missing::Pipelines(building) };
+    report.tell(req.serial, last.take(req.serial, req.part, missing));
 }
 
 #[cfg(test)]
@@ -577,6 +652,23 @@ mod tests {
         assert_eq!(Capture::Drawn.and(Capture::Drawn), Capture::Drawn);
         assert_eq!(Capture::Drawn.and(Capture::Redraw), Capture::Redraw);
         assert_eq!(Capture::Redraw.and(Capture::Waiting), Capture::Waiting);
+    }
+
+    #[test]
+    fn a_redraw_in_parts_is_drawn_when_its_last_part_is() {
+        let part = |index| ViewPart { index, of: 3 };
+        let building = || Missing::Pipelines(Vec::new());
+        let mut r = Redraw::default();
+        assert_eq!([0, 1, 2].map(|i| r.take(1, part(i), Missing::Casters(Vec::new()))), [Capture::Waiting, Capture::Waiting, Capture::Drawn]);
+        // One part whose pipelines were building spoils the redraw, whichever it was.
+        for spoiled in 0..3 {
+            let got = [0, 1, 2].map(|i| r.take(2, part(i), if i == spoiled { building() } else { Missing::Casters(Vec::new()) }));
+            assert_eq!(got, [Capture::Waiting; 3], "part {spoiled}");
+            assert!(matches!(r.missing, Missing::Pipelines(_)) && !r.open);
+        }
+        // Asked again from the first part: the last redraw's faults are gone.
+        assert_eq!([0, 1, 2].map(|i| r.take(3, part(i), Missing::Nothing)), [Capture::Waiting, Capture::Waiting, Capture::Drawn]);
+        assert_eq!(r.take(4, ViewPart::default(), Missing::Nothing), Capture::Drawn, "a whole one");
     }
 
     #[test]

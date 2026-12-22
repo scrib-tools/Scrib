@@ -13,7 +13,7 @@
 //!   `EffectRequest::Touch { target, delivery }` and land on that target with the caster's seed
 //!   (`Delivery::inflict`, one fixed tick later); target entries come back as
 //!   `EffectRequest::Launch` and fly as one bolt, which lands them on whom it hits ([`bolts`]);
-//!   what is seen of it: [`bolt_look`].
+//!   what is seen of it: [`bolt_look`], and its particles, as those of every cast: [`fx`].
 //! - **Outcome** ([`report_casts`]): the player's refused and failed casts are logged; the words on screen are
 //!   [`readied`]'s.
 //! - **Skill use** ([`spell_skill_uses`], `FixedUpdate` after `EffectSystems::Out`): a successful
@@ -49,6 +49,7 @@ use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 
 pub mod bolt_look;
 pub mod bolts;
+pub mod fx;
 pub mod harm;
 pub mod readied;
 
@@ -76,6 +77,7 @@ pub fn add(app: &mut App) {
         .add_systems(FixedUpdate, spell_skill_uses.after(EffectSystems::Out));
     bolts::add(app);
     bolt_look::add(app);
+    fx::add(app);
     harm::add(app);
     readied::add(app);
 }
@@ -267,3 +269,5 @@ mod bolts_tests;
 mod bolts_burst_tests;
 #[cfg(test)]
 mod bolt_look_tests;
+#[cfg(test)]
+mod fx_tests;

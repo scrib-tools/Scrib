@@ -49,7 +49,7 @@ use crate::stats::MwStats;
 
 /// The light of an effect without a colour, sRGB.
 // tunables: const (neutral: a multiplier of nothing)
-const NO_COLOUR: [f32; 3] = [1.0; 3];
+pub(super) const NO_COLOUR: [f32; 3] = [1.0; 3];
 
 pub const LIGHT_RADIUS: Def<f32> = def!(float "magic.bolt.light.radius_m" = 0.94)
     .range(0.0, 20.0)
@@ -106,6 +106,10 @@ pub enum BoltBody {
     Ball,
 }
 
+/// Gives every new bolt its look, in `FixedUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct BoltLooks;
+
 /// What was already warned about: each fault once in a run.
 #[derive(Resource, Clone, Debug, Default)]
 pub(super) struct Warned(pub(super) BTreeSet<String>);
@@ -125,7 +129,7 @@ pub(super) fn add(app: &mut App) {
         .init_resource::<Warned>()
         .register_tunables(TUNABLES)
         .add_message::<ProjectileSpawned>()
-        .add_systems(FixedUpdate, follow_flights.after(CombatSystems::Delivery).run_if(drawable))
+        .add_systems(FixedUpdate, follow_flights.in_set(BoltLooks).after(CombatSystems::Delivery).run_if(drawable))
         .add_systems(RunFixedMainLoop, place.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop))
         .add_systems(Update, replace_failed.run_if(drawable));
     let _ = app.add_tunable(&LIGHT_RADIUS).bind_resource(|s: &mut BoltLookSettings, v| s.light_radius_m = v);
@@ -160,7 +164,7 @@ fn info<'a>(fx: Option<&'a MwEffects>, effect: &EffectKey) -> Option<&'a MwEffec
 }
 
 /// `effect`'s light colour, sRGB 0..=1, or what is missing. Black lights nothing: as good as none.
-fn colour(fx: Option<&MwEffects>, effect: &EffectKey) -> Result<[f32; 3], String> {
+pub(super) fn colour(fx: Option<&MwEffects>, effect: &EffectKey) -> Result<[f32; 3], String> {
     let (r, g, b) = info(fx, effect).map(|i| i.presentation.colour).unwrap_or_default();
     let c = [r, g, b].map(|v| v.clamp(0, 255));
     if c == [0; 3] {

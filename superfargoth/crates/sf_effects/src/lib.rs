@@ -22,6 +22,7 @@ mod active;
 mod book;
 mod def;
 mod op;
+pub mod page;
 mod rules;
 mod save;
 mod standard;

@@ -56,7 +56,7 @@ fn armed() -> (App, Entity) {
 }
 
 /// [`armed`], with `more` in the app.
-fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
+pub(crate) fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
     let sheet_def = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
@@ -75,14 +75,14 @@ fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
     (app, player)
 }
 
-fn frames(app: &mut App, n: usize) {
+pub(crate) fn frames(app: &mut App, n: usize) {
     for _ in 0..n {
         app.update();
     }
 }
 
 /// F, tapped: draws or sheathes (instant clips).
-fn tap_f(app: &mut App) {
+pub(crate) fn tap_f(app: &mut App) {
     hold_key(app, KeyCode::KeyF, true);
     frames(app, 2);
     hold_key(app, KeyCode::KeyF, false);
@@ -90,7 +90,7 @@ fn tap_f(app: &mut App) {
 }
 
 /// A wandering `NPC_` walker `dist` m ahead of the player (+Z), facing it: a dressed root with a mover and its sheet.
-fn walker(app: &mut App, player: Entity, dist: f32) -> Entity {
+pub(crate) fn walker(app: &mut App, player: Entity, dist: f32) -> Entity {
     let feet = app.world().get::<ActionBody>(player).unwrap().loco.position.offset(Vec3::new(0.0, 0.0, dist));
     let cell = app.world_mut().spawn(Transform::IDENTITY).id();
     let body = app.world_mut().spawn(Transform::IDENTITY).id();
@@ -309,7 +309,7 @@ fn health(app: &App, e: Entity) -> f32 {
 }
 
 /// Light presses (one every second) until `n` hits landed on `target` (at most `max_s` s): the landed hits.
-fn strike(app: &mut App, target: Entity, n: usize, max_s: usize) -> Vec<(u32, HitLanded)> {
+pub(crate) fn strike(app: &mut App, target: Entity, n: usize, max_s: usize) -> Vec<(u32, HitLanded)> {
     let attack = action(app, PlayerAction::Button(ActionClass::Light));
     let on = |app: &App| app.world().resource::<Log>().hits.iter().filter(|(_, h)| h.defender == target).count();
     for _ in 0..max_s {

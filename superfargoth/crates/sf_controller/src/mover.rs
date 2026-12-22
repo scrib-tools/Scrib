@@ -1302,6 +1302,25 @@ fn step_over(params: &MoverParams, p: &Pending, h: &GroundHit, feet: WorldPos, d
 fn rise(params: &MoverParams, h: &GroundHit) -> f32 {
     params.step_up - h.distance
 }
+/// Two characters further apart than this vertically are on different floors: they never touch, metres.
+const FLOOR_GAP_M: f32 = 1.5; // tunables: const (a body's height, geometry)
+
+/// How far a body at `position` that moved by `moved` this tick has to go back so that it doesn't walk into a body at
+/// `other` that somebody else moves. At most the distance it went toward the other: one that stood still, or that the other
+/// walked into, is never pushed (into a wall behind it, say).
+#[must_use]
+pub fn block_by(position: WorldPos, radius: f32, moved: Vec3, other: WorldPos, other_radius: f32) -> Vec3 {
+    let delta = position.delta_f32(other);
+    let flat = horizontal(delta);
+    let dist = flat.length();
+    let depth = radius + other_radius - dist;
+    if delta.y.abs() > FLOOR_GAP_M || depth <= 0.0 || dist < 1e-5 {
+        return Vec3::ZERO;
+    }
+    let dir = flat / dist;
+    -dir * depth.min(moved.dot(dir).max(0.0))
+}
+
 /// Pushes overlapping characters apart: the cheap separation that stands
 /// in for actor-to-actor collision until M4. `out[i]` receives a
 /// horizontal correction resolving each overlap half per side. Characters
@@ -1333,7 +1352,7 @@ pub fn separate_moved(positions: &[WorldPos], radii: &[f32], moved: &[Vec3], out
             let reach = radii[i] + radii[j];
             let flat = horizontal(delta);
             let dist = flat.length();
-            if delta.y.abs() > 1.5 || dist >= reach {
+            if delta.y.abs() > FLOOR_GAP_M || dist >= reach {
                 continue;
             }
             // Coincident characters split along X by index, deterministically.

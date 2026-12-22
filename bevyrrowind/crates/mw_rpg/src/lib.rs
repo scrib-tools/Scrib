@@ -25,6 +25,7 @@ mod runner;
 mod script_ai;
 mod script_host;
 mod script_stats;
+mod repair;
 mod services;
 mod state;
 mod stats;
@@ -74,6 +75,7 @@ pub use services::{
 pub use state::NpcStates;
 pub use checks::{DialoguePack, MwSkillCheckRules};
 pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
+pub use repair::{repair_entries, repair_entry, repair_purchase};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
     refusal_label, skill_entry, trainer_skills, training_entries, training_purchase,
@@ -104,6 +106,8 @@ mod tests_script_host;
 mod tests_script_stats;
 #[cfg(test)]
 mod tests_script_ai;
+#[cfg(test)]
+mod tests_repair;
 #[cfg(test)]
 mod tests_services;
 #[cfg(test)]

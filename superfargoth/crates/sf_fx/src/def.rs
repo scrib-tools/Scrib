@@ -1,0 +1,306 @@
+//! The effect record: what a file says ([`EffectDef`]) and what is refused ([`EffectDef::check`]).
+
+use serde::{Deserialize, Serialize};
+use sf_records::{RecordDb, RecordError};
+
+/// Record kind of an effect; the record id is the name it is asked for by.
+pub const KIND: &str = "sf.fx.effect";
+/// The most keys `size_m` and `color` take: what one instance's properties hold.
+pub const MAX_KEYS: usize = 4; // tunables: const (format: the shader's key slots)
+/// The most particles one emitter can have alive.
+pub const MAX_CAPACITY: u32 = 4096; // tunables: const (capacity: the largest slab an emitter gets)
+
+/// Registers [`KIND`] and who asks for effects ([`crate::SPELL_KIND`]) with `db`.
+pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<EffectDef>(KIND)?;
+    db.register_serde::<crate::SpellFx>(crate::SPELL_KIND)
+}
+
+/// One effect (record [`KIND`]): emitters that play together.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectDef {
+    /// Asked for farther than this from the eye, it does not start.
+    #[serde(default = "default_max_distance_m")]
+    pub max_distance_m: f32,
+    pub emitters: Vec<EmitterDef>,
+}
+
+/// One kind of particle of an effect: how it is born, moves and looks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmitterDef {
+    pub spawn: Spawn,
+    #[serde(default)]
+    pub shape: Shape,
+    /// Speed at birth, m/s: from, to.
+    #[serde(default)]
+    pub speed: (f32, f32),
+    /// How long a particle lives, seconds: from, to.
+    pub life_s: (f32, f32),
+    /// Share of gravity; below 0 it rises.
+    #[serde(default)]
+    pub gravity: f32,
+    /// How fast the air takes its speed, 1/s.
+    #[serde(default)]
+    pub drag: f32,
+    /// Share of the wind it goes with (needs `drag`: that is what the wind pulls at).
+    #[serde(default)]
+    pub wind: f32,
+    /// Width over its life: (share of the life 0-1, metres), up to [`MAX_KEYS`].
+    pub size_m: Vec<(f32, f32)>,
+    /// Linear RGB and opacity over its life: (share of the life 0-1, colour), up to [`MAX_KEYS`].
+    pub color: Vec<(f32, [f32; 4])>,
+    #[serde(default)]
+    pub blend: Blend,
+    #[serde(default)]
+    pub light: Light,
+    #[serde(default)]
+    pub facing: Facing,
+    /// [`Facing::Velocity`]: how long the streak is, in seconds of its own way.
+    #[serde(default)]
+    pub stretch_s: f32,
+    /// A picture on the card instead of the round soft one.
+    #[serde(default)]
+    pub texture: Option<String>,
+    /// The most particles alive at once.
+    #[serde(default = "default_capacity")]
+    pub capacity: u32,
+    /// Takes the tint, and the size, of what asked for it.
+    #[serde(default = "yes")]
+    pub inherit_tint: bool,
+    #[serde(default = "yes")]
+    pub inherit_size: bool,
+}
+
+/// When particles are born.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Spawn {
+    /// So many at once, when it starts.
+    Burst(u32),
+    /// So many a second, until it is stopped.
+    Rate(f32),
+    /// So many a metre of its way, until it is stopped.
+    PerMetre(f32),
+}
+
+/// Where particles are born, +Y being the direction the effect was asked for, and which way they leave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Shape {
+    /// At the place itself, to all sides.
+    #[default]
+    Point,
+    /// Within a ball, outward.
+    Sphere { radius: f32 },
+    /// On a disc across the direction, outward along it.
+    Disc { radius: f32 },
+    /// On a disc across the direction, along it to within `angle_deg` (0-180).
+    Cone {
+        #[serde(default)]
+        radius: f32,
+        angle_deg: f32,
+    },
+    /// In a box of these half sizes, along the direction.
+    Box { half: [f32; 3] },
+}
+
+/// How a particle covers what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Blend {
+    /// Over it (smoke, dust, drops).
+    #[default]
+    Blend,
+    /// Added to it (fire, sparks, magic).
+    Add,
+}
+
+/// Where a particle's light comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Light {
+    /// From the sun, the moon and the sky.
+    #[default]
+    Lit,
+    /// Its own (`emitters.md`): on screen `colour × (on_screen + nits × exposure)`.
+    Glow {
+        nits: f32,
+        #[serde(default)]
+        on_screen: f32,
+    },
+}
+
+/// Which way a card is turned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Facing {
+    /// To the eye.
+    #[default]
+    Camera,
+    /// To the eye, drawn out along its way (`stretch_s`).
+    Velocity,
+}
+
+fn default_max_distance_m() -> f32 {
+    60.0 // tunables: const (format default; each effect's value is data)
+}
+
+fn default_capacity() -> u32 {
+    512 // tunables: const (format default; each emitter's value is data)
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Spawn {
+    /// It ends by itself.
+    #[must_use]
+    pub fn is_burst(self) -> bool {
+        matches!(self, Self::Burst(_))
+    }
+}
+
+impl Shape {
+    /// How far from the place a particle can be born.
+    #[must_use]
+    pub fn reach_m(self) -> f32 {
+        match self {
+            Self::Point => 0.0,
+            Self::Sphere { radius } | Self::Disc { radius } | Self::Cone { radius, .. } => radius,
+            Self::Box { half: [x, y, z] } => (x * x + y * y + z * z).sqrt(),
+        }
+    }
+}
+
+impl EffectDef {
+    /// What makes it unplayable, if anything: every reason, each with its emitter.
+    ///
+    /// # Errors
+    /// The reasons, in one line.
+    pub fn check(&self) -> Result<(), String> {
+        let mut wrong = Vec::new();
+        if !(self.max_distance_m.is_finite() && self.max_distance_m > 0.0) {
+            wrong.push(format!("max_distance_m {} must be above 0", self.max_distance_m));
+        }
+        if self.emitters.is_empty() {
+            wrong.push("it has no emitters".to_owned());
+        }
+        for (i, e) in self.emitters.iter().enumerate() {
+            wrong.extend(e.wrong().into_iter().map(|w| format!("emitter {}: {w}", i + 1)));
+        }
+        if wrong.is_empty() { Ok(()) } else { Err(wrong.join("; ")) }
+    }
+
+    /// It ends by itself: nobody has to stop it.
+    #[must_use]
+    pub fn ends(&self) -> bool {
+        self.emitters.iter().all(|e| e.spawn.is_burst())
+    }
+}
+
+impl EmitterDef {
+    fn wrong(&self) -> Vec<String> {
+        let mut wrong = Vec::new();
+        let mut at_least_0 = |name: &str, v: f32| {
+            if !(v.is_finite() && v >= 0.0) {
+                wrong.push(format!("{name} {v} must be 0 or more"));
+            }
+        };
+        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s)] {
+            at_least_0(name, v);
+        }
+        for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s)] {
+            at_least_0(name, from);
+            at_least_0(name, to);
+        }
+        match self.shape {
+            Shape::Point => {}
+            Shape::Sphere { radius } | Shape::Disc { radius } => at_least_0("shape radius", radius),
+            Shape::Cone { radius, angle_deg } => {
+                at_least_0("shape radius", radius);
+                at_least_0("shape angle_deg", angle_deg);
+            }
+            Shape::Box { half } => half.into_iter().for_each(|v| at_least_0("shape half", v)),
+        }
+        if let Light::Glow { nits, on_screen } = self.light {
+            at_least_0("light nits", nits);
+            at_least_0("light on_screen", on_screen);
+        }
+        self.size_m.iter().for_each(|(_, v)| at_least_0("size_m", *v));
+        self.color.iter().flat_map(|(_, c)| c).for_each(|v| at_least_0("color", *v));
+        match self.spawn {
+            Spawn::Burst(0) => wrong.push("spawn: a burst of 0".to_owned()),
+            Spawn::Burst(n) if n > self.capacity => wrong.push(format!("spawn: a burst of {n} does not fit capacity {}", self.capacity)),
+            Spawn::Burst(_) => {}
+            Spawn::Rate(v) | Spawn::PerMetre(v) => {
+                if !(v.is_finite() && v > 0.0) {
+                    wrong.push(format!("spawn {v} must be above 0"));
+                }
+            }
+        }
+        if !self.gravity.is_finite() {
+            wrong.push(format!("gravity {} is no number", self.gravity));
+        }
+        if self.life_s.1 <= 0.0 {
+            wrong.push("life_s must be above 0".to_owned());
+        }
+        for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s)] {
+            if from > to {
+                wrong.push(format!("{name} goes from {from} down to {to}"));
+            }
+        }
+        if matches!(self.shape, Shape::Cone { angle_deg, .. } if angle_deg > 180.0) {
+            wrong.push("shape angle_deg is over 180".to_owned());
+        }
+        for (name, times) in [("size_m", self.size_m.iter().map(|k| k.0).collect::<Vec<_>>()), ("color", self.color.iter().map(|k| k.0).collect())] {
+            if times.is_empty() || times.len() > MAX_KEYS {
+                wrong.push(format!("{name} has {} keys, it takes 1 to {MAX_KEYS}", times.len()));
+            }
+            if !times.iter().all(|t| (0.0..=1.0).contains(t)) || !times.is_sorted() {
+                wrong.push(format!("{name}: its times must rise from 0 to 1"));
+            }
+        }
+        if self.capacity == 0 || self.capacity > MAX_CAPACITY {
+            wrong.push(format!("capacity {} must be 1 to {MAX_CAPACITY}", self.capacity));
+        }
+        if self.texture.as_deref() == Some("") {
+            wrong.push("texture is empty".to_owned());
+        }
+        wrong
+    }
+
+    /// The most particles it will have alive.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // saturates, then capped
+    pub fn most(&self) -> u32 {
+        let wanted = match self.spawn {
+            Spawn::Burst(n) => n,
+            Spawn::Rate(per_s) => (per_s * self.life_s.1).ceil() as u32,
+            // Its speed is not known here.
+            Spawn::PerMetre(_) => self.capacity,
+        };
+        wanted.min(self.capacity)
+    }
+
+    /// The widest a card gets, metres.
+    #[must_use]
+    pub fn widest_m(&self) -> f32 {
+        self.size_m.iter().map(|k| k.1).fold(0.0, f32::max)
+    }
+
+    /// How far from its place of birth a particle can get in its life, by itself: gravity and wind apart.
+    #[must_use]
+    pub fn flies_m(&self) -> f32 {
+        let (speed, life) = (self.speed.1, self.life_s.1);
+        if self.drag > 0.0 { speed / self.drag * (1.0 - (-self.drag * life).exp()) } else { speed * life }
+    }
+
+    /// How far gravity can pull it in its life, metres down.
+    #[must_use]
+    pub fn falls_m(&self) -> f32 {
+        const G: f32 = 9.81; // tunables: const (physics)
+        let (g, k, life) = (G * self.gravity, self.drag, self.life_s.1);
+        // Under a small drag the exact form divides two tiny numbers.
+        if k * life > 1e-2 { g / k * (life - (1.0 - (-k * life).exp()) / k) } else { 0.5 * g * life * life }
+    }
+}

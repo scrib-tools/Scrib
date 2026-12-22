@@ -114,6 +114,8 @@ pub fn add(app: &mut App) {
     app.add_message::<mw_rpg_bevy::level_up::LevelUpAsk>();
     // The character window's (`mw_rpg_bevy::character_sheet`).
     app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
+    // The magic window's (`mw_rpg_bevy::magic_window`).
+    app.add_message::<mw_rpg_bevy::magic_window::MagicOpen>();
 }
 
 fn screens() -> UiRegistry {
@@ -132,6 +134,7 @@ fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Magic));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {
         model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
@@ -153,6 +156,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     set(&mut labels.main_menu, "pause-main-menu");
     set(&mut labels.pause_level_up, "pause-level-up");
     set(&mut labels.pause_character, "pause-character");
+    set(&mut labels.pause_magic, "pause-magic");
     set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
@@ -214,7 +218,11 @@ fn host_pause_menu(
     mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
-    (mut open_level_up, mut open_character): (MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>, MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>),
+    (mut open_level_up, mut open_character, mut open_magic): (
+        MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
+        MessageWriter<mw_rpg_bevy::character_sheet::CharacterOpen>,
+        MessageWriter<mw_rpg_bevy::magic_window::MagicOpen>,
+    ),
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
@@ -249,6 +257,10 @@ fn host_pause_menu(
             PauseChoice::Character => {
                 stack.0.close(PAUSE);
                 open_character.write(mw_rpg_bevy::character_sheet::CharacterOpen);
+            }
+            PauseChoice::Magic => {
+                stack.0.close(PAUSE);
+                open_magic.write(mw_rpg_bevy::magic_window::MagicOpen);
             }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);
@@ -549,7 +561,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -657,6 +669,26 @@ pub(crate) mod tests {
         assert!(!open(&app, CHARACTER) && !paused(&app));
     }
 
+    /// U-P6: the same way in for the magic window. The made-up player's one power is listed and marked as the readied one.
+    #[test]
+    fn the_pause_menu_magic_entry_opens_the_magic_window() {
+        use mw_rpg_bevy::magic_window::MAGIC;
+        let mut app = app_with(|app| {
+            mw_rpg_bevy::stats::add(app, Some(mw_rpg_bevy::effects::test_records::magic_db([])));
+            mw_rpg_bevy::magic_window::add(app);
+        });
+        tap(&mut app, KeyCode::Escape);
+        pick_entry(&mut app, PauseChoice::Magic);
+        assert!(!open(&app, PAUSE) && open(&app, MAGIC));
+        assert_eq!(roots(&mut app, MAGIC), 1);
+        assert!(paused(&app));
+        let model = app.world_mut().query::<&sf_ui_screens::SheetScreen>().single(app.world()).unwrap().model.clone();
+        let rows: Vec<_> = model.columns.iter().flatten().flat_map(|s| &s.rows).collect();
+        assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.chosen)).collect::<Vec<_>>(), [(mw_rpg_bevy::effects::test_records::RACE_POWER, true)]);
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, MAGIC) && !paused(&app));
+    }
+
     #[test]
     fn the_pause_menu_rest_entry_opens_the_rest_screen() {
         let mut app = app_with(mw_rpg_bevy::rest::add);
@@ -754,7 +786,7 @@ pub(crate) mod tests {
         assert!(open(&app, PAUSE) && paused(&app));
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         let mut every = PauseChoice::ALL.to_vec();
-        every.insert(1, PauseChoice::Character);
+        every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic]);
         assert_eq!(screen(&mut app).model.choices(), every);
 
         // Main menu asks, No focused; No stays in game.

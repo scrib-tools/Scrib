@@ -2,7 +2,7 @@
 
 ## What it does
 `M` (pad Select) opens a plain full-screen map: the baked tiles, an arrow where the player is and faces, one mark for a target
-when something supplies it, the names of the places the player discovered. Time keeps running (owner, `map-in-hand.md`). Never seen in the game yet (2026-12-22).
+when something supplies it, the names of the places the player discovered. Land nobody explored is covered. Time keeps running (owner, `map-in-hand.md`). Never seen in the game yet (2026-12-22).
 
 ## How it works
 - **Data and logic, no screen**: `superfargoth/crates/sf_map` (Bevy-free): layers, places, fog grid, pins, `MapView` (camera, visible
@@ -13,6 +13,10 @@ when something supplies it, the names of the places the player discovered. Time 
 - **Screen**: `sf_ui_screens/src/map_screen.rs` `MapScreen`. Tiles come from an app-given `MapTiles`; a loaded coarse tile stands in
   for one still loading (`MapTiles`: `has` is only a question, `load` runs once per wanted tile); at most `map.screen.resident_tiles` are held. Drag or the directions move it, the wheel or the tab actions
   (Q / E, LB / RB) zoom, Escape or B closes. No new keys.
+- **Cover**: `show` hands the player's `RevealGrid` to `MapScreen::set_explored` when `MapRevealRes` changed; `cover_picture` makes a
+  picture of one texel a cell (first row = north, linear sampling) only when the land differs. It lies over the tiles, under the names
+  and marks. Colour: `--map-cover` in `theme.css`. How far one step opens it: `map.reveal.radius_m` (live); how fine:
+  the layer's `reveal_cell_m`, else `map.reveal.cell_m` (read at start).
 - **Places**: `mw_world::map::MapWorld` makes one place per name of the exterior cells (all cells of a town, their box as footprint;
   unnamed cells and interiors are none); `sf.map.place` records join them and win. `map_ui.rs` `index_places` builds `MapBookRes`
   from them once, on the first frame. `follow` writes the player into `MapExplorers` outside and removes them indoors or under the free
@@ -31,7 +35,7 @@ when something supplies it, the names of the places the player discovered. Time 
   `apply_map` each fixed tick returns at once unless the player moved or something asked. No tiles are held.
 
 ## Not built
-The cover over unexplored land (the grid is stamped, nothing draws it). Pins, `FillMap`, `EnableMapMenu`.
+Pins, `FillMap`, `EnableMapMenu`.
 
 ## Give it a target
 Write `sf_map_bevy::MapMarks.target = Some(MapSpot { layer, at })`; `None` hides it. A spot on another layer is not shown.
@@ -40,6 +44,8 @@ Write `sf_map_bevy::MapMarks.target = Some(MapSpot { layer, at })`; `None` hides
 - `mw.map.layer.exterior` has zero bounds: they come from the index, else from `mw_world::map::MapWorld`.
 - From a fade's cut until the body is moved, `PlayerPlace` is the new worldspace with the **old** position (a cellar's few metres are
   land near the origin): `follow` waits until the fade is over. Any other reader of `PlayerPlace` that remembers places must too.
+- The theme's `:root` text colour is light and inherited: it wins over a Rust fallback colour. A text on the map needs its own rule
+  (`.sf-map-name`), and the notice has a dark plate.
 - `MapRevealRes` is marked changed only when something was stamped, discovered or asked: `is_changed` is a valid trigger.
 - Two spellings of a district in the data ("Town, East", "Town, West") are two places: grouping is by the whole name.
 - Tests: `sf_ui_screens` `tests_map`, `mw_rpg_bevy` `map_ui` (made-up records, a temporary store), `mw_saves_bevy` `found_places_are_saved`.

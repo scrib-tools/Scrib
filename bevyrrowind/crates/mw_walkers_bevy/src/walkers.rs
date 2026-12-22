@@ -1485,6 +1485,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
         );
+    // The player and the fighters don't walk through the people the mover moves (BG-28).
+    crate::body_block::add(app);
 }
 
 /// The wander drive (`MA3`): the HTN vocabulary as the AI library, the exec settings and tick,

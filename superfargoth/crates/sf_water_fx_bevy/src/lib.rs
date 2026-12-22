@@ -26,11 +26,10 @@ use bevy_hanabi::{EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, 
 use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, DVec3, Quat, Vec3, Vec4};
 use bevy_transform::components::{GlobalTransform, Transform};
-use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog};
+use sf_render_order_bevy::{DrawBand, LightItem, RenderOrderPlugin, TranslucentFog, light_of, light_pairs, view_ambient};
 use sf_water::network::spray::{Spray, nearest, share_of_cap};
-use sf_water::underwater::sun_term;
 use sf_water::waterline::Drive;
-use sf_water_bevy::{LightItem, WaterCamera, WaterMedium, WaterMediumSettings, WaterQuality, WaterWind, light_pairs, view_ambient};
+use sf_water_bevy::{WaterCamera, WaterMedium, WaterMediumSettings, WaterQuality, WaterWind};
 
 use effects::{CAPACITY, Kind, Look};
 pub use settings::*;
@@ -160,21 +159,6 @@ pub(crate) fn plan(sprays: &[Spray], eye: DVec3, set: &WaterSpraySettings) -> Ve
             Plan { fall, rates, grow: [0, 1].map(|k| if rates[k] > 0.0 { (wanted[k] / rates[k]).sqrt().clamp(1.0, WIDEST) } else { 1.0 }) }
         })
         .collect()
-}
-
-/// What a white cloud of drops sends to the eye (`to_eye`: unit, from the fall), before exposure: each light scattered all round, with
-/// a forward lobe (the sun behind it makes it shine), and the sky's light. `shares`: what the land lets through of each light; the
-/// sky's light comes from all round and stays.
-pub(crate) fn light_of(lights: &[(Vec3, Vec3)], shares: &[f32], ambient: Vec3, sky_fill: f32, to_eye: Vec3) -> Vec3 {
-    const G: f32 = 0.7; // tunables: const (physics: Henyey-Greenstein of water drops, after many scatterings)
-    let scattered = |(k, &(light, toward)): (usize, &(Vec3, Vec3))| {
-        // A light at the horizon goes out over a degree or so, not in one frame.
-        let up = (toward.y / 0.02).clamp(0.0, 1.0);
-        let forward = -toward.dot(to_eye);
-        let lobe = (1.0 - G * G) / (4.0 * std::f32::consts::PI * (1.0 + G * G - 2.0 * G * forward).max(1e-3).powf(1.5));
-        light * shares.get(k).copied().unwrap_or(1.0) * up * (0.5 * std::f32::consts::FRAC_1_PI + 0.25 * lobe)
-    };
-    lights.iter().enumerate().map(scattered).sum::<Vec3>() + ambient + lights.iter().map(|&(light, toward)| sun_term(light, toward)).sum::<Vec3>() * sky_fill.max(0.0)
 }
 
 /// The look of one kind at one fall, in its air: the wind in its own frame, the fog's params.

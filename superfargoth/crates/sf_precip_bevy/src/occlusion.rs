@@ -48,7 +48,7 @@ use bevy_render::view::RenderViewLodDistances;
 use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextures};
-use sf_sky_bevy::sun_view::{add_sun_view, Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{add_sun_view, Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource, ViewPart};
 
 use crate::{velocity, Precip};
 
@@ -333,6 +333,7 @@ fn update(
         clip_from_world,
         casters: found,
         serial: stats.redraws,
+        part: ViewPart::default(),
     });
 }
 

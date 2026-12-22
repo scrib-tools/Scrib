@@ -205,7 +205,7 @@ Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
   press the magicka does not cover before the clip plays: today's plan only runs at the release.
 - **Something to cast**: a new player knows only race powers and birthsign spells; the start spells by skill are A3b (built).
 
-**(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window (U-P6).
+**(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window: built (ui-adapter.md U-P6; `PickSpell`).
 - **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).
 
 Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Soultrap (with soul

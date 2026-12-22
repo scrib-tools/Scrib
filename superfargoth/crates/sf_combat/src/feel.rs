@@ -6,8 +6,11 @@
 //!
 //! Lookup order, first match wins: `(class, tier, material)`, `(class, tier, *)`,
 //! `(*, tier, material)`, `(*, tier, *)`, then the built-in values of the tier. A matched row
-//! overrides only the fields it sets; the rest stay built-in. `Additive` reads the `Small`
+//! overrides only the fields it sets; the rest come from the first match among the rows without a tier
+//! (the same order), then stay built-in. `Additive` reads the `Small`
 //! built-ins, `Knockdown` and `Death` the `Large` ones.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sf_action::TagId;
@@ -262,12 +265,23 @@ pub struct FeelPatch {
     pub rumble: Option<Rumble>,
 }
 
-/// One authored row: `class` and `material` are tags or `"*"`.
+/// The record kind of a [`HitFeelRowDef`], for a host that keeps its rows as records (any record id).
+pub const HIT_FEEL_KIND: &str = "sf.combat.hit_feel";
+
+fn any() -> String {
+    "*".into()
+}
+
+/// One authored row: `class` and `material` are tags or `"*"` (left out: `"*"`); `tier` left out: every tier, under the
+/// rows that name one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HitFeelRowDef {
+    #[serde(default = "any")]
     pub class: String,
-    pub tier: Tier,
+    #[serde(default)]
+    pub tier: Option<Tier>,
+    #[serde(default = "any")]
     pub material: String,
     #[serde(default)]
     pub feel: FeelPatch,
@@ -296,7 +310,7 @@ struct Patch {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Row {
     class: Option<TagId>,
-    tier: Tier,
+    tier: Option<Tier>,
     material: Option<TagId>,
     patch: Patch,
 }
@@ -306,6 +320,8 @@ struct Row {
 pub struct HitFeelTable {
     pub tuning: FeelTuning,
     rows: Vec<Row>,
+    /// The `vfx` words of the rows, by their tag.
+    vfx: BTreeMap<TagId, String>,
 }
 
 fn key(s: &str) -> Option<TagId> {
@@ -333,48 +349,61 @@ impl HitFeelTable {
     /// Compiles rows. A row with a material may not set `stop_s` (the gameplay half never reads
     /// the material); two rows with one key are an error.
     pub fn compile(def: &HitFeelDef) -> Result<Self, String> {
-        let mut rows: Vec<Row> = Vec::with_capacity(def.rows.len());
-        for r in &def.rows {
-            let (class, material) = (key(&r.class), key(&r.material));
-            if material.is_some() && r.feel.stop_s.is_some() {
-                return Err(format!(
-                    "hit feel ({}, {:?}, {}): a material row may not set stop_s",
-                    r.class, r.tier, r.material
-                ));
-            }
-            if rows
-                .iter()
-                .any(|o| (o.class, o.tier, o.material) == (class, r.tier, material))
-            {
-                return Err(format!(
-                    "hit feel ({}, {:?}, {}): duplicate row",
-                    r.class, r.tier, r.material
-                ));
-            }
-            let f = &r.feel;
-            rows.push(Row {
-                class,
-                tier: r.tier,
-                material,
-                patch: Patch {
-                    stop_s: f.stop_s,
-                    trauma_attacker: f.trauma_attacker,
-                    trauma_defender: f.trauma_defender,
-                    kick_deg: f.kick_deg,
-                    kick_s: f.kick_s,
-                    sound: f.sound.as_deref().map(TagId::of),
-                    vfx: f.vfx.as_deref().map(TagId::of),
-                    rumble: f.rumble,
-                },
-            });
-        }
-        Ok(Self {
-            tuning: def.tuning,
-            rows,
-        })
+        let mut table = Self { tuning: def.tuning, ..Self::default() };
+        def.rows.iter().try_for_each(|r| table.add(r))?;
+        Ok(table)
     }
 
-    fn row(&self, class: Option<TagId>, tier: Tier, material: Option<TagId>) -> Option<&Row> {
+    /// Adds one row.
+    ///
+    /// # Errors
+    /// As [`Self::compile`]; the table stays as it was.
+    pub fn add(&mut self, r: &HitFeelRowDef) -> Result<(), String> {
+        let (class, material) = (key(&r.class), key(&r.material));
+        if material.is_some() && r.feel.stop_s.is_some() {
+            return Err(format!(
+                "hit feel ({}, {:?}, {}): a material row may not set stop_s",
+                r.class, r.tier, r.material
+            ));
+        }
+        if self
+            .rows
+            .iter()
+            .any(|o| (o.class, o.tier, o.material) == (class, r.tier, material))
+        {
+            return Err(format!(
+                "hit feel ({}, {:?}, {}): duplicate row",
+                r.class, r.tier, r.material
+            ));
+        }
+        let f = &r.feel;
+        if let Some(vfx) = &f.vfx {
+            self.vfx.insert(TagId::of(vfx), vfx.clone());
+        }
+        self.rows.push(Row {
+            class,
+            tier: r.tier,
+            material,
+            patch: Patch {
+                stop_s: f.stop_s,
+                trauma_attacker: f.trauma_attacker,
+                trauma_defender: f.trauma_defender,
+                kick_deg: f.kick_deg,
+                kick_s: f.kick_s,
+                sound: f.sound.as_deref().map(TagId::of),
+                vfx: f.vfx.as_deref().map(TagId::of),
+                rumble: f.rumble,
+            },
+        });
+        Ok(())
+    }
+
+    /// The word a row gave for the `vfx` tag `tag`; `None` for the built-in one.
+    pub fn vfx_name(&self, tag: TagId) -> Option<&str> {
+        self.vfx.get(&tag).map(String::as_str)
+    }
+
+    fn row(&self, class: Option<TagId>, tier: Option<Tier>, material: Option<TagId>) -> Option<&Row> {
         self.rows
             .iter()
             .find(|r| r.class == class && r.tier == tier && r.material == material)
@@ -416,11 +445,12 @@ impl HitFeelTable {
     }
 
     /// The table hold of `(class, tier)`, s: the first material-free row (`(class, tier, *)`,
-    /// then `(*, tier, *)`) if it sets one, else the built-in value. Never reads a material.
+    /// then `(*, tier, *)`) if it sets one, else that of the rows without a tier, else the built-in value. Never reads a
+    /// material.
     pub fn stop_s(&self, class: TagId, tier: Tier) -> f32 {
-        self.row(Some(class), tier, None)
-            .or_else(|| self.row(None, tier, None))
-            .and_then(|r| r.patch.stop_s)
+        [Some(tier), None]
+            .into_iter()
+            .find_map(|t| self.row(Some(class), t, None).or_else(|| self.row(None, t, None))?.patch.stop_s)
             .unwrap_or_else(|| self.builtin(class, tier).stop_s)
     }
 
@@ -437,16 +467,16 @@ impl HitFeelTable {
     }
 
     /// The full feel of a hit (presentation and the table hold): the built-in values with the
-    /// first matching row's fields over them.
+    /// first matching row without a tier over them, and the first with this tier over that.
     pub fn feel(&self, class: TagId, tier: Tier, material: TagId) -> HitFeel {
         let mut f = self.builtin(class, tier);
         f.stop_s = self.stop_s(class, tier);
-        let row = self
-            .row(Some(class), tier, Some(material))
-            .or_else(|| self.row(Some(class), tier, None))
-            .or_else(|| self.row(None, tier, Some(material)))
-            .or_else(|| self.row(None, tier, None));
-        if let Some(r) = row {
+        for r in [None, Some(tier)].into_iter().filter_map(|t| {
+            self.row(Some(class), t, Some(material))
+                .or_else(|| self.row(Some(class), t, None))
+                .or_else(|| self.row(None, t, Some(material)))
+                .or_else(|| self.row(None, t, None))
+        }) {
             let p = r.patch;
             f.trauma_attacker = p.trauma_attacker.unwrap_or(f.trauma_attacker);
             f.trauma_defender = p.trauma_defender.unwrap_or(f.trauma_defender);
@@ -504,6 +534,27 @@ mod tests {
         let f = t.feel(HEAVY, Tier::Medium, plate);
         assert_eq!(f, t.builtin(HEAVY, Tier::Medium));
         assert_eq!(f.sound, Some(HIT));
+    }
+
+    /// A row without a tier lies under those with one, field by field; its `vfx` keeps its name.
+    #[test]
+    fn a_row_without_a_tier_counts_for_all_under_those_with_one() {
+        let t = HitFeelTable::load(
+            r#"(rows: [
+                (material: "plate", feel: (vfx: "made_up", sound: "tick")),
+                (class: "*", tier: Large, material: "*", feel: (sound: "boom")),
+                (class: "heavy", feel: (stop_s: 0.11)),
+            ])"#,
+        )
+        .unwrap();
+        let of = |tier, material| {
+            let f = t.feel(LIGHT, tier, tag(material));
+            (f.vfx.and_then(|v| t.vfx_name(v)), f.sound)
+        };
+        assert_eq!(of(Tier::Small, "plate"), (Some("made_up"), Some(tag("tick"))));
+        assert_eq!(of(Tier::Large, "plate"), (Some("made_up"), Some(tag("boom"))));
+        assert_eq!(of(Tier::Small, "cloth"), (None, Some(HIT)), "the built-in tag has no name");
+        assert_eq!((t.stop_s(HEAVY, Tier::Large), t.stop_s(LIGHT, Tier::Small)), (0.11, t.builtin(LIGHT, Tier::Small).stop_s));
     }
 
     #[test]

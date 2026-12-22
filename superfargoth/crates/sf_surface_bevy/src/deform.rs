@@ -72,7 +72,7 @@ use bevy_transform::components::GlobalTransform;
 use sf_coords::WorldPos;
 use sf_diag_bevy::DiagCounters;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextures};
-use sf_sky_bevy::sun_view::{SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{SunViewRequest, SunViewSource, ViewPart};
 use sf_surface::deform::{Capture, GroundGrid, MAX_CAPTURE_SIZE, capture_min, capture_size, slab, sweep_gap};
 use sf_tunables::{Def, Lifetime, Source, Unit, def};
 use sf_weather_bevy::WorldSurface;
@@ -562,6 +562,7 @@ pub(crate) fn update_deform(
         clip_from_world,
         casters,
         serial: stats.deform_captures,
+        part: ViewPart::default(),
     });
     memory.last = Some((capture, origin));
 }

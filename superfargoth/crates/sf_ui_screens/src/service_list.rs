@@ -27,7 +27,7 @@ use bevy_picking::events::PointerOver;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
-use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal};
+use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal, LabelRef};
 use sf_rpg_ui::{ListNav, ListOutcome, ListToast, RowReason, ServiceListView, ServiceRow};
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiHandlesBack, UiNavEvent, UiOwnsFocus,
@@ -42,6 +42,22 @@ use crate::widgets::{
 };
 use crate::{is_target, screen_of};
 
+/// Label keys ([`ServiceLabels::texts`]) of the lines one list words its own way; the general
+/// line where there is none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListTexts {
+    /// Shown when nothing is listed ([`ServiceLabels::no_entries`]).
+    pub empty: Option<LabelRef>,
+    /// The purchase went through (`{entry}`, `{price}` replaced; [`ServiceLabels::bought`]).
+    pub bought: Option<LabelRef>,
+}
+
+impl ListTexts {
+    fn or(key: Option<&LabelRef>, general: &str, labels: &ServiceLabels) -> String {
+        key.map_or_else(|| general.to_owned(), |k| labels.text(&k.0))
+    }
+}
+
 /// On a screen root: the service list over a [`ServiceListView`]. The host owns the view's
 /// data; the screen reads it and turns input into requests.
 #[derive(Component)]
@@ -50,6 +66,8 @@ pub struct ServiceListScreen {
     pub view: ServiceListView,
     /// The host's progress (0 to 1) of a purchase that passes time; `None` hides the bar.
     pub progress: Option<f32>,
+    /// This list's own lines.
+    pub texts: ListTexts,
     /// The focused answer of the question: 0 yes, 1 no.
     answer: usize,
     close_sent: bool,
@@ -60,9 +78,16 @@ impl ServiceListScreen {
         Self {
             view,
             progress: None,
+            texts: ListTexts::default(),
             answer: 0,
             close_sent: false,
         }
+    }
+
+    #[must_use]
+    pub fn with_texts(mut self, texts: ListTexts) -> Self {
+        self.texts = texts;
+        self
     }
 }
 
@@ -86,6 +111,7 @@ pub struct ServiceListParts {
     /// Each row as drawn, and whether it was focused.
     shown: HashMap<EntryId, (ServiceRow, bool)>,
     empty: Entity,
+    empty_text: String,
     progress: Entity,
     note: Entity,
     note_text: String,
@@ -193,12 +219,7 @@ pub(crate) fn spawn_service_list(
             .id();
         let empty = commands
             .spawn((
-                label_in(
-                    "sf-service-empty",
-                    service.no_entries.clone(),
-                    colors.muted,
-                    colors,
-                ),
+                label_in("sf-service-empty", "", colors.muted, colors),
                 ChildOf(root),
             ))
             .id();
@@ -254,6 +275,7 @@ pub(crate) fn spawn_service_list(
             rows: crate::keyed::KeyedChildren::new(list),
             shown: HashMap::new(),
             empty,
+            empty_text: String::new(),
             progress,
             note,
             note_text: String::new(),
@@ -357,10 +379,9 @@ fn entry_label(view: &ServiceListView, entry: &EntryId, labels: &ServiceLabels) 
         .map_or_else(|| labels.text(&entry.0), |r| labels.text(&r.entry.label.0))
 }
 
-fn toast_text(view: &ServiceListView, toast: &ListToast, labels: &ServiceLabels) -> String {
+fn toast_text(view: &ServiceListView, toast: &ListToast, texts: &ListTexts, labels: &ServiceLabels) -> String {
     match toast {
-        ListToast::Bought { entry, price } => labels
-            .bought
+        ListToast::Bought { entry, price } => ListTexts::or(texts.bought.as_ref(), &labels.bought, labels)
             .replace("{entry}", &entry_label(view, entry, labels))
             .replace("{price}", &price.to_string()),
         ListToast::Refused { reason, .. } => match reason {
@@ -447,6 +468,11 @@ pub(crate) fn sync_service_list(
         if let Ok(mut node) = nodes.get_mut(parts.empty) {
             show(&mut node, order.is_empty());
         }
+        let empty = ListTexts::or(screen.texts.empty.as_ref(), &service.no_entries, service);
+        if parts.empty_text != empty {
+            commands.entity(parts.empty).insert(Text::new(empty.clone()));
+            parts.empty_text = empty;
+        }
 
         if let Ok(mut node) = nodes.get_mut(parts.progress) {
             show(&mut node, screen.progress.is_some());
@@ -462,7 +488,7 @@ pub(crate) fn sync_service_list(
         }
 
         if let Some(toast) = view.take_toast() {
-            let text = toast_text(view, &toast, service);
+            let text = toast_text(view, &toast, &screen.texts, service);
             if parts.note_text != text {
                 commands.entity(parts.note).insert(Text::new(text.clone()));
                 parts.note_text = text;

@@ -46,6 +46,8 @@ pub enum PauseChoice {
     LevelUp,
     /// Opens the app's character window. Not in [`PauseChoice::ALL`]: an app that has one lists it.
     Character,
+    /// Opens the app's magic window. Not in [`PauseChoice::ALL`]: an app that has one lists it.
+    Magic,
     /// Opens the app's rest / wait screen (the app closes this menu, then opens it).
     Rest,
     Save,
@@ -78,6 +80,7 @@ impl PauseChoice {
             Self::Resume => &labels.resume,
             Self::LevelUp => &labels.pause_level_up,
             Self::Character => &labels.pause_character,
+            Self::Magic => &labels.pause_magic,
             Self::Rest => &labels.pause_rest,
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
@@ -93,6 +96,7 @@ impl PauseChoice {
             Self::Resume => "resume",
             Self::LevelUp => "level-up",
             Self::Character => "character",
+            Self::Magic => "magic",
             Self::Rest => "rest",
             Self::Save => "save",
             Self::Load => "load",

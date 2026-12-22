@@ -1,0 +1,45 @@
+[package]
+name = "mw_fx_bevy"
+description = "Particle effects in the game: the framework's FxPlugin, its library filled from the loaded records and refilled on live edits (particles.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Apart from mw_environment_bevy, so that a change to the drawing rebuilds this and the exterior, not the water and the dev tools.
+# Who only asks for an effect takes `sf_fx` with its feature `bevy`, not this crate.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+# `LiveRecords`, `RecordsChanged`: a saved file, while a dev build runs.
+mw_boot_bevy.workspace = true
+# The builtin mod's records, for apps without a profile.
+mw_mods.workspace = true
+sf_fx_bevy.workspace = true
+sf_records.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_image.workspace = true
+bevy_mesh.workspace = true
+bevy_shader.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+mw_base.workspace = true
+mw_install.workspace = true
+semver.workspace = true
+sf_combat.workspace = true
+sf_coords.workspace = true
+sf_mods.workspace = true
+sf_tunables_bevy.workspace = true
+sf_world_bevy.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

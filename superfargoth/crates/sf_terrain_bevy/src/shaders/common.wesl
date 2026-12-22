@@ -87,6 +87,10 @@ const P_GROUND_SAND: u32 = 567u; // ground window sand look (C4): sea level (wor
 @if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(121) var sand_noise: texture_2d<f32>;
 @if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(122) var sand_ripple: texture_2d<f32>;
 @if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(123) var sand_sampler: sampler;
+// The far forest (big-world-rendering.md "T2 in the terrain"), read by its owner's module with `layer_sampler`.
+@if(CANOPY) const P_CANOPY: u32 = 568u; // 12 slots, `CanopyLayer::slots` as they are
+@if(CANOPY) @group(constants::MATERIAL_BIND_GROUP) @binding(124) var canopy_cover: texture_2d_array<f32>;
+@if(CANOPY) @group(constants::MATERIAL_BIND_GROUP) @binding(125) var canopy_crowns: texture_2d<f32>;
 const LAYER_TRIPLANAR: u32 = 1u; // a layer's flag bits (P_LAYERS + 2 id, z)
 const LAYER_PLAIN: u32 = 2u;     // the layer samples plain, no hex-tiling (sf_terrain::AntiTiling::None)
 const LAYER_SAND: u32 = 4u;      // the layer's surface type is sand: the Swash sand look (C4)

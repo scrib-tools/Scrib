@@ -29,7 +29,7 @@ use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use bevy_transform::TransformSystems;
 use sf_coords::WorldPos;
-use sf_render_order_bevy::{medium_texels, ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
+use sf_render_order_bevy::{medium_texels, view_ambient, ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, Unit};
 use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
@@ -440,19 +440,6 @@ pub fn sky_occluded(medium: &WaterMediumUniform) -> bool {
 /// the light = its +Z).
 pub(crate) fn surface_sun(pairs: &[(Vec3, Vec3)]) -> Vec3 {
     pairs.iter().map(|&(light, to_light)| sun_term(light, to_light)).sum()
-}
-
-/// The flat ambient that lights the camera's surfaces (`color × brightness`): the camera's own
-/// [`AmbientLight`], else the [`GlobalAmbientLight`] (Bevy's rule; `sf_atmos_bevy::view_ambient`).
-#[must_use]
-pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLight>) -> Vec3 {
-    let (color, brightness) = match (camera, global) {
-        (Some(a), _) => (a.color, a.brightness),
-        (None, Some(g)) => (g.color, g.brightness),
-        (None, None) => return Vec3::ZERO,
-    };
-    let c = color.to_linear();
-    Vec3::new(c.red, c.green, c.blue) * brightness
 }
 
 /// The surface seen from below this frame (U2), for the water draw (`WaterParams::below`): the
