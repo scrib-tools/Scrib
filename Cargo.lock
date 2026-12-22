@@ -6238,6 +6238,7 @@ dependencies = [
  "sf_ui_bevy",
  "sf_ui_screens",
  "sf_vfs",
+ "sf_view_picture_bevy",
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
@@ -10406,6 +10407,26 @@ version = "0.1.0"
 dependencies = [
  "bevy_camera",
  "bevy_ecs",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_view_picture_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_ui_render",
+ "log",
+ "naga",
+ "sf_view_bevy",
+ "wesl",
  "workspace-hack",
 ]
 

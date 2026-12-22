@@ -32,11 +32,12 @@ screen and Continue.
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
   waits, as long, for a quick or manual save asked for before. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
   window close; a promised save that did not happen is told in the menu; release start only).
-- **Pictures** (`sf_save_bevy/src/picture.rs`; `save.thumbnail.on`, off until the owner has seen it; no capture pass yet, so nothing
-  sets a source): optional section `sf/thumbnail`, an RGB PNG, 16:9, `save.thumbnail.width` 256, `.color_bits` 6. `start_save`
+- **Pictures** (`sf_save_bevy/src/picture.rs`; `save.thumbnail.on`, off until the owner has seen it): optional section `sf/thumbnail`, an RGB PNG, 16:9, `save.thumbnail.width` 256, `.color_bits` 6. `start_save`
   snapshots, asks (`SavePictures`) and holds the write; `start_held` starts it with the answer, or without one: declined, no
   source, off, `.wait_s` 0.5 s real time, half of `save.exit_wait_s` while leaving, or at once when the world goes. Crop, scale and PNG
   run in the save job. The source calls `set_source(true)`, polls `take_ask()`, answers `answer(id, Option<Picture>)`.
+  Here that is `mw_saves_bevy/src/capture.rs` (once a frame, both sides of `SaveSystems`) over `sf_view_picture_bevy`
+  ([frame-and-views](frame-and-views.md#a-picture-of-the-view)); without a renderer there is no source. When no save `waits_for(id)` it gives up.
   A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
   IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
   empty frame.

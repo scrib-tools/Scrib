@@ -103,6 +103,7 @@ use mw_player_bevy::RestoreBody;
 use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
+mod capture;
 pub mod death;
 pub mod menu;
 mod pictures;
@@ -606,6 +607,7 @@ pub fn add(app: &mut App) {
     // Before the trips advance: the frame a trip ends in is still blocked.
     app.add_systems(Update, (gate_fade.before(TravelSystems), keys, notices).chain());
     menu::add(app);
+    capture::add(app);
     travel_autosave(app);
 }
 

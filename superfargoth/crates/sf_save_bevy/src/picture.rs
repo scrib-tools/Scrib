@@ -156,6 +156,11 @@ impl SavePictures {
         }
     }
 
+    /// A save still waits for the answer to question `id`: the source may stop working on it when none does.
+    pub fn waits_for(&self, id: u64) -> bool {
+        self.asked.as_ref().is_some_and(|a| a.ask.id == id && a.answer.is_pending())
+    }
+
     /// Asks for a new save's picture; `None`: it goes without one and need not wait.
     pub(crate) fn ask(&mut self) -> Option<u64> {
         if !self.on || !self.source || self.wait.is_zero() {

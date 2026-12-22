@@ -35,6 +35,19 @@ the main camera and add passes in its `Core3d` schedule (`sf_water_bevy/src/rend
 (`:299`), `SkyPlugin` (`:360`), `sf_atmos_bevy` clouds and fog (`:441, :478`), `FarFieldPlugin` (`:483`), `TerrainPlugin`
 (`:499`), `sf_water_bevy`, `sf_wind_bevy` (`:429`), `sf_gi_bevy` (interiors).
 
+### A picture of the view
+
+`sf_view_picture_bevy` (`ViewPictures`: `ask(size)`, `answer(id)`, `cancel`) shrinks the game's view (the last active `GameView` camera
+with pixels) for a save's picture. Never seen or timed on a GPU yet.
+- **Pass** `view_picture` (`src/render.rs`), in `Core3d` after `Core3dSystems::PostProcess`, before Bevy's `ui_pass` and `upscaling`: the view
+  is tonemapped, at output size (TAA and DLSS resolve in `EarlyPostProcess`; the main texture is always the target's size) and without
+  UI, whichever camera draws that. Its encoding is `ResolvedCompositingSpace` (linear in the game), decoded as Bevy's blit does.
+- **Shrink**: the asked shape cut from the centre, each pixel the mean in linear light of all texels it covers (1440p to 256x144: 5x5 bilinear
+  taps), into `Rgba8UnormSrgb`. A smaller view is not scaled up.
+- **Readback**: the same encoder copies to a buffer that maps itself (`map_buffer_on_submit`); no wait. Texture and buffer live for that picture only.
+- Nobody asks: one resource check per 3D camera and frame. The pipeline compiles in the background at the first question.
+- No view, a minimised window or a broken shader answers `None`. An answer carries its question's id, so a late one reaches nobody.
+
 **The perf suite.** `bevyrrowind perf suite <tag> [scenarios] [--repeat N] [--resolution WxH] [--off a,b] [--arg=--scene]
 [--env K=V] [--floor]` (`bevyrrowind/apps/bevyrrowind/src/perf/cli.rs:137`). Scenarios are `SCENARIOS` (`cli.rs:25`): balmora,
 seyda_neen, red_mountain, run, balmora_walk (+ `_night`), balmora_night, flight, census (interior), light_lab; each launches the

@@ -234,12 +234,16 @@ data for a plugin that is no longer in the list.
 ### Pictures
 
 (decided by the agents, owner to confirm, 2026-12-22) A save may hold a small picture for the save list. Off by default
-(`save.thumbnail.on`) until the capture pass exists and its look and cost are passed; off, saves and the list are as without it.
+(`save.thumbnail.on`) until its look and cost are passed (SV-7); off, saves and the list are as without it.
 - **When:** the snapshot is taken first, then the picture is asked for; the save waits for it at most `save.thumbnail.wait_s`
   (0.5 s real time), then is written without one. A picture never fails a save, and a leave spends at most half its own wait on it.
 - **What:** centre crop to 16:9, 256x144 (twice the list's 128x72), 6 bits a channel, PNG: about 50 to 70 KB with grain, inside the
   256 KiB new game budget. OpenMW renders 518x266 while saving, waits for it, and keeps it as a JPEG in the save's profile record
   `SCRN` (`StateManager::writeScreenshot`, `components/esm3/savedgame.cpp`, `mwgui/savegamedialog.cpp` at 4e718b50).
+- **Source, as built 2026-12-22** (never seen or timed on a GPU): `sf_view_picture_bevy` shrinks the finished view in one pass after
+  post-processing and before the UI, only when asked, and reads it back without a wait; the game's glue is `mw_saves_bevy/src/capture.rs`.
+  Not Bevy's `Screenshot` (the window with its UI, at full size) nor `ReadbackOnce` (it reads its image back one frame later, drawn or
+  not, and panics if the map fails).
 - **Damage:** a save whose picture alone is bad is a good save for loading, rotation and deletion; as an overwritten file it
   goes to `.bak` only if the backup there is not whole.
 - **List:** read and decoded off the main thread while the screen is open; a picture above 1024 px or 4 MiB is not shown.
@@ -403,7 +407,7 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
   `RecordOverlay` (created records under `save:`, field-path patches, `apply` reports skips, values as
   `SavedValue`, a frozen `sf_records::Value`) lives here until `sf_records` has a runtime overlay.
   `<mod>/script`: an unrun saved context stays dormant; a running context the save lacks keeps its state.
-- Not built: `PlayerKey` stays in `sf_rpg`; `sf/party` (S4). `sf/thumbnail`: "Pictures", its capture pass is still to come.
+- Not built: `PlayerKey` stays in `sf_rpg`; `sf/party` (S4). `sf/thumbnail`: "Pictures".
 - **Drift guard**: `serde-reflection` shape goldens `tests/shapes/<owner>.<family>.v<version>.json`;
   golden saves `tests/golden/s2.sfsave` (character v1, loads through migration) and `character-v2.sfsave` (re-saves to the same raw bytes); bless `SF_SAVE_BLESS=1`.
   Fuzz is in-test and deterministic (every truncation, every bit flip, 20k mutations), not `cargo fuzz`.
