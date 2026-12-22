@@ -65,7 +65,7 @@ fn model(
         let place = if meta.location_label.is_empty() { tr(l, "saves-untitled", &[("n", 0.into())]) } else { meta.location_label.clone() };
         format!("{place} · {}", subtitle(l, cal, meta))
     });
-    DeathScreenModel { recent, fade: death.fade(&timing) }
+    DeathScreenModel { recent, fade: death.fade(&timing), ..DeathScreenModel::default() }
 }
 
 /// The death closes what was open, once: a menu opened later (load a save) stays.
@@ -131,8 +131,8 @@ fn host(mut choices: MessageReader<DeathScreenEvent>, mut load: MessageWriter<Lo
             DeathChoice::ChooseSave => {
                 open.write(OpenSaveLoad(SaveLoadMode::Load));
             }
-            // The app's: it owns the phases.
-            DeathChoice::MainMenu => {}
+            // The app's: it owns the phases. A return without a save is not offered.
+            DeathChoice::MainMenu | DeathChoice::Respawn => {}
         }
     }
 }

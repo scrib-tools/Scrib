@@ -3,7 +3,7 @@
 //! it each door's body, and the character's capsule to stop for.
 
 use bevy::prelude::*;
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, PhysicsHeld};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::{DoorBodies, DoorBody, DoorSystems, Doors, InteractionSystems};
 use sf_physics::CharacterShape;
@@ -29,8 +29,8 @@ fn hang(doors: Res<Doors>, usables: Res<Usables>, active: Res<ActiveWorldspace>,
     }
 }
 
-/// The character as other bodies meet it: where it stands, this tick's motion and what it pushes with.
-fn capsule(mut commands: Commands, bodies: Query<(Entity, &ActionBody, &ActionCharacter)>) {
+/// Each character as other bodies meet it: where it stands, this tick's motion and what it pushes with.
+fn capsule(mut commands: Commands, bodies: Query<(Entity, &ActionBody, &ActionCharacter), Without<PhysicsHeld>>) {
     for (entity, body, character) in &bodies {
         let (before, now) = body.poses();
         commands.entity(entity).insert(CharacterCapsule {

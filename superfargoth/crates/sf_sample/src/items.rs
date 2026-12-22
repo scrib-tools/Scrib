@@ -25,7 +25,7 @@ use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
-use crate::{Feel, Player};
+use crate::{Creature, Feel, Player};
 
 /// The record kind of an item.
 pub const ITEM_KIND: &str = "sample.item";
@@ -111,11 +111,11 @@ impl Look {
 
 /// An item that lies in the world.
 #[derive(Component)]
-pub struct Lying(pub PlacementId);
+pub struct Lying(pub Placement);
 
-/// The item in the character's hand, on the character.
+/// The item in the character's hand, on the character, and where it is held.
 #[derive(Component)]
-pub struct Held;
+pub struct Held(pub Vec3);
 
 /// The items the level's text places, before any change.
 #[derive(Resource)]
@@ -128,9 +128,10 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 
 /// # Errors
 /// The level places something no record defines.
-pub(crate) fn check(level: &Level, items: &Items, people: &People) -> Result<(), String> {
-    let unknown = level.placed.iter().find(|p| !items.0.contains_key(&RecordId::new(&p.id)) && !people.0.contains_key(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item or person `{}`", level.name, p.id)))
+pub(crate) fn check(level: &Level, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>) -> Result<(), String> {
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id);
+    let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -153,7 +154,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
         .add_systems(FixedUpdate, put_down.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(
             Update,
-            (take, lay.run_if(resource_changed::<WorldOverlay>), carry.run_if(resource_changed::<Belongings>)).chain().after(ActivationSystems::Default),
+            (take, lay.run_if(resource_changed::<WorldOverlay>), carry.run_if(resource_changed::<Belongings>.or_else(any_match_filter::<Added<Player>>))).chain().after(ActivationSystems::Default),
         );
 }
 
@@ -161,7 +162,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
 fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
-        let there = lying.iter().any(|l| l.0 == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
+        let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
         let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: Attrs::new() };
         match has.0.apply(add) {
@@ -243,7 +244,8 @@ fn lay(
 ) {
     let Some(ws) = &active.0 else { return };
     let now = overlay.0.read().unwrap_or_else(PoisonError::into_inner).apply(ws, Partition::Single, IVec3::ZERO, &authored.0);
-    for (entity, &Lying(id)) in lying.iter().filter(|(_, l)| now.iter().all(|p| p.placement.id != l.0)) {
+    // An id alone is not the same item: after a load it may be another one, or lie elsewhere.
+    for (entity, &Lying(Placement { id, .. })) in lying.iter().filter(|(_, l)| now.iter().all(|p| p.placement != l.0)) {
         commands.entity(entity).despawn();
         index.write(IndexChange::Remove { placement: id, reason: InvalidReason::OwnerDestroyed });
         if let Some(i) = usables.0.iter().position(|u| u.placement == id)
@@ -252,14 +254,14 @@ fn lay(
             world.remove(body);
         }
     }
-    for p in now.iter().map(|p| &p.placement).filter(|p| lying.iter().all(|(_, l)| l.0 != p.id)) {
+    for p in now.iter().map(|p| &p.placement).filter(|p| lying.iter().all(|(_, l)| l.0 != **p)) {
         let Some(item) = items.0.get(&p.base.id) else {
             warn!("no `{ITEM_KIND}` record `{}`", p.base.id);
             continue;
         };
         let at = Frame { translation: WorldPos::ORIGIN.delta_f32(p.transform.pos), rotation: p.transform.rotation };
         let place = Transform::from_translation(at.translation).with_rotation(at.rotation);
-        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.id), Look::of(item), place, Visibility::default())).id();
+        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), Look::of(item), place, Visibility::default())).id();
         offer(&mut data, &mut index, (ITEM_KIND, &item.interact), p.id, at, owner);
         let body = solid(&mut physics, ws, &item.shape, p.transform);
         let mut usable = Usable::new(None, p.id, at, &item.shape);
@@ -286,7 +288,7 @@ fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pose: WorldTra
     Some(physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC)))
 }
 
-/// The held item rides on the character at its record's offset.
+/// The held item rides on the character, whichever body they have, at its record's offset.
 fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
     let item = has.held().and_then(|s| items.0.get(&s.item));
     let look = item.map(Look::of);
@@ -298,7 +300,7 @@ fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, player
     }
     if let (Some(item), Some(look), Ok(player)) = (item, look, players.single()) {
         // The mover faces +z, so its right is -x.
-        let at = Transform::from_translation(item.hold * Vec3::new(-1.0, 1.0, 1.0));
-        commands.entity(player).with_child((Held, look, at, Visibility::default()));
+        let at = item.hold * Vec3::new(-1.0, 1.0, 1.0);
+        commands.entity(player).with_child((Held(at), look, Transform::from_translation(at), Visibility::default()));
     }
 }

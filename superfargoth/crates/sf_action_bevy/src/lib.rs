@@ -219,6 +219,11 @@ pub struct LockAim(pub Option<Vec3>);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct SoftAim(pub Option<Vec3>);
 
+/// Where the running swing lands with the weapon in the hand ([`Sense::held_stop`]): written before
+/// [`ActionSystems::Step`] by the lock owner's shell (`sf_combat_bevy::lock`). Absent = the move's own stop.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeldStop(pub Option<f32>);
+
 /// The interaction slot this character holds the claim on ([`Sense::seat`], `IN2b1`): written
 /// before [`ActionSystems::Step`] by the interaction shell, only while the claim is this user's. A
 /// slot sensed new starts the seat enter with no press; the shell hears `SeatEntered`, `SeatExited`
@@ -381,7 +386,7 @@ type StepQuery = (
     Option<&'static ActionGate>,
     Option<&'static ActionLoad>,
     Option<&'static LockAim>,
-    Option<&'static SoftAim>,
+    Option<(&'static SoftAim, Option<&'static HeldStop>)>,
     Option<&'static SeatAim>,
     Option<&'static ActionAliases>,
     Option<&'static mut PhysicsHandBack>,
@@ -431,7 +436,8 @@ fn step_actions<G: GroundProbe + Resource>(
             obstacle,
             refused: gate.map_or(ClassSet::EMPTY, |g| g.0),
             lock_target: lock.and_then(|l| l.0),
-            soft_target: soft.and_then(|s| s.0),
+            soft_target: soft.and_then(|s| s.0.0),
+            held_stop: soft.and_then(|s| s.1?.0),
             seat: seat.and_then(|s| s.0),
             swim: swim_sense(body),
             // The physics hand-back (C2c): the content shell that holds the takeover sets it, once.

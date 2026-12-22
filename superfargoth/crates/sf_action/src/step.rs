@@ -61,6 +61,9 @@ pub struct Sense {
     /// The attack's soft-aim target relative to the feet (world axes; combat.md "Lock-on and
     /// camera", C4): with no lock, an Attack's `Turn` windows aim at it.
     pub soft_target: Option<Vec3>,
+    /// Where the running swing lands with what the hand really holds, m from the target (the shell measures it): a `Step`
+    /// window whose own stop is farther ends here instead. `None`: the window's stop.
+    pub held_stop: Option<f32>,
     /// The interaction slot this character holds the claim on (`IN2a`): the interaction shell fills
     /// it only while this user holds the claim (the step checks no claims). [`WarpTarget::Slot`]
     /// enters it, [`Owner::Seated`] holds it while it stays sensed.
@@ -730,7 +733,7 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
     })
     .unwrap_or((Vec3::ZERO, 0.0));
     yaw += dyaw;
-    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale + step_in(r, ctx.slots, target, yaw, t0, t1);
+    let delta = glam::Quat::from_rotation_y(yaw) * Vec3::new(local.x, 0.0, local.z) * root_scale + step_in(r, ctx.slots, (target, sense.held_stop), yaw, t0, t1);
     let duration = clip_root(r, ctx.slots, |p| p.duration()).unwrap_or(f32::INFINITY);
     let progress = looped_progress(r, ctx.slots, c1).unwrap_or(c1.min(duration));
     out.clip = Some(ClipOutput { delta, yaw, progress });
@@ -740,9 +743,9 @@ fn write_clip(ctx: &StepCtx<'_>, cur: Option<usize>, cmd: &Command, sense: &Sens
 /// with a `Step` window open at `t0` and the `target` (planar, from the feet) inside its cone of the
 /// facing `yaw`, the root moves along the facing by what is left of the gap to `stop` spread over
 /// what is left of the window, capped at `max` over the whole window. Along the facing, not toward
-/// the target: inside `NoTurn` the line is committed and a target that rolls aside is not chased.
+/// the target ([`Sense::held_stop`] brings `stop` nearer for a short weapon): inside `NoTurn` the line is committed and a target that rolls aside is not chased.
 /// Stateless: a held clock (hit-stop) steps nothing.
-fn step_in(r: &CompiledRule, slots: &dyn SlotSource, target: Option<Vec2>, yaw: f32, t0: ClockTime, t1: ClockTime) -> Vec3 {
+fn step_in(r: &CompiledRule, slots: &dyn SlotSource, (target, held_stop): (Option<Vec2>, Option<f32>), yaw: f32, t0: ClockTime, t1: ClockTime) -> Vec3 {
     let at = locate(r, slots, t0);
     let (Some(info), false, Some(target)) = (at.info, at.ended, target) else { return Vec3::ZERO };
     let Some((w, max_cm, stop_cm, cone_deg)) = info.windows.iter().find_map(|w| match w.kind {
@@ -753,7 +756,8 @@ fn step_in(r: &CompiledRule, slots: &dyn SlotSource, target: Option<Vec2>, yaw: 
     };
     let facing = Vec2::new(yaw.sin(), yaw.cos());
     let ahead = target.dot(facing);
-    let need = ahead - f32::from(stop_cm) / 100.0;
+    let own = f32::from(stop_cm) / 100.0;
+    let need = ahead - held_stop.map_or(own, |held| held.min(own));
     if need <= 0.0 || ahead < target.length() * f32::from(cone_deg).to_radians().cos() {
         return Vec3::ZERO;
     }

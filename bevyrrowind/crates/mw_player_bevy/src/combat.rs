@@ -368,6 +368,7 @@ pub fn read_tunables(
     if let Some(mut lock) = lock {
         let mut to = *lock;
         to.params.view_back = read(&sf_combat::lock::VIEW_BACK);
+        to.step_inset = read(&sf_combat::lock::STEP_INSET_M);
         lock.set_if_neq(to);
     }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
