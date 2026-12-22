@@ -1,0 +1,25 @@
+// The particle level's controls (scene `level-particles`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Particle effects",
+  sections: [
+    ( name: "Effects", rows: [
+      Toggle( id: "on", label: "Particle effects", tunable: "fx.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "amount", label: "How many particles", tunable: "fx.amount", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Readout( id: "load", label: "Running", action: "fx-load" ),
+    ]),
+    ( name: "Limits", rows: [
+      Slider( id: "distance", label: "How far away they start", tunable: "fx.distance_scale", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Slider( id: "instances", label: "Most emitters at once", tunable: "fx.max_instances", min: 0, max: 128, step: 1 ),
+      Slider( id: "particles", label: "Most particles at once", tunable: "fx.max_particles", min: 0, max: 20000, step: 100 ),
+    ]),
+  ],
+  checks: [
+    ( id: "FX-1", look_for: "cameras front, left, middle, right; each stand has its effect's name and plays it every 2.5 s; trails go round, then end. Spell effects are white here, in play they take the spell's colour; splashes play without water", questions: [
+      "Can you tell from each effect what it is meant to be, without its name?",
+      "Is each about the right size against its 0.8 m wide stand?",
+      "Are the glowing ones free of glare, and do smoke, dust and drops fit the light around them?",
+      "Does every one end softly, with no popping or flicker?",
+    ]),
+  ],
+)

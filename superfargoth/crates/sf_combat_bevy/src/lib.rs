@@ -30,6 +30,7 @@
 //! draws the screen-space dot on the locked target. Enemy bars ([`bars`], C30): [`EnemyBarsPlugin`]
 //! picks the enemy whose health bar the HUD shows (lock, swing aim, last hit) and the boss bar.
 //! Projectiles ([`projectile`], C8a): [`projectile::SfProjectilePlugin`] flies them after the step.
+//! Swings that meet the world ([`swing_world`]), for what is drawn there: [`swing_world::SwingWorldPlugin`].
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -54,6 +55,7 @@ pub mod npc;
 pub mod projectile;
 pub mod settings;
 pub mod strike;
+pub mod swing_world;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

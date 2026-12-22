@@ -58,7 +58,8 @@ Drag uses the velocity a body moved at over the last step (rapier's post-step `l
 sink at rest, which lifted dense bodies), and a floated body sinking faster than `buoyancy.wake_sink_speed_mps` stays
 awake until it rests (BY-7b, `sf_buoyancy_bevy/src/tick.rs` `float`).
 Switch `buoyancy.enabled`. A floating body going into the water writes one `sf_buoyancy_bevy::EnteredWater` (surface
-point, downward speed, real mass; BY-8) for splash sound and VFX, none while it bobs; nothing reads it yet.
+point, downward speed against the water and its own, real mass; BY-8), none while it bobs; the splash particles read it
+([particles](particles.md) "Splashes"), no sound yet.
 Cost (BY-9, release): 0.10 ms per tick at the full 256-pontoon budget (32 crates on a 12 m/s ocean), 136 us to
 build a cooked hull's pontoons at attach.
 

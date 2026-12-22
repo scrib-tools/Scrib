@@ -32,6 +32,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     breath::add(&mut app, breath::BreathGmsts::default());
     // `float::add` adds the plugin only beside the physics world; the plugin is what registers.
     app.add_plugins(sf_buoyancy_bevy::BuoyancyPlugin::<water::Water>::default());
+    app.add_plugins(crate::water_fx::WaterFxPlugin(None));
     let tunables = app.world().resource::<Tunables>();
     let missing: Vec<String> = water::LANE_TUNABLES
         .iter()

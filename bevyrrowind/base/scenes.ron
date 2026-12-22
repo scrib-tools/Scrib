@@ -1135,6 +1135,15 @@
             checks: ["CB-25"],
         ),
         (
+            name: "level-particles",
+            level: "particles",
+            hour: 19.0,
+            description: "Greybox for the particle effects at dusk: every loaded effect on a stand with its name, played again every 2.5 s, trails on a circle (cameras: front, left, middle, right; Insert kit panel: on / off, amount, limits)",
+            look_for: "every stand shows its effect again and again; trails go round, end and start again; nothing pops, flickers or glares",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true"],
+            checks: ["FX-1"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,
