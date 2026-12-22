@@ -49,6 +49,8 @@ pub enum NoiseCase {
     Bash,
     LockPick,
     Fire,
+    /// A use's own noise (`sf.interact.outcome`).
+    Use,
 }
 
 /// One noise before the shell adds its tick and space (`InteractionNoise`).

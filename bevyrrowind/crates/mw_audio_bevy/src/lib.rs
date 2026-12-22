@@ -84,7 +84,7 @@ pub struct Footsteps {
 
 /// Adds the audio plugin with the content's sounds and music. `db` is the loaded content
 /// (`None`: synthetic runs, silent apart from what other plugins add to the bank).
-pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Vfs) {
+pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
     let sounds = db.as_deref().map(|db| mw_audio::vfs_sounds(db, vfs)).unwrap_or_default();
     info!(
         "audio: {} sounds, {} cues, {} door sounds, {} loop emitter bases",
@@ -100,7 +100,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Vfs) {
     }
     let emitters = Arc::new(sounds.emitters);
     // The volume sliders of the options screen (`sf_ui` audio page) feed the mixer live.
-    app.add_plugins((SfAudioPlugin { bank: sounds.bank, playback: true }, sf_audio_bevy::settings::SettingsAudioPlugin))
+    let files = Some(sf_vfs::SharedVfs::new(Arc::clone(vfs)));
+    app.add_plugins((SfAudioPlugin { bank: sounds.bank, playback: true, vfs: files }, sf_audio_bevy::settings::SettingsAudioPlugin))
         .insert_resource(AudioCues(sounds.cues))
         .insert_resource(music)
         .insert_resource(MwAudio { doors: sounds.doors, footsteps: sounds.footsteps })
@@ -445,7 +446,7 @@ pub mod voices {
 
     use bevy_app::{App, Plugin, Update};
     use bevy_asset::{AssetServer, Assets, Handle};
-    use bevy_audio::{AudioSink, AudioSinkPlayback, AudioSource, Decodable, Source, SpatialAudioSink, SpatialListener};
+    use bevy_audio::{AudioSink, AudioSinkPlayback, Decodable, Source, SpatialAudioSink, SpatialListener};
     use bevy_ecs::prelude::*;
     use bevy_log::{debug, info, warn};
     use bevy_math::Vec3;
@@ -455,7 +456,7 @@ pub mod voices {
     use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, ducking, voice_cue};
     use mw_rpg::{MwDialogue, voice_concept};
     use mw_walkers_bevy::greeting::Greeting;
-    use sf_audio_bevy::{AudioBank, AudioDucking, AudioSystems, CueInstance, PlaySound, SoundAt};
+    use sf_audio_bevy::{AudioBank, AudioDucking, AudioSystems, CueInstance, PlaySound, Sound, SoundAt};
     use sf_character_bevy::{Character, CharacterPlacement};
     use sf_records::{RecordDb, RecordId};
     use sf_rpg::ActorKey;
@@ -530,8 +531,8 @@ pub mod voices {
     #[derive(Resource, Default)]
     struct Envelopes {
         ready: HashMap<String, Arc<Envelope>>,
-        loading: HashMap<String, Handle<AudioSource>>,
-        decoding: Vec<(String, Task<Option<Envelope>>)>,
+        loading: HashMap<String, Handle<Sound>>,
+        decoding: Vec<(String, Task<Envelope>)>,
     }
 
     /// Needs `SfAudioPlugin` (the bank with `mw_audio`'s voice cues, the ducker) first.
@@ -731,7 +732,7 @@ pub mod voices {
     #[allow(clippy::needless_pass_by_value)]
     fn envelopes(
         server: Option<Res<AssetServer>>,
-        sources: Option<Res<Assets<AudioSource>>>,
+        sources: Option<Res<Assets<Sound>>>,
         mut env: ResMut<Envelopes>,
         new: Query<&Speaking, Added<Speaking>>,
     ) {
@@ -744,7 +745,7 @@ pub mod voices {
                 env.loading.insert(line.path.clone(), server.load(line.path.clone()));
             }
         }
-        let loaded: Vec<(String, AudioSource)> = env
+        let loaded: Vec<(String, Sound)> = env
             .loading
             .iter()
             .filter_map(|(path, handle)| sources.get(handle).map(|s| (path.clone(), s.clone())))
@@ -766,17 +767,15 @@ pub mod voices {
             if env.ready.len() >= ENVELOPE_CACHE {
                 env.ready.clear();
             }
-            if let Some(envelope) = result {
-                env.ready.insert(path, Arc::new(envelope));
-            }
+            env.ready.insert(path, Arc::new(result));
         }
     }
 
-    /// `None` for a file rodio cannot decode (its decoder panics on an unknown format).
-    fn decode(source: &AudioSource) -> Option<Envelope> {
-        let decoder = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.decoder())).ok()?;
+    /// The decoder has opened this file before: a [`Sound`] is one it can play.
+    fn decode(source: &Sound) -> Envelope {
+        let decoder = source.decoder();
         let (channels, rate) = (decoder.channels().get(), decoder.sample_rate().get());
-        Some(Envelope::from_samples(decoder, channels, rate, ENVELOPE_HZ))
+        Envelope::from_samples(decoder, channels, rate, ENVELOPE_HZ)
     }
 }
 
@@ -871,7 +870,7 @@ mod tests {
         // `MinimalPlugins` minus the frame counter and runner (`app.update()` drives it).
         app.add_plugins((TaskPoolPlugin::default(), TimePlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)))
-            .add_plugins(SfAudioPlugin { bank: sounds.bank, playback: false })
+            .add_plugins(SfAudioPlugin { bank: sounds.bank, playback: false, vfs: None })
             .insert_resource(AudioCues(sounds.cues))
             .add_plugins(VoicePlugin { db: Arc::clone(db) })
             .init_resource::<Cues>()
