@@ -1,6 +1,9 @@
 //! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`.
+//! `cargo run -p sf_sample -- --mod <folder> [level]` plays the mod in that folder over the sample (`docs/starter-guide.md`).
 
+use std::error::Error;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use bevy::prelude::*;
 use sf_sample::{Content, SamplePlugin, ViewPlugin};
@@ -12,9 +15,28 @@ fn user_folder() -> PathBuf {
     data.map_or_else(|| PathBuf::from("userdata"), |d| d.join("sf_sample"))
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let level = std::env::args().nth(1);
-    let content = Content::load(level.as_deref().unwrap_or("start"))?;
+const USAGE: &str = "usage: sf_sample [--mod <folder>] [level]";
+
+/// The mod's folder and the level.
+fn asked(mut args: impl Iterator<Item = String>) -> Result<(Option<PathBuf>, Option<String>), String> {
+    let (mut folder, mut level) = (None, None);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--mod" if folder.is_none() => folder = Some(args.next().ok_or(USAGE)?.into()),
+            word if level.is_none() && !word.starts_with('-') => level = Some(arg),
+            _ => return Err(format!("{arg}?\n{USAGE}")),
+        }
+    }
+    Ok((folder, level))
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let (folder, level) = asked(std::env::args().skip(1))?;
+    let name = level.as_deref().unwrap_or("start");
+    let content = folder.map_or_else(|| Content::load(name), |f| Content::load_mod(&f, name))?;
+    for warning in &content.warnings {
+        eprintln!("{warning}");
+    }
     let styles = content.styles();
     let mut game = SamplePlugin::new(content)?.saving_in(user_folder());
     if level.is_none() {
@@ -22,4 +44,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     App::new().add_plugins((styles, DefaultPlugins, game, ViewPlugin)).run();
     Ok(())
+}
+
+fn main() -> ExitCode {
+    let Err(e) = run() else { return ExitCode::SUCCESS };
+    // As it is written, line by line: it says which file to look at.
+    eprintln!("{e}");
+    ExitCode::FAILURE
 }

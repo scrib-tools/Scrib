@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::Arc;
 
 use sf_base::BaseFolder;
 use sf_level::Level;
-use sf_mods::{ContentAdapter, ModId, ModRepository, NativeRecords, Profile, load_profile};
+use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
 use sf_rpg::rules::{RULE_RECORD, RuleDef};
 use sf_tunables::presets::TunableRecord;
@@ -31,6 +33,10 @@ const TACTICS: &str = "tactics/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
+    /// Whose game it is: the id of the mod played over the sample, `None` for the sample itself. Saves are kept apart by it.
+    pub game: Option<ModId>,
+    /// What is odd in the files, but stops nothing; each line names the file or the record.
+    pub warnings: Vec<String>,
     pub level: Level,
     /// `sf.tunable` records: name, record, the mod that wrote it.
     pub tunables: Vec<(String, TunableRecord, String)>,
@@ -71,8 +77,15 @@ impl ContentAdapter for Kinds {
 }
 
 fn text(vfs: &Vfs, path: &str) -> Result<String, Box<dyn Error>> {
-    let bytes = vfs.read(&VfsPath::new(path)?).map_err(|e| format!("{path}: {e}"))?;
+    let bytes = vfs.read(&VfsPath::new(path)?).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{path}: no such file") } else { format!("{path}: {e}") })?;
     Ok(String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?)
+}
+
+/// What the loader has to say that is at least as bad as `least`, the worst first.
+fn issues(loaded: &LoadedProfile, least: Severity) -> Vec<String> {
+    let mut all: Vec<_> = loaded.report.issues.iter().filter(|i| i.severity() >= least).collect();
+    all.sort_by_key(|i| std::cmp::Reverse(i.severity()));
+    all.iter().map(ToString::to_string).collect()
 }
 
 impl Content {
@@ -81,13 +94,39 @@ impl Content {
     /// # Errors
     /// A file is missing or wrong; the message names it.
     pub fn load(level: &str) -> Result<Self, Box<dyn Error>> {
+        Self::over(None, level)
+    }
+
+    /// Loads the mod in `folder` (its `mod.toml`) over the sample: a file of the same path replaces the sample's, records and
+    /// words come on top.
+    ///
+    /// # Errors
+    /// As [`Self::load`]; also when `folder` holds no mod.
+    pub fn load_mod(folder: &Path, level: &str) -> Result<Self, Box<dyn Error>> {
+        Self::over(Some(folder), level)
+    }
+
+    fn over(folder: Option<&Path>, level: &str) -> Result<Self, Box<dyn Error>> {
         let mut repo = ModRepository::new();
         repo.add_folder(BASE.dir()?);
+        let base = repo.manifests().len();
+        let mut enabled = vec![ModId::new(MOD_ID)?];
+        if let Some(folder) = folder {
+            if !folder.is_dir() {
+                return Err(format!("{}: no such folder", folder.display()).into());
+            }
+            repo.add_folder(folder);
+            let Some(added) = repo.manifests().get(base) else {
+                let why: Vec<_> = repo.issues.iter().map(|i| i.kind.to_string()).collect();
+                return Err(why.join("\n").into());
+            };
+            enabled.push(added.id.clone());
+        }
+        let game = enabled.get(1).cloned();
         let adapters: [&dyn ContentAdapter; 2] = [&NativeRecords, &Kinds];
-        let profile = Profile::new(MOD_ID, [ModId::new(MOD_ID)?]);
-        let loaded = load_profile(&repo, &profile, &adapters, &semver::Version::new(0, 1, 0));
+        let loaded = load_profile(&repo, &Profile::new(MOD_ID, enabled), &adapters, &semver::Version::new(0, 1, 0));
         if loaded.report.has_errors() {
-            return Err(loaded.render_report(None, usize::MAX).into());
+            return Err(issues(&loaded, Severity::Warning).join("\n").into());
         }
         let path = format!("levels/{level}.ron");
         let level = Level::parse(&text(&loaded.vfs, &path)?).map_err(|e| format!("{path}: {e}"))?;
@@ -102,15 +141,18 @@ impl Content {
             body: text(&loaded.vfs, "animation/body.ron")?,
         };
         let locale = LOCALE.parse().map_err(|e| format!("locale {LOCALE}: {e}"))?;
-        let (strings, issues) = Localizer::from_profile(&loaded, &[], &locale, false);
-        if !issues.is_empty() {
-            return Err(format!("l10n: {issues:?}").into());
+        let (strings, wrong) = Localizer::from_profile(&loaded, &[], &locale, false);
+        if !wrong.is_empty() {
+            let lines: Vec<_> = wrong.iter().map(|i| format!("{} [{}]: {}", i.path, i.mod_id, i.message)).collect();
+            return Err(lines.join("\n").into());
         }
         let (screens, conflicts) = UiRegistry::build(&loaded.records);
         if !conflicts.is_empty() {
             return Err(format!("ui records: {conflicts:?}").into());
         }
         Ok(Self {
+            game,
+            warnings: issues(&loaded, Severity::Warning),
             level,
             strings,
             screens,

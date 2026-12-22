@@ -79,14 +79,14 @@ impl SamplePlugin {
         player::start(&content.level)?;
         let people = people::people(&content.records);
         let fights = Fights::read(&content.moves, &content.records)?;
-        items::check(&content.level, &content.items, &people, fights.creatures())?;
+        items::check(&content.level, &content.records, &content.items, &people, fights.creatures())?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let lines = Lines::read(&content.records, &known, &content.strings)?;
         Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights))), saves: None, menu: false })
     }
 
-    /// Saves go below `folder`; without one the game saves nothing.
+    /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
     #[must_use]
     pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
         Self { saves: Some(folder.into()), ..self }
@@ -120,7 +120,7 @@ impl Plugin for SamplePlugin {
         doors::add(app);
         fights.add(app);
         if let Some(folder) = &self.saves {
-            save::add(app, folder.clone(), &content.level.name);
+            save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();

@@ -5,6 +5,7 @@ jumps, a third-person camera, a lamp to turn on and off, a door, items to pick u
 a new game copies. ROADMAP: SAMPLE-1.
 
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
+`cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
 
 ## What starter templates ship (read 2026-12-22)
 
@@ -143,10 +144,28 @@ Menus (decided by the agents, owner to confirm):
 - The list says how long ago a save was made, not the date: the engine knows no local time zone.
 - A `SamplePlugin` without a save folder has no main menu, and a pause with Resume and Quit only.
 
+Starter guide (decided by the agents, owner to confirm):
+
+- **One's own game is a mod over the sample** (`Content::load_mod`), the engine's own format: a `mod.toml`, a file of the same path
+  replaces the sample's, records and words come on top. So six small files are enough: body, camera, keys and menus are there.
+- `--mod` is the word of the other game's `mods` command. One folder: a player's list of mods is a profile, and nobody asked for it here.
+- The guide's level is `start`, as the sample's: with no level named the same folder is a game with its own main menu.
+- Its saves are in `mods/<id>/` of the sample's save folder and carry the mod's id: neither lists, loads or counts away the other's.
+- Order: floor, walls, a thing (its record, then its place), a person, the words. Godot's first 3D game starts with the ground and the light and
+  adds creatures later ([`first_3d_game/index.rst`](https://github.com/godotengine/godot-docs/blob/master/getting_started/first_3d_game/index.rst));
+  OpenMW CS' tour defines the record first and places it after ([`tour.rst`](https://github.com/OpenMW/openmw/blob/master/docs/source/manuals/openmw-cs/tour.rst)).
+  Here every step ends in something to see.
+- The level is shown whole each time it changes: one copies files, not pieces, and the test can play every step.
+- What people say is in a words file from the first line on, as a rule's `response` cannot hold the words themselves ("What the engine lacks", 20).
+- A start that fails prints plain lines, without the table of loaded mods; what is only odd is printed too and stops nothing. New: an
+  `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
+- Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
+| `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
@@ -177,7 +196,8 @@ One more box, lamp, door, item, person, job, creature, moveset, topic, choice, k
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
 10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b: options, keys.
-11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
+11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
+    one item and one person, by files alone; a test follows its files.
 12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
 
 ## What the engine lacks
@@ -228,3 +248,8 @@ Found only in the game part, so every new game writes it again. Most useful firs
 19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words
     (`bevyrrowind/crates/mw_exterior_bevy/src/main_menu.rs:449`, `pause_menu.rs:192`, `:219`, `leave.rs:65`, `teardown.rs:61`,
     `mw_saves_bevy/src/menu.rs:188`, `:427`; here `src/menu.rs`), and stopping the game outside `InGame` (here `src/list.rs` `wait`).
+20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a
+    first line needs a words file as well. A name that is not in it is shown as it is; nothing says so at the start.
+21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it
+    (here `Content::over`), and a level file in the wrong folder shows the other one without a word.
+22. **A level has to name a camera** (`sf_level/src/lib.rs:571`), also where the host has its own.

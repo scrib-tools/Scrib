@@ -6,6 +6,7 @@ mod attack;
 mod death;
 mod door;
 mod fight;
+mod guide;
 mod items;
 mod job;
 mod menu;

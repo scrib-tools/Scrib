@@ -12,6 +12,7 @@ use sf_action_bevy::ActionBody;
 use sf_combat_bevy::Combatant;
 use sf_coords::WorldPos;
 use sf_interaction_bevy::{InteractionTick, UseApproved};
+use sf_mods::ModId;
 use sf_rpg::rules::DialogueTick;
 use sf_rpg::{CharacterRpg, PlayerKey};
 use sf_save_bevy::sf_save::{SaveReason, SectionKey};
@@ -57,10 +58,14 @@ struct QuickSave;
 #[action_output(bool)]
 struct QuickLoad;
 
-/// Saves of `level` go below `root`; one of another level is not this game's.
-pub(crate) fn add(app: &mut App, root: PathBuf, level: &str) {
+/// Saves of `level` go below `root`; one of another level is not this game's. A mod's `game` has a folder of its own there.
+pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &str) {
+    let (root, content_id) = match game {
+        Some(id) => (root.join("mods").join(id.as_str()), format!("sf_sample/{id}/{level}")),
+        None => (root, format!("sf_sample/{level}")),
+    };
     app.add_plugins(SfSavePlugin { config: SaveConfig { root, ..default() } })
-        .insert_resource(SaveIdentity { content_id: format!("sf_sample/{level}"), ..default() })
+        .insert_resource(SaveIdentity { content_id, ..default() })
         // Only what the player asks for.
         .insert_resource(Autosave { enabled: false, ..default() })
         .add_save_section(sections::overlay(
