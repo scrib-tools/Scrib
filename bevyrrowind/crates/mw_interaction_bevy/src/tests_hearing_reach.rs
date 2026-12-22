@@ -10,8 +10,10 @@
 //! the listener's `AiAwareness`. The listener is an observer at the NPC reference's position.
 //!
 //! What a heard noise does is the AI's (`sf_ai` `AwarenessMeter::hear`): the door names and reveals
-//! the player, so it raises the player's entry, and its band (Curious from 0.1) is what the game's
-//! band reactions (`AI8h2`, `mw_walkers_bevy`) turn into "turn and look"; a drop or a break reveals
+//! the player, so it makes the player's entry, but raises it only when the listener has a concern
+//! about them (`MA4g`: wanted, trespassing, a watch; else the cap is `ai.awareness.unconcerned_cap`);
+//! the band (Curious from 0.1) is what the game's band reactions (`AI8h2`, `mw_walkers_bevy`) turn
+//! into "turn and look"; a drop or a break reveals
 //! nobody, so it fills the NPC's distraction slot ("investigate the spot", ai.md "Noise"). The door
 //! toggle itself (`DoorChanged`) and the contact are written here: their producers are tested in
 //! `sf_interaction_bevy` (`tests_door`, `tests_impact`). Skips without an install.
@@ -21,11 +23,11 @@ use std::sync::Arc;
 use bevy_app::{App, First, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
-use glam::Vec3;
+use glam::{DVec3, Quat, Vec3};
 use mw_game_core::player::HOST_KEY;
 use mw_records::keys;
 use sf_ai::{ActorKey, AwarenessBand, PerceptTarget};
-use sf_ai_bevy::{AiAwareness, AiObserver, AiPerceptionSettings, AiSightPlugin};
+use sf_ai_bevy::{AiAwareness, AiConcerning, AiObserver, AiSightPlugin, Perceivable};
 use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
 use sf_controller_bevy::Mover;
 use sf_coords::{WorldPos, WorldTransform};
@@ -34,13 +36,13 @@ use sf_interaction_bevy::{DoorChanged, InteractionNoise, InteractionSettings, In
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, Layer, PhysicsEvent, ShapeRef, SurfaceId};
 use sf_physics_bevy::{Physics, PhysicsEvents, PhysicsFocus, PhysicsStreaming};
 use sf_records::{RecordDb, SourceId};
-use sf_world::{IndexedPlacement, Placement, PlacementClass};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, PlacementSpawner};
 use tes3::esp::{Cell, Door, Npc};
 
 use crate::door::DoorHook;
 use crate::index::FurnitureHook;
-use crate::tests::{Nothing, app, cell, tick};
+use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 
 /// Seyda Neen's exterior cells (the docks and the village around them).
@@ -253,21 +255,46 @@ fn a_dropped_or_broken_dock_crate_and_a_slammed_door_reach_the_nearest_seyda_nee
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let (door, npc, d) = pick.expect("a swing door with an NPC in Seyda Neen");
     eprintln!("door: {} -> {} at {d:.1} m", door.base.id.as_str(), npc.base.id.as_str());
-    let mut app = hearing_app(&db, door.transform.pos);
-    activate(&mut app, &DoorHook(Arc::new(Nothing)), door);
-    let ears = listener(&mut app, npc);
-    tick(&mut app, 1);
-    let now = app.world().resource::<InteractionTick>().0;
-    app.world_mut().write_message(DoorChanged(sf_interaction::DoorChanged { placement: door.id, open: true, user: Some(PLAYER), tick: now }));
-    let slam = settle(&mut app);
-    eprintln!("door: {:?}", slam.iter().map(|n| (n.case, n.loudness_m)).collect::<Vec<_>>());
-    assert_eq!(slam.len(), 1, "one noise for the toggle: {slam:?}");
-    assert!(slam[0].reveals_maker);
-    let meter = awareness(&app, ears);
-    let level = meter.get(PerceptTarget::Player(HOST_KEY)).map(|e| e.level);
-    let band = meter.band(PerceptTarget::Player(HOST_KEY));
-    let curious = app.world().resource::<AiPerceptionSettings>().awareness.curious;
-    eprintln!("door heard: level {level:?} (Curious from {curious}), band {band:?}");
-    assert!(band >= AwarenessBand::Curious, "the door makes the NPC at least Curious of the player: {band:?}");
+    let slam = |concerning: bool| {
+        let mut app = hearing_app(&db, door.transform.pos);
+        slam_beside(&mut app, door, npc, concerning)
+    };
+    assert_eq!(slam(false), AwarenessBand::Unaware, "a door is no reason to watch an innocent player");
+    assert!(slam(true) >= AwarenessBand::Curious, "a wanted player's door is");
 }
 
+/// The door toggled by the player with `npc`'s ears beside it: the band the NPC ends in. `concerning`: the player
+/// carries [`AiConcerning`] (wanted, trespassing), which a revealing noise needs to raise anyone (`MA4g`,
+/// `ai.awareness.unconcerned_cap`).
+fn slam_beside(app: &mut App, door: &Placement, npc: &Placement, concerning: bool) -> AwarenessBand {
+    let player = PerceptTarget::Player(HOST_KEY);
+    activate(app, &DoorHook(Arc::new(Nothing)), door);
+    let ears = listener(app, npc);
+    if concerning {
+        // tunables: const (a test fixture: a standing player's chest and head)
+        app.world_mut().spawn((Perceivable { target: player, chest_m: 1.2, head_m: 1.6 }, AiConcerning));
+    }
+    tick(app, 1);
+    let now = app.world().resource::<InteractionTick>().0;
+    app.world_mut().write_message(DoorChanged(sf_interaction::DoorChanged { placement: door.id, open: true, user: Some(PLAYER), tick: now }));
+    let slam = settle(app);
+    assert_eq!(slam.len(), 1, "one noise for the toggle: {slam:?}");
+    assert!(slam[0].reveals_maker);
+    let meter = awareness(app, ears);
+    let entry = meter.get(player).expect("the noise reached the listener and named the player");
+    eprintln!("door ({} m) heard, concerning {concerning}: level {}", slam[0].loudness_m, entry.level);
+    meter.band(player)
+}
+
+/// The door block of the test above over a made-up room, so CI runs it without an install (BG-400).
+#[test]
+fn a_slammed_door_alarms_only_who_has_a_reason_to_watch() {
+    let door = crate::tests_door::door().placement;
+    // tunables: const (a test fixture: a listener 2 m from the door, inside a door's 8 m reach)
+    let mut beside = placement(PlacementId(41), "made_up_listener", DVec3::ZERO, Quat::IDENTITY).placement;
+    beside.transform.pos = door.transform.pos.offset(Vec3::new(2.0, 0.0, 0.0));
+    let db = RecordDb::default();
+    let slam = |concerning: bool| slam_beside(&mut hearing_app(&db, door.transform.pos), &door, &beside, concerning);
+    assert_eq!(slam(false), AwarenessBand::Unaware, "an innocent player's door raises nobody");
+    assert!(slam(true) >= AwarenessBand::Curious, "a wanted player's door does");
+}

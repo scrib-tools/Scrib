@@ -65,7 +65,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`
   switches, any other line runs as MWScript.
 - **Reading** (`mw_rpg_bevy/src/reading.rs`): `ReadOpen` (a book's use in the world, Use in the bag) opens the `reading` screen: `RichReader` with the
-  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. Skill books teach nothing yet; no page sounds.
+  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. A text whose record has a skill
+  raises it by one at the first opening (`teach`: `StatOp::RaiseSkill`, source `Book`), once per record and character (`BooksUsed`,
+  saved; emptied by `apply_identity`); at 100 it is used up for nothing. The open page pauses the world, so the raise and its toast may
+  come when it closes. No page sounds, no refusal in a fight.
 - **Book text and messages**: `mw_ui` (Bevy-free): BOOK markup to `RichDoc`, MessageBox formatting (ported from OpenMW).
 - **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
@@ -73,6 +76,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).
+
+- **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
+  `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
@@ -83,7 +89,7 @@ Console variables (`help`, `vars`); settings `sf.intro_videos` (`first_launch`/`
 touch UI. `ui_frames` (`mw_boot_bevy/src/ui_frames.rs`) holds the Morrowind frame art.
 
 ## Known limits
-No Credits screen. Options changes apply only where a consumer reads the store (audio and graphics pages do); the
+No Credits screen. Options changes apply only where a consumer reads the store (audio, graphics and the rows of `options.ron` do); the
 rest are stored. No console in screenshot or benchmark runs. Visual state of menus is owner-judged (`visual-checks`, MM-1).
 
 ## Death screen (2026-12-18)
@@ -108,8 +114,12 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
   through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
   The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
+- **Container window** (`sf_ui_screens/src/container.rs`): `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
+  the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
+  `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
-  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words.
+  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
+  (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
   `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
 - **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a

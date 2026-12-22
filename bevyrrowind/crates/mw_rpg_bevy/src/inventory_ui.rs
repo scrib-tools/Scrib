@@ -56,7 +56,7 @@ use tes3::esp::{
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg, gmst_text};
 use crate::stage_idle::StageIdleSettings;
-use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is_organic, move_stack, player_level, take_all};
+use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, can_store, is_organic, move_stack, player_level, store_limit, take_all};
 
 /// The inventory's tunables (`ui.inventory.*`), for the game catalog (`mw_devtools_bevy` `CATALOG`).
 pub use sf_ui_inventory::TUNABLES as INVENTORY_TUNABLES;
@@ -105,8 +105,8 @@ pub struct OpenContainer {
     pub key: ActorKey,
     /// Its CONT record.
     pub record: RecordId,
-    /// Organic containers (plants) refuse items put in (`inventory.rs` module docs).
-    pub organic: bool,
+    /// Where a take from it comes from, for the crime rule: what the window says and what a take files are one source.
+    pub source: TakenSource,
 }
 
 /// The player's equipment slots: Morrowind's (`mw_rpg::slot_table`), so the inventory marks what
@@ -563,6 +563,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
         (&mut labels.weight, "inventory-weight"),
+        (&mut labels.take_all_owned, "container-take-all-owned"),
         (&mut labels.value, "inventory-value"),
         (&mut labels.owner, "inventory-owner"),
         (&mut labels.verb_see_all, "inventory-verb-see-all"),
@@ -576,6 +577,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         if localizer.0.has(key) {
             *field = localizer.0.format(key, None).into_owned();
         }
+    }
+    if let Some(t) = localizer.0.template("container-owned", &["name"]) {
+        labels.container_owned = t;
     }
 }
 
@@ -723,10 +727,13 @@ pub(crate) fn open_containers(
             warn!("open {}: no store {:032x}", o.record, key.0);
             continue;
         };
-        let screen = ContainerScreen::new(container_view(&records, &slots.0, key, store), player_view(&records, &slots.0, &rpg.state.pc))
-            .with_title(container_title(&records.0, &o.record))
-            .with_owned(o.owned);
-        let open = OpenContainer { key, record: o.record.clone(), organic: is_organic(&records.0, &o.record) };
+        let mut contents = container_view(&records, &slots.0, key, store);
+        // Contents / limit where the player can put something in.
+        contents.set_capacity(store_limit(&records.0, &o.record).filter(|_| !is_organic(&records.0, &o.record)).map(f64::from));
+        let screen = ContainerScreen::new(contents, player_view(&records, &slots.0, &rpg.state.pc))
+            .with_title(container_title(&records.0, &o.record));
+        let source = TakenSource::of_store(&records.0, key, &o.record);
+        let open = OpenContainer { key, record: o.record.clone(), source };
         commands.spawn((UiScreenRoot(CONTAINER_SCREEN.into()), screen, open));
         if let Err(e) = stack.0.push(&registry.0, CONTAINER_SCREEN) {
             warn!("container: {e:?}");
@@ -737,7 +744,7 @@ pub(crate) fn open_containers(
 /// Host side of the container window: applies its Move / Take all intents to the RPG state
 /// (holders checked against the window's container and the player); [`sync_open`] re-syncs
 /// both panes. Take all closes the window (`OpenMW` `ContainerWindow::onTakeAllButtonClicked`).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn host_containers(
     mut events: MessageReader<ContainerEvent>,
     windows: Query<&OpenContainer>,
@@ -746,21 +753,27 @@ pub fn host_containers(
     mut screens: ResMut<ScreenStackRes>,
     sheets: DialogueSheets,
     mut taken: MessageWriter<ItemsTaken>,
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
     for event in events.read() {
         let Ok(open) = windows.get(event.screen) else { continue };
         let (store, pc) = (Holder::Actor(open.key), Holder::Player(PlayerId::HOST));
+        let source = open.source;
         match event.intent {
             ContainerIntent::Move { from, to, stack, count } => {
                 if (from, to) != (store, pc) && (from, to) != (pc, store) {
                     warn!("container {}: move between {from:?} and {to:?} refused", open.record);
-                } else if to == store && open.organic {
-                    // `sContentsMessage2` (a message box: with notifications).
-                    info!("container {}: organic, refuses items", open.record);
+                } else if to == store
+                    && let Err(why) = can_store(&rpg.state, &records.0, open.key, &open.record, stack, count)
+                {
+                    info!("container {}: refuses {count} of {stack:?} ({why:?})", open.record);
+                    if let Some(toasts) = &mut toasts {
+                        toasts.push(why.text(&records.0));
+                    }
                 } else if let Some((item, n)) = move_stack(&mut rpg.state, from, to, stack, count) {
                     info!("container {}: moved {n} {item} to {to:?}", open.record);
                     if to == pc {
-                        taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count: n });
+                        taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count: n });
                     }
                 }
             }
@@ -772,7 +785,7 @@ pub fn host_containers(
                 let all = take_all(&mut rpg.state, &records.0, PlayerId::HOST, open.key, &open.record, player_level(&sheets));
                 info!("container {}: took all {all:?}", open.record);
                 for (item, count) in all {
-                    taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count });
+                    taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count });
                 }
                 screens.0.close(CONTAINER_SCREEN);
             }

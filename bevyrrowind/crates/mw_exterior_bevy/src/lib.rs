@@ -36,6 +36,8 @@ pub mod main_menu;
 pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
+mod player_view_options_tests;
+#[cfg(test)]
 mod come_back_tests;
 #[cfg(test)]
 mod long_life_tests;

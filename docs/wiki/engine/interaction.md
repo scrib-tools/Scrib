@@ -102,7 +102,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
   so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
   (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
-  `CommitRules`, owned via `ChangeOwners`; else the next other verb, never the primary's again, IN47f) on its own key; the focus holds one choice per verb
+  `CommitRules`, owned via `FocusState::owned`; else the next other verb, never the primary's again, IN47f) on its own key; the focus holds one choice per verb
   (`distinct_verbs`, IN47g: a bench's seats are one Sit row, its first free seat); the host's `InteractInput` runs a `GestureMachine`
   (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
@@ -111,7 +111,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
-  (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap).
+  **Owned** = taking it would be an offence for this player: `TakeOffences`, which a crime system writes in `FocusOwnedSystems`
+  (inside `Focus`, before the focus step, so the first tick already knows; `sf_crime_bevy` `judge_focus`); without that resource,
+  a bare owner in `ChangeOwners`. The prompt says it only of things that can be taken and of containers (`ContainerRecords`), as
+  `hud-use-<verb>-owned` ("Steal", "Open owned") in the theme's `--mw-owned`. The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
   the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows

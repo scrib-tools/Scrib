@@ -325,6 +325,8 @@ change of `CrimeView::current` (the game fills it from its `at`, with the bounti
 ### Reactions, arrest, jail
 
 - **Notice on sight** is a perception event in the AI lane (AI29), never a scan; crime supplies the stance.
+- **Words** (as built 2026-12-22): each witness whose `Response::say` names a concept sends one `BarkCue` at `Reaction`
+  (`sf_crime_bevy::say`), `event.offence` = the kind. The bark queue's gaps and dedupe keep a crowd from speaking at once.
 - **Arrest** is a host-owned `ArrestSession { player, guard, jurisdiction, bounty }`, opened when a guard at `Arrest`,
   `Pursue` or an expired `Warn` reaches the player, or when the player surrenders; the dialogue is the screen. Options
   are `ArrestOption { id, kind, available }` records the jurisdiction lists (decision 13; KCD2): `Pay` (the fine,
@@ -469,6 +471,11 @@ Morrowind's sneak icon only. `BountyView { jurisdiction, name, bounty }` shows t
 (hidden at 0); the stats screen lists every nonzero jurisdiction with its causes (LW17). Screens send intents only;
 themes style `sf-crime-*` parts.
 
+**As built (2026-12-22):** `take_verdict` (`sf_crime_bevy` `host.rs`) is the one answer: `apply_takes` files by it, `judge_focus` hands
+it to the focus as `TakeOffences` (prompt, hold to commit), the game's container window asks it for its own source. A rank, a lifting
+global, a never-take chest or a dead body counts the same before and after the take. The `InteractPrompt` fields for locks, traps and
+stolen counts are still LW8.
+
 ### Commands and events (net rules 2, 5, 8)
 
 Client to host: `OffenceAttempt` (emitted by host systems; scripts through `CrimeCommand`), `LockRequest`,
@@ -485,7 +492,8 @@ bounty_added, jurisdiction, cause: BountyCause }`,
 **As built (LW6, 2026-11-29):** `sf_crime_bevy/src/host.rs`. `ItemTaken { player, from, item, count, value, currency }`:
 the game also passes the piece value and the money flag (the host knows neither); place, lot position and day come from
 `CrimeView` (players with handle, key, `place`, `exterior`; keys, ranks, set lifting globals, actor conditions,
-never-take objects, `day`), which the game keeps current. A container is `Holder::Actor(ActorKey(placement.0))` with an
+never-take objects, `day`), which the game keeps current. A take from a container is
+`TakenFrom::Placement` (no law on record = nobody's); `Holder::Actor(ActorKey(placement.0))` also reads one with an
 `ObjectLaw` (its ownership passes to the contents), else an actor's inventory. `StolenLedgers` (per player):
 `vet_sale` for the trade host (policy + fences from `CrimeHostRules`), `StolenConfiscated` (lots out, then theft on the
 merchant), `HeldChanged` (reconcile), daily `cool` (`crime.stolen.cool_*`; Classic sets `Permanent`); offences go out as

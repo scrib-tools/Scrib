@@ -179,8 +179,8 @@ public API: `MaterialExtension::{vertex_shader, prepass_vertex_shader}`; `sf_wat
   open question 4). The copies stay out of the traced scene (skinned meshes are not traced, DL-3; a
   marker keeps it so) and out of other cameras' views.
 
-Setting: `ComfortSettings::fov_body` (vertical degrees, default 50 against `fov_world` 60, Bevy's
-example ratio), `view_model` (on/off, default off until the owner's FP-2 check) and `view_model_depth` (`R`, 0.8).
+Setting: `ComfortSettings::fov_body` (vertical degrees, default 59 against `fov_world` 70: the same
+arms as before the setting reached the lens, camera.md), `view_model` (on/off, default off until the owner's FP-2 check) and `view_model_depth` (`R`, 0.8).
 `V` and the light-layer change from FP-1b's handoff are dropped.
 
 **As built, FP-2a (2026-11-10)** (detail: [archive](archive/first-person-history.md)): the math in

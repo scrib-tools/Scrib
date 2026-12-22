@@ -12,7 +12,7 @@ use sf_records::RecordId;
 use sf_world::PlacementId;
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{BashResult, TagId, Tick, UserKey};
-use sf_interaction_bevy::{ActivationSystems, Bashed, InteractionPlugin, InteractionStateTags, ScriptActivate, UseApproved, UseRefused};
+use sf_interaction_bevy::{ActivationSystems, Bashed, FocusCandidates, InteractionPlugin, PlayerFocus, InteractionStateTags, ScriptActivate, UseApproved, UseRefused};
 use sf_rpg::service::{Side, TradeLine};
 use sf_rpg::{Attrs, Holder, StackId};
 use sf_script_bevy::sf_script::{Handle, ScriptRuntime};
@@ -315,6 +315,63 @@ fn takes_fill_each_players_ledger_and_the_victim_confiscates() {
     assert_eq!(seen.stolen.iter().map(|s| s.count).collect::<Vec<_>>(), vec![1, 0]);
     let offs: Vec<_> = seen.offences.iter().map(|o| (o.offender, o.victim, o.arg)).collect();
     assert_eq!(offs, vec![(p1(), Some(OWNER), 10)]);
+}
+
+/// What the prompt and a window say before a take ([`take_verdict`], [`TakeOffences`]) is what the take then files.
+#[test]
+fn the_verdict_shown_is_the_offence_filed() {
+    const GUILD_SHELF: PlacementId = PlacementId(20);
+    const EVIDENCE: PlacementId = PlacementId(21);
+    const LIFTED: PlacementId = PlacementId(22);
+    const NOBODYS: PlacementId = PlacementId(23);
+    const BODY: ActorKey = ActorKey(99);
+    let mut app = app();
+    {
+        let mut laws = app.world_mut().resource_mut::<ObjectLaws>();
+        let mut law = |object, ownership| laws.insert_base(object, ObjectLaw { ownership, ..ObjectLaw::default() });
+        law(GUILD_SHELF, owned(Owner::Faction { id: rid("guild"), min_rank: 2 }));
+        law(LIFTED, Ownership { owner: Owner::Actor(OWNER), lifted_by: Some(rid("shop_is_yours")) });
+        let mut view = app.world_mut().resource_mut::<CrimeView>();
+        view.lifted.insert(rid("shop_is_yours"));
+        view.never_take.insert(EVIDENCE);
+        view.actor_states.insert(BODY, ActorTargetState::Dead);
+    }
+    let placed = TakenFrom::Placement;
+    let body = |a| TakenFrom::Holder(Holder::Actor(a));
+    // (the player's guild rank, what it takes from, a theft)
+    let cases = [
+        (None, placed(CUPBOARD), true),
+        (None, placed(GUILD_SHELF), true),
+        (Some(1), placed(GUILD_SHELF), true),
+        (Some(2), placed(GUILD_SHELF), false),
+        (None, placed(LIFTED), false),
+        (None, placed(EVIDENCE), true),
+        (None, placed(CHEST), false),
+        (None, placed(NOBODYS), false),
+        (None, body(NPC), true),
+        (None, body(BODY), false),
+        (None, TakenFrom::Holder(Holder::Player(p1())), false),
+    ];
+    for (rank, from, theft) in cases {
+        app.world_mut().resource_mut::<CrimeView>().ranks = rank.map(|r| ((p1(), rid("guild")), r)).into_iter().collect();
+        let w = app.world();
+        let (laws, view, rules) = (w.resource::<ObjectLaws>(), w.resource::<CrimeView>(), w.resource::<CrimeHostRules>());
+        let said = !take_verdict(laws, view, rules, view.player(p1()).unwrap(), &from).is_allowed();
+        assert_eq!(said, theft, "{from:?} at rank {rank:?}");
+        if let TakenFrom::Placement(object) = from {
+            // The first tick on the target already knows.
+            let user = UserKey::Player(PlayerKey(2));
+            let candidates = vec![(object, 1.0)];
+            app.world_mut().write_message(FocusCandidates { player: user, candidates, held: false, priority: 0, tags: <_>::default() });
+            tick(&mut app);
+            let focus = app.world().resource::<PlayerFocus>().get(user).unwrap();
+            assert_eq!((focus.target(), focus.owned()), (Some(object), theft), "{from:?} at rank {rank:?}");
+        }
+        let _ = take_seen(&mut app);
+        app.world_mut().write_message(taken(p1(), from.clone(), "cup", 1, 5, false));
+        tick(&mut app);
+        assert_eq!(!take_seen(&mut app).offences.is_empty(), theft, "{from:?} at rank {rank:?}");
+    }
 }
 
 #[test]

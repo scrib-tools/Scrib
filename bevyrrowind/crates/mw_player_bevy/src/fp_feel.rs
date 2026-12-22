@@ -1,13 +1,10 @@
 //! The player's first-person feel layers (superfargoth `docs/specs/first-person-eye.md` design
 //! point 4; the maths is `sf_camera::feel`): their numbers as live tunables (`camera.fp.feel.*`),
 //! the landings of the fixed ticks and the stride of the pose for the camera rig
-//! ([`PlayerCamera::feel_events`]), the wider view on the projection, and the arms that trail the
-//! look. Presentation only, in first person and with `camera.fp.rig` on.
-
-use std::collections::HashMap;
+//! ([`PlayerCamera::feel_events`]), and the arms that trail the look. The wider view is on the
+//! projection with the field of view (`sf_camera_bevy` `CameraSystems::Fov`). Presentation only, in first person and with `camera.fp.rig` on.
 
 use bevy_app::prelude::*;
-use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
@@ -20,7 +17,7 @@ use sf_action_bevy::{ActionCharacter, ActionRules, ActionSystems};
 use sf_anim_bevy::{AnimSystems, Animator, world_paused};
 use sf_anim_graph::Op;
 use sf_camera::eye::RIG;
-use sf_camera::feel::{TUNABLES, widened};
+use sf_camera::feel::TUNABLES;
 use sf_camera::{ArmsLag, FeelParams, Look, Stride, ViewChoice};
 use sf_character_bevy::ArmsTrail;
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
@@ -33,7 +30,7 @@ use crate::grip::{HAND_IK_L, HAND_IK_R, HAND_L, HAND_R};
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(TUNABLES)
         .add_systems(FixedUpdate, landings.after(ActionSystems::Step))
-        .add_systems(Update, (tune, widen).chain())
+        .add_systems(Update, tune)
         .add_systems(
             PostUpdate,
             (
@@ -83,47 +80,6 @@ pub(crate) fn drawn_stride(a: &Animator) -> Option<Stride> {
     let at = a.instance.event_phase(&a.asset.graph, &a.asset.clips, mw_anim::events::FOOTSTEP)?;
     let side = if at.payload.ends_with("left") { 1.0 } else if at.payload.ends_with("right") { -1.0 } else { 0.0 };
     Some(Stride { phase: at.phase, side, share: at.share })
-}
-
-/// A camera's own field of view and the wider one written over it, radians.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Wide {
-    own: f32,
-    written: f32,
-}
-
-/// The field of view to write over `now`, and what to remember. A value that is not the one
-/// written last is someone else's (a setting, a zoom): the new base. No widening gives the base
-/// back exactly.
-fn widen_over(now: f32, last: Option<Wide>, widening: f32) -> (f32, Option<Wide>) {
-    let own = last.filter(|w| w.written.to_bits() == now.to_bits()).map_or(now, |w| w.own);
-    let written = widened(own, widening);
-    (written, (widening != 0.0).then_some(Wide { own, written }))
-}
-
-/// The wider view with speed ([`PlayerCamera::fov_widening`], of the last frame's rig) on the
-/// camera's projection. In `Update`, as the near plane. A camera handed back (no player any
-/// more) gets its own back too.
-fn widen(mut cameras: Query<(Entity, Option<&PlayerCamera>, &mut Projection)>, mut wide: Local<HashMap<Entity, Wide>>) {
-    for (camera, player, mut projection) in &mut cameras {
-        let widening = player.map_or(0.0, PlayerCamera::fov_widening);
-        let last = wide.get(&camera).copied();
-        if last.is_none() && widening == 0.0 {
-            continue;
-        }
-        let Projection::Perspective(now) = &*projection else { continue };
-        let now = now.fov;
-        let (fov, keep) = widen_over(now, last, widening);
-        match keep {
-            Some(w) => wide.insert(camera, w),
-            None => wide.remove(&camera),
-        };
-        if fov.to_bits() != now.to_bits()
-            && let Projection::Perspective(p) = &mut *projection
-        {
-            p.fov = fov;
-        }
-    }
 }
 
 /// The arms of the first-person body a little behind the look, on the pose just evaluated (made
@@ -205,7 +161,6 @@ fn turned(parent: Quat, local: Quat, turn: Quat) -> Quat {
 
 #[cfg(test)]
 mod tests {
-    use bevy_camera::PerspectiveProjection;
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
     use super::*;
@@ -224,37 +179,6 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("camera.fp.rig", "off", SetBy::Console));
         app.update();
         assert_eq!(feel(&app), None, "no rig, no layers");
-    }
-
-    #[test]
-    fn the_view_widens_over_the_cameras_own_and_gives_it_back() {
-        let own = 70f32.to_radians();
-        let (wider, kept) = widen_over(own, None, 0.1);
-        assert!(wider > own);
-        // Frame after frame it stays over the camera's own, not over itself.
-        let (again, kept) = widen_over(wider, kept, 0.1);
-        assert_eq!(again.to_bits(), wider.to_bits());
-        let (back, none) = widen_over(again, kept, 0.0);
-        assert_eq!((back.to_bits(), none), (own.to_bits(), None));
-        // Someone zooms meanwhile: theirs is the base from then on.
-        let zoomed = 30f32.to_radians();
-        let (wide_zoom, kept) = widen_over(zoomed, kept, 0.1);
-        assert!(wide_zoom > zoomed && wide_zoom < own);
-        assert_eq!(widen_over(wide_zoom, kept, 0.0).0.to_bits(), zoomed.to_bits());
-    }
-
-    #[test]
-    fn a_camera_that_is_not_widened_is_left_alone() {
-        let mut app = App::new();
-        app.add_systems(Update, widen);
-        let own = PerspectiveProjection { fov: 1.2, ..PerspectiveProjection::default() };
-        let plain = app.world_mut().spawn(Projection::Perspective(own.clone())).id();
-        let player = app.world_mut().spawn((PlayerCamera::new(Entity::PLACEHOLDER), Projection::Perspective(own))).id();
-        app.update();
-        for e in [plain, player] {
-            let Some(Projection::Perspective(p)) = app.world().get::<Projection>(e) else { panic!("a perspective") };
-            assert_eq!(p.fov.to_bits(), 1.2f32.to_bits());
-        }
     }
 
     #[test]

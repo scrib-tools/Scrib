@@ -10,6 +10,8 @@
 //! gesture command; the list's open state goes back to the controls ([`InteractListOpen`]).
 
 use std::borrow::Cow;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, info, warn};
@@ -23,7 +25,7 @@ use sf_interaction::{
     VerbTarget, list_too_long,
 };
 use sf_interaction_bevy::{
-    ActivateCommand, ChangeOwners, FocusCandidates, FocusState, InteractInput, InteractionClaims, InteractionData,
+    ActivateCommand, FocusCandidates, FocusState, InteractInput, InteractionClaims, InteractionCommits, InteractionData,
     InteractionDefs, InteractionSettings, InteractionStateTags, InteractionUser, PlayerFocus,
 };
 use sf_records::RecordId;
@@ -88,6 +90,11 @@ pub fn commit_rules() -> CommitRules {
     }
     rules
 }
+
+/// Every `CONT` record: taking from an owned one is a theft, so its prompt says it is owned. A door opens with the same
+/// verb and is never said to be owned.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ContainerRecords(pub Arc<HashSet<RecordId>>);
 
 /// The baked defs whose verb list is longer than `interact.focus.list_warn_rows` (a list that
 /// long is a content smell, logged once per def at load), by id.
@@ -189,13 +196,16 @@ pub(crate) fn player_user(
 ///
 /// The primary verb is the focus's primary slot (`IN47d`: an owned candle's tap is Snuff, its
 /// Take held on the secondary); a target whose every verb needs a commit keeps its name alone.
-/// Then [`PromptExtras`]: the secondary's word, its ring, the open list's rows, state tags
+/// `owned` is said where a take would be a theft for this player ([`FocusState::owned`]) and there is something to take:
+/// the target itself (it offers a verb of [`commit_rules`]) or what a container holds ([`ContainerRecords`]); using an
+/// owned door or bed is no theft. Then [`PromptExtras`]: the secondary's word, its ring, the open list's rows, state tags
 /// ([`prompt_extras`]). Every word is [`verb_label`]'s: a data label (`sf.interact.verb`, `IN48d`)
 /// when the vocabulary defines another than the row's, else the row's prompt.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn prompt(
     mut focus: ResMut<Focus>,
-    (defs, tags, owners): (Res<InteractionDefs>, Res<InteractionStateTags>, Option<Res<ChangeOwners>>),
+    (defs, tags, commits): (Res<InteractionDefs>, Res<InteractionStateTags>, Res<InteractionCommits>),
+    containers: Option<Res<ContainerRecords>>,
     players: Res<PlayerFocus>,
     placements: Res<ScriptPlacements>,
     data: Option<Res<InteractionData>>,
@@ -210,7 +220,11 @@ pub(crate) fn prompt(
     let Some(s) = state else { return };
     let Some(t) = focus.target.as_ref().filter(|t| t.handle == hit.handle) else { return };
     let lit = tags.tags(target).contains(&LIT);
-    let owned = owners.is_some_and(|o| o.get(target).owner.is_some());
+    let takes = |v: TagId| commits.0.required(v, true);
+    let takeable = s.verbs().iter().any(|c| takes(c.verb))
+        || s.verbs().is_empty() && [&t.verb, &t.extras.secondary].into_iter().flatten().filter_map(|w| prompt_verb(w)).any(takes);
+    let holds = || containers.is_some_and(|c| c.0.contains(&RecordId::new(&t.record)));
+    let owned = s.owned() && (takeable || holds());
     let mut extras = prompt_extras(s, lit, owned, vocab);
     let mut verb = t.verb.clone();
     if s.verbs().is_empty() {

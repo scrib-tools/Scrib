@@ -88,6 +88,8 @@ Rides `sf/overlay`; spec save.md "Dead actors".
 ## A character this build cannot read
 `UnreadPlayer` (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs`): from blob version 3 on, the bytes and the name are kept and written
 back unchanged until the player has an identity again; the player is told once. Older blobs hold no identity and are rewritten.
+The blob (`PlayerExt`, v4): view, `PlayerIdentity` (v3), the skill books that taught the character (`BooksUsed`, v4; none in older
+saves). Every load sets them, also to none. While an unreadable blob is kept, books read meanwhile are not saved.
 
 ## Records made in play
 `sf/records` (`sf_save_bevy/src/sections/records.rs` `RecordOverlay`) holds them; it loads first (`order::RECORDS`), before bags, stores and dropped things that name a `save:` id. The game's set is `mw_rpg_bevy/src/created.rs` `replace`: the save's list replaces the running one whole. A save without the section, and a new game (the baseline), load none. `next_id` is saved, and an id somebody has is passed over. An entry the content can't take is logged and kept.
