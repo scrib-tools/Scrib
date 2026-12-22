@@ -4,10 +4,12 @@
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use sf_action_bevy::PlayerControls;
+use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
-use sf_ui_bevy::{ScreenStackRes, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
+use crate::death::alive;
 use crate::items::{Belongings, Items};
 use crate::{Player, controls};
 
@@ -25,12 +27,13 @@ struct OpenItems;
 pub(crate) fn add(app: &mut App) {
     app.add_input_context::<ScreenKeys>()
         .add_systems(Startup, bind)
-        .add_systems(Update, (choose, toggle, fill).chain().before(ScreenSystems::Spawn))
+        .add_systems(Update, (choose, toggle.run_if(alive), fill).chain().after(DeathSystems).before(ScreenSystems::Spawn))
         .add_systems(Update, wait.after(ScreenSystems::Sync).run_if(resource_changed::<ScreenStackRes>));
 }
 
 fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    let context = commands.spawn(ScreenKeys).id();
+    // Before the open screen's own keys, which would take the press.
+    let context = commands.spawn((ScreenKeys, ContextPriority::<ScreenKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
     let action = commands.spawn((ActionOf::<ScreenKeys>::new(context), Action::<OpenItems>::new())).id();
     for binding in controls::inputs(&keys, controls::ITEMS) {
         commands.spawn((BindingOf(action), binding));

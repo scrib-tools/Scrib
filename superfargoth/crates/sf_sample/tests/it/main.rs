@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
+mod attack;
+mod death;
 mod door;
+mod fight;
 mod items;
 mod start;
 mod talk;
@@ -38,9 +41,13 @@ impl Run {
         app.finish();
         app.cleanup();
         app.update();
-        let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).expect("one player");
+        let player = Self::find_player(&mut app);
         let hud = app.world_mut().query_filtered::<Entity, With<HudParts>>().single(app.world()).ok();
         Self { app, player, hud }
+    }
+
+    fn find_player(app: &mut App) -> Entity {
+        app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).expect("one player")
     }
 
     fn start() -> Self {
@@ -52,6 +59,10 @@ impl Run {
     fn frames(&mut self, n: u32) {
         for _ in 0..n {
             self.app.update();
+            // Back from the dead they have another body.
+            if self.app.world().get::<Player>(self.player).is_none() {
+                self.player = Self::find_player(&mut self.app);
+            }
             assert!(self.feet().is_finite(), "the character's position is not a number");
         }
     }

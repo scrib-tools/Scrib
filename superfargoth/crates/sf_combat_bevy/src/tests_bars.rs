@@ -23,7 +23,7 @@ pub(crate) fn app() -> App {
     app
 }
 
-fn fighter(id: CharacterId, health: f32) -> Fighter {
+pub(crate) fn fighter(id: CharacterId, health: f32) -> Fighter {
     Fighter {
         id,
         moveset: MovesetKey::of("test"),

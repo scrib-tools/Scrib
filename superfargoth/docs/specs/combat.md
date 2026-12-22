@@ -460,6 +460,10 @@ clock), so no `ActionState` field and no save change; the mover's collide-and-sl
   0.67 m at up to 2.4 m/s from 1.8 m into a range the slash already reached. Morrowind swings yaw the root ~10-20° by the
   hit, so the step along the turning facing closes 80-100 % of its gap. The feet still slide over what is stepped: foot
   IK on swings is B5 (BG-137).
+- **The blade in the hand** (BG-455, 2026-12-23). `stop` is measured with one weapon; the shell measures the running move
+  with the held one against the target's own limbs (`npc::blade_reach`, cached per move) and sends `Sense::held_stop` = that
+  less `combat.step.reach_inset_m` (0.25 m, Measured). The step ends at the nearer of the two, so a dagger steps in closer
+  and a longer blade changes nothing.
 - **Views.** One rule for both (decision 19). In first person the attack squares up to the view and the soft aim picks
   along the view (`sf_combat/src/aim.rs`), so the step goes where the player looks; the camera rides the body forward
   and is never turned.

@@ -88,7 +88,8 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 
 ## Death screen (2026-12-18)
 `sf_ui_screens/src/death_screen.rs`: backdrop fade (0..1 from the app), window at 1, entries Load most recent save (absent without a
-save), Choose a save, Main menu; Back ignored, no timeout. Records "death" (Menu layer, no pause) in `mw_saves_bevy::death`;
+save), then those in `DeathScreenModel::offers` (default Choose a save, Main menu; `Respawn` "Come back" for a game whose dead
+return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Records "death" (Menu layer, no pause) in `mw_saves_bevy::death`;
 Fluent `death-*`. Spec `player-death.md`.
 
 ## Specs

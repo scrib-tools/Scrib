@@ -40,6 +40,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Phy
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::{Dormant, Mover};
@@ -210,6 +211,7 @@ fn promote(
             NpcFighter::default(),
             ActionDriven,
             feed,
+            Lockable::of_height(p.height),
         ));
         if let Ok(mut lod) = lods.get_mut(body.body) {
             lod.forced = Some(AnimTier::A0);
@@ -252,7 +254,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable)>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -270,7 +272,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

@@ -620,6 +620,18 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
     HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g * scale, Some(i), (g <= 0.0).then_some(pos + point * scale)))
 }
 
+/// Farther than any gap inside one body's bound, m.
+// tunables: const (maths: ranks a sample outside the bound behind every limb gap)
+const OUTSIDE_BOUND: f32 = 1e3;
+
+/// Whether approach `a` (gap m, limb) came nearer than `b`. A limb's gap is the body's own; the bound's (`None` on a body
+/// with limbs) only says that the blade was still outside the space around it, so any limb gap beats it, however small it is.
+/// A touch beats both.
+fn nearer(a: (f32, Option<u16>), b: (f32, Option<u16>)) -> bool {
+    let rank = |(g, shape): (f32, Option<u16>)| if g <= 0.0 { 0 } else if shape.is_some() { 1 } else { 2 };
+    (rank(a), a.0) < (rank(b), b.0)
+}
+
 fn hurt_gap(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {
     let (g, limb, _) = hurt_test(ctx, d, f, p, q, r);
     (g, limb)
@@ -781,7 +793,7 @@ impl Attack<'_, '_, '_> {
                         found.push(di);
                         out.pending.push(Pending { attacker: self.ai, defender: di, hit, row: *row, point, limb });
                     }
-                    (g, shape, None) if g < closest[di].0 => closest[di] = (g, k, shape),
+                    (g, shape, None) if nearer((g, shape), (closest[di].0, closest[di].2)) => closest[di] = (g, k, shape),
                     _ => {}
                 }
             }
@@ -799,7 +811,13 @@ impl Attack<'_, '_, '_> {
             if !g.is_finite() || !open(di, d) {
                 continue;
             }
-            let gap_at = |s: f32| blade(s).map_or(f32::INFINITY, |(p, q, f)| hurt_gap(self.ctx, d, f, p, q, w.radius).0);
+            // Near a limb, a sample outside the bound is no approach: farther than any limb's gap.
+            let gap_at = |s: f32| {
+                blade(s).map_or(f32::INFINITY, |(p, q, f)| match hurt_gap(self.ctx, d, f, p, q, w.radius) {
+                    (g, None) if g > 0.0 && shape.is_some() => g + OUTSIDE_BOUND,
+                    (g, _) => g,
+                })
+            };
             #[allow(clippy::cast_precision_loss)]
             let s = refine_min(gap_at, ((k as f32) - 1.0).max(0.0) * spacing, ((k as f32 + 1.0) * spacing).min(1.0));
             let Some((p, q, f)) = blade(s) else { continue };
@@ -809,7 +827,7 @@ impl Attack<'_, '_, '_> {
                     out.probes.push(self.probe(hit, di, 0.0, None));
                 }
                 (rg, rshape, None) => {
-                    let (g, shape) = if rg < g { (rg, rshape) } else { (g, shape) };
+                    let (g, shape) = if nearer((rg, rshape), (g, shape)) { (rg, rshape) } else { (g, shape) };
                     out.probes.push(self.probe(hit, di, g, shape));
                 }
             }
@@ -823,7 +841,7 @@ fn note_probe(sw: &mut SwingState, p: Probe) {
         sw.probes.push(p);
         return;
     };
-    if p.gap < old.gap || (!old.gap.is_finite() && !p.gap.is_finite() && p.dist - p.reach < old.dist - old.reach) {
+    if nearer((p.gap, p.shape), (old.gap, old.shape)) || (!old.gap.is_finite() && !p.gap.is_finite() && p.dist - p.reach < old.dist - old.reach) {
         *old = p;
     }
 }
