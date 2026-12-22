@@ -31,7 +31,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::HurtShape;
 use sf_combat::projectile::{End, Launch, ProjectileSpec};
 use sf_combat_bevy::CombatSystems;
-use sf_combat_bevy::projectile::{BodyTarget, ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTargets, Projectiles, prev_feet};
+use sf_combat_bevy::projectile::{BodyTarget, ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTargets, ProjectileTokens, Projectiles, prev_feet};
 use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_effects_bevy::sf_effects::Delivery;
@@ -83,7 +83,6 @@ impl Default for BoltSettings {
 /// What every bolt in the air lands, by its flight's token (host state; not saved: a load clears the flights).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct BoltsInFlight {
-    next: u64,
     by_token: BTreeMap<u64, Delivery>,
 }
 
@@ -104,6 +103,7 @@ pub(super) fn add(app: &mut App) {
     app.init_resource::<BoltSettings>()
         .init_resource::<BoltsInFlight>()
         .init_resource::<ProjectileTargets>()
+        .init_resource::<ProjectileTokens>()
         .register_tunables(TUNABLES)
         .add_message::<LaunchProjectile>()
         .add_message::<ClearProjectiles>()
@@ -138,6 +138,7 @@ pub struct Launcher<'w, 's> {
     gmst: Option<Res<'w, MwEffectGmstRes>>,
     casters: Query<'w, 's, (&'static ActionCharacter, &'static ActionBody, Option<&'static Stats>, Has<PlayerBody>)>,
     bolts: ResMut<'w, BoltsInFlight>,
+    tokens: ResMut<'w, ProjectileTokens>,
     out: MessageWriter<'w, LaunchProjectile>,
 }
 
@@ -160,8 +161,7 @@ impl Launcher<'_, '_> {
         let speed = speed.filter(|v| *v > 0.0).ok_or("its speed is 0")?;
         let view = character.command.view;
         let (sin, cos) = view.pitch.sin_cos();
-        let token = self.bolts.next;
-        self.bolts.next += 1;
+        let token = self.tokens.take();
         self.bolts.by_token.insert(token, d.clone());
         info!("cast: {} flies at {speed:.1} m/s", d.source.record);
         self.out.write(LaunchProjectile(Launch {

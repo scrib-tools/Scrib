@@ -227,3 +227,23 @@ fn an_override_of_the_cap_expires_the_oldest_sooner() {
     let expired: Vec<u64> = ends(&app).iter().filter(|e| e.1 == End::Expired).map(|e| e.0).collect();
     assert_eq!(expired, [0, 1, 2, 3], "the oldest go first");
 }
+
+/// Two launchers, each with its own store of what it launched, both in the air at once: each end is in one store only.
+#[test]
+fn two_launchers_in_the_air_at_once_never_share_a_token() {
+    let mut app = app();
+    let (mut spells, mut arrows) = (Vec::new(), Vec::new());
+    for _ in 0..3 {
+        for store in [&mut spells, &mut arrows] {
+            let token = app.world_mut().resource_mut::<ProjectileTokens>().take();
+            store.push(token);
+            launch(&mut app, token);
+        }
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Projectiles>().0.iter().count(), 6);
+    for (token, ..) in fly(&mut app) {
+        assert!(spells.contains(&token) != arrows.contains(&token), "{token}");
+    }
+    assert_eq!(ends(&app).len(), 6);
+}

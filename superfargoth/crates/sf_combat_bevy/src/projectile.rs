@@ -9,6 +9,8 @@
 //!   (characters outside the action layer). An entity that is both is one target, its action body.
 //! - **Out**: [`ProjectileSpawned`], then exactly one [`ProjectileEnded`] with the same token. Between them the flight is in
 //!   [`Projectiles`].
+//! - **Tokens**: whoever launches takes its token from [`ProjectileTokens`], one count for all of them, so each finds its own
+//!   flights in its own store by the token alone.
 //! - A target's last feet come from its body's tick poses, which a teleport resets: a body that jumps across the map is
 //!   not swept over it.
 
@@ -26,7 +28,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::{CombatData, CombatSystems, Combatant};
 
-/// Puts a projectile in the air on this tick's [`CombatSystems::Launch`].
+/// Puts a projectile in the air on this tick's [`CombatSystems::Launch`]; its token comes from [`ProjectileTokens`].
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct LaunchProjectile(pub Launch);
 
@@ -47,6 +49,20 @@ pub struct ProjectileEnded {
     pub ended: Ended,
     /// The entity hit, for [`End::Character`].
     pub hit: Option<Entity>,
+}
+
+/// Hands out the token of every launch, whoever launches (module docs, "Tokens"). Host state, not saved: no flight is either.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ProjectileTokens(u64);
+
+impl ProjectileTokens {
+    /// A token nobody else has.
+    #[must_use]
+    pub fn take(&mut self) -> u64 {
+        let token = self.0;
+        self.0 += 1;
+        token
+    }
 }
 
 /// Every projectile in the air (host state).
@@ -100,6 +116,7 @@ impl<G> Default for SfProjectilePlugin<G> {
 impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
     fn build(&self, app: &mut App) {
         app.init_resource::<Projectiles>()
+            .init_resource::<ProjectileTokens>()
             .init_resource::<ProjectileSettings>()
             .init_resource::<ProjectileTargets>()
             .add_message::<LaunchProjectile>()

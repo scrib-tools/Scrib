@@ -15,8 +15,8 @@ use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_character_bevy::Character;
-use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
-use sf_combat_bevy::projectile::{Projectiles, SfProjectilePlugin};
+use sf_combat::projectile::{Launch, PROJECTILE_KIND, ProjectileSpec};
+use sf_combat_bevy::projectile::{LaunchProjectile, ProjectileTokens, Projectiles, SfProjectilePlugin};
 use sf_combat_bevy::{CastCue, CastMoment, CombatSystems};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId, forward};
 use sf_controller_bevy::Mover;
@@ -270,6 +270,24 @@ fn two_bolts_in_the_air_land_both() {
     rig.ticks(A_WHOLE_FLIGHT);
     assert_eq!(rig.flying(), 0);
     assert!(rig.on(rig.rat) >= 1);
+}
+
+/// Something else's projectile (an arrow, one day) ahead of the bolt: it hits the same rat first and lands no spell, and the
+/// bolt behind it still does.
+#[test]
+fn another_launchers_flight_lands_no_spell() {
+    let mut rig = Rig::ahead(TARGET_SPELL);
+    let spec = ProjectileSpec { radius: 0.1, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2 };
+    let token = rig.app.world_mut().resource_mut::<ProjectileTokens>().take();
+    let from = at(Vec3::new(0.0, 1.0, 1.0));
+    rig.app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CharacterId(1), spec, from, vel: Vec3::Z * 30.0 }));
+    rig.cast();
+    let in_the_air = |rig: &Rig| (rig.app.world().resource::<BoltsInFlight>().len(), rig.app.world().resource::<Projectiles>().0.iter().count());
+    assert_eq!(in_the_air(&rig), (1, 2));
+    rig.ticks(18);
+    assert_eq!((in_the_air(&rig), rig.on(rig.rat)), ((1, 1), 0), "the other one ended on the rat");
+    rig.ticks(A_WHOLE_FLIGHT);
+    assert_eq!((in_the_air(&rig), rig.on(rig.rat)), ((0, 0), 1));
 }
 
 /// The records as a dev build has them after `text` was saved.
