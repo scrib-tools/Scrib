@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 The roof and tree maps for rain and snow always finish redrawing, also in places crowded with objects (BG-430; tests only).
 - 2026-12-22 Rows you cannot pick are grey (a bribe you cannot pay), and yes/no questions no longer show the menu behind them (BG-131, BG-389).
 - 2026-12-22 A damaged save no longer stops you: Continue, quickload and the death screen go past it and say so; Load offers the nearest good save (SV-6).
 - 2026-12-22 Saves: a wrong clock no longer brings an old save forward; a manual save written over an autosave is never rotated away; a save another program holds is never overwritten without a backup. A headless "leave, come back" test proves that every saved part returns.

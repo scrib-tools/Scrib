@@ -123,7 +123,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   centre); a dropped anchor capture logs a warning. Only the static world casts: skinned meshes and everything under an `Animator`
   (`mw_exterior_bevy/src/shelter_casters.rs`) are out. The static scene's batches cast too (`IndexedCasterBatch`, BG-276,
   2026-12-09; leaf batches into the canopy map), and a cell commit or release near a map redraws it (`StaticCastersChanged`). Read a capture back as numbers with console `surface probe` (dev tools page).
-  A shelter redraw with more than `surface.shelter.casters_per_frame` casters (700; 0: whole) is drawn in parts, one view a frame,
+  A shelter redraw with more than `surface.shelter.casters_per_frame` casters (700; 0: whole) is drawn in parts (at most 12 for all maps of a level together, `shelter_slices.rs` `MAX_PARTS`), one view a frame,
   the near maps first (`sf_surface_bevy/src/shelter_slices.rs`, `sun_view.rs` `ViewPart`: the first part clears, the rest load);
   the pack takes the map in after the last part. A new mesh redraws a level only if it can cast into it (BG-356).
 - **Blocked sky light (on by default since 2026-12-14, `gi.sky.enabled`).** `sf_surface_bevy` sky_visibility.rs/.wesl marches those heights, and the near
