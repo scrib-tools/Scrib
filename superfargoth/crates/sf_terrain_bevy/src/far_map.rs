@@ -309,7 +309,6 @@ mod tests {
             .add_systems(Update, update_far_map);
         let h = Handle::<Image>::default;
         let material = app.world_mut().resource_mut::<Assets<TerrainMaterial>>().add(TerrainMaterial {
-            sand_look: false,
             params: Handle::<ShaderBuffer>::default(),
             heights: h(),
             layer_ids: h(),

@@ -14,19 +14,16 @@ use bevy_shader::{ShaderDefVal, ShaderRef};
 pub const SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain.wesl";
 pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain_prepass.wesl";
 
-/// The ground's pipeline key: whether the sand look (`SAND_LOOK`, `terrain.sand_look.style`) is compiled in. Its
-/// code costs every ground pixel registers even where a runtime switch skips it, so a game that has it off never has it.
+/// The ground's pipeline key: whether the far forest (`CANOPY`, [`crate::CanopyLayer`]) is compiled in.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TerrainKey {
-    pub sand_look: bool,
-    /// The far forest (`CANOPY`, [`crate::CanopyLayer`]).
     pub canopy: bool,
 }
 
 impl From<&TerrainMaterial> for TerrainKey {
     fn from(m: &TerrainMaterial) -> Self {
-        Self { sand_look: m.sand_look, canopy: m.canopy }
+        Self { canopy: m.canopy }
     }
 }
 
@@ -36,8 +33,6 @@ impl From<&TerrainMaterial> for TerrainKey {
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 #[bind_group_data(TerrainKey)]
 pub struct TerrainMaterial {
-    /// Not a binding: the pipeline key ([`TerrainKey`]).
-    pub sand_look: bool,
     /// Not a binding: the pipeline key ([`TerrainKey`]).
     pub canopy: bool,
     /// Per-frame parameters (`params.rs`), rewritten in place each frame.
@@ -143,12 +138,10 @@ impl Material for TerrainMaterial {
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("GROUND_WINDOW".into());
         }
-        // C4: sand layers take the Swash sand look (bindings 117-123, def `SAND_LOOK`), where the look is in use.
-        if key.bind_group_data.sand_look {
-            descriptor.vertex.shader_defs.push("SAND_LOOK".into());
-            if let Some(fragment) = &mut descriptor.fragment {
-                fragment.shader_defs.push("SAND_LOOK".into());
-            }
+        // C4: sand layers take the Swash sand look (bindings 117-123, def `SAND_LOOK`).
+        descriptor.vertex.shader_defs.push("SAND_LOOK".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("SAND_LOOK".into());
         }
         // The far forest (bindings 124 and 125, def `CANOPY`), in both passes: they raise the ground alike.
         if key.bind_group_data.canopy {
