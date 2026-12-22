@@ -469,6 +469,10 @@ slices append their detail there and keep a few lines here.
   partial writes (`Rgba16Float`, two layers a level), rewrite the slots. All `bigworld.*` tunables are registered; the 16
   it reads are bound to `CanopySettings`. Off by default; off keeps what was measured. The change-over uses the main
   pass's real height (an upscaler's too, reported by the render world). Nothing inserts a `CanopyForest` in the game yet.
+- **BW-8, first run in a whole app** (`sf_bigworld_bevy/src/tests_gpu.rs`, ignored: needs an adapter; run on a software
+  device): no render error, the canopy is in the main pass and the prepass, no holes, a wood on level ground shows its
+  trees' mean colour within 1 % and a clearing its own. At 3 km a clearing's edge is as soft as the cells there
+  (128 m). Not covered: hills, the lift's outline, light, a real GPU, any ms.
 <!-- /agent-summary -->
 
 ## Risks and open questions

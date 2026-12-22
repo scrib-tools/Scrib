@@ -16,3 +16,5 @@ pub use slots::canopy_slots;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_gpu;
