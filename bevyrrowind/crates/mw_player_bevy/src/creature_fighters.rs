@@ -244,7 +244,8 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         for (slot, track) in build.sockets {
             data.sockets.insert(slot, track);
         }
-        book.insert(&sheet, build.tactics);
+        let tactics = build.tactics;
+        book.insert(&sheet, tactics.clone());
         if let Some(avatar) = avatar.as_deref_mut() {
             for (slot, clip, secs) in &build.names {
                 avatar.with_clip(slot, clip, *secs);
@@ -252,7 +253,8 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         }
         rig_rules.sheets.push(sheet.clone());
         rig_rules.clips.extend(build.clips);
-        info!("combat: creature {skeleton} fights: sheet {} with {} moves", sheet.id, sheet.moves.moves.len());
+        let reach: Vec<String> = tactics.rows.iter().map(|r| r.reach.map_or_else(|| r.mov.clone(), |g| format!("{} {:.2} m {:.0} deg", r.mov, g.travel_m + g.sweep_m, g.arc_deg))).collect();
+        info!("combat: creature {skeleton} fights: sheet {} with {} moves ({})", sheet.id, sheet.moves.moves.len(), reach.join(", "));
         rigs.by_skeleton.insert(skeleton, RigState::Ready(Box::new(sheet)));
         joined = true;
     }

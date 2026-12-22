@@ -75,6 +75,24 @@ pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.
     .help("Stick share of a waiting duelist's sidestep around its target (steering scaffold)")
     .net(Net::Gameplay);
 
+/// How far a standing fighter lets its target drift off its facing before it turns to it (a turn once begun ends on the
+/// target). Never more than half of what its narrowest attack covers ([`turn_limit`]): a fighter that stands with its
+/// target outside every arc and does not turn would never attack again.
+pub const TURN_LIMIT_DEG: Def<f32> = def!(float "combat.npc.turn_limit_deg" = 10.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Degrees)
+    .help("A standing fighter turns to its target once it is this far off its facing")
+    .net(Net::Gameplay);
+
+/// The turn limit of a fighter with this table, radians: `limit_deg`, at most half of the half arc of its narrowest
+/// move (`reach` gives a move's; a move without one does not count).
+#[must_use]
+pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Option<MoveReach>) -> f32 {
+    // tunables: const (inside the half arc with room for the target's movement; the limit itself is the tunable)
+    const SHARE_OF_ARC: f32 = 0.25;
+    tactics.rows.iter().filter_map(|r| reach(&r.mov)).map(|r| r.arc_deg * SHARE_OF_ARC).fold(limit_deg.max(0.0), f32::min).to_radians()
+}
+
 /// The picker tunables of `f32` type.
 pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
 

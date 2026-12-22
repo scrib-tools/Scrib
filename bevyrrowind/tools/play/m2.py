@@ -66,6 +66,7 @@ def kill(name, seconds=60):
             walk(up[2], 1.4, 4)
         p = place(up[1]) or up[2]
         look([p[0], p[1] + .3, p[2]], 2)
+        ex('send_keys', keys=['KeyW'], duration_ms=150)  # in third person a swing goes where one walks, not where one looks
         ex('click_mouse', button='Left')
         time.sleep(.45)
         if dead(name) > before:

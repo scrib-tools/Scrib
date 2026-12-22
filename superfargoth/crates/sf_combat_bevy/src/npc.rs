@@ -98,6 +98,8 @@ pub struct NpcTuning {
     pub floors: TelegraphFloors,
     /// [`DuelistSteer`]'s sidestep share.
     pub strafe: f32,
+    /// How far off its facing a standing fighter lets its target drift, degrees.
+    pub turn_limit_deg: f32,
     /// The world's seed (rolls are keyed on it, the fighter and the tick).
     pub seed: u64,
 }
@@ -118,6 +120,7 @@ impl NpcTuning {
             tokens: TokenTuning::from_values(&read, &count),
             floors: TelegraphFloors { light_s: read(&sf_combat::lint::LIGHT_S), heavy_s: read(&sf_combat::lint::HEAVY_S) },
             strafe: read(&sf_combat::npc::DUELIST_STRAFE),
+            turn_limit_deg: read(&sf_combat::npc::TURN_LIMIT_DEG),
             seed: 0,
         }
     }
@@ -484,6 +487,8 @@ fn fight(
         let withheld = combatant.withheld;
         let can_start = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| s.classes.iter().next().is_some_and(|c| !withheld.contains(c)));
         let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s));
+        // A fighter turns on the spot for its attacks, not for a camera: its own limit, inside its narrowest arc.
+        ch.params.view_turn_limit = sf_combat::npc::turn_limit(tuning.turn_limit_deg, tactics, &reach);
         let health = combatant.fighter.vitals.health;
         let input = PickInput {
             who: me.id,

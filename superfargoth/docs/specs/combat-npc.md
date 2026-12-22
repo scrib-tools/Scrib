@@ -282,7 +282,8 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 - `sf_combat_bevy::npc`: `NpcEngage { target }` (requires `NpcBrain`, `FighterIntent`), `NpcSteer { to, gait }`, scaffold
   `DuelistSteer` (ring stick, sidestep `combat.npc.duelist.strafe`), `TokenLedger` stepped in `CombatSystems::Tokens` (after
   `ActionSystems::Command`, before the gate; a grant is seen next tick), `TacticsBook` by sheet key, `load_tactics` (parse + C6d
-  lint to the log), `NpcTuning::from_values` (the game rebuilds it from the store in `mw_player_bevy::combat::read_tunables`).
+  lint to the log), `NpcTuning::from_values` (the game rebuilds it from the store in `mw_player_bevy::combat::read_tunables`). A standing fighter
+  turns to its target past `combat.npc.turn_limit_deg` (10), never more than a quarter of its narrowest move's arc (`npc::turn_limit`, BG-420).
   `fight` (in `ActionSystems::Command`) writes the whole `Command`. Guard = held while the answered swing is in startup or
   hits; dodge = Dodge press + stick out of the arc; the parry share falls through (no parry in the rules). The `Duelist {
   target, tactics }` component of the plan is `NpcEngage` + the table by the fighter's sheet.
