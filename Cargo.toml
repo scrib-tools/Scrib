@@ -121,6 +121,8 @@ ddsfile = "0.6"
 # BC1-BC5 decode, and the BC1 punch-through / BC2 encode intel_tex_2 lacks (sf_texture::rewrap fills missing
 # mips in the source's format). libsquish port, MIT; already in the lock through mw_bake.
 texpresso = "2"
+# A picture's size from its header (sf_ui `backdrop.rs`): the formats a menu picture may come in.
+imagesize = { version = "0.14", default-features = false, features = ["bmp", "dds", "jpeg", "ktx2", "png", "tga", "webp"] }
 indexmap = "2"
 # BC7 encoder at bake (sf_texture, bake.md "De-lighting"): Intel ISPC Texture Compressor kernels, shipped
 # prebuilt in the crate (no ISPC at build). MIT/Apache-2.0. 4.5x the pure-Rust port's speed, same quality.

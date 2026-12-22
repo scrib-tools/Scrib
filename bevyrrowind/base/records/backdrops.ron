@@ -1,0 +1,31 @@
+// What may lie behind the main menu (`ui.backdrop`, menus.md section 2). The first by `order` that is there and at least
+// `sharp_px` wide shows; none: the background the theme draws. `only_when_chosen` rows are for the option "Original", at any
+// size. One more candidate, also from a mod, is one more `define`.
+[
+  // Only mods bring this file. A video is sharp enough from 1280 on: it moves.
+  define(kind: "ui.backdrop", id: "menu_background_video", value: (
+    kind: Video, path: "video/menu_background.bik", order: 10, sharp_px: Some(1280),
+  )),
+  // `options_menu`: the file `[Movies] Options Menu` of Morrowind.ini stands in for the path.
+  define(kind: "ui.backdrop", id: "menu_video", value: (
+    kind: Video, path: "video/mw_menu.bik", named: Some("options_menu"), order: 20, sharp_px: Some(1280),
+  )),
+  // Stored 2:1, drawn for 4:3; a replacement of another shape is shown as it is.
+  define(kind: "ui.backdrop", id: "menu_picture_dds", value: (
+    kind: Picture, path: "textures/menu_morrowind.dds", order: 30, sharp_px: Some(1920), shown_at: [(own: (2, 1), shown: (4, 3))],
+  )),
+  define(kind: "ui.backdrop", id: "menu_picture_tga", value: (
+    kind: Picture, path: "textures/menu_morrowind.tga", order: 40, sharp_px: Some(1920), shown_at: [(own: (2, 1), shown: (4, 3))],
+  )),
+
+  // The game's own, however small: the same files again.
+  define(kind: "ui.backdrop", id: "original_video", value: (
+    kind: Video, path: "video/mw_menu.bik", named: Some("options_menu"), order: 110, only_when_chosen: true,
+  )),
+  define(kind: "ui.backdrop", id: "original_picture_dds", value: (
+    kind: Picture, path: "textures/menu_morrowind.dds", order: 120, only_when_chosen: true, shown_at: [(own: (2, 1), shown: (4, 3))],
+  )),
+  define(kind: "ui.backdrop", id: "original_picture_tga", value: (
+    kind: Picture, path: "textures/menu_morrowind.tga", order: 130, only_when_chosen: true, shown_at: [(own: (2, 1), shown: (4, 3))],
+  )),
+]

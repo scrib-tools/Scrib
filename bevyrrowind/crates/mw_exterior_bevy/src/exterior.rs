@@ -897,9 +897,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(sf_video_bevy::VideoPlugin);
     // The release start's main menu (`main_menu.rs`; after the pause menu, whose clock it shares),
     // over the backdrop the ini names.
-    app.insert_resource(crate::main_menu::MenuBackdropCandidates(crate::main_menu::backdrop_candidates(
-        options.movies.options_menu.as_deref(),
-    )));
+    app.insert_resource(crate::menu_backdrop::MenuBackdrops::new(options.actors.as_deref(), &options.movies));
     crate::main_menu::add(&mut app, options.start_in_main_menu);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);

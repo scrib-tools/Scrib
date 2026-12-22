@@ -32,13 +32,13 @@
 //!   with per-device slots, conflicts per scope, swap/unbind resolution,
 //!   resets, the profile's `[bindings.<context>]` tables; [`glyph`] labels
 //!   input names per device and pad family.
-//! - [`resolve_backdrop`], [`cover_size`] and [`contain_size`]: the menu backdrop's candidate pick and its
+//! - [`pick_backdrop`], [`cover_size`] and [`contain_size`]: the menu backdrop's candidate pick and its
 //!   `cover` fit, and the intro videos' `contain` fit (menus.md "Backdrop and title").
 //! - [`apply_level`], [`derived_level`] and [`sync_driver`]: `ui.setting_preset`
 //!   levels behind a Choice driver that reads "custom" when no level matches
 //!   (menus.md "Settings v2").
 
-mod backdrop;
+pub mod backdrop;
 mod conditions;
 mod ids;
 mod input;
@@ -83,7 +83,10 @@ mod tests_settings_store;
 mod tests_settings_trial;
 
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
-pub use backdrop::{BackdropCandidate, BackdropKind, contain_size, cover_size, resolve_backdrop};
+pub use backdrop::{
+    BACKDROP_TUNABLES, BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrops, contain_size,
+    cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect,
+};
 pub use ids::{
     ColumnId, InputContextId, ListId, ModId, PresetId, ScreenId, SettingKey, SlotId, TemplateId,
     ThemeId,

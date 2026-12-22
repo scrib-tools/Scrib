@@ -103,11 +103,12 @@ to Frontend. The save screen opens over the main menu (`DeferLoads` → `LoadCho
 
 ### 2. Backdrop and title
 
-- The content pack registers an ordered **backdrop candidate list** (adapter hook `MenuBackdropCandidates`):
-  each entry is a VFS path and a kind (`Video` or `Image`). The resolver takes the first that exists and loads
-  (a video whose decoder fails falls to the next). Mods win through the VFS (loose over archive) and may also
-  prepend candidates in their manifest (`[ui] menu_backdrop = [...]`).
-- Fit: `cover` (default), `contain` (letterbox, black), `stretch`; a setting (`sf.menu_backdrop_fit`).
+- The candidates are `ui.backdrop` records (`sf_ui/src/backdrop.rs` `BackdropDef`: kind, path, order, `sharp_px`,
+  `only_when_chosen`, `shown_at`, `named`); a mod adds one by a record file. The option `ui.backdrop.mode` chooses: *Automatic*
+  the first that exists and is sharp by its real width, else the background the theme draws; *Drawn* always that; *Original* the
+  `only_when_chosen` ones first, of any size. One that fails to open, decode or load falls to the next.
+- Fit: from 16:10 on (`ui.backdrop.cover_from`) media fills the window, cropped; narrower media is whole over the drawn
+  background, never stretched. `shown_at` maps a stored shape to the one it was drawn for (2:1 to 4:3).
 - `MainMenuModel.background` takes the resolved `Handle<Image>` (a video's frame image is a normal `Image`, see
   video.md), `title_image` an optional title image from the same hook.
 - Menu music: the pack names a cue (`MenuMusic`), played on the music bus in `Frontend`.
@@ -117,8 +118,9 @@ of 1080 lines at a 60 px pitch, 96 px from the side and 54 from the bottom, in v
 theme that asks (`ThemeDef::menu_art`). Exactly one entry is lit (full bright and a marker); a moving mouse takes the focus, one at
 rest does not. Quiet and lit text keep 4.5:1 on the scrim even over white (XAG 102 as quoted in third-party notes, github.com/RoyalNoob/game-ui-design-skill).
 OpenMW draws `menu_<id>.dds` 64 units high in a centred column and has no Continue (`apps/openmw/mwgui/mainmenu.cpp`).
-Without a picture or video the theme's gradient shows. Not built: the candidate records with a sharp width, the Automatic / Drawn /
-Original setting, `contain` for 4:3 media, Continue's second line and picture.
+Without a picture or video the theme's gradient shows. Sharp widths: 1920 for pictures (a Full HD screen), 1280 for videos (it
+moves); both guesses. Sizes come from file headers on an IO task; until then the drawn background shows. Not built: Continue's second
+line and picture.
 
 ### 3. Intro videos and loading screen
 

@@ -1,33 +1,81 @@
-//! The backdrop resolver and the cover fit (`backdrop.rs`).
+//! The backdrop's records, choice and fit (`backdrop.rs`).
 
-use crate::{BackdropCandidate, BackdropKind, contain_size, cover_size, resolve_backdrop};
+use std::collections::BTreeMap;
+use std::io::Cursor;
 
-fn list() -> Vec<BackdropCandidate> {
-    vec![
-        BackdropCandidate::video("video/menu_background.bik"),
-        BackdropCandidate::video("video/mw_menu.bik"),
-        BackdropCandidate::image("textures/menu_morrowind.dds"),
-    ]
+use sf_records::{RecordDb, RecordFormat, apply_record_file};
+
+use crate::{
+    BackdropDef, BackdropFile, BackdropMode, backdrops, contain_size, cover_size, fit_backdrop, pick_backdrop, picture_size,
+    shown_aspect,
+};
+
+const ROWS: &str = r#"[
+    define(kind: "ui.backdrop", id: "last", value: (kind: Picture, path: "c.dds", order: 3)),
+    define(kind: "ui.backdrop", id: "first", value: (kind: Video, path: "a.vid", order: 1, named: Some("film"), sharp_px: Some(1000))),
+    define(kind: "ui.backdrop", id: "own", value: (kind: Picture, path: "b.dds", order: 2, only_when_chosen: true,
+        shown_at: [(own: (2, 1), shown: (4, 3))])),
+]"#;
+
+fn rows(named: &[(&str, &str)]) -> Vec<BackdropDef> {
+    let mut db = RecordDb::new();
+    crate::register_kinds(&mut db).unwrap();
+    let source = db.add_source("made_up", &[]);
+    let out = apply_record_file(&mut db, source, ROWS, RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let named: BTreeMap<_, _> = named.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+    backdrops(&db, &named)
 }
 
 #[test]
-fn the_first_existing_candidate_wins() {
-    let c = list();
-    assert_eq!(resolve_backdrop(&c, 0, |_| true), Some(0), "a mod's menu_background.bik over vanilla");
-    assert_eq!(resolve_backdrop(&c, 0, |p| p != "video/menu_background.bik"), Some(1), "vanilla's menu video");
-    assert_eq!(resolve_backdrop(&c, 0, |p| p.starts_with("textures/")), Some(2), "no video: the title image");
-    assert_eq!(resolve_backdrop(&c, 0, |_| false), None, "nothing: the plain theme background");
-    assert_eq!(c[2].kind, BackdropKind::Image);
+fn records_go_by_order_and_a_named_file_stands_in() {
+    let paths = |rows: Vec<BackdropDef>| rows.into_iter().map(|r| r.path).collect::<Vec<_>>();
+    assert_eq!(paths(rows(&[])), ["a.vid", "b.dds", "c.dds"]);
+    assert_eq!(paths(rows(&[("film", "other.vid"), ("unused", "x")])), ["other.vid", "b.dds", "c.dds"]);
 }
 
 #[test]
-fn a_failed_video_falls_through_to_the_rest() {
-    let c = list();
-    // mw_menu.bik exists but failed to open: resolve again after it.
-    assert_eq!(resolve_backdrop(&c, 2, |_| true), Some(2));
-    assert_eq!(resolve_backdrop(&c, 2, |p| p.starts_with("video/")), None);
-    assert_eq!(resolve_backdrop(&c, 3, |_| true), None, "past the end");
-    assert_eq!(resolve_backdrop(&[], 0, |_| true), None);
+fn the_mode_and_the_real_sizes_choose() {
+    use BackdropFile::{Size, Unknown, Unusable};
+    let rows = rows(&[]);
+    let pick = |mode, files: [BackdropFile; 3]| pick_backdrop(mode, &rows, &files, 1920);
+    let (auto, drawn, original) = (BackdropMode::Automatic, BackdropMode::Drawn, BackdropMode::Original);
+    let all = [Size(1000, 600), Size(64, 32), Size(1920, 1080)];
+    assert_eq!((pick(auto, all), pick(drawn, all), pick(original, all)), (Some(0), None, Some(1)));
+    // A small one is passed over, the row's own width before the common one.
+    assert_eq!(pick(auto, [Size(999, 600), Size(4096, 2048), Size(1920, 1080)]), Some(2));
+    assert_eq!(pick(auto, [Unusable, Size(64, 32), Size(1919, 1080)]), None);
+    // Original without its own goes on as automatic.
+    assert_eq!(pick(original, [Unusable, Unusable, Size(1920, 1080)]), Some(2));
+    // Nothing later shows while an earlier one may still win.
+    assert_eq!(pick(auto, [Unknown, Unknown, Size(1920, 1080)]), None);
+    assert_eq!(pick_backdrop(auto, &rows, &[], 1920), None);
+    assert!(BackdropMode::IDS.iter().map(|id| BackdropMode::from_id(id)).eq([auto, drawn, original]));
+}
+
+#[test]
+fn a_shape_is_shown_at_the_one_it_is_meant_for() {
+    let rows = rows(&[]);
+    let near = |got: f32, want: f32| (got - want).abs() < 1e-6;
+    assert!(near(shown_aspect(&rows[1], (1024.0, 512.0), 0.02), 4.0 / 3.0));
+    assert!(near(shown_aspect(&rows[1], (2560.0, 1440.0), 0.02), 16.0 / 9.0), "another shape is as it is");
+    assert!(near(shown_aspect(&rows[0], (1024.0, 512.0), 0.02), 2.0));
+    let screen = (1920.0, 1080.0);
+    assert_eq!(fit_backdrop(screen, 4.0 / 3.0, 1.6), contain_size(screen, (4.0 / 3.0, 1.0)), "narrow: whole");
+    assert_eq!(fit_backdrop(screen, 1.6, 1.6), cover_size(screen, (1.6, 1.0)), "16:10 fills");
+}
+
+#[test]
+fn a_header_gives_a_pictures_size() {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend([0, 0, 10, 0, 0, 0, 5, 160, 8, 2, 0, 0, 0]);
+    assert_eq!(picture_size(Cursor::new(png)), Ok((2560, 1440)));
+    // An uncompressed TGA without a footer: its header is all there is.
+    let mut tga = vec![0u8; 64];
+    (tga[2], tga[16]) = (2, 24);
+    tga[12..16].copy_from_slice(&[0, 4, 0, 2]);
+    assert_eq!(picture_size(Cursor::new(tga)), Ok((1024, 512)));
+    assert!(picture_size(Cursor::new(b"no picture at all, only words".to_vec())).is_err());
 }
 
 #[test]

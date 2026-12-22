@@ -32,7 +32,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<PresetDef>(PRESET_KIND)?;
     db.register_serde::<SettingDef>(SETTING_KIND)?;
     db.register_serde::<SettingPresetDef>(SETTING_PRESET_KIND)?;
-    Ok(())
+    crate::backdrop::register_backdrop_kind(db)
 }
 
 /// UI layers, bottom to top (Unreal Common UI). The order is fixed.

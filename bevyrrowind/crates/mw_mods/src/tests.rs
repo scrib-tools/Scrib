@@ -387,6 +387,27 @@ fn a_missing_base_folder_is_reported() {
     assert!(report.contains("looked in there"), "{report}");
 }
 
+/// A mod adds one more background for the main menu with a record file; it goes where its `order` says.
+#[test]
+fn a_mods_file_adds_a_menu_background() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let root = user.mods().join("night_menu");
+    fs::create_dir_all(root.join("assets/records")).unwrap();
+    let row = r#"[define(kind: "ui.backdrop", id: "night", value: (kind: Picture, path: "textures/night.png"))]"#;
+    fs::write(root.join("assets/records/menu.ron"), row).unwrap();
+    let manifest = "id = \"night_menu\"\nname = \"Night\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/menu.ron\"]\n";
+    fs::write(root.join("mod.toml"), manifest).unwrap();
+    let mut profile = default_profile(&install);
+    profile.enabled.push(ModId::new("night_menu").unwrap());
+    profile.save(&user.profiles()).unwrap();
+    let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
+    let rows = sf_ui::backdrops(&mods.load(&api()).records, &BTreeMap::new());
+    assert_eq!(rows[0].path, "textures/night.png");
+    assert_eq!(rows.len(), sf_ui::backdrops(&base_record_db(), &BTreeMap::new()).len() + 1);
+}
+
 /// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the
 /// AI's table reads every one of them (the same kinds and feeds as `sf_ai`'s defaults; `MWR1c` changes only what
 /// crowding and tailing say, below).
