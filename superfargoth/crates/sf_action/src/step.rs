@@ -191,8 +191,6 @@ pub enum Refused {
     Moveset,
     /// The current move isn't one the rule starts from ([`crate::Entry::from`]).
     Prev,
-    /// The press was let go before its hold move could start ([`crate::MoveRule::hold`]).
-    LetGo,
     /// Not locked on, or the stick is on another side of the target ([`crate::Entry::lock`]).
     Lock,
     /// A [`WarpTarget::Slot`] move with no interaction slot sensed ([`Sense::seat`]).
@@ -211,6 +209,8 @@ pub enum Refused {
     Load,
     /// The host's variant is not one the rule names ([`crate::Entry::variant`]).
     Variant,
+    /// The press was let go before its hold move could start ([`crate::MoveRule::hold`]).
+    LetGo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
