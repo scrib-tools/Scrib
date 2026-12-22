@@ -371,7 +371,10 @@ fn triangle_order_never_changes_the_links() {
 fn town(side: f32) -> Soup {
     let mut s = Soup::default();
     s.floor(-4.0, -4.0, side + 4.0, side + 4.0, 0.0);
-    let n = (side / 7.0) as u8;
+    let n = (1..=u8::MAX)
+        .take_while(|&n| f32::from(n) * 7.0 <= side)
+        .count();
+    let n = u8::try_from(n).unwrap();
     for i in 0..n * n {
         let (x, z) = (f32::from(i % n) * 7.0, f32::from(i / n) * 7.0);
         let h = 0.8 + f32::from(i % 6) * 0.7;

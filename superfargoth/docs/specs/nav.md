@@ -482,19 +482,27 @@ gap from the launch arc), no nav-only numbers; they enter the tile input hash. I
 `ai.nav.link.dedupe_m` = dropped; `ai.nav.link.max_per_tile` keeps the earliest. **Tests** (synthetic ledges): exact
 links for each limit ± 1 cm per class, a blocked landing, a straight ledge, permuted input, a rebuilt tile.
 
-**As built, NV9b part 1** (decided by the agents, owner to confirm): `sf_nav::links` (envelope, rules, refusals),
+**As built, NV9b** (decided by the agents, owner to confirm): `sf_nav::links` (envelope, rules, refusals),
 `sf_nav_recast::links` (generator), `AgentClass::links` (in the tile's input hash). Each link is one way, owned by the
 tile of its start. Method from navmesh-rs `bake::links` (vendored 0.2.6) and DotRecast `DtJumpLinkBuilder`; own code because
 the first measures in voxels, has no vault, lower limits or refusal reasons. Limits are measured on the triangles.
-Queries exclude `PolyFlags::LINK` unless `with_links()`. **No class has an envelope yet**: deriving it, the tunables and
-the game's classes are left.
+Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee path ends on ground, never on a link.
+- **Limits** (`sf_nav_bake::links::traverse_envelope`): the height bands of the grounded mantle and vault moves in the rule
+  files, `ContextParams` for vault depth and run-out, the fall under the hardest landing band less
+  `ai.nav.link.drop_margin`, a running jump's reach less a body and `ai.nav.link.jump_margin`. The 1.8 m humanoid: mantle
+  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. The large class has no moves, so no links.
+- **Switch**: `ai.nav.link.enabled` (off) is the world bake's; synthetic levels always have links.
+- **Cost**, synthetic town, 19.2 m tiles at 0.15 m: 6.4 ms a tile without, 9.5 ms with; 162 links (most 238), +25 KB.
+- **Not done**: a cost per kind (links cost as ground, so a mantle beats a detour: set it with the crossing); a vault onto
+  a floor more than a step lower or higher; `GridBackend` links. The body is the default mover (gravity 9.81).
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
 
 **Tunables** (Guess): `ai.nav.link.timeout_s` 4 s (0.5-30), `ai.nav.link.timeout_per_m_s` 0.5 s/m (0-5),
 `ai.nav.link.fail_cost_m` 50 m (0-1000), `ai.nav.link.fail_decay_s` 60 s (5-600), `ai.nav.link.max_fails` 2 (1-10),
-`ai.nav.link.spacing_m` 1 m (0.25-5), `ai.nav.link.dedupe_m` 0.5 m (0.1-3), `ai.nav.link.max_per_tile` 64 (0-1024).
+`ai.nav.link.spacing_m` 1 m (0.1-10), `ai.nav.link.dedupe_m` 0.5 m (0-10), `ai.nav.link.max_per_tile` 256 (0-4096),
+`ai.nav.link.jump_margin` 0.2, `ai.nav.link.drop_margin` 0.05 (0-1).
 
 ## Doors
 

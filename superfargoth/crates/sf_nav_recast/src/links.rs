@@ -32,14 +32,14 @@ struct Ground {
     tris: Vec<[Vec3; 3]>,
     min: Vec2,
     bucket: f32,
-    side: usize,
+    across: usize,
     buckets: Vec<Vec<u32>>,
 }
 
 impl Ground {
     fn new(tris: Vec<[Vec3; 3]>, min: Vec2, size: f32, bucket: f32) -> Self {
-        let side = (size / bucket).ceil().max(1.0) as usize;
-        let mut buckets = vec![Vec::new(); side * side];
+        let across = (size / bucket).ceil().max(1.0) as usize;
+        let mut buckets = vec![Vec::new(); across * across];
         for (i, t) in tris.iter().enumerate() {
             let p = t.map(|v| Vec2::new(v.x, v.z));
             // 1 cm: more than `exact` forgives at a triangle's rim.
@@ -49,10 +49,10 @@ impl Ground {
                 continue;
             }
             // A float below zero casts to 0.
-            let at = |v: f32| ((v / bucket) as usize).min(side - 1);
+            let at = |v: f32| ((v / bucket) as usize).min(across - 1);
             for z in at(lo.y)..=at(hi.y) {
                 for x in at(lo.x)..=at(hi.x) {
-                    buckets[x + z * side].push(i as u32);
+                    buckets[x + z * across].push(i as u32);
                 }
             }
         }
@@ -60,7 +60,7 @@ impl Ground {
             tris,
             min,
             bucket,
-            side,
+            across,
             buckets,
         }
     }
@@ -68,8 +68,8 @@ impl Ground {
     /// The triangles that can lie over `p`.
     fn near(&self, p: Vec2) -> impl Iterator<Item = &[Vec3; 3]> {
         let q = (p - self.min) / self.bucket;
-        let inside = q.min_element() >= 0.0 && q.max_element() < self.side as f32;
-        let b = inside.then(|| &self.buckets[q.x as usize + q.y as usize * self.side]);
+        let inside = q.min_element() >= 0.0 && q.max_element() < self.across as f32;
+        let b = inside.then(|| &self.buckets[q.x as usize + q.y as usize * self.across]);
         b.into_iter().flatten().map(|&i| &self.tris[i as usize])
     }
 }
@@ -94,11 +94,11 @@ impl Scan<'_> {
         }
         let mut top: Option<f32> = None;
         for s in h.column((x as i32 + z as i32 * h.width) as usize) {
-            let lo = h.bmin[1] + s.smin as f32 * h.ch;
+            let lo = h.bmin[1] + f32::from(s.smin) * h.ch;
             if lo >= top.unwrap_or(y).max(y) + self.cfg.class.height {
                 break;
             }
-            top = Some(h.bmin[1] + s.smax as f32 * h.ch);
+            top = Some(h.bmin[1] + f32::from(s.smax) * h.ch);
         }
         top
     }
@@ -140,12 +140,17 @@ impl Scan<'_> {
             let inside = x >= 0 && z >= 0 && x < h.width && z < h.height;
             inside
                 && h.column((x + z * h.width) as usize).all(|s| {
-                    h.bmin[1] + s.smin as f32 * h.ch >= hi || h.bmin[1] + s.smax as f32 * h.ch <= lo
+                    h.bmin[1] + f32::from(s.smin) * h.ch >= hi
+                        || h.bmin[1] + f32::from(s.smax) * h.ch <= lo
                 })
         })
     }
 
     /// The links from `start` outward along `n`, or why there is none. Flat ground says nothing.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one probe, read from the edge outward"
+    )]
     fn look(&self, start: Vec3, n: Vec2) -> Vec<Result<(Kind, Vec3, Vec3), No>> {
         let c = &self.cfg.class;
         let (e, cs, r) = (&c.links.envelope, self.cfg.cell_size, c.radius);
@@ -285,7 +290,7 @@ pub(crate) fn generate(
     if rules.is_none() {
         return Ok(report);
     }
-    if !(rules.spacing_m > 0.0) {
+    if rules.spacing_m.is_nan() || rules.spacing_m <= 0.0 {
         return Err(NavError::InvalidConfig(format!(
             "link spacing {} m",
             rules.spacing_m
@@ -306,7 +311,12 @@ pub(crate) fn generate(
     let mut hf =
         Heightfield::new(&mut ws, cells, cells, [x0, y.0, z0], hi, cs, ch).map_err(&err)?;
     let verts: Vec<f32> = input.verts.iter().flat_map(Vec3::to_array).collect();
-    let tris: Vec<i32> = input.tris.iter().flatten().map(|&i| i as i32).collect();
+    let tris: Vec<i32> = input
+        .tris
+        .iter()
+        .flatten()
+        .map(|&i| i.cast_signed())
+        .collect();
     let areas: Vec<u8> = input.tri_areas.iter().map(|a| a.0).collect();
     hf.rasterize_triangles(&mut ws, &verts, &tris, &areas, 0)
         .map_err(&err)?;

@@ -25,6 +25,9 @@
 //! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool.
 
 mod coarse;
+pub mod links;
+#[cfg(test)]
+mod links_tests;
 pub mod routes;
 #[cfg(test)]
 mod routes_tests;

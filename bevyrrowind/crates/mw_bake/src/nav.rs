@@ -42,18 +42,22 @@ use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
 use mw_ai::pathgrid::{CellKey, PathGrids};
 use mw_world::{MwWorldSource, SourceOptions, ids};
 use serde::{Deserialize, Serialize};
+use sf_action::{CharacterParams, Origin, RuleSetBuilder};
 use sf_bake::{BakeError, Baker, Digest, PlanCx, ProductKey, RunCx, Step, StepStats};
-use sf_controller::CollisionMesh;
 use sf_controller::steps::COLLISION_COOK;
+use sf_controller::{CollisionMesh, MoverParams};
 use sf_coords::WorldPos;
 use sf_nav::{
     AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, AreaVolume, BuildConfig, DoorApproach,
-    MAX_CLASSES, NavDoorId, NavLinks, PolyFlags, TileInput,
+    MAX_CLASSES, NavDoorId, NavLinks, PolyFlags, RouteBuildRules, TileInput,
 };
-use sf_nav_bake::{DoorVolume, NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource};
+use sf_nav_bake::links::{link_rules, links_enabled, traverse_envelope};
+use sf_nav_bake::{DoorVolume, NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource, route_build_rules};
 use sf_records::RecordDb;
 use sf_terrain::TileCoord;
 use sf_terrain::bake::{TILE_STEP, parse_tile_subject, tile_subject};
+use sf_tunables::Tunables;
+use sf_vfs::{Vfs, VfsPath};
 use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, WorldspaceId};
 use tes3::esp::{Cell, GameSetting, GameSettingValue, Landscape};
 
@@ -90,7 +94,7 @@ pub const GROUND: AreaId = AreaId(1);
 pub const DOOR: AreaId = AreaId(2);
 pub const WATER: AreaId = AreaId(3);
 
-/// The two agent classes (ai-adapter.md "Navigation"; NV0 calibration, nav.md "Tiles").
+/// The two agent classes (ai-adapter.md "Navigation"; NV0 calibration, nav.md "Tiles"), without links.
 pub fn classes() -> Vec<BuildConfig> {
     vec![
         BuildConfig {
@@ -122,6 +126,47 @@ pub fn classes() -> Vec<BuildConfig> {
             tile_cells: 64,
         },
     ]
+}
+
+/// [`classes`], the humanoid's with the links its moves can cross (nav.md "Links"): the limits are those of the move rules in
+/// `vfs` (a mod's layer wins) on the humanoid body, the generator's settings `t`'s `ai.nav.link.*`. [`LARGE`] has no moves.
+///
+/// # Errors
+/// A move rule file is missing or does not load.
+pub fn linked_classes(vfs: &Vfs, t: &Tunables) -> Result<Vec<BuildConfig>, String> {
+    let mut rules = RuleSetBuilder::new();
+    for path in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH] {
+        let bytes = VfsPath::new(path).map_err(|e| e.to_string()).and_then(|p| vfs.read(&p).map_err(|e| e.to_string()));
+        let text = String::from_utf8(bytes.map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))?;
+        rules.add_ron(&Origin::Framework, text.trim_start_matches('\u{feff}'));
+    }
+    let rules = rules.build().map_err(|e| format!("move rules: {e:?}"))?;
+    let mut classes = classes();
+    for c in classes.iter_mut().filter(|c| c.class.id == HUMANOID) {
+        let (height, radius) = (c.class.height, c.class.radius);
+        let body = CharacterParams { height, radius, ..CharacterParams::default() };
+        let mover = MoverParams { height, radius, ..MoverParams::default() };
+        c.class.links = link_rules(t, traverse_envelope(&rules, &body, &mover, t), GROUND);
+    }
+    Ok(classes)
+}
+
+/// What the game's own navmesh bake builds with.
+#[derive(Clone, Debug)]
+pub struct NavSetup {
+    pub classes: Vec<BuildConfig>,
+    pub routes: RouteBuildRules,
+}
+
+impl NavSetup {
+    /// From the files and the tunables: links only with `ai.nav.link.enabled`.
+    ///
+    /// # Errors
+    /// As [`linked_classes`].
+    pub fn new(vfs: &Vfs, t: &Tunables) -> Result<Self, String> {
+        let classes = if links_enabled(t) { linked_classes(vfs, t)? } else { classes() };
+        Ok(Self { classes, routes: route_build_rules(t) })
+    }
 }
 
 /// The area table (ai-adapter.md "Navigation"): ground 1, door 2 (`OpenMW`'s door cost), water
@@ -975,7 +1020,7 @@ pub fn nav_world(baker: &Baker, db: &RecordDb, models: &[String]) -> NavWorld {
 
 /// The bake's navmesh pass: after the collision cook and the terrain (their products are this
 /// session's, so tile reads hit). Bakes links, then each class, timed per class.
-pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String]) -> NavReport {
+pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavSetup) -> NavReport {
     let started = Instant::now();
     let mut report = NavReport::default();
     let world = Arc::new(nav_world(baker, db, models));
@@ -986,14 +1031,14 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String]) -> NavRepor
     report.world = world.clone();
     let source = Arc::new(MwNavSource::new(world));
     source.register(baker);
-    let backend = match sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())) {
+    let backend = match sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(setup.classes.clone())) {
         Ok(b) => b,
         Err(e) => {
             report.failures.push((ProductKey::new(sf_nav_bake::TILES, ""), Arc::new(BakeError::Other(e.to_string()))));
             return report;
         }
     };
-    let cfg = NavBakeConfig { classes: classes(), areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    let cfg = NavBakeConfig { classes: setup.classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
     let bake = match NavBake::new(source.clone(), Arc::new(backend), cfg) {
         Ok(b) => b,
         Err(e) => {
@@ -1027,7 +1072,7 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String]) -> NavRepor
     }
     report.geometry = source.geometry_stats();
     source.release_geometry();
-    report.routes = routes::bake_routes(baker, db);
+    report.routes = routes::bake_routes(baker, db, setup.routes);
     report.elapsed = started.elapsed();
     report
 }
