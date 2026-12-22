@@ -359,7 +359,7 @@ fn cells_activated(scheduler: &Scheduler, ws: &WorldspaceId, pos: WorldPos, marg
     let m = margin.max(0.0);
     [(-m, -m), (m, -m), (-m, m), (m, m)].into_iter().all(|(dx, dz)| {
         let cell = dir.partition.cell_of(pos.offset(Vec3::new(dx, 0.0, dz)));
-        dir.find(cell).is_none() || scheduler.level(ws, cell) >= Level::Active
+        dir.find(cell).is_none() || scheduler.whole_level(ws, cell) >= Level::Active
     })
 }
 

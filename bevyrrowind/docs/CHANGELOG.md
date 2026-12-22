@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 People and animals no longer sink through a house's floor when you walk in through its door again (BG-424, likely BG-226).
 - 2026-12-22 You hear your own footsteps, and those of people in a fight, by the boots worn (BG-317; tests only, not heard yet).
 - 2026-12-22 Creatures hurt as much as their own record says: a rat a little, a daedroth a lot; before, every bite took the same 10 health (BG-423; tests only so far).
 - 2026-12-22 Creatures bite with the head or claw in front of them instead of a swinging tail, and only from where it reaches (BG-422). Step behind one in a fight and it still knows you are there (BG-419). Tests only so far.
