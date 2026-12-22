@@ -345,7 +345,7 @@ pub fn read_tunables(
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
-    data: Option<ResMut<CombatData>>,
+    (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -374,6 +374,11 @@ pub fn read_tunables(
         if data.lean_rate.to_bits() != rate.to_bits() {
             data.lean_rate = rate;
         }
+    }
+    if let Some(mut lock) = lock {
+        let mut to = *lock;
+        to.params.view_back = read(&sf_combat::lock::VIEW_BACK);
+        lock.set_if_neq(to);
     }
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
