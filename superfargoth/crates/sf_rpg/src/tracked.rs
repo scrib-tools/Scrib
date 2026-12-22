@@ -39,6 +39,11 @@ impl PlayerQuests {
         self.tracked.as_ref()
     }
 
+    /// Whether `quest` is the tracked one, or shares its name.
+    pub fn is_tracked(&self, quest: &RecordId, quests: &dyn QuestNames) -> bool {
+        self.tracked.as_ref().is_some_and(|own| own == quest || quests.listed_as(quest).is_some_and(|name| quests.listed_as(own) == Some(name)))
+    }
+
     /// Nothing worth saving: never tracked, never turned off.
     pub fn is_default(&self) -> bool {
         self.tracked.is_none() && !self.off
@@ -75,6 +80,12 @@ impl PlayerQuests {
         self.tracked = next;
         changed
     }
+}
+
+/// Whether [`TrackCommand::Track`] would take `quest`: listed, in the journal and not finished.
+pub fn can_track(quest: &RecordId, world: &WorldRpg, quests: &dyn QuestNames) -> bool {
+    let open = Open::of(world, quests);
+    open.name(quest).is_some_and(|name| open.newest(Some(name)).is_some())
 }
 
 /// The listed quests that aren't finished.

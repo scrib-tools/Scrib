@@ -254,6 +254,8 @@ travel-adapter registers as `mw.travel.price` (every preset) and `mw.travel.time
 
 - **Listed**: the vendor's spells of type Spell (no diseases, curses, powers, abilities), minus its race's powers,
   minus spells the player knows; sorted by name, case-insensitive (stable).
+- **Shown, not sold** (ours, BG-450): a spell nothing would come of in this build (no effect of it built, or it only flies
+  while bolts are off) is a refused row with the magic window's reason (`MwSheets::spell_idle`).
 - **Rule `mw.services.spell_price`**: `In { terms, spell_cost: i32, fSpellValueMult: f32 }` → `price =
   barter_offer(max(1, int(spell_cost * fSpellValueMult)), buying)`. `spell_cost` = `calcSpellCost`
   (`mwmechanics/spellutil.cpp` 86-94): the record's cost unless autocalc, else `round(total effect cost)` from the

@@ -191,6 +191,17 @@ fn not_offered(def: &SourceDef) -> &'static str {
     if def.effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
+/// Nothing `def` does is built.
+fn nothing(def: &SourceDef, defs: &EffectTable) -> bool {
+    def.effects.iter().all(|e| defs.get(&e.effect).is_none())
+}
+
+/// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
+/// (`dialogue/services.rs`).
+pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+    if leaves_as(def, bolts).is_none() { Some(not_offered(def)) } else { nothing(def, defs).then_some("magic-no-effect") }
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -237,33 +248,20 @@ impl Page<'_> {
             Some(CastPlan::Refused(reason)) => Some(reason_key(reason)),
             _ => None,
         };
-        let why = self.idle(def).or(refused);
+        let why = idle(def, self.defs, self.bolts).or(refused);
         SheetRow { name, value, detail: self.lines(def, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
-    }
-
-    /// Nothing `def` does is built.
-    fn nothing(&self, def: &SourceDef) -> bool {
-        def.effects.iter().all(|e| self.defs.get(&e.effect).is_none())
-    }
-
-    /// Why nothing would come of casting `def`, whoever casts it.
-    fn idle(&self, def: &SourceDef) -> Option<&'static str> {
-        if leaves_as(def, self.bolts).is_none() {
-            Some(not_offered(def))
-        } else {
-            self.nothing(def).then_some("magic-no-effect")
-        }
     }
 
     /// `why` it is quiet, then a line per effect.
     fn lines(&self, def: &SourceDef, why: Option<&str>) -> Vec<String> {
-        let nothing = self.nothing(def);
+        let nothing = nothing(def, self.defs);
         why.map(|key| say(self.l, key, &[])).into_iter().chain(def.effects.iter().map(|e| self.effect(e, nothing))).collect()
     }
 
-    /// What `spell` does, for someone who does not have it yet: the lines of its row here.
+    /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
+    /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(def, self.idle(def)).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(def, None).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
