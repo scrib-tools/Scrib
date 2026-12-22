@@ -118,6 +118,14 @@ pub const IMPOSTOR_CLUSTERS_PER_FRAME: Def<u32> = def!(count "bigworld.impostor.
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_UPDATE_M: Def<f32> = def!(float "bigworld.impostor.update_m" = 16.0)
+    .range(0.0, 128.0)
+    .unit(Unit::Meters)
+    .help("How far the camera moves before the groups of trees drawn as cards are chosen again. Groups are kept this much longer, so no tree is missing; more costs a few more cards, less costs main thread time while moving")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const AGGREGATE_SWITCH_PX: Def<f32> = def!(float "bigworld.aggregate.switch_px" = 3.0)
     .range(1.0, 16.0)
     .unit(Unit::Pixels)
@@ -276,6 +284,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_DEPTH_EQUAL,
     &IMPOSTOR_MAX_CLUSTERS,
     &IMPOSTOR_CLUSTERS_PER_FRAME,
+    &IMPOSTOR_UPDATE_M,
     &AGGREGATE_SWITCH_PX,
     &AGGREGATE_END_PX,
     &DENSITY_SCALE,

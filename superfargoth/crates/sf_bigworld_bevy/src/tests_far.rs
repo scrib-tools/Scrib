@@ -273,10 +273,25 @@ fn after_any_flight_every_tree_that_stays_is_in_an_active_cluster() {
     w.update();
     assert_eq!(w.sent, [0; 2]);
 
-    // A few metres: only tiles whose number of clusters changed are written.
-    w.place(eye + DVec3::X * 5.0, origin);
+    // Anywhere within `update_m`, up too, nothing is written and no tree is missing.
+    for step in [DVec3::X, DVec3::NEG_X, DVec3::NEG_Z, DVec3::Y, DVec3::NEG_Y] {
+        w.place(eye + step * 15.9, origin);
+        w.update();
+        assert_eq!(w.sent, [0; 2]);
+        check(&mut w, &wood);
+    }
+    // Past it, only tiles whose number of clusters changed are written.
+    w.place(eye + DVec3::X * 17.0, origin);
     w.update();
-    assert!(w.sent[1] < 40 * SLOT_BYTES, "{} bytes of slots", w.sent[1]);
+    assert!(w.sent[1] > 0 && w.sent[1] < 60 * SLOT_BYTES, "{} bytes of slots", w.sent[1]);
+    check(&mut w, &wood);
+    // 0: chosen again with every move.
+    w.set("impostor.update_m", "0");
+    let all = w.stats().clusters;
+    w.place(eye + DVec3::X * 18.0, origin);
+    w.update();
+    assert!(w.stats().clusters <= all);
+    check(&mut w, &wood);
 
     w.set("impostor.enabled", "false");
     w.update();

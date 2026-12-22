@@ -59,6 +59,7 @@ pub struct TreeImpostorsSettings {
     pub fade_band: f32,
     pub max_clusters: u32,
     pub clusters_per_frame: u32,
+    pub update_m: f32,
 }
 
 impl Default for TreeImpostorsSettings {
@@ -72,6 +73,7 @@ impl Default for TreeImpostorsSettings {
             fade_band: tunables::FADE_BAND.default_value(),
             max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
             clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
+            update_m: tunables::IMPOSTOR_UPDATE_M.default_value(),
         }
     }
 }
@@ -348,6 +350,7 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_UPDATE_M).bind_resource(|s: &mut S, v| s.update_m = v);
 }
 
 /// Where a view changes from meshes to cards to the far forest.

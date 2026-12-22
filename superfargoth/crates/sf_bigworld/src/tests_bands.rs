@@ -58,6 +58,7 @@ fn tunables_golden() {
         (&MESH_UPDATE_M, "bigworld.mesh.update_m", 1.0, (0.0, 16.0)),
         (&STAND_IN_TRUNK_WIDTH, "bigworld.stand_in.trunk_width", 0.06, (0.0, 0.5)),
         (&IMPOSTOR_ALPHA_CUTOFF, "bigworld.impostor.alpha_cutoff", 0.5, (0.05, 0.95)),
+        (&IMPOSTOR_UPDATE_M, "bigworld.impostor.update_m", 16.0, (0.0, 128.0)),
     ];
     for (def, name, default, bounds) in table {
         assert_eq!(def.name(), name);

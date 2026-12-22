@@ -380,6 +380,7 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.impostor.frames` | 16 | 4-24 | count | Guess (Fortnite 12×12; 16 × 64 px = 1024²) | Live (pictures again) |
 | `bigworld.impostor.max_clusters` | 20 480 | 32-131 072 | count of 128 trees | Guess (42 MB; High at 400/ha needs 12.8 k, 1440 lines at 220/ha 16 k) | Live (fills again) |
 | `bigworld.impostor.clusters_per_frame` | 512 | 1-8192 | count of 128 trees | Guess (1 MB a frame) | Live |
+| `bigworld.impostor.update_m` | 16 | 0-128 | m | Guess | Live |
 | `bigworld.shadow.impostors` | false | bool | - | Ledger 2026-11-26 (BW-2b: masked cards in the cascades 1.24 ms); `true` is the owner's A/B arm | Live |
 | `bigworld.shadow.proxy` | true | bool | - | Owner(2026-11-26), BW1 | Live |
 | `bigworld.shadow.mesh_lod_bias` | 1 | 0-4 | levels | Guess (HZD: one fixed shadow LOD per cascade) | Live |

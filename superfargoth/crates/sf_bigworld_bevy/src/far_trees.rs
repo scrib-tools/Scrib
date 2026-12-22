@@ -3,7 +3,8 @@
 //!
 //! The tiles out to where the far forest is complete are placed on worker threads ([`TreeTiles`]) and stay in main memory as
 //! [`TreeBlock`]s, their trees in the order they leave in. Of each tile the pool holds the first clusters, as many as
-//! have a tree left at the tile's nearest point. When that number changes, clusters are added at the end or taken off: a place of the
+//! have a tree left at the tile's nearest point, less the `bigworld.impostor.update_m` metres the camera may move before
+//! that is looked at again. When that number changes, clusters are added at the end or taken off: a place of the
 //! pool and the slot of the same number are written together, so a slot never shows trees that are not there yet or not any
 //! more. A full pool leaves out the farthest clusters.
 
@@ -64,6 +65,16 @@ struct Seen {
     origin: WorldPos,
     /// Metres: the trees leave between the two.
     reach: [f32; 2],
+    /// Metres the camera may move before the choice is made again; every tile counts as that much nearer.
+    slack: f32,
+}
+
+impl Seen {
+    /// Whether the clusters chosen for `self` still hold every tree that stays for `now`: no tile is nearer than its
+    /// distance then less the way the camera went.
+    fn holds(&self, now: &Self) -> bool {
+        Self { eye: now.eye, ..*self } == *now && self.eye.distance(now.eye) <= f64::from(self.slack)
+    }
 }
 
 pub(crate) struct FarTrees {
@@ -117,7 +128,7 @@ impl FarTrees {
         let zero = now.origin.to_f64();
         let [start, end] = now.reach;
         #[allow(clippy::cast_possible_truncation, reason = "metres")]
-        let keep = |away: f64| canopy_math::keep(away as f32, start, end);
+        let keep = |away: f64| canopy_math::keep(away as f32 - now.slack, start, end);
         let mut wanted: Vec<(f64, TileKey, u32)> = self
             .tiles
             .ready()
@@ -141,26 +152,30 @@ impl FarTrees {
         }
 
         // First what goes, so that there is room for all that comes. A slot of zeros is an unused one.
-        let mut slots: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+        // The last entry of a place counts.
+        let mut slots: Vec<(u32, [u8; SLOT_BYTES])> = Vec::new();
         let stays: BTreeMap<TileKey, u32> = wanted.iter().map(|(_, key, clusters)| (*key, *clusters)).collect();
         let free = &mut self.free;
         self.shown.retain(|key, places| {
             let stay = stays.get(key).map_or(0, |n| *n as usize).min(places.len());
             for place in places.drain(stay..) {
                 free.push(Reverse(place));
-                slots.insert(place, vec![0; SLOT_BYTES]);
+                slots.push((place, [0; SLOT_BYTES]));
             }
             !places.is_empty()
         });
-        let slot = |block: &TreeBlock, place: u32| {
-            let mut bytes = Vec::with_capacity(SLOT_BYTES);
-            block.push_slot(&mut bytes, place, zero);
-            bytes
+        let mut scratch = Vec::with_capacity(SLOT_BYTES);
+        let mut slot = |block: &TreeBlock, place: u32| {
+            scratch.clear();
+            block.push_slot(&mut scratch, place, zero);
+            let mut bytes = [0; SLOT_BYTES];
+            bytes.copy_from_slice(&scratch);
+            (place, bytes)
         };
         if self.seen.is_some_and(|s| s.origin != now.origin) {
             for (key, places) in &self.shown {
                 let Some(block) = self.tiles.get(*key) else { continue };
-                slots.extend(places.iter().map(|place| (*place, slot(block, *place))));
+                slots.extend(places.iter().map(|place| slot(block, *place)));
             }
         }
 
@@ -177,14 +192,23 @@ impl FarTrees {
                 let Some(Reverse(place)) = self.free.pop() else { break 'nearest_first };
                 self.shown.entry(*key).or_default().push(place);
                 trees.insert(place, block.cluster(cluster));
-                slots.insert(place, slot(block, place));
+                slots.push(slot(block, place));
             }
         }
         self.seen = Some(now);
+        // Stable, so of a place that went and came again the new slot stays.
+        slots.sort_by_key(|(place, _)| *place);
+        slots.dedup_by(|later, kept| {
+            let same = later.0 == kept.0;
+            if same {
+                *kept = *later;
+            }
+            same
+        });
 
         let at = |place: u32, size: usize| u64::from(place) * size as u64;
         let sent = queue(uploads, WriteTarget::Buffer(self.buffer), trees.iter().map(|(p, b)| (at(*p, CLUSTER_BYTES), *b)))
-            + queue(uploads, WriteTarget::Batch(self.batch), slots.iter().map(|(p, b)| (at(*p, SLOT_BYTES), b.as_slice())));
+            + queue(uploads, WriteTarget::Batch(self.batch), slots.iter().map(|(p, b)| (at(*p, SLOT_BYTES), &b[..])));
         (overflow, sent)
     }
 
@@ -253,12 +277,12 @@ pub(crate) fn update(
             full_from: f64::INFINITY,
         }
     });
-    let now = Seen { eye: origin.0.offset(at.translation()).to_f64(), origin: origin.0, reach };
+    let now = Seen { eye: origin.0.offset(at.translation()).to_f64(), origin: origin.0, reach, slack: set.update_m };
     let ground = [now.eye.x, now.eye.z];
-    let ring = RingSettings { tile_m: f.tile_m, radius_m: reach[1], hysteresis_tiles: near.hysteresis_tiles, bounds: None };
+    let ring = RingSettings { tile_m: f.tile_m, radius_m: reach[1] + set.update_m, hysteresis_tiles: near.hysteresis_tiles, bounds: None };
     let changed = f.tiles.advance(ground, &ring, near.tiles_in_flight, f.full_from);
     let mut next = TreeImpostorsStats { upload_bytes: 0, ..*stats };
-    if changed || f.behind || f.seen != Some(now) {
+    if changed || f.behind || !f.seen.is_some_and(|s| s.holds(&now)) {
         let (overflow, bytes) = f.write(now, set.clusters_per_frame, &mut uploads.0);
         next.overflow = overflow;
         next.upload_bytes = bytes;
