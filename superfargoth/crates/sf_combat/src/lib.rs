@@ -29,7 +29,7 @@ pub mod lean;
 pub mod lint;
 pub mod item_use;
 pub mod load;
-mod lock;
+pub mod lock;
 pub mod npc;
 pub mod npc_react;
 mod packet;
@@ -65,7 +65,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &feel::STOP_SMALL, &feel::STOP_MEDIUM, &feel::STOP_LARGE, &feel::WEIGHT_LIGHT, &feel::WEIGHT_HEAVY, &feel::WEIGHT_UNARMED, &feel::GUARDED_SCALE, &feel::STOP_MAX, &feel::TRAUMA_SMALL, &feel::TRAUMA_MEDIUM, &feel::TRAUMA_LARGE, &feel::DEFENDER_SCALE, &feel::KICK_DEG, &feel::KICK_S, &feel::RUMBLE_STRONG, &feel::RUMBLE_WEAK, &feel::ENABLED, &feel::RUMBLE_S, &feel::RUMBLE_ON, &feel::THUD_STRONG, &feel::THUD_WEAK, &feel::THUD_S, &feel::THUD_FALL_MPS,
     &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
     &item_use::SPEND_ON_START,
-    &lean::ENABLED, &lean::RATE,
+    &lean::ENABLED, &lean::RATE, &lock::VIEW_BACK,
     &lint::LIGHT_S, &lint::HEAVY_S,
     &load::MEDIUM, &load::HEAVY, &load::OVER,
     &npc::MEMORY_LEN, &npc::REPEAT_MULT, &npc::PUNISH_MULT, &npc::PUNISH_SLOW_MULT, &npc::HABIT_DECAY_S, &npc::HABIT_MIN, &npc::RING_MARGIN_M, &npc::DUELIST_STRAFE, &npc::TURN_LIMIT_DEG,

@@ -25,6 +25,9 @@ pub struct LockParams {
     /// Acquire within this range and cone half-angle around the view yaw (radians).
     pub acquire_range: f32,
     pub acquire_cone: f32,
+    /// The cone starts this far behind the eye, where a third-person camera stands, m: a foe at the character's side is
+    /// in front of the player who looks at it. 0: from the eye.
+    pub view_back: f32,
     /// Break beyond this range (longer than `acquire_range`: hysteresis).
     pub break_range: f32,
     /// Break after this long without line of sight, seconds.
@@ -46,6 +49,7 @@ impl Default for LockParams {
         Self {
             acquire_range: 15.0,
             acquire_cone: 35f32.to_radians(),
+            view_back: 3.2,
             break_range: 20.0,
             los_timeout: 1.5,
             reacquire_window: 1.0,
@@ -66,7 +70,8 @@ fn yaw_and_distance(from: WorldPos, to: WorldPos) -> (f32, f32) {
 /// Acquisition score of a candidate, lower is better; `None` outside the acquire cone or range or
 /// without line of sight.
 pub fn score<Id>(origin: WorldPos, view_yaw: f32, c: &Candidate<Id>, p: &LockParams) -> Option<f32> {
-    let (yaw, dist) = yaw_and_distance(origin, c.pos);
+    let (_, dist) = yaw_and_distance(origin, c.pos);
+    let (yaw, _) = yaw_and_distance(origin.offset(Vec3::new(view_yaw.sin(), 0.0, view_yaw.cos()) * -p.view_back), c.pos);
     let angle = wrap_angle(yaw - view_yaw).abs();
     (c.los && dist <= p.acquire_range && angle <= p.acquire_cone)
         .then(|| p.angle_weight * angle / p.acquire_cone.max(1e-4) + (1.0 - p.angle_weight) * dist / p.acquire_range.max(1e-4))
