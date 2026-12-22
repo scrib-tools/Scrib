@@ -220,6 +220,15 @@ impl Begun {
     }
 }
 
+/// One line for each swing that began.
+fn log_begun(begun: &[Begun], ids: &HashMap<CharacterId, Entity>, name: &impl Fn(Entity) -> String, move_name: &impl Fn(sf_action::RuleKey) -> String) {
+    for b in begun {
+        if let (Some(&who), Some(&foe)) = (ids.get(&b.who), ids.get(&b.foe)) {
+            bevy_log::info!("{}", b.line(&name(who), &move_name(b.mov), &name(foe)));
+        }
+    }
+}
+
 /// A fighting character: its fighter (vitals, shapes, numbers) and combat state beside its
 /// `ActionState`. Requires an `ActionGate` and an `ActionLoad` (the gate writes both).
 #[derive(Component, Clone, Debug)]
@@ -439,11 +448,7 @@ fn step<R: CombatRules + Resource>(
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     let movesets = &data.movesets;
     let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
-    for b in &begun {
-        if let (Some(&who), Some(&foe)) = (ids.get(&b.who), ids.get(&b.foe)) {
-            bevy_log::info!("{}", b.line(&name(who), &move_name(b.mov), &name(foe)));
-        }
-    }
+    log_begun(&begun, &ids, &name, &move_name);
     for e in &out.events {
         match *e {
             CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, .. } => {
