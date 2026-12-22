@@ -153,7 +153,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-100).
   A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
   starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
-  (combat moves them, not `MoveIntent`) do not step aside yet.
+  (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
