@@ -4,11 +4,13 @@
 #   Start-Process 'C:\Program Files\Git\bin\bash.exe' -ArgumentList '-l','/d/Gamedev/Bevyrrowind/tools/loop/night.sh'
 # Stop after the running session: touch .sessions/night/STOP. A step-back audit runs every AUDIT_EVERY work sessions, or
 # next when a session leaves .sessions/night/AUDIT. tools/loop/README.md "The overnight relay".
+# A second relay that only reads: NIGHT_DIR=.sessions/scout NIGHT_READ_ONLY=1. End at a date: NIGHT_END="2026-12-24 22:00".
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 N="${NIGHT_DIR:-.sessions/night}"; mkdir -p "$N/logs"
 MODEL="${NIGHT_MODEL:-claude-opus-5-6}"; AUDIT_MODEL="${NIGHT_AUDIT_MODEL:-claude-fable-5-2}"
 AUDIT_EVERY="${AUDIT_EVERY:-4}"; STALE_MIN="${STALE_MIN:-75}"; MAX_HOURS="${MAX_HOURS:-14}"
+MIN_BATTERY="${NIGHT_MIN_BATTERY:-40}"
 # target/ is a junction to this folder: without it, commands that read or write target/ wait for an approval nobody gives.
 BUILD_DIR="${NIGHT_BUILD_DIR:-C:/cargo-target/scrib}"
 PROJ="$HOME/.claude/projects/D--Gamedev-Bevyrrowind"
@@ -17,24 +19,41 @@ unset NO_COLOR CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUD
 say() { echo "$(date '+%m-%d %H:%M:%S') $*" | tee -a "$N/relay.log"; }
 if [ -f "$N/relay.pid" ] && kill -0 "$(cat "$N/relay.pid")" 2>/dev/null; then echo "a relay already runs"; exit 1; fi
 echo $$ > "$N/relay.pid"; trap 'rm -f "$N/relay.pid"' EXIT
-end=$(( $(date +%s) + MAX_HOURS * 3600 )); n=0; since_audit=0; short=0
+if [ -n "${NIGHT_END:-}" ]; then end=$(date -d "$NIGHT_END" +%s) || exit 1; else end=$(( $(date +%s) + MAX_HOURS * 3600 )); fi
+n=0; since_audit=0; short=0; waited=0
 MCP='{"mcpServers":{"bevy_brp":{"type":"stdio","command":"C:/Users/leogloglo/AppData/Local/Temp/ovid-build-tools/cargo/bin/bevy_brp_mcp.exe","args":[]}}}'
-say "relay starts, model $MODEL, audit $AUDIT_MODEL every $AUDIT_EVERY, at most ${MAX_HOURS} h"
+deny=(AskUserQuestion EnterPlanMode EnterWorktree ScheduleWakeup)
+if [ -n "${NIGHT_READ_ONLY:-}" ]; then
+  MCP='{"mcpServers":{}}'
+  deny+=(Edit NotebookEdit "Bash(cargo:*)" "Bash(bash bevyrrowind/tools/cargo_turn.sh:*)" "Bash(git add:*)" "Bash(git commit:*)" \
+    "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git stash:*)" "Bash(git reset:*)" "Bash(git restore:*)")
+fi
+# On battery and under MIN_BATTERY percent: no new session, the laptop would run flat (2026-12-21).
+low_battery() {
+  powershell -NoProfile -Command "\$b = Get-CimInstance Win32_Battery | Select-Object -First 1; if (\$b -and \$b.BatteryStatus -in 1,4,5 -and \$b.EstimatedChargeRemaining -lt $MIN_BATTERY) { 'low' }" 2>/dev/null | grep -q low
+}
+say "relay starts, model $MODEL, audit $AUDIT_MODEL every $AUDIT_EVERY, until $(date -d "@$end" '+%m-%d %H:%M')${NIGHT_READ_ONLY:+, read only}"
 while [ ! -f "$N/STOP" ] && [ "$(date +%s)" -lt "$end" ]; do
-  n=$((n + 1)); kind=work; model=$MODEL; prompt="$N/PROMPT.md"
+  if low_battery; then
+    [ "$waited" = 0 ] && say "on battery under $MIN_BATTERY %: waiting for mains"; waited=1; sleep 120; continue
+  fi
+  waited=0; n=$((n + 1)); kind=work; model=$MODEL; prompt="$N/PROMPT.md"
   if [ -f "$N/AUDIT" ] || [ "$since_audit" -ge "$AUDIT_EVERY" ]; then kind=audit; model=$AUDIT_MODEL; prompt="$N/AUDIT_PROMPT.md"; fi
   log="$N/logs/$(date +%m%d-%H%M)-$kind.jsonl"; t0=$(date +%s)
   say "session $n ($kind) starts: $log"
-  SCRIB_SESSION="night-$n" claude -p --model "$model" --fallback-model claude-opus-5-6,opus --effort high --permission-mode auto \
+  SCRIB_SESSION="$(basename "$N")-$n" claude -p --model "$model" --fallback-model claude-opus-5-6,opus --effort high --permission-mode auto \
     --add-dir "$BUILD_DIR" \
-    --disallowedTools AskUserQuestion EnterPlanMode EnterWorktree ScheduleWakeup --strict-mcp-config --mcp-config "$MCP" \
+    --disallowedTools "${deny[@]}" --strict-mcp-config --mcp-config "$MCP" \
     --output-format stream-json --verbose < "$prompt" > "$log" 2>&1 &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 20
-    # Quiet for too long, counting the session's and its agents' own transcripts: it hangs.
-    if [ -z "$(find "$log" "$PROJ" -name '*.jsonl' -mmin "-$STALE_MIN" -newer "$prompt" 2>/dev/null | head -1)" ]; then
-      say "session $n silent for $STALE_MIN min, stopped"; kill "$pid"; sleep 5; kill -9 "$pid" 2>/dev/null; break
+    # Quiet for too long, counting this session's own transcript and its agents': it hangs.
+    if [ $(( $(date +%s) - t0 )) -gt $((STALE_MIN * 60)) ]; then
+      sid=$(grep -om1 '"session_id":"[0-9a-f-]*"' "$log" | cut -d'"' -f4)
+      if [ -z "$(find "$log" ${sid:+"$PROJ/$sid" "$PROJ/$sid.jsonl"} -name '*.jsonl' -mmin "-$STALE_MIN" 2>/dev/null | head -1)" ]; then
+        say "session $n silent for $STALE_MIN min, stopped"; kill "$pid"; sleep 5; kill -9 "$pid" 2>/dev/null; break
+      fi
     fi
   done
   wait "$pid"; code=$?; secs=$(( $(date +%s) - t0 ))

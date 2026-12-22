@@ -48,6 +48,9 @@ another in the main checkout, each with the same `.sessions/night/PROMPT.md`; `P
 Every fourth session, or when one leaves a file `AUDIT`, a read-only step-back audit runs instead. It restarts after a crash or a
 usage limit and stops a session that is silent for 75 minutes. Stop it: `touch .sessions/night/STOP` (the running session finishes).
 Log: `.sessions/night/relay.log`.
+Until a date: `NIGHT_END="2026-12-24 22:00"`. Beside it, a second relay that only reads and writes briefs for the first:
+`NIGHT_DIR=.sessions/scout NIGHT_READ_ONLY=1`. On battery under 40 % no new session starts. Before a game window or a bench a session
+asks `tools/loop/window_ok.sh [bench]`: owner not busy; for a bench also mains power, no build, nobody at the keyboard.
 
 ## Why ~240k
 
