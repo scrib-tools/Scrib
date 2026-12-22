@@ -221,10 +221,10 @@ pub(crate) fn prompt(
     let Some(t) = focus.target.as_ref().filter(|t| t.handle == hit.handle) else { return };
     let lit = tags.tags(target).contains(&LIT);
     let takes = |v: TagId| commits.0.required(v, true);
-    let taken = s.verbs().iter().any(|c| takes(c.verb))
+    let takeable = s.verbs().iter().any(|c| takes(c.verb))
         || s.verbs().is_empty() && [&t.verb, &t.extras.secondary].into_iter().flatten().filter_map(|w| prompt_verb(w)).any(takes);
     let holds = || containers.is_some_and(|c| c.0.contains(&RecordId::new(&t.record)));
-    let owned = s.owned() && (taken || holds());
+    let owned = s.owned() && (takeable || holds());
     let mut extras = prompt_extras(s, lit, owned, vocab);
     let mut verb = t.verb.clone();
     if s.verbs().is_empty() {

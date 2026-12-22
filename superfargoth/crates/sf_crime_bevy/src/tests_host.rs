@@ -362,7 +362,7 @@ fn the_verdict_shown_is_the_offence_filed() {
             // The first tick on the target already knows.
             let user = UserKey::Player(PlayerKey(2));
             let candidates = vec![(object, 1.0)];
-            app.world_mut().write_message(FocusCandidates { player: user, candidates, held: false, priority: 0, tags: Default::default() });
+            app.world_mut().write_message(FocusCandidates { player: user, candidates, held: false, priority: 0, tags: <_>::default() });
             tick(&mut app);
             let focus = app.world().resource::<PlayerFocus>().get(user).unwrap();
             assert_eq!((focus.target(), focus.owned()), (Some(object), theft), "{from:?} at rank {rank:?}");
