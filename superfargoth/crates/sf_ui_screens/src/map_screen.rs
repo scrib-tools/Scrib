@@ -29,16 +29,22 @@ const NOTCH_PX: f32 = 40.0;
 // tunables: const (a picture's resolution)
 const ARROW_PX: u32 = 64;
 
-type TileHandle = dyn Fn(&AssetServer, TileId) -> Option<Handle<Image>> + Send + Sync;
+type HasTile = dyn Fn(TileId) -> bool + Send + Sync;
+type LoadTile = dyn Fn(&AssetServer, TileId) -> Handle<Image> + Send + Sync;
 
-/// Where the map's pictures come from: the handle of a tile, `None` for one that was never baked.
+/// Where the map's pictures come from.
 #[derive(Clone)]
-pub struct MapTiles(Arc<TileHandle>);
+pub struct MapTiles {
+    has: Arc<HasTile>,
+    load: Arc<LoadTile>,
+}
 
 impl MapTiles {
+    /// `has`: whether a tile was ever baked, asked many times a frame. `load` starts loading one that was: called once for
+    /// a tile the view wants, again only after it was forgotten.
     #[must_use]
-    pub fn new(handle: impl Fn(&AssetServer, TileId) -> Option<Handle<Image>> + Send + Sync + 'static) -> Self {
-        Self(Arc::new(handle))
+    pub fn new(has: impl Fn(TileId) -> bool + Send + Sync + 'static, load: impl Fn(&AssetServer, TileId) -> Handle<Image> + Send + Sync + 'static) -> Self {
+        Self { has: Arc::new(has), load: Arc::new(load) }
     }
 }
 
@@ -288,14 +294,14 @@ impl<F: Fn(TileId) -> bool> TileSource for Tiles<F> {
 fn stream(screen: &MapScreen, parts: &mut MapScreenParts, server: &AssetServer, images: &Assets<Image>) -> Vec<VisibleTile> {
     let Some(source) = &screen.tiles else { return Vec::new() };
     parts.frame += 1;
-    let mut wanted: HashSet<TileId> = screen.view.visible_tiles(&screen.layer, screen.viewport, &Tiles(|t| (source.0)(server, t).is_some())).iter().map(|v| v.tile).collect();
+    let mut wanted: HashSet<TileId> = screen.view.visible_tiles(&screen.layer, screen.viewport, &Tiles(|t| (source.has)(t))).iter().map(|v| v.tile).collect();
     // The whole layer in one tile: there is always something to show.
     wanted.insert(TileId { level: MapView::top_level(&screen.layer), x: 0, y: 0 });
     for tile in wanted {
         if let Some((_, last)) = parts.resident.get_mut(&tile) {
             *last = parts.frame;
-        } else if let Some(handle) = (source.0)(server, tile) {
-            parts.resident.insert(tile, (handle, parts.frame));
+        } else if (source.has)(tile) {
+            parts.resident.insert(tile, ((source.load)(server, tile), parts.frame));
         }
     }
     let ready = |t: TileId| parts.resident.get(&t).is_some_and(|(h, _)| images.contains(h) || server.is_loaded(h));

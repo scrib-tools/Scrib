@@ -85,7 +85,7 @@ impl MapData {
 
     fn tiles(&self) -> Option<MapTiles> {
         let (index, layer) = (self.index.clone()?, self.layer.clone());
-        Some(MapTiles::new(move |server: &AssetServer, tile| index.has_tile(tile).then(|| server.load(Self::tile_path(&layer, tile)))))
+        Some(MapTiles::new(move |tile| index.has_tile(tile), move |server: &AssetServer, tile| server.load(Self::tile_path(&layer, tile))))
     }
 }
 

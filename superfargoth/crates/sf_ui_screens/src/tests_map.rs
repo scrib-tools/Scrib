@@ -102,7 +102,7 @@ fn tiles_cover_the_screen_a_coarse_one_stands_in_and_the_limit_holds() {
     let give = handles.clone();
     let mut s = screen();
     s.params.resident_tiles = 32;
-    s.tiles = Some(MapTiles::new(move |_, t: TileId| Some(give[usize::from(t.level != 4)].clone())));
+    s.tiles = Some(MapTiles::new(|_| true, move |_, t: TileId| give[usize::from(t.level != 4)].clone()));
     let root = ui.open("lockpick", s);
     let drawn = |ui: &Ui| parts(ui, root).drawn().map(|(t, _)| t).collect::<Vec<_>>();
     assert_eq!(drawn(&ui), [TileId { level: 4, x: 0, y: 0 }]);
@@ -117,6 +117,32 @@ fn tiles_cover_the_screen_a_coarse_one_stands_in_and_the_limit_holds() {
     }
     let visible = drawn(&ui).len();
     assert!(parts(&ui, root).resident() <= 32.max(visible + 1), "{}", parts(&ui, root).resident());
+}
+
+/// Asking whether a tile exists loads nothing: one load per tile the view wants, however many frames pass.
+#[test]
+fn only_wanted_tiles_are_loaded_and_each_once() {
+    let mut ui = Ui::new();
+    let loads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (log, mut s) = (loads.clone(), screen());
+    // The finest level was never made: the view asks for it and gets the next one.
+    s.tiles = Some(MapTiles::new(
+        |t| t.level > 0,
+        move |_, t| {
+            log.lock().unwrap().push(t);
+            Handle::default()
+        },
+    ));
+    s.params.open_span_m = 400.0;
+    let root = ui.open("lockpick", s);
+    ui.frames(20);
+    let loaded = loads.lock().unwrap().clone();
+    assert!(loaded.len() > 1, "{loaded:?}");
+    assert!(loaded.iter().all(|t| t.level > 0), "never made: {loaded:?}");
+    let once: std::collections::BTreeSet<_> = loaded.iter().collect();
+    assert_eq!(once.len(), loaded.len(), "each once: {loaded:?}");
+    assert_eq!(parts(&ui, root).resident(), loaded.len(), "all of them are held for the view");
+    assert!(loaded.len() < 16, "a corner of the land, not all of it: {loaded:?}");
 }
 
 #[test]
