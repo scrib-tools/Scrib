@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use mw_script::{AiCall, CrimeFn, StatCall};
+use mw_script::{AiCall, CrimeFn, StatCall, WorldRead};
 use mw_script::ast::{Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
@@ -217,6 +217,12 @@ pub trait MwWorld {
     fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         let _ = (ctx, target);
         false
+    }
+
+    /// A read of the moment or the place ([`WorldRead`]; `target`: whose distance). Default: 0 (no clock, no places).
+    fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: WorldRead<'_>) -> f64 {
+        let _ = (ctx, target, read);
+        0.0
     }
 
     /// The actor `target` names (`None`: the player, or no such actor). Default: the speaker.
@@ -573,6 +579,11 @@ impl<'a> GameRun<'a> {
     /// `GetDeadCount`: the world's [`MwWorld::deaths`].
     pub fn dead_count(&self, base: &RecordId) -> i32 {
         self.view.env.deaths(base)
+    }
+
+    /// The world's [`MwWorld::world_read`].
+    pub fn world_read(&self, target: &Target, read: WorldRead<'_>) -> f64 {
+        self.view.env.world_read(self.view.ctx, target, read)
     }
 
     /// `OnDeath`: `true` once per death of `target` ([`MwWorld::died_unseen`]); a true read appends

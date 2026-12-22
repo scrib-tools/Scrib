@@ -6,7 +6,9 @@
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use sf_rpg_ui::OptionLabels;
+use sf_calendar::CalendarView;
+use sf_rpg::GameTime;
+use sf_rpg_ui::{OptionLabels, fill};
 use sf_ui_bevy::UiLocalizer;
 
 use super::Rpg;
@@ -20,6 +22,10 @@ pub struct DialogueWords {
     pub persuasion_odds: String,
     /// `dialogue-subtitle`: an overheard exchange line, `{name}: {text}`.
     pub subtitle: String,
+    /// `journal-day`: the heading of a day's journal entries, `{date} {month} (Day {day})`.
+    pub journal_day: String,
+    /// `mw-month-<index>`: the months' names; one without a message has the calendar record's.
+    pub months: Vec<String>,
 }
 
 impl Default for DialogueWords {
@@ -28,6 +34,8 @@ impl Default for DialogueWords {
             options: OptionLabels::default(),
             persuasion_odds: "[{percent}%] {label}".to_owned(),
             subtitle: "{name}: {text}".to_owned(),
+            journal_day: "{date} {month} (Day {day})".to_owned(),
+            months: Vec::new(),
         }
     }
 }
@@ -42,7 +50,19 @@ impl DialogueWords {
                 .template("dialogue-persuasion-odds", &["percent", "label"])
                 .unwrap_or(fallback.persuasion_odds),
             subtitle: l10n.template("dialogue-subtitle", &["name", "text"]).unwrap_or(fallback.subtitle),
+            journal_day: l10n.template("journal-day", &["date", "month", "day"]).unwrap_or(fallback.journal_day),
+            months: (0..).map_while(|i| l10n.text(&format!("mw-month-{i}"))).collect(),
         }
+    }
+
+    /// The heading of the entries written `day` days after the calendar's first; the count alone without a calendar.
+    pub fn day_heading(&self, calendar: Option<&CalendarView>, day: u32) -> String {
+        let passed = (u64::from(day) + 1).to_string();
+        let Some(calendar) = calendar else { return format!("Day {passed}") };
+        let date = calendar.date(GameTime { day, minute: 0 }.instant());
+        let month = usize::try_from(date.month).ok().and_then(|m| self.months.get(m)).map(String::as_str);
+        let month = month.or_else(|| calendar.month_name(date.month)).unwrap_or_default();
+        fill(&self.journal_day, &[("date", &date.day.to_string()), ("month", month), ("day", &passed)])
     }
 }
 
@@ -72,7 +92,9 @@ mod tests {
     #[test]
     fn builtin_strings_match_the_fallbacks_and_label_the_reply_keys() {
         let strings = mw_controls_bevy::strings();
-        assert_eq!(DialogueWords::localized(&strings.0), DialogueWords::default());
+        let words = DialogueWords::localized(&strings.0);
+        assert_eq!(words.months.len(), 12);
+        assert_eq!(DialogueWords { months: Vec::new(), ..words }, DialogueWords::default());
         let screens = sf_ui_screens::ScreenLabels::default();
         assert_eq!(strings.0.template("dialogue-interjection", &["skill", "text"]), Some(screens.interjection));
         for action in sf_rpg_ui::REPLY_ACTIONS {
