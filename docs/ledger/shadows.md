@@ -93,3 +93,4 @@ Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner c
 - Meshes that cast nothing need `NotShadowCaster`, or the cache tracks them and never settles.
 - Frames are render-thread bound; GPU-only wins barely move medians.
 - High has 8 lamp maps at 512^2 chosen by perf; the owner has not picked the final count.
+- 2026-12-22 the two held sun cascades were first drawn together, so both redrew every fourth frame (saved runs, 1440p High standing by position after the redraw: 18.34, 16.15, 18.68, 16.99 ms). Now they take turns (`shadow.sun.hold.spread`). Not measured: read p95 and p99 of `perf ab`, the median should not move.

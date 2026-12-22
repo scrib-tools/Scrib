@@ -64,8 +64,14 @@ pub const MOVER_TEXEL: Def<f32> = def!(float "shadow.sun.hold.mover_texel_m" = 0
     .source(Source::Guess)
     .group(Group::Shadows);
 
+/// `shadow.sun.hold.spread`: the held cascades reach their age limit in different frames ([`postponed`]).
+pub const SPREAD: Def<bool> = def!(bool "shadow.sun.hold.spread" = true)
+    .help("Two held sun cascades at their age limit are never redrawn in the same frame: the second waits one frame (off: both every fourth frame, which makes that frame longer)")
+    .source(Source::Guess)
+    .group(Group::Shadows);
+
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&MOVERS, &MOVER_TEXEL];
+pub const TUNABLES: &[&dyn AnyDef] = &[&MOVERS, &MOVER_TEXEL, &SPREAD];
 
 /// When a far sun cascade keeps last frame's fit and shadow map.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,6 +94,8 @@ pub struct CascadeHoldConfig {
     pub movers: bool,
     /// The coarsest cascade texel, meters, that movers redraw ([`MOVER_TEXEL`]).
     pub mover_max_texel_m: f32,
+    /// Age-limit redraws take turns ([`SPREAD`]).
+    pub spread: bool,
 }
 
 impl Default for CascadeHoldConfig {
@@ -101,6 +109,7 @@ impl Default for CascadeHoldConfig {
             max_age: 4,
             movers: MOVERS.default_value(),
             mover_max_texel_m: MOVER_TEXEL.default_value(),
+            spread: SPREAD.default_value(),
         }
     }
 }
@@ -141,6 +150,16 @@ pub struct HoldView {
     /// A moving or animated caster can shadow this cascade's slice this frame
     /// ([`movers_shadow_slice`]).
     pub movers: bool,
+    /// Frames past [`CascadeHoldConfig::max_age`] this cascade may wait this frame ([`postponed`]).
+    pub extra_age: u32,
+}
+
+/// [`HoldView::extra_age`] of held cascade `index` when a nearer one of the same view was (`redrawn`) redrawn this
+/// frame: cascades first drawn together would else reach the age limit together for good. The wait is one frame per
+/// place in the row, so each still redraws every `max_age` frames.
+#[must_use]
+pub fn postponed(config: &CascadeHoldConfig, index: usize, redrawn: bool) -> u32 {
+    if config.spread && redrawn { u32::try_from(index.saturating_sub(config.hold_from)).unwrap_or(0) } else { 0 }
 }
 
 impl HoldView {
@@ -245,7 +264,7 @@ pub fn decide(config: &CascadeHoldConfig, prev: Option<&HoldCapture>, view: &Hol
     if config.movers && view.movers && prev.fit.texel_size <= config.mover_max_texel_m {
         return HoldDecision::Redraw(Redraw::Mover);
     }
-    if prev.age.saturating_add(1) >= config.max_age {
+    if prev.age.saturating_add(1) >= config.max_age.saturating_add(view.extra_age) {
         return HoldDecision::Redraw(Redraw::MaxAge);
     }
     if !prev.fit.covers(&world_corners(view.world_from_view, &slice.corners)) {

@@ -20,7 +20,8 @@ Everything else is unshadowed.
   moves 4 m, turns 3°, the sun moves 0.1° or 4 frames pass, or (F7, opt-in since SH-42: off by default) a skinned, morphed or moved caster can shadow its slice
   (`movers_shadow_slice`, cascades with texels up to `shadow.sun.hold.mover_texel_m` 0.10 m; `shadow.sun.hold.movers`): `hold_far_cascades` after Bevy's cascade build
   (`superfargoth/crates/sf_sky_bevy/src/cascade_hold.rs:90`), render-side skip `skip_held_cascades` (`:162`), decision
-  logic Bevy-free in `sf_sky/src/cascade_hold.rs`. Walk -1.0 ms on 3 cascades (ledger perf 2026-11-16). Opt-in: one encoder
+  logic Bevy-free in `sf_sky/src/cascade_hold.rs`. `shadow.sun.hold.spread`: two held cascades at their age limit take turns (`postponed`), so
+  no frame redraws both. Walk -1.0 ms on 3 cascades (ledger perf 2026-11-16). Opt-in: one encoder
   per cascade (F1, `BEVYRROWIND_CASCADE_ENCODERS=1`, `per_view_shadow_encoder_slot`, vendored `bevy_pbr/src/render/light.rs:3752`).
   The moon has its own 2 shorter cascades, shadows off until the sky says so (`lib.rs:473`, `write_light` `:654`).
   The sky turns sun shadows off in interiors and at night (`write_light`); sun and moon use `RenderLayers::none()` indoors.

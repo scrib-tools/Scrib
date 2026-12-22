@@ -23,7 +23,7 @@ fn sun() -> Quat {
 }
 
 fn view(position: Vec3, rotation: Quat, light: Quat) -> HoldView {
-    HoldView { world_from_view: Mat4::from_rotation_translation(rotation, position), light_rotation: light, movers: false }
+    HoldView { world_from_view: Mat4::from_rotation_translation(rotation, position), light_rotation: light, movers: false, extra_age: 0 }
 }
 
 fn start() -> HoldView {
@@ -228,4 +228,38 @@ fn movers_shadow_the_slice_only_from_its_light_footprint() {
     assert!(!at(Vec3::new(0.0, -100.0, -20.0)), "below the whole slice");
     assert!(at(Vec3::new(0.0, 60.0, -30.0)), "a bird above the slice");
     assert!(!movers_shadow_slice(Mat4::IDENTITY, overhead, &s.corners, &[]), "no movers");
+}
+
+/// Two cascades first drawn together: with `spread` they never redraw in one frame again and each still redraws every
+/// `max_age` frames; without it they stay in step.
+#[test]
+fn held_cascades_take_turns_at_the_age_limit() {
+    let s = [slice(20.0, 70.0, MAP), slice(70.0, 205.0, MAP)];
+    for spread in [true, false] {
+        let config = CascadeHoldConfig { spread, ..CascadeHoldConfig::default() };
+        let mut states = [None, None];
+        let mut drawn = [Vec::new(), Vec::new()];
+        for frame in 0..24 {
+            let mut redrawn = false;
+            for i in 0..2 {
+                let v = HoldView { extra_age: postponed(&config, i + config.hold_from, redrawn), ..start() };
+                if step(&config, &mut states[i], &v, &s[i]).1 != HoldDecision::Hold {
+                    redrawn = true;
+                    drawn[i].push(frame);
+                }
+            }
+        }
+        assert_eq!(drawn[0], [0, 4, 8, 12, 16, 20]);
+        assert_eq!(drawn[1], if spread { vec![0, 5, 9, 13, 17, 21] } else { drawn[0].clone() });
+    }
+}
+
+/// A postponed cascade whose slice left its box is redrawn all the same.
+#[test]
+fn a_postponed_cascade_still_follows_the_view() {
+    let config = CascadeHoldConfig { max_age: 1, ..CascadeHoldConfig::default() };
+    let mut next = HoldView { extra_age: 1, ..start() };
+    assert_eq!(after_capture(&config, &next), HoldDecision::Hold);
+    next.world_from_view.w_axis += Vec4::new(5.0, 0.0, 0.0, 0.0);
+    assert_eq!(after_capture(&config, &next), HoldDecision::Redraw(Redraw::Moved));
 }

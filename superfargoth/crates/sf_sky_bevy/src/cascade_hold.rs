@@ -27,7 +27,7 @@
 //! `max_age` frames, unless the hold's mover rule (F7, BG-78, `sf_sky::cascade_hold`) redraws
 //! a fine held cascade on every frame a skinned, morphed or moved caster ([`MovingCasters`]) can
 //! shadow its slice. Switch: [`SunCascadeHold`] (the game's `--off cascadehold`); the mover rule is
-//! `shadow.sun.hold.movers` and `.mover_texel_m` ([`bind_tunables`]).
+//! `shadow.sun.hold.movers`, `.mover_texel_m` and `.spread` ([`bind_tunables`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -50,7 +50,7 @@ use bevy_mesh::morph::MeshMorphWeights;
 use bevy_mesh::skinning::SkinnedMesh;
 use bevy_mesh::Mesh3d;
 use sf_sky::cascade_hold::{
-    movers_shadow_slice, step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, MoverSphere, Redraw, SliceShape,
+    movers_shadow_slice, postponed, step, CascadeHoldConfig, HoldCapture, HoldDecision, HoldView, MoverSphere, Redraw, SliceShape,
 };
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -90,6 +90,7 @@ pub fn bind_tunables(app: &mut App) {
     app.register_tunables(sf_sky::cascade_hold::TUNABLES);
     let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVERS).bind_resource(|h: &mut SunCascadeHold, v| h.0.movers = v);
     let _bound = app.add_tunable(&sf_sky::cascade_hold::MOVER_TEXEL).bind_resource(|h: &mut SunCascadeHold, v| h.0.mover_max_texel_m = v);
+    let _bound = app.add_tunable(&sf_sky::cascade_hold::SPREAD).bind_resource(|h: &mut SunCascadeHold, v| h.0.spread = v);
 }
 
 pub(crate) fn build(app: &mut App) {
@@ -154,6 +155,7 @@ pub fn hold_far_cascades(
         for (&camera, view_cascades) in &mut cascades.cascades {
             let Ok((camera_transform, projection)) = views.get(camera) else { continue };
             let world_from_view = camera_transform.to_matrix();
+            let mut redrawn = false;
             for (index, cascade) in view_cascades.iter_mut().enumerate().skip(config.hold_from) {
                 let Some(&far) = cascade_config.bounds.get(index) else { continue };
                 // Bevy's near bounds: the minimum distance, then the previous far bound less the overlap.
@@ -162,7 +164,7 @@ pub fn hold_far_cascades(
                 let key = (light, camera, index);
                 seen.insert(key);
                 let in_slice = movers_shadow_slice(world_from_view, light_rotation, &slice.corners, &movers);
-                let view = HoldView { world_from_view, light_rotation, movers: in_slice };
+                let view = HoldView { world_from_view, light_rotation, movers: in_slice, extra_age: postponed(&config, index, redrawn) };
                 let (fit, decision) = step(&config, captures.entry(key).or_default(), &view, &slice);
                 cascade.world_from_cascade = fit.world_from_cascade;
                 cascade.clip_from_cascade = fit.clip_from_cascade;
@@ -173,7 +175,10 @@ pub fn hold_far_cascades(
                         stats.held += 1;
                         held.0.push((light, camera, u32::try_from(index).unwrap_or(u32::MAX)));
                     }
-                    HoldDecision::Redraw(reason) => stats.redrawn[reason.index()] += 1,
+                    HoldDecision::Redraw(reason) => {
+                        redrawn = true;
+                        stats.redrawn[reason.index()] += 1;
+                    }
                 }
             }
         }
