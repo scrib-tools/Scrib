@@ -33,7 +33,8 @@ only when they change (bindings 124 and 125, def `CANOPY`); `update_terrain` cop
 grows the bounds of every patch that can reach past the start (`CanopyReach::margin_m`). `terrain.wesl` and
 `terrain_prepass.wesl` call `canopy_lift`, the main pass also `canopy_surface`, both from `sf_bigworld_bevy`
 (`src/shaders/canopy.wesl`). Without the def none of it is compiled in. Heights read by the CPU, water, blending and the far
-shadow never hold the lift.
+shadow never hold the lift. Its writer is `CanopyPlugin` (`sf_bigworld_bevy/src/canopy.rs`, switch `bigworld.canopy.enabled`,
+needs a `CanopyForest` resource): it runs between `TerrainSystems::Origin` (the origin is copied) and `Update`.
 
 **Far shadow map** (`far_map.rs`): `far_shadow_map` (`sf_terrain/src/shadow.rs`, march 40 steps, reach 6000 m) over
 `FAR_MAP_SIZE` 384 texels, computed on the async pool and uploaded as a texture; far proxies and impostors read it (one

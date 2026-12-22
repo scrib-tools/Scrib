@@ -364,6 +364,7 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.ring.hysteresis_tiles` | 1 | 0-4 | count | Guess | Live |
 | `bigworld.mesh.switch_px` | 80 | 20-400 | px | Industry: screen-size LOD, UE/Fortnite | Live |
 | `bigworld.aggregate.switch_px` | 3 | 1-16 | px | Industry: Chlorophyll tile proxies past ~1 km, SmartImposter ~3 km | Live |
+| `bigworld.aggregate.end_px` | 1.5 | 0.25-16 | px | Guess | Live |
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
 | `bigworld.impostor.max_instances` | 250 000 | 1 k-2 M | count | Guess (stand at High + headroom) | Restart |
@@ -379,6 +380,16 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.canopy.radius_m` | 16 000 | 2 000-64 000 | m | Guess | Live |
 | `bigworld.canopy.texel_m` | 32 | 4-256 | m | Guess | Live |
 | `bigworld.canopy.texels` | 128 | 32-512 | count | Guess | Live |
+| `bigworld.canopy.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
+| `bigworld.canopy.blend_texels` | 8 | 0-64 | texels | Guess | Live |
+| `bigworld.canopy.tiles_per_frame` | 16 | 1-256 | count | Guess | Live |
+| `bigworld.canopy.tiles_in_flight` | 32 | 1-512 | count | Guess | Live |
+| `bigworld.canopy.lift` | 1 | 0-2 | ratio | Guess | Live |
+| `bigworld.canopy.shade` | 0.5 | 0-2 | ratio | Guess | Live |
+| `bigworld.canopy.shade_floor` | 0.35 | 0-1 | ratio | Guess | Live |
+| `bigworld.canopy.hotspot_deg` | 12 | 0.5-60 | deg | Guess | Live |
+| `bigworld.canopy.roughness` | 0.95 | 0.1-1 | ratio | Guess | Live |
+| `bigworld.canopy.tint` | 0.25 | 0-1 | ratio | Guess | Live |
 | `bigworld.upload.tiles_per_frame` | 4 | 1-64 | count | Guess | Live |
 
 Not tunables (`const`): the 16 B instance layout, the 64 B slot (vendored), the quantisation steps, and workgroup sizes.
@@ -447,13 +458,17 @@ slices append their detail there and keep a few lines here.
   `far/impostors/no_prepass` (expected 0). No ms measured.
 - **BW-7, the Bevy-free half** (`canopy.rs`, `canopy_clip.rs`): `CanopyTile` / `CanopyPyramid` measure a tile from the
   `InstanceSource`; `CoverClipmap` places the levels, names the next tile, takes tiles in any order and lists the changed
-  rectangles. A cell is measured or empty, never stale. Missing: the fill on tasks and the upload (`sf_bigworld_bevy`);
-  no plugin registers the three `bigworld.canopy.*` tunables yet.
+  rectangles. A cell is measured or empty, never stale. A move looks only at the strips that entered (0.2 ms a tile of
+  movement at the default shape, was 1.4).
 - **BW-8, hook and shader** (`sf_terrain_bevy/src/canopy.rs`, `sf_bigworld_bevy/src/shaders/`): `CanopyLayer` (off)
   switches the def `CANOPY` of the ground's pipelines; `canopy_lift` in every pass, `canopy_surface` in the main pass.
   `canopy_math.wesl` has the numbers of rules 1-5, its CPU twin is `sf_bigworld::canopy_math` (checked on a device).
-  `CrownTexture` is made in code, its heights ranked per mip. Slots: the constants at the top of `canopy.wesl`. Missing:
-  the plugin that fills the layer, so nothing draws it yet.
+  `CrownTexture` is made in code, its heights ranked per mip. Slots: the constants at the top of `canopy.wesl`.
+- **BW-8, `CanopyPlugin`** (`sf_bigworld_bevy/src/canopy.rs`, `slots.rs`): the game inserts `CanopyForest` (source and
+  species). One system before the terrain's: follow the camera, measure tiles on the async pool, upload what changed as
+  partial writes (`Rgba16Float`, two layers a level), rewrite the slots. All `bigworld.*` tunables are registered; the 16
+  it reads are bound to `CanopySettings`. Off by default; off keeps what was measured. The change-over uses the main
+  pass's real height (an upscaler's too, reported by the render world). Nothing inserts a `CanopyForest` in the game yet.
 <!-- /agent-summary -->
 
 ## Risks and open questions

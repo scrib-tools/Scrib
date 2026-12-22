@@ -115,6 +115,46 @@ fn after_any_flight_the_clipmap_is_a_direct_measurement_and_never_wrong_before()
     assert!(full > 100 && empty == 0, "{empty} cells stayed empty, {full} are right");
 }
 
+/// A move looks only at the strips that entered. On a random walk with a fill that never catches up, the queue is after
+/// every step exactly what a look at every cell asks for, and the fill then ends complete.
+#[test]
+fn a_move_asks_for_exactly_the_missing_tiles() {
+    let empty = CanopyTile::from_instances(&[], &species(), TileKey::default(), TILE_M, 2).pyramid();
+    let mut map = CoverClipmap::new(small());
+    let mut state = 11_u64;
+    let mut roll = move |n: u64| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) % n
+    };
+    let (mut at, mut late, mut partly) = ([0.0_f64; 2], Vec::new(), 0);
+    for step in 0..400 {
+        for v in &mut at {
+            #[allow(clippy::cast_precision_loss)]
+            let hop = roll(1400) as f64 - 700.0;
+            *v += if roll(40) == 0 { 30.0 * hop } else { hop };
+        }
+        map.recenter(at[0], at[1]);
+        let (queue, wanted) = map.queue_and_wanted();
+        assert_eq!(queue.len(), map.waiting(), "a tile is queued twice at step {step}");
+        assert_eq!(queue, wanted, "step {step} at {at:?}");
+        partly += u32::from(!queue.is_empty() && map.waiting() < 700);
+        for _ in 0..roll(160) {
+            late.extend(map.next_tile());
+        }
+        for _ in 0..roll(160).min(late.len() as u64) {
+            let key = late.swap_remove(usize::try_from(roll(late.len() as u64)).expect("an index"));
+            map.apply(&crate::CanopyPyramid { key, ..empty.clone() });
+        }
+    }
+    assert!(partly > 100, "the walk moved a partly filled clipmap {partly} times");
+    while let Some(key) = late.pop().or_else(|| map.next_tile()) {
+        map.apply(&crate::CanopyPyramid { key, ..empty.clone() });
+    }
+    let s = *map.settings();
+    let cells = (0..s.levels).flat_map(|l| (0..s.size * s.size).map(move |i| (l, i % s.size, i / s.size)));
+    assert!(map.is_complete() && cells.into_iter().all(|(l, x, z)| map.cell(l, x, z).is_some()));
+}
+
 #[test]
 fn tiles_come_nearest_first() {
     let mut map = CoverClipmap::new(small());

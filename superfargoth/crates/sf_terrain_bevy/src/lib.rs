@@ -76,7 +76,7 @@ pub use blend::{
     TERRAIN_BLEND_NOISE_CELL_M, TERRAIN_BLEND_NOISE_M, TERRAIN_BLEND_NORMAL_BAND_M, TERRAIN_BLEND_VIEW_BITS, TerrainBlendReceiver,
 };
 pub use canopy::{CANOPY_SLOTS, CanopyLayer};
-pub use far_map::{FAR_MAP_SIZE, FAR_MAP_TEXEL, FAR_SHADOW_RECENTER_M, FAR_SHADOWS, FAR_SHADOWS_ENABLED, FarShadowMap};
+pub use far_map::{FAR_MAP_SIZE, FAR_MAP_TEXEL, FAR_SHADOW_RECENTER_M, FAR_SHADOWS, FAR_SHADOWS_ENABLED, FarShadowMap, f16_bits};
 pub use ground_window::{GROUND_WINDOW_TEXELS, GroundWindow, GroundWindowFrame, delta_image, sample_delta, wet_image};
 pub use sand_maps::{SandMapHandles, SandMaps};
 pub use gpu_fill::GpuFillCounters;
@@ -880,7 +880,7 @@ impl<O: RenderOrigin> Default for TerrainOriginPlugin<O> {
 
 impl<O: RenderOrigin> Plugin for TerrainOriginPlugin<O> {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, sync_origin::<O>.before(TerrainSystems::Update));
+        app.add_systems(PostUpdate, sync_origin::<O>.in_set(TerrainSystems::Origin).before(TerrainSystems::Update));
     }
 }
 
@@ -951,6 +951,8 @@ pub struct TerrainEdited(pub sf_terrain::TerrainChanged);
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TerrainSystems {
+    /// [`TerrainOrigin`] follows the app's own origin ([`TerrainOriginPlugin`]); before [`Self::Update`].
+    Origin,
     Update,
 }
 

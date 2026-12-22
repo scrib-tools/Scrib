@@ -263,7 +263,8 @@ fn snapped_center(camera: WorldPos) -> WorldPos {
 
 /// IEEE half bits of `v`, rounded to nearest; out-of-range values clamp to
 /// the largest finite half, tiny ones flush to zero.
-fn f16_bits(v: f32) -> u16 {
+#[must_use]
+pub fn f16_bits(v: f32) -> u16 {
     let b = v.to_bits();
     #[allow(clippy::cast_possible_truncation)]
     let sign = ((b >> 16) & 0x8000) as u16;

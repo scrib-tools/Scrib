@@ -89,6 +89,14 @@ pub struct ClipRect {
     pub size: [u32; 2],
 }
 
+/// World columns (`axis` 0) or rows (1) of a level that entered its window, as wide as the window the other way.
+struct Strip {
+    level: u32,
+    axis: usize,
+    first: i64,
+    count: i64,
+}
+
 struct Level {
     /// World cell index of the window's low corner.
     min: [i64; 2],
@@ -135,6 +143,7 @@ impl CoverClipmap {
     /// Moves the windows to the viewer at world `(x, z)`: cells that enter are emptied and their tiles queued, nearest
     /// first. True when a window moved. Windows move by whole tiles, or by one cell where a cell is wider than a tile.
     pub fn recenter(&mut self, x: f64, z: f64) -> bool {
+        let mut entered: Vec<Strip> = Vec::new();
         let mut moved = !self.placed;
         for level in 0..self.settings.levels {
             let step = self.step(level);
@@ -148,24 +157,28 @@ impl CoverClipmap {
             }
             moved = true;
             self.levels[level as usize].min = min;
+            let (all, gone) = (self.size(), [min[0] - old[0], min[1] - old[1]]);
+            if !self.placed || gone.iter().any(|g| g.abs() >= all) {
+                entered.push(Strip { level, axis: 0, first: min[0], count: all });
+                continue;
+            }
             for axis in 0..2 {
-                let (gone, all) = (min[axis] - old[axis], self.size());
-                if !self.placed || gone.abs() >= all {
-                    self.empty(level, axis, min[axis], all);
-                } else if gone > 0 {
-                    self.empty(level, axis, old[axis] + all, gone);
-                } else if gone < 0 {
-                    self.empty(level, axis, min[axis], -gone);
+                let first = if gone[axis] > 0 { old[axis] + all } else { min[axis] };
+                if gone[axis] != 0 {
+                    entered.push(Strip { level, axis, first, count: gone[axis].abs() });
                 }
             }
         }
         self.placed = true;
+        for strip in &entered {
+            self.empty(strip);
+        }
         if moved {
             let widest = self.settings.levels - 1;
             let mut whole = std::mem::take(&mut self.whole);
             whole.retain(|key, _| self.covers(widest, *key));
             self.whole = whole;
-            self.queue_missing(x, z);
+            self.requeue(&entered, [x, z]);
         }
         moved
     }
@@ -293,8 +306,8 @@ impl CoverClipmap {
         self.holds(level, (i64::from(key.x) * n) >> up, (i64::from(key.z) * n) >> up)
     }
 
-    /// Empties `count` world columns (`axis` 0) or rows (1) of `level` from `first` on.
-    fn empty(&mut self, level: u32, axis: usize, first: i64, count: i64) {
+    /// Empties the cells of a strip.
+    fn empty(&mut self, &Strip { level, axis, first, count }: &Strip) {
         let n = self.settings.size;
         let mut left = u32::try_from(count).expect("at most the level's size");
         let mut from = self.wrap(first);
@@ -323,19 +336,34 @@ impl CoverClipmap {
         Some(CanopyCell::merge(&[part(0, 0)?, part(1, 0)?, part(0, 1)?, part(1, 1)?]))
     }
 
-    /// Queues every tile an empty cell waits for, the farthest first (they are taken from the end).
-    fn queue_missing(&mut self, x: f64, z: f64) {
+    /// Whether a window waits for tile `key`: one that holds it with its cell there still empty.
+    fn wants(&self, key: TileKey) -> bool {
         let top = self.settings.tile_level();
-        let mut missing: HashSet<TileKey> = HashSet::new();
-        for level in 0..self.settings.levels {
+        (0..self.settings.levels).any(|level| {
             let (n, up) = (self.step(level), level.saturating_sub(top));
-            let min = self.levels[level as usize].min;
-            let steps = self.size() / n;
-            for (cz, cx) in (0..steps).flat_map(|cz| (0..steps).map(move |cx| (cz, cx))) {
-                let (wx, wz) = (min[0] + cx * n, min[1] + cz * n);
-                if self.levels[level as usize].cells[self.index(wx, wz)].is_some() {
-                    continue;
-                }
+            let (x, z) = ((i64::from(key.x) * n) >> up, (i64::from(key.z) * n) >> up);
+            self.holds(level, x, z)
+                && self.levels[level as usize].cells[self.index(x, z)].is_none()
+                // A coarse cell needs only the tiles it does not know yet.
+                && (up == 0 || !self.whole.contains_key(&key))
+        })
+    }
+
+    /// The queue after a move, the farthest first (tiles are taken from the end): what was queued and is still wanted,
+    /// and the tiles of the cells that entered. Only these strips are looked at: everywhere else an empty cell's tiles
+    /// are queued or being measured already.
+    fn requeue(&mut self, entered: &[Strip], eye: [f64; 2]) {
+        let top = self.settings.tile_level();
+        let mut keys = std::mem::take(&mut self.queue);
+        keys.retain(|key| self.wants(*key));
+        for strip in entered {
+            let level = strip.level;
+            let (n, up) = (self.step(level), level.saturating_sub(top));
+            let across = self.levels[level as usize].min[1 - strip.axis];
+            let blocks = self.size() / n;
+            for (deep, along) in (0..strip.count / n).flat_map(|deep| (0..blocks).map(move |along| (deep, along))) {
+                let (deep, along) = (strip.first + deep * n, across + along * n);
+                let (wx, wz) = if strip.axis == 0 { (deep, along) } else { (along, deep) };
                 // A wide cell that entered while all its tiles were known already.
                 if let Some(cell) = (up > 0).then(|| self.merged(up, wx, wz)).flatten() {
                     let i = self.index(wx, wz);
@@ -348,17 +376,41 @@ impl CoverClipmap {
                     let (tx, tz) = (wx / n * tiles + dx, wz / n * tiles + dz);
                     let (Ok(tx), Ok(tz)) = (i32::try_from(tx), i32::try_from(tz)) else { continue };
                     let key = TileKey::new(tx, tz);
-                    // A coarse cell needs only the tiles it does not know yet.
                     if !self.measuring.contains(&key) && (up == 0 || !self.whole.contains_key(&key)) {
-                        missing.insert(key);
+                        keys.push(key);
                     }
                 }
             }
         }
         let tile_m = self.settings.tile_m;
-        let mut queue: Vec<(f64, TileKey)> = missing.into_iter().map(|k| (k.distance_to(x, z, tile_m), k)).collect();
-        queue.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+        let mut queue: Vec<(f64, TileKey)> = keys.into_iter().map(|k| (k.distance_to(eye[0], eye[1], tile_m), k)).collect();
+        queue.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+        // Several levels ask for the same tile.
+        queue.dedup_by_key(|q| q.1);
         self.queue = queue.into_iter().map(|(_, k)| k).collect();
+    }
+
+    /// Tiles waiting to be measured.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// The queue, and what a look at every cell of every level says it should hold.
+    #[cfg(test)]
+    pub(crate) fn queue_and_wanted(&self) -> (std::collections::BTreeSet<TileKey>, std::collections::BTreeSet<TileKey>) {
+        let mut wanted = std::collections::BTreeSet::new();
+        let widest = self.settings.levels - 1;
+        let up = widest.saturating_sub(self.settings.tile_level());
+        let to_key = |v: i64| i32::try_from((v << up) / self.step(widest)).expect("a tile index");
+        let (min, all) = (self.levels[widest as usize].min.map(to_key), to_key(self.size()));
+        for (z, x) in (0..all).flat_map(|z| (0..all).map(move |x| (z, x))) {
+            let key = TileKey::new(min[0] + x, min[1] + z);
+            if self.wants(key) && !self.measuring.contains(&key) {
+                wanted.insert(key);
+            }
+        }
+        (self.queue.iter().copied().collect(), wanted)
     }
 }
 
