@@ -765,6 +765,7 @@ fn resolve<R: CombatRules + ?Sized>(
         direction: toward,
         side,
         defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
+        luck: crate::rules::swing_luck(aid, a.action.started),
     };
     let mut outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
     scale_by_difficulty(&mut outcome, ctx.difficulty, a.player, d.player);

@@ -120,7 +120,7 @@ pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Characte
     state.held.iter().flatten().find_map(|h| db.get::<Weapon>(&RecordId::new(h.item.as_str().split('#').next()?)))
 }
 
-/// The most each of a creature record's own attacks takes (`None`: not a creature, or no such record).
+/// What each of a creature record's own attacks takes, least to most (`None`: not a creature, or no such record).
 #[must_use]
 pub fn natural_attacks(db: &RecordDb, character: &sf_character_bevy::Character) -> Option<NaturalAttacks> {
     let sf_character_bevy::Character::Record { kind, id, .. } = character else { return None };
@@ -129,7 +129,8 @@ pub fn natural_attacks(db: &RecordDb, character: &sf_character_bevy::Character) 
     }
     let d = &db.get::<Creature>(&mw_actors::leveled_pick(db, id)?.1)?.data;
     #[allow(clippy::cast_precision_loss)] // small record numbers
-    Some(NaturalAttacks([d.attack1.1, d.attack2.1, d.attack3.1].map(|max| max as f32)))
+    Some(NaturalAttacks([d.attack1, d.attack2, d.attack3]
+        .map(|(min, max)| (min as f32, max as f32))))
 }
 
 /// Each combatant's held weapon and a creature's own attacks in the rules' table (module docs, "Attack", "Creatures"); none while its switch is off.

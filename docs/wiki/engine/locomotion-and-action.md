@@ -155,7 +155,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
-A creature's own attack deals its record's max for that attack (`NaturalAttacks`; the hit row's `kind` `attack1`..`attack3` in
+A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
 
 ## Bevy features used

@@ -668,7 +668,7 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     }
 }
 
-/// A creature's bite takes what its record says (a made-up beast of 1-3), live with `mw.combat.creature_damage.enabled`:
+/// A creature's bite takes what its record says (a made-up beast of 2-3), live with `mw.combat.creature_damage.enabled`:
 /// off, the flat 10.
 #[test]
 fn a_creatures_bite_deals_its_records_damage() {
@@ -677,7 +677,7 @@ fn a_creatures_bite_deals_its_records_damage() {
         let mut db = RecordDb::new();
         db.register::<tes3::esp::Creature>("CREA").unwrap();
         let src = db.add_source("test", &[]);
-        let data = tes3::esp::CreatureData { attack1: (1, 3), ..Default::default() };
+        let data = tes3::esp::CreatureData { attack1: (2, 3), ..Default::default() };
         db.define(src, RecordId::new("zorp"), tes3::esp::Creature { id: "zorp".into(), data, ..Default::default() }).unwrap();
         let rules = mw_actors::equip::EquipRules::from_db(&db);
         defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
@@ -696,6 +696,6 @@ fn a_creatures_bite_deals_its_records_damage() {
         }
         panic!("no bite landed");
     };
-    assert!((bite(true) - 3.0).abs() < 1e-3);
+    assert!((2.0..=3.0).contains(&bite(true)));
     assert!((bite(false) - 10.0).abs() < 1e-3);
 }
