@@ -466,6 +466,7 @@ pub fn restore_player_sheet(world: &mut World, key: sf_rpg::PlayerKey, save: Opt
         (None, _) => new_player(world, &stats, &rules.0, owner, identity.as_ref()),
     };
     set_player_character(world, key, character);
+    crate::cast::items::forget(world);
 }
 
 /// Makes the living player `key` the character `identity` describes: a new sheet and book, as a

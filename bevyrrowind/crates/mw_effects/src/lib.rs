@@ -4,7 +4,8 @@
 //! stats of `mw_stats::MAGNITUDE_STATS` ([`MAGNITUDE_STAT_EFFECTS`]), and SPEL / ALCH records as effect sources
 //! ([`map_spell`], [`map_potion`], [`MwSource`]), the SPEL source table ([`source_table`]) and
 //! the spells a character starts with ([`start_spells`]), and the casting rules behind the
-//! framework's cast seam ([`OpenMwEffectRules`] classic, [`MwModernEffectRules`] modern, A5a).
+//! framework's cast seam ([`OpenMwEffectRules`] classic, [`MwModernEffectRules`] modern, A5a), and ENCH records
+//! with their trigger, cost and charge ([`map_enchantment`], A6).
 //! Bevy-free.
 //!
 //! Slice A1: the archetypes of the first effect set (fortify / drain / damage / restore of
@@ -20,6 +21,7 @@
 mod autocalc;
 mod book;
 mod cast;
+mod enchant;
 mod mgef;
 mod source;
 mod stats;
@@ -30,6 +32,7 @@ pub use cast::{
     BaseChance, CastChanceIn, ChanceEffectIn, ModernCast, ModernCastIn, MwModernEffectRules, OpenMwEffectRules,
     SILENCE_STAT, SOUND_STAT, base_success_chance, modern_cast, roll_chance, spell_school, success_chance,
 };
+pub use enchant::{EnchantGmst, EnchantTrigger, MwEnchantment, cast_charge, enchantments, item_enchantment, map_enchantment, recharge_per_second};
 pub use mgef::{
     EFFECT_COUNT, MwEffectInfo, MwEffects, Presentation, RangeFlags, SCHOOLS, archetype, effect_flags, effect_index,
     effect_key, effect_label, effect_name, effective_flags, flag, hardcoded_flags, resistance_effect, shield_effect,
@@ -47,6 +50,8 @@ mod tests;
 mod tests_autocalc;
 #[cfg(test)]
 mod tests_book;
+#[cfg(test)]
+mod tests_enchant;
 #[cfg(test)]
 mod tests_ingredient;
 #[cfg(test)]

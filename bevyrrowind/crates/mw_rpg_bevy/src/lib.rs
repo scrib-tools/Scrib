@@ -35,6 +35,7 @@ mod reading_tests;
 pub mod rest;
 pub mod stage_idle;
 pub mod stats;
+pub mod worn;
 
 #[cfg(test)]
 mod level_up_tests;
