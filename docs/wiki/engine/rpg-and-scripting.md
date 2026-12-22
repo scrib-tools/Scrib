@@ -77,7 +77,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
   Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
   `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
-  `effects` (`DialogueEffect`: disposition, stat, fact, gold) follow its line as `DialogueOutput::Effect` for the host
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes) follow its line as `DialogueOutput::Effect` for the host
   to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
   (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
   Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,

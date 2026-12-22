@@ -77,6 +77,7 @@ pub mod labels;
 #[cfg(feature = "debug")]
 pub mod labels_draw;
 pub mod light;
+pub mod link_cross;
 pub mod logical;
 pub mod loiter;
 pub mod perception;
@@ -191,6 +192,8 @@ mod hearing_door_tests;
 mod labels_tests;
 #[cfg(test)]
 mod light_tests;
+#[cfg(test)]
+mod link_cross_tests;
 #[cfg(test)]
 mod logical_tests;
 #[cfg(test)]

@@ -487,7 +487,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     match options.level {
-        Some(level) => crate::level::add(&mut app, level, &options.store),
+        Some(level) => {
+            crate::level::nav::with_links(&mut app, &vfs, &perf.tunables);
+            crate::level::add(&mut app, level, &options.store);
+        }
         None => crate::level::kit::add(&mut app, None), // a cell scene's `kit:`
     }
     if let Some(w) = &options.worldgen {

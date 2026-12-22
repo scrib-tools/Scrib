@@ -26,7 +26,7 @@ use crate::*;
 
 /// The plane plus one box ledge across the path.
 #[derive(Resource)]
-struct Course {
+pub(crate) struct Course {
     terrain: TerrainProbe<Plane>,
     statics: StaticWorld,
 }
@@ -38,7 +38,7 @@ impl GroundProbe for Course {
 }
 
 /// A box ledge `height` m tall whose face is 1 m ahead of the start (+Z), 4 m deep.
-fn course(height: f32) -> Course {
+pub(crate) fn course(height: f32) -> Course {
     course_box(Vec3::new(-3.0, 0.0, 2.0), Vec3::new(3.0, height, 6.0))
 }
 
@@ -134,8 +134,14 @@ impl RootPath for SafetyVault {
     }
 }
 
-fn rules() -> ActionRules {
+pub(crate) fn rules() -> ActionRules {
+    rules_and("[]")
+}
+
+/// The framework's rules and these, with a half second slot `test.hit` for a reaction.
+pub(crate) fn rules_and(more: &str) -> ActionRules {
     let slots = SlotTable::new()
+        .with("test.hit", SlotInfo::once(0.5))
         .with("loco.move", SlotInfo::looping())
         .with("air.fall", SlotInfo::looping())
         .with("air.jump", SlotInfo::once(0.3))
@@ -148,7 +154,7 @@ fn rules() -> ActionRules {
         .with("traverse.vault", SlotInfo::once(SafetyVault::LENGTH))
         .with_root("traverse.vault", Arc::new(SafetyVault::new()));
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES).add_ron(&Origin::Framework, more);
     ActionRules { rules: b.build().expect("base + traversal rules"), slots: Box::new(slots) }
 }
 
@@ -698,7 +704,7 @@ const VAULT: &str = "traverse.vault";
 
 /// A box `height` m tall and `depth` m deep whose face is 1 m ahead of the start, 6 m wide; with
 /// `wall`, a 3 m wall that far past its far face.
-fn vault_course(height: f32, depth: f32, wall: Option<f32>) -> Course {
+pub(crate) fn vault_course(height: f32, depth: f32, wall: Option<f32>) -> Course {
     let mut boxes = vec![(Vec3::new(-3.0, 0.0, 2.0), Vec3::new(3.0, height, 2.0 + depth))];
     if let Some(gap) = wall {
         let z = 2.0 + depth + gap;

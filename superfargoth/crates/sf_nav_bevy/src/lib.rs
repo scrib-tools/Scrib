@@ -48,6 +48,8 @@ pub mod world_graph;
 #[cfg(test)]
 mod corridor_tests;
 #[cfg(test)]
+mod link_tests;
+#[cfg(test)]
 mod queries_tests;
 #[cfg(test)]
 mod residency_tests;
@@ -58,8 +60,10 @@ mod world_graph_tests;
 
 pub use corridor::{
     CORRIDOR_LOOKAHEAD_POLYS, CORRIDOR_MAX_CORNERS, CORRIDOR_OPTIMIZE_RANGE_M,
-    CORRIDOR_REPAIR_DRIFT_M, CORRIDOR_REPAIR_NODES, CORRIDOR_TOPOLOGY_PERIOD_S, NavBody, NavCorridor,
-    NavCorridorPlugin, NavCorridorSettings,
+    CORRIDOR_REPAIR_DRIFT_M, CORRIDOR_REPAIR_NODES, CORRIDOR_TOPOLOGY_PERIOD_S, CorridorBody,
+    LINK_COST_DROP_M, LINK_COST_JUMP_M, LINK_COST_MANTLE_M, LINK_COST_VAULT_M, LINK_FAIL_COST_M,
+    LINK_FAIL_DECAY_S, LINK_MAX_FAILS, LINK_REACH_M, LinkAnswer, LinkFailure, NavBody, NavCorridor,
+    NavCorridorPlugin, NavCorridorSettings, step_corridor,
 };
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
 pub use residency::{

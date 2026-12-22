@@ -13,15 +13,17 @@ use sf_interaction_bevy::{
     ActivateCommand, ActivationSystems, Door, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
     InteractionUser, PlayerFocus, rebuild_interaction_data,
 };
-use sf_level::Level;
+use sf_level::{Level, Shape};
 use sf_physics::{BodyId, Layer};
 use sf_physics_bevy::Physics;
+use sf_records::RecordId;
 use sf_script_bevy::{PLAYER, ScriptsPlugin};
 use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::{HudView, ScreenSystems, UsePrompt};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
+use crate::items::{Belongings, Items, puts_down};
 use crate::{Content, Feel, controls};
 
 /// The state tag the engine keeps on a light that is on; records test it in `requires`.
@@ -29,15 +31,27 @@ const LIT: &str = "lit"; // content: code (the engine's light state)
 /// The same for a door that is open or opening.
 const DOOR_OPEN: &str = "door.open"; // content: code (the engine's door state)
 
-/// A level object that names a kind (`interact`).
+/// A level object that names a kind (`interact`), or an item that lies in the world.
 pub(crate) struct Usable {
-    /// Its place in the level's `objects`.
-    pub object: usize,
+    /// Its place in the level's `objects`; an item has none.
+    pub object: Option<usize>,
     pub placement: PlacementId,
     frame: Frame,
     min: Vec3,
     max: Vec3,
     pub body: Option<BodyId>,
+    /// The item it is, if it is one.
+    pub item: Option<RecordId>,
+    /// What the prompt calls it: a key of `l10n/`, or the words themselves.
+    pub name: Option<String>,
+}
+
+impl Usable {
+    pub fn new(object: Option<usize>, placement: PlacementId, frame: Frame, shape: &Shape) -> Self {
+        let vertices = shape.mesh().positions;
+        let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
+        Self { object, placement, frame, min: corner(Vec3::min), max: corner(Vec3::max), body: None, item: None, name: None }
+    }
 }
 
 #[derive(Resource)]
@@ -46,22 +60,11 @@ pub(crate) struct Usables(pub Vec<Usable>);
 impl Usables {
     fn new(level: &Level) -> Self {
         let named = level.objects.iter().enumerate().filter(|(_, o)| o.interact.is_some());
-        Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), point)| {
-            let vertices = object.mesh().positions;
-            let corner = |pick: fn(Vec3, Vec3) -> Vec3| vertices.iter().map(|p| Vec3::from(*p)).reduce(pick).unwrap_or_default();
-            Usable {
-                object: i,
-                placement: point.placement,
-                frame: point.object,
-                min: corner(Vec3::min),
-                max: corner(Vec3::max),
-                body: None,
-            }
-        }).collect())
+        Self(named.zip(sf_level_bevy::points::points(level)).map(|((i, object), p)| Usable::new(Some(i), p.placement, p.object, &object.shape)).collect())
     }
 
     pub fn set_body(&mut self, object: usize, body: BodyId) {
-        if let Some(u) = self.0.iter_mut().find(|u| u.object == object) {
+        if let Some(u) = self.0.iter_mut().find(|u| u.object == Some(object)) {
             u.body = Some(body);
         }
     }
@@ -149,15 +152,32 @@ fn press(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, mut out: Messa
     out.write_batch(users.iter().filter_map(|u| focus.get(u.user)?.gesture_command(u.user, u.actor)));
 }
 
-fn prompt(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, data: Res<InteractionData>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+#[allow(clippy::too_many_arguments)] // system parameters
+fn prompt(
+    focus: Res<PlayerFocus>,
+    users: Query<&InteractionUser>,
+    data: Res<InteractionData>,
+    usables: Res<Usables>,
+    items: Res<Items>,
+    has: Res<Belongings>,
+    strings: Res<UiLocalizer>,
+    mut hud: ResMut<HudView>,
+) {
+    let called = |name: &String| strings.0.text(name).unwrap_or_else(|| name.clone());
     let prompt = users.iter().find_map(|u| {
-        let state = focus.get(u.user)?;
-        let verb = state.verbs().get(state.slots().primary?)?.verb;
-        let words = data.vocabulary();
-        let key = format!("verb-{}", words.verb_name(verb)?);
-        let verb = strings.0.text(&key).or_else(|| words.label(verb).map(str::to_owned))?;
+        let (verb, target) = if puts_down(&focus, u, &has) {
+            (strings.0.text("put-down")?, has.held().and_then(|s| items.0.get(&s.item)).map(|i| called(&i.name)))
+        } else {
+            let state = focus.get(u.user)?;
+            let choice = state.verbs().get(state.slots().primary?)?;
+            let words = data.vocabulary();
+            let key = format!("verb-{}", words.verb_name(choice.verb)?);
+            let verb = strings.0.text(&key).or_else(|| words.label(choice.verb).map(str::to_owned))?;
+            let name = usables.0.iter().find(|u| Some(u.placement) == state.target()).and_then(|u| u.name.as_ref());
+            (verb, name.map(called))
+        };
         // The action layer has no say here: a press always reaches `press`.
-        Some(UsePrompt { verb, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })
+        Some(UsePrompt { verb, target, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })
     });
     if hud.prompt != prompt {
         hud.prompt = prompt;
