@@ -190,8 +190,20 @@ fn what_cannot_be_drawn_fails_after_the_time_limit_and_the_next_one_is_drawn() {
     assert!(frames >= 31, "{frames}");
     app.world_mut().resource_mut::<Gpu>().drawable = true;
     app.world_mut().resource_mut::<Gpu>().pixel = [0; 4];
-    assert_eq!(wait(&mut app, &Picture::of("a.box", 9)).0, PictureState::Failed);
+    // The pixels are packed on another thread, which the clock of this test does not wait for: it stands until the second try.
+    let empty = Picture::of("a.box", 9);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+    for _ in 0..5000 {
+        assert_eq!(app.world_mut().resource_mut::<Pictures>().ask(&empty, 0), PictureState::Waiting);
+        app.update();
+        if drawn(&app) > 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert!(drawn(&app) > 1, "an empty picture is tried again");
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
+    assert_eq!(wait(&mut app, &empty).0, PictureState::Failed);
     assert_eq!(wait(&mut app, &Picture::of("missing.box", 8)).0, PictureState::Failed);
     app.world_mut().resource_mut::<Gpu>().pixel = [255; 4];
     assert!(matches!(wait(&mut app, &Picture::of("b.box", 8)).0, PictureState::Ready(_)));

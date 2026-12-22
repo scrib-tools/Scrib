@@ -2379,3 +2379,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (decided by the agents overnight, owner to confirm) A game started without creation is the quick start, the defaults of
   `sf.chargen.flow` (Varen, Dark Elf Spellsword, The Lady), no longer the untrained `player` record; old saves keep theirs.
 - 2026-12-22 (decided by the agents, owner to confirm) A new character starts with one iron weapon of their best weapon skill, in the hand, from the flow file's `grants` (`item`, `best_of`). Classic Morrowind starts unarmed; a playable slice needs a first fight.
+- 2026-12-22 (proposed by the agents; the owner said to take care of it, details to confirm) The ROADMAP's game section is six milestones by what a player
+  lives through, one at a time, proven by a scripted playthrough in the real game; the engine sample waits until milestone 4. World generation is open
+  again beside the game (owner), trees first, in `scrib-worldgen`.
+- 2026-12-22 (owner) World generation as a whole and forests to the horizon are built beside the game, each in its own cloud lane; far forests follow the
+  Chlorophyll idea (forest density blended into the landscape shader) unless the lane finds a better one. Once our generators are ready, our own trees
+  and rocks replace Morrowind's, which are too few and too plain.

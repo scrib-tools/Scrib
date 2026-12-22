@@ -9,7 +9,7 @@ import super::common::{
     P_DETAIL, P_VALID, P_MACRO, P_HEX, P_CLIFF, P_HEIGHT, P_SHADE, HEIGHT_LEVELS, DEBUG_RAW_LAYERS, debug_flags,
     ShadeLevels, normal_at_level,
     pf, pi, params, level_coord, in_window, window_edge_dist, layer_edge_fade, height_level, height_bilinear,
-    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_sand, layer_mean, layer_top as layer_p90,
+    Splat, splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_sand, layer_mean, layer_top as layer_p90,
     macro_clipmap, macro_sampler, albedo_height_array, normal_array, ao_roughness_array, layer_sampler,
 };
 
@@ -502,21 +502,24 @@ fn terrain_surface(
     let cliff_layer = params[P_CLIFF].w;
     let cliff_on = cliff_layer < params[P_VALID].w;
     let cliff_w = select(0.0, 1.0 - smoothstep(cliff_f.y, cliff_f.x, n_geo.y), cliff_on);
-    let strata = select(1.0, cliff_strata_mod(wpos), cliff_w > 0.0);
+    let near = (1.0 - smoothstep(0.7 * detail.x, detail.x, dist)) * layer_edge_fade(xz);
+    probe.x = near;
+    var s: Splat;
+    if near > 0.0 {
+        s = splat_at(xz);
+    }
 
     // Distant cliff rock (past splat_range): blend macro albedo toward regionally-tinted rock mean
     // with elevation strata so cliffs kilometers away read as exposed rock rather than grass/ash.
-    if cliff_w > 0.0 && !raw {
+    // Not where the near layers cover it whole.
+    if cliff_w > 0.0 && !raw && (near < 1.0 || !s.valid) {
         let rock_mean = layer_mean(cliff_layer).rgb;
         let region_tint = clamp(albedo / max(rock_mean, vec3<f32>(0.05)), vec3<f32>(0.55), vec3<f32>(1.35));
-        let far_rock = rock_mean * mix(vec3<f32>(1.0), region_tint, 0.45) * strata;
+        let far_rock = rock_mean * mix(vec3<f32>(1.0), region_tint, 0.45) * cliff_strata_mod(wpos);
         albedo = mix(albedo, far_rock, cliff_w);
     }
 
-    let near = (1.0 - smoothstep(0.7 * detail.x, detail.x, dist)) * layer_edge_fade(xz);
-    probe.x = near;
     if near > 0.0 {
-        let s = splat_at(xz);
         if s.valid {
             probe.y = s.weights.x + s.weights.y + s.weights.z + s.weights.w;
             // The dominant layer's mip (texels per pixel along the longer screen axis, log2).
@@ -596,10 +599,11 @@ fn terrain_surface(
                 relief = mix(0.5, max(0.5 + 0.5 * rise / max(range, RELIEF_MIN), 0.0), near);
             }
 
-            // WG-X7b: height-blended triplanar cliff rock on steep slopes.
-            if cliff_w > 0.0 {
+            // WG-X7b: height-blended triplanar cliff rock on steep slopes. Rock heights end at 1, so a ground this
+            // high wins the blend below whole (`rw` 0): the rock's 27 taps are not read.
+            if cliff_w > 0.0 && near_h < 2.0 * cliff_w + detail.y {
                 let rock = sample_layer_triplanar(cliff_layer, wpos, dpx, dpy, n_proj, n_geo);
-                var rock_albedo = rock.albedo_height.rgb * strata;
+                var rock_albedo = rock.albedo_height.rgb * cliff_strata_mod(wpos);
                 if macro_c.a > 0.0 && !raw {
                     let rock_mean = layer_mean(cliff_layer).rgb;
                     let region_tint = clamp(macro_c.rgb / max(rock_mean, vec3<f32>(0.05)), vec3<f32>(0.55), vec3<f32>(1.35));

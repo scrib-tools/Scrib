@@ -3,7 +3,8 @@
 Spec: [superfargoth/docs/specs/big-world-rendering.md](../../superfargoth/docs/specs/big-world-rendering.md) (`BW-`
 slices). Ledger: [docs/ledger/bigworld.md](../ledger/bigworld.md). Visual checks: `BW-` entries in a new
 `bevyrrowind/docs/visual-checks/bigworld.md` (created with the first owner look). Owner brief 2026-11-26: on the side,
-with no build time or crates taken from other lanes. **Owner go for Stage A (2026-11-26); later stages stay `[p]`.**
+with no build time or crates taken from other lanes. **Owner go for Stage A (2026-11-26) and for Stages B and C (2026-12-22, cloud lane
+`claude/lane-forest`, the far tier first); Stage D stays `[p]`.**
 
 ## 1. Player-facing goal
 
