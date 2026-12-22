@@ -150,6 +150,15 @@ the function each system already runs when a placement leaves R0 (physics.md "De
 
 Equal state gives equal bytes (ordered maps, no time outside `sf/meta`), so round trips compare bytes.
 
+### Save on quit
+
+(decided by the agents, owner to confirm, 2026-12-22) Leaving the game writes an `Exit` save (one kept) and waits for it.
+OpenMW does not: `StateManager::requestQuit` only sets a flag that ends the main loop (`apps/openmw/mwstate/statemanagerimp.cpp`,
+`apps/openmw/engine.cpp` at 4e718b50). Others do: Luanti saves players, metadata and map in `Server::~Server`
+(`src/server.cpp` at 5f02c089); Endless Sky saves after its main loop when the player is landed (`source/main.cpp` at b947bd83).
+A refused save leaves without one, a failed one keeps the player in the game once, and `save.exit_wait_s` bounds the wait.
+Dev runs do not save on quit. Code: `sf_save_bevy/src/leave.rs`.
+
 ## Loading
 
 Load is a **full replace**, never a merge into the running world:

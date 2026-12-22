@@ -416,7 +416,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         .disable::<bevy::log::LogPlugin>()
         // big_space propagates transforms.
         .disable::<TransformPlugin>()
-        .set(WindowPlugin { primary_window: Some(perf.window(options.title.clone(), Some((1280, 720)))), ..WindowPlugin::default() });
+        .set(WindowPlugin { primary_window: Some(perf.window(options.title.clone(), Some((1280, 720)))), close_when_requested: !options.start_in_main_menu, ..WindowPlugin::default() });
     if headless {
         let off = bevy::render::settings::WgpuSettings { backends: None, ..default() };
         let render_creation = bevy::render::settings::RenderCreation::Automatic(Box::new(off));
@@ -872,6 +872,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
+    crate::leave::add(&mut app, options.start_in_main_menu);
     crate::pause_menu::add(&mut app);
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.

@@ -21,6 +21,10 @@ screen and Continue.
   written back byte for byte. `Autosave`: 10 min of play time by default, plus the game's `AutosaveTrigger`
   (`Travel`, `Rest`) behind tunables `save.autosave.on_travel` / `on_rest` (default on, Skyrim's `bSaveOnTravel/Rest`).
   `SaveGate::refuse(reason)` refuses every save at once while held (the player is dead); an autosave stays pending.
+- **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go` (Desktop: the plugin writes
+  `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by `save.exit_wait_s` (10 s real
+  time); switch `save.on_exit`. Loads are refused meanwhile. Game: `mw_exterior_bevy/src/leave.rs` (pause menu, window close; release start
+  only, `view`/`scene` leave unsaved).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,

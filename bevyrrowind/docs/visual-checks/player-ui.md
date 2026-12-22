@@ -96,6 +96,11 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Owner 2026-10-25: save/load works. BUG: on load the player sometimes spawns too low and falls through the floor
   into the void. Also seen: an invisible hole in the Census Office floor. Both in the physics fix plan (2026-10-26).
 
+### SV-3: Save on quit (release start: `bevyrrowind` with no arguments) (awaiting owner)
+- New game, walk somewhere, take an item. Esc, Quit, Yes. Start again, Continue. Then the same with Main menu, and with the window's X.
+- 1. Do you stand where you left, with the item, each time? 2. Does the question say the game is saved first? 3. Does the wait feel short enough?
+- Proven headless: `leaving_a_release_game_saves_first` (`mw_exterior_bevy`).
+
 ### SV-2: Save/load screens from the pause menu (`cargo dev view "Seyda Neen, Census and Excise Office"`, player mode)
 - Esc, Save: the save screen over the paused game, "New save" on top. Confirm it (select, confirm again): toast
   "Saved"; the list gets a row titled "Seyda Neen, Census and Excise Office", subtitle "Day N - 16 Last Seed 9 a.m. ·

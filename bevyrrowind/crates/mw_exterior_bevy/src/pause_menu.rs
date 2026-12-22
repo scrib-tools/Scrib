@@ -13,7 +13,7 @@
 //!   player's controls pause through `dialogue.rs`'s menu seam (`PlayerMode::paused`, any
 //!   Menu-layer screen).
 //! - **Choices**: Resume (or Back) closes the menu (the screen does); Quit, after its yes/no,
-//!   exits (`AppExit::Success`); Main menu, after its yes/no (unsaved progress is lost), closes
+//!   exits (`AppExit::Success`); a release run saves first, for both (`leave.rs`); Main menu, after its yes/no, closes
 //!   the Menu layer and enters `AppPhase::Frontend` (menus.md §1: leaving the world tears it
 //!   down, `teardown.rs`; the main menu opens there, `main_menu.rs`). Only a run with a front end
 //!   (the release start, which registers the main menu screen) lists it; dev runs (`view`,
@@ -107,6 +107,7 @@ pub fn add(app: &mut App) {
     );
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
     app.add_message::<OpenSaveLoad>();
+    app.add_message::<sf_save_bevy::LeaveRequest>();
     // The rest screen's request (`mw_rpg_bevy::rest` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
     // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
@@ -206,7 +207,7 @@ fn host_pause_menu(
     registry: Res<UiRegistryRes>,
     store: Option<Res<UiSettingsStore>>,
     localizer: Option<Res<UiLocalizer>>,
-    mut exit: MessageWriter<AppExit>,
+    mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
     mut open_level_up: MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
@@ -216,11 +217,14 @@ fn host_pause_menu(
         match event.choice {
             PauseChoice::Quit => {
                 info!("pause menu: quit");
-                exit.write(AppExit::Success);
+                out.quit();
             }
             // Leaving the world tears it down; the front end opens the main menu.
             PauseChoice::MainMenu => {
                 info!("pause menu: main menu");
+                if out.ask(sf_save_bevy::LeaveTo::FrontEnd) {
+                    continue;
+                }
                 stack.0.clear(Layer::Menu);
                 if let Some(phase) = phase.as_mut() {
                     phase.set(AppPhase::Frontend);
@@ -740,6 +744,52 @@ pub(crate) mod tests {
         assert!(open(&app, main_menu));
         assert_eq!(roots(&mut app, main_menu), 1);
         assert!(app.should_exit().is_none());
+    }
+
+    /// Save on quit: Main menu tears the world down only after the exit save, Continue's save is that one; Quit
+    /// writes one exit save, then exits; so does the window's close button. A dev run writes none.
+    #[test]
+    fn leaving_a_release_game_saves_first() {
+        use sf_app_bevy::bevy_state::prelude::State;
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{SaveConfig, SaveGate, SaveRequest, SaveSession, SaveStorage, SfSavePlugin};
+        for (n, release) in [true, true, true, false].into_iter().enumerate() {
+            let root = std::env::temp_dir().join(format!("bw-leave-{n}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let config = SaveConfig { root: root.clone(), background: false, ..default() };
+            let mut app = app_with(|app| {
+                app.add_plugins((SfSavePlugin { config }, sf_app_bevy::AppPhasePlugin { after_boot: AppPhase::InGame }))
+                    .insert_resource(sf_world_bevy::WorldOverlay::default())
+                    .insert_resource(sf_sky_bevy::GameClock::default());
+                mw_saves_bevy::register(app);
+                crate::leave::add(app, release);
+            });
+            let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
+            app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+            tap(&mut app, KeyCode::Escape);
+            assert_eq!(app.world().resource::<ScreenLabels>().confirm_quit.contains("saved first"), release);
+            let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            app.world_mut().resource_mut::<SaveGate>().block("held");
+            let screen = app.world_mut().query_filtered::<Entity, With<PauseMenuScreen>>().single(app.world()).unwrap();
+            match n {
+                2 => drop(app.world_mut().write_message(bevy::window::WindowCloseRequested { window: screen })),
+                _ => drop(app.world_mut().write_message(PauseMenuEvent { screen, choice: if n == 0 { PauseChoice::MainMenu } else { PauseChoice::Quit } })),
+            }
+            frames(&mut app, 3);
+            assert_eq!(app.should_exit().is_some(), !release, "a release run waits for its save");
+            assert_eq!(phase(&app), AppPhase::InGame);
+            app.world_mut().resource_mut::<SaveGate>().unblock("held");
+            frames(&mut app, 3);
+            let last = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            assert_eq!(last != manual, release);
+            assert_eq!(last.to_string_lossy().ends_with("-exit.sfsave"), release);
+            let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
+            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(last), "Continue's save");
+            assert_eq!(app.world().resource::<SaveSession>().sequence, 1 + u64::from(release), "one save");
+            assert_eq!(phase(&app) == AppPhase::Frontend, n == 0);
+            assert_eq!(app.should_exit().is_some(), n != 0);
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     fn master_volume(app: &App) -> Option<f64> {

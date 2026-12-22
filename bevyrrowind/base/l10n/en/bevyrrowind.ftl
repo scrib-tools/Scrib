@@ -301,6 +301,12 @@ pause-main-menu = Main menu
 pause-level-up = Level up
 pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
+pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
+pause-confirm-quit = Quit the game? Unsaved progress will be lost.
+pause-confirm-quit-saves = Quit the game? Your game is saved first.
+## Notices while leaving (mw_exterior_bevy leave.rs).
+leave-saving = Saving...
+leave-not-saved = Your game could not be saved. Leave again to go without saving.
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died
