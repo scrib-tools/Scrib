@@ -68,6 +68,7 @@ fn state(gpu: bool) -> TerrainState {
         gate: SelectGate::default(),
         finest_lod: MIN_LOD,
         ground_prev: None,
+        canopy: canopy::CanopyReach::default(),
     }
 }
 

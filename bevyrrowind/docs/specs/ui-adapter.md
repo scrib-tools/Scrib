@@ -286,6 +286,17 @@ to confirm). The way in is the pause menu's Character entry; Escape or B closes.
 the owner's decision. The action is in the key bindings screen, unbound, for a player who wants one. Not built: an entry from
 the inventory screen (its buttons are all taken), factions, bounty, a pad shortcut between windows.
 
+## Magic window (U-P6, built 2026-12-22)
+
+The character window's screen with rows to choose from: powers in the first column, spells by school in the other two (OpenMW
+groups Powers, Spells and Magic Items, [spellview.cpp:95-138](https://github.com/OpenMW/openmw/blob/4e718b5/apps/openmw/mwgui/spellview.cpp#L95-L138);
+by school is ours, decided by the agents, owner to confirm). A row: name, cost, the chance only when it can fail; the
+readied one has a mark. The focused row's lines: why it would do nothing now, then each effect with its attribute or skill,
+points, seconds, area in metres and range. Choosing a row readies it and the window stays open. The way in is the pause
+menu's Magic entry; no key. Abilities and diseases are not listed, as in OpenMW. Not built: magic items (nothing casts them
+yet, A6; no empty group stands for them), deleting a spell, search, favourites, icons, percent and level units (every
+magnitude reads "points"). Under Sound a refused spell shows its cost without the raise (`CastPlan::Refused` has none).
+
 ## Inventory (Morrowind)
 
 Framework design: superfargoth [inventory.md](../../../superfargoth/docs/specs/inventory.md) (2026-12-14, not built). It

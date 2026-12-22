@@ -211,7 +211,7 @@ fn focus_ray_takes_the_nearest_hit_and_an_actor_in_front_wins() {
     let (physics, ids) = boxes(&[(Vec3::new(0.0, 0.0, -1.5), small, Layer::PROP), (Vec3::new(0.0, 0.0, -2.5), small, Layer::PROP)]);
     let world = physics.world(&ws);
     let owner = |b: BodyId| ids.iter().position(|i| *i == b).map(|i| ScriptHandle(i as u128 + 1));
-    let ray = |actors: &[ActorShape]| focus_ray(world, WorldPos::ORIGIN, Vec3::NEG_Z, 5.0, owner, actors);
+    let ray = |actors: &[ActorShape]| focus_ray(world, WorldPos::ORIGIN, Vec3::NEG_Z, 0.0, 5.0, owner, actors);
     let (h, t) = ray(&[]).expect("hits the boxes");
     assert_eq!(h, ScriptHandle(1), "the nearer of two items");
     assert!((t - 1.4).abs() < 1e-3, "at its face ({t})");
@@ -227,7 +227,22 @@ fn focus_ray_takes_the_nearest_hit_and_an_actor_in_front_wins() {
     assert_eq!(ray(&[aside]).map(|(h, _)| h), Some(ScriptHandle(1)));
     // A wall (a body with no placement) in front blocks everything behind it.
     let (physics, _) = boxes(&[(Vec3::new(0.0, 0.0, -0.5), small, Layer::STATIC), (Vec3::new(0.0, 0.0, -1.5), small, Layer::PROP)]);
-    assert_eq!(focus_ray(physics.world(&ws), WorldPos::ORIGIN, Vec3::NEG_Z, 5.0, |_| None, &[npc]), None);
+    assert_eq!(focus_ray(physics.world(&ws), WorldPos::ORIGIN, Vec3::NEG_Z, 0.0, 5.0, |_| None, &[npc]), None);
+}
+
+/// BG-405: in third person somebody between the camera and the player is behind them: what is in front stays in focus.
+#[test]
+fn who_stands_behind_the_player_takes_no_focus() {
+    let ws = WorldspaceId::new("test");
+    let (physics, _) = boxes(&[(Vec3::new(0.0, 0.0, -4.5), Vec3::splat(0.1), Layer::PROP)]);
+    let behind = ActorShape { handle: ScriptHandle(9), feet: pos(Vec3::new(0.0, -1.0, -1.5)), radius: 0.3, height: 1.8 };
+    let front = ActorShape { handle: ScriptHandle(8), feet: pos(Vec3::new(0.0, -1.0, -3.8)), ..behind };
+    let ray = |arm, actors: &[ActorShape]| focus_ray(physics.world(&ws), WorldPos::ORIGIN, Vec3::NEG_Z, arm, 2.0, |_| Some(ScriptHandle(1)), actors);
+    let (h, t) = ray(3.0, &[behind]).expect("the item in front");
+    assert_eq!(h, ScriptHandle(1));
+    assert!((t - 1.4).abs() < 1e-3, "measured from the player ({t})");
+    assert_eq!(ray(3.0, &[behind, front]).map(|(h, _)| h), Some(ScriptHandle(8)));
+    assert_eq!(ray(0.0, &[behind]).map(|(h, _)| h), Some(ScriptHandle(9)), "first person: they are in front");
 }
 
 /// BG-371: a view high over a town starts the player just over the ground, not in a fall that kills.

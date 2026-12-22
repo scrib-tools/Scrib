@@ -36,6 +36,8 @@ bevy_window = { workspace = true, features = ["std"] }
 # Hit feel materials (`hit_feel.rs`, C29m): the worn outfit of an `NPC_` record (in the graph through `mw_walkers_bevy`).
 mw_actors.workspace = true
 mw_ai.workspace = true
+# `LiveRecords`: the hit feel rows of a saved file (`hit_feel.rs`).
+mw_boot_bevy.workspace = true
 mw_combat.workspace = true
 mw_controls_bevy.workspace = true
 mw_doors_bevy.workspace = true
@@ -65,6 +67,8 @@ sf_combat_bevy.workspace = true
 sf_console_bevy.workspace = true
 # The player death cycle (player-death.md): the body carries `DeathCycle`; input stays off while `Dead`.
 sf_death_bevy.workspace = true
+# The particles of a hit (`hit_feel.rs`): the request alone, no renderer.
+sf_fx = { workspace = true, features = ["bevy"] }
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true

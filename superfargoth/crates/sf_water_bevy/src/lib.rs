@@ -130,11 +130,13 @@ pub use caustics::{
     WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE, WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE, WATER_CAUSTICS_MIP_DOWNSAMPLE,
     WaterCausticsSlots, light_pairs, LightItem,
 };
+/// The light the water reads: shared with the other surfaces no lighting pass shades. [`WaterLightTransmittance`]: `water-underwater.md` "U3-T".
+pub use sf_render_order_bevy::{LightTransmittance as WaterLightTransmittance, view_ambient};
 pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUniform};
 pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
-    post_on, sky_occluded, soft_line_on, surface_light, view_ambient, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    post_on, sky_occluded, soft_line_on, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE, WATER_WATERLINE_SOFT, WATERLINE_SOFT,
 };
 
@@ -572,21 +574,6 @@ impl Default for ClipmapSettings {
 #[derive(Component, Clone, Copy, Debug, Default)]
 #[require(ScreenSpaceTransmission = water_transmission(), WaterMedium, WaterLens)]
 pub struct WaterCamera;
-
-/// The share of a [`DirectionalLight`](bevy_light::DirectionalLight)'s `colour × illuminance` that
-/// reaches the water through the atmosphere, per linear channel (`water-underwater.md` "U3-T"), for a
-/// light whose illuminance is above the atmosphere: Bevy's raster PBR applies the transmittance per
-/// pixel, the water's own terms (the underwater sun, U2's in-scatter, caustics, shafts) read the
-/// light on the CPU and take this factor instead. The host sets it (from its sky, on the raster path
-/// only); absent = 1, the light as it is.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct WaterLightTransmittance(pub Vec3);
-
-impl Default for WaterLightTransmittance {
-    fn default() -> Self {
-        Self(Vec3::ONE)
-    }
-}
 
 /// No transmission copy (`steps: 0`): only the phase placement is used.
 fn water_transmission() -> ScreenSpaceTransmission {

@@ -481,3 +481,37 @@ fn service_list_buys_skips_disabled_rows_and_confirms_travel() {
     assert_eq!(ui.take_intents(), vec![ServiceIntent::Close]);
     assert!(!ui.is_open("inventory"));
 }
+
+/// A list can word its empty state and its purchases its own way; without a key the general lines stay.
+#[test]
+fn service_list_uses_its_own_words() {
+    let mut ui = Ui::new();
+    let key = |k: &str| Some(LabelRef(RecordId::new(k)));
+    let general = ui.world().resource::<ServiceLabels>().no_entries.clone();
+    {
+        let mut labels = ui.world_mut().resource_mut::<ServiceLabels>();
+        for (k, text) in [("none-left", "All sold."), ("done", "{entry} done for {price}."), ("cheap", "Cheap Thing")] {
+            labels.texts.insert(RecordId::new(k), text.into());
+        }
+    }
+    let view = || ServiceListView::new(ActorKey(7), kind(), LabelRef(RecordId::new("trainer")), 1.0, 10.0);
+    let texts = ListTexts { empty: key("none-left"), bought: key("done") };
+    let root = ui.open("inventory", ServiceListScreen::new(view()).with_texts(texts));
+    let parts = |ui: &Ui| {
+        let p = ui.world().get::<ServiceListParts>(root).unwrap();
+        (p.empty_label(), p.note(), p.close())
+    };
+    let (empty, note, close) = parts(&ui);
+    assert_eq!(ui.text_of(empty), "All sold.");
+    assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::Flex);
+    assert_eq!(ui.focus(), Some(close), "a pad can still leave");
+    let mut screen = ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap();
+    screen.view.apply_event(&ServiceEventKind::EntriesListed { kind: kind(), entries: entries() });
+    screen.view.apply_event(&ServiceEventKind::EntryBought { kind: kind(), entry: EntryId(RecordId::new("cheap")), price: 10 });
+    ui.frames(1);
+    assert_eq!(ui.text_of(note), "Cheap Thing done for 10.");
+    assert_eq!(ui.world().get::<Node>(empty).unwrap().display, Display::None);
+    ui.world_mut().get_mut::<ServiceListScreen>(root).unwrap().texts = ListTexts::default();
+    ui.frames(1);
+    assert_eq!(ui.text_of(empty), general);
+}

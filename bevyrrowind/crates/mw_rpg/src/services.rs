@@ -105,6 +105,15 @@ pub struct BarterTerms {
     pub npc: PartyTerms,
 }
 
+impl BarterTerms {
+    /// `terms`, or without them (no disposition or no sheets for the barter offer) the ones that leave every price at its
+    /// base, as `MwServiceRules::quote` does.
+    #[must_use]
+    pub fn or_base(terms: Option<Self>) -> Self {
+        terms.unwrap_or(Self { merchant_is_creature: true, ..Self::default() })
+    }
+}
+
 /// `MechanicsManager::getBarterOffer(merchant, base, buying)`: the price of `base` gold of value,
 /// `buying` when the player buys. Never below 1 unless `base` is 0.
 #[allow(clippy::cast_precision_loss, reason = "OpenMW multiplies the int base and disposition as float")]

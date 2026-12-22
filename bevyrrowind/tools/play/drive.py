@@ -11,7 +11,8 @@ PORT = 15712
 DEG_PER_PX = 0.144  # mouse look at the default sensitivity
 TEXT, SPAN = 'bevy_ui::widget::text::Text', 'bevy_text::text::TextSpan'
 UI_AT, NODE = 'bevy_ui::ui_transform::UiGlobalTransform', 'bevy_ui::ui_node::ComputedNode'
-SHOWN, PARENT = 'bevy_camera::visibility::InheritedVisibility', 'bevy_ecs::hierarchy::ChildOf'
+SHOWN = 'bevy_camera::visibility::InheritedVisibility'
+PARENT, KIDS = 'bevy_ecs::hierarchy::ChildOf', 'bevy_ecs::hierarchy::Children'
 NAME, AT = 'bevy_ecs::name::Name', 'bevy_transform::components::global_transform::GlobalTransform'
 
 
@@ -111,10 +112,9 @@ def texts():
     """(y, x, text) of every text shown, top to bottom, in window pixels. One hidden behind a picture stands at its parent."""
     query = lambda **d: call('world.query', {'data': d})['result']
     nodes = {e['entity']: e['components'] for e in query(components=[NODE, UI_AT, SHOWN], option=[TEXT, PARENT])}
-    spans = {}
-    for e in query(components=[SPAN, PARENT]):
-        spans.setdefault(one(e['components'][PARENT]), []).append((e['entity'], str(one(e['components'][SPAN]))))
-    rest = lambda i: ''.join(t + rest(k) for k, t in sorted(spans.get(i, []), reverse=True))
+    spans = {e['entity']: str(one(e['components'][SPAN])) for e in query(components=[SPAN])}
+    kids = {e['entity']: flat(e['components'][KIDS]) for e in query(components=[KIDS])}
+    rest = lambda i: ''.join(spans[k] + rest(k) for k in kids.get(i, []) if k in spans)
     out = []
     for i, c in nodes.items():
         if c.get(TEXT) is None:
@@ -239,23 +239,33 @@ def route(goal):
     return pts, line.startswith('nav.path complete')
 
 
+def arrived(goal, floor, near):
+    """Within `near` metres on the flat, and on the storey where the way ends: houses have one door above another."""
+    at = feet()
+    return flat_dist(at, goal) <= near and abs(at[1] - floor[1]) < 2
+
+
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
     end, stuck, held = time.time() + seconds, 0, None  # held: where it last got stuck
     until(lambda: route(goal)[1], min(15, seconds / 2))  # after a ride or a door the navmesh comes a little later
     while time.time() < end and stuck < 8:
-        if flat_dist(feet(), goal) <= near:
-            return True
         way, _ = route(goal)
+        if arrived(goal, way[-1], near):
+            return True
         halted = False
         for p in way:
-            last = p is way[-1]
+            last, best, idle = p is way[-1], math.inf, 0
             while time.time() < end:
                 at = feet()
                 left = flat_dist(at, p)
-                if left <= (near if last else .7):
+                if left <= (.15 if last else .7) or last and flat_dist(at, goal) <= near:
                     break
-                look([p[0], camera()[0][1], p[2]], 2)
+                best, idle = (left, 0) if left < best - .1 else (best, idle + 1)
+                if idle > 3:  # circling around it: stand, turn, then walk straight at it
+                    time.sleep(.5)
+                    idle = 0
+                look([p[0], camera()[0][1], p[2]], 2 if idle else 4)
                 ms = int(max(120, min(1000, left * 170)))
                 ex('send_keys', keys=['ShiftLeft', 'KeyW'] if run and left > 3 else ['KeyW'], duration_ms=ms)
                 time.sleep(ms / 1000 + .06)
@@ -270,7 +280,7 @@ def walk(goal, near=1.2, seconds=120, run=True):
                     break
             if halted:
                 break  # ask for the way again from here
-    return flat_dist(feet(), goal) <= near
+    return arrived(goal, route(goal)[0][-1], near)
 
 
 # --- people and doors -----------------------------------------------------------------------------------------------
@@ -295,15 +305,23 @@ def go_to(name, near=1.8, seconds=180):
     return False
 
 
+def aim_at_door(door, *also):
+    """Like a player: looks over a door until the prompt says Open (or one of `also`), and returns that word. Its place is its hinge, the leaf hangs to one side."""
+    for side in ((0, 0), (0, .5), (.5, 0), (0, -.5), (-.5, 0), (0, .9), (.9, 0), (0, -.9), (-.9, 0)):
+        for up in (0, -.7):
+            look([door[0] + side[0], door[1] + up, door[2] + side[1]])
+            if word := until(lambda: next((w for w in ('Open', *also) if find(w)), None), .4, .1):
+                return word
+    return None
+
+
 def through(door, behind, seconds=300):
-    """Walks to a door, opens it with E, and waits until the player stands on its other side."""
-    if not walk(door, 1.4, seconds):
+    """Walks from its porch to a door, opens it with E, and waits until the player stands on its other side."""
+    spot = [door[0], feet()[1], door[2]]  # on the porch's floor: a door hangs high enough to be nearer to the storey above
+    if not walk(spot, 1.8, seconds):
         return False
-    for up in (0, .6, -.6, 0, .6):
-        for side in (0, .4, -.4):  # like a player: aim until the prompt is the door's
-            look([door[0] + side, door[1] + up, door[2] + side])
-            if until(lambda: find('Open'), .6, .1):
-                break
+    for go in range(5):
+        aim_at_door(door)
         key('KeyE', .5)
         there = lambda: in_world() and math.dist(feet(), behind) < 6
         until(lambda: there() or find('Goodbye', True), 25)
@@ -311,6 +329,6 @@ def through(door, behind, seconds=300):
             time.sleep(1)
             return True
         if click('Goodbye', True, wait=.5):  # somebody stands in the doorway: step aside and try again
-            press('KeyA' if up else 'KeyD', ms=500)
-            walk(door, 1.4, 10)
+            press('KeyA' if go % 2 else 'KeyD', ms=500)
+            walk(spot, 1.8, 10)
     return False

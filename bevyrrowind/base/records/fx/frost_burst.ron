@@ -1,0 +1,37 @@
+// A frost spell strikes: splinters that fall and a cold mist. As large as the spell's area; this file is one metre.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "frost_burst", value: (
+    max_distance_m: 100.0,
+    emitters: [
+      (
+        spawn: Burst(40),
+        shape: Cone(radius: 0.05, angle_deg: 80.0), // off what it struck
+        speed: (1.5, 5.0),
+        life_s: (0.3, 0.8),
+        gravity: 1.0,
+        drag: 1.5,
+        size_m: [(0.0, 0.03), (0.7, 0.025), (1.0, 0.0)],
+        color: [(0.0, (0.8, 0.95, 1.0, 1.0)), (1.0, (0.4, 0.7, 1.0, 0.0))],
+        blend: Add,
+        light: Glow(nits: 300.0, on_screen: 0.6),
+        facing: Velocity, stretch_s: 0.02,
+        capacity: 64,
+        inherit_tint: false, // ice keeps its colour
+      ),
+      (
+        spawn: Burst(12),
+        shape: Sphere(radius: 0.2),
+        speed: (0.1, 0.6),
+        life_s: (0.7, 1.4),
+        gravity: 0.02, // cold air sinks
+        drag: 1.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.15), (1.0, 0.6)],
+        color: [(0.0, (0.8, 0.9, 1.0, 0.0)), (0.2, (0.8, 0.9, 1.0, 0.3)), (1.0, (0.8, 0.9, 1.0, 0.0))],
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+]

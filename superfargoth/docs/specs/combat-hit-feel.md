@@ -136,7 +136,8 @@ light one; does the camera shake support the hit without blurring the target.
 
 ## Open
 
-- VFX tags have no player (no hit-effect system; Proposed next in `.ralph/QUESTIONS.md`); C29 writes the tag only.
+- VFX tags play since CHAIN-2b slice 4 ([particles](particles.md) "Who asks"). Rows are `sf.combat.hit_feel` records; one without a `tier`
+  counts for all, field by field under the rows that name one.
 - Morrowind's blood type per creature (sparks for some creatures) is not sourced here: the adapter starts with one `blood` tag.
 
 ## As built (C29, 2026-12-01)

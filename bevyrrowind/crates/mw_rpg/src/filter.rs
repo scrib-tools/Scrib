@@ -344,8 +344,13 @@ impl<'a> MwDialogueRules<'a> {
         let speaker = self.view.speaker(ctx);
         let player = self.view.player(ctx.player);
         let speaker_faction = speaker.and_then(|s| s.faction.as_ref());
-        let pc_rank =
-            || speaker_faction.and_then(|f| self.view.player_rank(ctx.player, f).map(|r| (f, r)));
+        // Outside the faction the rank reads as the first one: who joins hears the new rank in the line whose result script
+        // joins them (OpenMW `interpretercontext.cpp` `getPCRank`, `getPCNextRank`, bcad4a7f).
+        let pc_rank = |next: i32| {
+            let f = speaker_faction?;
+            let rank = self.view.player_rank(ctx.player, f).map_or(0, |r| r + next).clamp(0, 9);
+            self.view.rank_name(f, rank)
+        };
         let text = |f: fn(&ActorFacts) -> &str, who: Option<&ActorFacts>| {
             who.map(f).unwrap_or_default().to_owned()
         };
@@ -353,12 +358,8 @@ impl<'a> MwDialogueRules<'a> {
             Macro::PcName => text(|a| a.name.as_str(), player),
             Macro::PcRace => text(|a| a.race_name.as_str(), player),
             Macro::PcClass => text(|a| a.class_name.as_str(), player),
-            Macro::PcRank => pc_rank()
-                .and_then(|(f, r)| self.view.rank_name(f, r))
-                .unwrap_or_default(),
-            Macro::PcNextRank => pc_rank()
-                .and_then(|(f, r)| self.view.rank_name(f, r + 1))
-                .unwrap_or_default(),
+            Macro::PcRank => pc_rank(0).unwrap_or_default(),
+            Macro::PcNextRank => pc_rank(1).unwrap_or_default(),
             Macro::PcCrimeLevel => {
                 let v = self.function_value(ctx, FilterFunction::PcCrimeLevel);
                 format!("{v}")

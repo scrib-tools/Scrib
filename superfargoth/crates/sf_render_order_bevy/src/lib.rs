@@ -22,7 +22,8 @@
 //! ([`TranslucentMedium`], [`ViewMedium`]: water fog on translucents,
 //! water-translucents.md), and the shared rain rings
 //! `sf_render_order_bevy::rain_rings` (rain on puddles and on water bodies, R1:
-//! both import this crate's modules, neither depends on the other).
+//! both import this crate's modules, neither depends on the other). On the CPU, the light that reaches what no lighting pass shades
+//! ([`light_pairs`], [`view_ambient`], [`light_of`]).
 //!
 //! Crates that tag draws, fog translucents or ring rain add the plugin if it is missing.
 
@@ -36,10 +37,12 @@ use bevy_render::view::ExtractedView;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 mod fog;
+mod light;
 mod medium;
 mod passes;
 mod sky_motion;
-pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text};
+pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text, particle_fog_text};
+pub use light::{LightItem, LightTransmittance, light_of, light_pairs, view_ambient};
 pub use medium::{MEDIUM_NONE, MEDIUM_PLANE, MEDIUM_TEXELS, MEDIUM_WHOLE, NO_MEDIUM, TranslucentMedium, ViewMedium, medium_texels};
 pub use passes::{PassStage, add_pass};
 pub use sky_motion::{SkyMotion, SkyMotionPlugin};

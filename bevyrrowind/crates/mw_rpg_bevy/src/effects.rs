@@ -310,7 +310,7 @@ pub mod test_records {
     use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
     use sf_records::{RecordDb, RecordId};
     use tes3::esp::{
-        Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange,
+        Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange, EffectSchool,
         Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MagicEffectData, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
         SkillData, SkillId, SkillId2, Spell, SpellData, SpellFlags, SpellType, Weapon, WeaponData,
         WeaponType,
@@ -469,6 +469,26 @@ pub mod test_records {
     /// ([`NPC_SPELL`]) a new player does not learn, and [`NPC`].
     pub fn spell_db(creatures: &[(&str, u32)]) -> Arc<RecordDb> {
         build(creatures, true)
+    }
+
+    /// [`spell_db`] plus the shipped groups of the magic window and `more`.
+    pub fn magic_db(more: impl IntoIterator<Item = Spell>) -> Arc<RecordDb> {
+        let mut shared = build(&[], true);
+        let db = Arc::get_mut(&mut shared).expect("not shared yet");
+        sf_effects_bevy::sf_effects::page::register_kinds(db).expect("the group kind registers");
+        let src = db.add_source("groups", &[]);
+        let file = mw_base::GAME.text("records/magic_window.ron");
+        let outcome = sf_records::apply_record_file(db, src, &file, sf_records::RecordFormat::Ron).expect("the shipped groups");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        // A magic effect of Mysticism, and one nothing in the game does yet.
+        for (id, effect_id, school) in [("dispel", EffectId::Dispel, EffectSchool::Mysticism), ("mark", EffectId::Mark, EffectSchool::Mysticism)] {
+            let data = MagicEffectData { school, ..MagicEffectData::default() };
+            db.define(src, RecordId::new(id), MagicEffect { effect_id, data, ..MagicEffect::default() }).expect("mgef");
+        }
+        for spell in more {
+            db.define(src, RecordId::new(&spell.id), spell).expect("spel");
+        }
+        shared
     }
 
     #[allow(clippy::too_many_lines, reason = "one flat list of records")]

@@ -34,7 +34,7 @@ use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
-use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{UVec4, Vec3, Vec4};
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
@@ -49,14 +49,17 @@ use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery}
 use bevy_render::texture::GpuImage;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
-use bevy_transform::components::GlobalTransform;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
 use sf_water::caustics::{flat_refracted, key_light, mip_max_lod, plane_depths, sun_share, CausticsSettings, MIN_DESCENT};
 use sf_water::underwater::WATER_IOR;
 
-use crate::medium::{surface_sun, view_ambient};
+/// Every water term that reads the lights goes through this (U3-T).
+pub use sf_render_order_bevy::{LightItem, light_pairs};
+use sf_render_order_bevy::view_ambient;
+
+use crate::medium::surface_sun;
 use crate::render::{WaterRender, WaterView};
-use crate::{WaterCamera, WaterImages, WaterLightTransmittance, WaterMediumSettings, WaterQuality};
+use crate::{WaterCamera, WaterImages, WaterMediumSettings, WaterQuality};
 
 /// `water.caustics`: [`WaterCausticsSettings::enabled`], the caustics raster and its applies.
 pub const WATER_CAUSTICS: Def<bool> = def!(bool "water.caustics" = true)
@@ -471,23 +474,6 @@ pub(crate) fn caustics_light(
     let sun = surface_sun(&pairs);
     let ambient = view_ambient(cameras.iter().next().flatten(), global.as_deref()) + sun * medium.sky_fill.max(0.0);
     slots.set_if_neq(WaterCausticsSlots::new(frame.as_ref(), &settings, sun_share(sun, ambient)));
-}
-
-/// What the water reads of a directional light: the light, where it points and the share of it the
-/// atmosphere lets through ([`WaterLightTransmittance`], absent = 1; spec "U3-T").
-pub type LightItem = (&'static DirectionalLight, &'static GlobalTransform, Option<&'static WaterLightTransmittance>);
-
-/// `(illuminance × linear colour × transmittance, unit direction toward it)` per directional light
-/// (toward = its +Z): every water term that reads the lights goes through here (U3-T).
-#[must_use]
-pub fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform, Option<&'a WaterLightTransmittance>)>) -> Vec<(Vec3, Vec3)> {
-    lights
-        .map(|(l, t, through)| {
-            let c = l.color.to_linear();
-            let through = through.map_or(Vec3::ONE, |x| x.0);
-            (Vec3::new(c.red, c.green, c.blue) * l.illuminance * through, t.rotation() * Vec3::Z)
-        })
-        .collect()
 }
 
 /// The margin in texels for a tile of `size` m on a `grid`² grid: `ceil(min(margin_m, size)·grid/size)`

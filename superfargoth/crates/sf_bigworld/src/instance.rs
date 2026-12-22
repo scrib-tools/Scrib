@@ -27,7 +27,7 @@ const YAW_STEPS: f64 = 256.0;
 // tunables: const (smallest encodable scale, low end of the u8 log scale, a format constant)
 const SCALE_MIN: f64 = 0.25;
 // tunables: const (largest encodable scale, high end of the u8 log scale, a format constant)
-const SCALE_MAX: f64 = 4.0;
+pub(crate) const SCALE_MAX: f32 = 4.0;
 // tunables: const (octaves covered by the u8 log scale: log2(SCALE_MAX / SCALE_MIN), a format constant)
 const SCALE_OCTAVES: f64 = 4.0;
 // tunables: const (u8 scale quantisation maximum, a format constant)
@@ -204,7 +204,7 @@ fn quant_yaw(yaw: f64) -> u32 {
 
 /// `round(log2(s / 0.25) / 4 × 255)`, `s` clamped to `[0.25, 4]`.
 fn quant_scale(s: f64) -> u32 {
-    let s = s.clamp(SCALE_MIN, SCALE_MAX);
+    let s = s.clamp(SCALE_MIN, f64::from(SCALE_MAX));
     // In 0..=255 by the clamp above (`as` maps NaN to 0).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let q = ((s / SCALE_MIN).log2() / SCALE_OCTAVES * SCALE_Q_MAX).round().clamp(0.0, SCALE_Q_MAX) as u32;

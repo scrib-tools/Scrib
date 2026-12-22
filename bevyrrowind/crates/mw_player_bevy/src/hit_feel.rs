@@ -11,9 +11,15 @@
 //! - **Sounds** ([`play_hit_sounds`], `FixedUpdate` after `CombatSystems::Apply`): each
 //!   `HitFeelCue` plays `mw_combat::feel::hit_sounds` (the armour's hit sound, then `Health Damage`
 //!   unless guarded) on the struck body.
+//! - **Rows** ([`load_rows`], `Update`): the `sf.combat.hit_feel` records (`base/records/hit_feel.ron`) become the table of
+//!   `Movesets::feel`, again after a saved file. A row that cannot be is one error in the log, the others count.
+//! - **Particles** ([`show_hits`], `FixedUpdate` after `CombatSystems::Apply`; superfargoth `particles.md` "Who asks"): each
+//!   `HitLanded` asks once for the effect its row names (`vfx`), at the contact, along attacker to defender. Hit feel off
+//!   changes nothing here. A guarded hit meets the weapon the defender holds: its type's word
+//!   ([`crate::defense::type_word`]) is the row's material; bare hands: the body's.
 //! - Not yet: the attacker's weight class from its weapon record (`Outcome.feel`) waits for a
 //!   gameplay equipment source for the player and the dummies (the sheet's `defaults.feel` holds:
-//!   `medium` for the 1H sword); the cue's VFX tag has no player.
+//!   `medium` for the 1H sword).
 
 use std::sync::Arc;
 
@@ -22,13 +28,17 @@ use bevy_ecs::prelude::*;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, auto_equip, npc_skills};
 use mw_actors::held::{LevelledSeed, inventory_items};
 use mw_actors::NPC_KIND;
+use bevy_log::{error, warn};
+use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR, hit_sounds};
 use sf_action::TagId;
+use sf_action_bevy::ActionBody;
 use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_character_bevy::Character;
-use sf_combat::GuardResult;
 use sf_combat::feel::FLESH;
-use sf_combat_bevy::{CombatSystems, Combatant, HitFeelCue, HitMaterial};
+use sf_combat::{GuardResult, HitFeelRowDef, HitFeelTable};
+use sf_combat_bevy::{CombatData, CombatSystems, Combatant, HitFeelCue, HitLanded, HitMaterial, StruckMaterial};
+use sf_fx::{EffectDef, FxPlace, FxRequest, NOTHING, PlayFx};
 use sf_records::{RecordDb, RecordId};
 
 /// The armour slots a hit may meet (the shield answers a block instead).
@@ -120,7 +130,58 @@ pub(crate) fn held_armour(db: &RecordDb, state: &sf_character::CharacterState) -
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.after(CombatSystems::Apply));
     if let Some(db) = db {
-        app.insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db }).add_systems(Update, dress_materials.after(crate::poise::redress_on_change));
+        app.add_message::<FxRequest>()
+            .insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db })
+            .add_systems(Update, (dress_materials.after(crate::poise::redress_on_change), load_rows))
+            .add_systems(FixedUpdate, show_hits.after(CombatSystems::Apply));
+    }
+}
+
+/// The rows into the table, at the start and after a saved file (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn load_rows(records: Res<HitFeelRecords>, live: Option<Res<LiveRecords>>, mut data: ResMut<CombatData>) {
+    if !records.is_added() && !live.as_ref().is_some_and(DetectChanges::is_changed) {
+        return;
+    }
+    let db = live.as_ref().map_or(&records.db, |l| &l.0);
+    let mut table = HitFeelTable::default();
+    table.tuning = data.movesets.feel.tuning;
+    for (id, row) in db.iter::<HitFeelRowDef>() {
+        if let Err(e) = table.add(row) {
+            error!("{}: {e}; the row is left out", id.as_str());
+        } else if let Some(vfx) = row.feel.vfx.as_deref().filter(|v| *v != NOTHING && db.get::<EffectDef>(&RecordId::new(v)).is_none()) {
+            warn!("hit feel {}: no effect {vfx}; the hit shows nothing", id.as_str());
+        }
+    }
+    data.movesets.feel = table;
+}
+
+/// Each landed hit's particles (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn show_hits(
+    mut hits: MessageReader<HitLanded>,
+    (records, live): (Res<HitFeelRecords>, Option<Res<LiveRecords>>),
+    data: Res<CombatData>,
+    struck: StruckMaterial,
+    dressed: crate::npc_fighters::Dressed,
+    bodies: Query<&ActionBody>,
+    mut out: MessageWriter<FxRequest>,
+) {
+    let db = live.as_ref().map_or(&records.db, |l| &l.0);
+    for h in hits.read() {
+        let guard = (h.guard != GuardResult::Unguarded)
+            .then(|| crate::defense::held_weapon(db, dressed.of(h.defender)?.1))
+            .flatten()
+            .map(|w| TagId::of(crate::defense::type_word(w.data.weapon_type)));
+        let table = &data.movesets.feel;
+        let feel = table.feel(h.feel, h.tier, guard.unwrap_or_else(|| struck.of(h)));
+        let Some(effect) = feel.vfx.and_then(|v| table.vfx_name(v)).map(RecordId::new).filter(|id| db.get::<EffectDef>(id).is_some()) else { continue };
+        let play = PlayFx::new(effect, FxPlace::World(h.point));
+        let along = bodies.get_many([h.attacker, h.defender]).ok().and_then(|[a, d]| {
+            let way = a.loco.position.delta_f32(d.loco.position);
+            way.with_y(0.0).try_normalize()
+        });
+        out.write(PlayFx { dir: along.unwrap_or(play.dir), ..play }.into());
     }
 }
 

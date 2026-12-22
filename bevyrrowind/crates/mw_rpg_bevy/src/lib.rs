@@ -17,6 +17,7 @@ pub mod fall;
 pub mod flight_look;
 pub mod inventory;
 pub mod inventory_ui;
+pub mod magic_window;
 pub mod map_ui;
 pub mod feel;
 pub mod wear_camera;

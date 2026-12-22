@@ -17,6 +17,7 @@ use sf_map_bevy::{MapBookRes, MapExplorers, MapMarks, MapRevealRes, MapSpot};
 use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_records::{RecordDb, RecordId};
 use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
+use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_ui_screens::MapScreen;
 use sf_world_bevy::{
@@ -111,6 +112,13 @@ fn unbaked() -> MapData {
 }
 
 fn playing(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
+    let mut app = starting(data, source);
+    (0..3).for_each(|_| app.update());
+    app
+}
+
+/// Before its first frame.
+fn starting(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
     let mut app = App::new();
     if let Some((store, manifest)) = source {
         let extensions = BTreeMap::from([(TILE_EXT.0.to_owned(), TILE_EXT.1.to_owned())]);
@@ -133,7 +141,6 @@ fn playing(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
     let registry = app.world().resource::<UiRegistryRes>().0.clone();
     app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, "hud").unwrap();
     app.finish();
-    (0..3).for_each(|_| app.update());
     app
 }
 
@@ -215,6 +222,71 @@ fn a_town_of_many_cells_is_one_name_once_the_player_was_there() {
     walk_to(&mut app, 5.0, 0.0);
     app.update();
     assert_eq!(screen(&mut app).labels.len(), 2);
+}
+
+#[test]
+fn walking_uncovers_the_map_while_it_is_open_as_far_as_the_radius_says() {
+    let mut app = playing(Some(unbaked()), None);
+    press(&mut app, KeyCode::KeyM);
+    assert_eq!(screen(&mut app).explored().count(), 0, "all covered");
+    walk_to(&mut app, 0.0, 0.0);
+    app.update();
+    let near = screen(&mut app).explored().count();
+    assert!(near > 0);
+    let (x, z) = cell_middle(0.0, 0.0);
+    #[allow(clippy::cast_possible_truncation)]
+    let here = Vec2::new(x as f32, z as f32);
+    assert!(screen(&mut app).explored().is_revealed(here));
+    app.world_mut().write_message(SetTunable::new("map.reveal.radius_m", "600", SetBy::Console));
+    app.update();
+    walk_to(&mut app, 0.5, 0.0);
+    app.update();
+    assert!(!screen(&mut app).explored().is_revealed(here + Vec2::new(0.0, 700.0)));
+    assert!(screen(&mut app).explored().is_revealed(here + Vec2::new(0.0, 500.0)), "the override's reach");
+    // Reopened, it is as it was left.
+    let count = screen(&mut app).explored().count();
+    press(&mut app, KeyCode::KeyM);
+    press(&mut app, KeyCode::KeyM);
+    assert_eq!(screen(&mut app).explored().count(), count);
+}
+
+#[test]
+fn the_cover_has_the_cells_the_tunable_or_the_layer_says() {
+    let cells = |data: MapData, tunable: Option<&str>| {
+        let mut app = starting(Some(data), None);
+        if let Some(v) = tunable {
+            app.world_mut().write_message(SetTunable::new("map.reveal.cell_m", v, SetBy::Console));
+        }
+        (0..3).for_each(|_| app.update());
+        press(&mut app, KeyCode::KeyM);
+        let before = screen(&mut app).explored().width();
+        walk_to(&mut app, 0.0, 0.0);
+        app.update();
+        assert!(screen(&mut app).explored().count() > 0);
+        (before, screen(&mut app).explored().width())
+    };
+    assert_eq!(cells(unbaked(), None), (128, 128), "8192 m in cells of 64 m, before and after the first step");
+    assert_eq!(cells(unbaked(), Some("32")), (256, 256));
+    let mut data = unbaked();
+    data.layer.reveal_cell_m = Some(128.0);
+    assert_eq!(cells(data, Some("32")), (64, 64), "the layer's own wins");
+}
+
+#[test]
+fn a_new_game_covers_the_map_and_a_load_brings_its_own_cover() {
+    let mut app = playing(Some(unbaked()), None);
+    walk_to(&mut app, 0.0, 0.0);
+    press(&mut app, KeyCode::KeyM);
+    let (saved, first) = (app.world().resource::<MapRevealRes>().clone(), screen(&mut app).explored().clone());
+    assert!(first.count() > 0);
+    // Indoors, so nothing is explored anew.
+    stand(&mut app, WorldspaceId::new("some cellar"), 7.0, 7.0);
+    sf_map_bevy::forget_map(app.world_mut());
+    app.update();
+    assert_eq!(screen(&mut app).explored().count(), 0, "a new game");
+    app.insert_resource(saved);
+    app.update();
+    assert_eq!(*screen(&mut app).explored(), first, "a load");
 }
 
 #[test]

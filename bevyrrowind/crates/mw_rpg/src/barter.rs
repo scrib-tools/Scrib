@@ -3,8 +3,8 @@
 //! [`ServiceRules`]'s trade path over the record db and a host view ([`MwTradeHost`]). The
 //! service bits of the provider (the class's for autocalc NPCs) give the dialogue buttons and
 //! what the merchant trades; prices and the haggle go through A1's [`barter_price`] and
-//! [`barter_haggle`]. List services: training's rows and purchase are `crate::training` (A3);
-//! travel, spells and repair (A4-A6) show their offers, their `entries` are empty for now.
+//! [`barter_haggle`]. List services: training's rows and purchase are `crate::training` (A3), repair's
+//! `crate::repair` (A6); travel's are the host's (`crate::travel`), spells (A5) are empty for now.
 //!
 //! Ported from `OpenMW` (GPL-3.0) at commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`, paths
 //! under `apps/openmw/` (line numbers from the spec where given; the rest name the function):
@@ -54,6 +54,7 @@ use tes3::esp::{
     Lockpick, MiscItem, MiscItemFlags, Npc, NpcFlags, Probe, RepairItem, ServiceFlags, Weapon, WeaponType,
 };
 
+use crate::repair::{repair_entries, repair_purchase};
 use crate::services::{
     BarterPriceIn, BarterTerms, EffectiveValueIn, HaggleIn, HaggleOut, barter_haggle, barter_price, effective_value,
 };
@@ -456,8 +457,7 @@ impl Default for BarterOptions {
     }
 }
 
-/// Morrowind's [`ServiceRules`] (the trade path and training; travel, spells and repair come in
-/// A4-A6).
+/// Morrowind's [`ServiceRules`]: the trade path and the list services (module docs).
 pub struct MwServiceRules<'a, H: ?Sized> {
     pub records: &'a RecordDb,
     pub gmst: &'a MwGmst,
@@ -478,9 +478,10 @@ impl<'a, H: MwTradeHost + ?Sized> MwServiceRules<'a, H> {
         provider_facts(self.records, &ctx.provider_base)
     }
 
-    /// Whether `kind` is `service` and this provider offers it (its flags, re-read now).
-    fn lists(&self, ctx: &ServiceCtx, kind: &ServiceKind, service: MwService) -> bool {
-        MwService::from_kind(kind) == Some(service) && self.facts(ctx).is_some_and(|f| service.offered(&f))
+    /// The service `kind` is, if this provider offers it (its flags, re-read now).
+    fn offered(&self, ctx: &ServiceCtx, kind: &ServiceKind) -> Option<MwService> {
+        let facts = self.facts(ctx)?;
+        MwService::from_kind(kind).filter(|s| s.offered(&facts))
     }
 
     /// Whether the provider would trade this stack at all (class filter and bound items).
@@ -627,30 +628,43 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
         vet.vet(session.player, session.provider, faction.as_ref(), &session.lines, &held)
     }
 
-    /// Training's rows ([`training_entries`]) when the provider trains; travel, spells and
-    /// repair are A4-A6 (empty).
+    /// The rows of a list service the provider offers: training's ([`training_entries`]), repair's
+    /// ([`repair_entries`]); none for the others.
     fn entries(&self, ctx: &ServiceCtx, kind: &ServiceKind) -> Vec<ServiceEntry> {
-        if !self.lists(ctx, kind, MwService::Training) {
-            return Vec::new();
+        let terms = || self.host.barter_terms(ctx.player, ctx.provider);
+        match self.offered(ctx, kind) {
+            Some(MwService::Training) => self
+                .host
+                .training_sheets(ctx.player, ctx.provider)
+                .map_or_else(Vec::new, |sheets| training_entries(&sheets, terms(), self.training, self.gmst)),
+            Some(MwService::Repair) => self
+                .host
+                .loadout(Holder::Player(ctx.player))
+                .map_or_else(Vec::new, |l| repair_entries(self.records, ctx.player, l, terms(), self.gmst)),
+            _ => Vec::new(),
         }
-        let Some(sheets) = self.host.training_sheets(ctx.player, ctx.provider) else { return Vec::new() };
-        let terms = self.host.barter_terms(ctx.player, ctx.provider);
-        training_entries(&sheets, terms, self.training, self.gmst)
     }
 
-    /// Training's purchase re-checked now ([`training_purchase`]); `Unknown` for the others.
+    /// The purchase re-checked now ([`training_purchase`], [`repair_purchase`]); `Unknown` for what
+    /// the provider doesn't offer.
     fn buy_entry(
         &self,
         ctx: &ServiceCtx,
         kind: &ServiceKind,
         entry: &EntryId,
     ) -> Result<Vec<ServiceEffect>, EntryRefusal> {
-        if !self.lists(ctx, kind, MwService::Training) {
-            return Err(EntryRefusal::Unknown);
+        let terms = || self.host.barter_terms(ctx.player, ctx.provider);
+        match self.offered(ctx, kind) {
+            Some(MwService::Training) => {
+                let sheets = self.host.training_sheets(ctx.player, ctx.provider).ok_or(EntryRefusal::Unknown)?;
+                training_purchase(&sheets, terms(), self.training, self.gmst, entry)
+            }
+            Some(MwService::Repair) => {
+                let loadout = self.host.loadout(Holder::Player(ctx.player)).ok_or(EntryRefusal::Unknown)?;
+                repair_purchase(self.records, ctx.player, loadout, terms(), self.gmst, entry)
+            }
+            _ => Err(EntryRefusal::Unknown),
         }
-        let sheets = self.host.training_sheets(ctx.player, ctx.provider).ok_or(EntryRefusal::Unknown)?;
-        let terms = self.host.barter_terms(ctx.player, ctx.provider);
-        training_purchase(&sheets, terms, self.training, self.gmst, entry)
     }
 
     /// A pool of the base gold, reset after `fBarterGoldResetDelay` hours.

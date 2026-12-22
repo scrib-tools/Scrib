@@ -104,7 +104,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Entity` in saves).
 - **Morrowind RPG** (`mw_rpg`, Bevy-free, ported from OpenMW): dialogue DB from DIAL/INFO, filters and text macros
   (`MwDialogueRules`), result scripts (`MwResults`, `runner.rs:113`), barter, disposition, persuasion, training,
-  services, equip slots. `mw_stats`: stat table from attributes and SKIL, GMST, sheet init, `openmw_rules`, faction
+  repair, services, equip slots. `mw_stats`: stat table from attributes and SKIL, GMST, sheet init, `openmw_rules`, faction
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
   over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal
@@ -112,6 +112,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
+  List services (training, travel, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
+  press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells: button only, empty list (A5).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an

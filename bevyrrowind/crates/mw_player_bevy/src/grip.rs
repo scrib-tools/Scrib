@@ -57,6 +57,16 @@ pub const HAND_IK_L: &str = mw_graphs::names::params::HAND_IK_L;
 /// The right-hand IK weight parameter (float, 0-1).
 pub const HAND_IK_R: &str = mw_graphs::names::params::HAND_IK_R;
 
+/// The joint of the hand that the graph's IK `slot` ([`HAND_L`], [`HAND_R`]) moves, for whoever asks where a hand is.
+#[must_use]
+pub fn hand_joint(a: &Animator, slot: &str) -> Option<usize> {
+    let k = a.asset.graph.ik_target(slot)?;
+    a.asset.graph.ops.iter().find_map(|e| match &e.op {
+        Op::LimbIk { limb, target, .. } if usize::from(*target) == k => limb.solved().last().map(|&j| usize::from(j)),
+        _ => None,
+    })
+}
+
 /// Feeds each body's grip or brace targets and weights to its animator (after [`crate::avatar::feed`]).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn feed(

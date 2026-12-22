@@ -23,6 +23,9 @@ import sf_surface_bevy::layer::{
 };
 @if(SURFACE_WEATHER)
 import sf_surface_bevy::view::{apply_surface_weather, surface_puddles_on, surface_sky_visibility};
+// The far forest (big-world-rendering.md "T2 in the terrain"; the def comes with a filled `CanopyLayer`).
+@if(CANOPY)
+import sf_bigworld_bevy::shaders::canopy::{canopy_lift, canopy_surface};
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
@@ -87,6 +90,8 @@ fn vertex(v: Vertex) -> TerrainVertexOutput {
     p.y += g.x * g.y;
     out.ground = g;
 }
+@if(CANOPY)
+    p.y += canopy_lift(t.position, t.lod);
     out.world_position = vec4<f32>(p, 1.0);
     out.position = position_world_to_clip(p);
     out.grid = t.grid;
@@ -205,7 +210,9 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     var puddles = false;
 @if(SURFACE_WEATHER)
     puddles = surface_puddles_on() && surface_puddle_flat(n_ground.y) > 0.0;
-    let s = terrain_surface(xz, wpos, dpx, dpy, n_geo, n_geo, dist, in.lod, shade, puddles);
+    var s = terrain_surface(xz, wpos, dpx, dpy, n_geo, n_geo, dist, in.lod, shade, puddles);
+@if(CANOPY)
+    s = canopy_surface(s, in.world_position.xyz, n_ground, dpx, dpy);
     var ao = s.ao;
     var albedo = s.albedo;
     // Numbers, not a look (terrain.md "Verification"): the surface albedo, unlit, and the dominant layer's mip.

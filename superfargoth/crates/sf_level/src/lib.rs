@@ -29,12 +29,16 @@ mod land;
 mod land_tests;
 mod lights;
 mod mesh;
+mod scatter;
+#[cfg(test)]
+mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
-pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring};
+pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use scatter::{Clearing, Scatter, ScatterSpecies};
 
 /// A level file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

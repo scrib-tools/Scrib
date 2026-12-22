@@ -1,0 +1,23 @@
+// Behind any flying spell: motes that stay where the bolt was. By the metre, so as dense at any speed. White here: it takes
+// the spell's colour.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "spell_trail", value: (
+    max_distance_m: 80.0,
+    emitters: [
+      (
+        spawn: PerMetre(14.0),
+        shape: Sphere(radius: 0.08),
+        speed: (0.05, 0.4),
+        life_s: (0.3, 0.8),
+        drag: 1.5,
+        wind: 0.2,
+        size_m: [(0.0, 0.06), (0.3, 0.04), (1.0, 0.0)],
+        color: [(0.0, (1.0, 1.0, 1.0, 1.0)), (1.0, (0.6, 0.6, 0.6, 0.0))],
+        blend: Add,
+        light: Glow(nits: 400.0, on_screen: 0.8),
+        capacity: 512, // speed (m/s) x 14 a metre x 0.8 s of life: room for 45 m/s
+      ),
+    ],
+  )),
+]

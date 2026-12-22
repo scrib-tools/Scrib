@@ -1,0 +1,27 @@
+[package]
+name = "sf_fx"
+description = "Bevy-free particle effects as data for superfargoth: the effect record, when its particles are born, what gives way over budget (particles.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[features]
+default = []
+# `FxRequest`, the message gameplay asks with, without `sf_fx_bevy` and bevy_hanabi behind it (the `sf_ids` pattern).
+bevy = ["dep:bevy_ecs", "dep:glam", "dep:sf_coords"]
+
+[dependencies]
+bevy_ecs = { workspace = true, features = ["std"], optional = true }
+glam = { workspace = true, optional = true }
+serde.workspace = true
+sf_coords = { workspace = true, optional = true }
+sf_records.workspace = true
+sf_tunables.workspace = true
+
+[lints]
+workspace = true

@@ -27,7 +27,7 @@ use crate::stats::MwStats;
 
 /// The light of an effect without a colour, sRGB.
 // tunables: const (neutral: a multiplier of nothing)
-const NO_COLOUR: [f32; 3] = [1.0; 3];
+pub(super) const NO_COLOUR: [f32; 3] = [1.0; 3];
 
 pub const LIGHT_RADIUS: Def<f32> = def!(float "magic.bolt.light.radius_m" = 0.94)
     .range(0.0, 20.0)
@@ -92,7 +92,7 @@ fn info<'a>(fx: Option<&'a MwEffects>, effect: &EffectKey) -> Option<&'a MwEffec
 }
 
 /// `effect`'s light colour, sRGB 0..=1, or what is missing. Black lights nothing: as good as none.
-fn colour(fx: Option<&MwEffects>, effect: &EffectKey) -> Result<[f32; 3], String> {
+pub(super) fn colour(fx: Option<&MwEffects>, effect: &EffectKey) -> Result<[f32; 3], String> {
     let (r, g, b) = info(fx, effect).map(|i| i.presentation.colour).unwrap_or_default();
     let c = [r, g, b].map(|v| v.clamp(0, 255));
     if c == [0; 3] {

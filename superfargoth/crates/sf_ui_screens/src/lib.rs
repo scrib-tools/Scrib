@@ -40,7 +40,7 @@
 //! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
 //!   the picks go out as a [`LevelUpScreenEvent`].
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
-//! - [`sheet_screen`]: the character window over an app-filled [`SheetScreenModel`] (columns of sections of rows).
+//! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
 //!   player's moves go out as [`SweetSpotEvent`]s.
@@ -130,7 +130,7 @@ pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
 pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
 pub use map_screen::{MapLabel, MapScreen, MapScreenParts, MapTiles};
-pub use sheet_screen::{SheetPart, SheetRow, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
+pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
     PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuFocus, PauseMenuModel, PauseMenuParts,
@@ -140,7 +140,7 @@ pub use saveload::{
     SaveEntryView, SaveLoadChoice, SaveLoadEvent, SaveLoadFocus, SaveLoadMode, SaveLoadModel,
     SaveLoadRow, SaveLoadScreen,
 };
-pub use service_list::{ServiceListParts, ServiceListScreen, ServicePart};
+pub use service_list::{ListTexts, ServiceListParts, ServiceListScreen, ServicePart};
 pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
@@ -197,6 +197,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
+            .add_message::<SheetRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
             .add_observer(dialogue::on_link_click)
@@ -209,6 +210,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(rest_screen::on_rest_screen_part)
             .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(sheet_screen::on_sheet_part)
+            .add_observer(sheet_screen::on_sheet_row_over)
             .add_observer(map_screen::on_map_drag)
             .add_observer(chargen_screen::on_chargen_screen_part)
             .add_observer(main_menu::on_main_menu_part)
