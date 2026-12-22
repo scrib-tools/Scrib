@@ -98,6 +98,9 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
   through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
   The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
+- **Container window** (`sf_ui_screens/src/container.rs`): `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
+  the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
+  `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
   (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
   (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.

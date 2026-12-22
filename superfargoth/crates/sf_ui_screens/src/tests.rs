@@ -1372,6 +1372,20 @@ fn an_owned_container_says_so_and_offers_to_steal_all() {
 }
 
 #[test]
+fn a_container_with_a_limit_shows_what_it_holds_of_it() {
+    let (mut ui, root) = open_container();
+    let said = |ui: &Ui| ui.text_of(container(ui, root).1.capacity_text());
+    assert_eq!(said(&ui), "", "no limit, nothing said");
+    let held = {
+        let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+        screen.container.set_capacity(Some(300.0));
+        screen.container.encumbrance().carried
+    };
+    ui.frames(2);
+    assert_eq!(said(&ui), format!("Weight {held:.0}/300"));
+}
+
+#[test]
 fn container_asks_how_many_and_takes_all() {
     let (mut ui, root) = open_container();
     let trinket = stack_named(&ui, root, ContainerSide::Container, "trinket 902");

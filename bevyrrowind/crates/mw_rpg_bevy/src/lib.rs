@@ -42,4 +42,6 @@ mod place_tests;
 #[cfg(test)]
 mod tests_breakable;
 #[cfg(test)]
+mod container_limit_tests;
+#[cfg(test)]
 mod tests_bash;

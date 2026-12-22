@@ -243,6 +243,9 @@ struct PaneParts {
 #[derive(Component, Debug)]
 pub struct ContainerParts {
     panes: [PaneParts; 2],
+    /// The container's contents over its limit, then the player's load.
+    capacity_text: Entity,
+    capacity_seen: Option<(u64, u64)>,
     weight_text: Entity,
     weight_seen: Option<(u64, u64)>,
     take_all: Entity,
@@ -276,6 +279,11 @@ impl ContainerParts {
     /// The Take all button's words, and `side`'s heading.
     pub fn take_all_text(&self) -> Entity {
         self.take_all_text
+    }
+
+    /// The container's contents over its limit, empty for one without.
+    pub fn capacity_text(&self) -> Entity {
+        self.capacity_text
     }
 
     pub fn title(&self, side: ContainerSide) -> Entity {
@@ -363,6 +371,9 @@ pub(crate) fn spawn_container(
                 seen: None,
             }
         });
+        let capacity_text = commands
+            .spawn((label("sf-container-capacity", "", &colors), ChildOf(panes[ContainerSide::Container.index()].root)))
+            .id();
         let footer = commands
             .spawn((
                 part("sf-container-footer"),
@@ -417,6 +428,8 @@ pub(crate) fn spawn_container(
         let ghost = spawn_ghost(&mut commands, &colors);
         commands.entity(root).insert(ContainerParts {
             panes,
+            capacity_text,
+            capacity_seen: None,
             weight_text,
             weight_seen: None,
             take_all,
@@ -528,6 +541,15 @@ pub(crate) fn sync_container(
             if is_active {
                 focus_cell = cell;
             }
+        }
+
+        // What the container holds of what it can; nothing for one without a limit.
+        let held = screen.container.encumbrance();
+        let held_key = (held.carried.to_bits(), held.capacity.unwrap_or(-1.0).to_bits());
+        if parts.capacity_seen != Some(held_key) {
+            parts.capacity_seen = Some(held_key);
+            let words = held.capacity.map(|_| weight_text(&labels, held)).unwrap_or_default();
+            commands.entity(parts.capacity_text).insert(Text::new(words));
         }
 
         // The player's load: what taking more would cost.

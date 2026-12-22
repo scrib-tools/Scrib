@@ -19,7 +19,7 @@ fn app() -> App {
 }
 
 fn window(key: u128, record: &str) -> OpenContainer {
-    OpenContainer { key: ActorKey(key), record: RecordId::new(record), organic: false, source: TakenSource::Placement(PlacementId(key)) }
+    OpenContainer { key: ActorKey(key), record: RecordId::new(record), source: TakenSource::Placement(PlacementId(key)) }
 }
 
 /// Every message written so far, as `(placement, open, user, tick)`.

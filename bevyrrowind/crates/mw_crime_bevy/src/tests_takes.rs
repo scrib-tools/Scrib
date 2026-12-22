@@ -34,7 +34,7 @@ fn chest_app() -> (App, Entity) {
         .init_resource::<ScreenStackRes>()
         .add_message::<ContainerEvent>()
         .add_systems(Update, host_containers);
-    let open = OpenContainer { key: ActorKey(CHEST.0), record: RecordId::new("test_chest"), organic: false, source: TakenSource::Placement(CHEST) };
+    let open = OpenContainer { key: ActorKey(CHEST.0), record: RecordId::new("test_chest"), source: TakenSource::Placement(CHEST) };
     let view = || InventoryView::new(Holder::Actor(ActorKey(CHEST.0)), Vec::new(), 1.0, 1.0);
     let screen = app.world_mut().spawn((open, ContainerScreen::new(view(), view()))).id();
     (app, screen)

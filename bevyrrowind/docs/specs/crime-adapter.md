@@ -503,6 +503,8 @@ One deliverable per slice; rows, order and checks: [crime roadmap](../../../docs
 - Said before the take (as built 2026-12-22, as OpenMW `tooltips.cpp` `checkOwned` = `!isAllowedToUse` at `4e718b5`): `say_owned` asks the
   crime rule for `OpenContainer::source`, so a guild member of the rank is not warned off the guild's chest. `RefOwners` (any owner on
   the reference) is left only for what a broken container spills.
+- Container limit (as built 2026-12-22): `inventory.rs` `can_store` ports OpenMW `ContainerItemModel::onDropItem` (`4e718b5`): `CNDT` is the
+  limit, exactly full fits, an organic container and one of limit 0 take nothing, a body has no limit; `sContentsMessage2` / `3`.
 - **A4** pickpocket roll and window: Stage 4. **A8** options UI: Stage 5.
 - A6 dropped (decision 14, MA5); no A7 (host, saves, prompt are framework LW slices).
 - **As built (LW-WIRE, 2026-12-01):** new thin crate `mw_crime_bevy` (`add`, after `mw_rpg_bevy::inventory::add`): the

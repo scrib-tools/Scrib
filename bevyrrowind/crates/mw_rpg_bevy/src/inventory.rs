@@ -47,14 +47,12 @@
 //!   and adds them to the other holder (merging into an identical stack), gold converting as
 //!   in [`give`]; [`take_all`] moves every stack in container order, then the window closes
 //!   (`ContainerWindow::onTakeAllButtonClicked`, apps/openmw/mwgui/container.cpp). An organic
-//!   container (plants: CONT flag `ORGANIC`) refuses items put in
-//!   (`ContainerItemModel::onDropItem`, apps/openmw/mwgui/containeritemmodel.cpp,
-//!   `sContentsMessage2`). The title is the record name (`ContainerWindow::setPtr`); "owned" is
+//!   container (plants: CONT flag `ORGANIC`) refuses items put in, any other what is over its weight limit
+//!   ([`can_store`]), with the game's message as a toast. The title is the record name (`ContainerWindow::setPtr`); "owned" is
 //!   the crime rule's word on [`TakenSource`] (`mw_crime_bevy` `say_owned`).
 //!   Fargoth's ring (`ring_keley`) is in the `chargen barrel fatigue` barrel outside the Census
 //!   and Excise Office (exterior Seyda Neen, cell -2,-9), so this is the ring's path.
-//! - Not yet (leftovers): weight and encumbrance (container capacity: `sContentsMessage3`),
-//!   drop, equip, locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
+//! - Not yet (leftovers): drop, equip, locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
 //!   (the ring's `CharGen_ring_keley` shows the magic menu), books opening to read, dropping
 //!   gold back as a pile (`OpenMW` `createGold` picks the pile size for the amount).
 
@@ -466,6 +464,45 @@ fn holder_mut(state: &mut RpgState, holder: Holder) -> Option<&mut CharacterRpg>
     }
 }
 
+/// Why a container refuses what the player puts in ([`can_store`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreRefusal {
+    /// A plant or an ore vein: nothing goes in.
+    Organic,
+    /// It would hold more than its limit.
+    Full,
+}
+
+impl StoreRefusal {
+    /// The game's own message (GMST), else words of ours.
+    pub fn text(self, db: &RecordDb) -> String {
+        match self {
+            Self::Organic => crate::dialogue::gmst_text(db, "sContentsMessage2", "Nothing can be put in there."),
+            Self::Full => crate::dialogue::gmst_text(db, "sContentsMessage3", "There is no room for that in there."),
+        }
+    }
+}
+
+/// What a store of `record` can hold by weight; `None` for one with no limit (a body is no CONT).
+pub fn store_limit(db: &RecordDb, record: &RecordId) -> Option<f32> {
+    db.get::<Container>(record).map(|c| c.encumbrance)
+}
+
+/// Whether `count` pieces of the host player's `stack` go in the store `key` of `record`, all or nothing (`OpenMW`
+/// `ContainerItemModel::onDropItem`, apps/openmw/mwgui/containeritemmodel.cpp @ 4e718b5): only a CONT refuses, an organic
+/// one everything, any other what its limit does not hold.
+pub fn can_store(state: &RpgState, db: &RecordDb, key: ActorKey, record: &RecordId, stack: StackId, count: u32) -> Result<(), StoreRefusal> {
+    let Some(limit) = store_limit(db, record) else { return Ok(()) };
+    if is_organic(db, record) {
+        return Err(StoreRefusal::Organic);
+    }
+    let held = state.inventories.get(&key).map_or(0.0, |s| crate::stats::carried_weight(db, &s.loadout));
+    let piece = state.pc.loadout.inventory().stacks().iter().find(|s| s.id == stack).map_or(0.0, |s| crate::inventory_ui::item_info(db, &s.item).weight);
+    #[allow(clippy::cast_precision_loss)] // counts far below 2^24
+    let after = held + piece * count as f32;
+    if limit <= 0.0 || limit.next_up() < after { Err(StoreRefusal::Full) } else { Ok(()) }
+}
+
 /// Moves `count` pieces of `stack` from `from` to `to` (the container window's Move): they
 /// leave the stack (`Loadout::take`, attributes kept) and join an identical stack of `to` or
 /// start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
@@ -714,7 +751,7 @@ mod tests {
         let ring_row = |rows: &[(StackId, RecordId, u32)]| rows.iter().find(|(_, item, _)| *item == ring).map(|&(id, _, n)| (id, n));
         let (screen, container, player, (from, to), title, owned, open) = window(&mut app).expect("the container window opened");
         assert!(app.world().resource::<ScreenStackRes>().0.is_open(CONTAINER_SCREEN));
-        assert_eq!((open.key, open.record.clone(), open.organic), (ActorKey(target.0), barrel.clone(), false));
+        assert_eq!((open.key, open.record.clone(), open.source), (ActorKey(target.0), barrel.clone(), TakenSource::Placement(target)));
         assert_eq!((from, to), (Holder::Actor(open.key), Holder::Player(PlayerId::HOST)));
         assert_eq!(title, crate::inventory_ui::container_title(db, &barrel));
         eprintln!("barrel {title:?}, owned {owned}, {} stacks", container.len());
