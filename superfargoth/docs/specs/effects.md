@@ -197,6 +197,12 @@ death for `caster_linked`), by filter (`Cure`: archetype, source tag, dispel wit
 magnitude), `Clear` (death, debug). Every path emits end ops then `Ended { reason }`. Removing an unknown instance
 is a no-op (aggregation: nothing to drift).
 
+### Worn items (as built 2026-12-22)
+
+No `Equip`/`Unequip` ops: `worn_ops` (`sf_effects/src/worn.rs`) compares what is worn with the running `ItemConstant`
+instances (item, record) and gives the `Inflict`/`End` ops; `sf_effects_bevy` runs it on `WornSources` before each tick's
+commands. Instances are saved with their rolls, not rebuilt from the loadout (the E5 question under "Saves").
+
 ## The rules seam
 
 ```rust

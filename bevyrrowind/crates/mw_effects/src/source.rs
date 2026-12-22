@@ -237,13 +237,18 @@ pub fn map_effects(fx: &MwEffects, effects: &[Effect], self_only: bool, notes: &
 /// One entry's cost by `calcEffectCost` with `EffectCostMethod::GameSpell`: magnitudes and
 /// duration at least 1 (1 when the effect has none; an applied-once effect keeps duration 0),
 /// `0.5 (min + max) · 0.1 base · duration + 0.05 area · base`, times `fEffectCostMult`.
-#[allow(clippy::cast_precision_loss, reason = "ESM magnitudes, durations and areas are far below 2^24")]
 #[must_use]
 pub fn effect_cost(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst) -> f32 {
+    cost_from(info, e, g, 1)
+}
+
+/// [`effect_cost`] with magnitudes of at least `floor` (enchantments: 0, [`crate::enchant`]).
+#[allow(clippy::cast_precision_loss, reason = "ESM magnitudes, durations and areas are far below 2^24")]
+pub(crate) fn cost_from(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst, floor: u32) -> f32 {
     let has_magnitude = !info.has(flag::NO_MAGNITUDE);
     let has_duration = !info.has(flag::NO_DURATION);
     let applied_once = info.has(flag::APPLIED_ONCE);
-    let (min, max) = if has_magnitude { (e.min_magnitude.max(1), e.max_magnitude.max(1)) } else { (1, 1) };
+    let (min, max) = if has_magnitude { (e.min_magnitude.max(floor), e.max_magnitude.max(floor)) } else { (1, 1) };
     let mut duration = if has_duration { e.duration } else { 1 };
     if !applied_once {
         duration = duration.max(1);

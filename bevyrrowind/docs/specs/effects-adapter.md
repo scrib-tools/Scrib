@@ -275,6 +275,13 @@ touch at the click-selected actor). Not built: fatigue loss per cast (`fFatigueS
 OpenMW source), god mode, `Spellcast_Success` skill use, failure sound and message boxes, the rule-set choice (classic
 is selectable only in code), MWScript `Cast` (A4), the cast input (A5b).
 
+## As built (A6, worn items)
+
+2026-12-22, headless tests (`mw_rpg_bevy::worn::tests`), not run in game. `mw_effects/src/enchant.rs` maps every ENCH type
+with trigger, cost and full charge; `mw_rpg_bevy/src/worn.rs` makes constant ones act on the player while worn. The
+item key is the loadout's `StackId`. `magic.worn.enabled` is off until tried (decided by the agents, owner to confirm).
+Left: cast on use, on strike, charge, breaking Invisibility, NPCs (no `Loadout` while alive).
+
 ## Open questions (owner)
 
 1. Modern casting never fizzles (Sound raises cost instead), classic keeps the roll: agreed? Owner 2026-11-08: default taken.
