@@ -174,6 +174,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-319 | open, design written, not built | In first person the camera clips into the body in some frames of a roll (owner 2026-12-17, `level-sparring`). Wanted: legs may show ("Mirror's Edge did that too"), the chest never, in any roll, backstep or at a wall. Walls are fixed (the body leaves the player's own view); torso and legs share one view role, so split that first (`.sessions/first-person-eye.md`).
 - BG-320 | open | The drawn head joint jumps about 1.2 cm in one frame at a run (measured 2026-12-17, `tests_fp_ride::measure_the_ride`, up to 197 cm/s change at a sprint); the first-person eye no longer follows it, third person may show it. Cause not looked into.
 - BG-318 | open | The player cannot sneak under anything lower than standing height: the body's collision stays 1.8 m tall while sneaking. | `mover.rs` `wall_capsule` (read in code 2026-12-17, not tried in play) | -
+- BG-414 | open, read in code 2026-12-22, not reproduced (particle lane) | With `combat.feel.enabled` off the player's armour skills stop training: `combat_uses` reads `HitFeelCue`. | `mw_player_bevy/src/skill_use.rs` |
+- BG-415 | open, read in code 2026-12-22, not reproduced (particle lane) | The number tunables `combat.feel.*` seem never to reach `Movesets::feel.tuning`. | `sf_combat_bevy/src/feel.rs` |
+- BG-416 | open, read in code 2026-12-22 (particle lane) | Skeletons and metal constructs bleed (with `fx.enabled`): creatures carry no material. | `mw_player_bevy/src/hit_feel.rs` `dress_materials` |
+- BG-417 | open, read in code 2026-12-22, not reproduced (particle lane) | An NPC with its record's own weapon guards as if bare-handed. | `mw_player_bevy` `defense::held_weapon` |
 
 ## Animation
 
@@ -291,6 +295,10 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-122 | fixed 2026-12-20 (strings in `bevyrrowind.ftl`) | The options screen's Gameplay page (combat difficulty and assists, C28c `sf_combat_bevy::settings`) has no Fluent strings: `set-page-gameplay`, `set-combat-difficulty` (+ `-story` / `-normal` / `-hard`, `-desc`), `set-combat-assist-{slow-windups,wide-parry,early-buffer}`, `set-combat-hud-{enemy-bars,poise}` (C30a; + `-desc`) read as their ids made readable. The game's strings live in `mw_controls_bevy/l10n/en/bevyrrowind.ftl` (interaction lane; the combat loop may not edit it). | combat-difficulty.md "As built (C28c)" | -
 - BG-128 | fixed, owner used the panel 2026-12-02 ~00:00 (sliders and clip switch clicked, log `[kit]` lines) (cause: the HUD's full-screen root, drawn above the panel (z 4096 vs 100) and pickable, took every click; now `Pickable::IGNORE`, panel at `PANEL_Z` above every game UI layer) | Scene kit panel buttons ignore mouse clicks (owner 2026-12-01, `level-talk-lab`): the panel opens and closes, but clicking a button does nothing, so the Checks tab can't be answered (no scene-verdicts.toml); the Alt quick keys work. Leads: rows are `bevy_ui_widgets::Button` (Activate from picking pointer events); the kit tests call `press()` directly, no pointer path is tested; check a full-screen UI node above the panel blocking picks, and the cursor being re-grabbed while paused. Again 2026-12-01 evening in `level-ai` (owner: Ctrl+Backspace opens the menu, no button clickable; blocked Dusk/Dawn, AI-22). | last.log bw-owner-2026-12-01-114740: every `[kit]` action came from an Alt key, none from a click; BG-125 | -
 - BG-322 | open | CI flake: `sf_picture_bevy` test `what_cannot_be_drawn_fails_after_the_time_limit_and_the_next_one_is_drawn` failed once on main (run 50224618176, 2026-12-18; passed the run before): `drawn > 1` (`tests.rs:194`); likely asset load on the slow runner outlasts the 0.5 s manual-time limit, so the empty picture is tried once | gameplay-fight session, job rerun |
+- BG-409 | open, read in code 2026-12-22 (screens lane) | The magic window shows "points" for every effect; percent and level units are missing. | `sf_effects/src/page.rs` |
+- BG-410 | open, read in code 2026-12-22, not seen (screens lane) | `.sf-button`'s colour in `theme.css` probably hides the character window's better / worse value colours. | `base/ui/morrowind/theme.css` |
+- BG-411 | open, read in code 2026-12-22 (screens lane) | The map's target mark (light yellow) and arrow (amber) have little contrast on the light paper; nothing sets a target yet. | `sf_ui_screens` map_screen |
+- BG-412 | open, read in code 2026-12-22 (screens lane) | A map's reveal grid wider than the largest texture (8192 cells, about 65 km at 8 m) would fail. | `sf_ui_screens` map_screen |
 
 ## RPG, dialogue, quests
 
@@ -314,6 +322,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-132 | open | Two NPCs chatting don't stop and face each other: Fargoth keeps wandering during the chat with Hrisskar (owner 2026-12-01, DJ-16; the lines themselves come in turns). | visual-checks/player-ui.md DJ-16 | -
 - BG-133 | open | The pair's rumour chat doesn't teach its topic: no "Dwemer" in the player's topics after both chats (owner 2026-12-01, DJ-16; headless test says near-only teaching works). | last.log: `chat.lab.rumour cued`; `the_lab_pair_chats_and_only_a_near_player_reads_it` | -
 - BG-134 | open | Theft seen / Fight starts (talk lab) give no spoken line, only the kit toast (owner 2026-12-01, DJ-7). Log: each `bark.thief` / `bark.attack` cued for the same ActorKey(4294964888) wherever the owner stood (not the nearest NPC) and no `audio: cue` follows any of them; greetings do play. | last.log bw-owner-2026-12-01-114740; visual-checks/player-ui.md DJ-7 | -
+- BG-413 | open, read in code 2026-12-22 (screens lane) | Repair plays no sound (OpenMW plays "Repair"). | `mw_rpg/src/repair.rs` |
 
 ## NPC AI
 

@@ -2404,3 +2404,12 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   unfinished erosion run. A world names one species file, with no learned densities; ground of 50 degrees or more counts as cliff.
 - 2026-12-22 (owner) The map and books become objects in the hands right after milestone 2: map first (H2 is the first look), then books on the
   same parts. Packaged game, modder guide, control hints, saves when mods change, perks, world editor: very optional, some may never exist.
+- 2026-12-22 (decided by the agents, owner to confirm) The far forest (tier T2) is drawn by the terrain shader, not by baked canopy proxies; the proxy
+  returns only if the owner rejects the skyline or the parallax.
+- 2026-12-22 (decided by the agents, owner to confirm) Repair asks no question before paying and says "repaired", not "bought".
+- 2026-12-22 (decided by the agents, owner to confirm) The magic window groups spells by school, powers apart, abilities and diseases not listed; it
+  opens from the pause menu only, no key.
+- 2026-12-22 (decided by the agents, owner to confirm) The map's cover is a CPU picture of one texel per grid cell, linear, coloured by the theme, not a
+  `UiMaterial`.
+- 2026-12-22 (decided by the agents, owner to confirm) Particles: a fizzled cast still shows the cast effect, a refused one does not; a bolt that
+  strikes a body shows burst and hit; our own effect file format, as hanabi's cannot be written by hand.
