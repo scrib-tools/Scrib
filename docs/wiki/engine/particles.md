@@ -1,0 +1,39 @@
+# Particles: effects from text files
+
+## What it does
+
+A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
+only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`), and nothing asks for an effect yet.
+
+## How it works
+
+- **File.** Record kind `sf.fx.effect`, checked by `EffectDef::check` (`superfargoth/crates/sf_fx/src/def.rs:179`). Commented examples:
+  `bevyrrowind/base/records/fx/`. A mod's record folder works the same.
+- **Library.** `GameFxPlugin` (`bevyrrowind/crates/mw_fx_bevy/src/lib.rs:18`) fills `FxLibrary` from the loaded records and again on
+  `RecordsChanged` (dev builds). A refused effect keeps its last good version; a reload with record errors changes nothing. What runs
+  takes the new numbers.
+- **Asking.** Write `FxRequest::Play(PlayFx)` or `FxRequest::Stop(FxKey)` (`superfargoth/crates/sf_fx/src/request.rs:12`). One queue: a frame's
+  requests are answered in the order sent. A crate that asks depends on `sf_fx` with the feature `bevy`, not on `sf_fx_bevy`, and
+  calls `add_message::<FxRequest>()` itself (harmless twice). Written before `FxSystems::Run` (`PostUpdate`) it plays in the same frame.
+- **Pool.** `take` (`superfargoth/crates/sf_fx_bevy/src/pool.rs:365`) starts one instance per emitter, `show` moves, lights and feeds it. Over
+  `fx.max_instances` or `fx.max_particles` the smallest and farthest go.
+- **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
+
+## Bevy features used
+
+`bevy_hanabi` 0.20 (compute and render), shared with the falls' spray ([water bodies](water-bodies.md)).
+
+## Switches and counters
+
+`fx.enabled` (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
+(`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats { running, idle, particles }`, on no panel yet.
+
+## Known limits
+
+- Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
+- `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
+- No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
+
+## Specs
+
+[particles](../../../superfargoth/docs/specs/particles.md)

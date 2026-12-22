@@ -5486,6 +5486,7 @@ dependencies = [
  "sf_crime_bevy",
  "sf_death_bevy",
  "sf_diag_bevy",
+ "sf_fx",
  "sf_gi_bevy",
  "sf_groundcover",
  "sf_groundcover_bevy",
@@ -5654,6 +5655,7 @@ dependencies = [
  "mw_doors_bevy",
  "mw_effects",
  "mw_environment_bevy",
+ "mw_fx_bevy",
  "mw_game_core",
  "mw_graphs",
  "mw_install",
@@ -5751,6 +5753,34 @@ dependencies = [
  "tempfile",
  "tes3",
  "toml",
+ "workspace-hack",
+]
+
+[[package]]
+name = "mw_fx_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_log",
+ "bevy_mesh",
+ "bevy_shader",
+ "bevy_time",
+ "mw_base",
+ "mw_boot_bevy",
+ "mw_install",
+ "mw_mods",
+ "semver",
+ "sf_coords",
+ "sf_fx_bevy",
+ "sf_mods",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_world_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 
@@ -5893,6 +5923,7 @@ dependencies = [
  "sf_combat",
  "sf_crime",
  "sf_emitters",
+ "sf_fx",
  "sf_interaction",
  "sf_map",
  "sf_map_bake",
@@ -8959,7 +8990,10 @@ dependencies = [
 name = "sf_fx"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "glam 0.33.12",
  "serde",
+ "sf_coords",
  "sf_records",
  "sf_tunables",
 ]

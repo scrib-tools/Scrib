@@ -33,6 +33,8 @@ sf_crime.workspace = true
 # The `sf.combat.projectile` record kind (how a bolt flies; Bevy-free).
 sf_combat.workspace = true
 sf_emitters.workspace = true
+# The `sf.fx.effect` record kind (particle effects; Bevy-free).
+sf_fx.workspace = true
 sf_ui_inventory.workspace = true
 # The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).
 sf_interaction.workspace = true

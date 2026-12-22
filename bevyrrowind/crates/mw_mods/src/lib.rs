@@ -129,6 +129,7 @@ pub fn base_record_db() -> RecordDb {
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     register_projectile_kind(&mut db).expect("projectile kind registers once");
+    sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -547,6 +548,8 @@ impl ContentAdapter for MwAdapter {
         sf_stats::page::register_kinds(db).expect("sheet section kind registers once");
         // How projectiles fly (`sf.combat.projectile`; any mod may add one for a magic effect, combat-delivery.md C8a).
         register_projectile_kind(db).expect("projectile kind registers once");
+        // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
+        sf_fx::register_kinds(db).expect("effect kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

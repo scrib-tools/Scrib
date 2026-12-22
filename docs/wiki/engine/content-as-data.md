@@ -38,6 +38,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
+| A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works

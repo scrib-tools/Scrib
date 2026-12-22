@@ -1,14 +1,13 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; built: slice 2, in no game yet. (D) = decided by the agents, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; slice 2 built, in the game, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only: gameplay never
 reads it; clients play it from events.
 
 ## Reuse check
 - **bevy_hanabi**: kept (owner). Its RON loader (`H/asset.rs:1105`) takes any registered modifier, but expressions are numbered
   (`"#1"`) and modifiers full type paths (`examples/effects/init/*.effect`): not for hands.
-- **bevy_sprinkles** 0.4 (0.20, MIT/Apache, GPU, RON; github.com/doceazedo/sprinkles `e3efa41`): a second GPU runtime, no
-  froxel fog. **bevy_enoki**: sprites. **bevy_firework**: CPU (READMEs).
+- **bevy_sprinkles** 0.4 (github.com/doceazedo/sprinkles `e3efa41`): a second GPU runtime, no froxel fog. **bevy_enoki**: sprites. **bevy_firework**: CPU (READMEs).
 
 ## Industry comparison
 - OpenMW: ids on the magic effect (cast, bolt, hit, area; `mwmechanics/spellcasting.cpp:66,443,521`, `mwworld/projectilemanager.cpp:153`).
@@ -30,8 +29,8 @@ reads it; clients play it from events.
   texture: None, capacity: 64, inherit_tint: true, inherit_size: true,
 )]))]
 ```
-- `deny_unknown_fields`: a wrong record is an error at its line, the rest applies (`sf_mods/src/native.rs:14`). `EffectDef::check`
-  refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A faulty reload keeps the last good one.
+- `deny_unknown_fields`: a wrong record is an error at its line, the rest apply (`sf_mods/src/native.rs:14`). `EffectDef::check`
+  refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A bad reload keeps the last good one.
 - Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
   new file rarely compiles a shader. `texture` = an asset server path. Round soft edge, no depth fade (D).
 
@@ -40,16 +39,17 @@ reads it; clients play it from events.
 - **Shared** in `sf_render_order_bevy`: `light.rs` (`light_of`, `light_pairs`, `view_ambient`, `LightTransmittance`) and
   `particle_fog_text`, which `sf_water_fx_bevy` uses too. `Add` takes the
   transmittance only.
-- Game: `register_kinds` twice in `mw_mods/src/lib.rs`; `CATALOG`; `FxLibrary` refilled from `MwStats.db`, `LiveRecords`.
+- `mw_fx_bevy`: `GameFxPlugin`, `FxLibrary` from the loaded records, then `LiveRecords`.
 
 ## Request
 ```rust
-#[derive(Message)] struct PlayFx { effect: RecordId, at: FxPlace, dir: Vec3, tint: Vec3, size: f32, key: Option<FxKey> }
+enum FxRequest { Play(PlayFx), Stop(FxKey) } // the one Message; FxKey(u64), the caller's
+struct PlayFx { effect: RecordId, at: FxPlace, dir: Vec3, tint: Vec3, size: f32, key: Option<FxKey> }
 enum FxPlace { World(WorldPos), Follow { entity: Entity, offset: Vec3 } }
-#[derive(Message)] struct StopFx(FxKey); // u64, the caller's
 ```
-Emission stops on `StopFx` or with the followed entity; particles live on. A key asked for again stops what it named. A frame's plays
-come before its stops. `Rate` or `PerMetre` at `World` without a key: refused, logged. `size` scales cards, shape and speeds.
+In `sf_fx`, feature `bevy`: who asks depends on that alone (no hanabi) and adds the message.
+Emission stops on `Stop` or with the followed entity; particles live on. A key asked again stops what it named. One queue, so a
+frame's requests keep their order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `size` scales cards, shape and speeds.
 
 ## Running
 - **Origin shift** breaks hanabi's `Global` space. So `Local`: particles count from a still anchor, the entity stands at the emitter's
@@ -72,12 +72,12 @@ Kinds in `sf_fx`; no own record = id `default`.
   `World`, `Character` only; size `burst_m`); hit on `EffectEvent::Applied`. Tint = `presentation.colour`.
 - **`FeelPatch.vfx`** (exists: `sf_combat/src/feel.rs:261`; per class, tier, material) = effect id. `HitFeelCue`
   (`sf_combat_bevy/src/feel.rs:97`), read in `mw_player_bevy/src/hit_feel.rs:144`.
-- **`sf.fx.surface`**, id = surface name: `hit`. Later, nothing assigns a `SurfaceId`.
+- **`sf.fx.surface`**, id = surface name: `hit`. Later: no `SurfaceId` yet.
 - **`sf.fx.water`**: `splash: [(min_j, effect)]`, ½mv². `EnteredWater` (`sf_buoyancy_bevy/src/lib.rs:256`); people: dry-to-wet edge of
   `person` (`mw_environment_bevy/src/reactive_bodies.rs:36`), new `water_fx.rs`.
 
 ## Slices and tests
-2. **Files, pool**: built; `sf_fx/src/tests.rs`, `sf_fx_bevy/src/app_tests.rs` (real renderer, on llvmpipe too).
+2. **Files, pool, game**: built; tests in the three crates (real renderer, llvmpipe too).
 3. **Spells** (after C8c): `cast_trail_burst_ask_once`, `own_record_then_default`, `expired_flight_bursts_nothing`.
 4. **Hits**: `feel_row_picks_the_effect`, `guard_uses_its_material`. Along attacker to defender.
 5. **Splashes**: `one_splash_per_entry`, `harder_is_bigger`.
