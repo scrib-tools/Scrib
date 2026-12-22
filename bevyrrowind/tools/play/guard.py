@@ -17,8 +17,8 @@ def bitten(seconds, guard):
     before, end, held = len(hits()), time.time() + seconds, 0
     while time.time() < end and not find('You have died'):
         rat = nearest(m2.RAT)
-        if rat and rat[0] > 2.5:
-            walk(rat[1], 1.6, 6)
+        if rat and rat[0] > 1.7:
+            walk(rat[1], 1.4, 6)
         if rat and not m2.locked():
             look([rat[1][0], rat[1][1] + .3, rat[1][2]], 2)
             ex('click_mouse', button='Middle')
@@ -37,6 +37,7 @@ if __name__ == '__main__':
     m1.carry_on()
     m2.open_inner(m2.HOUSE, 'in_hlaalu_door')
     key('KeyF')
+    shot('guard-door')
     bitten(20, True)
     time.sleep(3)
     bitten(12, False)
