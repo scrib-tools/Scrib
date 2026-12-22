@@ -536,6 +536,10 @@ magic-on-self = on yourself
 magic-on-touch = on touch
 magic-on-target = on a target
 
+# The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
+service-repair-empty = You have nothing that needs repair.
+service-repair-done = { $entry } repaired for { $price }.
+
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map

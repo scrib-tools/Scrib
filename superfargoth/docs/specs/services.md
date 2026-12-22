@@ -248,7 +248,8 @@ and parts (two `InventoryView` grids, tooltip, quantity dialog, drag ghost, LB/R
   10%), reset button. Off: the balance is fixed, Accept always settles if money allows.
 - Refusals show as a toast on the bar ("not enough gold", "merchant can't afford", the haggle refusal line).
 
-**Service list screen** (`sf_ui_screens::ServiceListScreen`, logic `sf_rpg_ui::ServiceListView`): a title,
+**Service list screen** (`sf_ui_screens::ServiceListScreen`, logic `sf_rpg_ui::ServiceListView`; `ListTexts`: a list's own
+words for "nothing here" and "bought"): a title,
 player gold, a `sf_ui::VirtualList` of entries (label, detail line, price; disabled rows keep their tooltip and
 reason, as OpenMW keeps the tooltip on greyed buttons), A buys. Entries with lasting or costly effects
 (`Teleport`, `PassTime` over 1 hour) ask for confirmation first (modern flow; Morrowind buys on click). A purchase

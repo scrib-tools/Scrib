@@ -140,7 +140,7 @@ pub use saveload::{
     SaveEntryView, SaveLoadChoice, SaveLoadEvent, SaveLoadFocus, SaveLoadMode, SaveLoadModel,
     SaveLoadRow, SaveLoadScreen,
 };
-pub use service_list::{ServiceListParts, ServiceListScreen, ServicePart};
+pub use service_list::{ListTexts, ServiceListParts, ServiceListScreen, ServicePart};
 pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
