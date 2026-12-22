@@ -36,10 +36,25 @@ def ask(topic, expect, choice=None):
     step(f'the reply says "{expect}"', until(lambda: find(expect), 5))
 
 
+def bribe_for(topic, done, tries=8):
+    """Bribes with 10 gold and asks `topic` after each try, until the text `done` is shown (or the gift is refused for lack of gold)."""
+    for n in range(tries):
+        if not click('Persuasion', True) or not click('] Bribe 10 Gold', wait=3):
+            return False
+        time.sleep(.5)
+        click(topic, True)
+        if until(lambda: find(done), 2):
+            print(f'after {n + 1} bribes')
+            return True
+    return False
+
+
 def closest(doors):
-    """The nearest door, one on another floor counting as far."""
-    me = feet()
-    return min(doors, key=lambda d: flat_dist(d[0], me) + 4 * abs(d[0][1] - me[1]))
+    """The door with the shortest way to it; one the navmesh does not reach (yet) comes after, by distance."""
+    def cost(door):
+        way, there = route(door[0])
+        return (not there, sum(math.dist(a, b) for a, b in zip(way, way[1:])) if there else flat_dist(door[0], feet()))
+    return min(doors, key=cost)
 
 
 def enter(cell):
@@ -70,11 +85,12 @@ if __name__ == '__main__':
     leave('balmora, nerano manor')
     enter('balmora, south wall cornerclub')
     talk('habasi')
-    ask('join the thieves guild', 'guild', 'Yes')
+    ask('join the thieves guild', 'welcome, brother', 'lemme in')
     ask('nerano manor', 'key')
     goodbye()
     leave('balmora, south wall cornerclub')
     enter('balmora, council club')
     talk('sovor trandel')
+    step('Sovor gives the key away', bribe_for('nerano manor', 'journal has been updated'), words()[-15:])
     print(words())
     stop()

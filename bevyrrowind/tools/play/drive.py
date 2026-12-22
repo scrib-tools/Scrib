@@ -237,13 +237,13 @@ def route(goal):
 
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
-    end, stuck = time.time() + seconds, 0
+    end, stuck, held = time.time() + seconds, 0, None  # held: where it last got stuck
     until(lambda: route(goal)[1], min(15, seconds / 2))  # after a ride or a door the navmesh comes a little later
-    while time.time() < end and stuck < 4:
+    while time.time() < end and stuck < 8:
         if flat_dist(feet(), goal) <= near:
             return True
         way, _ = route(goal)
-        moved = False
+        halted = False
         for p in way:
             last = p is way[-1]
             while time.time() < end:
@@ -256,15 +256,16 @@ def walk(goal, near=1.2, seconds=120, run=True):
                 ex('send_keys', keys=['ShiftLeft', 'KeyW'] if run and left > 3 else ['KeyW'], duration_ms=ms)
                 time.sleep(ms / 1000 + .06)
                 if flat_dist(at, feet()) < .05:
-                    press('Space')
-                    stuck += 1
+                    halted, stuck = True, stuck + 1 if held and flat_dist(held, at) < 1.5 else 1
+                    held = at
+                    side = 'KeyA' if stuck % 2 else 'KeyD'
+                    ex('send_keys', keys=['KeyS', side] if stuck > 2 else [side], duration_ms=350)
+                    time.sleep(.45)
+                    if stuck > 3:
+                        press('Space')
                     break
-                moved = True
-            else:
-                break
-            if stuck and not moved:
-                break
-        stuck = 0 if moved else stuck + 1
+            if halted:
+                break  # ask for the way again from here
     return flat_dist(feet(), goal) <= near
 
 

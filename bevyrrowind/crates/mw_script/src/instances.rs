@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use crate::aifn::AiCall;
 use crate::ast::{Call, Ident, Script, Target, VarRef, VarType};
 use crate::functions::{Function, FunctionTable};
-use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, store};
+use crate::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, ScriptOp, WorldRead, store};
 use crate::locals::LocalKey;
 use crate::resolve::Env;
 use crate::statfn::StatCall;
@@ -578,6 +578,9 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     }
     fn on_death(&mut self, target: &Target) -> Option<bool> {
         self.inner.on_death(target)
+    }
+    fn world(&mut self, target: &Target, read: WorldRead<'_>) -> Option<f64> {
+        self.inner.world(target, read)
     }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
