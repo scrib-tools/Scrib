@@ -575,7 +575,7 @@ fn load_chosen(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Headless, on the pause menu's test app (`pause_menu.rs` tests).
     use std::path::PathBuf;
 
@@ -685,6 +685,11 @@ mod tests {
     /// phases of `phase.rs` over streaming resources (no streaming plugin: nothing streams, the
     /// `Drive` set only counts its runs).
     fn release_with_saves(root: &std::path::Path) -> App {
+        release_with(root, |_| {})
+    }
+
+    /// [`release_with_saves`] and `extra`, added before the app finishes.
+    pub(crate) fn release_with(root: &std::path::Path, extra: impl FnOnce(&mut App)) -> App {
         let config = SaveConfig { root: root.to_path_buf(), background: false, ..default() };
         app_with(|app| {
             app.add_plugins(SfSavePlugin { config })
@@ -705,6 +710,7 @@ mod tests {
                     Update,
                     (|mut runs: ResMut<DriveRuns>| runs.0 += 1).in_set(sf_world_bevy::StreamingSystems::Drive),
                 );
+            extra(app);
         })
     }
 
@@ -737,7 +743,7 @@ mod tests {
         root
     }
 
-    fn choose(app: &mut App, id: &str) {
+    pub(crate) fn choose(app: &mut App, id: &str) {
         let mut q = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>();
         let screen = q.single(app.world()).expect("one main menu");
         app.world_mut().write_message(MainMenuEvent { screen, id: id.into() });

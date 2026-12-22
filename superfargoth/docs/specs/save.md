@@ -315,6 +315,9 @@ All on synthetic data.
   reattach on return; `clean` drops exactly them.
 - **Canonical round trip** (headless Bevy, `sf_level`): pick up, move props, kill an NPC, advance a
   quest, run timers → save → load → save: identical sections apart from `sf/meta`.
+- **Leave, come back** (`bevyrrowind/crates/mw_exterior_bevy/src/come_back_tests.rs`): play changes every registered section, the
+  exit save, a fresh run's Continue, a second save with equal sections. A section whose data `play` leaves as in an untouched
+  game fails it by name, so a new one gets its data there.
 - **Co-op**: guest file bytes equal the host section; all three join paths; older host save rewinds.
 - **Fuzz**: `cargo fuzz` on decode, proptest variant in CI.
 - **Budgets**: synthetic 100-hour world against the table; `sf_diag` counters `save/snapshot_ms`,
