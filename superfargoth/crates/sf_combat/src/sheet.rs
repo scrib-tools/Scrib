@@ -307,6 +307,9 @@ pub struct SheetDef {
     pub guard_break: Option<ReactionDef>,
     #[serde(default)]
     pub costs: Costs,
+    /// Its swings lean toward a lower or higher target ([`crate::lean`]); `None`: never.
+    #[serde(default)]
+    pub lean: Option<crate::LeanDef>,
 }
 
 /// One reaction entry (combat.md "Reactions, ragdoll and Delirium", AN35): the forced move's slot,
@@ -483,6 +486,7 @@ pub struct CompiledSheet {
     /// The hit feel weight class when the rules name none (C29).
     pub feel: TagId,
     pub costs: Costs,
+    pub lean: Option<crate::LeanDef>,
     pub warnings: Vec<String>,
 }
 
@@ -1015,6 +1019,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         hit_stop: def.defaults.hit_stop,
         feel: TagId::of(&def.defaults.feel),
         costs: def.costs,
+        lean: def.lean,
         warnings,
     })
 }

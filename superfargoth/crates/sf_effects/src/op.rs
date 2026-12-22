@@ -5,7 +5,7 @@ use sf_records::RecordId;
 use sf_stats::{Cause, StatOp, StatOwner};
 use smallvec::SmallVec;
 
-use crate::active::{ActorRef, EffectIdAlloc, InstanceFlags, InstanceId, SourceClass, SourceRef};
+use crate::active::{ActorRef, EffectIdAlloc, InstanceFlags, InstanceId, ItemKey, SourceClass, SourceRef};
 use crate::book::{BookRejection, GameMinutes};
 use crate::def::{ArgRef, CureFilter, EffectKey, Tag};
 use crate::rules::CastFailReason;
@@ -80,6 +80,20 @@ pub enum EffectOp {
     /// touch entries go to `target` and target entries to the projectile owner, both as
     /// [`EffectRequest`]s. Scripts use `Inflict` instead (no book, chance or cost).
     Cast { source: RecordId, target: Option<ActorRef>, rolls: RollSeed },
+    /// The target uses the magic of an item it holds (effects.md "Casting", Items): no book, pool or chance. The item
+    /// rules say what a use of `entries` costs (`cost`: the record's fixed one); less `charge` than that refuses it
+    /// (`CastFailed`, `NoCharge`), else [`EffectEvent::ItemUsed`] says what to take off and the entries leave as a
+    /// `Cast`'s do. `charge: None`: the item keeps none and the use is free (one that is used up). The caller holds the
+    /// item: it checks that it is there and takes the charge or the piece on the event.
+    UseItem {
+        item: ItemKey,
+        source: RecordId,
+        entries: EffectList,
+        cost: Option<f32>,
+        charge: Option<f32>,
+        target: Option<ActorRef>,
+        rolls: RollSeed,
+    },
     /// Adds a source to the target's book; an innate or affliction source starts its instance
     /// (resistances ignored). Known already: a no-op.
     Learn { source: RecordId },
@@ -180,6 +194,8 @@ pub enum EffectEvent {
     /// A `Cast` did not: refused by the book or the cast model (nothing spent) or `Fizzle`
     /// (cost spent).
     CastFailed { caster: ActorRef, source: RecordId, reason: CastFailReason, tick: u32 },
+    /// A `UseItem` went off: `spent` comes off the item's charge (0: it keeps none).
+    ItemUsed { user: ActorRef, item: ItemKey, source: RecordId, spent: f32, tick: u32 },
     /// A power with a recharge was used; its recharge runs from `time`.
     PowerUsed { caster: ActorRef, source: RecordId, time: GameMinutes, tick: u32 },
     /// A source entered (`added`) or left the book.

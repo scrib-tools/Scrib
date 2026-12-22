@@ -7,7 +7,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 
 ## How it works
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
-  (`quest.rs:34`), `Journal` (`:129`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  (`quest.rs:34`), `Journal` (`:129`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
+  `QuestSteps`, `current_step`; no host or screen yet), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
@@ -56,10 +57,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Deadline`; the host's `DialogueSession::expire(now)` picks the default on `at_tick` (no content uses it yet).
   Quick replies (DQ-39a, `sf_rpg::replies`, spec quick-replies.md): `BarkLine.replies` carries the rule's set (else
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
-  `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
+  `reply.<set>`), `pick` fires memory (the option and the attach rule, so an unanswered offer comes back with the next
+  greeting; `dialogue.replies.gap_s` still holds it) and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
   or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
+  `barks::BarkWorld` (barks, replies, exchanges, the lab's voice buttons) leaves the `PlayerAvatar` out: it is a character too.
   Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
   Gated options (DQ-41a, `sf_rpg::options`, spec dialogue-checks.md): a shown line's set comes from the adapter's
   `DialogueRules::option_set` (`options::line_set`: the rule's `Response.options`, else attach `options.<concept>`);
@@ -86,7 +89,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Pc<Attribute>`/`Pc<Skill>` filter function (unknown ids refused at load); pack `Roll` checks are percentile
   (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
   `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared
-  `DialogueMemory`); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
+  `DialogueMemory`) and `Rpg::refresh_actions` (the Persuasion odds follow the sheet); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
   rumors" (talk lab, check DJ-11). Persuasion (DQ-43a): the Persuasion submenu prefixes each attempt with its exact
   odds, `[62%] Admire` (`mw_rpg::persuasion_odds`: the passing rolls of the same `persuasion_change` that resolves it,
   via `MwPersuasionRules: CheckRules`); `Rpg::show_persuasion_odds` is the Classic switch (on until a rules preset).
@@ -112,11 +115,22 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
-  List services (training, travel, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
+  List services (training, travel, spells, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
   press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
-  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells: button only, empty list (A5).
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells (`mw_rpg/src/spell_sale.rs`): the
+  castable ones of the seller's book and record the player lacks, no race powers; an autocalc seller's are computed
+  (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`). A bought one waits in `Rpg::paid_spells`, known to the
+  lists, until the fixed tick puts it in the book (`services::teach_spells`).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
+- **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
+  player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
+  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`); strikes
+  and living NPCs' worn items do nothing yet.
+- **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
+  key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
+  `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
+  window does not list them yet.
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).
@@ -136,6 +150,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
+
+**Records made in play** (`mw_rpg_bevy/src/created.rs`; no player-visible maker yet): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`.
 
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.

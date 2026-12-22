@@ -1,5 +1,5 @@
 //! Bevy-free RPG primitives (`docs/specs/rpg.md`): item stacks and inventories, data-driven
-//! equipment, a quest store, the journal and known topics, and the dialogue session state
+//! equipment, a quest store, each player's tracked quest, the journal and known topics, and the dialogue session state
 //! machine. No rules and no content format: filters, text macros, formulas and scripts come
 //! from the content pack through the adapter hooks ([`DialogueRules`], [`EquipRules`],
 //! [`LinkRules`], [`service::ServiceRules`]). Everything saved or sent is plain serde data keyed by
@@ -26,6 +26,7 @@ pub mod rules;
 pub mod service;
 mod state;
 pub mod talk;
+pub mod tracked;
 pub mod walk;
 
 pub use dialogue::{

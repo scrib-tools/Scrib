@@ -242,18 +242,23 @@ fn spill_draws_and_scatter_are_seeded_and_inside_the_footprint() {
 #[test]
 fn loose_blob_round_trips_and_refuses_other_versions() {
     for loose in [
-        LooseItem { count: 25, owned: true, health: None },
-        LooseItem { count: 1, owned: false, health: Some(0) },
-        LooseItem { count: u32::MAX, owned: true, health: Some(100) },
+        LooseItem { count: 25, owned: true, health: None, charge: None },
+        LooseItem { count: 1, owned: false, health: Some(0), charge: None },
+        LooseItem { count: u32::MAX, owned: true, health: Some(100), charge: None },
     ] {
         let blob = loose.encode();
         assert_eq!(blob.len(), 10);
         assert_eq!(LooseItem::decode(&blob), Some(loose));
     }
-    let blob = LooseItem { count: 3, owned: false, health: None }.encode();
+    let blob = LooseItem { count: 3, owned: false, health: None, charge: None }.encode();
     assert_eq!(&blob[..], &[1, 3, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
     let mut v2 = blob.clone();
     v2[0] = 2;
     assert_eq!(LooseItem::decode(&v2), None);
     assert_eq!(LooseItem::decode(&blob[..9]), None);
+    let used = LooseItem { count: 3, owned: false, health: None, charge: Some(12.5) };
+    let v2 = used.encode();
+    assert_eq!((v2[0], &v2[1..10], &v2[10..]), (2, &blob[1..], &12.5_f32.to_le_bytes()[..]));
+    assert_eq!(LooseItem::decode(&v2), Some(used));
+    assert_eq!(LooseItem::decode(&v2[..10]), None);
 }

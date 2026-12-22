@@ -1,7 +1,7 @@
 # m3.py: milestone 3, played with keys and mouse only: from New Game into the smugglers' cave outside the first village. Lose a fight there
 # (guarded first, then not), die, load, try again: cast at her, win with the sword, walk out. PASS or FAIL per step, exit code 1 on a fail.
-#   python bevyrrowind/tools/play/m3.py
-import re, time
+#   python bevyrrowind/tools/play/m3.py [console line ...]
+import re, sys, time
 from drive import *
 from m1 import new_game, to_menu
 from m2 import go_through, kill, locked
@@ -21,9 +21,10 @@ def hits_by(name):
     return [(float(h[2]), h[3]) for h in HIT.findall(log()) if h[0].lower().startswith(name)]
 
 
-def face_foe():
+def face_foe(close=True):
+    """Locked on her as a player would be; `close`: also walks up to her."""
     foe = nearest(FOE)
-    if foe and foe[0] > 2:
+    if close and foe and foe[0] > 2:
         walk(foe[1], 1.6, 6)
     if foe and not locked():
         look([foe[1][0], foe[1][1] + 1.2, foe[1][2]], 2)
@@ -35,10 +36,11 @@ def stand(done, seconds, guard):
     """Stands before the smuggler until `done`, with the guard held or without; the hits taken meanwhile."""
     before, end, held = len(hits_by(FOE)), time.time() + seconds, 0
     while time.time() < end and not find('You have died') and not done(hits_by(FOE)[before:]):
-        face_foe()
-        if guard and time.time() > held:
-            ex('send_mouse_button', button='Right', duration_ms=3000)
-            held = time.time() + 3.05
+        # One press held to the end, as a player holds it: letting go between two swings lets one through (BG-429).
+        if guard and not held:
+            ex('send_mouse_button', button='Right', duration_ms=int(seconds * 1000))
+            held = 1
+        face_foe(close=not guard)
         time.sleep(.2)
     if not find('You have died'):
         print(console('ai.near 8'), flush=True)  # a foe that stopped: what it thinks (BG-435)
@@ -48,15 +50,18 @@ def stand(done, seconds, guard):
 if __name__ == '__main__':
     to_menu()
     new_game()
+    for line in sys.argv[1:]:
+        print('CONSOLE', line, console(line), flush=True)
     go_through('outside', CAVE, 'into the cave')
     inside = feet()
     key('KeyF')
     foe = until(lambda: nearest(FOE), 20)
     step('the smuggler is there', foe, foe)
     walk(foe[1], 8, 60)
-    step('she attacks on sight', until(lambda: hits_by(FOE) or (n := nearest(FOE)) and n[0] < 3, 30), nearest(FOE))
-    guarded = stand(lambda h: len(h) >= 3, 40, True)
-    step('three hits on a held guard', len(guarded) >= 3, guarded)
+    step('she attacks on sight', until(lambda: hits_by(FOE) or (n := nearest(FOE)) and n[0] < 5, 30, .1), nearest(FOE))
+    guarded = stand(lambda h: sum('Held' in t for _, t in h) >= 3, 25, True)
+    step('three hits on a held guard', sum('Held' in t for _, t in guarded) >= 3, guarded)
+    ex('send_mouse_button', button='Right', duration_ms=50)
     bare = stand(lambda h: False, 120, False)
     step('without a guard the player dies', until(lambda: find('You have died'), 10), bare)
     step('load the most recent save', click('Load the most recent save') and until(in_world, 90), f'at {feet()}')

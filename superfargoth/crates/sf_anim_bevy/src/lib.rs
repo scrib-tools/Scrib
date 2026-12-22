@@ -208,6 +208,9 @@ pub struct AnimDrive {
     pub settles: bool,
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
+    /// The trunk's bend ([`UpdateInputs::aim_pitch`]) and how far the hips sink into the knees with it, m.
+    pub aim_pitch: f32,
+    pub aim_sink: f32,
     /// How much (0-1) of the graph's `BodySway` shows on this character, 1 by default: 0 where it would come into a camera
     /// that sits in the body (first person), and off the feet (`sf_controller_bevy`'s movers). Kept until the host changes it.
     pub sway: f32,
@@ -230,6 +233,8 @@ impl Default for AnimDrive {
             release_feet: false,
             settles: false, // tunables: const (an input at rest, not a setting)
             body_lift: 0.0,
+            aim_pitch: 0.0,
+            aim_sink: 0.0,
             sway: 1.0,
             ground: Vec::new(),
             ik_targets: Vec::new(),
@@ -355,7 +360,8 @@ impl Animator {
             body: body.swaying(drive.sway),
             settles: drive.settles,
             joins,
-            body_lift: drive.body_lift,
+            body_lift: drive.body_lift - drive.aim_sink,
+            aim_pitch: drive.aim_pitch,
             ground: &drive.ground,
             look_target: drive.look_target,
             ik_targets: &drive.ik_targets,

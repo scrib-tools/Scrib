@@ -3,8 +3,8 @@
 # One cheat, the owner's order of 2026-12-22 for the test: the player gets HEALTH through the console after New Game, because a new
 # character does not survive the rats (BG-433, open). A PASS here says nothing about the fight being fair.
 # (The Nerano key of the Thieves Guild needs a trader's tongue: a new character's bribes only make Sovor angrier.)
-#   python bevyrrowind/tools/play/m2.py
-import re, time
+#   python bevyrrowind/tools/play/m2.py [fair] [console line ...]   fair: no extra health. A line e.g. "combat.lean.enabled true": run after New Game, said in the log
+import re, sys, time
 from drive import *
 from m1 import carry_on, facts, new_game, same_world, save_and_quit, to_menu
 import m1, places
@@ -159,10 +159,15 @@ def ride(operator, town):
 
 
 if __name__ == '__main__':
-    print(f'CHEATED RUN: the player gets {HEALTH} health (BG-433 is open)', flush=True)
+    lines, fair = [a for a in sys.argv[1:] if a != 'fair'], 'fair' in sys.argv[1:]
+    how = 'fair' if fair else f'cheated: {HEALTH} health'
+    print(f'RUN ({how}; BG-433 is open)', flush=True)
     to_menu()
     new_game()
-    cheat_health()
+    if not fair:
+        cheat_health()
+    for line in lines:
+        print('CONSOLE', line, console(line), flush=True)
     ride('darvame hleran', 'Balmora')
     enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')
@@ -202,5 +207,5 @@ if __name__ == '__main__':
     save_and_quit()
     carry_on()
     same_world(first)
-    print(f'milestone 2 PASS (cheated: {HEALTH} health)')
+    print(f'milestone 2 PASS ({how})')
     stop()

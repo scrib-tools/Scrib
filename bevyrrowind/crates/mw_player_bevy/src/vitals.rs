@@ -260,7 +260,7 @@ fn return_differences(mut fighters: Query<(&Combatant, &mut CombatSheet)>, mut s
 fn deaths(
     table: Option<Res<StatTableRes>>,
     mut events: MessageReader<StatMessage>,
-    fighters: Query<(Entity, &Combatant, &CombatSheet)>,
+    mut fighters: Query<(Entity, &mut Combatant, &CombatSheet)>,
     mut out: MessageWriter<CombatantDied>,
 ) {
     let Some(health) = table.as_ref().and_then(|t| t.0.role(Role::Health)) else {
@@ -272,11 +272,13 @@ fn deaths(
         if *pool != health {
             continue;
         }
-        let Some((who, combatant, _)) = fighters.iter().find(|(_, _, l)| l.owner == *owner) else { continue };
+        let Some((who, mut combatant, _)) = fighters.iter_mut().find(|(_, _, l)| l.owner == *owner) else { continue };
         // Combat's own death: a hit took its health to 0 this tick and it wrote `CombatantDied`.
         if cause.kind == CauseKind::Combat && combatant.fighter.vitals.health.cur <= 0.0 {
             continue;
         }
+        // Dead to combat from this tick on, not from the next refresh: readers of the message look before it (BG-444).
+        combatant.fighter.vitals.health.cur = 0.0;
         out.write(CombatantDied { who, killer: None });
     }
 }

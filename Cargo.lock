@@ -5210,6 +5210,7 @@ dependencies = [
 name = "mw_boot_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",
@@ -5223,6 +5224,7 @@ dependencies = [
  "mw_script",
  "mw_world",
  "sf_bake",
+ "sf_base",
  "sf_map",
  "sf_map_bake",
  "sf_model",
@@ -10399,6 +10401,7 @@ dependencies = [
  "bevy_ui",
  "bevy_ui_widgets",
  "bevy_window",
+ "log",
  "parley",
  "semver",
  "sf_mods",

@@ -472,3 +472,27 @@ fn a_meal_with_no_effect_shows_the_games_message() {
     assert_eq!(shown[0], super::fizzle_text(&app.world().resource::<ItemRecords>().0, &RecordId::new(INGREDIENT)));
     assert!(shown[0].contains(&name) && !shown[0].contains("%s"), "{shown:?}");
 }
+
+/// Two potions made in play, over the content: each is drunk under its own id.
+#[test]
+fn a_created_potion_can_be_drunk() {
+    let mut app = app(&[]);
+    let db = app.world().resource::<ItemRecords>().0.clone();
+    let effects = db.get::<tes3::esp::Alchemy>(&RecordId::new(RESTORE_HEALTH_POTION)).unwrap().effects.clone();
+    app.insert_resource(crate::created::CreatedRecords::new(db));
+    let screen = screen(&mut app);
+    let mut ids = Vec::new();
+    for name in ["Tonic", "Second"] {
+        let potion = tes3::esp::Alchemy { effects: effects.clone(), ..crate::created_tests::brew(name, 5) };
+        let id = crate::created::get_or_create(app.world_mut(), "ALCH", "potion", &potion).unwrap();
+        app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(id.clone(), 1, Attrs::new()).unwrap();
+        use_from_screen(&mut app, screen, id.as_str());
+        ids.push(id);
+    }
+    run(&mut app, 2);
+    assert_eq!(inventory(&app), [], "both are used up");
+    let sources: Vec<RecordId> = player(&mut app).1.active.sources().iter().map(|i| i.source.record.clone()).collect();
+    assert_eq!(sources, ids);
+    run(&mut app, HZ);
+    assert!(health_of(&mut app).0 > 70.0, "it heals");
+}
