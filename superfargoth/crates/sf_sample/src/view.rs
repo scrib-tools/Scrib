@@ -10,13 +10,14 @@ use sf_level::{MeshData, Shape};
 use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
+use sf_ui::Layer;
 use sf_ui_bevy::ScreenStackRes;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::Usables;
 use crate::people::Standing;
-use crate::{ActiveLevel, Feel, HudPlugin, Look, Player};
+use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, Look, Player};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -34,7 +35,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hang_doors, draw_items, draw_people, hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
     }
 }
 
@@ -119,13 +120,13 @@ fn sky_camera(mut commands: Commands, cameras: Query<Entity, With<PlayerCamera>>
 }
 
 /// A capsule of the mover's own size, with a small box for a face; rebuilt when a tunable changes.
-fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<Entity, With<Skin>>, players: Query<Entity, With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    for part in &old {
-        commands.entity(part).despawn();
-    }
-    for player in &players {
+fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Query<(Entity, &ChildOf), With<Figure>>, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (body, _) in figures.iter().filter(|(_, of)| players.contains(of.parent())) {
+        for (part, _) in old.iter().filter(|(_, of)| of.parent() == body) {
+            commands.entity(part).despawn();
+        }
         let look = grey(&mut materials, sf_level::Material::White.srgb());
-        figure(&mut commands, player, (feel.height, feel.radius), look, &mut meshes);
+        figure(&mut commands, body, (feel.height, feel.radius), look, &mut meshes);
     }
 }
 
@@ -133,6 +134,23 @@ fn draw_people(mut commands: Commands, people: Query<(Entity, &Standing), Added<
     for (entity, Standing { person, .. }) in &people {
         let look = grey(&mut materials, person.material.srgb());
         figure(&mut commands, entity, (person.height, person.radius), look, &mut meshes);
+    }
+}
+
+fn draw_creatures(mut commands: Commands, figures: Query<(Entity, &ChildOf), Added<Figure>>, creatures: Query<&Creature>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, body) in &figures {
+        let Ok(creature) = creatures.get(body.parent()) else { continue };
+        let look = grey(&mut materials, creature.material.srgb());
+        figure(&mut commands, entity, (creature.height, creature.radius), look, &mut meshes);
+    }
+}
+
+/// The weapon as the hits see it: the sheet's segment, as thick as it is swept.
+fn draw_blades(mut commands: Commands, blades: Query<(Entity, &Blade), Added<Blade>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, &Blade(weapon)) in &blades {
+        let (along, thick) = (weapon.b - weapon.a, 2.0 * weapon.radius);
+        let shape = Cuboid::new(thick, thick, along.length() + thick).mesh().build().rotated_by(Quat::from_rotation_arc(Vec3::Z, along.normalize_or(Vec3::Z)));
+        commands.entity(entity).insert((Mesh3d(meshes.add(shape)), grey(&mut materials, sf_level::Material::White.srgb())));
     }
 }
 
@@ -145,10 +163,10 @@ fn figure(commands: &mut Commands, body: Entity, (h, r): (f32, f32), look: MeshM
     });
 }
 
-/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen makes the game wait.
+/// The mouse turns the camera: the window holds the cursor while it has the focus and no screen has a choice to click.
 fn hold_cursor(stack: Res<ScreenStackRes>, mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
     for (window, mut cursor) in &mut windows {
-        let hold = window.focused && !stack.0.pauses_game();
+        let hold = window.focused && stack.0.top(Layer::Menu).is_none();
         if cursor.visible == hold {
             cursor.grab_mode = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
             cursor.visible = !hold;

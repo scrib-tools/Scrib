@@ -2158,6 +2158,7 @@ fn death_screen_fades_in_then_offers_its_entries_and_never_closes_itself() {
     *death_model(&mut ui, root) = DeathScreenModel {
         recent: Some("Quicksave, day 3".into()),
         fade: 1.0,
+        ..DeathScreenModel::default()
     };
     ui.frames(2);
     assert_eq!(display(&ui), Display::Flex);
@@ -2183,6 +2184,24 @@ fn death_screen_fades_in_then_offers_its_entries_and_never_closes_itself() {
     let open = ui.world().resource::<ScreenStackRes>().0.is_open("death");
     assert!(open, "no Back, no timeout (XAG 116)");
     assert!(take_death(&mut ui).is_empty());
+}
+
+/// A game where the dead return offers that instead of what needs saves.
+#[test]
+fn death_screen_offers_what_the_app_says() {
+    let mut ui = Ui::with(|app| {
+        app.init_resource::<DeathChoices>()
+            .add_systems(Update, collect_death.after(ScreenSystems::Sync));
+    });
+    let model = DeathScreenModel { fade: 1.0, offers: vec![DeathChoice::Respawn], ..DeathScreenModel::default() };
+    let root = ui.open("death", DeathScreen::new(model));
+    ui.frames(2);
+    let parts = ui.world().get::<DeathScreenParts>(root).unwrap();
+    assert_eq!(parts.order(), [DeathChoice::Respawn]);
+    let entry = parts.entry(DeathChoice::Respawn).unwrap();
+    assert_eq!((ui.text_of(entry).as_str(), ui.focus()), ("Come back", Some(entry)));
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_death(&mut ui), [DeathChoice::Respawn]);
 }
 
 /// The demo screens plus a modal dialog.

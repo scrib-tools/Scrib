@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Sample: a post to practise on and a creature that sees, hunts and strikes; dying and coming back, all in text files. A weapon's path can come from a text file (`sf_combat`).
 - 2026-12-23 Your own swings do the same: with a dagger or a short sword the step toward the foe goes on to where that blade lands, before it stopped at a longsword's distance (BG-455).
 - 2026-12-23 People fight at the distance of the weapon they hold: someone with a dagger steps in close, before they swung at the air from where a longsword would reach (BG-454).
 - 2026-12-23 People and creatures can be locked on to, and swings turn to the foe in front: before, only training dummies could (BG-436). A guard now faces the foe you are locked on to and holds.

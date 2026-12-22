@@ -61,3 +61,12 @@ fn a_charged_row_takes_the_heavy_floor_and_the_floor_is_live() {
     let w = telegraph("t", &table(vec![row("light2", Some(TokenKind::Charged))]), &s, &floors);
     assert!(matches!(&w[..], [SheetWarning::TelegraphBelowFloor { floor_s, .. }] if close(*floor_s, 0.5)), "{w:?}");
 }
+
+#[test]
+fn a_chain_naming_a_move_the_sheet_lacks_warns() {
+    let s = sheet(SHEET);
+    let mut first = row("roll", None);
+    first.chain = vec![("roll".into(), 1.0, false), ("nope".into(), 1.0, false)];
+    let w = telegraph("bandit", &table(vec![first]), &s, &TelegraphFloors::default());
+    assert_eq!(w, [SheetWarning::MoveMissing { tactics: "bandit".into(), mov: "nope".into() }]);
+}

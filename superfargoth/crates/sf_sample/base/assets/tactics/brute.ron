@@ -1,0 +1,13 @@
+// How one with the moveset `sheet` picks its moves (fields: superfargoth/crates/sf_combat/src/npc.rs `Tactics`, `TacticRow`). One
+// more way to pick is one more file here; one table per moveset. `geometry`: how far a move moves its body, how far its weapon
+// reaches from its middle (meters) and how wide it covers (degrees): from there it attacks, else it comes closer. `token`: only so
+// many attack the same one at once (`combat.npc.tokens.*`). `weight`: how often it is picked beside the others.
+(
+    sheet: "brute",
+    skill: 0.3,
+    geometry: (travel_m: 0.0, sweep_m: 1.2, arc_deg: 80.0),
+    rows: [
+        (move: "swipe", token: Some(Melee), weight: 2.0, cooldown_s: 1.0),
+        (move: "slam", token: Some(Melee), weight: 1.0, cooldown_s: 4.0),
+    ],
+)
