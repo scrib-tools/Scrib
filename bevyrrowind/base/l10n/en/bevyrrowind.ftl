@@ -338,6 +338,7 @@ inventory-verb-hold = Hold
 inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
+inventory-verb-read = Read
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all

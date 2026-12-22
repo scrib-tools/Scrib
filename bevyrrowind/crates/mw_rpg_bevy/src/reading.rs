@@ -23,8 +23,9 @@ use sf_records::RecordId;
 use sf_rpg::PlayerId;
 use sf_script_bevy::{PLAYER, ScriptPlacements, ScriptSlot};
 use sf_ui::{ImageRef, UiRegistry};
-use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiPart, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::ScreenSystems;
+use sf_ui_screens::widgets::part;
 use sf_vfs::VfsPath;
 use sf_world::PlacementId;
 use tes3::esp::{Book, BookType};
@@ -153,7 +154,6 @@ fn open_text(
     let paper = if record.data.book_type == BookType::Scroll { "sf-reading-scroll" } else { "sf-reading-book" };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
     let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
-    let part = |name: &'static str| (Name::new(name), UiPart(name));
     commands.spawn((
         UiScreenRoot(READING.into()),
         OpenText(ask),

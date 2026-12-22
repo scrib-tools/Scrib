@@ -3428,6 +3428,42 @@ fn carry_held_use_repeats_on_its_stack_only() {
     }
 }
 
+/// A use that opens a screen over the bag (a book's page) covers the pressed cell: its release never arrives, and the use
+/// must not come again when that screen closes.
+#[test]
+fn a_held_use_ends_when_another_screen_covers_the_bag() {
+    use bevy_ecs::message::Messages;
+    use sf_ui_inventory::Verb;
+    let mut ui = Ui::new();
+    ui.world_mut().resource_mut::<InventoryGridStyle>().repeat = [0.0, 0.0];
+    let root = open_carry(&mut ui, 40);
+    ui.frames(3);
+    let seen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.visible().to_vec();
+    let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+    let stack = seen.into_iter().find(|s| screen.primary(*s).is_some_and(|v| v.verb == Verb::Use)).unwrap();
+    let cell = ui.world().get::<InventoryParts>(root).unwrap().cell_of(stack).unwrap();
+    ui.world_mut().entity_mut(cell).insert(bevy_ui::Pressed);
+    ui.world_mut().trigger(Activate { entity: cell });
+    ui.world_mut().resource_scope(|world, mut open: Mut<ScreenStackRes>| {
+        open.0.push(&world.resource::<UiRegistryRes>().0, "journal").unwrap();
+    });
+    ui.frames(2);
+    ui.world_mut().resource_mut::<ScreenStackRes>().0.close("journal");
+    ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+    ui.frames(3);
+    let again = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().filter(|e| matches!(e.intent, InventoryIntent::Use(_))).count();
+    assert_eq!(again, 0);
+}
+
+/// A part that knows no theme gets its name as its class.
+#[test]
+fn a_bare_part_is_styled_by_its_name() {
+    let mut ui = Ui::new();
+    let bare = ui.world_mut().spawn(sf_ui_bevy::UiPart("zorp-page")).id();
+    ui.frames(1);
+    assert_eq!(ui.world().get::<sf_ui_css::UiClass>(bare), Some(&sf_ui_css::UiClass::new("zorp-page")));
+}
+
 /// The last piece used while the input is still held: the focus goes to the stack now at its place, and that one is not used.
 #[test]
 fn carry_held_use_stops_when_the_stack_is_empty() {
