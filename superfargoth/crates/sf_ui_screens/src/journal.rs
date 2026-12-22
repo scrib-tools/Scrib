@@ -11,6 +11,7 @@
 //! Game data comes through a [`JournalSource`] resource ([`JournalUiPlugin`] is generic over
 //! it). "New" markers clear when the player leaves a spread (turns the page, opens something
 //! else); every change of the seen state goes out as [`JournalSeenChanged`] for the profile.
+//! While a quest that can be followed is open, a button under the list follows it or stops ([`TrackAsked`]).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition};
 use bevy_ui_widgets::{Activate, ScrollArea};
+use sf_rpg::tracked::TrackCommand;
 use sf_rpg::{RecordId, WorldRpg};
 use sf_rpg_ui::{
     Block, BlockStyle, BookContent, JournalCtx, JournalLabels, JournalScreen, JournalSeen,
@@ -46,7 +48,26 @@ use crate::{ScreenSystems, screen_of};
 pub trait JournalSource: Resource {
     fn world(&self) -> &WorldRpg;
     fn labels(&self) -> &dyn JournalLabels;
+
+    /// The quest the player follows (quests.md "Tracked quest").
+    fn tracked(&self) -> Option<&RecordId> {
+        None
+    }
+
+    /// Whether `quest` is the one followed, or one with it to the player ([`sf_rpg::tracked::QuestNames`]).
+    fn is_tracked(&self, quest: &RecordId) -> bool {
+        self.tracked() == Some(quest)
+    }
+
+    /// Whether the player may follow `quest` now. The default offers no quest: a game that keeps none shows no button.
+    fn can_track(&self, _quest: &RecordId) -> bool {
+        false
+    }
 }
+
+/// The player asks to follow a quest, or none; the game applies it.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TrackAsked(pub TrackCommand);
 
 /// The journal screen for a [`JournalSource`] `R` (after [`crate::SfScreensPlugin`]).
 pub struct JournalUiPlugin<R>(PhantomData<fn() -> R>);
@@ -60,6 +81,7 @@ impl<R> Default for JournalUiPlugin<R> {
 impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
     fn build(&self, app: &mut App) {
         app.add_message::<JournalSeenChanged>()
+            .add_message::<TrackAsked>()
             .add_observer(on_journal_button)
             .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn))
             .add_systems(Update, journal_input.in_set(ScreenSystems::Input))
@@ -92,6 +114,8 @@ pub enum JournalIntent {
     QuestFilter(QuestFilter),
     Letter(Option<String>),
     MarkAllSeen,
+    /// Goes out as [`TrackAsked`].
+    Track(TrackCommand),
 }
 
 /// On a screen root: the journal.
@@ -151,6 +175,18 @@ struct IndexKey {
     topics: u64,
     letter: Option<String>,
     content: BookContent,
+    tracked: Option<RecordId>,
+}
+
+/// A row of the side list, as shown.
+#[allow(clippy::struct_excessive_bools)] // independent marks, each a class
+struct RowView {
+    version: u64,
+    name: String,
+    new: bool,
+    finished: bool,
+    selected: bool,
+    tracked: bool,
 }
 
 /// The journal's parts.
@@ -165,7 +201,9 @@ pub struct JournalParts {
     letters: KeyedChildren<String>,
     letters_box: Entity,
     rows: KeyedChildren<RecordId>,
-    row_shown: HashMap<RecordId, (u64, bool)>,
+    /// Row version, selected, tracked.
+    row_shown: HashMap<RecordId, (u64, bool, bool)>,
+    track: Entity,
     rows_for: Option<JournalPanel>,
     index_seen: Option<IndexKey>,
     made_for: Option<MadeFor>,
@@ -197,6 +235,11 @@ impl JournalParts {
 
     pub fn prev_button(&self) -> Entity {
         self.prev
+    }
+
+    /// Follows the open quest, or stops; hidden while no quest that can be followed is open.
+    pub fn track_button(&self) -> Entity {
+        self.track
     }
 }
 
@@ -410,6 +453,8 @@ pub(crate) fn spawn_journal(
                 ChildOf(side),
             ))
             .id();
+        let (track, _) = spawn_button(&mut commands, Some(side), "sf-journal-track", "", &colors);
+        commands.entity(track).entry::<Node>().and_modify(|mut n| n.display = Display::None);
         commands.entity(root).insert(JournalParts {
             bodies,
             right_page,
@@ -421,6 +466,7 @@ pub(crate) fn spawn_journal(
             letters_box,
             rows: KeyedChildren::new(list),
             row_shown: HashMap::new(),
+            track,
             rows_for: None,
             index_seen: None,
             made_for: None,
@@ -506,7 +552,8 @@ pub(crate) fn layout_journal<R: JournalSource>(
     mut nodes: Query<&mut Node>,
     mut measure: RichTextMeasure,
     theme: Res<RichTextTheme>,
-    mut seen_out: MessageWriter<JournalSeenChanged>,
+    labels: Res<ScreenLabels>,
+    (mut seen_out, mut track_out): (MessageWriter<JournalSeenChanged>, MessageWriter<TrackAsked>),
 ) {
     let Some(source) = source else {
         return;
@@ -566,7 +613,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
                 paginator: &paginator,
             };
             let refresh = fresh || source.is_changed() || theme_changed;
-            apply_journal(entity, ui, pages, refresh, &ctx, &mut seen_out);
+            apply_journal(entity, ui, pages, refresh, &ctx, &mut seen_out, &mut track_out);
             parts.made_for = if paginator.measure.incomplete() {
                 None // fonts still loading: measure again next frame
             } else {
@@ -619,7 +666,7 @@ pub(crate) fn layout_journal<R: JournalSource>(
             show(&mut node, ui.screen.pages_per_spread() == 2);
         }
 
-        sync_index(&mut commands, ui, parts, &colors, &mut nodes);
+        sync_index(&mut commands, ui, parts, &*source, &labels, &colors, &mut nodes);
     }
 }
 
@@ -632,6 +679,7 @@ fn apply_journal(
     refresh: bool,
     ctx: &JournalCtx<'_>,
     seen_out: &mut MessageWriter<JournalSeenChanged>,
+    track_out: &mut MessageWriter<TrackAsked>,
 ) {
     if !ui.opened {
         ui.screen.set_pages_per_spread(pages);
@@ -669,6 +717,9 @@ fn apply_journal(
                 ui.screen.set_letter(letter.as_deref());
             }
             JournalIntent::MarkAllSeen => ui.screen.mark_all_seen(ctx),
+            JournalIntent::Track(command) => {
+                track_out.write(TrackAsked(command));
+            }
         }
     }
     if seen_before.is_some_and(|s| s != *ui.screen.seen()) {
@@ -785,6 +836,8 @@ fn sync_index(
     commands: &mut Commands,
     ui: &mut JournalUi,
     parts: &mut JournalParts,
+    source: &impl JournalSource,
+    labels: &ScreenLabels,
     colors: &ScreenColors,
     nodes: &mut Query<&mut Node>,
 ) {
@@ -794,6 +847,7 @@ fn sync_index(
         topics: ui.screen.topic_model().version(),
         letter: ui.screen.letter().map(str::to_owned),
         content: ui.screen.content().clone(),
+        tracked: source.tracked().cloned(),
     };
     if parts.index_seen.as_ref() == Some(&key) {
         return;
@@ -813,6 +867,7 @@ fn sync_index(
         parts.rows_for = Some(ui.panel);
     }
     let content = ui.screen.content().clone();
+    sync_track(commands, &content, parts.track, source, labels, colors, nodes);
     if topics {
         let tabs = ui.screen.tabs().to_vec();
         let current = ui.screen.letter().map(str::to_owned);
@@ -849,13 +904,14 @@ fn sync_index(
             &keys,
             |id| {
                 let row = model.get(id)?;
-                Some((
-                    model.row_version(id)?,
-                    row.name.clone(),
-                    row.new,
-                    false,
-                    content == BookContent::Topic(id.clone()),
-                ))
+                Some(RowView {
+                    version: model.row_version(id)?,
+                    name: row.name.clone(),
+                    new: row.new,
+                    finished: false,
+                    selected: content == BookContent::Topic(id.clone()),
+                    tracked: false,
+                })
             },
             |id| JournalIntent::Open(BookContent::Topic(id.clone())),
             colors,
@@ -869,13 +925,15 @@ fn sync_index(
             &keys,
             |id| {
                 let row = model.get(id)?;
-                Some((
-                    model.row_version(id)?,
-                    row.name.clone(),
-                    row.new,
-                    row.finished,
-                    content == BookContent::Quest(id.clone()),
-                ))
+                let tracked = source.is_tracked(id);
+                Some(RowView {
+                    version: model.row_version(id)?,
+                    name: if tracked { labels.tracked.replace("{quest}", &row.name) } else { row.name.clone() },
+                    new: row.new,
+                    finished: row.finished,
+                    selected: content == BookContent::Quest(id.clone()),
+                    tracked,
+                })
             },
             |id| JournalIntent::Open(BookContent::Quest(id.clone())),
             colors,
@@ -883,12 +941,36 @@ fn sync_index(
     }
 }
 
-/// Keyed rows of the side list; a row redraws when its row version or selection changes.
+/// The track button of the quest `content` shows; hidden for one that cannot be followed, and for the diary and topics.
+fn sync_track(
+    commands: &mut Commands,
+    content: &BookContent,
+    button: Entity,
+    source: &impl JournalSource,
+    labels: &ScreenLabels,
+    colors: &ScreenColors,
+    nodes: &mut Query<&mut Node>,
+) {
+    let open = match content {
+        BookContent::Quest(id) => Some((id, source.is_tracked(id))).filter(|(id, tracked)| *tracked || source.can_track(id)),
+        _ => None,
+    };
+    if let Ok(mut node) = nodes.get_mut(button) {
+        show(&mut node, open.is_some());
+    }
+    if let Some((id, tracked)) = open {
+        let (command, text) = if tracked { (TrackCommand::Untrack, &labels.untrack) } else { (TrackCommand::Track(id.clone()), &labels.track) };
+        commands.entity(button).insert(JournalButton(JournalIntent::Track(command)));
+        relabel(commands, button, text.clone(), colors.text);
+    }
+}
+
+/// Keyed rows of the side list; a row redraws when its row version, selection or tracking changes.
 fn sync_rows(
     commands: &mut Commands,
     parts: &mut JournalParts,
     keys: &[RecordId],
-    row: impl Fn(&RecordId) -> Option<(u64, String, bool, bool, bool)>,
+    row: impl Fn(&RecordId) -> Option<RowView>,
     intent: impl Fn(&RecordId) -> JournalIntent,
     colors: &ScreenColors,
 ) {
@@ -901,18 +983,19 @@ fn sync_rows(
         });
     parts.row_shown.retain(|k, _| keys.contains(k));
     for id in keys {
-        let (Some(entity), Some((version, name, new, finished, selected))) =
+        let (Some(entity), Some(RowView { version, name, new, finished, selected, tracked })) =
             (parts.rows.get(id), row(id))
         else {
             continue;
         };
-        if parts.row_shown.get(id) == Some(&(version, selected)) {
+        let shown = (version, selected, tracked);
+        if parts.row_shown.get(id) == Some(&shown) {
             continue;
         }
-        parts.row_shown.insert(id.clone(), (version, selected));
+        parts.row_shown.insert(id.clone(), shown);
         commands.entity(entity).insert(classes(
             "sf-journal-row",
-            &[("new", new), ("finished", finished), ("selected", selected)],
+            &[("new", new), ("finished", finished), ("selected", selected), ("tracked", tracked)],
         ));
         let color = if new {
             colors.new

@@ -53,7 +53,7 @@ use sf_ui_bevy::{
 };
 use sf_ui_screens::{
     DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource, JournalUi,
-    JournalUiPlugin, ScreenSystems, SfScreensPlugin,
+    JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world_bevy::StreamCell;
@@ -332,6 +332,8 @@ pub struct Rpg {
     crime: crime_hooks::CrimeHooks,
     /// Merchant purses on the game clock, saved as `sf/services` (`mw_saves_bevy`).
     pub services: WorldServices,
+    /// The quest the host player follows ([`crate::quest_track`]), saved as `sf/quests` (`mw_saves_bevy`).
+    pub quests: sf_rpg::tracked::PlayerQuests,
     /// Open trade sessions, by id and player (not saved: staged items never moved).
     sessions: ServiceSessions,
     /// Service events for the screens since the last [`Rpg::take_service_events`].
@@ -372,6 +374,11 @@ pub struct Rpg {
 }
 
 impl Rpg {
+    /// The journal's quests and their names.
+    pub fn journal_db(&self) -> &mw_rpg::MwJournalDb {
+        &self.content.dialogue.journal
+    }
+
     /// The stats the showcase checks file tests, lowercase ids: what the talk lab's raise key
     /// lifts (DJ-11).
     pub fn lab_skills(&self) -> &[String] {
@@ -640,6 +647,18 @@ impl JournalSource for Rpg {
     fn labels(&self) -> &dyn JournalLabels {
         self
     }
+
+    fn tracked(&self) -> Option<&RecordId> {
+        self.quests.tracked()
+    }
+
+    fn is_tracked(&self, quest: &RecordId) -> bool {
+        self.quests.is_tracked(quest, self.journal_db())
+    }
+
+    fn can_track(&self, quest: &RecordId) -> bool {
+        sf_rpg::tracked::can_track(quest, &self.state.world, self.journal_db())
+    }
 }
 
 /// Journal labels: quest names from the journal's name INFO, topic names from DIAL, dates from the calendar.
@@ -744,6 +763,7 @@ impl Rpg {
             ai_pushes: Vec::new(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
+            quests: sf_rpg::tracked::PlayerQuests::default(),
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
@@ -1405,7 +1425,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     look::add(app);
     words::add(app);
     register_tunables(app);
-    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<Rpg>::default()))
+    app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, JournalUiPlugin::<Rpg>::default()))
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
@@ -1449,6 +1469,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     travel::add(app);
     pin::add(app);
     walk_away::add(app);
+    crate::quest_track::add(app);
     // The Morrowind theme over the stock screens (content: the builtin mod's sheet).
     mw_boot_bevy::ui_theme::add(app);
 }
