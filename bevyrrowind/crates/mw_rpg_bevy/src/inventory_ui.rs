@@ -160,6 +160,7 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::dialogue::trade_screen::add(app);
     crate::item_use::add(app);
     crate::alchemy::add(app);
+    crate::alchemy_screen::add(app);
     crate::feel::add(app);
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);

@@ -24,7 +24,7 @@ use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_log::{info, warn};
 use mw_crafting::alchemy::{self, EffectArg, EffectUse, MIN_INGREDIENTS, PotionIn, PotionOut, SLOTS, Tools};
 use mw_crafting::brewing::{Brewing, POTION};
-use mw_effects::effect_label;
+use mw_effects::{effect_label, flag};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
 use mw_stats::attr;
 use mw_walkers_bevy::physics::Dead;
@@ -248,6 +248,21 @@ impl Brewer<'_, '_> {
         self.skill().zip(wort).is_some_and(|((alchemy, ..), wort)| alchemy::revealed(index, alchemy, wort))
     }
 
+    /// The effects of `ingredient` the player can tell, `None` for one they cannot (`effectsDescription` 606-634: one
+    /// more for each step of `fWortChanceValue`).
+    #[allow(clippy::cast_precision_loss, reason = "four effects")]
+    pub(crate) fn known_effects(&self, ingredient: &Ingredient) -> Vec<Option<EffectUse>> {
+        let Some(fx) = &self.effects else { return Vec::new() };
+        let wort = self.stats.as_ref().map(|s| s.gmst.wort_chance_value);
+        let steps = self.skill().zip(wort).map(|((alchemy, ..), wort)| (alchemy, wort));
+        (0..ingredient.data.effects.len())
+            .filter_map(|i| {
+                let key = alchemy::effect_at(&fx.0, ingredient, i)?;
+                Some(steps.is_some_and(|(alchemy, wort)| alchemy >= wort * (i + 1) as f32).then_some(key))
+            })
+            .collect()
+    }
+
     /// An effect in the game's words, with the skill or attribute it works on.
     pub(crate) fn effect_name(&self, key: EffectUse) -> String {
         let (db, l) = (self.db(), self.words());
@@ -265,6 +280,12 @@ impl Brewer<'_, '_> {
             Some(stat) => say(l, "magic-effect-stat", &[("effect", effect.into()), ("stat", stat.into())]),
             None => effect,
         }
+    }
+
+    /// Whether the effect has a strength and a time worth telling.
+    pub(crate) fn measured(&self, key: EffectUse) -> (bool, bool) {
+        let info = self.effects.as_ref().and_then(|fx| fx.0.info(key.effect));
+        info.map_or((false, false), |i| (!i.has(flag::NO_MAGNITUDE), !i.has(flag::NO_DURATION)))
     }
 
     /// What `brew` would make with the bag as it is now.
@@ -305,10 +326,10 @@ impl Brewer<'_, '_> {
     }
 }
 
-/// An [`AlchemyOpen`] of the host player starts an empty session.
+/// An [`AlchemyOpen`] of the host player starts an empty session; one that is open goes on (Use repeats while held).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn open_session(mut asks: MessageReader<AlchemyOpen>, mut session: ResMut<AlchemySession>) {
-    if asks.read().any(|a| a.player == PlayerId::HOST) {
+    if asks.read().any(|a| a.player == PlayerId::HOST) && session.open.is_none() {
         session.open = Some(Brew { count: 1, ..Brew::default() });
     }
 }

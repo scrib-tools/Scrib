@@ -1,6 +1,6 @@
 # Crafting adapter: Morrowind alchemy, enchanting, soul gems, recharge and spellmaking on `sf_crafting`
 
-Status: spec written 2026-11-10; the alchemy rules (A1) are built, nothing in the game uses them yet. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
+Status: spec written 2026-11-10; alchemy is built (rules A1, host and screen A2), off until the owner has seen it. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
 (`CraftSession`, `CraftRules`, created records). Also [effects-adapter.md](effects-adapter.md) (`SourceDef`,
 `mw_effects::{effect_cost, spell_cost}`, `MwEffectGmst`), [services-adapter.md](services-adapter.md) (offers
 `mw.spellmaking` 0x08000 and `mw.enchanting` 0x10000 are `Custom` there and are filled here; `BarterTerms`,
@@ -78,14 +78,19 @@ and are as below. The shown chance is the true share of the 100 rolls (`floor(f)
 `clamp(f, 0, 100)`. An effect without an MGEF record or base cost is left out where OpenMW throws. The look comes from
 the potion's name, weight, value and effects; the list of looks is the caller's (content).
 
-**As built (A2, host only, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/alchemy.rs`:
+**As built (A2, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/alchemy.rs`:
 Use on any tool in the bag writes `AlchemyOpen` (refused while an actor is hostile to the player), `AlchemyRequest` (`Fill`,
 `Clear`, `Name`, `Count`, `Brew`, `Close`) changes `AlchemySession`, `Brewer::plan` says what it would make, `AlchemyEvent` is the
-answer. **No screen yet**, so it is off: `alchemy.enabled`; the bag's "Mix" verb names that switch (`VerbRow::needs`).
+answer. Off (`alchemy.enabled`) until the owner has seen it; the bag's "Mix" verb names that switch (`VerbRow::needs`).
 Looks and sounds: `base/records/brewing.ron` (`mw.brewing`). Choices: nothing in common is refused, uses nothing up and is
 told before a missing name; the suggested name is the first effect the brewer can tell, else a neutral word, so it gives no
 hidden effect away; a typed name stays when the ingredients change. The rolls count the tries as well as the tick, because
 an open screen stops the tick. The session types of crafting.md (`CraftSession`, `CraftRules`) are deferred.
+The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines, name, amount, Make, Close) with the host
+`mw_rpg_bevy/src/alchemy_screen.rs`. Leaving it by any way ends the session. Choices: the list is by name and shows each
+ingredient's effects the player can tell; one that shares such an effect with a staged one is marked, one that shares an
+unknown effect is not (it would give it away); Brew cannot be pressed while something is missing, the line beside it says
+what; the tools are not shown.
 
 Layout: 4 ingredient slots (a second ingredient of one record is rejected, `alchemy.cpp` 469-471), 4 tool slots by type
 MortarPestle 0, Alembic 1, Calcinator 2, Retort 3 (`loadappa.hpp` 28-34; only Mortar required, `getReadyStatus` 528-543),

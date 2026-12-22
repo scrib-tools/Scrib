@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use mw_crafting::brewing::{BREWING_KIND, Brewing, POTION};
 use mw_game_core::player::{HOST_KEY, PlayerCharacter};
@@ -13,6 +14,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
+use sf_ui_screens::InventoryOutcome;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use tes3::esp::{
     Alchemy, Apparatus, ApparatusData, ApparatusType, EffectId, Ingredient, IngredientData, MagicEffect, MagicEffectData,
@@ -60,6 +62,11 @@ pub(crate) fn content() -> Arc<RecordDb> {
 
 /// `items` in the bag and brewing switched on.
 pub(crate) fn app(items: &[(&str, u32)]) -> App {
+    app_with(items, |_| {})
+}
+
+/// [`app`], with `extra` after its plugins.
+pub(crate) fn app_with(items: &[(&str, u32)], extra: impl FnOnce(&mut App)) -> App {
     let db = content();
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin))
@@ -73,6 +80,7 @@ pub(crate) fn app(items: &[(&str, u32)]) -> App {
     app.insert_resource(rpg).insert_resource(CreatedRecords::new(db.clone())).insert_resource(ItemRecords(db));
     crate::item_use::add(&mut app);
     crate::alchemy::add(&mut app);
+    extra(&mut app);
     switch(&mut app, true);
     app.update();
     app.update();
@@ -278,6 +286,36 @@ fn closing_keeps_the_bag_unchanged() {
     stage(&mut app, &[LEAF, ROOT]);
     ask(&mut app, AlchemyRequest::Close);
     assert_eq!((bag(&app), &app.world().resource::<AlchemySession>().open), (before, &None));
+}
+
+/// Somebody fighting the player: no session, and the bag is told why. Once they are dead it opens.
+#[test]
+fn no_brewing_while_an_enemy_fights_the_player() {
+    use sf_ai::{HostileReason, PerceptTarget};
+    use sf_ai_bevy::{AiActor, AiHostilities};
+    let mut app = app_with(&[(MORTAR, 1)], |app| _ = app.init_resource::<AiHostilities>());
+    let key = sf_rpg::ActorKey(7);
+    let enemy = app.world_mut().spawn(AiActor(key)).id();
+    let now = sf_ai::PerceptClock { tick: 0, tick_s: 1.0 / 60.0 };
+    let cfg = sf_ai_bevy::AiCombatConfig::default().0;
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(key).add(PerceptTarget::Player(HOST_KEY), HostileReason::Script, now, &cfg);
+    use_item(&mut app, MORTAR);
+    assert_eq!(app.world().resource::<AlchemySession>().open, None);
+    let mut door = SystemState::<crate::alchemy::AlchemyDoor>::new(app.world_mut());
+    let refused = InventoryOutcome::Refused("alchemy-refuse-combat".into());
+    assert_eq!(door.get_mut(app.world_mut()).unwrap().open(PlayerId::HOST), refused);
+    app.world_mut().entity_mut(enemy).insert(mw_walkers_bevy::physics::Dead);
+    use_item(&mut app, MORTAR);
+    assert!(app.world().resource::<AlchemySession>().open.is_some());
+}
+
+/// Holding Use asks again and again: what is staged stays.
+#[test]
+fn using_the_mortar_again_goes_on_with_the_open_session() {
+    let mut app = app(&[(MORTAR, 1), (LEAF, 1)]);
+    stage(&mut app, &[LEAF]);
+    use_item(&mut app, MORTAR);
+    assert_eq!(app.world().resource::<AlchemySession>().open.as_ref().unwrap().slots.len(), 1);
 }
 
 /// The shipped row: the bag offers Use on a tool only while brewing is switched on.

@@ -7,6 +7,9 @@ pub mod bash;
 pub mod alchemy;
 #[cfg(test)]
 mod alchemy_tests;
+pub mod alchemy_screen;
+#[cfg(test)]
+mod alchemy_screen_tests;
 pub mod body_loot;
 pub mod breakable;
 pub mod cast;

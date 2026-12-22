@@ -42,9 +42,7 @@ pub struct MagicOpen;
 /// Registers the host (without effects nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<MagicOpen>().add_message::<PickSpell>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    add_screens(app);
     let ready = resource_exists::<UiRegistryRes>
         .and_then(resource_exists::<ScreenStackRes>)
         .and_then(resource_exists::<MwStats>)
@@ -59,6 +57,13 @@ pub fn add(app: &mut App) {
         )
             .run_if(ready),
     );
+}
+
+/// The game's own screens, known to the UI (again: the same ones).
+pub(crate) fn add_screens(app: &mut App) {
+    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+        registry.0.extend_screens(&screens());
+    }
 }
 
 /// The screens of [`FILE`].

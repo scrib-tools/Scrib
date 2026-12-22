@@ -60,6 +60,8 @@
   patch(kind: "ui.feel", id: "inventory.take_off", set: { "sound": "Item Misc Down" }),
   patch(kind: "ui.feel", id: "inventory.use", set: { "sound": "Drink" }),
   define(kind: "ui.feel", id: "inventory.use.ingredient", value: (sound: Some("Swallow"))),
+  // A tool of the alchemist, taken out to brew with (OpenMW ca5e2576 apps/openmw/mwclass/apparatus.cpp 68-72).
+  define(kind: "ui.feel", id: "inventory.use.apparatus", value: (sound: Some("Item Apparatus Up"))),
   patch(kind: "ui.feel", id: "inventory.drop", set: { "sound": "Item Misc Down" }),
   patch(kind: "ui.feel", id: "inventory.refuse", set: { "sound": "Repair Fail", "volume": 0.6 }),
   define(kind: "ui.feel", id: "inventory.equip.armor.light", value: (sound: Some("Item Armor Light Up"))),
