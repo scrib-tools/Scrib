@@ -96,7 +96,11 @@ fn swing(world: &World, id: PlacementId) -> bool {
 
 /// The rest state the overlay holds for `id`, if it decodes.
 fn saved_rest(world: &World, id: PlacementId) -> Option<DoorState> {
-    let overlay = world.get_resource::<WorldOverlay>()?;
+    rest_in(world.get_resource::<WorldOverlay>()?, id)
+}
+
+/// As [`saved_rest`], for a system.
+pub(crate) fn rest_in(overlay: &WorldOverlay, id: PlacementId) -> Option<DoorState> {
     let overlay = overlay.0.read().unwrap_or_else(PoisonError::into_inner);
     DoorState::from_rest_bytes(overlay.state(id, DOOR_STATE_OWNER)?)
 }
@@ -308,12 +312,14 @@ impl PlacementSpawner for DoorHook {
     }
 }
 
-/// Each toggle of a resident swing door into its overlay blob (module docs). Locks the overlay
+/// Each toggle of a resident swing door, or of one the host made itself (listed in [`DoorBodies`]: a level's gate),
+/// into its overlay blob (module docs). Locks the overlay
 /// once, and only on a frame with a toggle to write.
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn save_rest(
     mut changed: MessageReader<DoorChanged>,
     swing: Res<SwingDoors>,
+    bodies: Res<DoorBodies>,
     doors: Res<Doors>,
     overlay: Option<Res<WorldOverlay>>,
     reset: Option<Res<OverlayReset>>,
@@ -324,7 +330,7 @@ pub(crate) fn save_rest(
     };
     let mut rests = changed
         .read()
-        .filter(|c| swing.get(c.0.placement).is_some())
+        .filter(|c| swing.get(c.0.placement).is_some() || bodies.contains(c.0.placement))
         .filter_map(|c| doors.get(c.0.placement).map(|d| (c.0.placement, d.state.rest_bytes())))
         .peekable();
     if rests.peek().is_none() {

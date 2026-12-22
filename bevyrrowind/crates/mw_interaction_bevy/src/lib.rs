@@ -83,6 +83,8 @@
 //!   with the sit and snuff switches still winning; the host rebuilds it at load
 //!   ([`data::insert_records`]) and on a dev record reload ([`data::rebuild`]), and each change
 //!   re-indexes the residents whose def changed.
+//! - **Links** ([`links`], `IN34`): a lever's use on another object: the names of the world's references, and the uses
+//!   that wait for an object which is not loaded, in the overlay (owner `link`).
 //! - **Reset** ([`reset`], `IN15b`): the world's `OverlayReset` follows the game clock and the
 //!   `world.reset.*` tunables; door, light and damage states saved to the overlay are stamped
 //!   (`State`, `Broken`), so a cell loading after their window brings them back as authored.
@@ -102,6 +104,7 @@ pub mod held;
 pub mod index;
 pub mod input;
 pub mod light;
+pub mod links;
 pub mod material;
 pub mod noise;
 pub mod object_states;
@@ -278,6 +281,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         );
     noise::add(app);
     object_states::add(app);
+    links::add(app);
     debris::add(app);
     reset::add(app);
 }
