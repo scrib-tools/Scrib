@@ -458,6 +458,7 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
             Ok(()) => info!("main menu: new game from baseline"),
             Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
         }
+        mw_rpg_bevy::dialogue::start_calendar(world);
         if let Some(identity) = identity
             && let Err(e) = mw_rpg_bevy::stats::apply_identity(world, HOST_KEY, identity)
         {

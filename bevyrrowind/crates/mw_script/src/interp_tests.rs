@@ -170,6 +170,21 @@ impl Host for Recorder {
         self.log.push("pc_traveling".into());
         Some(true)
     }
+    /// Answers `GetDeadCount` (3) and `OnDeath` (1) when `stats` is on, like `crime`.
+    fn dead_count(&mut self, base: &Ident) -> Option<i32> {
+        if !self.stats {
+            return None;
+        }
+        self.log.push(format!("dead_count {}", base.key));
+        Some(3)
+    }
+    fn on_death(&mut self, target: &Target) -> Option<bool> {
+        if !self.stats {
+            return None;
+        }
+        self.log.push(format!("on_death {target:?}"));
+        Some(true)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         if self.stats {
             self.log.push(format!("show_map {prefix:?}"));

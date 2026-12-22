@@ -573,6 +573,12 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn pc_traveling(&mut self) -> Option<bool> {
         self.inner.pc_traveling()
     }
+    fn dead_count(&mut self, base: &Ident) -> Option<i32> {
+        self.inner.dead_count(base)
+    }
+    fn on_death(&mut self, target: &Target) -> Option<bool> {
+        self.inner.on_death(target)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }

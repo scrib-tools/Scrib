@@ -10,7 +10,7 @@ use bevy_transform::components::Transform;
 use sf_character::{CharacterState, OutfitKey};
 use sf_anim::Trs;
 use sf_anim_bevy::{PhysicsPose, PoseAtRest};
-use sf_character_bevy::death::{DEATH_STATE_OWNER, DeathFact, DeathPose, DiedBefore, death_of, death_pose_of, mark_died_before, record_death, record_death_pose};
+use sf_character_bevy::death::{CharacterDied, DEATH_STATE_OWNER, DeathFact, DeathPose, DiedBefore, death_of, death_pose_of, mark_died_before, record_death, record_death_pose};
 use sf_physics_bevy::{Ragdoll, RagdollAtRest, RagdollMode};
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Mover, MoverParams};
@@ -57,6 +57,7 @@ fn app() -> App {
     app.init_resource::<WorldOverlay>()
         .init_resource::<ResidentActors>()
         .add_message::<Kill>()
+        .add_message::<CharacterDied>()
         .add_systems(Update, ((mark_died_before, lay_out_dead, kills).chain(), remember_deaths, remember_death_poses));
     now(&mut app, 7_000);
     app
@@ -78,13 +79,17 @@ fn a_death_is_recorded_once_and_pinned_with_no_pose_write() {
     let cx = ActivateCx { worldspace: &w, cell: IVec3::ZERO, cell_entity, discard: false };
     ActorPoseHook(Arc::new(Nothing)).activate(app.world_mut(), &cx, &IndexedPlacement { placement: home, radius: 0.5 });
     let mover = Mover::new(at(131.0, 13.0), 1.0, MoverParams::default(), WorldPos::ORIGIN);
-    let body = app.world_mut().spawn((CharacterPlacement(PlacementId(ID)), mover, ActorSpace(ws()), Transform::IDENTITY)).id();
+    let who = Character::record("NPC_", RecordId::new("test_npc"));
+    let body = app.world_mut().spawn((CharacterPlacement(PlacementId(ID)), who, mover, ActorSpace(ws()), Transform::IDENTITY)).id();
     app.update();
     assert_eq!(fact(&app, ID), None, "alive: nothing recorded");
+    let sent = |app: &mut App| app.world_mut().resource_mut::<Messages<CharacterDied>>().drain().collect::<Vec<_>>();
+    assert!(sent(&mut app).is_empty(), "alive: nobody told");
 
     app.world_mut().entity_mut(body).insert(Dead);
     app.update();
     assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 7_000 }));
+    assert_eq!(sent(&mut app), [CharacterDied { placement: PlacementId(ID), record: Some(RecordId::new("test_npc")) }]);
     let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap_or_else(PoisonError::into_inner).clone();
     assert!(overlay.placed(PlacementId(ID)).is_none(), "no pose written past the streaming bookkeeping");
     assert!(overlay.delta(PlacementId(ID)).is_none(), "pinned: no reset brings it back");
@@ -96,6 +101,7 @@ fn a_death_is_recorded_once_and_pinned_with_no_pose_write() {
     app.world_mut().entity_mut(body).insert(Dead);
     app.update();
     assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 7_000 }));
+    assert!(sent(&mut app).is_empty(), "counted once");
 }
 
 #[test]

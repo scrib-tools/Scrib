@@ -521,6 +521,7 @@ impl<'w> Bot<'w> {
             | ResultEffect::StreamMusic { .. }
             | ResultEffect::Crime(_)
             | ResultEffect::ShowMap { .. }
+            | ResultEffect::DeathSeen { .. }
             | ResultEffect::Ai { .. } => {}
         }
     }
