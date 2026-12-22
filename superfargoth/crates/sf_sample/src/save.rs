@@ -78,7 +78,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, level: &str) {
             },
         ))
         .add_save_section(
-            SaveSection::value(SectionKey::new("sample", "state").expect("a valid key"), VERSION, state, set_state)
+            SaveSection::value(SectionKey::new("sample", "state").expect("a valid key"), VERSION, |w| Some(state(w)), set_state)
                 .check(|_, s: &State| {
                     let sound = |at: &WorldPos, n: f32| at.to_f64().is_finite() && n.is_finite();
                     let player = s.player.as_ref().is_some_and(|(at, yaw, health)| sound(at, *yaw) && health.is_finite() && *health > 0.0);
@@ -96,12 +96,12 @@ fn now(world: &World) -> DialogueTick {
     DialogueTick(world.resource::<InteractionTick>().0.0)
 }
 
-fn state(world: &World) -> Option<State> {
+fn state(world: &World) -> State {
     let bodies = || world.iter_entities().filter_map(|e| Some((e, e.get::<ActionBody>()?, e.get::<Combatant>()?.fighter.vitals.health.cur)));
     let stood = |b: &ActionBody| (b.loco.position, b.loco.motion.yaw);
     let player = bodies().find(|(e, ..)| e.contains::<Player>()).map(|(_, b, health)| (stood(b).0, stood(b).1, health));
     let dead = bodies().filter(|(.., health)| *health <= 0.0).filter_map(|(e, b, _)| Some((e.get::<Placed>()?.0, stood(b)))).collect();
-    Some(State { player, has: world.resource::<Belongings>().0.clone(), dead })
+    State { player, has: world.resource::<Belongings>().0.clone(), dead }
 }
 
 fn set_state(world: &mut World, saved: State) {
@@ -169,7 +169,7 @@ fn keys(
 /// One line for each save and load, whatever came of it.
 fn tell(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDone>, strings: Res<UiLocalizer>, mut toasts: Option<ResMut<Toasts>>) {
     let another = |e: &LoadError| matches!(e, LoadError::Content { .. });
-    let saves = saved.read().map(|done| match &done.0 {
+    let written = saved.read().map(|done| match &done.0 {
         Ok(_) => "save-done",
         Err(SaveError::Refused(_)) => "save-refused",
         Err(_) => "save-failed",
@@ -181,7 +181,7 @@ fn tell(mut saved: MessageReader<SaveDone>, mut loaded: MessageReader<LoadDone>,
         Err(LoadError::NoneLoads { passed }) if passed.iter().all(|p| another(&p.error)) => "load-none",
         Err(_) => "load-failed",
     });
-    for key in saves.chain(loads) {
+    for key in written.chain(loads) {
         let words = strings.0.text(key).unwrap_or_else(|| key.to_owned());
         info!("{words}");
         if let Some(toasts) = &mut toasts {
