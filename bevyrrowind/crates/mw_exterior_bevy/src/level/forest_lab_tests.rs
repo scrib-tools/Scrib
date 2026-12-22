@@ -127,7 +127,7 @@ fn the_cards_of_every_camera_fit_the_pool() {
     let (level, land) = (level(), land());
     let species = &land.scatter.as_ref().expect("a scatter").species;
     #[allow(clippy::cast_precision_loss, reason = "two species")]
-    let crown = species.iter().map(|s| s.crown as f32).sum::<f32>() / species.len() as f32;
+    let crown = species.iter().map(|s| s.crown).sum::<f32>() / species.len() as f32;
     for lines in [960.0, 1440.0] {
         let view = sf_bigworld_bevy::sf_bigworld::ViewScale::new(lines, std::f32::consts::FRAC_PI_3);
         let [start, end] = [tunables::AGGREGATE_SWITCH_PX, tunables::AGGREGATE_END_PX].map(|px| view.distance(crown, px.default_value()));
@@ -136,12 +136,12 @@ fn the_cards_of_every_camera_fit_the_pool() {
         let n = (end / TILE_M).ceil() as i32 + 1;
         for c in &level.cameras {
             let middle = TileKey::containing(f64::from(c.eye.x), f64::from(c.eye.z), TILE_M);
-            let clusters: f32 = (-n..=n)
+            let clusters: u32 = (-n..=n)
                 .flat_map(|x| (-n..=n).map(move |z| TileKey::new(middle.x + x, middle.z + z)))
                 .map(|key| key.distance_to(f64::from(c.eye.x), f64::from(c.eye.z), TILE_M) as f32)
-                .map(|away| (per_tile * sf_bigworld_bevy::sf_bigworld::canopy_math::keep(away, start, end) / 128.0).ceil())
+                .map(|away| (per_tile * sf_bigworld_bevy::sf_bigworld::canopy_math::keep(away, start, end) / 128.0).ceil() as u32)
                 .sum();
-            assert!(clusters < tunables::IMPOSTOR_MAX_CLUSTERS.default_value() as f32, "{} at {lines} lines: {clusters}", c.name);
+            assert!(clusters < tunables::IMPOSTOR_MAX_CLUSTERS.default_value(), "{} at {lines} lines: {clusters}", c.name);
         }
     }
 }

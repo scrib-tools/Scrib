@@ -335,12 +335,12 @@ fn a_full_pool_leaves_out_the_farthest_trees() {
 
 #[test]
 fn another_forest_or_look_leaves_no_old_tree() {
+    type Change = fn(&mut World, &mut CanopyForest);
     let mut w = world(60.0);
     w.place(DVec3::new(10.0, 90.0, 10.0), WorldPos::ORIGIN);
     w.set("impostor.enabled", "true");
     w.settle();
     let mut now = forest(9, 60.0);
-    type Change = fn(&mut World, &mut CanopyForest);
     let changes: [(&str, Change); 7] = [
         ("density", |_, f| *f = forest(9, 30.0)),
         ("place", |_, f| *f = forest(4, 60.0)),

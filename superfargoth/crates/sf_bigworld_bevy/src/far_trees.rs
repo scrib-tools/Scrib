@@ -259,9 +259,9 @@ pub(crate) fn update(
     let changed = f.tiles.advance(ground, &ring, near.tiles_in_flight, f.full_from);
     let mut next = TreeImpostorsStats { upload_bytes: 0, ..*stats };
     if changed || f.behind || f.seen != Some(now) {
-        let (overflow, sent) = f.write(now, set.clusters_per_frame, &mut uploads.0);
+        let (overflow, bytes) = f.write(now, set.clusters_per_frame, &mut uploads.0);
         next.overflow = overflow;
-        next.upload_bytes = sent;
+        next.upload_bytes = bytes;
         next.tiles = f.tiles.ready().count();
         next.trees = f.tiles.ready().map(|(_, b)| b.count as usize).sum();
         next.clusters = f.shown.values().map(Vec::len).sum();

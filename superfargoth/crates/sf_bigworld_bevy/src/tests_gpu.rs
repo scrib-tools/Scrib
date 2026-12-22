@@ -442,3 +442,66 @@ fn a_block_of_impostors_covers_what_the_meshes_cover() {
     println!("thinned: {kept} stay, {left} left with nothing near them");
     assert!(kept > 5 && left > 5);
 }
+
+/// A wood on level ground from a hill, through all three tiers: neither change-over shows more ground than the tiers beside it.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn a_wood_has_no_bare_ring_where_its_tiers_change() {
+    // Low, where the meshes end; high, where the far forest takes over: a flat look there would end in crowns before it.
+    for (high, at_z) in [(45.0, -150.0), (150.0, -420.0)] {
+        wood_from(Vec3::new(0.0, high, 0.0), Vec3::new(0.0, 0.0, at_z), high > 100.0);
+    }
+}
+
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn wood_from(eye: Vec3, at: Vec3, far: bool) {
+    let mut app = app(Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0)), 60.0, eye, at);
+    // At 128 lines and this lens a pixel is 1/151 rad: meshes of the smaller species to 130 m, of the taller farther, the far forest from 400 to 700 m.
+    let ppr = 0.5 * SIDE as f32 / (0.5 * FOV).tan();
+    let crown = Woods::species().iter().map(|s| s.dims.crown_m).sum::<f32>() / Woods::species().len() as f32;
+    let tall = Woods::species()[0].dims.height_m;
+    for (name, value) in [
+        ("bigworld.mesh.switch_px", 20.0_f32),
+        ("bigworld.aggregate.switch_px", (ppr * crown / 400.0).max(1.0)),
+        ("bigworld.aggregate.end_px", (ppr * crown / 700.0).max(0.25)),
+    ] {
+        set(&mut app, name, &value.to_string());
+    }
+    let bare = picture(&mut app, false);
+    let side = SIDE as usize;
+    // Share of each row of the picture that is not the ground's colour; none where the row is sky.
+    let cover = |p: &Picture| -> Vec<f32> {
+        let tree = |i: usize| (0..3).any(|c| (p[i][c] - bare[i][c]).abs() > 0.1 * bare[i][c].max(0.02));
+        (0..side).map(|y| (0..side).filter(|x| tree(y * side + x)).count() as f32 / side as f32).collect()
+    };
+    set(&mut app, "bigworld.mesh.enabled", "true");
+    unlit(&mut app);
+    let meshes = cover(&picture(&mut app, false));
+    set(&mut app, "bigworld.impostor.enabled", "true");
+    picture(&mut app, false);
+    cards_unlit(&mut app);
+    let single = cover(&picture(&mut app, false));
+    let all = cover(&picture(&mut app, true));
+    let reach = app.world().resource::<TreeImpostors>().cards.as_ref().expect("kept").params.reach;
+    let away = |y: usize| hit(eye, at, SIDE / 2, u32::try_from(y).expect("a row"), 0.0).map(|p| p.as_vec2().distance(Vec2::new(eye.x, eye.z)).hypot(eye.y));
+    let rows: Vec<(f32, usize)> = (0..side).filter_map(|y| away(y).filter(|d| *d < 1.3 * reach.y).map(|d| (d, y))).collect();
+    let mean = |c: &[f32], from: f32, to: f32| {
+        let of: Vec<f32> = rows.iter().filter(|(d, _)| (from..to).contains(d)).map(|(_, y)| c[*y]).collect();
+        (of.iter().sum::<f32>() / of.len() as f32, of.iter().copied().fold(1.0, f32::min), of.len())
+    };
+    let mesh_end = reach.z * tall;
+    println!("reach {reach:?}, meshes of species 0 end at {mesh_end} m");
+    for (d, y) in rows.iter().step_by(4) {
+        println!("{d:.0} m: meshes {:.2}, with cards {:.2}, all {:.2}", meshes[*y], single[*y], all[*y]);
+    }
+    // One row of 128 pixels crosses some twenty crowns: its cover scatters by about a tenth, two of those are allowed. Cover only
+    // grows with the slant of the view, so rows past a change-over cover at least what those before it do.
+    let (before, past, alone) = if far {
+        (mean(&all, 0.0, reach.x), mean(&all, reach.x, 1.3 * reach.y), mean(&single, 1.05 * reach.y, 1.3 * reach.y))
+    } else {
+        (mean(&all, 0.0, 0.9 * mesh_end), mean(&all, 0.9 * mesh_end, reach.x), mean(&meshes, reach.x, reach.y))
+    };
+    println!("cover: before {before:.2?}, past {past:.2?}, there without the next tier {alone:.2?} (mean, least row, rows)");
+    assert!(before.2 > 20 && past.2 > 10 && before.0 > 0.2 && past.1 > before.0 - 0.2, "{before:?} {past:?}");
+    assert!(alone.0 < 0.3, "the next tier is what covers the ground there: {alone:?}");
+}
