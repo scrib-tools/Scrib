@@ -1,6 +1,6 @@
 //! [`crate::follow`]: each threshold from both sides, no flicker between them, the speeds.
 
-use crate::follow::{FollowPace, FollowTuning, follow_speed, follow_step};
+use crate::follow::{EscortTuning, FollowPace, FollowTuning, follow_speed, follow_step};
 
 const T: FollowTuning = FollowTuning {
     stand_m: 4.0,
@@ -87,4 +87,16 @@ fn the_second_follower_keeps_every_distance_larger() {
     // Far away a moving leader is aimed at less often.
     assert!(T.reaims(1.1, 5.0) && !T.reaims(0.9, 5.0));
     assert!(!T.reaims(4.9, 50.0) && T.reaims(5.1, 50.0));
+}
+
+#[test]
+fn an_escort_waits_and_goes_on_at_its_own_distances() {
+    let t = EscortTuning { wait_m: 6.0, resume_m: 3.0 };
+    assert!(!t.waits(Some(7.0), false, 1.0) && t.waits(Some(7.1), false, 1.0), "half its size on top");
+    assert!(t.waits(Some(4.1), true, 1.0) && !t.waits(Some(4.0), true, 1.0));
+    assert!(t.waits(None, false, 1.0), "nobody to lead here");
+    // Between the two it keeps doing what it did; a resume distance past the other one does not flicker.
+    assert!(!t.waits(Some(5.0), false, 1.0) && t.waits(Some(5.0), true, 1.0));
+    let odd = EscortTuning { resume_m: 9.0, ..t };
+    assert!(odd.waits(Some(8.0), false, 1.0) && odd.waits(Some(8.0), true, 1.0));
 }

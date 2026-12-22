@@ -127,7 +127,7 @@ pub use perception::{
 };
 pub use schedule::{AiScheduleEdges, AiScheduleSystems, AiScheduleTick, ScheduleEdgeStats, apply_schedule_edges};
 pub use errand::{AiErrandSettings, add_errand_tunables};
-pub use follow::{AiFollowSettings, add_follow_tunables};
+pub use follow::{AiEscortSettings, AiFollowSettings, add_follow_tunables};
 pub use slots::{AiSlotSettings, ClaimTier, add_slot_tunables};
 pub use sight::{
     AiPerceptClock, AiPerceptionSystems, AiRays, AiSightCache, AiSightPlugin, LosScratch, ProbeLos, VISIBILITY_UNMODELLED,

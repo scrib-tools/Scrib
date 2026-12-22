@@ -15,10 +15,10 @@ use sf_controller_bevy::{Dormant, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_sky_bevy::GameClock;
-use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::{Location, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
-use tes3::esp::{AiFollowPackage, AiPackage, FixedString};
+use tes3::esp::{AiEscortPackage, AiFollowPackage, AiPackage, FixedString};
 
 use super::Walker;
 use super::directive_drive_tests::{HZ, spawn, stack, units};
@@ -39,6 +39,9 @@ fn at(x: f32, z: f32) -> WorldPos {
 fn room(player: WorldPos) -> (App, Entity) {
     let mut app = app_with(|app| {
         app.insert_resource(GameClock::default()).insert_resource(ActiveWorldspace(Some(nav_ws())));
+        if !app.is_plugin_added::<TunablesPlugin>() {
+            app.add_plugins(TunablesPlugin);
+        }
     });
     let body = ActionBody::new(Locomotion::new(player, 0.0), MoverParams::default(), WorldPos::ORIGIN);
     let player = app.world_mut().spawn((PlayerBody, body)).id();
@@ -206,10 +209,13 @@ fn a_second_follower_stands_farther_and_the_distance_is_a_tunable() {
     wait(&mut app, 15);
     let gaps = (gap(&app, first, player), gap(&app, second, player));
     assert!(gaps.0 <= STAND_M + BAND_M && gaps.1 > 5.0 && gaps.1 <= STAND_M + 2.74 + BAND_M, "{gaps:?}");
-    app.world_mut().write_message(SetTunable::new("ai.follow.stand_m", "1.5", SetBy::Console));
-    wait(&mut app, 8);
-    let nearer = gap(&app, first, player);
-    assert!(nearer <= 1.5 + BAND_M, "{nearer} m with a stop distance of 1.5 m");
+    app.world_mut().write_message(SetTunable::new("ai.follow.stand_m", "9.0", SetBy::Console));
+    wait(&mut app, 1);
+    let stood = feet(&app, first);
+    go(&mut app, player, at(16.0, 6.0), 2.0, |_| {});
+    wait(&mut app, 4);
+    let (farther, moved) = (gap(&app, first, player), feet(&app, first).delta_f32(stood).with_y(0.0).length());
+    assert!(farther > 5.0 && moved < 0.1, "with a stop distance of 9 m it lets the player go {farther} m, moved {moved} m");
 }
 
 /// A follow of its own record waits for the player to come near, then goes with them.
@@ -317,4 +323,100 @@ fn a_follower_left_behind_waits_where_it_was_and_follows_again() {
     let gap = gap(&app, e, player);
     assert!(gap <= STAND_M + BAND_M, "it came to the player again: {gap} m");
     assert!(feet(&app, e).delta_f32(left).length() > 5.0 && follows(&app));
+}
+
+/// A script tells `key` to lead the player to `to` in `cell`.
+fn lead(app: &mut App, key: u128, hours: u16, cell: &str, to: WorldPos) {
+    let target = FixedString("player".to_owned());
+    let package = AiEscortPackage { location: units(to), duration: hours, target, reset: 0, cell: cell.to_owned() };
+    app.world_mut().write_message(ScriptAiPush { actor: ActorKey(key), package: AiPackage::Escort(package) });
+}
+
+fn escorts(app: &App, key: u128) -> bool {
+    matches!(stack(app, key).serving().map(|d| &d.spec.kind), Some(DirectiveKind::Escort { .. }))
+}
+
+/// Leads the way at a walk, stands while the player hangs back (asleep and through a night's rest too), goes on once they
+/// are near, and is done at the place, which a script reads.
+#[test]
+fn an_escort_leads_waits_goes_on_and_arrives() {
+    let (mut app, player) = room(at(2.0, 0.0));
+    let (e, _) = spawn(&mut app, 1, Vec::new());
+    wait(&mut app, 1);
+    let to = at(15.0, 15.0);
+    lead(&mut app, 1, 0, "", to);
+    wait(&mut app, 14);
+    let waits_at = feet(&app, e);
+    let behind = gap(&app, e, player);
+    assert!(behind > 6.0 && behind < 9.0 && speed(&app, e) < 0.01, "it waits once the player is behind: {behind} m");
+    wait(&mut app, 3);
+    assert!(feet(&app, e).delta_f32(waits_at).length() < 0.05 && escorts(&app, 1));
+
+    // Out of view it neither walks on alone nor arrives.
+    app.world_mut().entity_mut(e).insert(Dormant);
+    wait(&mut app, 1);
+    let from = app.world().resource::<GameClock>().now;
+    let later = from.plus(8 * sf_ids::clock::MS_PER_HOUR);
+    app.world_mut().resource_mut::<GameClock>().now = later;
+    app.world_mut().resource_mut::<AiTimeSkips>().record(from, later);
+    wait(&mut app, 1);
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    wait(&mut app, 1);
+    assert!(feet(&app, e).delta_f32(waits_at).length() < 0.1 && escorts(&app, 1), "it kept its place and its order");
+
+    // Between the two distances it still waits; nearer it goes on.
+    let toward = |app: &App, m: f32| {
+        let (p, e) = (app.world().get::<ActionBody>(player).unwrap().loco.position, feet(app, e));
+        e.offset(e.delta_f32(p).with_y(0.0).normalize() * m)
+    };
+    let between = toward(&app, 6.0);
+    go(&mut app, player, between, 2.0, |_| {});
+    wait(&mut app, 1);
+    assert!(feet(&app, e).delta_f32(waits_at).length() < 0.1, "not near enough yet");
+    let mut top = 0.0_f32;
+    for _ in 0..40 {
+        let near = toward(&app, 2.0);
+        go(&mut app, player, near, 4.0, |app| top = top.max(speed(app, e)));
+        if !escorts(&app, 1) {
+            break;
+        }
+        wait(&mut app, 1);
+    }
+    assert!(!escorts(&app, 1), "done at the place");
+    assert!(feet(&app, e).delta_f32(to).with_y(0.0).length() < 2.0, "{:?}", feet(&app, e).delta_f32(to));
+    assert!(top <= SPEED * 1.05, "it walks: {top} m/s");
+    assert!(app.world().resource::<AiRuns>().get(ActorKey(1)).done, "a script reads it as done");
+}
+
+/// To a place in another cell it stands and waits; its hours still end it.
+#[test]
+fn an_escort_to_another_cell_waits_until_its_hours_are_over() {
+    let (mut app, _) = room(at(2.0, 0.0));
+    let (e, _) = spawn(&mut app, 1, Vec::new());
+    wait(&mut app, 1);
+    lead(&mut app, 1, 2, "Made Up Cellar", at(10.0, 0.0));
+    wait(&mut app, 2);
+    let stood = feet(&app, e);
+    wait(&mut app, 3);
+    let moved = feet(&app, e).delta_f32(stood).with_y(0.0).length();
+    assert!(escorts(&app, 1) && moved < 0.05 && speed(&app, e) < 0.01, "{moved} m, {:?}", stack(&app, 1));
+    let now = app.world().resource::<GameClock>().now;
+    app.world_mut().resource_mut::<GameClock>().now = now.plus(3 * sf_ids::clock::MS_PER_HOUR);
+    wait(&mut app, 1);
+    assert!(!escorts(&app, 1));
+}
+
+#[test]
+fn the_escort_distances_are_live_tunables() {
+    let (mut app, player) = room(at(2.0, 0.0));
+    let (e, _) = spawn(&mut app, 1, Vec::new());
+    wait(&mut app, 1);
+    app.world_mut().write_message(SetTunable::new("ai.escort.wait_m", "2.0", SetBy::Console));
+    wait(&mut app, 1);
+    let set = app.world().resource::<sf_ai_bevy::AiEscortSettings>().0.wait_m;
+    assert!((set - 2.0).abs() < 1e-6, "{set}");
+    lead(&mut app, 1, 0, "", at(15.0, 15.0));
+    wait(&mut app, 14);
+    let behind = gap(&app, e, player);
+    assert!(behind < 6.0 && speed(&app, e) < 0.01 && escorts(&app, 1), "7.9 m by default: {behind} m");
 }

@@ -27,9 +27,9 @@ use bevy_ecs::system::SystemParam;
 use bevy_math::Vec3;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
-use sf_ai::follow::{FollowPace, FollowTuning, follow_speed, follow_step};
+use sf_ai::follow::{EscortTuning, FollowPace, FollowTuning, follow_speed, follow_step};
 use sf_ai::{DirectiveId, yaw_toward};
-use sf_ai_bevy::{AiActor, AiFollowSettings};
+use sf_ai_bevy::{AiActor, AiEscortSettings, AiFollowSettings};
 use sf_controller::{Gait, LocomotionIntent, wrap_angle};
 use sf_controller_bevy::{Avoider, Dormant, Held, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -104,6 +104,7 @@ pub(crate) struct Leader {
 #[derive(SystemParam)]
 pub(crate) struct Leaders<'w, 's> {
     settings: Option<Res<'w, AiFollowSettings>>,
+    escort: Option<Res<'w, AiEscortSettings>>,
     players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
     others: Query<'w, 's, (&'static AiActor, &'static Mover, &'static ActorSpace)>,
     ends: Option<Res<'w, FollowEnds>>,
@@ -114,6 +115,20 @@ pub(crate) struct Leaders<'w, 's> {
 impl Leaders<'_, '_> {
     pub(crate) fn tuning(&self) -> FollowTuning {
         self.settings.as_ref().map_or_else(|| AiFollowSettings::default().0, |s| s.0)
+    }
+
+    /// Whether an escort at `at`, `half_size` m big, waits (`waiting`: it did) for `who`, whom it leads to `to`: they are
+    /// away or behind, or the place is in another worldspace, where only they can go on.
+    pub(crate) fn escort_waits(
+        &self,
+        (at, half_size): (&Location, f32),
+        (who, to): (ActorKey, &Location),
+        active: Option<&WorldspaceId>,
+        waiting: bool,
+    ) -> bool {
+        let tuning: EscortTuning = self.escort.as_deref().copied().unwrap_or_default().0;
+        let led = self.find(who, active).filter(|l| l.at.worldspace == at.worldspace);
+        to.worldspace != at.worldspace || tuning.waits(led.map(|l| at.pos.delta_f32(l.at.pos).length()), waiting, half_size)
     }
 
     /// `who` as a leader; the player stands in `active` (none known: outside).

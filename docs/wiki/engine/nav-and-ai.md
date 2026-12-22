@@ -79,7 +79,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   re-aims with `NavCorridor::move_goal`, which walks on along the old path until the new one is in. It ends by its hours or at its
   end point (`PackageExtra::FollowUntil`: in the named cell, or outside when none is named; a script's is kept by actor and directive in
   `follow_ends.rs` `FollowEnds`, saved as `mw/follow_ends`, not on the body). A follower minds no crowding or
-  tailing by its leader (`personal_space.rs`) and says no Hello. Not yet: escorts. Left
+  tailing by its leader (`personal_space.rs`) and says no Hello. Left
   behind, it stays where it stood (tier 0 knows no place of the player's, so it never jumps there) and walks on once they are back.
   Through a load door (`follow_doors.rs`): `StartTravel.party` (true for doors and paid trips) has the living followers within
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
@@ -88,6 +88,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `mw_rpg_bevy`) going inside from the exterior, and a fighter against the player, who gives up.
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
+  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
+  over `ai.escort.wait_m` (6.43 m plus half its size) behind, goes on within `ai.escort.resume_m` (3.57 m), waits when the place is in
+  another worldspace (no doors), and finishes at the place with them near. At tier 0 it holds while it leads a player.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
   `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
   walks back when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the
@@ -227,7 +230,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `sf_ai_bevy::AiBodilessStats`, also on `ai.stats`).
   Tier 0 core (AI10a, `sf_ai/src/logical.rs`): `LogicalState::step` jumps event to event
   (route arrival, `DirectiveStack::next_deadline`, `LogicalEnv::next_window_edge` hook), each served kind taken up
-  through `LogicalTransitions::transition` (StayNear waits in place or walks home, GoTo/Escort walk and end
+  through `LogicalTransitions::transition` (StayNear waits in place or walks home, GoTo/Escort walk (not an escort of a player: it holds) and end
   `Completed` at the arrival minute, Follow stands at the leader's logical position, Use walks then holds, Fight holds,
   Custom registered; `validate` fails at load for an unregistered custom kind). Routes advance at walk speed in
   simulated seconds (game ms / `time_scale`), arrival fixed when the route is taken up. `fast_forward` = step + the

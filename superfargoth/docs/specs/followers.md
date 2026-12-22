@@ -196,6 +196,9 @@ whether a travel takes them, the host takes each body out of its cell (`Streamin
 brings it in there under the black screen, on a clear navmesh spot behind or beside the leader. Never as tier 0, which gets a body
 only unseen. The slots of AI38 take over the spots.
 
+**Escorts as built:** `sf_ai::follow::EscortTuning`, a hysteresis on the distance to the one led: `ai.escort.wait_m` 6.43,
+`ai.escort.resume_m` 3.57, each plus half the escort's size. The walk is the host's `GoTo`; tier 0 holds an escort of a player.
+
 ## Tunables (`ai.follow.*`, net `Gameplay`, scope `Dev`; all `Guess`; name (unit, range, default))
 
 Slots: `trail_step_m` (m, 0.25-2, 0.5), `heading_min_speed` (m/s, 0.1-2, 0.5), `reassign_gain_m` (m, 0-5, 1.5),

@@ -1,6 +1,7 @@
 //! How a follower keeps up with its leader (`docs/specs/followers.md` "Following as built"): from the distance to
 //! the leader, stand beside it, walk after it or run ([`follow_step`]), and how fast ([`follow_speed`]). Pure and
 //! exact; the host finds the leader, steers and turns the body. No places in a formation, commands or stealth yet.
+//! The other way round, someone who leads waits for whoever falls behind ([`EscortTuning::waits`]).
 //!
 //! **Canonical technique:** distance bands with hysteresis (`OpenMW` `aifollow.cpp` @ 4e718b50: stop at
 //! :124-140, start again at :193-211, run and walk again at :217-228). Ours beyond it: a follower whose leader
@@ -46,6 +47,27 @@ pub struct FollowTuning {
     pub reaim_share: f32,
     /// A standing follower turns to the leader once it looks this far away from it (degrees).
     pub face_deg: f32,
+}
+
+/// How far behind the one an escort leads may fall (m, feet to feet, on top of half the escort's size); the defaults
+/// are `ai.escort.*`'s (`sf_ai_bevy::follow`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EscortTuning {
+    /// A walking escort stops and waits past this...
+    pub wait_m: f32,
+    /// ...and goes on within this.
+    pub resume_m: f32,
+}
+
+impl EscortTuning {
+    /// Whether an escort `half_size` m big waits (`waiting`: it did) for whoever it leads, `distance` away; `None`: they
+    /// are not here (`OpenMW` `aiescort.cpp` @ 4e718b50, 96-133).
+    #[must_use]
+    pub fn waits(&self, distance: Option<f32>, waiting: bool, half_size: f32) -> bool {
+        // A resume distance set past the wait distance would flicker.
+        let far = if waiting { self.resume_m.min(self.wait_m) } else { self.wait_m };
+        distance.is_none_or(|d| d > far + half_size)
+    }
 }
 
 impl FollowTuning {

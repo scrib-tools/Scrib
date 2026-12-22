@@ -1,9 +1,9 @@
-//! Follow settings (`docs/specs/followers.md` "Following as built"): the `ai.follow.*` tunables the host's
+//! Follow settings (`docs/specs/followers.md` "Following as built"): the `ai.follow.*` and `ai.escort.*` tunables the host's
 //! [`sf_ai::follow`] steps read (the walker host, `mw_walkers_bevy::follow`). Host only, at tick boundaries.
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use sf_ai::follow::FollowTuning;
+use sf_ai::follow::{EscortTuning, FollowTuning};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -137,6 +137,26 @@ pub const FOLLOW_FACE_DEG: Def<f32> = def!(float "ai.follow.face_deg" = 45.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.escort.wait_m`: [`EscortTuning::wait_m`].
+pub const ESCORT_WAIT_M: Def<f32> = def!(float "ai.escort.wait_m" = 6.43)
+    .range(0.5, 100.0)
+    .unit(Unit::Meters)
+    .help("Someone leading a person to a place stops and waits once they are this far behind (plus half its own size)")
+    .source(Source::Reference("OpenMW aiescort.cpp:123, 450 units"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.escort.resume_m`: [`EscortTuning::resume_m`].
+pub const ESCORT_RESUME_M: Def<f32> = def!(float "ai.escort.resume_m" = 3.57)
+    .range(0.5, 100.0)
+    .unit(Unit::Meters)
+    .help("Someone waiting for the person it leads goes on once they are this near (plus half its own size)")
+    .source(Source::Reference("OpenMW aiescort.cpp:130, 250 units"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// This module's live tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &FOLLOW_STAND_M,
@@ -152,6 +172,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &FOLLOW_REAIM_M,
     &FOLLOW_REAIM_SHARE,
     &FOLLOW_FACE_DEG,
+    &ESCORT_WAIT_M,
+    &ESCORT_RESUME_M,
 ];
 
 /// Live follow settings bound from [`TUNABLES`].
@@ -178,9 +200,21 @@ impl Default for AiFollowSettings {
     }
 }
 
-/// Inserts [`AiFollowSettings`] (unless present) and binds the `ai.follow.*` [`TUNABLES`] to it.
+/// Live escort settings bound from [`TUNABLES`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct AiEscortSettings(pub EscortTuning);
+
+impl Default for AiEscortSettings {
+    fn default() -> Self {
+        Self(EscortTuning { wait_m: ESCORT_WAIT_M.default_value(), resume_m: ESCORT_RESUME_M.default_value() })
+    }
+}
+
+/// Inserts [`AiFollowSettings`] and [`AiEscortSettings`] (unless present) and binds the [`TUNABLES`] to them.
 pub fn add_follow_tunables(app: &mut App) {
-    app.init_resource::<AiFollowSettings>();
+    app.init_resource::<AiFollowSettings>().init_resource::<AiEscortSettings>();
+    let _wait_m = app.add_tunable(&ESCORT_WAIT_M).bind_resource(|s: &mut AiEscortSettings, v| s.0.wait_m = v);
+    let _resume_m = app.add_tunable(&ESCORT_RESUME_M).bind_resource(|s: &mut AiEscortSettings, v| s.0.resume_m = v);
     let _stand_m = app.add_tunable(&FOLLOW_STAND_M).bind_resource(|s: &mut AiFollowSettings, v| s.0.stand_m = v);
     let _band_m = app.add_tunable(&FOLLOW_BAND_M).bind_resource(|s: &mut AiFollowSettings, v| s.0.band_m = v);
     let _run_m = app.add_tunable(&FOLLOW_RUN_M).bind_resource(|s: &mut AiFollowSettings, v| s.0.run_m = v);

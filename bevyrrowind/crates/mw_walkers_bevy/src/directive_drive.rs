@@ -60,7 +60,10 @@
 //!   an activity is still on its way out, a `GoTo` served after it waits, as it does for a reaction.
 //! - **`Follow(who)`** (`AI_F`): the actor walks with its leader ([`crate::follow`]), the routine paused; finished at its
 //!   end point.
-//! - **Other kinds** (Escort, a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
+//! - **`Escort { who, to }`** (`AI_E`): walked as a `GoTo` without its range, at a walk, but it stands while `who` is too
+//!   far behind ([`sf_ai::follow::EscortTuning`], `ai.escort.*`) or the place is in another worldspace, and is done only with
+//!   them near (`OpenMW` `aiescort.cpp` @ 4e718b50, 82-133). It never goes through a door.
+//! - **Other kinds** (a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
 //!   routine runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
@@ -289,7 +292,7 @@ struct GoTo {
 /// What a walk does at its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OnArrival {
-    /// Finishes the directive (a `GoTo`).
+    /// Finishes the directive (a `GoTo`, an `Escort`).
     Finish,
     /// Stands there until the directive's `Limit` ends it (an `Investigate`, `AI21b`).
     Stand,
@@ -310,6 +313,8 @@ pub struct DirectiveDrive {
     homes: Vec<(DirectiveId, WorldPos, f32)>,
     /// The stack is empty: the walker stands.
     stands: bool,
+    /// The `Escort` being walked stands and waits for whom it leads.
+    waits: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
     pub stats: DirectiveDriveStats,
@@ -510,10 +515,12 @@ pub(crate) fn drive_directives(
         let opener_cell = OnceCell::new();
         let opener = || opener_cell.get_or_init(|| content.as_deref().zip(character).and_then(|(c, ch)| Opener::of(&c.db, ch))).as_ref();
         let serving = stack.serving().map(|d| (d.id, d.spec.kind.clone()));
-        let ranged = stack.serving().is_none_or(|d| d.spec.source != DirectiveSource::Schedule);
+        let ranged = stack
+            .serving()
+            .is_none_or(|d| d.spec.source != DirectiveSource::Schedule && !matches!(d.spec.kind, DirectiveKind::Escort { .. }));
         let walkable_goto = match &serving {
             // AI21b: an investigation walks to its place as a go_to does (same worldspace only), then stands.
-            Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal)))) => {
+            Some((id, kind @ (DirectiveKind::GoTo(goal) | DirectiveKind::Investigate(goal) | DirectiveKind::Escort { to: goal, .. }))) => {
                 let loc = Location::new(space.0.clone(), pos);
                 let on_navmesh = matches!(mover.loco.mode, MoverMode::Ground)
                     && nav.as_ref().is_some_and(|n| {
@@ -524,7 +531,8 @@ pub(crate) fn drive_directives(
                         debug!("directives: a go_to the walkers cannot run yet; the routine keeps the actor");
                     }
                     None
-                } else if goal.worldspace == space.0 {
+                } else if goal.worldspace == space.0 || matches!(kind, DirectiveKind::Escort { .. }) {
+                    // An escort to another worldspace waits below.
                     Some((*id, goal.clone(), None))
                 } else if matches!(kind, DirectiveKind::Investigate(_)) {
                     None
@@ -566,6 +574,7 @@ pub(crate) fn drive_directives(
             let drive = &mut *drive;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
+                drive.waits = false;
                 let on_arrival =
                     if matches!(serving, Some((_, DirectiveKind::Investigate(_)))) { OnArrival::Stand } else { OnArrival::Finish };
                 drive.goto = Some(GoTo {
@@ -598,6 +607,16 @@ pub(crate) fn drive_directives(
                 continue;
             }
             let nav = nav.as_deref_mut().expect("a walkable go_to has a corridor");
+            if let Some((_, DirectiveKind::Escort { who, to })) = &serving {
+                let me = (&Location::new(space.0.clone(), pos), 0.5 * mover.params.height);
+                drive.waits = leaders.escort_waits(me, (*who, to), links.active.as_ref().and_then(|a| a.0.as_ref()), drive.waits);
+                if drive.waits {
+                    g.running = false;
+                    g.near_s = 0.0;
+                    stand(nav, &mut intent, yaw, queries.as_deref_mut());
+                    continue;
+                }
+            }
             let speed = speed.unwrap_or(nav.follower.speed);
             let half_height = 0.5 * mover.params.height;
             let ctx = ExecContext { location: Location::new(space.0.clone(), pos), yaw, dt, nav: nav_move_state(nav), decide: true };

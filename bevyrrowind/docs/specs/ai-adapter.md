@@ -615,7 +615,8 @@ Owner check AI-18.
 Followers keep vanilla's teleport with the player (`actionteleport.cpp` 82-108: within 800 units, not in combat with
 them, `stayoutside` respected) until AI38 walks them through. As built for load doors: `mw_walkers_bevy/src/follow_doors.rs`
 (module docs: who comes, who stays, how one body is kept); paid trips are the same move, and `travel_company` counts the
-fares (travel-adapter.md "Followers").
+fares (travel-adapter.md "Followers"). Escorts as built: `mw_walkers_bevy/src/directive_drive.rs` (module docs); they stay at a
+door, as in OpenMW. Open: pursuit through doors, a follower's own walk through one.
 
 ## Memory (Nemesis-style) for Morrowind
 
