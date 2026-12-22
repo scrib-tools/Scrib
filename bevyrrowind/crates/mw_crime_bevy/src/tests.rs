@@ -59,7 +59,8 @@ fn sell(item: &str, count: u32) -> TradeLine {
 
 fn vet(app: &App, merchant: ActorKey, item: &str, held: u32) -> Result<(), DealVeto> {
     let now = app.world().resource::<StolenVetNow>().0.clone();
-    now.vet(PlayerId::HOST, merchant, None, &[sell(item, 1)], &|_| held)
+    let sale = StolenSale { player: PlayerId::HOST, merchant, faction: None, fence_keys: Vec::new(), held: &|_| held };
+    now.vet(&sale, &[sell(item, 1)])
 }
 
 fn label(r: Result<(), DealVeto>) -> Option<String> {

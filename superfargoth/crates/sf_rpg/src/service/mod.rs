@@ -93,6 +93,9 @@ pub struct QuoteLine<'a> {
     pub item: &'a RecordId,
     pub attrs: &'a Attrs,
     pub count: u32,
+    /// Pieces of the same item on the deal's earlier lines of the same side (0 for a line of its own), for a rule that
+    /// prices the first pieces otherwise than the later ones.
+    pub before: u32,
 }
 
 /// A deal's totals, for the haggle rule.

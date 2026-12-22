@@ -437,11 +437,10 @@ fn with_the_walk_switched_off_the_clock_brings_the_word_also_from_one_knocked_do
     assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "20 s after the theft");
 }
 
-/// The base mod's values (`records/tunables.ron`): what the owner has not looked at yet starts neutral in the game.
-#[test]
-fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
+/// Applies the base mod's values (`records/tunables.ron`), as the game's start does. Returns the refused ones: the names
+/// of plugins this app lacks.
+pub(crate) fn start_with_the_shipped_values(app: &mut App) -> Vec<String> {
     use sf_tunables_bevy::sf_tunables::presets;
-    let (mut app, _) = field();
     let mut db = RecordDb::default();
     db.register_serde::<presets::TunableRecord>(presets::TUNABLE_KIND).expect("the kind");
     let src = db.add_source("mw", &[]);
@@ -449,10 +448,17 @@ fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
     assert!(read.expect("tunables.ron parses").errors.is_empty());
     let values = sf_tunables_bevy::presets::mod_values(&db);
     let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
-    // Refused: the names of plugins this app lacks.
     let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
-    assert!(!refused.iter().any(|r| r.contains(" ai.") || r.contains(" crime.")), "{refused:?}");
     app.update();
+    refused
+}
+
+/// The base mod's values (`records/tunables.ron`): what the owner has not looked at yet starts neutral in the game.
+#[test]
+fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
+    let (mut app, _) = field();
+    let refused = start_with_the_shipped_values(&mut app);
+    assert!(!refused.iter().any(|r| r.contains(" ai.") || r.contains(" crime.")), "{refused:?}");
     let sight = app.world().resource::<sf_ai_bevy::AiPerceptionSettings>();
     assert!((sight.awareness.sought_alertness - 1.0).abs() < 1e-6, "a wanted player is noticed like anybody");
     assert!(sight.sight.partial_gain.abs() < 1e-6 && !sight.sight.tries_partial(true, 1.0), "a covered body stays unseen");

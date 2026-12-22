@@ -39,19 +39,19 @@ use bevy_app::{App, FixedUpdate, Plugin, Update};
 use bevy_ecs::prelude::*;
 use sf_coords::WorldPos;
 use sf_crime::{
-    ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
+    ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, FenceTable, Gate, LockConfig, LockOutcome, LockRules, LockState,
     MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
-    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, SkillUse, StandardLockRules, StatView, Tool, StandardOwnership, StandardUse, StolenLedger,
+    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, RecordFences, SaleLine, SkillUse, StandardLockRules, StatView, Tool, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_HAS_KEY, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
     JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
-    stolen_veto,
+    sale_price, stolen_veto,
 };
 use sf_ids::{ActorKey, PlayerId, PlayerKey};
 use sf_interaction::{TagId, UserKey};
 use sf_interaction_bevy::{
     ActivationSystems, BashSystems, Bashed, InteractionStateTags, InteractionTick, InteractionUser, PendingUses, PlayerFocus, FocusState,
 };
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::Holder;
 use sf_rpg::service::TradeLine;
 use sf_script_bevy::sf_script::Handle;
@@ -95,11 +95,13 @@ pub const COOL_DISTANCE_M: Def<f32> = gp(def!(float "crime.stolen.cool_distance_
     .help("Distance from where a lot was taken past which it is no longer hot, m (0 = off; Modern)"));
 pub const FENCE_PRICE_MULT: Def<f32> = gp(def!(float "crime.fence.fresh_price_mult" = 0.5)
     .range(0.1, 1.0)
-    .help("Price fraction a fence pays for hot goods"));
+    .help("Price fraction a fence pays for hot goods, unless its sf.crime.fence row names its own"));
+pub const FENCES_ON: Def<bool> = gp(def!(bool "crime.fence.enabled" = false)
+    .help("Merchants with an sf.crime.fence row buy hot goods below their price; off = everybody refuses them"));
 
 /// The host tunables, bound by [`CrimeHostPlugin`].
 pub const HOST_TUNABLES: &[&dyn AnyDef] =
-    &[&TIER_APPRENTICE, &TIER_ADEPT, &TIER_EXPERT, &TIER_MASTER, &HP_PER_LEVEL, &COOL_DAYS, &COOL_DISTANCE_M, &FENCE_PRICE_MULT];
+    &[&TIER_APPRENTICE, &TIER_ADEPT, &TIER_EXPERT, &TIER_MASTER, &HP_PER_LEVEL, &COOL_DAYS, &COOL_DISTANCE_M, &FENCE_PRICE_MULT, &FENCES_ON];
 
 /// The values of [`HOST_TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -108,6 +110,8 @@ pub struct CrimeHostSettings {
     pub cool_days: u32,
     pub cool_distance_m: f32,
     pub fence_price_mult: f32,
+    /// Whether the fence records count ([`FENCES_ON`]).
+    pub fences: bool,
 }
 
 impl Default for CrimeHostSettings {
@@ -126,6 +130,7 @@ impl Default for CrimeHostSettings {
             cool_days: COOL_DAYS.default_value(),
             cool_distance_m: COOL_DISTANCE_M.default_value(),
             fence_price_mult: FENCE_PRICE_MULT.default_value(),
+            fences: FENCES_ON.default_value(),
         }
     }
 }
@@ -153,7 +158,8 @@ pub struct CrimeHostRules {
     pub locks: Option<Arc<dyn LockRules>>,
     pub owners: Arc<dyn OwnerRules>,
     pub uses: Arc<dyn UseRules>,
-    pub fences: Arc<dyn FenceRules>,
+    /// `None`: the [`CrimeFences`] records while `crime.fence.enabled` is on, else nobody ([`fence_rules`]).
+    pub fences: Option<Arc<dyn FenceRules>>,
     pub veto: VetoPolicy,
     /// `None`: `Cooling::Modern` from the settings; Classic sets `Permanent`.
     pub cooling: Option<Cooling>,
@@ -174,8 +180,7 @@ impl Default for CrimeHostRules {
             owners: Arc::new(StandardOwnership),
             // tunables: const (rule slot: the framework default rules, the adapter replaces them)
             uses: Arc::new(StandardUse),
-            // tunables: const (rule slot: no fences unless content flags one, crime.md decision 11)
-            fences: Arc::new(NoFences),
+            fences: None,
             veto: VetoPolicy::Hot,
             cooling: None,
             verbs: BTreeMap::new(),
@@ -381,20 +386,39 @@ impl StolenLedgers {
 
     /// The stolen-goods check of a sale (crime.md "Fences and stolen goods in services") for the
     /// game's trade host: `held(item)` is what the player holds before the deal. On `Confiscate`
-    /// the trade host moves the goods and writes [`StolenConfiscated`].
+    /// the trade host moves the goods and writes [`StolenConfiscated`]. `fences`: [`fence_rules`]' (a
+    /// confiscation does not depend on them).
     ///
     /// # Errors
     /// The [`StolenRefusal`] that stops the deal.
     pub fn vet_sale(
         &self,
         rules: &CrimeHostRules,
+        fences: &dyn FenceRules,
         player: PlayerId,
         lines: &[TradeLine],
         held: impl Fn(&RecordId) -> u32,
         merchant: &MerchantView,
     ) -> Result<(), StolenRefusal> {
         let Some(ledger) = self.0.get(&player) else { return Ok(()) };
-        stolen_veto(ledger, lines, held, merchant, rules.fences.as_ref(), rules.veto)
+        stolen_veto(ledger, lines, held, merchant, fences, rules.veto)
+    }
+
+    /// What `merchant` pays `player` for one line of a sale ([`sale_price`]), by the same `fences` and rules as
+    /// [`Self::vet_sale`].
+    pub fn sale_price(
+        &self,
+        rules: &CrimeHostRules,
+        fences: &dyn FenceRules,
+        player: PlayerId,
+        line: SaleLine<'_>,
+        merchant: &MerchantView,
+        plain: impl Fn(u32) -> i64,
+    ) -> i64 {
+        match self.0.get(&player) {
+            Some(ledger) => sale_price(ledger, line, merchant, fences, rules.veto, plain),
+            None => plain(line.count),
+        }
     }
 }
 
@@ -670,13 +694,42 @@ impl Plugin for CrimeHostPlugin {
         let _ = app.add_tunable(&HP_PER_LEVEL).bind_resource(|s: &mut CrimeHostSettings, v| s.lock.hp_per_level = v);
         let _ = app.add_tunable(&COOL_DAYS).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_days = v);
         let _ = app.add_tunable(&COOL_DISTANCE_M).bind_resource(|s: &mut CrimeHostSettings, v| s.cool_distance_m = v);
-        let _ = app.add_tunable(&FENCE_PRICE_MULT).bind_resource(|s: &mut CrimeHostSettings, v| s.fence_price_mult = v);
+        bind_fences(app);
     }
 }
 
 /// The lock rules in force: the game's, else the standard ones over the settings.
 pub(crate) fn lock_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings) -> Arc<dyn LockRules> {
     rules.locks.clone().unwrap_or_else(|| Arc::new(StandardLockRules(settings.lock)))
+}
+
+fn bind_fences(app: &mut App) {
+    app.init_resource::<CrimeFences>();
+    let _ = app.add_tunable(&FENCE_PRICE_MULT).bind_resource(|s: &mut CrimeHostSettings, v| s.fence_price_mult = v);
+    let _ = app.add_tunable(&FENCES_ON).bind_resource(|s: &mut CrimeHostSettings, v| s.fences = v);
+}
+
+/// Who buys hot goods, from the records ([`load_fences`]).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct CrimeFences(pub FenceTable);
+
+/// Reads `db`'s [`sf_crime::FENCE_KIND`] rows into [`CrimeFences`]. Returns a line per refused row, for the host's log.
+pub fn load_fences(world: &mut World, db: &RecordDb) -> Vec<String> {
+    let (table, errors) = FenceTable::from_db(db);
+    world.insert_resource(CrimeFences(table));
+    errors
+}
+
+/// The fences in force: the game's, else the records' while the switch is on, else nobody.
+#[must_use]
+pub fn fence_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings, records: &CrimeFences) -> Arc<dyn FenceRules> {
+    match &rules.fences {
+        Some(f) => f.clone(),
+        None if settings.fences => {
+            Arc::new(RecordFences { table: records.0.clone(), fresh_price_mult: settings.fence_price_mult })
+        }
+        None => Arc::new(NoFences),
+    }
 }
 
 // --- Gate -----------------------------------------------------------------------------------------

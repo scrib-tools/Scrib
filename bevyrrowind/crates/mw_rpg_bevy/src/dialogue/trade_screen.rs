@@ -448,14 +448,7 @@ mod tests {
     struct SpoonIsStolen(bool);
 
     impl mw_rpg::StolenVet for SpoonIsStolen {
-        fn vet(
-            &self,
-            _: PlayerId,
-            _: ActorKey,
-            _: Option<&RecordId>,
-            lines: &[sf_rpg::service::TradeLine],
-            _: &dyn Fn(&RecordId) -> u32,
-        ) -> Result<(), sf_rpg::service::DealVeto> {
+        fn vet(&self, _: &mw_rpg::StolenSale<'_>, lines: &[sf_rpg::service::TradeLine]) -> Result<(), sf_rpg::service::DealVeto> {
             if !lines.iter().any(|l| l.item.as_str() == "misc_spoon") {
                 return Ok(());
             }

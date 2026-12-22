@@ -17,6 +17,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 # `Vec3`, `Quat`: the jail travel's arrival (LW15b).
 bevy_math = { workspace = true, features = ["std"] }
+# `RecordsChanged`, `LiveRecords`: the fence rows reload in dev builds (already in the tree through `mw_rpg_bevy`).
+mw_boot_bevy.workspace = true
 # The player's character key and body (`PlayerCharacter`, `PlayerBody`).
 mw_game_core.workspace = true
 # `RefLaw`, `MwOffence`, `merchant_view`, `is_gold`, `STOLEN_GOODS`: the adapter's data and rules.

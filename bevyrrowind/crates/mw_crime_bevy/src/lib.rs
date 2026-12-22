@@ -19,7 +19,8 @@
 //! - **Takes** ([`forward_takes`]): `mw_rpg_bevy`'s `ItemsTaken` becomes the host's `ItemTaken`,
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
-//!   into `Rpg::stolen_vet` whenever a ledger changes; the trade path asks it at Accept.
+//!   into `Rpg::stolen_vet` whenever a ledger, a rule or a fence changes; the trade path asks it at Accept, and at every
+//!   quote what a fence pays. Fences are `sf.crime.fence` records (reloaded in dev builds) while `crime.fence.enabled` is on.
 //! - **Confiscation** ([`confiscate_vetoed`], LW-WIRE2): a deal the trade host vetoed with the
 //!   confiscation label (`mw_rpg_bevy`'s [`SaleVetoed`]) is re-checked against the current ledger
 //!   (the veto is pure); the victim's pieces move from the player to the merchant's store and
@@ -52,27 +53,28 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_log::{info, warn};
+use bevy_log::{error, info, warn};
 use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
 use mw_rpg_bevy::dialogue::SaleVetoed;
 use mw_rpg_bevy::inventory::move_stack;
 use mw_rpg_bevy::item_drop::LooseMark;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
-use mw_rpg::StolenVet;
+use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
+use mw_rpg::{StolenSale, StolenVet};
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use sf_action_bevy::ActionBody;
 use sf_coords::WorldPos;
-use sf_crime::{CONFISCATE_LABEL, Confiscated, Lot, Owner, OwnerKey, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
+use sf_crime::{CONFISCATE_LABEL, Confiscated, FenceRules, Lot, MerchantView, Owner, OwnerKey, PlaceView, SaleLine, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
-    CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
+    CrimeFences, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
+    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom, fence_rules,
 };
 use sf_ids::PlayerId;
 use sf_interaction::{TagId, VERB_OPEN};
 use sf_interaction_bevy::ActivationSystems;
 use sf_records::{RecordDb, RecordId, SourceId};
-use sf_rpg::service::{DealVeto, TradeLine};
+use sf_rpg::service::{DealVeto, QuoteLine, TradeLine};
 use sf_rpg::{ActorKey, Holder};
 use sf_script_bevy::PLAYER;
 use sf_stats_bevy::{StatCommand, StatSystems};
@@ -95,6 +97,8 @@ mod tests_arrest;
 mod tests_bounty;
 #[cfg(test)]
 mod tests_concern;
+#[cfg(test)]
+mod tests_fence;
 #[cfg(test)]
 mod tests_jail;
 #[cfg(test)]
@@ -183,8 +187,6 @@ pub fn mw_rules() -> CrimeHostRules {
             vandalism: RecordId::new(MwOffence::Vandalism.id()),
         },
         primary: VerbClass::Open,
-        // tunables: const (rule slot: Morrowind content has no fences, crime-adapter.md A1)
-        fences: Arc::new(mw_crime::MW_FENCES),
         script_lock_level: mw_crime::SCRIPT_LOCK_LEVEL,
         ..CrimeHostRules::default()
     };
@@ -216,7 +218,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             laws.insert_base(object, l);
         }
     }
+    read_fences(app.world_mut(), &db);
     app.insert_resource(mw_rules())
+        .add_message::<RecordsChanged>()
+        .add_systems(FixedUpdate, reload_fences.run_if(on_message::<RecordsChanged>).before(CrimeHostSystems::Apply))
         .insert_resource(STOLEN_MARK)
         .insert_resource(law_rules)
         .insert_resource(jurisdictions)
@@ -393,19 +398,26 @@ pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Res<MwCrimeR
 pub struct MwStolenVet {
     pub ledgers: StolenLedgers,
     pub rules: CrimeHostRules,
+    /// The fences in force ([`fence_rules`]).
+    pub fences: Arc<dyn FenceRules>,
+}
+
+/// The merchant of `sale`, as the crime core sees it.
+fn merchant_of(sale: &StolenSale<'_>) -> MerchantView {
+    let faction = sale.faction.as_ref().map_or("", RecordId::as_str);
+    MerchantView { keys: sale.fence_keys.clone(), ..merchant_view(sale.merchant, faction) }
 }
 
 impl StolenVet for MwStolenVet {
-    fn vet(
-        &self,
-        player: PlayerId,
-        merchant: ActorKey,
-        merchant_faction: Option<&RecordId>,
-        lines: &[TradeLine],
-        held: &dyn Fn(&RecordId) -> u32,
-    ) -> Result<(), DealVeto> {
-        let merchant = merchant_view(merchant, merchant_faction.map_or("", RecordId::as_str));
-        self.ledgers.vet_sale(&self.rules, player, lines, held, &merchant).map_err(|r| r.to_deal_veto())
+    fn vet(&self, sale: &StolenSale<'_>, lines: &[TradeLine]) -> Result<(), DealVeto> {
+        self.ledgers
+            .vet_sale(&self.rules, self.fences.as_ref(), sale.player, lines, sale.held, &merchant_of(sale))
+            .map_err(|r| r.to_deal_veto())
+    }
+
+    fn price(&self, sale: &StolenSale<'_>, line: &QuoteLine<'_>, plain: &dyn Fn(u32) -> i64) -> i64 {
+        let pieces = SaleLine { item: line.item, before: line.before, count: line.count, held: (sale.held)(line.item) };
+        self.ledgers.sale_price(&self.rules, self.fences.as_ref(), sale.player, pieces, &merchant_of(sale), plain)
     }
 }
 
@@ -413,19 +425,40 @@ impl StolenVet for MwStolenVet {
 #[derive(Resource, Clone)]
 pub struct StolenVetNow(pub Arc<MwStolenVet>);
 
+/// Reads the fence rows of `db` and logs what came of it.
+fn read_fences(world: &mut World, db: &RecordDb) {
+    let refused = sf_crime_bevy::load_fences(world, db);
+    for line in &refused {
+        error!("crime: {line}");
+    }
+    info!("crime: {} fence rows ({} refused)", world.resource::<CrimeFences>().0.len(), refused.len());
+}
+
+/// Dev builds: the fence rows follow the files. A reload with record errors keeps the rows from before.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn reload_fences(mut commands: Commands, mut changed: MessageReader<RecordsChanged>, live: Option<Res<LiveRecords>>) {
+    let clean = changed.read().last().is_some_and(|c| c.errors.is_empty());
+    let Some(live) = live.filter(|_| clean) else { return };
+    let db = live.0.clone();
+    commands.queue(move |world: &mut World| read_fences(world, &db));
+}
+
 /// Publishes [`MwStolenVet`] (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn publish_vet(
     mut commands: Commands,
     ledgers: Res<StolenLedgers>,
     rules: Res<CrimeHostRules>,
+    settings: Res<CrimeHostSettings>,
+    fences: Res<CrimeFences>,
     now: Option<Res<StolenVetNow>>,
     rpg: Option<ResMut<Rpg>>,
 ) {
-    if now.is_some() && !ledgers.is_changed() && !rules.is_changed() {
+    let changed = ledgers.is_changed() || rules.is_changed() || settings.is_changed() || fences.is_changed();
+    if now.is_some() && !changed {
         return;
     }
-    let vet = Arc::new(MwStolenVet { ledgers: ledgers.clone(), rules: rules.clone() });
+    let vet = Arc::new(MwStolenVet { ledgers: ledgers.clone(), rules: rules.clone(), fences: fence_rules(&rules, &settings, &fences) });
     if let Some(mut rpg) = rpg {
         rpg.stolen_vet = Some(vet.clone());
     }
@@ -476,7 +509,8 @@ pub fn confiscate_vetoed(
             continue;
         }
         let merchant = merchant_view(v.merchant, v.merchant_faction.as_ref().map_or("", RecordId::as_str));
-        let verdict = ledgers.vet_sale(&rules, v.player, &v.lines, |item| held_by(&rpg, v.player, item), &merchant);
+        // What the victim takes back does not depend on who is a fence.
+        let verdict = ledgers.vet_sale(&rules, &sf_crime::NoFences, v.player, &v.lines, |item| held_by(&rpg, v.player, item), &merchant);
         let Err(StolenRefusal::Confiscate(goods)) = verdict else { continue };
         let mut moved = Vec::with_capacity(goods.len());
         let mut value = 0_i32;

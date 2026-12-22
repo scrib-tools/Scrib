@@ -5314,6 +5314,7 @@ dependencies = [
  "glam 0.33.12",
  "mw_ai",
  "mw_base",
+ "mw_boot_bevy",
  "mw_crime",
  "mw_game_core",
  "mw_install",

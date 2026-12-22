@@ -542,12 +542,13 @@ impl Rpg {
             g: &self.script_locals,
             sheets,
         };
-        let rules = MwServiceRules::new(
+        let mut rules = MwServiceRules::new(
             &self.content.records,
             &self.content.gmst,
             &self.content.bound,
             &v,
         );
+        rules.stolen = self.stolen_vet.as_deref();
         let env = TradeEnv {
             ctx: &ctx,
             rules: &rules,
@@ -781,7 +782,7 @@ impl Rpg {
                 &self.content.bound,
                 &v,
             );
-            // Crime LW-WIRE: the stolen-goods veto at Accept.
+            // Crime LW-WIRE: the stolen-goods veto at Accept, a fence's price at every quote.
             rules.stolen = self.stolen_vet.as_deref();
             let env = TradeEnv {
                 ctx,
@@ -1727,14 +1728,7 @@ pub(super) mod tests {
     struct VetoAll;
 
     impl mw_rpg::StolenVet for VetoAll {
-        fn vet(
-            &self,
-            _: PlayerId,
-            _: ActorKey,
-            _: Option<&RecordId>,
-            _: &[TradeLine],
-            _: &dyn Fn(&RecordId) -> u32,
-        ) -> Result<(), DealVeto> {
+        fn vet(&self, _: &mw_rpg::StolenSale<'_>, _: &[TradeLine]) -> Result<(), DealVeto> {
             Err(DealVeto {
                 reason: LabelRef(id("crime.stolen.confiscate")),
                 closes: true,

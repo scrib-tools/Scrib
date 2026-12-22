@@ -421,6 +421,7 @@ The settle's `MoveTo(jail_place)` stays the framework's default move; a game wit
 | `crime.jail.bounty_per_day` / `scene_s` | bounty per day / s (real) | 10-1000 / 3-60 | 100 / 12 | Guess |
 | `crime.stolen.cool_days` / `cool_distance_m` | game days / m | 1-60 / 0-50000 (0 off) | 7 / 2000 | Guess (KCD2) |
 | `crime.fence.fresh_price_mult` | price fraction | 0.1-1 | 0.5 | Guess |
+| `crime.fence.enabled` | switch | | off | Decision (Q5: no fences in Morrowind content; off until the owner has looked) |
 | `crime.trespass.grace_s` | s (sim) | 2-60 | 10 | Guess |
 
 ### Fences and stolen goods in services
@@ -430,13 +431,34 @@ The settle's `MoveTo(jail_place)` stays the framework's default move; a game wit
 `stolen_veto(&StolenLedger, &TradeSession, merchant, &FenceRules) -> Result<(), DealVeto>` and the game's trade host
 hands it the player's ledger: Bevyrrowind's `MwServiceRules::vet_deal`, `mw_rpg` `barter.rs:597`, today `Ok(())`): selling a lot `stolen_from(item, merchant)` vetoes with `Confiscate` (goods to
 the merchant, then a theft `OffenceAttempt`, as Morrowind). Modern: other merchants refuse hot lots, no offence;
-cooled goods sell anywhere. Classic: only the victim refuses, forever. `FenceRules::accepts(&Merchant, &Item)` marks
+cooled goods sell anywhere. Classic: only the victim refuses, forever. `FenceRules::price_mult(&Merchant, &Item)` marks
 fences (decision 11; Skyrim, KCD2), who buy hot goods at price × `crime.fence.fresh_price_mult`: framework on,
 Morrowind content none unless a mod flags a merchant.
 
 **The refusal as shown** (BG-144, decided by the agents, owner to confirm): a plain refusal leaves the trade open with
 its offer and says why on the deal bar, so the player takes the piece out and goes on. The victim's confiscation ends
 the trade back to the dialogue, as before, with the reason as a toast. Text: the label's Fluent key, `-` for `.`.
+
+**Fences as records** (as built 2026-12-22; decided by the agents, owner to confirm):
+- *Who:* records `sf.crime.fence` (`FenceDef { buys: bool = true, price: Option<f32> }`), id `npc:<record>`, `class:<id>`
+  or `faction:<id>`. Of a merchant's keys, in that order, the first with a row decides alone, so one person can say no for a
+  listed faction. A price outside 0-1 refuses the row (an error line). No price: `crime.fence.fresh_price_mult`.
+- *Which pieces:* `hot_pieces(n) = min(n - (held - stolen), stolen)`, honest copies first, one function for the veto and the
+  price. A line's share is `hot(before + count) - hot(before)`, `before` = the item's pieces on earlier lines
+  (`QuoteLine::before`); a change of one line re-quotes the later lines of its item.
+- *Price:* `plain(honest) + fence_price(plain(hot))`, asked through the game's veto seam (`mw_rpg::StolenVet::price`) at every
+  quote, so the window shows what Accept pays. The price column quotes each stack as if sold alone.
+- The victim takes its goods back though it is a fence. `VictimOnly` (Classic) knows no hot goods: plain price.
+- *Switch:* `crime.fence.enabled`, off by default: nobody is a fence, prices and refusals as before.
+  `CrimeHostRules::fences` = `Some` replaces records and switch. Flipped while a trade is open, lines already on the table
+  keep their price: open the trade again.
+- *Shipped rows* (`bevyrrowind/base/records/fences.ron`): a suggestion behind the switch, since Q5 says no fences in Morrowind
+  unless a mod adds them: `faction:thieves guild`, `faction:camonna tong`. Checked in the NPC records' dump of
+  github.com/Skooma-Breath/Morrowind_Item_Finder (`NPC_/*.json`, commit `60486a44`; ANAM faction, CNAM class, AIDT services):
+  both factions have pawnbrokers who trade nearly everything (`allding`, `both gro-durug`, `sottilde`; `marasa aren`,
+  `meder nulen`). Left out: `class:smuggler` (38 NPCs with 0 gold but for the class's own services, not checked),
+  `class:thief service` (nearly all trade only picks and probes, 0x60) and `class:pawnbroker` (honest shops too). UESP could not
+  be opened from this session.
 
 ### Stealth and detection
 

@@ -247,7 +247,7 @@ impl TradeSession {
             });
             self.lines.len() - 1
         };
-        self.requote(env, index);
+        self.requote_from(env, index);
         self.update_offer();
         Ok(n)
     }
@@ -262,9 +262,10 @@ impl TradeSession {
         let n = count.min(l.count);
         l.count -= n;
         if l.count == 0 {
-            self.lines.remove(line);
+            let gone = self.lines.remove(line);
+            self.requote_same(env, line, gone.side, &gone.item);
         } else {
-            self.requote(env, line);
+            self.requote_from(env, line);
         }
         self.update_offer();
         Ok(n)
@@ -283,9 +284,26 @@ impl TradeSession {
         Ok(self.balance)
     }
 
+    /// Quotes line `index` and the later ones of its item: their [`QuoteLine::before`] moved with it.
+    fn requote_from(&mut self, env: &TradeEnv<'_>, index: usize) {
+        let (side, item) = (self.lines[index].side, self.lines[index].item.clone());
+        self.requote_same(env, index, side, &item);
+    }
+
+    /// Quotes the lines of `item` on `side` from index `from` on.
+    fn requote_same(&mut self, env: &TradeEnv<'_>, from: usize, side: Side, item: &RecordId) {
+        for i in from..self.lines.len() {
+            if self.lines[i].side == side && self.lines[i].item == *item {
+                self.requote(env, i);
+            }
+        }
+    }
+
     fn requote(&mut self, env: &TradeEnv<'_>, index: usize) {
         let l = &self.lines[index];
-        let line = QuoteLine { side: l.side, source: l.source, item: &l.item, attrs: &l.attrs, count: l.count };
+        let same = self.lines[..index].iter().filter(|e| e.side == l.side && e.item == l.item);
+        let before = same.map(|e| e.count).fold(0, u32::saturating_add);
+        let line = QuoteLine { side: l.side, source: l.source, item: &l.item, attrs: &l.attrs, count: l.count, before };
         let price = env.rules.quote(env.ctx, &line).max(0);
         self.lines[index].price = price;
     }
@@ -406,7 +424,7 @@ impl TradeSession {
 }
 
 /// Prices of every stack of one pane, sent once per open (the price column): `None` where
-/// the stack is currency or not traded on that side. A whole stack is quoted as one line.
+/// the stack is currency or not traded on that side. A whole stack is quoted as one line, as if it were sold alone.
 pub fn pane_prices(env: &TradeEnv<'_>, side: Side, source: Holder) -> Vec<(StackId, Option<i64>)> {
     let Some(loadout) = env.holdings.loadout(source) else {
         return Vec::new();
@@ -422,7 +440,7 @@ pub fn pane_prices(env: &TradeEnv<'_>, side: Side, source: Holder) -> Vec<(Stack
                     Side::Sell => env.rules.buys(env.ctx, s),
                 };
             let price = traded.then(|| {
-                let line = QuoteLine { side, source, item: &s.item, attrs: &s.attrs, count: s.count };
+                let line = QuoteLine { side, source, item: &s.item, attrs: &s.attrs, count: s.count, before: 0 };
                 env.rules.quote(env.ctx, &line).max(0)
             });
             (s.id, price)

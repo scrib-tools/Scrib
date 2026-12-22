@@ -115,7 +115,7 @@ pub struct TradeSession {
 
 - `stage(side, source, stack, count)`: adds or grows a line (same `(side, source, stack)` merges); `count` is
   capped by what the holder has now minus what other lines already stage from it. `unstage(line, count)`.
-  Each change re-quotes the touched line through `ServiceRules::quote` and recomputes `merchant_offer`; when not
+  Each change re-quotes the touched line and the later lines of its item (`QuoteLine::before`: their pieces come after) through `ServiceRules::quote` and recomputes `merchant_offer`; when not
   `haggled`, `balance = merchant_offer`, else `balance` moves by the same delta (OpenMW `updateOffer` keeps the
   player's haggle margin as lines change).
 - `set_balance(v)`: haggling. Sign is fixed by the deal direction (the player cannot turn "I pay" into "you pay";
