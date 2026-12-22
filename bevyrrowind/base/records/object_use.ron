@@ -78,6 +78,8 @@
   // A broom lies along its +Y when stood up: head at the bottom, the handle's top at the top.
   define(kind: "sf.interact.prop_class", id: "broom", value: (keypoints: { "handle_top": "top-0.15", "handle_mid": "top-0.55", "head": "bottom+0.1" })),
   define(kind: "sf.interact.prop_class", id: "book", value: (keypoints: { "spine": "min_x", "body": "centre", "top_edge": "top" })),
+  // A sheet lies face up (+y) with the reader's top edge at +z: seen from its face, the reader's left is +x.
+  define(kind: "sf.interact.prop_class", id: "map", value: (keypoints: { "edge_left": "max_x", "edge_right": "min_x", "body": "centre" })),
   define(kind: "sf.interact.prop_class", id: "hammer", value: (keypoints: { "handle": "bottom+0.06", "head": "top-0.03" })),
   define(kind: "sf.interact.prop_class", id: "bucket", value: (keypoints: { "bail": "top+0.02", "opening": "top", "body": "centre", "base": "bottom" })),
 
@@ -288,6 +290,20 @@
     clips: "use.read.book",
     channels: [hand_l, hand_r, gaze], held: true, length_s: 8.0,
   )),
+  // H2 (superfargoth map-in-hand.md): a sheet held up in both hands over the idle, no clip. Each palm lies behind its short
+  // edge, fingers inward and up. All Guess, for the owner's first look.
+  define(kind: "sf.interact.use", id: "map.read", value: (
+    hands: both,
+    grips: {
+      "left": (at: "edge_left", palm: (t: (0.0, -0.012, 0.0), r: (-90.0, 0.0, 125.0)), pose: "flat_support", curl: 0.6),
+      "right": (at: "edge_right", palm: (t: (0.0, -0.012, 0.0), r: (-90.0, 0.0, -125.0)), pose: "flat_support", curl: 0.6),
+    },
+    prop_motion: before_body(point: "chest", at: (t: (0.0, -0.05, 0.38), r: (-50.0, 0.0, 0.0))),
+    keep: [(axis: "up", toward: "bone:mouth", within: 15.0)],
+    on_interrupt: stow,
+    clips: "use.read.map",
+    channels: [hand_l, hand_r, gaze], held: true, length_s: 8.0,
+  )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
     carry_class: "one_hand",
@@ -325,6 +341,7 @@
   define(kind: "sf.interact.def", id: "use/stool", value: (prop_class: "stool")),
   define(kind: "sf.interact.def", id: "use/broom", value: (prop_class: "broom")),
   define(kind: "sf.interact.def", id: "use/book", value: (prop_class: "book")),
+  define(kind: "sf.interact.def", id: "use/map", value: (prop_class: "map")),
   define(kind: "sf.interact.def", id: "use/hammer", value: (prop_class: "hammer")),
   define(kind: "sf.interact.def", id: "use/bucket", value: (prop_class: "bucket")),
   define(kind: "sf.interact.bind", id: "use/redware_cups", value: (match: (prefix: "misc_com_redware_cup"), def: "use/cup")),

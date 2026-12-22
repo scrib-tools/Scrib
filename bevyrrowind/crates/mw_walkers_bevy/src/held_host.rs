@@ -88,7 +88,7 @@ use sf_anim::{SocketTrack, sample_socket_track};
 use sf_anim::Trs;
 use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands, ObjectUse, ObjectUseTable, PropMotion};
 use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline, contact_mark};
-use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
+use sf_interaction_bevy::{HandPoseMiss, HolderBody, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
 use crate::stand_in::StandIn;
 
@@ -161,6 +161,7 @@ pub fn sample_bones(animator: &Animator, hands: &HandFrame, frame: CharacterFram
         let Some(w) = skeleton.find(name).and_then(|j| joint_world(animator, j, &frame, scale)) else { continue };
         out.0.insert(name.clone(), space.from_world(&w));
     }
+    out.1 = Some(HolderBody { rotation: frame.rotation(), scale });
     space.sampled = Some((frame, scale));
     true
 }
@@ -173,6 +174,10 @@ pub fn prop_pose(prop: &UseProp, animator: &Animator, hands: &HandFrame, frame: 
         && let Some(pose) = in_hand_pose((side, offset), animator, hands, frame, scale)
     {
         return pose;
+    }
+    // Where it was on the body its bones were sampled on, on the body drawn now: with the hands that reach for it.
+    if let (PropPlacement::OnBody, Some((at, turn))) = (prop.placement, space.to_character(&prop.world)) {
+        return WorldTransform { pos: frame.to_world(at), rotation: (frame.rotation() * turn).normalize(), scale: Vec3::ONE };
     }
     space.to_world(&prop.world)
 }
