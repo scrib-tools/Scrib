@@ -293,8 +293,11 @@ groups Powers, Spells and Magic Items, [spellview.cpp:95-138](https://github.com
 by school is ours, decided by the agents, owner to confirm). A row: name, cost, the chance only when it can fail; the
 readied one has a mark. The focused row's lines: why it would do nothing now, then each effect with its attribute or skill,
 points, seconds, area in metres and range. Choosing a row readies it and the window stays open. The way in is the pause
-menu's Magic entry; no key. Abilities and diseases are not listed, as in OpenMW. Not built: magic items (nothing casts them
-yet, A6; no empty group stands for them), deleting a spell, search, favourites, icons, percent and level units (every
+menu's Magic entry; no key. Abilities and diseases are not listed, as in OpenMW. Magic items (2026-12-22, headless
+tests, only while `magic.items.enabled` is on) stand under the powers: those with charge ("20 / 50", rounded down so that one short
+of a use reads so) and, apart from them, scrolls with their count; OpenMW has one group and shows cost/charge
+(`spellmodel.cpp` 108-165, ca5e2576). One not worn is not quiet, since choosing puts it on; of two equal ones the worn one is
+taken (decided by the agents, owner to confirm). Not built: deleting a spell, search, favourites, icons, percent and level units (every
 magnitude reads "points"). Under Sound a refused spell shows its cost without the raise (`CastPlan::Refused` has none).
 
 ## Inventory (Morrowind)

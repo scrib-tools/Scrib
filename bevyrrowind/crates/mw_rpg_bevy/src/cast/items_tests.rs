@@ -17,7 +17,7 @@ use sf_combat_bevy::{CastCue, CastMoment};
 use sf_effects_bevy::sf_effects::{CastFailReason, EffectOp};
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_sky_bevy::GameClock;
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, Loadout, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp};
 use sf_stats_bevy::{StatCommand, StatTableRes};
@@ -36,10 +36,10 @@ use crate::inventory::{ItemRecords, TakeKind, TakeRequest, apply_takes};
 use crate::item_use::UseItemRequest;
 
 /// Fortify Strength 7 on self, 20 charge of 50 a use before the skill.
-const RING: &str = "test_band_used";
+pub(crate) const RING: &str = "test_band_used";
 /// Fortify Strength 9 on self, cast once.
-const SCROLL: &str = "test_scroll";
-const MAX: f32 = 50.0;
+pub(crate) const SCROLL: &str = "test_scroll";
+pub(crate) const MAX: f32 = 50.0;
 
 struct Rig {
     app: App,
@@ -47,10 +47,8 @@ struct Rig {
     hero: Entity,
 }
 
-/// A player with an empty book.
-fn rig(on: bool) -> Rig {
-    let mut db = crate::effects::test_records::spell_db(&[]);
-    let d = Arc::get_mut(&mut db).expect("not shared yet");
+/// [`RING`] and [`SCROLL`] with their magic.
+pub(crate) fn define_items(d: &mut RecordDb) {
     let src = d.add_source("magic items", &[]);
     for (item, enchant_type, strength) in [(RING, EnchantType::CastWhenUsed, 7), (SCROLL, EnchantType::CastOnce, 9)] {
         let ench = format!("{item}_e");
@@ -70,6 +68,34 @@ fn rig(on: bool) -> Rig {
     let data = ClothingData { clothing_type: ClothingType::Ring, ..ClothingData::default() };
     d.define(src, RecordId::new(RING), Clothing { id: RING.into(), enchanting: format!("{RING}_e"), data, ..Clothing::default() }).unwrap();
     d.define(src, RecordId::new(SCROLL), Book { id: SCROLL.into(), enchanting: format!("{SCROLL}_e"), ..Book::default() }).unwrap();
+}
+
+/// The bag's hosts over `db`, with [`define_items`] in it.
+pub(crate) fn add_bag(app: &mut App, db: Arc<RecordDb>) {
+    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db.clone()));
+    crate::created::add(app, db);
+    crate::item_use::add(app);
+    app.insert_resource(sf_world_bevy::WorldOverlay::default());
+}
+
+/// Where the player stands.
+pub(crate) fn stand(app: &mut App) -> Entity {
+    let at = sf_coords::WorldPos::ORIGIN;
+    let stands = sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(at, 0.0), sf_controller::MoverParams::default(), at);
+    app.world_mut().spawn((PlayerBody, stands)).id()
+}
+
+/// Sets `magic.items.enabled`.
+pub(crate) fn switch(app: &mut App, on: bool) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.id("magic.items.enabled").expect("registered");
+    t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
+}
+
+/// A player with an empty book.
+fn rig(on: bool) -> Rig {
+    let mut db = crate::effects::test_records::spell_db(&[]);
+    define_items(Arc::get_mut(&mut db).expect("not shared yet"));
     let mut clock = GameClock::default();
     // Only skipped time passes: the refill is exact.
     clock.paused = true;
@@ -79,18 +105,13 @@ fn rig(on: bool) -> Rig {
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .insert_resource(clock);
     crate::stats::add(&mut app, Some(db.clone()));
-    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db.clone()));
-    crate::created::add(&mut app, db);
-    crate::item_use::add(&mut app);
-    app.insert_resource(sf_world_bevy::WorldOverlay::default());
+    add_bag(&mut app, db);
     app.init_resource::<ActivePlacements>().init_resource::<sf_world_bevy::PlacementSpawners>();
     app.add_message::<TakeRequest>().add_message::<crate::inventory::ItemsTaken>().add_message::<crate::inventory::ContainerOpened>();
     app.add_systems(bevy_app::Update, apply_takes);
     app.update();
     let hero = player(&mut app);
-    let at = sf_coords::WorldPos::ORIGIN;
-    let stands = sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(at, 0.0), sf_controller::MoverParams::default(), at);
-    let body = app.world_mut().spawn((PlayerBody, stands)).id();
+    let body = stand(&mut app);
     let forget = app.world().get::<Effects>(hero).unwrap().book.known().iter().map(|id| EffectOp::Forget { source: id.clone() }).collect();
     app.world_mut().write_message(EffectCommand::new(HERO, forget));
     let mut rig = Rig { app, body, hero };
@@ -106,9 +127,7 @@ impl Rig {
     }
 
     fn switch(&mut self, on: bool) {
-        let mut t = self.app.world_mut().resource_mut::<Tunables>();
-        let id = t.id("magic.items.enabled").expect("registered");
-        t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
+        switch(&mut self.app, on);
         self.run();
     }
 

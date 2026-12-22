@@ -131,7 +131,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
-  window does not list them yet.
+  window lists them ([ui-and-menus](ui-and-menus.md)).
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).

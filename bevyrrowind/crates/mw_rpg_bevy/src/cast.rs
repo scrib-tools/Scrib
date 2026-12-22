@@ -281,4 +281,4 @@ mod bolt_look_tests;
 #[cfg(test)]
 mod fx_tests;
 #[cfg(test)]
-mod items_tests;
+pub(crate) mod items_tests;

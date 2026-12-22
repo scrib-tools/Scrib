@@ -6,6 +6,11 @@
 //! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
 //! none of whose effects is built, one the caster is refused. Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
+//!
+//! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
+//! they cost (`items: [Charge]`, `[Piece]`), one row per stack: the charge left of the full one, or how many there are.
+//! The pick is [`PickItem`], which puts on what must be worn. Listed as `OpenMW` lists them (`ca5e2576`
+//! `apps/openmw/mwgui/spellmodel.cpp` 108-165); not as there: scrolls stand apart, and one not worn is not quiet.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -13,10 +18,11 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
 use mw_effects::{MwEffects, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
-use sf_effects_bevy::sf_effects::page::{BookSection, arrange};
-use sf_effects_bevy::sf_effects::{ArgRef, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
+use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
+use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
+use sf_rpg::StackId;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -24,7 +30,8 @@ use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, Shee
 use tes3::esp::Spell;
 
 use crate::cast::bolts::BoltSettings;
-use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, reason_key};
+use crate::cast::items::{CastItem, CastItems, PickItem, wear_picked};
+use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
 use crate::stats::MwStats;
@@ -35,13 +42,16 @@ pub const MAGIC: &str = "magic";
 /// The screens' file in the game's base.
 const FILE: &str = "ui/screens.ron";
 
+/// Before the stack in an item row's key. No record's id has an upper case letter, so it is no spell's.
+const ITEM_KEY: &str = "ITEM ";
+
 /// Opens the window (the pause menu's entry).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MagicOpen;
 
 /// Registers the host (without effects nothing opens).
 pub fn add(app: &mut App) {
-    app.add_message::<MagicOpen>().add_message::<PickSpell>();
+    app.add_message::<MagicOpen>().add_message::<PickSpell>().add_message::<PickItem>();
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
         registry.0.extend_screens(&screens());
     }
@@ -54,7 +64,7 @@ pub fn add(app: &mut App) {
         Update,
         (
             open.before(ScreenSystems::Spawn),
-            pick.after(ScreenSystems::Input).before(keep_ready),
+            pick.after(ScreenSystems::Input).before(wear_picked).before(keep_ready),
             refresh.after(ScreenSystems::Input).after(keep_ready).before(ScreenSystems::Sync),
         )
             .run_if(ready),
@@ -92,22 +102,34 @@ fn open(
 }
 
 /// A chosen row is picked; one that cannot be cast yet says so and changes nothing. The window stays open.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn pick(
     mut chosen: MessageReader<SheetRowChosen>,
     sources: Option<Res<SourceTableRes>>,
+    items: CastItems,
     bolts: Res<BoltSettings>,
     localizer: Option<Res<UiLocalizer>>,
     mut toasts: Option<ResMut<Toasts>>,
     mut picks: MessageWriter<PickSpell>,
+    mut item_picks: MessageWriter<PickItem>,
 ) {
     for row in chosen.read().filter(|m| m.screen.as_str() == MAGIC) {
+        if let Some(stack) = row.key.strip_prefix(ITEM_KEY) {
+            let Some(item) = stack.parse().ok().and_then(|n| items.get(StackId(n))) else { continue };
+            let effects = &item.magic.source.effects;
+            if leaves_by(effects, bolts.enabled).is_some() {
+                item_picks.write(PickItem(item.stack.id));
+            } else if let Some(toasts) = toasts.as_mut() {
+                toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(effects), &[]));
+            }
+            continue;
+        }
         let id = RecordId::new(&row.key);
         let Some(def) = sources.as_ref().and_then(|s| s.0.get(&id)) else { continue };
         if leaves_as(def, bolts.enabled).is_some() {
             picks.write(PickSpell(id));
         } else if let Some(toasts) = toasts.as_mut() {
-            toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(def), &[]));
+            toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(&def.effects), &[]));
         }
     }
 }
@@ -148,23 +170,34 @@ fn refresh(
     index: Option<Res<EffectIndex>>,
     books: Query<&Effects>,
     plans: Plans,
+    items: CastItems,
     readied: Res<Readied>,
     mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
 ) {
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == MAGIC) {
         let Some(book) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| books.get(e).ok()) else { continue };
         let Some(page) = texts.page() else { continue };
-        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources);
-        let row = |id: &RecordId| page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id)));
+        let bag = items.iter().map(|i| (i, if i.charge().is_some() { ItemUse::Charge } else { ItemUse::Piece }));
+        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources, bag);
+        let row = |listed: &Listed<CastItem>| match listed {
+            Listed::Source(id) => page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id))),
+            Listed::Item(item) => Some(page.item_row(item, items.name(&item.stack.item), plans.item_refused(book, item), readied.item == Some(item.stack.id))),
+        };
         let model = page.model(&sections, row);
         if screen.model != model {
             let first = screen.model == SheetScreenModel::default();
             screen.model = model;
-            if let Some(source) = readied.source.as_ref().filter(|_| first) {
-                screen.focus_key(source.as_str());
+            let in_use = readied.item.map(item_key).or_else(|| readied.source.as_ref().map(ToString::to_string));
+            if let Some(key) = in_use.filter(|_| first) {
+                screen.focus_key(&key);
             }
         }
     }
+}
+
+/// The key of an item's row.
+fn item_key(stack: StackId) -> String {
+    format!("{ITEM_KEY}{}", stack.0)
 }
 
 /// A Fluent text with its values, else the key.
@@ -182,8 +215,8 @@ fn number(v: f32) -> FluentValue<'static> {
 }
 
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
-fn not_offered(def: &SourceDef) -> &'static str {
-    if def.effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
+fn not_offered(effects: &[EffectEntry]) -> &'static str {
+    if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
 /// What the rows are read against.
@@ -198,15 +231,15 @@ pub(crate) struct Page<'a> {
 }
 
 impl Page<'_> {
-    fn model(&self, sections: &[(&BookSection, Vec<RecordId>)], row: impl Fn(&RecordId) -> Option<SheetRow>) -> SheetScreenModel {
+    fn model<K>(&self, sections: &[(&BookSection, Vec<Listed<K>>)], row: impl Fn(&Listed<K>) -> Option<SheetRow>) -> SheetScreenModel {
         let mut columns: Vec<Vec<SheetSectionView>> = Vec::new();
         let mut last = None;
-        for (section, ids) in sections {
+        for (section, listed) in sections {
             if last.replace(section.column) != Some(section.column) {
                 columns.push(Vec::new());
             }
             if let Some(column) = columns.last_mut() {
-                column.push(SheetSectionView { title: text(self.db, self.l, &section.title, &[]), rows: ids.iter().filter_map(&row).collect() });
+                column.push(SheetSectionView { title: text(self.db, self.l, &section.title, &[]), rows: listed.iter().filter_map(&row).collect() });
             }
         }
         let about = if columns.is_empty() { say(self.l, "spell-none", &[]) } else { String::new() };
@@ -233,32 +266,46 @@ impl Page<'_> {
             _ => None,
         };
         let why = self.idle(def).or(refused);
-        SheetRow { name, value, detail: self.lines(def, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
-    /// Nothing `def` does is built.
-    fn nothing(&self, def: &SourceDef) -> bool {
-        def.effects.iter().all(|e| self.defs.get(&e.effect).is_none())
+    /// The row of an item cast by hand, refused for `refused`.
+    fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> SheetRow {
+        let effects = &item.magic.source.effects;
+        // Rounded down: one short of a use reads as short of it.
+        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
+        let value = match item.charge() {
+            Some(left) => say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(item.magic.max_charge))]),
+            None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
+        };
+        let idle = if leaves_by(effects, self.bolts).is_none() { Some(not_offered(effects)) } else { self.nothing(effects).then_some("magic-no-effect") };
+        let why = idle.or(refused.map(reason_key));
+        SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+    }
+
+    /// Nothing `effects` do is built.
+    fn nothing(&self, effects: &[EffectEntry]) -> bool {
+        effects.iter().all(|e| self.defs.get(&e.effect).is_none())
     }
 
     /// Why nothing would come of casting `def`, whoever casts it.
     fn idle(&self, def: &SourceDef) -> Option<&'static str> {
         if leaves_as(def, self.bolts).is_none() {
-            Some(not_offered(def))
+            Some(not_offered(&def.effects))
         } else {
-            self.nothing(def).then_some("magic-no-effect")
+            self.nothing(&def.effects).then_some("magic-no-effect")
         }
     }
 
     /// `why` it is quiet, then a line per effect.
-    fn lines(&self, def: &SourceDef, why: Option<&str>) -> Vec<String> {
-        let nothing = self.nothing(def);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(def.effects.iter().map(|e| self.effect(e, nothing))).collect()
+    fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
+        let nothing = self.nothing(effects);
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing))).collect()
     }
 
     /// What `spell` does, for someone who does not have it yet: the lines of its row here.
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(def, self.idle(def)).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, self.idle(def)).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already

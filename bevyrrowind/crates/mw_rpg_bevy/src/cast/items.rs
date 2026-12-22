@@ -195,7 +195,7 @@ fn item_name(db: &RecordDb, item: &RecordId) -> Option<String> {
 
 /// A pick asks for what is not worn to be put on, before the bag is used this frame; [`hold_choice`] sees what came of it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn wear_picked(mut picks: MessageReader<PickItem>, items: CastItems, mut readied: ResMut<Readied>, mut wear: MessageWriter<UseItemRequest>) {
+pub(crate) fn wear_picked(mut picks: MessageReader<PickItem>, items: CastItems, mut readied: ResMut<Readied>, mut wear: MessageWriter<UseItemRequest>) {
     let Some(item) = picks.read().last().and_then(|p| items.get(p.0)) else { return };
     if items.at_hand(item.stack).is_none() {
         wear.write(UseItemRequest { player: PlayerId::HOST, stack: item.stack.id, slot: None });

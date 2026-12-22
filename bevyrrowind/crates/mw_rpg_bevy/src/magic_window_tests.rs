@@ -10,14 +10,18 @@ use mw_effects::MwModernEffectRules;
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::{CastModel, CastPlan, CastQuery, EffectOp, EffectRules};
 use sf_effects_bevy::{EffectCommand, EffectRulesRes};
+use sf_combat_bevy::{CastCue, CastMoment};
 use sf_records::RecordId;
+use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{SheetRow, SheetRowChosen, SheetScreen};
 use tes3::esp::{AttributeId2, Effect, EffectId2, EffectRange, SkillId2, Spell, SpellData, SpellType};
 
 use super::{MAGIC, MagicOpen};
+use crate::cast::items_tests::{self, RING, SCROLL};
 use crate::cast::readied::Readied;
+use crate::dialogue::Rpg;
 use crate::effects::test_records::{HARM_SPELL, HEAL_SPELL, RACE_ABILITY, RACE_POWER, TARGET_SPELL, TOUCH_SPELL, magic_db};
 
 /// SPEL: Mark on self, which nothing in the game does yet.
@@ -30,14 +34,31 @@ fn spell(id: &str, magic_effect: EffectId2) -> Spell {
     Spell { id: id.into(), name: format!("The {id}"), effects: vec![effect], data: SpellData { spell_type: SpellType::Spell, cost: 12, ..SpellData::default() }, ..Spell::default() }
 }
 
-/// The host with the real UI and the shipped words; the player knows the made-up spells.
+/// The player knows the made-up spells.
 fn playing() -> App {
+    playing_over(magic_db([spell(DEAD_SPELL, EffectId2::Mark), spell(SCHOOL_SPELL, EffectId2::Dispel)]))
+}
+
+/// As [`playing`], with a bag, items cast by hand allowed, and where the player stands.
+fn with_a_bag() -> (App, Entity) {
+    let mut db = magic_db([]);
+    items_tests::define_items(Arc::get_mut(&mut db).expect("not shared yet"));
+    let mut app = playing_over(db.clone());
+    items_tests::add_bag(&mut app, db);
+    items_tests::switch(&mut app, true);
+    let body = items_tests::stand(&mut app);
+    frames(&mut app);
+    (app, body)
+}
+
+/// The host with the real UI and the shipped words over `db`.
+fn playing_over(db: Arc<sf_records::RecordDb>) -> App {
     use bevy::prelude::*;
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0));
-    crate::stats::add(&mut app, Some(magic_db([spell(DEAD_SPELL, EffectId2::Mark), spell(SCHOOL_SPELL, EffectId2::Dispel)])));
+    crate::stats::add(&mut app, Some(db));
     app.add_plugins((TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
         .add_plugins((bevy::input::InputPlugin, PickingPlugin, InteractionPlugin, bevy_enhanced_input::prelude::EnhancedInputPlugin))
         .add_plugins((sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin))
@@ -162,4 +183,107 @@ fn the_character_window_leaves_the_magic_window_alone() {
     assert_eq!((heading(&app, magic).as_str(), heading(&app, other).as_str()), ("Magic", "Ash"));
     app.world_mut().despawn(other);
     assert_eq!(rows(&mut app), before);
+}
+
+fn give(app: &mut App, item: &str, count: u32) -> StackId {
+    let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(item), count, Attrs::new()).unwrap();
+    frames(app);
+    stack
+}
+
+/// `(section, name, value, chosen, muted)` of every item row, the isolation marks left out.
+fn item_rows(app: &mut App) -> Vec<(String, String, String, bool, bool)> {
+    let bare = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
+    rows(app).into_iter().filter(|(_, r)| r.key.starts_with(super::ITEM_KEY)).map(|(t, r)| (t, r.name, bare(r.value), r.chosen, r.muted)).collect()
+}
+
+fn choose(app: &mut App, stack: StackId) {
+    app.world_mut().write_message(SheetRowChosen { screen: MAGIC.into(), key: super::item_key(stack) });
+    frames(app);
+}
+
+fn cast(app: &mut App, who: Entity) {
+    for at in [CastMoment::Start, CastMoment::Release] {
+        app.world_mut().write_message(CastCue { who, at });
+        frames(app);
+    }
+}
+
+#[test]
+fn an_item_is_worn_and_marked_while_the_world_waits_and_its_row_shows_what_a_cast_costs() {
+    let (mut app, body) = with_a_bag();
+    let ring = give(&mut app, RING, 1);
+    open(&mut app);
+    let ring_row = |value: &str, chosen, muted| vec![("Magic items".to_owned(), RING.to_owned(), value.to_owned(), chosen, muted)];
+    assert_eq!(item_rows(&mut app), ring_row("50 / 50", false, false));
+    assert_eq!(row(&mut app, &super::item_key(ring)).detail, "fortifyattribute: Strength, 7 points, for 600 s, on yourself");
+
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    choose(&mut app, ring);
+    assert!(app.world().resource::<Rpg>().state.pc.loadout.is_equipped(ring), "put on");
+    assert_eq!(app.world().resource::<Readied>().item, Some(ring));
+    assert_eq!(item_rows(&mut app), ring_row("50 / 50", true, false));
+    assert_eq!(rows(&mut app).iter().filter(|(_, r)| r.chosen).count(), 1, "the spell's mark is gone");
+    app.world_mut().write_message(SheetRowChosen { screen: MAGIC.into(), key: HEAL_SPELL.into() });
+    frames(&mut app);
+    assert!(row(&mut app, HEAL_SPELL).chosen && item_rows(&mut app) == ring_row("50 / 50", false, false), "and back to a spell");
+    choose(&mut app, ring);
+
+    app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+    cast(&mut app, body);
+    let left = item_rows(&mut app)[0].2.clone();
+    let spent = crate::breakable::charge_left(&app.world().resource::<Rpg>().state.pc.loadout.inventory().get(ring).unwrap().attrs).expect("spent");
+    assert_eq!(left, format!("{} / 50", spent.floor()));
+    cast(&mut app, body);
+    let empty = row(&mut app, &super::item_key(ring));
+    assert!(empty.muted && empty.chosen && empty.detail.starts_with("The item does not have enough charge.\n"), "{empty:?}");
+}
+
+#[test]
+fn scrolls_count_down_and_the_last_leaves_the_list() {
+    let (mut app, body) = with_a_bag();
+    let scrolls = give(&mut app, SCROLL, 2);
+    open(&mut app);
+    choose(&mut app, scrolls);
+    assert_eq!(item_rows(&mut app), [("Scrolls".to_owned(), SCROLL.to_owned(), "2".to_owned(), true, false)]);
+    cast(&mut app, body);
+    assert_eq!(item_rows(&mut app)[0].2, "1");
+    cast(&mut app, body);
+    assert_eq!(item_rows(&mut app), []);
+    assert_eq!(rows(&mut app).iter().filter(|(_, r)| r.chosen).count(), 1, "the book's spell again");
+}
+
+/// One worn, one in the bag: the pick lands on the one at hand, whichever row it was.
+#[test]
+fn of_two_equal_rings_one_is_marked() {
+    let (mut app, body) = with_a_bag();
+    let ring = give(&mut app, RING, 2);
+    open(&mut app);
+    choose(&mut app, ring);
+    let marked = |app: &mut App| rows(app).iter().filter(|(_, r)| r.chosen).map(|(_, r)| r.key.clone()).collect::<Vec<_>>();
+    let worn = app.world().resource::<Readied>().item.expect("readied");
+    assert_eq!((item_rows(&mut app).len(), marked(&mut app)), (2, vec![super::item_key(worn)]));
+    let other = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().find(|s| s.id != worn).unwrap().id;
+    choose(&mut app, other);
+    assert_eq!(marked(&mut app), [super::item_key(worn)], "its twin is on the finger already");
+    cast(&mut app, body);
+    let values = |app: &mut App| item_rows(app).into_iter().map(|r| r.2 == "50 / 50").collect::<Vec<_>>();
+    assert_eq!(values(&mut app).iter().filter(|full| **full).count(), 1, "one paid");
+    choose(&mut app, other);
+    assert_eq!(marked(&mut app), [super::item_key(other)], "no longer twins: the other is put on");
+}
+
+#[test]
+fn no_item_is_listed_while_the_switch_is_off() {
+    let (mut app, _) = with_a_bag();
+    let ring = give(&mut app, RING, 1);
+    give(&mut app, SCROLL, 1);
+    items_tests::switch(&mut app, false);
+    open(&mut app);
+    assert_eq!(item_rows(&mut app), []);
+    choose(&mut app, ring);
+    assert_eq!(app.world().resource::<Readied>().item, None);
+    items_tests::switch(&mut app, true);
+    frames(&mut app);
+    assert_eq!(item_rows(&mut app).len(), 2, "live");
 }

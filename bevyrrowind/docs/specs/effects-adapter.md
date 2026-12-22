@@ -296,7 +296,7 @@ each frame (`engine.cpp` 296) and for skipped hours / time scale (`worldimp.cpp`
 
 Decided by the agents, owner to confirm: `magic.items.enabled` off until tried; the cast move plays (OpenMW casts items
 at once); the key passes over items not worn, so it never swaps rings; the choice is not saved, a load goes back to the
-book's spell (stack ids mean nothing in another bag). Left: the magic window's rows, items in containers and on the ground
+book's spell (stack ids mean nothing in another bag). The magic window lists them (ui-adapter.md "Magic window"). Left: items in containers and on the ground
 refilling (OpenMW refills loaded ones), breaking Invisibility, a failure sound.
 
 ## Open questions (owner)

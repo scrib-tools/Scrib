@@ -161,7 +161,7 @@ pub fn leaves_as(def: &SourceDef, bolts: bool) -> Option<&'static str> {
 
 /// As [`leaves_as`], for a source's entries.
 #[must_use]
-pub(super) fn leaves_by(effects: &[EffectEntry], bolts: bool) -> Option<&'static str> {
+pub(crate) fn leaves_by(effects: &[EffectEntry], bolts: bool) -> Option<&'static str> {
     if !bolts && effects.iter().all(|e| e.range == Range::Target) {
         return None;
     }
