@@ -83,9 +83,9 @@ fn dress(
             Character::Record { state, .. } => state.worn.clone(),
             Character::Recipe(_) => None,
         });
-        let state = CharacterState { worn, held: Some(Vec::new()), person: person.clone() };
+        let dressed = CharacterState { worn, held: Some(Vec::new()), person: person.clone() };
         let player = RecordId::new("player"); // content: code (Morrowind's record of the player)
-        let recipe = match characters.content().source().recipe(NPC_KIND, &player, &state) {
+        let recipe = match characters.content().source().recipe(NPC_KIND, &player, &dressed) {
             Ok(recipe) => Character::Recipe(Box::new(recipe)),
             Err(e) => {
                 warn!("chargen: no figure: {e}");
@@ -129,7 +129,7 @@ pub(crate) fn rows<'a>(db: &'a RecordDb, step: Option<&str>) -> Vec<&'a FramingD
 }
 
 /// The figure's column shows it, framed for the open tab. A bone that is missing while a body is built leaves the shot.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn stage(
     mut commands: Commands,
     mut screens: Query<(&ChargenHost, &ChargenScreen, &ChargenScreenParts, &mut Shown)>,
