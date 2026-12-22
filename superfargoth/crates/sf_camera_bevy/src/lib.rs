@@ -126,6 +126,13 @@ impl Default for Lockable {
     }
 }
 
+impl Lockable {
+    /// The chest of a body `height` metres tall: the default's share of a person's 1.8 m.
+    pub fn of_height(height: f32) -> Self {
+        Self { aim_height: Self::default().aim_height * height / 1.8 }
+    }
+}
+
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
 /// (on the `ActionBody` entity). The host writes it each frame once the pose is final and before
 /// [`CameraSystems::Rig`], so the eye is on this frame's head. `None` (no pose yet) or no
