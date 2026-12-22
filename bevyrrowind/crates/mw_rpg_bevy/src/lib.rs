@@ -17,6 +17,7 @@ mod created_tests;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
+pub mod flight_look;
 pub mod inventory;
 pub mod inventory_ui;
 pub mod magic_window;
@@ -29,10 +30,13 @@ pub mod item_use;
 pub mod level_up;
 pub mod place;
 pub mod player_options;
+pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;
 pub mod rest;
+pub mod shot;
+pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
 pub mod worn;
@@ -47,3 +51,7 @@ mod place_tests;
 mod tests_breakable;
 #[cfg(test)]
 mod tests_bash;
+#[cfg(test)]
+mod shot_tests;
+#[cfg(test)]
+mod shot_look_tests;

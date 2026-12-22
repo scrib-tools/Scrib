@@ -42,6 +42,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Example mod: `mw_mods/data/examples/interact_example.ron` (not loaded). Over the real install (`tests_reach.rs`,
   IN48e/f): the example validates with zero issues, and a temp mod file gives a Tradehouse static "Read" through a
   dev rebuild, deleted -> gone.
+- **What a use does, from data (IN49a).** An `sf.interact.outcome` record (`sf_interaction/src/outcome.rs`) answers a verb on
+  the objects it matches: `needs` refuse the use in the gates (text key: `InteractionData::reason_text`), else its states
+  go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
+  `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
+  own default still runs. No game reads the message yet (IN49b). Spec: `interaction-outcomes.md`.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
@@ -164,9 +169,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the spring). Proof: `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips`.
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
   Use press, `input.rs:132`) is validated in `InteractionSystems::Activate` (`activate.rs:269`) and becomes a
-  script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Gates / Default` (`Update`,
-  after the script slot, `lib.rs:401`) gather the rest, let gate systems refuse, and write one `UseApproved`
-  or `UseRefused` each (`activate.rs:317`). A script's own `Activate` enters at the gates, never the scripts.
+  script `Activated`; scripts may answer "handled"; `ActivationSystems::Collect / Handlers / Gates / Default`
+  (`Update`, after the script slot) gather the rest, let a game's own handler take the uses it answers itself
+  (`PendingUses::take_handled`: no approval, no refusal; Morrowind's: `mw_rpg_bevy/src/dialogue/script_uses.rs`), let gate systems refuse, and
+  write one `UseApproved` or `UseRefused` each (`activate.rs` `finish`). A script's own `Activate` enters at the gates, never the scripts.
   Verb defaults read `UseApproved` after `ActivationSystems::Default`.
 - **Seats.** `seat_requests` (`seat.rs:388`, `Update`) turns an approved pose use into a claim request;
   `seat_offers` (`seat.rs:426`, `FixedUpdate`) turns the grant into the action body's seat aim (approach rule

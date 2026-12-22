@@ -3,7 +3,7 @@
 # One cheat, the owner's order of 2026-12-22 for the test: the player gets HEALTH through the console after New Game, because a new
 # character does not survive the rats (BG-433, open). A PASS here says nothing about the fight being fair.
 # (The Nerano key of the Thieves Guild needs a trader's tongue: a new character's bribes only make Sovor angrier.)
-#   python bevyrrowind/tools/play/m2.py [fair] [console line ...]   fair: no extra health. A line e.g. "combat.lean.enabled true": run after New Game, said in the log
+#   python bevyrrowind/tools/play/m2.py [fair] [console line ...]   fair: no extra health, and the guard is used between swings. A line e.g. "combat.lean.enabled true": run after New Game, said in the log
 import re, sys, time
 from drive import *
 from m1 import carry_on, facts, new_game, same_world, save_and_quit, to_menu
@@ -77,10 +77,26 @@ def locked():
     return bool(r and one(r['components'].get(SHOWN, False)))
 
 
-def kill(name, seconds=90):
-    """Fights the nearest `name` still up with the drawn weapon until one more is dead, locked on as a player would be."""
+def blows():
+    """How many blows the game's log has landed so far, on anybody."""
+    return (ROOT / 'bevyrrowind/target/run_dev.err.log').read_text('utf8', 'replace').count('combat hit: ')
+
+
+def guard_a_blow(holds=2, hold=1.0):
+    """Holds the guard until a blow has landed on it, or `holds` holds long: then it is the player's turn."""
+    before = blows()
+    for _ in range(holds):
+        ex('send_mouse_button', button='Right', duration_ms=int(hold * 1000))
+        time.sleep(hold)
+        if blows() > before:
+            return
+
+
+def kill(name, seconds=90, guard=False):
+    """Fights the nearest `name` still up with the drawn weapon until one more is dead, locked on as a player would be.
+    `guard`: takes the enemy's blow on the guard and answers it with two swings."""
     before, end = dead(name), time.time() + seconds
-    down = bodies()
+    down, rounds = bodies(), 0
     while time.time() < end:
         if dead(name) > before:
             return True
@@ -97,8 +113,12 @@ def kill(name, seconds=90):
         far = max(0, math.dist(feet(), p) - 1.6)
         ex('send_keys', keys=['KeyW'], duration_ms=int(min(1000, 150 + far * 300)))
         time.sleep(min(1, far * .3))
+        # The first swings are the player's; from then on the enemy's blow is waited for.
+        if guard and rounds:
+            guard_a_blow()
+        rounds += 1
         # At a person's pace: every question to the game between two swings gives the rat another bite.
-        for _ in range(3):
+        for _ in range(2 if guard else 3):
             ex('click_mouse', button='Left')
             time.sleep(.55)
     return False
@@ -182,13 +202,13 @@ if __name__ == '__main__':
     goodbye()
     open_inner(HOUSE, 'in_hlaalu_door')
     key('KeyF')
-    step('the first rat dies', kill(RAT))
+    step('the first rat dies', kill(RAT, guard=fair))
     key('KeyF')
     leave(HOUSE)
+    key('KeyF')  # drawn before the door: two rats wait right behind it
     enter(STORE)  # locked: her key is in the bag
-    key('KeyF')
-    step('the second rat dies', kill(RAT))
-    step('the third rat dies', kill(RAT))
+    step('the second rat dies', kill(RAT, guard=fair))
+    step('the third rat dies', kill(RAT, guard=fair))
     step('the game counted three', dead(RAT) == 3, dead(RAT))
     key('KeyF')
     leave(STORE)

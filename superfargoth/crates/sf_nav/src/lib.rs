@@ -44,6 +44,8 @@ pub mod baked;
 pub mod corridor;
 pub mod filter;
 pub mod grid;
+pub mod link_fails;
+pub mod links;
 pub mod portal_query;
 pub mod query;
 pub mod ring;
@@ -61,11 +63,13 @@ pub use baked::{
     NavLinks,
 };
 pub use corridor::{
-    CORNER_PRUNE_DIST_M, CorridorConfig, CorridorStep, PathCorridor, merge_shortcut,
+    CorridorLink, CORNER_PRUNE_DIST_M, CorridorConfig, CorridorStep, PathCorridor, merge_shortcut,
     merge_start_moved,
 };
-pub use filter::QueryFilter;
+pub use filter::{LinkCosts, QueryFilter};
+pub use link_fails::{LinkFailRules, LinkFails};
 pub use grid::{GridBackend, GridCell, GridConfig};
+pub use links::{BakedLink, LinkRefusal, LinkReport, LinkRules, TraverseEnvelope};
 pub use portal_query::{Los, LosProvider, PathRules, PortalLinks, PortalPath, map, map_direction};
 pub use query::{
     DEFAULT_EXTENT, Goal, JobState, NavRay, PathJob, PathQuery, PathResult, PathStatus, SliceBudget,

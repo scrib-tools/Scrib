@@ -19,6 +19,11 @@ pub struct ScreenLabels {
     pub active: String,
     pub finished: String,
     pub all: String,
+    /// `journal-track`, `journal-untrack`: the button of an open quest.
+    pub track: String,
+    pub untrack: String,
+    /// `journal-tracked`: the followed quest's row (`{quest}` replaced).
+    pub tracked: String,
     /// `book-prev`, `book-next`
     pub prev: String,
     pub next: String,
@@ -155,6 +160,9 @@ impl Default for ScreenLabels {
             active: s("Active"),
             finished: s("Finished"),
             all: s("All"),
+            track: s("Track this quest"),
+            untrack: s("Stop tracking"),
+            tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),
             press_input: s("Press an input..."),

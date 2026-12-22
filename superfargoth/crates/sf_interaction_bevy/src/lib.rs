@@ -97,6 +97,9 @@
 //!   ([`rebuild_interaction_data`], one [`InteractionDataChanged`] when it changed) resolves a base
 //!   object's def over the hook's code default, cached until the next rebuild.
 //!
+//! - Outcomes (`IN49a`, [`outcome`] module docs): an `sf.interact.outcome` refuses a use by its needs
+//!   ([`OutcomeSystems`]), else changes the object's states, makes its noise and writes one [`OutcomeRequested`].
+//!
 //! Not here: game wiring (`IN32`).
 
 use std::collections::BTreeMap;
@@ -136,6 +139,7 @@ pub mod light;
 pub mod mannerism;
 pub mod noise;
 pub mod object_use;
+pub mod outcome;
 pub mod rest;
 pub mod rules;
 pub mod seat;
@@ -171,6 +175,8 @@ mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
 #[cfg(test)]
+mod tests_outcome;
+#[cfg(test)]
 mod tests_rest;
 #[cfg(test)]
 mod tests_rules;
@@ -192,6 +198,7 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
+pub use outcome::{OutcomeRequested, OutcomeSystems};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
 pub use destroy::{
@@ -921,7 +928,7 @@ impl Plugin for InteractionPlugin {
             )
             .configure_sets(
                 Update,
-                (ActivationSystems::Collect, ActivationSystems::Gates, ActivationSystems::Default)
+                (ActivationSystems::Collect, ActivationSystems::Handlers, ActivationSystems::Gates, ActivationSystems::Default)
                     .chain()
                     .after(ScriptSlot::Update),
             )
@@ -968,6 +975,7 @@ impl Plugin for InteractionPlugin {
             .add_systems(FixedUpdate, seat::seat_events.in_set(SeatSystems::Events));
         destroy::build(app);
         build_reports(app);
+        outcome::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));

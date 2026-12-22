@@ -233,6 +233,46 @@ fn enhanced_input_actions_reach_the_command_and_jump() {
     assert!(jumped, "the mocked Jump never launched");
 }
 
+/// The controls go away under a held button: no command says it was let go, and coming back with it still down is no new press.
+/// A button let go or pressed while the controls are there says so.
+#[test]
+fn losing_the_controls_is_no_release_and_getting_them_back_no_press() {
+    use bevy_enhanced_input::prelude::*;
+    let mut app = app(60);
+    app.add_plugins((bevy_input::InputPlugin, EnhancedInputPlugin, ActionInputPlugin));
+    app.finish();
+    app.cleanup();
+    let e = spawn(&mut app);
+    app.world_mut().entity_mut(e).insert((PlayerControls, PlayerInput::new(PlayerId::new(0).unwrap())));
+    let actions = {
+        let mut commands = app.world_mut().commands();
+        spawn_player_actions(&mut commands, e)
+    };
+    app.world_mut().flush();
+    let light = actions.iter().find(|(t, _)| *t == PlayerAction::Button(ActionClass::Light)).unwrap().1;
+    // One frame is one tick: `(pressed, held, released)` of each.
+    let mut run = |down: bool, on: bool| {
+        let state = if down { TriggerState::Fired } else { TriggerState::None };
+        app.world_mut().entity_mut(light).insert(ActionMock::new(state, down, MockSpan::Manual));
+        app.world_mut().entity_mut(e).insert(ContextActivity::<PlayerControls>::new(on));
+        (0..3).fold((0, 0, 0), |(p, h, r), _| {
+            app.update();
+            let c = app.world().get::<ActionCharacter>(e).unwrap().command;
+            let n = |b: bool| u32::from(b);
+            (p + n(c.pressed(ActionClass::Light)), h + n(c.held(ActionClass::Light)), r + n(c.released(ActionClass::Light)))
+        })
+    };
+    run(false, true);
+    assert_eq!(run(true, true), (1, 3, 0), "pressed");
+    assert_eq!(run(true, false), (0, 0, 0), "the controls are gone");
+    assert_eq!(run(true, true), (0, 3, 0), "back, still down");
+    assert_eq!(run(false, true), (0, 0, 1), "let go");
+    assert_eq!(run(true, true), (1, 3, 0), "pressed again");
+    run(true, false);
+    assert_eq!(run(false, true), (0, 0, 0), "let go while they were gone");
+    assert_eq!(run(true, true), (1, 3, 0));
+}
+
 #[test]
 fn no_clip_floats_without_gravity_and_ignores_the_ground() {
     let mut app = app(60);

@@ -701,6 +701,28 @@ impl Streaming {
         self.scheduler.settled() && self.directories.is_empty()
     }
 
+    /// How many of each kind of thing the runtime holds, by name: a long test's check that none of them grows
+    /// (`sf_diag_bevy::Levels`).
+    pub fn held(&self) -> [(&'static str, usize); 15] {
+        [
+            ("fetches", self.fetches.len()),
+            ("directories loading", self.directories.len()),
+            ("anchors", self.previous.len()),
+            ("queued spawns", self.pending.len()),
+            ("worldspaces", self.rt.worlds.len()),
+            ("requests at work", self.rt.work.len()),
+            ("cells", self.rt.cells.len()),
+            ("cell groups", self.rt.cells.values().map(|c| c.groups.len()).sum()),
+            ("models", self.rt.models.len()),
+            ("model users", self.rt.models.values().map(|m| m.users as usize).sum()),
+            ("models queued", self.rt.load_queue.len()),
+            ("materials", self.rt.materials.len()),
+            ("cells reloading", self.rt.reloading.len()),
+            ("models pinned", self.rt.pinned.len()),
+            ("promotions", self.rt.promotions.len()),
+        ]
+    }
+
     pub fn stats(&self) -> StreamStats {
         self.rt.stats
     }

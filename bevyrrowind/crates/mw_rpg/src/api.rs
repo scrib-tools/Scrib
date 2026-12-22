@@ -26,6 +26,7 @@ use sf_records::RecordId;
 use sf_rpg::{ActorKey, CharacterRpg, Choice, ConversationCtx, WorldRpg};
 use sf_stats::StatOp;
 
+use crate::activation::UseVerb;
 use crate::filter::ActorFacts;
 use crate::script_ai::{AiPush, MwAi, NoAi, pushes_to};
 use crate::script_stats::StatOverlay;
@@ -139,6 +140,11 @@ pub enum GameOp {
     ShowMap { prefix: String },
     /// `OnDeath` read 1: `target`'s death was seen, so the next read is 0 (`OpenMW` `clearHasDied`).
     DeathSeen { target: Target },
+    /// `Activate`: `placement`'s default use runs for the player, with the verb the waiting use had
+    /// ([`crate::activation`]).
+    Activate { placement: u128, verb: UseVerb },
+    /// `ShowRestMenu`: the rest screen, on a bed or not.
+    ShowRestMenu { bed: bool },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -605,6 +611,16 @@ impl<'a> GameRun<'a> {
         }
         self.ops.push(GameOp::ShowMap { prefix: prefix.to_owned() });
         true
+    }
+
+    /// `Activate` of `placement`.
+    pub fn activate(&mut self, placement: u128, verb: UseVerb) {
+        self.ops.push(GameOp::Activate { placement, verb });
+    }
+
+    /// `ShowRestMenu`.
+    pub fn show_rest_menu(&mut self, bed: bool) {
+        self.ops.push(GameOp::ShowRestMenu { bed });
     }
 
     // AI packages (`script_ai`).

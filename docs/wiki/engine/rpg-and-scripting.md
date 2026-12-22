@@ -8,7 +8,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 ## How it works
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
   (`quest.rs:34`), `Journal` (`:129`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
-  `QuestSteps`, `current_step`; no host or screen yet), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
@@ -134,6 +134,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).
+- **Uses of scripted objects** (DQ-6, 2026-12-22): `mw_rpg_bevy/src/dialogue/script_uses.rs`. A script that read
+  `OnActivate` takes its object's uses over (`mw_rpg::ActivationFlags`, owned by `GlobalScripts`, not saved): the player's
+  use leaves the pipeline in `ActivationSystems::Handlers`, the next fixed tick's script reads 1 once, its `Activate`
+  (`GameOp::Activate`) comes back as a `ScriptActivate` before `Collect`, so locks judge it then. `ShowRestMenu` opens the
+  rest screen (`rest.rs` `ask_rest`). A script outside `ACTI` with an unbound call (`mw_script::first_unbound`) keeps the
+  default and is logged once; a failed script loses its flags at the end of the tick; load and restart clear everything.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and

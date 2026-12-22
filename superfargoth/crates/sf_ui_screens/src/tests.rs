@@ -3068,6 +3068,36 @@ fn hud_bars_keyed_and_prompt_glyph_follows_the_device() {
     assert_eq!(hud::heading_label(-90.0), "W 270");
 }
 
+/// The reticle: hidden, then a ring round the exact middle that closes in with the draw and says full; gone again.
+#[test]
+fn the_reticle_closes_in_with_the_draw_and_shows_full() {
+    let mut ui = Ui::new();
+    let root = ui.open("hud", HudScreen);
+    ui.world_mut().insert_resource(demo::hud());
+    ui.frames(2);
+    let [area, ring] = ui.world().get::<HudParts>(root).unwrap().reticle();
+    let shown = |ui: &Ui| ui.world().get::<Node>(area).unwrap().display != Display::None;
+    assert!(!shown(&ui), "nothing is aimed");
+    let open = ScreenColors::default().reticle;
+    let mut last = f32::INFINITY;
+    for share in [0.0, 0.5, 1.0] {
+        ui.world_mut().insert_resource(HudReticle(Some(share)));
+        ui.frames(2);
+        assert!(shown(&ui));
+        let node = ui.world().get::<ComputedNode>(ring).unwrap();
+        let size = node.size().x * node.inverse_scale_factor();
+        assert!((size - open * (1.0 - share * (1.0 - ScreenColors::default().reticle_closed))).abs() <= 1.0, "{share}: {size}");
+        assert!(size < last, "closes in: {size}");
+        last = size;
+        assert_eq!(ui.class_of(ring).contains("full"), share >= 1.0);
+    }
+    let middle = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation;
+    assert!(middle(ring).distance(middle(root)) <= 1.0, "{} {}", middle(ring), middle(root));
+    ui.world_mut().insert_resource(HudReticle(None));
+    ui.frames(1);
+    assert!(!shown(&ui));
+}
+
 // ---------------------------------------------------------------- idle cost
 
 #[derive(Resource, Default)]

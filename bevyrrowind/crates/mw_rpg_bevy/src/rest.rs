@@ -4,7 +4,7 @@
 //!
 //! - **Ask** ([`RestOpen`]): the pause menu's "Rest / Wait" entry (`mw_exterior_bevy::pause_menu`, no dedicated
 //!   key: owner 2026-12-20, rest.md "Reaching it"), or the shell's `RestRequested` for the player (a bed's approved `sleep`: `bed`, so sleep is offered and
-//!   lying counts as on the ground).
+//!   lying counts as on the ground), or a script's `ShowRestMenu` (a scripted bed, `dialogue/script_uses.rs`).
 //! - **Conditions** ([`measure`]): the player body's mover (`MoverMode::Swim` is under water; no ground hit and no
 //!   traversal is in the air), enemies near (an `AiActor` hostile to the player, `AiHostilities`, within
 //!   [`ENEMY_RADIUS_M`]; `OpenMW` `Actors::getEnemiesNearby`), and [`RestPlace`] (the place's sleep rule; Morrowind's
@@ -181,11 +181,15 @@ fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -
     l.format(key, Some(&fluent)).into_owned()
 }
 
-/// A bed's Sleep or a seat's Wait for the player → [`RestOpen`] (the pause menu's entry writes it itself).
+/// A bed's Sleep or a seat's Wait for the player, or a script's `ShowRestMenu` → one [`RestOpen`] (the pause menu's
+/// entry writes it itself).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn ask_rest(mut beds: MessageReader<RestRequested>, mut out: MessageWriter<RestOpen>) {
-    if beds.read().any(|r| r.user == crate::bash::PLAYER_USER) {
-        out.write(RestOpen { bed: true });
+fn ask_rest(mut beds: MessageReader<RestRequested>, rpg: Option<ResMut<Rpg>>, mut out: MessageWriter<RestOpen>) {
+    // `Rpg` counts as changed only when a script asked.
+    let script = rpg.filter(|r| r.script_uses.rest.is_some()).and_then(|mut r| r.script_uses.rest.take());
+    let used = beds.read().filter(|r| r.user == crate::bash::PLAYER_USER).count() > 0;
+    if let Some(bed) = used.then_some(true).or(script) {
+        out.write(RestOpen { bed });
     }
 }
 

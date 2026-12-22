@@ -61,6 +61,9 @@ dialogue-interjection = { $skill } - { $text }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
 journal-day = { $date } { $month } (Day { $day })
+journal-track = Track this quest
+journal-untrack = Stop tracking
+journal-tracked = { $quest } (tracked)
 
 ## Menus (sf_ui_bevy UI actions)
 keybind-ui-nav_up = Menu Up
@@ -581,3 +584,7 @@ service-spells-done = You learned { $entry } for { $price }.
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+
+# Bows (mw.combat.ranged.enabled)
+shot-no-ammo = You have no ammunition equipped
+shot-wrong-ammo = This ammunition does not fit your weapon

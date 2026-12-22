@@ -21,6 +21,8 @@ use crate::dummy::{DummyKind, Sparring, TrainingDummy};
 use crate::tests::Statics;
 use crate::tests_combat::{armed_with, look_right};
 
+mod long_life;
+
 /// The harness's slot length of the reactions (`armed_with`), s.
 const SLOT_LEN: f32 = 0.5;
 /// light1's strike clip (`attack.sword_1h.slash`, `Start`..`Hit`) and its hit stroke, clip s (male keys:
