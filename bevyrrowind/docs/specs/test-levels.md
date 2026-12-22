@@ -198,7 +198,7 @@ check IN-POSE. One piece per pose clip family with a baked loop, in a row 3 m ap
 (`seat.chair`), `furn_de_p_stool_01` (`seat.stool`), `furn_com_rm_bench_02` (`seat.bench`),
 `furn_velothi_prayer_stool_01` (`seat.floor`), `active_de_r_bed_01` (`bed.lie` + `seat.bed_edge`), `furn_de_bar_01`
 (`counter.bar`), and a greybox wall with a lean spot: a 1 cm mat without collider whose `interact: Some("mw/lean_wall")`
-indexes the base mod's unbound wall lean def there (`level/points.rs`, the generic `Object::interact` hook). Each
+indexes the base mod's unbound wall lean def there (`sf_level_bevy/src/points.rs`, the generic `Object::interact` hook). Each
 `placed` y lifts the model onto the floor (BG-212). `seat.chair.old` is not in the lab: it is a character style (old
 person) that no def or character selects. Fargoth (`ai: true`) visits the pieces through the walker host's `UseNear`
 (`level/pose_lab.rs`, stops `STOPS`, radius 1.5 m): kit `pose-lab.kit.ron`, `next` (Alt+5) the next stop, `stand`

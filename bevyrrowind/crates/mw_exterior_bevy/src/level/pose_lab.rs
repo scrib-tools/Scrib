@@ -10,7 +10,7 @@
 //! - **Stand** (`stand`, Alt+6): the NPC gets up and waits.
 //!
 //! The wall lean spot is the base mod's unbound `mw/lean_wall` def on a level object's `interact` hook
-//! ([`crate::level::points`]): the NPC uses it; the player cannot focus it (no body), so the player's lean is the bar
+//! ([`sf_level_bevy::points`]): the NPC uses it; the player cannot focus it (no body), so the player's lean is the bar
 //! counter's.
 //!
 //! The log (and the kit's toast) names each use by piece: `pose lab: NPC sits on the stool` / `NPC left the stool`

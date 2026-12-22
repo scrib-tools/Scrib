@@ -5702,6 +5702,7 @@ dependencies = [
  "sf_groundcover_bevy",
  "sf_interaction_bevy",
  "sf_level",
+ "sf_level_bevy",
  "sf_lod",
  "sf_lod_bevy",
  "sf_model",
@@ -9095,6 +9096,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_level_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "log",
+ "sf_interaction_bevy",
+ "sf_level",
+ "sf_records",
+ "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_lod"
 version = "0.1.0"
 dependencies = [
@@ -9578,6 +9593,45 @@ dependencies = [
  "sf_tunables",
  "sf_ui",
  "sf_ui_inventory",
+]
+
+[[package]]
+name = "sf_sample"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_enhanced_input",
+ "ron",
+ "semver",
+ "serde",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_base",
+ "sf_camera",
+ "sf_camera_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_ids",
+ "sf_interaction_bevy",
+ "sf_level",
+ "sf_level_bevy",
+ "sf_mods",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_ui_css",
+ "sf_ui_screens",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "toml",
+ "workspace-hack",
 ]
 
 [[package]]
