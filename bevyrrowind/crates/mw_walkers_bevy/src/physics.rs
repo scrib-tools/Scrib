@@ -45,10 +45,14 @@
 //! - `BEVYRROWIND_AUTO` ([`Auto`]): scripted kills, throws and screenshots
 //!   for agents verifying without a keyboard.
 //! - Library rocks (`rockgen/<class>/<index>` ids, RG-P5b): [`add_rock_shapes`] answers them from the variant hulls.
+//! - Stand-in trees (`standin/<species>` ids): [`add_plant_shapes`] answers them with their trunks.
 
 #[path = "physics_rocks.rs"]
 mod rocks;
 pub use rocks::{add_rock_shapes, rock_shape, rock_shapes};
+#[path = "physics_plants.rs"]
+mod plants;
+pub use plants::{add_plant_shapes, plant_shapes};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -124,7 +128,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .add_message::<Kill>()
         .add_message::<sf_character_bevy::death::CharacterDied>()
         .insert_resource(Auto::from_env())
-        .add_systems(PostStartup, hook)
+        .add_systems(PostStartup, hook.in_set(PhysicsHooked))
         .init_resource::<FpsCap>()
         // Carried items are drawn against the camera's final pose of the frame (S2-a).
         .configure_sets(PostUpdate, sf_physics_bevy::PhysicsSystems::HeldPoses.after(sf_camera_bevy::CameraSystems::Rig))
@@ -854,6 +858,11 @@ impl ItemContent for MwItems {
         self.holds.wait().supports.contains(&placement.id.0)
     }
 }
+
+/// `PostStartup`: the spawners have their physics hook. What must sit outside it (a gate that also keeps a placement
+/// from being solid) comes after.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PhysicsHooked;
 
 /// Wraps the spawners `exterior.rs` built (Startup) with the physics hook:
 /// statics, doors and items; among the lights, the carryable ones.

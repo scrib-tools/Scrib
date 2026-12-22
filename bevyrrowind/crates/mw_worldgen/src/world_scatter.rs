@@ -34,6 +34,8 @@ pub struct WorldPlacements {
     pub lists: Vec<(String, Vec<Placement>)>,
     /// Bounds of every model the lists name.
     pub models: HashMap<VfsPath, ModelInfo>,
+    /// The look of every plant model of the species file.
+    pub looks: HashMap<VfsPath, StandinLook>,
     /// Rocks whose class has no library here, and plants whose name is no path.
     pub dropped: usize,
 }
@@ -65,11 +67,13 @@ pub fn placements(ws: &WorldScatter, prm: &Params, start: Option<[f64; 2]>, libs
         .map(|s| Some((VfsPath::new(&format!("{}{}", standin::PREFIX, s.name)).ok()?, RecordRef::new(PLANT_BASE_KIND, s.name.as_str()))))
         .collect();
     for (s, model) in ws.file().species.iter().zip(&species) {
-        let mesh = standin::mesh(&StandinLook::of(s));
+        let look = StandinLook::of(s);
+        let mesh = standin::mesh(&look);
         let at = mesh.positions.iter().map(|&p| Vec3::from_array(p));
         let (min, max) = at.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
         if let Some((path, _)) = model {
             out.models.insert(path.clone(), ModelInfo { min, max, bytes: 0, lod_distance: 0.0 });
+            out.looks.insert(path.clone(), look);
         }
     }
     let mut layers: [Vec<Placement>; 3] = Default::default();

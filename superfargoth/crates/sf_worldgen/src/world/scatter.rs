@@ -368,12 +368,22 @@ fn warnings(cal: &Calibration) -> Vec<String> {
 /// # Errors
 /// A `world.json` that does not read.
 pub fn start_m(dir: &Path) -> Result<Option<[f64; 3]>> {
-    let text = match std::fs::read_to_string(dir.join("world.json")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        t => t?,
-    };
-    let w: serde_json::Value = serde_json::from_str(&text)?;
-    Ok(serde_json::from_value(w["start_m"].clone())?)
+    Ok(world_json(dir)?.map(|w| serde_json::from_value(w["start_m"].clone())).transpose()?.flatten())
+}
+
+/// The seed folder `dir` was made with; `None` without a `world.json`.
+///
+/// # Errors
+/// As [`start_m`].
+pub fn seed(dir: &Path) -> Result<Option<u64>> {
+    Ok(world_json(dir)?.and_then(|w| w["seed"].as_u64()))
+}
+
+fn world_json(dir: &Path) -> Result<Option<serde_json::Value>> {
+    match std::fs::read_to_string(dir.join("world.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        t => Ok(Some(serde_json::from_str(&t?)?)),
+    }
 }
 
 /// One placed plant, guide frame (x east, y north, z up, m).

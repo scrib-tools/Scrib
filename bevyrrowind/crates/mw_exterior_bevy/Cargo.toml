@@ -109,6 +109,7 @@ sf_render_order_bevy.workspace = true
 # The rock lab (`level:rock-lab`, rockgen RG-3).
 sf_rockgen.workspace = true
 sf_rockgen_bevy.workspace = true
+sf_scatter_bevy.workspace = true
 sf_save_bevy.workspace = true
 # The teardown ends a trip under way; already in the graph through `mw_rpg_bevy`.
 sf_travel_bevy.workspace = true

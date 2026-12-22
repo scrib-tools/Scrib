@@ -20,6 +20,10 @@
 //! RG-P5a (rockgen.md "(f)"): library rocks (`ROCK_LIBRARY`, model `rockgen/<class>/<index>`) index with the
 //! variant bounds of [`WorldgenContent::models`] and draw through a [`RockSpawner`] registered at startup when the
 //! content carries [`WorldgenContent::rock_libraries`] (`--off rocklibrary`: the app reads none).
+//!
+//! A world folder's own plants (`mw_worldgen::world_scatter`, classes [`SCATTER_PLANTS`]) draw as stand-ins
+//! ([`WorldgenContent::standins`], `sf_scatter_bevy`), trees solid by their trunks; they and the rocks stand behind
+//! the live `scatter.show.*` / `scatter.density` gates.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,10 +45,13 @@ use sf_world::{
 use sf_world_bevy::{PlacementSpawners, WorldIndexSource};
 use mw_assets::SharedVfs;
 use mw_assets::cooked::TextureCompanions;
-use mw_world::source::ROCK_LIBRARY;
+use mw_walkers_bevy::physics::PhysicsHooked;
+use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS};
 use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
+use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, gate};
 use sf_tunables_bevy::Tunables;
+use sf_worldgen::standin::StandinLook;
 
 use crate::rock_materials::{RockTextureTable, material_set};
 
@@ -123,6 +130,9 @@ pub struct WorldgenContent {
     /// The rock variant libraries the library rocks name (RG-P5a); with a [`ROCK_LIBRARY`] placement, `add`
     /// registers their [`RockSpawner`].
     pub rock_libraries: Option<Arc<Libraries>>,
+    /// The look of every plant model without a mesh of its own (`standin/<species>`); with any, `add` registers the
+    /// stand-ins' spawners and the gates of the scatter layers.
+    pub standins: HashMap<VfsPath, StandinLook>,
 }
 
 impl WorldgenContent {
@@ -277,6 +287,13 @@ pub(crate) fn add(app: &mut App, ext: &WorldspaceId, setup: &WorldgenSetup, stor
             app.insert_resource(RockLibrarySource(libs))
                 .add_systems(Startup, register_rock_spawner.after(crate::exterior::SpawnersSetup));
         }
+        if !c.standins.is_empty() {
+            mw_walkers_bevy::physics::add_plant_shapes(app, SCATTER_PLANTS[0], c.standins.clone());
+            app.add_plugins(ScatterPlugin)
+                .insert_resource(StandinLooks(c.standins.clone()))
+                .add_systems(Startup, register_standin_spawners.after(crate::exterior::SpawnersSetup))
+                .add_systems(PostStartup, gate_scatter.after(PhysicsHooked));
+        }
     }
     let mut own = MemoryIndex::new();
     own.insert(&index);
@@ -333,6 +350,37 @@ fn register_rock_spawner(
         table.default
     );
     spawners.set(ROCK_LIBRARY, Arc::new(spawner));
+}
+
+/// The looks [`register_standin_spawners`] builds the plants' spawners from.
+#[derive(Resource)]
+struct StandinLooks(HashMap<VfsPath, StandinLook>);
+
+/// The plant layers, in [`SCATTER_PLANTS`]' order.
+const PLANT_LAYERS: [ScatterLayer; 3] = [ScatterLayer::Canopy, ScatterLayer::Understorey, ScatterLayer::Ground];
+
+/// Startup, as [`register_rock_spawner`]: the stand-ins' spawner for every class of [`SCATTER_PLANTS`].
+fn register_standin_spawners(
+    looks: Res<StandinLooks>,
+    spawners: Option<ResMut<PlacementSpawners>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(mut spawners) = spawners else { return };
+    let plants = StandinSpawner::new(&looks.0, &mut meshes, &mut materials);
+    info!("worldgen plants: {} stand-in meshes", plants.mesh_count());
+    for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
+        spawners.set(class, Arc::new(plants.on(layer)));
+    }
+}
+
+/// `PostStartup`, outside the physics hook ([`PhysicsHooked`]): what a gate hides is not solid either.
+fn gate_scatter(spawners: Option<ResMut<PlacementSpawners>>) {
+    let Some(mut spawners) = spawners else { return };
+    gate(&mut spawners, ROCK_LIBRARY, ScatterLayer::Rocks);
+    for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
+        gate(&mut spawners, class, layer);
+    }
 }
 
 /// A live filter change rebuilds the provider (the guide is shared) and swaps the terrain world: the clipmaps
