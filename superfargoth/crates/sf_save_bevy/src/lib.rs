@@ -77,7 +77,7 @@ use sf_save::{
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
 pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, leaving_saves};
 pub use section::{SaveSection, read, write};
-use sf_tunables::{AnyDef, Def, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
 use section::{Decoded, Encoder, SectionIo};
 

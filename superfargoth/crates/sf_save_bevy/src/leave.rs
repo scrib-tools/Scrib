@@ -10,9 +10,18 @@
 //!   stays closed or a write that hangs is given up after [`SaveOnExit::max_wait`] of real time (the game may be
 //!   paused): an unfinished write leaves at most a temp file, never a broken save.
 //! - While leaving, a further request starts no second save (Desktop wins over the front end) and loads are refused
-//!   ([`LoadError::Leaving`]).
+//!   ([`crate::LoadError::Leaving`]).
 
-use super::*;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use bevy_app::AppExit;
+use bevy_ecs::prelude::*;
+use bevy_platform::time::Instant;
+use sf_save::SaveReason;
+use sf_tunables::{Def, Source, Unit, def};
+
+use crate::{LOAD_FAILED, Runner, SaveError, SaveGate, SaveReport, SaveRequest, refusal};
 
 /// `save.on_exit`: save when the player leaves the game.
 pub const ON_EXIT: Def<bool> = def!(bool "save.on_exit" = true)
