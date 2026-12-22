@@ -13,6 +13,7 @@
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
 //!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
 //!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot.
+//! - **Look**: [`crate::shot_look`].
 //! - **Clear**: another place or a load ends every flight ([`crate::cast::bolts`] sends it), and with them what waits to land.
 
 use std::collections::BTreeMap;
@@ -108,6 +109,7 @@ impl ShotsInFlight {
 
 /// Registers the arrows ([`crate::item_use::add`] calls it). They fly where `SfProjectilePlugin` runs.
 pub(crate) fn add(app: &mut App) {
+    crate::shot_look::add(app);
     app.init_resource::<ShotSettings>()
         .init_resource::<ShotAimSettings>()
         .init_resource::<ShotsInFlight>()

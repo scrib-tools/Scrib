@@ -66,7 +66,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
-  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light). Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
 - **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
   held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; `sf_combat/src/sheet.rs`
   `DrawSpec`); a `source: Shot` row sends `ShotReleased`, the host launches, `LandShot` lands `sf_combat::Shot` (`sf_combat/src/shot.rs`,
@@ -162,7 +162,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 `withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
 struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
 `mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
-`mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers); arrows are not drawn yet.
+`mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one).
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but the bow play the sword sheet) and waits for the

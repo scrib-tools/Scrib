@@ -47,7 +47,7 @@ use crate::shot::ShotsInFlight;
 
 /// Flat ground at 0 and a wall across `z`, if any.
 #[derive(Resource, Default)]
-struct Yard(Option<f32>);
+pub(crate) struct Yard(pub(crate) Option<f32>);
 
 impl GroundProbe for Yard {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
@@ -93,10 +93,10 @@ fn hear(mut hits: MessageReader<HitLanded>, mut hurts: MessageReader<AiDamaged>,
 /// Farther than `mw.combat.npc.promote_radius_m`: the drawn bow makes nobody a fighter here.
 const FAR_M: f32 = 30.0;
 
-struct Rig {
-    app: App,
+pub(crate) struct Rig {
+    pub(crate) app: App,
     body: Entity,
-    target: Entity,
+    pub(crate) target: Entity,
 }
 
 impl Rig {
@@ -117,7 +117,7 @@ impl Rig {
         rig
     }
 
-    fn with(on: bool, ammo: &str, more: impl FnOnce(&mut App, &Arc<RecordDb>)) -> Self {
+    pub(crate) fn with(on: bool, ammo: &str, more: impl FnOnce(&mut App, &Arc<RecordDb>)) -> Self {
         let db = records();
         let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
         let clips = PlayerClips::default();
@@ -187,7 +187,7 @@ impl Rig {
         self.app.world().resource::<Heard>()
     }
 
-    fn ticks(&mut self, n: usize) {
+    pub(crate) fn ticks(&mut self, n: usize) {
         (0..n).for_each(|_| self.app.update());
     }
 
@@ -215,7 +215,7 @@ impl Rig {
     }
 
     /// Attack held for `n` ticks, then let go for as long as the loose takes to send the arrow off.
-    fn draw(&mut self, n: usize) {
+    pub(crate) fn draw(&mut self, n: usize) {
         self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap().sampler.press(ActionClass::Light);
         self.ticks(n);
         self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap().sampler.release(ActionClass::Light);
@@ -231,7 +231,7 @@ impl Rig {
     }
 
     /// Arrows in the air; the shell's flights and this module's store never differ.
-    fn flying(&self) -> usize {
+    pub(crate) fn flying(&self) -> usize {
         let n = self.app.world().resource::<ShotsInFlight>().len();
         assert_eq!(n, self.app.world().resource::<Projectiles>().0.iter().count(), "a token without a flight, or a flight without one");
         n

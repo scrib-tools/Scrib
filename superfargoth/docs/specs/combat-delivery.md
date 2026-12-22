@@ -104,7 +104,7 @@ the running game. All of it (decided by the agents, owner to confirm):
   spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
   flies on and lands, so no token is left behind.
 
-**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`, `BoltBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
+**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`) on what it shares with arrows, `mw_rpg_bevy/src/flight_look.rs` (`FlightLook`, `FlightBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
 measured its cost. All of it (decided by the agents, owner to confirm):
 - Model: the MGEF bolt static (`BVFX`) of the first target entry's effect, its NIF as `WorldAssetRoot`; the model's front (Morrowind's north, engine -Z) along
   the flight. No static, no model or a failed load: a glowing ball in the effect's colour with the flight's own `radius`, `magic.bolt.ball.glow` (4 x a fully
@@ -174,7 +174,10 @@ game sheet draws yet and nothing launches a shot.
 - **A peaceful walker** hit, NPC or creature, becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit (an
   assault, as a blade's). One that is no fighter after `mw.combat.ranged.promote_wait_s` (0.5 s, guess; no sheet, a rig still building or without one) drops
   the hit, with a log line.
-- Not yet: shoulder camera and reticle, the arrow's look, its sound, enemies that shoot.
+- **Look** (2026-12-22; decided by the agents, owner to confirm; never seen): `mw_rpg_bevy/src/shot_look.rs`, the ammunition record's own model along the
+  flight, tipping with the drop, no light, gone on the tick the flight ends. No model or a failed load: a thin stick 0.75 m long, one warning. No turn of
+  its own: OpenMW flies bolts and ammunition both along the model's +Y (`projectilemanager.cpp:433-449`, ca5e2576), which our importer makes the front.
+- Not yet: shoulder camera and reticle, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

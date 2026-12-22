@@ -14,6 +14,7 @@ pub mod container_door;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
+pub mod flight_look;
 pub mod inventory;
 pub mod inventory_ui;
 pub mod map_ui;
@@ -30,6 +31,7 @@ pub mod reading;
 mod reading_tests;
 pub mod rest;
 pub mod shot;
+pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
 
@@ -45,3 +47,5 @@ mod tests_breakable;
 mod tests_bash;
 #[cfg(test)]
 mod shot_tests;
+#[cfg(test)]
+mod shot_look_tests;
