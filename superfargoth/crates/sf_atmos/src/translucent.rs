@@ -69,6 +69,15 @@ impl TranslucentGrid {
     }
 }
 
+impl TranslucentGrid {
+    /// How many slices the media pass writes for a tile whose furthest solid pixel is `end` meters away
+    /// (`translucent_media.wesl`: it stops once a slice reached `end`): enough for every [`lookup`] up to `end`.
+    #[must_use]
+    pub fn slices_to(&self, end: f32) -> u32 {
+        (0..self.size[2]).find(|s| self.boundary(*s) >= end).map_or(self.size[2], |s| s + 1)
+    }
+}
+
 /// The mean of an RGB transmittance (Bevy's `render_sky` without dual-source blending; Hillaire 2020 5.4).
 #[must_use]
 pub fn mean_transmittance(t: Vec3) -> f32 {
@@ -350,7 +359,7 @@ mod tests {
     }
 
     /// The column's shortcut is the sum over the taps wherever it answers, and it answers in front of and
-    /// behind the clouds (BG-357, `sky.translucent_fog.column_once`).
+    /// behind the clouds (BG-357).
     #[test]
     fn a_cloud_column_answers_as_the_sum_over_its_taps() {
         let tap = |cover: f32, distance: f32, cut: f32| CloudTap { light: Vec3::new(0.5, 0.6, 0.7) * cover, transmittance: 1.0 - cover, distance, cut };
@@ -392,6 +401,24 @@ mod tests {
     }
 
     /// The near slices are the froxel slices, the far ones continue their ratio to at least the reach.
+    /// BG-357 (`sky.translucent_fog.depth_cut`): the slices past the furthest solid pixel hold anything, and no
+    /// lookup in front of it sees them.
+    #[test]
+    fn a_column_cut_at_the_scene_depth_answers_every_lookup_before_it() {
+        let grid = TranslucentGrid::new(&FroxelSettings::high(), 32_000.0);
+        let whole: Vec<FogSegment> = (0..grid.size[2]).map(|s| froxel_fog(grid.boundary(s).min(300.0))).collect();
+        for end in [0.2, 1.0, 7.3, 60.0, 384.0, 5_000.0, 31_999.0, 1e30] {
+            let kept = grid.slices_to(end) as usize;
+            let mut cut = whole.clone();
+            cut[kept..].fill(FogSegment { light: Vec3::splat(1e9), transmittance: 0.0 });
+            for i in 0..=200_u8 {
+                let d = end.min(40_000.0) * f32::from(i) / 200.0;
+                assert!(close(lookup(&cut, &grid, d), lookup(&whole, &grid, d), 0.0), "end {end}, d {d}, kept {kept}");
+            }
+        }
+        assert!(grid.slices_to(100.0) < grid.size[2] / 2, "a street needs under half the slices");
+    }
+
     #[test]
     fn grid_continues_the_froxel_slices() {
         for f in [FroxelSettings::medium(), FroxelSettings::high(), FroxelSettings::ultra()] {

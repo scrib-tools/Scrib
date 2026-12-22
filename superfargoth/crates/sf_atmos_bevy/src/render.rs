@@ -417,6 +417,8 @@ struct CloudPipelines {
     far_shader: Handle<Shader>,
     noise_sampler: Sampler,
     linear_sampler: Sampler,
+    /// The media pass's scene depth while the view's is multisampled (never read then).
+    no_depth: bevy_render::render_resource::TextureView,
     /// The composite's key aerial LUT while the view has none ([`aerial_key_none`]).
     aerial_key_none: bevy_render::render_resource::TextureView,
 }
@@ -514,8 +516,9 @@ pub(crate) struct MediaUniform {
     pub cloud_fog: u32,
     /// The far weather volume's reach, m (0: none this frame).
     pub far_reach: f32,
-    /// [`crate::TranslucentMedia::column_once`].
-    pub column_once: u32,
+    /// The scene depth's rendered size, px ([`crate::TranslucentMedia::depth_cut`]; 0: every slice is written).
+    pub depth_width: f32,
+    pub depth_height: f32,
 }
 
 impl FromWorld for CloudPipelines {
@@ -676,6 +679,8 @@ impl FromWorld for CloudPipelines {
                         texture_3d(TextureSampleType::default()),
                         // The valley fog's optical depth.
                         texture_3d(TextureSampleType::default()),
+                        // The scene depth.
+                        texture_2d(TextureSampleType::Depth),
                     ),
                 ),
             ),
@@ -699,6 +704,18 @@ impl FromWorld for CloudPipelines {
                 load_embedded_asset!(world, "shaders/cloud_irradiance_sum.wesl"),
             ],
             noise_sampler,
+            no_depth: device
+                .create_texture(&TextureDescriptor {
+                    label: Some("atmos_media_no_depth"),
+                    size: bevy_render::render_resource::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Depth32Float,
+                    usage: TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&bevy_render::render_resource::TextureViewDescriptor::default()),
             linear_sampler,
             aerial_key_none,
         }
@@ -1523,8 +1540,11 @@ fn prepare_views(
         });
         let far_reach = if far_weather == 2 { 0.5 * map_size / map_inv_texel.max(1e-9) } else { 0.0 };
         // The translucent media pass, once the shared image exists on the GPU.
+        // Its columns end at the scene depth: single-sample, and the view at the texture's corner.
+        let depth_cut = frame.media_depth_cut && msaa.samples() == 1 && view.viewport.x == 0 && view.viewport.y == 0;
+        let depth_size = if depth_cut { full.as_vec2() } else { Vec2::ZERO };
         let media = frame.volume.as_ref().and_then(|(image, size, params)| Some((images.get(image)?, *size, *params))).and_then(|(image, size, params)| {
-            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), far_reach, column_once: u32::from(frame.media_column_once) });
+            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), far_reach, depth_width: depth_size.x, depth_height: depth_size.y });
             buffer.write_buffer(&device, &queue);
             let group = device.create_bind_group(
                 "atmos_translucent_media",
@@ -1545,6 +1565,7 @@ fn prepare_views(
                     key_lut,
                     &far_texture.default_view,
                     valley.volume(),
+                    if msaa.samples() == 1 { depth_view } else { &pipelines.no_depth },
                 )),
             );
             Some(MediaPass { atmosphere: compute_atmosphere, group, size })

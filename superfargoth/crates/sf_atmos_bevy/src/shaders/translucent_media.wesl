@@ -24,7 +24,7 @@ import super::fog::{fog_phase, layer_depth};
 import super::fog_bank::fog_bank_mask;
 import super::froxel_common::{Froxels, froxel_fog, cloud_in_fog};
 import super::far_weather::medium_to;
-import super::sun_vis_common::{SunVisUse, SunVisColumn, sun_vis_read, sun_vis_column, sun_vis_at};
+import super::sun_vis_common::{SunVisUse, SunVisColumn, sun_vis_column, sun_vis_at};
 
 // Field order is the layout: it matches `MediaUniform` (render.rs).
 struct Media {
@@ -44,8 +44,9 @@ struct Media {
     cloud_fog: u32,
     // The far weather's reach (m); 0: it has no volume this frame.
     far_reach: f32,
-    // `sky.translucent_fog.column_once`: the column's clouds and sun visibility are read once, not per slice.
-    column_once: u32,
+    // The rendered size of the scene depth, px (`sky.translucent_fog.depth_cut`); 0: every slice is written.
+    depth_width: f32,
+    depth_height: f32,
 };
 
 @group(1) @binding(0) var<uniform> fx: Froxels;
@@ -71,6 +72,8 @@ struct Media {
 @group(1) @binding(13) var far_volume: texture_3d<f32>;
 // The valley fog's optical depth, as the composite reads it.
 @group(1) @binding(14) var valley_volume: texture_3d<f32>;
+// The scene depth the blended surfaces are tested against (reverse Z).
+@group(1) @binding(15) var scene_depth: texture_depth_2d;
 
 // Cloud taps across a tile, per side (the tile is ~5-8 resolved texels wide).
 const TAPS: i32 = 4; // tunables: const (layout: the tap array)
@@ -176,8 +179,57 @@ fn bank_step(bank: vec3<f32>, rd: vec3<f32>, h_cam: f32, mu: f32, a: f32, b: f32
     return bank + vec3(w, w * mask, tau * mask);
 }
 
+// The furthest scene depth (reverse Z: the smallest) of the group's tiles and the ring around them.
+const RING: u32 = 10u; // tunables: const (layout: the 8x8 group and one tile on each side)
+var<workgroup> tile_depth: array<f32, 100>;
+
+fn furthest_depth(tile: vec2<i32>, size: vec2<u32>) -> f32 {
+    let px = vec2(slicing.depth_width, slicing.depth_height) / vec2<f32>(size);
+    let last = vec2<i32>(vec2(slicing.depth_width, slicing.depth_height)) - 1;
+    let t = vec2<f32>(clamp(tile, vec2(0), vec2<i32>(size) - 1));
+    let lo = vec2<i32>(floor(t * px));
+    let hi = min(vec2<i32>(ceil((t + 1.0) * px)) - 1, last);
+    var z = 1.0;
+    for (var y = lo.y; y <= hi.y && z > 0.0; y += 1) {
+        for (var x = lo.x; x <= hi.x; x += 1) {
+            z = min(z, textureLoad(scene_depth, vec2(x, y), 0));
+        }
+    }
+    return z;
+}
+
+// How far along this tile's rays a blended surface can still show: the furthest solid pixel a bilinear
+// lookup in this texel can lie on (the tile and the ones around it), as a distance along the most slanted
+// ray there. Sky: no end. Texels past it are never read (blended surfaces are depth tested) and keep what
+// an earlier frame wrote. CPU twin of the slice rule: `sf_atmos::translucent::TranslucentGrid::slices_to`.
+fn column_end(local: vec2<u32>, uv: vec2<f32>, size: vec2<u32>) -> f32 {
+    if slicing.depth_width == 0.0 {
+        return 1e30;
+    }
+    var z = 1.0;
+    for (var y = 0u; y < 3u; y += 1u) {
+        for (var x = 0u; x < 3u; x += 1u) {
+            z = min(z, tile_depth[(local.y + y) * RING + local.x + x]);
+        }
+    }
+    if z <= 0.0 {
+        return 1e30;
+    }
+    let ndc = abs(uv * 2.0 - 1.0) + 3.0 / vec2<f32>(size);
+    let slant = ndc * vec2(view.view_from_clip[0][0], view.view_from_clip[1][1]);
+    return view.clip_from_view[3][2] / z * sqrt(1.0 + dot(slant, slant));
+}
+
 @compute @workgroup_size(8, 8, 1)
-fn media(@builtin(global_invocation_id) id: vec3<u32>) {
+fn media(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>, @builtin(local_invocation_index) index: u32) {
+    if slicing.depth_width > 0.0 {
+        let origin = vec2<i32>(id.xy - local.xy) - 1;
+        let grid = textureDimensions(media_out).xy;
+        for (var i = index; i < RING * RING; i += 64u) {
+            tile_depth[i] = furthest_depth(origin + vec2<i32>(vec2(i % RING, i / RING)), grid);
+        }
+    }
+    workgroupBarrier();
     let size = textureDimensions(media_out);
     if id.x >= size.x || id.y >= size.y {
         return;
@@ -211,13 +263,13 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    let once = slicing.column_once != 0u;
+    let end = column_end(local.xy, uv, size.xy);
     var clouds: CloudColumn;
-    if once && with_clouds {
+    if with_clouds {
         clouds = cloud_column();
     }
     var sun_column: SunVisColumn;
-    if once && far_media && sun_vis.enabled != 0u {
+    if far_media && sun_vis.enabled != 0u {
         sun_column = sun_vis_column(sun_vis_texture, uv);
     }
 
@@ -227,6 +279,10 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
     var bank = vec3(0.0);
     var prev = 0.0;
     for (var s = 0u; s < size.z; s += 1u) {
+        // The slice before this one reaches past everything a surface can show at.
+        if prev >= end {
+            break;
+        }
         let d = slicing.near * pow(slicing.reach / slicing.near, (f32(s) + 1.0) / slicing.slices);
         if !far_media {
             var near = vec4(0.0, 0.0, 0.0, 1.0);
@@ -234,24 +290,17 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
                 near = froxel_fog(fx, froxel_volume, froxel_sampler, uv, min(d, fx.far));
             }
             textureStore(media_out, vec3<i32>(vec3(id.xy, s)), near);
+            prev = d;
             continue;
         }
         // The sun's visibility along this ray, from the texels nearest this depth.
         var seen = vec2(1.0);
         if sun_vis.enabled != 0u {
-            if once {
-                seen = saturate(sun_vis_at(sun_column, d));
-            } else {
-                seen = saturate(sun_vis_read(sun_vis_texture, uv, d));
-            }
+            seen = saturate(sun_vis_at(sun_column, d));
         }
         var cloud = CloudFront(vec4(0.0, 0.0, 0.0, 1.0), d, 0.0);
         if with_clouds {
-            if once {
-                cloud = clouds_at(clouds, d);
-            } else {
-                cloud = clouds_before(d);
-            }
+            cloud = clouds_at(clouds, d);
             if sun_vis.enabled != 0u && sun_vis.sky != 0u && cloud.opacity > 1e-4 {
                 let t = min(cloud.dist, settings.aerial_view_lut_max_distance);
                 let haze = min(sample_aerial_key(uv, t), sample_aerial_view_lut(uv, t));

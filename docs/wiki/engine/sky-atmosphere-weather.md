@@ -102,7 +102,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `sf_atmos::translucent::TranslucentGrid`). The compute pass `shaders/translucent_media.wesl` (after the cloud resolve
   and the sun visibility, `render.rs` `media_pass`) writes per texel what an opaque pixel at that distance gets: the froxel fog, the analytic layers
   past it (`froxel_common.wesl` `fog_column`, shared with the composite) and Bevy's aerial perspective (aerial view LUT,
-  mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). `sky.translucent_fog.column_once` (on, BG-357): cloud taps and sun visibility are read once per column (`CloudColumn`, `sun_vis_column`), the same picture. Switch `sky.translucent_fog.far_media` (Features
+  mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Cloud taps and sun visibility are read once per column (`CloudColumn`, `sun_vis_column`). `sky.translucent_fog.depth_cut` (on, BG-357): each column stops one slice past the furthest solid pixel of its tile and the 8 around it (`column_end`; off with MSAA), so **texels behind the scene depth hold old data: only depth-tested fragments may read the volume**. Switch `sky.translucent_fog.far_media` (Features
   panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
   `fog_translucents.rs`).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into

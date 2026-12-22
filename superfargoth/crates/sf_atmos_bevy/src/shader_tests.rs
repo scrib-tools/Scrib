@@ -585,7 +585,7 @@ fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
 #[test]
 fn translucent_media_compiles_and_shares_the_fog_column() {
     let wgsl = compile("sf_atmos_bevy::shaders::translucent_media", &[]).unwrap_or_else(|e| panic!("{e}"));
-    for read in ["fog_column(", "froxel_fog(", "sample_aerial_view_lut", "sample_transmittance_lut_segment", "apply_hdr_ceiling", ".far_media", ".column_once", "clouds_at(", "sun_vis_at(", "textureStore"] {
+    for read in ["fog_column(", "froxel_fog(", "sample_aerial_view_lut", "sample_transmittance_lut_segment", "apply_hdr_ceiling", ".far_media", "textureLoad(scene_depth", "workgroupBarrier", "clouds_at(", "sun_vis_at(", "textureStore"] {
         assert!(wgsl.contains(read), "translucent_media never reads {read}");
     }
     let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
@@ -652,7 +652,7 @@ fn blended_and_solid_surfaces_share_the_medium() {
         assert!(source.contains("= cloud_in_fog(full, front, "), "{file}: the clouds sit in the shared column");
     }
     let wgsl = compile("sf_atmos_bevy::shaders::translucent_media", &[]).unwrap_or_else(|e| panic!("{e}"));
-    for read in ["fog_bank_mask(", "bank_step(", "clouds_before(", "sun_vis_read(", "sample_aerial_key("] {
+    for read in ["fog_bank_mask(", "bank_step(", "clouds_before(", "sun_vis_at(", "sample_aerial_key("] {
         assert!(wgsl.contains(read), "translucent_media never reads {read}");
     }
     let (_, size) = struct_layout(&wgsl, "Media");
