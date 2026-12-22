@@ -8524,8 +8524,10 @@ name = "sf_bigworld_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "futures-lite",
  "sf_bigworld",
  "sf_diag_bevy",
+ "wgpu",
  "workspace-hack",
 ]
 

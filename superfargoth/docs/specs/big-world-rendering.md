@@ -449,6 +449,11 @@ slices append their detail there and keep a few lines here.
   `InstanceSource`; `CoverClipmap` places the levels, names the next tile, takes tiles in any order and lists the changed
   rectangles. A cell is measured or empty, never stale. Missing: the fill on tasks and the upload (`sf_bigworld_bevy`);
   no plugin registers the three `bigworld.canopy.*` tunables yet.
+- **BW-8, hook and shader** (`sf_terrain_bevy/src/canopy.rs`, `sf_bigworld_bevy/src/shaders/`): `CanopyLayer` (off)
+  switches the def `CANOPY` of the ground's pipelines; `canopy_lift` in every pass, `canopy_surface` in the main pass.
+  `canopy_math.wesl` has the numbers of rules 1-5, its CPU twin is `sf_bigworld::canopy_math` (checked on a device).
+  `CrownTexture` is made in code, its heights ranked per mip. Slots: the constants at the top of `canopy.wesl`. Missing:
+  the plugin that fills the layer, so nothing draws it yet.
 <!-- /agent-summary -->
 
 ## Risks and open questions

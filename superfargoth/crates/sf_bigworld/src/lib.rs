@@ -11,6 +11,8 @@
 mod bands;
 mod canopy;
 mod canopy_clip;
+pub mod canopy_math;
+mod crowns;
 mod hash;
 mod instance;
 mod ring;
@@ -21,6 +23,7 @@ pub mod tunables;
 pub use bands::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 pub use canopy::{CanopyCell, CanopyPyramid, CanopySpecies, CanopyTile};
 pub use canopy_clip::{ClipRect, ClipSettings, CoverClipmap};
+pub use crowns::{CROWNS, CrownTexture, TEXELS_PER_CROWN};
 pub use instance::{Instance, PackedInstance, PackedTile, TileHeader};
 pub use ring::{Ring, RingDelta, RingSettings, ring_radii};
 pub use source::{InstanceSource, SyntheticForest};
