@@ -151,10 +151,11 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
 }
 
 #[cfg(test)]
+#[path = "."] // the files of `tests` lie beside this one: `src/tests/` does not exist, and Linux wants every folder of a path
 mod tests {
     use super::*;
 
-    #[path = "../tests_roll.rs"]
+    #[path = "tests_roll.rs"]
     mod roll;
 
     /// Slot clip lengths, clip seconds: the Morrowind swings (male `WeaponOneHand`, `AN32a` digest: strike

@@ -2,7 +2,7 @@
 //! refusals, the cast itself at the clip's release, and what the player reads and hears.
 //!
 //! - **Readied** ([`keep_ready`]): the book's own selected source (saved with it); without one, the first the player
-//!   can cast from here. A spell of target entries alone waits for projectiles and is not offered ([`leaves_as`]).
+//!   can cast ([`leaves_as`]).
 //!   The next-spell key goes round the book in its order. How the spell leaves the hand (its first entry's range, as
 //!   `OpenMW`'s `CharacterController::updateWeaponState`) names the cast move: `ReadiedCast`.
 //! - **Refused early**: a cast that would be refused now (no magicka, silenced, recharging) withholds the move, and
@@ -40,6 +40,7 @@ use sf_ui_bevy::{Toasts, UiLocalizer};
 use sf_ui_screens::HudMarks;
 
 use super::CastRequest;
+use super::bolts::BoltSettings;
 use crate::effects::MwEffectsRes;
 use crate::stats::MwStats;
 
@@ -107,11 +108,11 @@ pub(super) fn add(app: &mut App) {
     app.add_systems(Update, ((keep_ready, cast_on_cue).chain().before(super::apply_cast_requests), (tell_refused, tell_failed, name_mark).after(keep_ready)));
 }
 
-/// How a source leaves the hand, as the cast moves' `variant` names it: its first entry's range. `None`: not from
-/// here (nothing to cast, or target entries alone, which need a projectile).
+/// How a source leaves the hand, as the cast moves' `variant` names it: its first entry's range. `None`: nothing to
+/// cast, or target entries alone while no bolts fly (`bolts` off).
 #[must_use]
-pub fn leaves_as(def: &SourceDef) -> Option<&'static str> {
-    if !def.is_castable() || def.effects.iter().all(|e| e.range == Range::Target) {
+pub fn leaves_as(def: &SourceDef, bolts: bool) -> Option<&'static str> {
+    if !def.is_castable() || (!bolts && def.effects.iter().all(|e| e.range == Range::Target)) {
         return None;
     }
     Some(match def.effects.first()?.range {
@@ -190,6 +191,7 @@ impl Plans<'_, '_> {
 fn keep_ready(
     mut commands: Commands,
     plans: Plans,
+    bolts: Res<BoltSettings>,
     index: Option<Res<EffectIndex>>,
     books: Query<&Effects>,
     bodies: Query<(Entity, Option<&ReadiedCast>), With<PlayerBody>>,
@@ -201,7 +203,7 @@ fn keep_ready(
     let owner = StatOwner::Player(HOST_KEY);
     let Some(fx) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
     let Some(sources) = &plans.sources else { return };
-    let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| leaves_as(d).is_some());
+    let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| leaves_as(d, bolts.enabled).is_some());
     let mut pick = fx.book.selected().filter(|id| offered(id)).or_else(|| next_source(fx.book.known(), None, offered));
     for _ in 0..presses {
         pick = next_source(fx.book.known(), pick, offered);
@@ -216,7 +218,7 @@ fn keep_ready(
         readied.source = pick.cloned();
         readied.refused = refused;
     }
-    let ready = ReadiedCast { variant: def.filter(|_| refused.is_none()).and_then(leaves_as).map(TagId::of) };
+    let ready = ReadiedCast { variant: def.filter(|_| refused.is_none()).and_then(|d| leaves_as(d, bolts.enabled)).map(TagId::of) };
     for (body, had) in &bodies {
         if had != Some(&ready) {
             commands.entity(body).insert(ready);

@@ -30,6 +30,8 @@ sf_ai.workspace = true
 sf_calendar.workspace = true
 # The `sf.challenge.kind` / `.slot` record kinds (minigames as data, crime-locks.md "The pick seam"; Bevy-free).
 sf_crime.workspace = true
+# The `sf.combat.projectile` record kind (how a bolt flies; Bevy-free).
+sf_combat.workspace = true
 sf_emitters.workspace = true
 sf_ui_inventory.workspace = true
 # The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).

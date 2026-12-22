@@ -113,6 +113,9 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
 - **Headless runner:** framework side (`sf_level/tests/course.rs`, see the
   framework spec); `level.rs` tests check its `ledges.ron` copy matches ours.
 
+- **Known spells** (2026-12-22, `level/known.rs`): `player_known` are SPEL ids, learned once when the player's book is there,
+  the first selected; an id without a record is warned. First used by `spell-range` (scene `level-spell-range`, CB-25).
+
 | level | what | scene |
 |---|---|---|
 | `robe-walk` | the Balmora temple priest (own robe) walks a flat loop and fidgets at its corner; Fargoth (common robe) walks and Elone (extravagant robe) runs back and forth over a 15° ramp, a 1 m plateau and stairs (5 × 0.20/0.32); a table (30 kg) and three stacked crates (15 kg) | `level-robe-walk` (cloth PH-3) |

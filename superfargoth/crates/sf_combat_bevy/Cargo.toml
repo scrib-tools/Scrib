@@ -42,6 +42,8 @@ sf_coords.workspace = true
 # Not behind a feature as sf_audio_bevy's bridge is: this crate already pulls bevy_ui and input.
 bevy_log.workspace = true
 sf_records.workspace = true
+# `projectile` registers and binds its own tunable; already in the graph through every host.
+sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 workspace-hack.workspace = true

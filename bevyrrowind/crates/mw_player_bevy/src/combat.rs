@@ -554,6 +554,10 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<SfLockOnPlugin<Physics>>() {
         app.add_plugins(SfLockOnPlugin::<Physics>::default());
     }
+    // Projectiles in flight (C8a): what flies is launched by its owner (`mw_rpg_bevy::cast::bolts`).
+    if !app.is_plugin_added::<sf_combat_bevy::projectile::SfProjectilePlugin<Physics>>() {
+        app.add_plugins(sf_combat_bevy::projectile::SfProjectilePlugin::<Physics>::default());
+    }
     if !app.is_plugin_added::<LockMarkerPlugin>() {
         app.add_plugins(LockMarkerPlugin);
     }

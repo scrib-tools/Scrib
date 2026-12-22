@@ -307,10 +307,11 @@ mod tests;
 pub mod test_records {
     use std::sync::Arc;
 
+    use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
     use sf_records::{RecordDb, RecordId};
     use tes3::esp::{
         Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange,
-        Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
+        Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MagicEffectData, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
         SkillData, SkillId, SkillId2, Spell, SpellData, SpellFlags, SpellType, Weapon, WeaponData,
         WeaponType,
     };
@@ -348,6 +349,10 @@ pub mod test_records {
     pub const TOUCH_SPELL: &str = "test_touch_might";
     /// SPEL spell: Drain Strength 10 for 10 s on touch, cost 5 (in no list): harmful.
     pub const HARM_SPELL: &str = "test_touch_drain";
+    /// SPEL spell: Drain Strength 10 for 10 s on target, cost 5 (in no list): flies.
+    pub const TARGET_SPELL: &str = "test_target_drain";
+    /// SPEL spell: [`TARGET_SPELL`]'s entry after Fortify Strength 10 for 10 s on self (in no list).
+    pub const MIXED_SPELL: &str = "test_self_and_target";
     /// RACE: [`RACE_ABILITY`], [`RACE_POWER`].
     pub const RACE: &str = "test_race";
     /// BSGN: [`SIGN_ABILITY`].
@@ -467,6 +472,7 @@ pub mod test_records {
     fn build(creatures: &[(&str, u32)], spells: bool) -> Arc<RecordDb> {
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).expect("kinds register");
+        db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("the projectile kind registers");
         let src = db.add_source("test", &[]);
         for (i, skill_id) in SKILLS.into_iter().enumerate() {
             let skill = Skill {
@@ -490,6 +496,7 @@ pub mod test_records {
                 RecordId::new(id),
                 MagicEffect {
                     effect_id,
+                    data: MagicEffectData { speed: 1.0, ..MagicEffectData::default() },
                     ..MagicEffect::default()
                 },
             )
@@ -577,6 +584,7 @@ pub mod test_records {
             ..strength(10, 10)
         };
         let drain = Effect { range: EffectRange::OnTouch, ..on_self(EffectId2::DrainAttribute, AttributeId2::Strength, 10, 10) };
+        let bolt = Effect { range: EffectRange::OnTarget, ..drain.clone() };
         let max_magicka = on_self(
             EffectId2::FortifyMagickaMultiplier,
             AttributeId2::None,
@@ -597,9 +605,13 @@ pub mod test_records {
             ability(HEAL_SPELL, SpellType::Spell, vec![heal]),
             ability(TOUCH_SPELL, SpellType::Spell, vec![touch]),
             ability(HARM_SPELL, SpellType::Spell, vec![drain]),
+            ability(TARGET_SPELL, SpellType::Spell, vec![bolt.clone()]),
+            ability(MIXED_SPELL, SpellType::Spell, vec![strength(10, 10), bolt]),
         ] {
             db.define(src, RecordId::new(&s.id), s).expect("spel");
         }
+        let flight = ProjectileSpec { radius: 0.15, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 2.0, owner_grace_s: 0.25 };
+        db.define(src, RecordId::new(crate::cast::bolts::DEFAULT_BOLT), flight).expect("projectile");
         let race = Race {
             id: RACE.into(),
             name: RACE.into(),
