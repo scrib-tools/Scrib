@@ -17,6 +17,7 @@ use crate::def::{
     LadderDef, LeverDef, Occupancy, SlotDef, SlotKind, TagFilter, TagId, VerbDef, WorkstationDef,
 };
 use crate::door::DOOR_OPEN;
+use crate::fire::{BURNING, CHARRED};
 use crate::light::{LIT, LightDef};
 use crate::link::LinkData;
 use crate::outcome::OutcomeData;
@@ -421,10 +422,12 @@ impl Vocabulary {
         }
     }
 
-    /// Whether a system keeps `tag` itself: a light its [`LIT`], a door its [`DOOR_OPEN`], or one of [`Self::owned`].
+    /// Whether a system keeps `tag` itself: a light its [`LIT`], a door its [`DOOR_OPEN`], a fire its [`BURNING`] and
+    /// [`CHARRED`] (a tag set without its event has no flame and no burnt stage), or one of [`Self::owned`]. `wet` is
+    /// free: the fire reads it from the table whoever set it.
     #[must_use]
     pub fn owns(&self, tag: TagId) -> bool {
-        tag == LIT || tag == DOOR_OPEN || self.owned.contains(&tag)
+        [LIT, DOOR_OPEN, BURNING, CHARRED].contains(&tag) || self.owned.contains(&tag)
     }
 
     #[must_use]

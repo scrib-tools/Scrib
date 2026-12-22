@@ -4,12 +4,11 @@
 use std::time::Duration;
 
 use bevy_app::Last;
-use bevy_ecs::system::RunSystemOnce;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use mw_game_core::player::PlayerCharacter;
 use sf_interaction_bevy::sf_interaction::data::{ObjectFacts, Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::{Frame, UserKey};
-use sf_interaction_bevy::{ActivateCommand, IndexChange, InteractionPlugin, InteractionStateTags, Resolved, rebuild_interaction_data};
+use sf_interaction_bevy::{ActivateCommand, IndexChange, InteractionPlugin, Resolved, ScriptActivate, rebuild_interaction_data};
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_script_bevy::ScriptsPlugin;
 use sf_script_bevy::sf_script::Handle;
@@ -246,20 +245,19 @@ fn a_locks_refusal_is_told_before_the_price() {
     assert_eq!(told(&app), ["It is locked."]);
 }
 
+/// A script's `Activate`, with the verb or without one, is refused as a hand's: the object does not change either.
 #[test]
-fn a_scripts_use_nobody_pays_gives_nothing() {
+fn a_scripts_use_nobody_pays_changes_nothing() {
     let mut app = app();
-    let effects = HostEffects { takes: vec![(MISC_ITEM.into(), 1)], gives: vec![(RESTORE_HEALTH_POTION.into(), 1)], ..HostEffects::default() };
-    let asked = OutcomeRequested {
-        tick: sf_interaction_bevy::sf_interaction::Tick(0),
-        user: None,
-        actor: PLAYER,
-        target: BASIN,
-        verb: TagId::of("fill"),
-        outcome: RecordId::new("fill"),
-        effects: std::sync::Arc::new(effects),
+    let script = |app: &mut App, verb: Option<&str>| {
+        app.world_mut().write_message(ScriptActivate { target: Handle(BASIN.0), actor: PLAYER, verb: verb.map(TagId::of) });
+        frames(app);
     };
-    app.world_mut().run_system_once(move |mut out: MessageWriter<OutcomeRequested>| { out.write(asked.clone()); }).unwrap();
-    frames(&mut app);
-    assert_eq!(count(&app, RESTORE_HEALTH_POTION), 0);
+    for verb in [Some("fill"), None] {
+        script(&mut app, verb);
+        assert_eq!((count(&app, RESTORE_HEALTH_POTION), state(&app, "rippling")), (0, false), "{verb:?}");
+    }
+    bottles(&mut app, 1);
+    script(&mut app, None);
+    assert_eq!((count(&app, MISC_ITEM), count(&app, RESTORE_HEALTH_POTION), state(&app, "rippling")), (0, 2, true));
 }

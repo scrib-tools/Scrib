@@ -46,7 +46,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the objects it matches: `needs` refuse the use in the gates (text key: `InteractionData::reason_text`), else its states
   go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
   `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
-  own default still runs. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); effect, clip and screen are only logged. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
+  own default still runs. A use without a verb (a script's `Activate`) counts as what its default runs (`meant_verb`). A bad
+  need, price or change of state drops the whole record. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); effect, clip and screen are only logged. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
 - **Levers, buttons, switches (IN34).** An `sf.interact.link` record (`sf_interaction/src/link.rs`: `from`, `to`, `runs: { "pull": "open" }`) runs a verb on other
   objects when a use of its source counted (`sf_interaction_bevy/src/link.rs`, after the outcomes): a `ScriptActivate` by the same actor, so the target's gates run and its scripts
   do not; a verb the target does not offer now is silent. The lever's position is a state of its own outcome. Names are the host's (`LinkNames`). Loops and chains over

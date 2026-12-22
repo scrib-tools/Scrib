@@ -2,7 +2,7 @@
 //! asks of the host, and why a use was refused.
 //!
 //! - **Pay first** ([`afford`], the last gate): a use whose `takes` the player cannot pay is refused; nothing changes.
-//!   Two uses of one frame share what is in the bag. A script's use skips the gates: unpaid, it gives nothing.
+//!   Two uses of one frame share what is in the bag. A script's use passes the same gate.
 //! - **The player's part** ([`exchange`]): `takes`, `gives`, `stats` (pools only), `say` as a toast. Anyone else's use:
 //!   nothing of these.
 //! - **For all to notice** ([`present`]), whoever used it: `sound`, at the object.
@@ -21,7 +21,8 @@ use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::{HostEffects, TagId};
 use sf_interaction_bevy::{
-    ActivationSystems, InteractionData, InteractionDefs, InteractionFrames, OutcomeRequested, OutcomeSystems, PendingUses, UseRefused,
+    ActivationSystems, InteractionData, InteractionDefs, InteractionFrames, InteractionStateTags, OutcomeRequested, OutcomeSystems,
+    PendingUses, UseRefused, meant_verb,
 };
 use sf_records::RecordId;
 use sf_rpg::{Attrs, Holder, PlayerId, RpgCommand};
@@ -74,11 +75,14 @@ fn afford(
     rpg: Option<Res<Rpg>>,
     mut pending: ResMut<PendingUses>,
     mut logged: Logged,
+    state: Res<InteractionStateTags>,
 ) {
     let mut spent: BTreeMap<RecordId, u64> = BTreeMap::new();
     for u in pending.uses_mut().iter_mut().filter(|u| u.activation.actor == PLAYER && u.refused().is_none()) {
-        let Some((def, verb)) = defs.get(PlacementId(u.activation.target.0)).zip(u.verb) else { continue };
-        let Some(outcome) = data.outcome(def, verb) else { continue };
+        let target = PlacementId(u.activation.target.0);
+        let Some(def) = defs.get(target) else { continue };
+        let verb = meant_verb(u.verb, def, state.tags(target));
+        let Some(outcome) = verb.and_then(|v| data.outcome(def, v)) else { continue };
         let price = price(&outcome.host);
         for item in price.keys().filter(|i| items.as_ref().is_some_and(|r| r.kind(i) != Some(TakeKind::Item))) {
             issue(&mut logged, &outcome.id, format!("takes: no item \"{item}\""));
@@ -128,7 +132,7 @@ fn exchange(
         if !price.is_empty() || !e.gives.is_empty() {
             let Some(rpg) = rpg.as_mut() else { continue };
             if price.iter().any(|(item, n)| rpg.state.pc.loadout.count(item) < u64::from(*n)) {
-                issue(&mut logged, &o.outcome, "a script's use the player cannot pay does nothing for them".into());
+                issue(&mut logged, &o.outcome, "a use the player cannot pay does nothing for them".into());
                 continue;
             }
             for (item, count) in price {

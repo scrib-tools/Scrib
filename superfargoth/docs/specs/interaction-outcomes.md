@@ -42,7 +42,7 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 | Field | Meaning |
 |---|---|
 | `verb` | the verb it answers |
-| `match` | optional, as `sf.interact.bind` (`record`, `model`, `prefix`, `class`); none = every object with the verb |
+| `match` | optional, as `sf.interact.bind` (`record`, `model`, `prefix`, `class`); none = every object whose def has the verb; an object without a def has no verbs, so no outcome |
 | `def` | instead of `match`: the objects an `sf.interact.def` layer applies to. The most specific wins: record > def > model > longest prefix > class > every |
 | `needs` | list of `(tags, say)`: checked in the gate step over the object's state and user tags; the first that fails refuses the use with its reason `say`. `requires` on the verb still hides it instead |
 | `adds`, `removes` | object states: a name with a time to live or until removed. States already feed `requires`, so toggles, cooldowns and "is empty now" need no other word |
@@ -71,9 +71,9 @@ A chain of links ends after a tunable number of steps.
 **As built (IN49a, 2026-12-22).** Core `sf_interaction::outcome`, shell `sf_interaction_bevy::outcome`.
 - **Adding a state declares it**: `Vocabulary::add_records` makes every `adds` name a known tag, so a verb's `requires`
   can name it and a typo there is an issue. `adds` is a map, `{ "ringing": Secs(4.0), "marked": UntilRemoved }`, so a mod
-  patches one state. `lit`, `door.open` and the host's `Vocabulary::owned` tags can be tested, never set.
-- **Bad entries**: skipped with one issue; a bad `verb`, `match`, `def` or need drops the whole record, because an
-  outcome without its condition gives for nothing what the condition guards.
+  patches one state. `lit`, `door.open`, `burning`, `charred` and the host's `Vocabulary::owned` tags can be tested, never set.
+- **Bad entries**: skipped with one issue; a bad `verb`, `match`, `def`, need, `takes`, `adds` or `removes` drops the
+  whole record, because without what bounds it an outcome gives for nothing or without end.
 - **Which object**: a placement's facts are those its hook last gave `InteractionData::resolve` for that base record. An
   object that never went through it matches by record, prefix and "every" only.
 - **Order**: gate in `ActivationSystems::Gates`; apply in `Update` before the shell's own defaults, on approval, not on
@@ -95,7 +95,8 @@ A chain of links ends after a tunable number of steps.
   the game's general one is told.
 - A timed state saved and loaded has the time left at its last change, not at the unload: the unload's blob is not
   written, because a discarded world unloads too.
-- A script's use skips the gates: unpaid, the player gives and gets nothing, but the object's states change.
+- A script's use passes the gates like a hand's (needs, price); one without a verb counts as the verb its default runs
+  (`meant_verb`: a door's toggle, a light's, else the best offered).
 - The lock gate refuses only the verbs that open; any other data verb runs on a locked object unless a need names the
   lock's tag.
 

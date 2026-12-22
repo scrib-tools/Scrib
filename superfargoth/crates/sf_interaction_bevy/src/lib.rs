@@ -203,7 +203,7 @@ pub use object_use::{
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
-pub use outcome::{OutcomeRequested, OutcomeSystems};
+pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
 pub use destroy::{
