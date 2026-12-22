@@ -11,7 +11,8 @@
 //!   `sf.combat.projectile` record named after the ammunition, else after its type. What it is worth is fixed here
 //!   ([`mw_combat::ranged`]).
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
-//!   ([`StruckByShot`]), a tick later. Every other end drops the shot.
+//!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
+//!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot.
 //! - **Clear**: another place or a load ends every flight ([`crate::cast::bolts`] sends it), and with them what waits to land.
 
 use std::collections::BTreeMap;
@@ -47,16 +48,21 @@ use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::stats::MwStats;
 
-/// The live values of `mw.combat.ranged.height_frac` and `combat.delivery.aim.min_point_m`.
+/// The live values of `mw.combat.ranged.height_frac`, `.promote_wait_s` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ShotSettings {
     pub height_frac: f32,
+    pub promote_wait_s: f32,
     pub min_point_m: f32,
 }
 
 impl Default for ShotSettings {
     fn default() -> Self {
-        Self { height_frac: ranged::HEIGHT_FRAC.default_value(), min_point_m: shot::MIN_POINT.default_value() }
+        Self {
+            height_frac: ranged::HEIGHT_FRAC.default_value(),
+            promote_wait_s: ranged::PROMOTE_WAIT_S.default_value(),
+            min_point_m: shot::MIN_POINT.default_value(),
+        }
     }
 }
 
@@ -64,7 +70,15 @@ impl Default for ShotSettings {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Flying {
     pub shot: Shot,
+    pub by: Entity,
     pub ammo: RecordId,
+}
+
+/// A hit on its way to the combat step, and the ticks it has waited for its body to become a fighter.
+#[derive(Clone, Debug)]
+pub(crate) struct Landing {
+    hit: LandShot,
+    waited: u32,
 }
 
 /// Every arrow in the air, by its flight's token, and the hits that wait for the next combat step (host state; not saved: a
@@ -72,7 +86,7 @@ pub struct Flying {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ShotsInFlight {
     by_token: BTreeMap<u64, Flying>,
-    landing: Vec<LandShot>,
+    pub(crate) landing: Vec<Landing>,
 }
 
 impl ShotsInFlight {
@@ -108,6 +122,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
     let _ = app.add_tunable(&ranged::HEIGHT_FRAC).bind_resource(|s: &mut ShotSettings, v| s.height_frac = v);
+    let _ = app.add_tunable(&ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
     let _ = app.add_tunable(&shot::MIN_POINT).bind_resource(|s: &mut ShotSettings, v| s.min_point_m = v);
 }
 
@@ -200,7 +215,7 @@ impl Making<'_, '_> {
         let from = body.loco.position.offset(Vec3::Y * (body.params.height * self.settings.height_frac));
         let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.settings.min_point_m);
         let launch = Launch { token: 0, owner: character.id, spec: spec.clone(), from, vel: dir * speed, burst_m: 0.0 };
-        Ok((launch, Flying { shot, ammo: ammo.clone() }))
+        Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }))
     }
 }
 
@@ -248,33 +263,56 @@ fn land(
     fighters: Query<(), With<Combatant>>,
 ) {
     if clears.read().count() > 0 {
-        shots.landing.clear();
+        for l in shots.landing.drain(..) {
+            commands.entity(l.hit.defender).try_remove::<StruckByShot>();
+        }
     }
     for end in ended.read() {
         // Not an arrow's: whoever launched it answers for it.
-        let Some(Flying { shot, ammo }) = shots.by_token.remove(&end.ended.token) else { continue };
+        let Some(Flying { shot, by, ammo }) = shots.by_token.remove(&end.ended.token) else { continue };
         info!("shot: {ammo} ends: {:?}", end.ended.end);
         let Some(defender) = end.hit.filter(|_| matches!(end.ended.end, End::Character(_))) else { continue };
         if !fighters.contains(defender) {
             commands.entity(defender).try_insert(StruckByShot);
         }
-        shots.landing.push(LandShot { shot, defender, at: end.ended.at, direction: end.ended.dir });
+        shots.landing.push(Landing { hit: LandShot { shot, by, defender, at: end.ended.at, direction: end.ended.dir }, waited: 0 });
     }
 }
 
-/// Hits whose body can take them go to this tick's combat step; one struck as a walker waits for its fighter. A body that is
-/// gone or dead by then takes nothing.
+/// Hits whose body can take them go to this tick's combat step; one struck as a walker waits for its fighter, not for long
+/// (module docs, "Land"). A body that is gone or dead by then takes nothing.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn deliver(mut shots: ResMut<ShotsInFlight>, bodies: Query<Has<Combatant>, Without<Dead>>, mut out: MessageWriter<LandShot>) {
+fn deliver(
+    mut commands: Commands,
+    settings: Res<ShotSettings>,
+    mut shots: ResMut<ShotsInFlight>,
+    bodies: Query<Has<Combatant>, Without<Dead>>,
+    mut out: MessageWriter<LandShot>,
+) {
     if shots.landing.is_empty() {
         return;
     }
-    shots.landing.retain(|l| match bodies.get(l.defender) {
-        Ok(true) => {
-            out.write(l.clone());
-            false
+    let mut unmark = Vec::new();
+    shots.landing.retain_mut(|l| {
+        let defender = l.hit.defender;
+        match bodies.get(defender) {
+            Ok(true) => _ = out.write(l.hit.clone()),
+            Ok(false) if sf_action::ClockTime::from_ticks(l.waited).secs() < settings.promote_wait_s => {
+                l.waited += 1;
+                return true;
+            }
+            Ok(false) => {
+                info!("shot: {defender} became no fighter in {:.2} s: the hit is dropped", settings.promote_wait_s);
+                unmark.push(defender);
+            }
+            Err(_) => unmark.push(defender),
         }
-        Ok(false) => true,
-        Err(_) => false,
+        false
     });
+    for body in unmark {
+        // Another arrow in it still waits: the mark is that one's too.
+        if !shots.landing.iter().any(|l| l.hit.defender == body) {
+            commands.entity(body).try_remove::<StruckByShot>();
+        }
+    }
 }

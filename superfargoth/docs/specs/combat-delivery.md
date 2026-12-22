@@ -147,7 +147,8 @@ game sheet draws yet and nothing launches a shot.
   launch. A stagger, a dodge or death before that: no event, no stamina paid.
 - `sf_combat::Shot` is what a flight carries (shooter as it let go, row, strength, damage, blame); the message `LandShot` lands it on the next combat
   step: side and guard arc from the flight's direction, hit-stop on the victim alone, dead or gone shooters still credited. `Contact.shot` holds the
-  shot's own numbers (`ShotPower`), the strength counted in. A shooter whose entity is gone gets no `HitLanded` message (the damage still lands).
+  shot's own numbers (`ShotPower`), the strength counted in. `LandShot.by` names
+  the shooter's entity, so `HitLanded` and `CombatantDied` name it also when it fights no more or is gone.
 - `SheetDef.include: [(sheet, moves, reactions)]` takes named moves from another sheet, so rolls, the drink and casts are written once.
 
 **Built, the bow's sheet (S2, second half, 2026-12-22; decided by the agents, owner to confirm):** headless tests on made-up clips.
@@ -168,8 +169,10 @@ game sheet draws yet and nothing launches a shot.
 - **From** 0.8 of the body's height on its axis (`mw.combat.ranged.height_frac`), not the hand's socket: no wall fits between, and nothing drawn decides it.
 - **Aim**: `Command.aim` and `combat.delivery.aim.min_point_m` are read, but **no input shell fills `aim` yet**: every arrow follows the view, from the chest,
   so it lands below what the screen's centre covers by the eye's height over the chest (first person), more in third person.
-- **A peaceful walker** hit becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit.
-- Not yet: the aim point, the arrow's look, its sound, enemies that shoot, a `HitLanded` for a shooter whose entity is gone.
+- **A peaceful walker** hit, NPC or creature, becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit (an
+  assault, as a blade's). One that is no fighter after `mw.combat.ranged.promote_wait_s` (0.5 s, guess; no sheet, a rig still building or without one) drops
+  the hit, with a log line.
+- Not yet: the aim point, the arrow's look, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

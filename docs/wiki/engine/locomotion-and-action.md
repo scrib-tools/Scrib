@@ -159,7 +159,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
 
 **Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
-`withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; numbers in
+`withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
+struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
 `mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is read but not filled yet; arrows are not drawn yet.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in

@@ -289,6 +289,9 @@ pub struct ShotReleased {
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct LandShot {
     pub shot: sf_combat::Shot,
+    /// Who shot it: the attacker and the blame of the hit's messages, also when it fights no more by then (its entity may be
+    /// gone).
+    pub by: Entity,
     pub defender: Entity,
     pub at: WorldPos,
     /// The way it flew (any length).
@@ -363,9 +366,11 @@ fn step<R: CombatRules + Resource>(
             Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
+    let mut shooters: HashMap<_, Entity> = HashMap::new();
     let shots: Vec<_> = landing
         .read()
         .filter_map(|l| {
+            shooters.insert(l.shot.by.id, l.by);
             let i = entities.iter().position(|&e| e == l.defender)?;
             Some(sf_combat::ShotContact { shot: l.shot.clone(), defender: units[i].fighter.id, point: anchor.delta_f32(l.at), direction: l.direction })
         })
@@ -373,7 +378,8 @@ fn step<R: CombatRules + Resource>(
     let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), shots: &shots, trace: data.trace };
     let mut out = CombatOutput::default();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
-    let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();
+    let mut ids = shooters;
+    ids.extend(units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)));
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     drop(units);
     if data.trace {

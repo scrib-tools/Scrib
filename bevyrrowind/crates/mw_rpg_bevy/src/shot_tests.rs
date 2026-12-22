@@ -12,27 +12,33 @@ use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use bevy_math::Vec3;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
+use bevy_transform::components::Transform;
 use mw_actors::equip::EquipRules;
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::combat::{self, ArmedClass, PlayerCombat, Stance, StanceClips};
 use mw_player_bevy::defense::{self, DefenseRecords};
+use mw_player_bevy::npc_fighters::{NpcFighter, StruckByShot};
 use mw_player_bevy::{PLAYER_CHARACTER, PlayerClips, rules_with_rigs};
 use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, PlayerId as InputPlayer, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerInput, SfActionPlugin};
-use sf_character::{Hand, HeldItem};
-use sf_character_bevy::Character;
+use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
+use sf_character::{Hand, HeldItem, OutfitKey};
+use sf_character_bevy::{Character, CharacterBody, OutfitCacheKey, SmoothBodies};
 use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
 use sf_combat_bevy::projectile::{ClearProjectiles, Projectiles, SfProjectilePlugin};
-use sf_combat_bevy::{CombatData, Combatant};
+use sf_combat_bevy::{CombatData, Combatant, HitLanded};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId};
+use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_records::{RecordDb, RecordFormat, RecordId};
 use sf_rpg::{Attrs, Holder, PlayerId, RpgCommand};
+use sf_stats_bevy::Stats;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_ui_bevy::Toasts;
 use tes3::esp::{Weapon, WeaponData, WeaponType};
 
 use crate::dialogue::Rpg;
+use crate::effects::test_records::NPC;
 use crate::inventory::ItemRecords;
 use crate::item_use::UseItemRequest;
 use crate::shot::ShotsInFlight;
@@ -54,7 +60,7 @@ impl GroundProbe for Yard {
 }
 
 fn records() -> Arc<RecordDb> {
-    let mut db = Arc::try_unwrap(crate::effects::test_records::db(&[])).unwrap_or_else(|_| panic!("one owner"));
+    let mut db = Arc::try_unwrap(crate::effects::test_records::spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
     let src = db.add_source("arrows", &[]);
     for (id, weapon_type, chop_min, chop_max) in
         [("bent_stick", WeaponType::MarksmanBow, 2, 10), ("blunt_twig", WeaponType::Arrow, 1, 5), ("wrong_twig", WeaponType::Bolt, 1, 5)]
@@ -69,6 +75,22 @@ fn records() -> Arc<RecordDb> {
     Arc::new(db)
 }
 
+/// The hits that landed, and what of them perception (and through it the crime code) was told.
+#[derive(Resource, Default)]
+struct Heard {
+    hits: Vec<HitLanded>,
+    hurts: Vec<AiDamaged>,
+}
+
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn hear(mut hits: MessageReader<HitLanded>, mut hurts: MessageReader<AiDamaged>, mut heard: ResMut<Heard>) {
+    heard.hits.extend(hits.read());
+    heard.hurts.extend(hurts.read());
+}
+
+/// Farther than `mw.combat.npc.promote_radius_m`: the drawn bow makes nobody a fighter here.
+const FAR_M: f32 = 30.0;
+
 struct Rig {
     app: App,
     body: Entity,
@@ -78,6 +100,22 @@ struct Rig {
 impl Rig {
     /// The player at the origin facing +Z with the bow in hand and out, 3 of `ammo` equipped, and a fighter 8 m ahead.
     fn new(on: bool, ammo: &str) -> Self {
+        Self::with(on, ammo, |_, _| {})
+    }
+
+    /// The same among people with sheets, whose hurts reach perception; no fighter in the way.
+    fn among_people() -> Self {
+        let mut rig = Self::with(true, "blunt_twig", |app, db| {
+            crate::stats::add(app, Some(db.clone()));
+            app.init_resource::<Heard>().add_message::<AiDamaged>();
+            mw_walkers_bevy::hurt::add(app);
+            app.add_systems(FixedUpdate, hear.after(AiPerceptionSystems::Damage));
+        });
+        rig.app.world_mut().despawn(rig.target);
+        rig
+    }
+
+    fn with(on: bool, ammo: &str, more: impl FnOnce(&mut App, &Arc<RecordDb>)) -> Self {
         let db = records();
         let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
         let clips = PlayerClips::default();
@@ -101,7 +139,8 @@ impl Rig {
         let mut rpg = Rpg::new(db.clone()).unwrap();
         let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item: RecordId::new(ammo), count: 3, attrs: Attrs::new() };
         rpg.state.pc.apply(add).unwrap();
-        app.insert_resource(rpg).insert_resource(ItemRecords(db));
+        app.insert_resource(rpg).insert_resource(ItemRecords(db.clone()));
+        more(&mut app, &db);
         crate::item_use::add(&mut app);
         app.finish();
         app.cleanup();
@@ -126,6 +165,23 @@ impl Rig {
         rig.app.world_mut().get_mut::<Combatant>(body).unwrap().withheld = sf_action::ClassSet::EMPTY;
         rig.ticks(2);
         rig
+    }
+
+    /// A peaceful walker `z` m ahead.
+    fn walker(&mut self, kind: &str, record: &str, z: f32) -> Entity {
+        let world = self.app.world_mut();
+        let body = world.spawn(Transform::IDENTITY).id();
+        let key = OutfitCacheKey { skeleton: "made_up".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+        let dressed = CharacterBody { body, skeleton: "made_up".into(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+        let mover = Mover::new(WorldPos::ORIGIN.offset(Vec3::Z * z), 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        let walker = world.spawn((Character::record(kind, RecordId::new(record)), dressed, mover, Transform::IDENTITY)).id();
+        self.ticks(2);
+        assert!(self.app.world().get::<Stats>(walker).is_some(), "{record} has a sheet");
+        walker
+    }
+
+    fn heard(&self) -> &Heard {
+        self.app.world().resource::<Heard>()
     }
 
     fn ticks(&mut self, n: usize) {
@@ -235,4 +291,68 @@ fn the_switch_off_is_the_old_bow_and_a_draw_under_way_is_finished() {
     off.draw(90);
     off.ticks(60);
     assert_eq!((off.flying(), off.left(), off.lost(), off.toasts()), (0, 3, 0.0, 0));
+}
+
+/// A real flight into a peaceful walker far from the bow: a fighter, hurt once, and the hurt names the player's body as a
+/// blade's does (`mw_crime_bevy::witness::file_violence` files the assault from this very message).
+#[test]
+fn an_arrow_into_a_peaceful_walker_makes_a_fighter_and_names_the_archer() {
+    let mut rig = Rig::among_people();
+    let npc = rig.walker(mw_actors::NPC_KIND, NPC, FAR_M);
+    rig.draw(90);
+    let world = rig.app.world();
+    assert!(world.get::<NpcFighter>(npc).is_none(), "nobody touched it yet");
+    rig.ticks(120);
+    let world = rig.app.world();
+    assert!(world.get::<NpcFighter>(npc).is_some() && world.get::<StruckByShot>(npc).is_none());
+    let Heard { hits, hurts } = rig.heard();
+    let [hit] = hits[..] else { panic!("one hit: {hits:?}") };
+    assert_eq!((hit.attacker, hit.defender, hit.credit), (rig.body, npc, Some(rig.body)));
+    let vitals = world.get::<Combatant>(npc).unwrap().fighter.vitals.health;
+    assert!(hit.damage.total() > 0.0 && (vitals.max - vitals.cur - hit.damage.total()).abs() < 1e-3, "{vitals:?}");
+    let [hurt] = hurts[..] else { panic!("one hurt: {hurts:?}") };
+    assert_eq!((hurt.victim, hurt.by), (npc, Some(rig.body)));
+    assert!(hurt.harm > 0.0);
+}
+
+/// The archer's body is gone while the arrow flies: it hits all the same, and the messages still say whose it was.
+#[test]
+fn an_arrow_outlives_its_archer_and_still_names_it() {
+    let mut rig = Rig::among_people();
+    let npc = rig.walker(mw_actors::NPC_KIND, NPC, FAR_M);
+    rig.draw(90);
+    rig.app.world_mut().despawn(rig.body);
+    rig.ticks(120);
+    let Heard { hits, hurts } = rig.heard();
+    assert_eq!(hits.iter().map(|h| (h.attacker, h.credit)).collect::<Vec<_>>(), [(rig.body, Some(rig.body))]);
+    assert_eq!(hurts.iter().map(|h| (h.victim, h.by)).collect::<Vec<_>>(), [(npc, Some(rig.body))]);
+}
+
+/// A creature whose rig has no sheet never becomes a fighter: its hit waits as long as the tunable says, then it is dropped,
+/// the mark goes, and nothing lands later. Another place drops both at once.
+#[test]
+fn a_hit_on_a_body_that_never_fights_is_dropped_and_leaves_no_mark() {
+    let mut rig = Rig::among_people();
+    let rat = rig.walker(mw_actors::CREATURE_KIND, "rat", FAR_M);
+    let marked = |rig: &Rig| rig.app.world().get::<StruckByShot>(rat).is_some();
+    let waiting = |rig: &Rig| rig.app.world().resource::<ShotsInFlight>().landing.len();
+    let until_struck = |rig: &mut Rig| {
+        rig.draw(90);
+        (0..120).find(|_| {
+            rig.ticks(1);
+            marked(rig)
+        })
+    };
+    until_struck(&mut rig).expect("it is struck");
+    rig.ticks(20);
+    assert!(marked(&rig) && waiting(&rig) == 1, "0.5 s are 30 ticks");
+    rig.ticks(15);
+    assert!(!marked(&rig) && waiting(&rig) == 0);
+    rig.ticks(60);
+    until_struck(&mut rig).expect("it is struck again");
+    rig.app.world_mut().write_message(ClearProjectiles);
+    rig.ticks(2);
+    assert!(!marked(&rig) && waiting(&rig) == 0);
+    rig.ticks(60);
+    assert!(rig.heard().hits.is_empty() && rig.app.world().get::<Combatant>(rat).is_none());
 }

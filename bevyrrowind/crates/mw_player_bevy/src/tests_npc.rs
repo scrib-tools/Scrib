@@ -668,13 +668,21 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     }
 }
 
-/// A shot strikes a peaceful walker far from any drawn weapon: a fighter on the next tick, at the health of its sheet, and
-/// the hit that waited for it lands and names the shooter.
+/// A shot strikes a peaceful NPC or creature far from any drawn weapon: a fighter on the next tick, at the health of its
+/// sheet, and the hit that waited for it lands and names the shooter.
 #[test]
 fn a_walker_a_shot_struck_becomes_a_fighter_and_takes_the_hit() {
-    use sf_combat_bevy::{CombatData, LandShot};
     let (mut app, player) = armed();
     let npc = walker(&mut app, player, 60.0);
+    shoot_the_peaceful(app, player, npc);
+    let (mut app, player) = armed();
+    let crab = creature(&mut app, player, 60.0, "kagouti", creature_asset(&["Attack1", "Hit1"]));
+    wait_rig(&mut app, "kagouti");
+    shoot_the_peaceful(app, player, crab);
+}
+
+fn shoot_the_peaceful(mut app: App, player: Entity, npc: Entity) {
+    use sf_combat_bevy::{CombatData, LandShot};
     frames(&mut app, 5);
     assert!(app.world().get::<NpcFighter>(npc).is_none(), "nobody has a weapon out");
     app.world_mut().entity_mut(npc).insert(npc_fighters::StruckByShot);
@@ -688,7 +696,7 @@ fn a_walker_a_shot_struck_becomes_a_fighter_and_takes_the_hit() {
     by.moveset = bow.key;
     let shot = sf_combat::Shot::of(&app.world().resource::<CombatData>().movesets, &by, true, (bow.rule_key("loose"), 0), 1.0, sf_combat::ShotPower::new(9.0)).unwrap();
     let at = app.world().get::<ActionBody>(npc).unwrap().loco.position.offset(Vec3::Y);
-    app.world_mut().write_message(LandShot { shot, defender: npc, at, direction: Vec3::Z });
+    app.world_mut().write_message(LandShot { shot, by: player, defender: npc, at, direction: Vec3::Z });
     frames(&mut app, 2);
     let hit = app.world().resource::<Log>().hits.last().expect("it lands").1;
     assert_eq!((hit.defender, hit.attacker, hit.credit), (npc, player, Some(player)));

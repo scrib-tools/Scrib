@@ -30,6 +30,15 @@ pub const HEIGHT_FRAC: Def<f32> = def!(float "mw.combat.ranged.height_frac" = 0.
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+pub const PROMOTE_WAIT_S: Def<f32> = def!(float "mw.combat.ranged.promote_wait_s" = 0.5)
+    .range(0.05, 5.0)
+    .unit(Unit::Seconds)
+    .help("How long an arrow's hit waits for a peaceful body to become a fighter; after that it does nothing")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The game settings of the launch speed, units/s, and what they are worth in a content without them.
 // tunables: const (fallbacks of content values, combat-adapter.md)
 // content: code (the record format's names of the settings)
