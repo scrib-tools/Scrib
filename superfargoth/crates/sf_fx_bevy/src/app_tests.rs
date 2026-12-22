@@ -8,7 +8,7 @@ use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::{CachedPipelineState, PipelineCache, TextureFormat, TextureUsages};
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
 use bevy::render::settings::WgpuSettings;
 use bevy::render::{RenderApp, RenderPlugin};
 use bevy::shader::ShaderCacheError;
@@ -194,10 +194,10 @@ impl Stage {
         self.app.world_mut().query::<&Births>().iter(self.app.world()).count()
     }
 
-    /// Until `n` particles live; no pipeline may fail.
+    /// Until `n` particles live and can be seen (a stream simulates before its shader draws); no pipeline may fail.
     fn wait(&mut self, n: u32) {
         let begin = Instant::now();
-        while self.stats().particles < n {
+        while self.stats().particles < n || compiling(&self.app) {
             self.app.update();
             let failed = failures(&self.app);
             assert!(failed.is_empty(), "{failed:?}");
@@ -225,6 +225,15 @@ impl Stage {
         let stride = bytes.len() / SIZE.y as usize;
         Shot(bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect())
     }
+}
+
+/// Whether a pipeline that draws particles is not there yet.
+fn compiling(app: &App) -> bool {
+    let cache = app.sub_app(RenderApp).world().resource::<PipelineCache>();
+    cache.pipelines().any(|p| {
+        let waits = !matches!(p.state, CachedPipelineState::Ok(_));
+        waits && matches!(&p.descriptor, PipelineDescriptor::RenderPipelineDescriptor(d) if d.label.as_deref().is_some_and(|l| l.starts_with("hanabi:")))
+    })
 }
 
 /// What is broken; a shader that has only not arrived yet is not.
