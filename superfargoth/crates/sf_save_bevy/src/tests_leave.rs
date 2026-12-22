@@ -232,3 +232,116 @@ fn switched_off_it_leaves_at_once() {
     assert!(drain::<SaveDone>(&mut a).is_empty());
     assert!(exits(&mut a, 1));
 }
+
+/// The switch off, as the player sets it.
+fn switch_off(a: &mut App) {
+    a.update();
+    a.world_mut().resource_mut::<SaveOnExit>().on = false;
+}
+
+/// Updates until a save is answered.
+fn until_saved(a: &mut App) -> SaveDone {
+    let t = Instant::now();
+    loop {
+        a.update();
+        if let Some(done) = drain::<SaveDone>(a).pop() {
+            return done;
+        }
+        assert!(a.should_exit().is_none(), "not before the save is done");
+        assert!(t.elapsed() < Duration::from_secs(30), "the save never ended");
+    }
+}
+
+/// F5, then out: with the switch off no exit save is made, but the quicksave is on disk before the app exits.
+#[test]
+fn switched_off_it_still_waits_for_the_players_own_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = app(dir.path(), true);
+    wire(&mut a);
+    switch_off(&mut a);
+    let (_, go) = faulty(&mut a);
+    a.world_mut().write_message(SaveRequest::quick());
+    ask(&mut a, LeaveTo::Desktop);
+    assert!(!exits(&mut a, 5), "held while the quicksave is written");
+    assert!(drain::<LeaveEvent>(&mut a).is_empty(), "no exit save is promised");
+    go.send(()).unwrap();
+    let quick = until_saved(&mut a).0.unwrap();
+    assert!(quick.reason == SaveReason::Quick && quick.path.is_file());
+    assert!(exits(&mut a, 1));
+    assert!(exit_saves(&a, dir.path()).is_empty());
+
+    // One the gate holds is waited for no longer than the limit.
+    let (mut a, _) = new_game(dir.path());
+    switch_off(&mut a);
+    a.world_mut().resource_mut::<SaveGate>().block(HELD);
+    a.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+    ask(&mut a, LeaveTo::Desktop);
+    assert!(!exits(&mut a, 3));
+    a.world_mut().resource_mut::<SaveOnExit>().max_wait = Duration::ZERO;
+    assert!(exits(&mut a, 2));
+
+    // One that fails keeps the player in the game once.
+    let (mut a, _) = new_game(dir.path());
+    switch_off(&mut a);
+    let (fs, _tx) = faulty(&mut a);
+    *fs.gate.lock().unwrap() = None;
+    *fs.fail.lock().unwrap() = true;
+    a.world_mut().write_message(SaveRequest::quick());
+    ask(&mut a, LeaveTo::Desktop);
+    assert!(!exits(&mut a, 3));
+    ask(&mut a, LeaveTo::Desktop);
+    assert!(exits(&mut a, 1));
+}
+
+/// A load that waits for its cut when the world goes is never applied, and the next one runs to its end.
+#[test]
+fn an_abandoned_load_never_applies_and_the_next_one_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let old = save(&mut a, SaveRequest::slot(SaveReason::Manual)).path;
+    let new = save(&mut a, SaveRequest::slot(SaveReason::Manual)).path;
+    a.insert_resource(LoadTransition { begin: Some(Arc::new(|_: &mut World| {})) });
+    a.world_mut().write_message(LoadRequest::path(old.clone()));
+    a.update();
+    assert!(load_pending(a.world()));
+    // A second one still queued, and one not read yet.
+    a.world_mut().write_message(LoadRequest::path(old.clone()));
+    a.update();
+    a.world_mut().write_message(LoadRequest::path(old));
+    abandon_session(a.world_mut());
+    a.update();
+    assert!(!apply_pending_load(a.world_mut()), "nothing left to apply at the next cut");
+    a.world_mut().write_message(LoadRequest::path(new.clone()));
+    a.update();
+    assert!(apply_pending_load(a.world_mut()));
+    let done = drain::<LoadDone>(&mut a);
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert_eq!(done[0].0.as_ref().unwrap().path, new);
+}
+
+/// A save being written when the world goes is finished, and stays out of the session of a game started meanwhile. Queued
+/// ones are dropped; only the player's own is answered.
+#[test]
+fn an_abandoned_session_finishes_the_write_and_drops_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = app(dir.path(), true);
+    wire(&mut a);
+    let (_, go) = faulty(&mut a);
+    a.world_mut().write_message(SaveRequest::quick());
+    a.update();
+    a.world_mut().write_message(SaveRequest::slot(SaveReason::Auto));
+    a.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+    a.update();
+    a.world_mut().write_message(AutosaveTrigger::Travel);
+    abandon_session(a.world_mut());
+    assert_eq!(drain::<SaveDone>(&mut a), [SaveDone(Err(SaveError::Cancelled("the game was left")))]);
+    a.insert_resource(SaveSession::default());
+    drop(go);
+    let quick = until_saved(&mut a).0.unwrap();
+    assert!(quick.reason == SaveReason::Quick && quick.path.is_file());
+    assert_eq!((a.world().resource::<SaveSession>().sequence, &a.world().resource::<SaveSession>().last_path), (0, &None));
+    for _ in 0..3 {
+        a.update();
+        assert!(drain::<SaveDone>(&mut a).is_empty(), "the queue is gone");
+    }
+}

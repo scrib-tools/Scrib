@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
-use sf_save_bevy::{Autosave, LeaveEvent, LeaveRequest, LeaveTo, SaveOnExit, leaving_saves};
+use sf_save_bevy::{Autosave, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, SaveOnExit, leaving_saves};
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{PauseMenuScreen, ScreenLabels, ScreenSystems};
@@ -68,6 +68,7 @@ fn go_on(
     mut phase: Option<ResMut<NextState<AppPhase>>>,
     mut toasts: Option<ResMut<Toasts>>,
     localizer: Option<Res<UiLocalizer>>,
+    mut promised: Local<bool>,
 ) {
     let mut say = |key: &str| {
         if let (Some(t), Some(l)) = (toasts.as_mut(), localizer.as_ref()) {
@@ -78,7 +79,10 @@ fn go_on(
         match event {
             LeaveEvent::Saving(_) => say("leave-saving"),
             LeaveEvent::Failed { .. } => say("leave-not-saved"),
-            LeaveEvent::Go { to: LeaveTo::FrontEnd, .. } => {
+            LeaveEvent::Go { to: LeaveTo::FrontEnd, save } => {
+                if *promised && matches!(save, LeaveSave::Skipped(_)) {
+                    say("leave-went-unsaved");
+                }
                 stack.0.clear(Layer::Menu);
                 if let Some(phase) = phase.as_mut() {
                     phase.set(AppPhase::Frontend);
@@ -86,6 +90,7 @@ fn go_on(
             }
             LeaveEvent::Go { .. } => {}
         }
+        *promised = matches!(event, LeaveEvent::Saving(_));
     }
 }
 

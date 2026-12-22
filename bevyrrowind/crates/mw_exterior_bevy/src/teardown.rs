@@ -16,7 +16,8 @@
 //!   `Settled` is removed, so the next world settles again.
 //! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
 //!   save would keep the last playthrough's character over an empty world, and two quicksaves would
-//!   rotate its good ones out.
+//!   rotate its good ones out. The teardown itself refuses them first (the frame's `PreUpdate` still saw the game) and
+//!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way ends too.
 //! - **Not here** (F2b): the RPG state (stats, inventory, journal), the clock, script globals and
 //!   a fresh save identity. The app-lifetime framework entities (sky lights and atmosphere,
 //!   precipitation views, the HUD root, input contexts) stay, as in the first front end.
@@ -25,7 +26,7 @@ use bevy::prelude::*;
 use mw_game_core::player::PlayerMode;
 use sf_app_bevy::bevy_state::prelude::{OnExit, State};
 use sf_app_bevy::{AppPhase, WorldAlive};
-use sf_save_bevy::SaveGate;
+use sf_save_bevy::{SaveGate, abandon_session};
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, Streaming, WorldOverlay, WorldspaceRegistry, WorldspaceRoot};
 
 /// What a new world starts from: the values the app was built with.
@@ -73,6 +74,13 @@ fn save_only_in_game(phase: Res<State<AppPhase>>, gate: Option<ResMut<SaveGate>>
 
 /// `OnExit(WorldAlive)`: despawns the world and resets the world resources (module docs).
 fn tear_down(world: &mut World) {
+    if let Some(mut gate) = world.get_resource_mut::<SaveGate>() {
+        gate.refuse(NO_GAME);
+    }
+    abandon_session(world);
+    if let Some(mut trips) = world.get_resource_mut::<sf_travel_bevy::ActiveTrips>() {
+        trips.clear();
+    }
     // Parked worldspaces (CW-9, `sf_world_bevy` park.rs) are disabled: named so they go too.
     let roots: Vec<Entity> = world.query_filtered::<Entity, (With<WorldspaceRoot>, Allow<bevy::ecs::entity_disabling::Disabled>)>().iter(world).collect();
     let count = roots.len();

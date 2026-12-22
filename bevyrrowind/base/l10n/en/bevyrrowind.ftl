@@ -316,6 +316,7 @@ pause-confirm-quit-saves = Quit the game? Your game is saved first.
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
+leave-went-unsaved = Your game was not saved when you left.
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died

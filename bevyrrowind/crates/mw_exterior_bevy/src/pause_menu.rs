@@ -672,6 +672,30 @@ pub(crate) mod tests {
         assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
+    /// A release start's phases over a world `setup` builds and the real teardown.
+    fn phases(app: &mut App) {
+        if !app.world().contains_resource::<Assets<Mesh>>() {
+            app.init_asset::<Mesh>();
+        }
+        if !app.world().contains_resource::<Assets<StandardMaterial>>() {
+            app.init_asset::<StandardMaterial>();
+        }
+        // The world resources `WorldStreamingPlugin` adds and the player's (as `teardown.rs`'s test).
+        app.insert_resource(sf_world_bevy::Streaming::new(sf_world_bevy::StreamingConfig::default()))
+            .init_resource::<sf_world_bevy::WorldspaceRegistry>()
+            .init_resource::<sf_world_bevy::WorldOverlay>()
+            .init_resource::<sf_world_bevy::FadeTransition>()
+            .insert_resource(sf_world_bevy::ActiveWorldspace(None))
+            .init_resource::<mw_player_bevy::PlayerStart>()
+            .init_resource::<mw_player_bevy::RestoreBody>()
+            .init_resource::<mw_player_bevy::ArrivalSpot>()
+            .init_resource::<mw_player_bevy::Focus>();
+        crate::phase::add(app, true);
+        crate::exterior::test_world_setup(app);
+        crate::main_menu::add(app, true);
+        crate::teardown::add(app);
+    }
+
     /// F2c: a release start in game; pause menu -> Main menu asks (No focused), Yes closes the
     /// menus, tears the world down and opens the main menu in the front end.
     #[test]
@@ -680,26 +704,7 @@ pub(crate) mod tests {
         use sf_app_bevy::bevy_state::prelude::State;
 
         let mut app = app_with(|app| {
-            if !app.world().contains_resource::<Assets<Mesh>>() {
-                app.init_asset::<Mesh>();
-            }
-            if !app.world().contains_resource::<Assets<StandardMaterial>>() {
-                app.init_asset::<StandardMaterial>();
-            }
-            // The world resources `WorldStreamingPlugin` adds and the player's (as `teardown.rs`'s test).
-            app.insert_resource(sf_world_bevy::Streaming::new(sf_world_bevy::StreamingConfig::default()))
-                .init_resource::<sf_world_bevy::WorldspaceRegistry>()
-                .init_resource::<sf_world_bevy::WorldOverlay>()
-                .init_resource::<sf_world_bevy::FadeTransition>()
-                .insert_resource(sf_world_bevy::ActiveWorldspace(None))
-                .init_resource::<mw_player_bevy::PlayerStart>()
-                .init_resource::<mw_player_bevy::RestoreBody>()
-                .init_resource::<mw_player_bevy::ArrivalSpot>()
-                .init_resource::<mw_player_bevy::Focus>();
-            crate::phase::add(app, true);
-            crate::exterior::test_world_setup(app);
-            crate::main_menu::add(app, true);
-            crate::teardown::add(app);
+            phases(app);
         });
         let phase = |app: &App| *app.world().resource::<State<AppPhase>>().get();
         let cameras = |app: &mut App| app.world_mut().query_filtered::<Entity, With<ExteriorCamera>>().iter(app.world()).count();
@@ -795,6 +800,55 @@ pub(crate) mod tests {
             assert_eq!(app.world().resource::<SaveSession>().sequence, 1 + u64::from(release), "one save");
             assert_eq!(phase(&app) == AppPhase::Frontend, n == 0);
             assert_eq!(app.should_exit().is_some(), n != 0);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    /// To the main menu while a door fade holds the gate. Switch off: the autosave queued behind it is not written over the
+    /// emptied world, so Continue keeps the player's own save. Switch on: the promised save runs out of time, and it says so.
+    #[test]
+    fn the_main_menu_during_a_door_fade_writes_no_empty_world() {
+        use sf_app_bevy::bevy_state::prelude::State;
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{AutosaveTrigger, LeaveRequest, LeaveTo, SaveConfig, SaveGate, SaveOnExit, SaveRequest, SaveSession, SaveStorage, SfSavePlugin};
+        use sf_ui_bevy::Toasts;
+
+        for on in [false, true] {
+            let root = std::env::temp_dir().join(format!("bw-leave-fade-{on}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let config = SaveConfig { root: root.clone(), background: false, ..default() };
+            let mut app = app_with(|app| {
+                app.add_plugins(SfSavePlugin { config }).insert_resource(sf_sky_bevy::GameClock::default()).init_resource::<Toasts>();
+                phases(app);
+                mw_saves_bevy::register(app);
+                crate::leave::add(app, true);
+                // The fade goes with the world, as `mw_saves_bevy`'s gate sees it.
+                app.add_systems(Update, |phase: Res<State<AppPhase>>, mut gate: ResMut<SaveGate>| {
+                    if *phase.get() == AppPhase::Frontend {
+                        gate.unblock("a door fade");
+                    }
+                });
+            });
+            for phase in [AppPhase::Loading, AppPhase::InGame] {
+                app.world_mut().resource_mut::<NextState<AppPhase>>().set(phase);
+                frames(&mut app, 2);
+            }
+            app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
+            frames(&mut app, 1);
+            let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            *app.world_mut().resource_mut::<SaveOnExit>() = SaveOnExit { on, max_wait: std::time::Duration::ZERO };
+            app.world_mut().resource_mut::<SaveGate>().block("a door fade");
+            app.world_mut().write_message(AutosaveTrigger::Travel);
+            frames(&mut app, 2);
+            app.world_mut().write_message(LeaveRequest(LeaveTo::FrontEnd));
+            frames(&mut app, 6);
+            assert_eq!(*app.world().resource::<State<AppPhase>>().get(), AppPhase::Frontend);
+            assert!(!app.world().resource::<SaveGate>().is_blocked());
+            assert_eq!(std::fs::read_dir(manual.parent().unwrap()).unwrap().count(), 1, "no new file");
+            let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
+            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(manual), "Continue's save");
+            let told = app.world().resource::<UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
+            assert_eq!(format!("{:?}", app.world().resource::<Toasts>().queue()).contains(&told), on);
             let _ = std::fs::remove_dir_all(&root);
         }
     }

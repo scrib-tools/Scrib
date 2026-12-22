@@ -9,6 +9,9 @@
 //!   ([`LeaveEvent::Failed`]: the app tells the player); the next request tries again and leaves either way. A gate that
 //!   stays closed or a write that hangs is given up after [`SaveOnExit::max_wait`] of real time (the game may be
 //!   paused): an unfinished write leaves at most a temp file, never a broken save.
+//! - A leave that makes no exit save still waits, as long, for a quicksave or manual save the player asked for just before.
+//! - An app that tears its world down calls [`abandon_session`]: nothing queued may save the empty world, and no load may
+//!   end in the next one.
 //! - While leaving, a further request starts no second save (Desktop wins over the front end) and loads are refused
 //!   ([`crate::LoadError::Leaving`]).
 
@@ -21,7 +24,7 @@ use bevy_platform::time::Instant;
 use sf_save::SaveReason;
 use sf_tunables::{Def, Source, Unit, def};
 
-use crate::{LOAD_FAILED, Runner, SaveError, SaveGate, SaveReport, SaveRequest, refusal};
+use crate::{AutosaveTrigger, LOAD_FAILED, LoadRequest, Runner, SaveDone, SaveError, SaveGate, SaveReport, SaveRequest, refusal};
 
 /// `save.on_exit`: save when the player leaves the game.
 pub const ON_EXIT: Def<bool> = def!(bool "save.on_exit" = true)
@@ -72,7 +75,7 @@ pub enum LeaveSave {
 /// How a [`LeaveRequest`] goes on.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub enum LeaveEvent {
-    /// The exit save is asked for; the app may say so.
+    /// The exit save is asked for; the app may say so. Not said when only a save the player asked for is waited for.
     Saving(LeaveTo),
     /// The game may be left now.
     Go { to: LeaveTo, save: LeaveSave },
@@ -84,7 +87,9 @@ pub enum LeaveEvent {
 pub(crate) struct Leaving {
     to: LeaveTo,
     since: Instant,
-    /// The exit save's answer.
+    /// Why it makes no exit save.
+    skip: Option<String>,
+    /// The exit save's answer, or the error of the player's own save it waits for.
     saved: Option<Result<PathBuf, SaveError>>,
 }
 
@@ -98,6 +103,11 @@ fn no_save(world: &World, runner: &Runner) -> Option<String> {
     if !world.resource::<SaveOnExit>().on {
         return Some(format!("{} is off", ON_EXIT.name()));
     }
+    barred(world, runner)
+}
+
+/// Why no save can be made now, whatever the switch says.
+fn barred(world: &World, runner: &Runner) -> Option<String> {
     if runner.load.is_some() || runner.loading.is_some() || runner.ready.is_some() {
         return Some("a load is running".into());
     }
@@ -107,30 +117,40 @@ fn no_save(world: &World, runner: &Runner) -> Option<String> {
     refusal(world, SaveReason::Exit)
 }
 
-/// Takes the frame's requests: the first one queues the exit save.
+/// A save the player pressed a key for.
+fn asked_for(reason: SaveReason) -> bool {
+    matches!(reason, SaveReason::Quick | SaveReason::Manual)
+}
+
+/// One of those is being written, or can still be.
+fn owed(world: &World, runner: &Runner) -> bool {
+    runner.saving.as_ref().is_some_and(|s| asked_for(s.reason))
+        || runner.saves.iter().any(|r| asked_for(r.reason)) && barred(world, runner).is_none()
+}
+
+/// Takes the frame's requests: the first one queues the exit save, if one can be made.
 pub(crate) fn begin(world: &mut World, runner: &mut Runner, asked: impl Iterator<Item = LeaveTo>) {
     let Some(to) = asked.max() else { return };
     if let Some(leaving) = &mut runner.leaving {
         leaving.to = leaving.to.max(to);
         return;
     }
-    if let Some(why) = no_save(world, runner) {
-        go(world, to, LeaveSave::Skipped(why));
-        return;
+    let skip = no_save(world, runner);
+    if skip.is_none() {
+        runner.saves.push_back(SaveRequest::slot(SaveReason::Exit));
+        world.write_message(LeaveEvent::Saving(to));
     }
-    runner.leaving = Some(Leaving { to, since: Instant::now(), saved: None });
-    runner.saves.push_back(SaveRequest::slot(SaveReason::Exit));
-    world.write_message(LeaveEvent::Saving(to));
+    runner.leaving = Some(Leaving { to, since: Instant::now(), skip, saved: None });
 }
 
-/// A finished save: an exit save answers the leave; any written one clears an earlier failure.
+/// A finished save: an exit save answers the leave, and so does the failure of one it waits for instead; any written one clears an earlier failure.
 pub(crate) fn note(runner: &mut Runner, reason: SaveReason, done: &Result<SaveReport, SaveError>) {
     if done.is_ok() {
         runner.leave_failed = false;
     }
-    if reason == SaveReason::Exit
-        && let Some(leaving) = &mut runner.leaving
-    {
+    let Some(leaving) = &mut runner.leaving else { return };
+    let lost = leaving.skip.is_some() && asked_for(reason) && done.as_ref().is_err_and(|e| !matches!(e, SaveError::Refused(_)));
+    if reason == SaveReason::Exit || lost {
         leaving.saved = Some(done.as_ref().map(|r| r.path.clone()).map_err(Clone::clone));
     }
 }
@@ -139,19 +159,24 @@ pub(crate) fn note(runner: &mut Runner, reason: SaveReason, done: &Result<SaveRe
 pub(crate) fn finish(world: &mut World, runner: &mut Runner) {
     let Some(mut leaving) = runner.leaving.take() else { return };
     let to = leaving.to;
-    let queued = runner.saves.iter().any(|r| r.reason == SaveReason::Exit);
+    if leaving.skip.is_none() && leaving.saved.is_none() && runner.saves.iter().any(|r| r.reason == SaveReason::Exit) {
+        leaving.skip = no_save(world, runner);
+    }
+    if leaving.skip.is_some() {
+        runner.saves.retain(|r| r.reason != SaveReason::Exit);
+    }
     let limit = world.resource::<SaveOnExit>().max_wait;
     let save = match leaving.saved.take() {
         Some(Ok(path)) => LeaveSave::Saved(path),
         Some(Err(SaveError::Refused(why))) => LeaveSave::Skipped(why),
         Some(Err(error)) if !runner.leave_failed => {
             runner.leave_failed = true;
-            log::error!("sf_save_bevy: not leaving, the exit save failed: {error}");
+            log::error!("sf_save_bevy: not leaving, the save failed: {error}");
             world.write_message(LeaveEvent::Failed { to, error });
             return;
         }
         Some(Err(error)) => LeaveSave::Skipped(error.to_string()),
-        None => match no_save(world, runner).filter(|_| queued) {
+        None => match leaving.skip.take_if(|_| !owed(world, runner)) {
             Some(why) => LeaveSave::Skipped(why),
             None if leaving.since.elapsed() >= limit => {
                 let held = world.resource::<SaveGate>().blockers().collect::<Vec<_>>().join(", ");
@@ -175,6 +200,39 @@ fn go(world: &mut World, to: LeaveTo, save: LeaveSave) {
         LeaveSave::Skipped(why) => log::warn!("sf_save_bevy: leaving ({to:?}) without a save: {why}"),
     }
     world.write_message(LeaveEvent::Go { to, save });
+}
+
+/// The world is going (the app's teardown): forgets every queued or unread save and load, a load being read or waiting for
+/// its cut, a refused autosave's retry and a waiting leave (one to the desktop goes on without a save). A save being
+/// written has its snapshot and is finished. Queued saves the player asked for are answered [`SaveError::Cancelled`];
+/// automatic saves and loads end silently: their hosts go with the world, and the next world must not read an answer
+/// meant for the last one. The app refuses saves itself while no world runs ([`SaveGate::refuse`]).
+pub fn abandon_session(world: &mut World) {
+    let Some(mut runner) = world.remove_resource::<Runner>() else { return };
+    for req in std::mem::take(&mut runner.saves) {
+        log::info!("sf_save_bevy: the game was left: a queued {} save is dropped", req.reason);
+        if asked_for(req.reason) {
+            world.write_message(SaveDone(Err(SaveError::Cancelled("the game was left"))));
+        }
+    }
+    if runner.load.take().is_some() | runner.loading.take().is_some() | runner.ready.take().is_some() {
+        log::info!("sf_save_bevy: the game was left: the load under way is dropped");
+    }
+    runner.auto_retry = None;
+    runner.leave_failed = false;
+    if let Some(Leaving { to: LeaveTo::Desktop, .. }) = runner.leaving.take() {
+        go(world, LeaveTo::Desktop, LeaveSave::Skipped("the game was left".into()));
+    }
+    world.insert_resource(runner);
+    forget::<SaveRequest>(world);
+    forget::<LoadRequest>(world);
+    forget::<AutosaveTrigger>(world);
+}
+
+fn forget<M: Message>(world: &mut World) {
+    if let Some(mut messages) = world.get_resource_mut::<Messages<M>>() {
+        messages.clear();
+    }
 }
 
 /// `Go` to the desktop exits the app (`First`: the frame's own exit writers see it).

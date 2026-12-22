@@ -75,7 +75,7 @@ use sf_save::{
 };
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
-pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, leaving_saves};
+pub use leave::{EXIT_WAIT_S, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, ON_EXIT, SaveOnExit, abandon_session, leaving_saves};
 pub use section::{SaveSection, read, write};
 use sf_tunables::{AnyDef, Def, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -884,6 +884,8 @@ impl LoadJob {
 struct Saving {
     job: Job<Result<SaveOutcome, SaveError>>,
     reason: SaveReason,
+    /// The playthrough it belongs to.
+    world_id: u128,
     snapshot: Duration,
     by_family: BTreeMap<String, Duration>,
 }
@@ -1044,7 +1046,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         target,
     };
     let snapshot = t0.elapsed();
-    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, snapshot, by_family });
+    runner.saving = Some(Saving { job: Job::start(config.background, move || job.run()), reason: req.reason, world_id: session.world_id, snapshot, by_family });
 }
 
 fn build_meta(world: &World, reason: SaveReason) -> SaveMeta {
@@ -1087,13 +1089,16 @@ fn ms(d: Duration) -> f64 {
 fn finish_save(world: &mut World, runner: &mut Runner) {
     let Some(saving) = &mut runner.saving else { return };
     let Some(result) = saving.job.poll() else { return };
-    let Saving { reason, snapshot, by_family, .. } = runner.saving.take().expect("polled above");
+    let Saving { reason, world_id, snapshot, by_family, .. } = runner.saving.take().expect("polled above");
     let report = result.map(|o| {
         let mut session = world.resource_mut::<SaveSession>();
-        session.sequence = o.sequence;
-        session.last_save = Some(o.save_id);
-        session.last_path = Some(o.path.clone());
-        world.resource_mut::<Autosave>().elapsed = Duration::ZERO;
+        // Not into a new game's session, started while this was written.
+        if session.world_id == world_id {
+            session.sequence = o.sequence;
+            session.last_save = Some(o.save_id);
+            session.last_path = Some(o.path.clone());
+            world.resource_mut::<Autosave>().elapsed = Duration::ZERO;
+        }
         if let Some(c) = counters(world) {
             c.0.add_named("save/snapshot_ms", unit::MS, ms(snapshot));
             c.0.add_named("save/encode_ms", unit::MS, ms(o.encode));

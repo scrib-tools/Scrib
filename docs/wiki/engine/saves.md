@@ -27,8 +27,9 @@ screen and Continue.
   `save.on_exit` are rows of the Gameplay options (`base/ui/options.ron`).
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
   (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
-  `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
-  window close; release start only).
+  `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
+  waits, as long, for a quick or manual save asked for before. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
+  window close; a promised save that did not happen is told in the menu; release start only).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
@@ -73,7 +74,7 @@ Rides `sf/overlay`; spec save.md "Dead actors".
   store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`).
 
 ## No game, no save
-Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not.
+Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished.
 
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
