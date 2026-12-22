@@ -45,7 +45,7 @@ pub use locals::{
 };
 pub use interp::{
     Binding, Builtin, CrimeFn, Host, Interpreter, Locals, MessageArg, RunError, SCRIPT_TUNABLES, STEP_LIMIT,
-    ScriptOp,
+    ScriptOp, WorldRead,
 };
 pub use resolve::{Env, MemberLookup, NoEnv};
 pub use aifn::{AiCall, AiFn};

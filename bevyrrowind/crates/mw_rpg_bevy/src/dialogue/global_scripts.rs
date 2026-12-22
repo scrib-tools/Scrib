@@ -36,7 +36,9 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
+use bevy_time::Time;
 use mw_rpg::{GameView, NoSheets, ScriptHost, ScriptReports, Target, WorldEnv};
 use mw_script::ast::VarType;
 use mw_script::{
@@ -46,10 +48,11 @@ use mw_script::{
 use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
+use sf_world_bevy::WorldPosOf;
 use tes3::esp::{Script, StartScript};
 
 use super::local_scripts::{Declared, LocalScripts, ObjectLocals, PLAYER_HOLDER, RegionCell, ScriptRegion, track_script_region};
-use super::{DialogueSheets, Rpg, View, id};
+use super::{Character, CharacterPlacement, DialogueSheets, Rpg, ScreenStackRes, View, id, menu_open};
 
 /// The script `OpenMW` starts first at every new game, before the `SSCR` list.
 const MAIN_SCRIPT: &str = "main";
@@ -90,6 +93,18 @@ pub(super) struct ScriptLocals {
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
     objects: ObjectLocals,
+    now: Moment,
+}
+
+/// The moment a tick runs in, as scripts read it (`MenuMode`, `GetSecondsPassed`, `CellChanged`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Moment {
+    /// A menu or a message box is open. One that stops the clock stops the scripts too, so they only see the others.
+    pub menu: bool,
+    /// The tick's length.
+    pub seconds: f64,
+    /// The player's cell is not the last tick's.
+    pub cell_changed: bool,
 }
 
 impl ScriptLocals {
@@ -143,6 +158,25 @@ impl ScriptLocals {
         self.objects.resolve(base.as_str())
     }
 
+    pub(super) fn now(&self) -> Moment {
+        self.now
+    }
+
+    /// From `a` to the nearest `b` in Morrowind units; `None`: one is nowhere, or they are not in the same space.
+    pub(super) fn distance(&self, ctx: &ConversationCtx, a: &Target, b: &Target) -> Option<f64> {
+        let placement = |t: &Target| match t {
+            Target::Speaker => Some(ctx.speaker.0),
+            Target::Ref(p) => Some(*p),
+            Target::Actor(base) => self.resolve_base(base),
+            Target::Player | Target::Stack { .. } => None,
+        };
+        let at = |t: &Target| match t {
+            Target::Player => self.objects.player_place(),
+            t => self.objects.place(placement(t)?),
+        };
+        super::local_scripts::distance(at(a)?, at(b)?)
+    }
+
     /// Are `placement`'s locals an object instance's ([`ObjectLocals`])?
     pub(super) fn addresses(&self, placement: u128) -> bool {
         self.objects.addresses(LocalKey::Placement(placement))
@@ -191,6 +225,12 @@ pub struct GlobalScripts {
     centre: Option<RegionCell>,
     /// The player's position (engine metres) the next publish gives `ref.var`'s rule 7.
     player: Option<[f64; 3]>,
+    /// The last tick's centre.
+    last_centre: Option<RegionCell>,
+    /// The next tick's menu state and length.
+    moment: Moment,
+    /// Where the loaded actors stand at the next tick, by placement.
+    moved: HashMap<u128, (RegionCell, [f64; 3])>,
 }
 
 impl GlobalScripts {
@@ -228,6 +268,9 @@ impl GlobalScripts {
             local_load_reports: Vec::new(),
             locals,
             centre: None,
+            last_centre: None,
+            moment: Moment::default(),
+            moved: HashMap::new(),
             player: None,
         };
         scripts.publish(rpg, true);
@@ -296,6 +339,7 @@ impl GlobalScripts {
             warn!("local scripts: load: {key:?}: {report:?}");
         }
         self.local_load_reports = local_reports;
+        self.last_centre = None;
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
         self.publish(rpg, true);
@@ -349,6 +393,17 @@ impl GlobalScripts {
         self.locals.local(&self.set, LocalKey::Placement(placement), name)
     }
 
+    /// The menu state and length of the next [`Self::tick`].
+    pub fn set_moment(&mut self, menu: bool, seconds: f64) {
+        self.moment = Moment { menu, seconds, cell_changed: false };
+    }
+
+    /// Where the loaded actors stand at the next [`Self::tick`]: they walk, their records do not.
+    pub fn set_actor_places(&mut self, places: impl IntoIterator<Item = (u128, RegionCell, [f64; 3])>) {
+        self.moved.clear();
+        self.moved.extend(places.into_iter().map(|(p, cell, at)| (p, (cell, at))));
+    }
+
     /// The player's cell, the script-active region's centre the next [`Self::tick`] uses
     /// (`None`: keep the last region).
     pub fn set_region_centre(&mut self, centre: Option<RegionCell>) {
@@ -364,6 +419,10 @@ impl GlobalScripts {
     pub fn tick(&mut self, rpg: &mut Rpg, sheets: &dyn mw_rpg::MwSheets) {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker: NO_SPEAKER, speaker_base: id(""), choice: None };
         self.take_writes(rpg);
+        let cell_changed = self.centre != self.last_centre;
+        self.last_centre.clone_from(&self.centre);
+        rpg.script_locals.now = Moment { cell_changed, ..self.moment };
+        rpg.script_locals.objects.set_places(self.centre.as_ref(), self.player, &mut self.moved);
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
@@ -501,12 +560,27 @@ pub fn add(app: &mut App, rpg: &mut Rpg) {
         .add_systems(FixedUpdate, (track_script_region, super::sync_ai_runs, tick_global_scripts).chain());
 }
 
+/// The moment and the bodies the scripts read.
+#[derive(SystemParam)]
+struct ScriptWorld<'w, 's> {
+    stack: Option<Res<'w, ScreenStackRes>>,
+    time: Res<'w, Time>,
+    actors: Query<'w, 's, (Entity, &'static CharacterPlacement), With<Character>>,
+    positions: WorldPosOf<'w, 's>,
+}
+
 fn tick_global_scripts(
     mut rpg: ResMut<Rpg>,
     mut scripts: ResMut<GlobalScripts>,
     region: Res<ScriptRegion>,
     sheets: DialogueSheets,
+    world: ScriptWorld,
 ) {
+    scripts.set_moment(world.stack.is_some_and(|s| menu_open(&s)), world.time.delta_secs_f64());
+    scripts.set_actor_places(world.actors.iter().filter_map(|(e, p)| {
+        let at = world.positions.location(e)?;
+        Some((p.0.0, RegionCell::of(&at), at.pos.to_f64().to_array()))
+    }));
     scripts.set_region_centre(region.centre.clone());
     scripts.set_player_position(region.player);
     scripts.tick(&mut rpg, &sheets);

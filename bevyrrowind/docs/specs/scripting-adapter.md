@@ -373,10 +373,11 @@ Today, by family:
 | Family | Today | Next |
 |---|---|---|
 | Control flow, locals, globals, `Return` | live in results and console | object/global scripts: DQ-4/DQ-5 |
-| `Random`, `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `GetInterior` | not bound (neutral) | DQ-4, DQ-8 |
+| `Random`, `GetInterior` | not bound (neutral) | DQ-4, DQ-8 |
+| `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `CellChanged`, `GetDistance` | live (`Host::world`, `WorldRead`); distance from a loaded actor's body, else from its record's place | - |
 | `StartScript`/`StopScript`/`ScriptRunning`, start scripts | **not live**: no runtime use | DQ-4 |
 | Activators: `OnActivate`, `Activate`, `Lock`/`Unlock`/`GetLocked` | **not live**: doors use the default action only | DQ-6, DQ-7 |
-| `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem`, `GetDistance` | not bound | DQ-7 |
+| `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
 | `AddItem`/`RemoveItem`/`GetItemCount` | live in results and console | scripts: DQ-4 |
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |

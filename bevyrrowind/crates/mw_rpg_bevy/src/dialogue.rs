@@ -534,6 +534,25 @@ impl MwWorld for View<'_> {
         self.s.deaths.count(base)
     }
 
+    fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: mw_script::WorldRead<'_>) -> f64 {
+        use mw_script::WorldRead;
+        let now = self.g.now();
+        match read {
+            WorldRead::MenuMode => f64::from(u8::from(now.menu)),
+            WorldRead::SecondsPassed => now.seconds,
+            WorldRead::CellChanged => f64::from(u8::from(now.cell_changed)),
+            WorldRead::PcCell(name) => {
+                let cell = self.c.player.cell.as_bytes();
+                let starts = cell.get(..name.key.len()).is_some_and(|c| c.eq_ignore_ascii_case(name.key.as_bytes()));
+                f64::from(u8::from(starts))
+            }
+            WorldRead::Distance(other) => {
+                let other = if other.key == "player" { Target::Player } else { Target::Actor(id(&other.key)) };
+                self.g.distance(ctx, target, &other).unwrap_or(f64::from(f32::MAX))
+            }
+        }
+    }
+
     fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         self.target(ctx, target).is_some_and(|k| self.s.deaths.unseen.contains(&k))
     }

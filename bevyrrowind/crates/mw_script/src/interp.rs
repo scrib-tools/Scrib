@@ -70,10 +70,30 @@ pub enum Builtin {
     GetDeadCount,
     OnDeath,
     ShowMap,
+    MenuMode,
+    GetSecondsPassed,
+    GetPcCell,
+    CellChanged,
+    GetDistance,
+}
+
+/// What a script reads of the moment and the place it runs in ([`Host::world`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldRead<'a> {
+    /// `MenuMode`: 1 while a menu is open.
+    MenuMode,
+    /// `GetSecondsPassed`: the length of this script tick in seconds.
+    SecondsPassed,
+    /// `GetPCCell`: 1 while the player's cell name starts with this, any case.
+    PcCell(&'a Ident),
+    /// `CellChanged`: 1 on the first tick in a new cell.
+    CellChanged,
+    /// `GetDistance`: from the target to the nearest of this, in Morrowind units; the largest `f32` when they are not in the same space.
+    Distance(&'a Ident),
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 26] = [
+    pub const ALL: [Builtin; 31] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -100,6 +120,11 @@ impl Builtin {
         Builtin::GetDeadCount,
         Builtin::OnDeath,
         Builtin::ShowMap,
+        Builtin::MenuMode,
+        Builtin::GetSecondsPassed,
+        Builtin::GetPcCell,
+        Builtin::CellChanged,
+        Builtin::GetDistance,
     ];
 
     /// The function table's canonical name.
@@ -131,6 +156,11 @@ impl Builtin {
             Builtin::GetDeadCount => "GetDeadCount",
             Builtin::OnDeath => "OnDeath",
             Builtin::ShowMap => "ShowMap",
+            Builtin::MenuMode => "MenuMode",
+            Builtin::GetSecondsPassed => "GetSecondsPassed",
+            Builtin::GetPcCell => "GetPCCell",
+            Builtin::CellChanged => "CellChanged",
+            Builtin::GetDistance => "GetDistance",
         }
     }
 }
@@ -315,6 +345,12 @@ pub trait Host {
     /// the actor's `hasDied`). `None` and default as [`Host::dead_count`].
     fn on_death(&mut self, target: &Target) -> Option<bool> {
         let _ = target;
+        None
+    }
+
+    /// A read of the moment or the place ([`WorldRead`]). `None` and default as [`Host::dead_count`].
+    fn world(&mut self, target: &Target, read: WorldRead<'_>) -> Option<f64> {
+        let _ = (target, read);
         None
     }
 
@@ -728,6 +764,9 @@ impl Run<'_, '_> {
                 return self.answer(died, call);
             }
             Builtin::ShowMap => self.show_map_call(call),
+            Builtin::MenuMode | Builtin::GetSecondsPassed | Builtin::GetPcCell | Builtin::CellChanged | Builtin::GetDistance => {
+                return self.world_call(builtin, &id(0), call);
+            }
         }
         0.0
     }
@@ -775,6 +814,19 @@ impl Run<'_, '_> {
             Some(on) => f64::from(u8::from(on)),
             None => self.host.unhandled(self.interp.table.function(call.function), call),
         }
+    }
+
+    /// One of the [`WorldRead`]s; `named`: its id argument.
+    fn world_call(&mut self, builtin: Builtin, named: &Ident, call: &Call) -> f64 {
+        let read = match builtin {
+            Builtin::MenuMode => WorldRead::MenuMode,
+            Builtin::GetSecondsPassed => WorldRead::SecondsPassed,
+            Builtin::GetPcCell => WorldRead::PcCell(named),
+            Builtin::CellChanged => WorldRead::CellChanged,
+            _ => WorldRead::Distance(named),
+        };
+        let value = self.host.world(&call.target, read);
+        self.answer(value, call)
     }
 
     /// A read the host answered, else [`Host::unhandled`].

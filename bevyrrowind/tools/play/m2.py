@@ -15,9 +15,12 @@ def gold():
 
 
 def talk(name):
-    step(f'walk to {name}', go_to(name), nearest(name))
-    key('KeyE')
-    step(f'{name} talks', until(lambda: find('Goodbye', True), 6))
+    """Walks up to somebody and talks; people walk on, so it turns to them again until the prompt is theirs."""
+    def meet():
+        if go_to(name, seconds=30) and until(lambda: find('Talk '), 1, .1):
+            key('KeyE', .3)
+            return until(lambda: find('Goodbye', True), 3)
+    step(f'{name} talks', until(meet, 90, .1), nearest(name))
 
 
 def goodbye():
@@ -33,13 +36,34 @@ def ask(topic, expect, choice=None):
     step(f'the reply says "{expect}"', until(lambda: find(expect), 5))
 
 
+def bribe_for(topic, done, tries=8):
+    """Bribes with 10 gold and asks `topic` after each try, until the text `done` is shown (or the gift is refused for lack of gold)."""
+    for n in range(tries):
+        if not click('Persuasion', True) or not click('] Bribe 10 Gold', wait=3):
+            return False
+        time.sleep(.5)
+        click(topic, True)
+        if until(lambda: find(done), 2):
+            print(f'after {n + 1} bribes')
+            return True
+    return False
+
+
+def closest(doors):
+    """The door with the shortest way to it; one the navmesh does not reach (yet) comes after, by distance."""
+    def cost(door):
+        way, there = route(door[0])
+        return (not there, sum(math.dist(a, b) for a, b in zip(way, way[1:])) if there else flat_dist(door[0], feet()))
+    return min(doors, key=cost)
+
+
 def enter(cell):
-    door, behind = min(places.doors('outside', cell), key=lambda d: flat_dist(d[0], feet()))
+    door, behind = closest(places.doors('outside', cell))
     step(f'into {cell}', through(door, behind), f'at {feet()}')
 
 
 def leave(cell):
-    door, behind = min(places.doors(cell, 'outside'), key=lambda d: flat_dist(d[0], feet()))
+    door, behind = closest(places.doors(cell, 'outside'))
     step(f'out of {cell}', through(door, behind), f'at {feet()}')
 
 
@@ -61,11 +85,12 @@ if __name__ == '__main__':
     leave('balmora, nerano manor')
     enter('balmora, south wall cornerclub')
     talk('habasi')
-    ask('join the thieves guild', 'guild', 'Yes')
+    ask('join the thieves guild', 'welcome, brother', 'lemme in')
     ask('nerano manor', 'key')
     goodbye()
     leave('balmora, south wall cornerclub')
     enter('balmora, council club')
     talk('sovor trandel')
+    step('Sovor gives the key away', bribe_for('nerano manor', 'journal has been updated'), words()[-15:])
     print(words())
     stop()

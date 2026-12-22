@@ -89,6 +89,12 @@ impl RegionCell {
         Self::Interior(RecordId::new(name).as_str().to_owned())
     }
 
+    /// The cell of a place in the world.
+    pub fn of(at: &sf_world::Location) -> Self {
+        let p = at.pos.to_f64();
+        if at.worldspace.as_str() == mw_world::ids::EXTERIOR { Self::exterior_at(p.x, p.z) } else { Self::interior(at.worldspace.as_str()) }
+    }
+
     /// The exterior cell holding the engine position `(x, z)` (metres; `mw_world::convert`
     /// axes: Morrowind x = engine x, Morrowind y = -engine z).
     #[allow(clippy::cast_possible_truncation)] // cell indices are far inside i32
@@ -316,6 +322,19 @@ pub(super) struct ObjectLocals {
     region: Option<(RegionCell, u32)>,
     /// Writes not yet in the instances, in call order.
     pub(super) writes: Vec<ObjectWrite>,
+    /// The player's cell.
+    centre: Option<RegionCell>,
+    /// Where the loaded actors stand now (the others: where their record puts them).
+    moved: HashMap<u128, (RegionCell, [f64; 3])>,
+}
+
+/// A cell and a position in it (engine metres).
+pub(super) type Place<'a> = (&'a RegionCell, [f64; 3]);
+
+/// Between two places in Morrowind units; `None`: not in the same space.
+pub(super) fn distance((ca, a): Place<'_>, (cb, b): Place<'_>) -> Option<f64> {
+    let same = matches!((ca, cb), (RegionCell::Exterior(..), RegionCell::Exterior(..))) || ca == cb;
+    same.then(|| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt() / UNIT_METERS_F64)
 }
 
 /// One instance's script and slot values in [`ObjectLocals`].
@@ -356,6 +375,23 @@ impl ObjectLocals {
     /// The base record id of scripted reference `placement` (lower-cased).
     pub(super) fn base(&self, placement: u128) -> Option<&str> {
         self.refs.refs.get(&placement).map(|r| r.base.as_str())
+    }
+
+    /// What the next tick's distances see; `moved` is swapped in.
+    pub(super) fn set_places(&mut self, centre: Option<&RegionCell>, player: Option<[f64; 3]>, moved: &mut HashMap<u128, (RegionCell, [f64; 3])>) {
+        self.centre = centre.cloned();
+        self.player = player;
+        std::mem::swap(&mut self.moved, moved);
+    }
+
+    pub(super) fn player_place(&self) -> Option<Place<'_>> {
+        Some((self.centre.as_ref()?, self.player?))
+    }
+
+    /// Where a placed reference is: an actor's body, else its record's place.
+    pub(super) fn place(&self, placement: u128) -> Option<Place<'_>> {
+        let moved = self.moved.get(&placement).map(|(cell, at)| (cell, *at));
+        moved.or_else(|| self.refs.refs.get(&placement).map(|r| (&r.cell, r.pos)))
     }
 
     /// Rule 7: the placement base `base` (lower-cased) names (type docs); `None`: no indexed
@@ -665,12 +701,7 @@ impl LocalScripts {
 /// The player body's cell into [`ScriptRegion`] (no body: unchanged).
 pub(super) fn track_script_region(mode: Option<Res<PlayerMode>>, positions: WorldPosOf, mut region: ResMut<ScriptRegion>) {
     let Some(location) = mode.and_then(|m| m.body).and_then(|body| positions.location(body)) else { return };
-    let p = location.pos.to_f64();
-    let cell = if location.worldspace.as_str() == mw_world::ids::EXTERIOR {
-        RegionCell::exterior_at(p.x, p.z)
-    } else {
-        RegionCell::interior(location.worldspace.as_str())
-    };
+    let (p, cell) = (location.pos.to_f64(), RegionCell::of(&location));
     if region.centre.as_ref() != Some(&cell) {
         region.centre = Some(cell);
     }
@@ -1210,6 +1241,45 @@ mod tests {
         let east = [(NPC2, "dq_npc"), (PLAIN2, "dq_plain")].map(|(r, base)| Reference { translation: EAST_AT, ..reference(r, base) });
         exterior(&mut db, src, (1, 0), east.into());
         db
+    }
+
+    /// `MenuMode`, `GetSecondsPassed`, `CellChanged`, `GetPCCell` and `GetDistance` as a script of the NPC reads them.
+    #[test]
+    fn a_script_reads_the_moment_and_the_place() {
+        let mut db = fixture(true);
+        let src = db.add_source("test3", &[]);
+        let names = ["dq_menu", "dq_secs", "dq_new", "dq_cell", "dq_far", "dq_plain_far"];
+        for name in names {
+            let global = GlobalVariable { id: name.into(), value: GlobalValue::Float(-1.0), ..Default::default() };
+            db.define(src, id(name), global).unwrap();
+        }
+        let text = "Begin dq_talk\nset dq_menu to MenuMode\nset dq_secs to GetSecondsPassed\nset dq_new to CellChanged\nset dq_cell to GetPCCell \"DQ Ro\"\nset dq_far to GetDistance player\nset dq_plain_far to player->GetDistance dq_plain\nEnd\n";
+        db.define(src, id("dq_talk"), Script { id: "dq_talk".into(), text: text.into(), ..Default::default() }).unwrap();
+        let (mut rpg, mut scripts) = new_game_with(db);
+        let read = |rpg: &Rpg| names.map(|n| global(rpg, n));
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} is not {b}");
+        rpg.set_player_cell("DQ Room, cellar");
+        scripts.set_moment(true, 0.25);
+        player_at(&mut rpg, &mut scripts, [300.0, 400.0, 0.0]);
+        let [menu, secs, new, cell, far, _] = read(&rpg);
+        assert_eq!([menu, secs, new, cell], [1.0, 0.25, 1.0, 1.0]);
+        near(far, 500.0);
+
+        // The NPC walked, and the player stayed in the cell but is somewhere else by name.
+        rpg.set_player_cell("DQ");
+        scripts.set_moment(false, 0.5);
+        let at = mw_world::convert::engine_f64([300.0, 410.0, 0.0]).to_array();
+        scripts.set_actor_places([(placement(NPC), RegionCell::Exterior(0, 0), at)]);
+        player_at(&mut rpg, &mut scripts, [300.0, 400.0, 0.0]);
+        let [menu, secs, new, cell, far, plain] = read(&rpg); // a base id names a reference from the second tick on
+        assert_eq!([menu, secs, new, cell], [0.0, 0.5, 0.0, 0.0]);
+        near(far, 10.0);
+        near(plain, 500.0);
+
+        // The body went indoors: nothing out here is near it.
+        scripts.set_actor_places([(placement(NPC), RegionCell::interior(ROOM), at)]);
+        player_at(&mut rpg, &mut scripts, [300.0, 400.0, 0.0]);
+        assert_eq!(global(&rpg, "dq_far"), f32::MAX);
     }
 
     /// The player body at Morrowind position `p`, then one tick with the region on (0, 0).
