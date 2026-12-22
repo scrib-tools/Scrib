@@ -211,6 +211,13 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Known gaps: no fade or progress bar (time jumps); the "are you sure?" and toasts use English fallbacks; no Morrowind theme rules for `sf-service-*`.
 - Status: awaiting owner.
 
+### PUI-SV5: Spell list over the dialogue (`cargo dev view "Balmora, Guild of Mages"`)
+- Built 2026-12-22 (A5), headless tests over made-up records only; the cell is named from memory, any NPC with a Spells button works.
+- Do: talk to a spell seller, press Spells, buy one (console `player->AddItem gold_001 1000` first), Back, Goodbye, then the pause menu's magic window; pick it and cast.
+- Look for: a row is the spell's name, what it does and its price; a bought spell leaves the list at once and the gold drops once, however fast you click; greyed "Too expensive" when short.
+- Questions: (1) Does each row say enough to choose? (2) Is the bought spell in the magic window, and does it cast? (3) Is a long spell's second line readable?
+- Status: awaiting owner.
+
 ### TV-1: Buy a trip from a strider driver (`owner_launch.sh view "Seyda Neen" --camera "-124,13.6,1002,-122.9,13.2,1003.1" --hour 10`)
 - Built 2026-12-16 (TV5, A4). Proven headless in the whole game over the real install: `a_new_player_buys_a_first_trip_in_the_whole_game`
   (two opening messages answered, Darvame Hleran in focus, Travel, Vivec for 12 gold, 2 h later in Vivec). No image was ever looked at.

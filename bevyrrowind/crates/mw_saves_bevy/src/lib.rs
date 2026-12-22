@@ -1892,7 +1892,7 @@ mod tests {
         use std::time::Duration;
 
         use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
-        use mw_rpg_bevy::effects::test_records::POOL_ABILITY;
+        use mw_rpg_bevy::effects::test_records::{HEAL_SPELL, POOL_ABILITY};
         use sf_effects_bevy::sf_effects::{EffectEntry, EffectKey, EffectOp, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
         use sf_effects_bevy::{EffectCommand, EffectIds, Effects};
         use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -1939,7 +1939,9 @@ mod tests {
             rolls: RollSeed(3),
         };
         let learn = EffectOp::Learn { source: RecordId::new(POOL_ABILITY) };
-        app.world_mut().write_message(EffectCommand::new(hero, vec![learn, potion]));
+        // As a spell bought from a seller.
+        let bought = EffectOp::Learn { source: RecordId::new(HEAL_SPELL) };
+        app.world_mut().write_message(EffectCommand::new(hero, vec![learn, bought, potion]));
         app.update();
         let spend = StatOp::PoolSetCurrent { pool: magicka, value: 30.0 };
         app.world_mut().write_message(StatCommand::new(hero, CauseKind::Debug, vec![spend]));
@@ -1955,6 +1957,9 @@ mod tests {
         app.insert_resource(WorldOverlay::default()).insert_resource(EffectIds::default());
         load(&mut app);
         assert_eq!(read(&mut app), before, "magicka 30 / 60 and health over its max, not shifted twice");
+        let mut books = app.world_mut().query::<(&Stats, &Effects)>();
+        let (_, fx) = books.iter(app.world()).find(|(s, _)| s.owner == hero).expect("the player");
+        assert!(fx.book.knows(&RecordId::new(HEAL_SPELL)), "still known");
 
         // The fortify ends 110 ticks on; the ability stays until forgotten.
         step(&mut app, 1.0 / 60.0);

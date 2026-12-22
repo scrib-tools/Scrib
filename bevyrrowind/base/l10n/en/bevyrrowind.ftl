@@ -539,6 +539,8 @@ magic-on-target = on a target
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
+service-spells-empty = This person has nothing more to teach you.
+service-spells-done = You learned { $entry } for { $price }.
 
 # The map (mw_rpg_bevy::map_ui).
 map-none = There is no map of this place.
