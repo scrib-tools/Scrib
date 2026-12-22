@@ -2,11 +2,11 @@
 //! Alerted to walks to ring range of the last known position and stands facing it, pinned at tier 2; once the
 //! hostility is gone it walks back to its post and its routine resumes; a Searching target is searched (the search
 //! layer runs the Search method), and a hostility forgotten after `ai.combat.forget_s` ends the fight while the
-//! search plays out to its ttl.
+//! search plays out to its ttl. A walker with a flight (`AI37`) runs to a far place, then walks home.
 
 use bevy_app::App;
 use sf_ai::{AwarenessBand, CombatMethod, HostileReason, Pin};
-use sf_ai_bevy::{AiCombat, AiCombatConfig, AiConcernPlugin, AiHostilities, AiPerceptClock, AiPin};
+use sf_ai_bevy::{AiActor, AiFleeRequest, AiFlight, AiCombat, AiCombatConfig, AiConcernPlugin, AiHostilities, AiPerceptClock, AiPin};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
 
@@ -91,4 +91,41 @@ fn a_searching_target_is_searched_and_a_forgotten_one_ends_the_fight() {
     let world = app.world();
     assert!(world.resource::<AiHostilities>().get(ActorKey(GUARD)).is_none());
     assert!(world.get::<AiCombat>(e).is_none() && world.get::<AiPin>(e).is_none());
+}
+
+#[test]
+fn a_walker_struck_by_the_player_runs_and_walks_home_after() {
+    let mut app = app();
+    let e = spawn_stationary_at(&mut app, home(), 0.0, GUARD);
+    // Not on watch: a townsperson.
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiWatchful>();
+    run(&mut app, 1);
+    // A 40 m room: ten meters are far enough here.
+    let mut cfg = app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>();
+    (cfg.flee_m, cfg.rally_m, cfg.rally_s) = (10.0, 8.0, 2.0);
+    // What a hit does to a timid person (`sf_ai_bevy::flight` tests): it knows who, and asks to flee.
+    raise(&mut app, e, AwarenessBand::Alerted);
+    let actor = app.world().get::<AiActor>(e).unwrap().0;
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET) });
+    let (mut farthest, mut fastest, mut searched) = (0.0_f32, 0.0_f32, false);
+    for _ in 0..30 * HZ {
+        app.update();
+        let w = app.world();
+        let loco = &w.get::<Mover>(e).unwrap().loco;
+        if w.get::<Reaction>(e).unwrap().phase() == Phase::Flee {
+            farthest = farthest.max(planar(loco.position, lkp()));
+            fastest = fastest.max(loco.motion.velocity.with_y(0.0).length());
+        }
+        searched |= w.get::<Searcher>(e).unwrap().is_searching();
+        assert!(w.get::<AiCombat>(e).is_none());
+    }
+    let w = app.world();
+    let r = w.get::<Reaction>(e).unwrap();
+    println!("AI37 walker: {farthest:.1} m from the threat, up to {fastest:.1} m/s, {:?}", r.stats);
+    assert!(farthest > 9.0, "it got away: {farthest} m");
+    assert!(fastest > 1.5 * super::drive_tests::SPEED, "it ran: {fastest} m/s");
+    assert!(!searched, "nobody searches for the one they ran from");
+    assert_eq!((r.phase(), r.stats.flights, r.stats.returned), (Phase::Routine, 1, 1), "{:?}", r.stats);
+    assert!(w.get::<AiFlight>(e).is_none() && w.get::<AiPin>(e).is_none());
+    assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home again");
 }

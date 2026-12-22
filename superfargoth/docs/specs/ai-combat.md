@@ -151,6 +151,12 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   (Combat urgency) once. **Rally**: no hostile within `ai.morale.rally_m` for `ai.morale.rally_s` → a check every
   `ai.morale.rally_period_s` at bravery; pass → Wavering (combat resumes if hostility remains), fail → keep fleeing, and
   after `ai.morale.give_up_s` the hostility is dropped (goes home).
+- **As built 2026-12-22** (`sf_ai_bevy/src/flight.rs`, before the ladder): a temperament that answers a hit with Flee starts
+  a flight at once: no checks, no yield, no ally or door preference; the way is a `Goal::Away` from that one threat. It
+  adds **no hostility** (the line in "Hostility" stands), so nothing that lists the player's enemies counts the person, and
+  a load leaves nothing that would turn them into a fighter. It ends farther than `rally_m` and unseen for `rally_s` while
+  standing, or `give_up_s` after the last blow, and the actor walks home. On in the game like `crime.witness.enabled`, whose
+  gap it closes: without it a struck scholar just stands (decided by the agents, owner to confirm).
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -207,7 +213,10 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.rally_m | 20 | 5-100 m | no hostile within: may rally |
 | ai.morale.rally_s | 5 | 1-60 s | calm time before rally checks |
 | ai.morale.rally_period_s | 2 | 0.5-10 s | rally check period |
-| ai.morale.give_up_s | 30 | 5-300 s | fleeing this long: hostility dropped |
+| ai.morale.give_up_s | 30 | 1-600 s | this long after the last blow: goes home |
+| ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
+| ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
+| ai.flight.enabled | on | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |
 | ai.morale.yield_r_m | 2.5 | 0.5-10 m | hostile this close while fleeing |
 | ai.morale.yield_s | 3 | 0.5-20 s | for this long: yield |

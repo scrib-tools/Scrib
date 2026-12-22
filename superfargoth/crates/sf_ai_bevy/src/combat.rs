@@ -5,7 +5,7 @@
 //! - **Hits** ([`answer_hits`], [`AiCombatSystems`], after [`AiPerceptionSystems::Damage`]): each [`AiDamaged`]
 //!   is answered by the victim's temperament through the `attacked` concern row ([`sf_ai::answer_attack`]):
 //!   fight back adds or refreshes an `Attacked` hostile (threat += [`AiDamaged::harm`]); flee writes an
-//!   [`AiFleeRequest`] (morale's flight reads it, `AI37`); cower adds nothing (the damage already raised awareness).
+//!   [`AiFleeRequest`] ([`crate::flight`] runs it); cower adds nothing (the damage already raised awareness).
 //!   A hit from no known source (a trap) makes no one hostile.
 //! - **Forgetting** ([`tick_hostilities`]): a hostile the actor's meter placed again (sight, a revealing noise,
 //!   another hit) is seen; threat halves every `ai.combat.threat_half_s`; one unplaced for `ai.combat.forget_s`
@@ -228,7 +228,8 @@ impl AiHostilities {
     }
 }
 
-/// A victim chose to get away from a hit (its temperament answered Flee): morale's flight starts from it (`AI37`).
+/// A victim chose to get away from a hit (its temperament answered Flee), or the host has its own reason to run:
+/// [`crate::flight`] starts from it.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AiFleeRequest {
     pub victim: Entity,
@@ -368,6 +369,7 @@ pub fn decide_combat(
             Option<&mut AiCombat>,
             Option<&mut AiCombatDrive>,
             Option<&AiPin>,
+            Option<&crate::AiFlight>,
         ),
         Without<Dormant>,
     >,
@@ -378,7 +380,7 @@ pub fn decide_combat(
     let cfg = &cfg.0;
     let now = clock.clock();
     let retarget_ticks = ticks(cfg.retarget_s, now.tick_s);
-    for (entity, actor, meter, body, reach, mut fight, mut drive, pin) in &mut actors {
+    for (entity, actor, meter, body, reach, mut fight, mut drive, pin, flight) in &mut actors {
         let key = actor.0;
         let hostile = book.get(key);
         if hostile.is_none() && fight.is_none() {
@@ -405,10 +407,12 @@ pub fn decide_combat(
         let score = target
             .and_then(|t| candidates.iter().find(|c| c.target == t.target).map(|c| target_score(c, current.is_some_and(|k| k.target == t.target), cfg)))
             .unwrap_or(0.0);
-        let won = drives.drives.as_ref().zip(drives.combat()).is_some_and(|(set, combat)| {
+        // One running away fights nobody, whoever it is still hostile to.
+        let fleeing = flight.is_some_and(|f| !f.over);
+        let won = drives.drives.as_ref().zip(drives.combat()).filter(|_| !fleeing).is_some_and(|(set, combat)| {
             let has_directive = directives.as_ref().and_then(|d| d.get(key)).is_some_and(|s| s.top().is_some());
             drives.inputs.fill(&mut values, has_directive, None);
-            // tunables: const (willing 1 and no flee until morale, AI37a)
+            // tunables: const (willing 1 and no flee until the morale ladder, AI37a; a flight never gets here)
             drives.combat_inputs.fill(&mut values, score, 1.0, 0.0);
             let a = arbitrate(set, &values, &state.arbiter, now.tick, None);
             let next = AiCombatDrive {
