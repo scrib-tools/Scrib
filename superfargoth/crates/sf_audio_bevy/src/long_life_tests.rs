@@ -103,9 +103,7 @@ fn count<C: Component>(world: &mut World) -> usize {
 
 /// Waits for the files, then some seconds of game time: fades end, players without a sound give up.
 fn settle(app: &mut App) {
-    // The asked sounds become players first: with none yet, nothing would count as still loading.
-    app.update();
-    app.update();
+    app.update(); // the sounds asked for are only messages until here: no player exists yet that could be waited for
     run_until(app, "every file loaded or failed", |app| {
         let world = app.world_mut();
         let ids: Vec<_> = world.query::<&AudioPlayer<Sound>>().iter(world).map(|p| p.0.id()).collect();

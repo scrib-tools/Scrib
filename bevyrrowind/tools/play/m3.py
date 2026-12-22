@@ -29,6 +29,7 @@ def face_foe(close=True):
     if foe and not locked():
         look([foe[1][0], foe[1][1] + 1.2, foe[1][2]], 2)
         ex('click_mouse', button='Middle')
+        until(locked, .8, .05)  # its mark takes a moment; a second click before it shows would let go again
     return foe
 
 
