@@ -1,6 +1,6 @@
 # Map in the hands: the map as an object in the world
 
-Status: **design, 2026-12-16; H2 part built 2026-12-22 (the hold and its records, no test level yet, nothing seen).** Replaces only the *presentation* of [map.md](map.md) "Map screen": reveal fog, baked
+Status: **design, 2026-12-16; H2 built 2026-12-22 (the hold, its records and its test level), awaiting the owner's first look.** Replaces only the *presentation* of [map.md](map.md) "Map screen": reveal fog, baked
 tiles, places, pins and the `MapView` view-model stay as specced there. Research: `../research/map-in-world-2026-12-16.md` (its evidence
 labels apply). Owner, 2026-12-09 and 2026-12-15: interfaces are full screen or in the world; books and maps are in the world; quiet style.
 
@@ -56,7 +56,7 @@ logic in third and first person, with mouse or gamepad. Readable at night and on
 | MAP3b1 | `MapScreen` tree, target-agnostic, window target (this is the plain screen) | look at the end |
 | MAP3b2 | Image target, mips, virtual pointer (mouse ray and stick). Test: a click at a known UV hits the pin there, on all three targets | no |
 | H2a (built) | `prop_motion: before_body(point, at)`: a prop held up before the body, both hands on its grips, turned by `keep`; records `map`, `map.read` (Guess; decided by the agents, owner to confirm). `book.read`'s way could not do it: a prop that follows the hand hangs at the hip over the idle | no, exact tests |
-| H2b (to build) | The test level: a sheet for the player and one for an NPC, panel switch hold / let go, scene, visual-check entry | **yes, first look** |
+| H2b (built, awaiting owner) | Test level `map-hold`, scene `level-map-hold`, check IN-MAP-hold: a sheet for the player and one for an NPC, one panel switch hold / let go. A level file names any held box (`held:` on an object). The sheet is 0.60 x 0.42 m, goes to and from the hands at once, and the NPC faces the player (decided by the agents, owner to confirm). Known: the player's arms drop at once on letting go (the NPC's ease) | **yes, first look** |
 | MAP3b3 | Hold, glance, lean-in, interruptions, page light | yes |
 | MAP2b, MAP3c, MAP5 | unchanged (map.md) | MAP2b and MAP5 yes |
 

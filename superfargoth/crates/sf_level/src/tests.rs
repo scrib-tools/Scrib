@@ -363,6 +363,32 @@ fn surface_weather_and_no_shelter_default_off_and_parse() {
     assert!(set.surface_weather && set.objects[0].no_shelter);
 }
 
+/// A box may name the use that holds it and its holder; anything else is refused.
+#[test]
+fn a_held_box_parses_and_a_wrong_one_is_refused() {
+    let with = |object: &str| {
+        format!(
+            "(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], spawns: [(name: \"here\", at: (0.0, 0.0, 0.0))], actors: [(id: \"zz\", spawn: \"here\")], objects: [({object})])"
+        )
+    };
+    let boxed = "shape: Box(size: (0.4, 0.01, 0.3)), collide: false";
+    let level = Level::parse(&with(&format!("{boxed}, held: Some((use_id: \"plank.show\", by: Some(\"here\")))"))).expect("parses");
+    assert_eq!(level.objects[0].held, Some(crate::Held { use_id: "plank.show".into(), by: Some("here".into()) }));
+    let level = Level::parse(&with(&format!("{boxed}, held: Some((use_id: \"plank.show\"))"))).expect("the player's");
+    assert_eq!(level.objects[0].held.as_ref().unwrap().by, None);
+    let wrong = "shape: Ground(size: (1.0, 1.0)), held: Some((use_id: \" \", by: Some(\"there\")))";
+    let Err(LevelError::Invalid { problems, .. }) = Level::parse(&with(wrong)) else { panic!("accepted") };
+    assert_eq!(
+        problems,
+        [
+            "object #0: empty held use",
+            "object #0: only boxes can be held",
+            "object #0: a held object has no collider and no mass",
+            "object #0: no actor at spawn \"there\" to hold it"
+        ]
+    );
+}
+
 #[test]
 fn known_abilities_parse_in_order_default_to_none_and_are_checked() {
     assert!(Level::parse(SAMPLE).expect("a level without the field").player_known.is_empty());

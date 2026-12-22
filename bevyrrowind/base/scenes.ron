@@ -1498,6 +1498,16 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU-grip"],
         ),
+        // ---- Map hold (levels/map-hold.ron, superfargoth map-in-hand.md H2b; controls levels/map-hold.kit.ron) ----
+        (
+            name: "level-map-hold",
+            level: "map-hold",
+            hour: 12.0,
+            description: "Map hold (H2b): the player and an NPC facing them each take a plain sheet of a map's size from a table and hold it up in both hands; switch on the panel (Insert); third person; noon, clear",
+            look_for: "the sheet looks held in both hands, yours in third and in first person (Tab) and the NPC's; switched off, the arms go back down and the sheet lies on its table again",
+            flags: ["--weather", "clear"],
+            checks: ["IN-MAP-hold"],
+        ),
         // ---- Object-use lab (levels/object-use.ron, OU5; controls levels/object-use.kit.ron) ----
         (
             name: "level-object-use",

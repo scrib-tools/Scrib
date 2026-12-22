@@ -14,6 +14,8 @@ a console and BRP for agents.
 - **What the player knows in a level**: `player_known` of the level file (host ids, the first readied), taught once by
   `mw_exterior_bevy/src/level/known.rs`, which also has the kit action `fill_pools` (health and magicka of everyone alive).
   What they carry: `player_items` (the pack) and `player_equipped` (equipped by the game's rules), once, by `mw_exterior_bevy/src/level/pack.rs`.
+- **A thing in a character's hands**: `held: Some((use_id: "<use record>", by: Some("<spawn>")))` on a box of the level file (no
+  `by`: the player; `collide: false`), put into the hands and back by the kit action `hold` (`mw_exterior_bevy/src/level/held.rs`; level `map-hold`).
 - **Scenes**: `scenes.ron` (`bevyrrowind/base/scenes.ron`, the game base folder; read from `--file`, else the folder, nothing compiled in;
   `apps/bevyrrowind/src/scenes.rs:1`). A scene is a saved `view` command line plus what to look for; `scene --list`
   lists them. **Look comparisons** (CONTRIBUTING: one scene, live toggle): a scene's `ab: (set: "<tunable>", a: (value, label),
