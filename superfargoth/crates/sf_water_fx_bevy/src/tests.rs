@@ -10,6 +10,7 @@ use bevy_math::{DVec2, DVec3, Vec3, Vec4};
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_water::network::spray::Spray;
+use sf_water::underwater::sun_term;
 use sf_water_bevy::{WaterCamera, WaterQuality};
 
 use super::*;

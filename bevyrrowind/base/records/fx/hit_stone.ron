@@ -1,0 +1,33 @@
+// A blow on stone: small chips and a puff of dust.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "hit_stone", value: (
+    max_distance_m: 40.0,
+    emitters: [
+      (
+        spawn: Burst(14),
+        shape: Cone(radius: 0.03, angle_deg: 80.0),
+        speed: (1.0, 4.0),
+        life_s: (0.4, 0.8),
+        gravity: 1.0,
+        drag: 0.8,
+        size_m: [(0.0, 0.012), (0.8, 0.012), (1.0, 0.0)],
+        color: [(0.0, (0.3, 0.29, 0.27, 1.0)), (1.0, (0.3, 0.29, 0.27, 0.8))],
+        facing: Velocity, stretch_s: 0.004,
+        capacity: 64,
+      ),
+      (
+        spawn: Burst(10),
+        shape: Sphere(radius: 0.04),
+        speed: (0.2, 0.7),
+        life_s: (0.4, 0.9),
+        gravity: -0.02,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.05), (1.0, 0.25)],
+        color: [(0.0, (0.45, 0.43, 0.4, 0.45)), (1.0, (0.45, 0.43, 0.4, 0.0))],
+        capacity: 64,
+      ),
+    ],
+  )),
+]

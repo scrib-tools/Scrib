@@ -18,6 +18,8 @@ def gold():
 def talk(name):
     """Walks up to somebody and talks; people walk on, so it turns to them again until the prompt is theirs."""
     def meet():
+        if (n := nearest(name)) and n[0] < .7:  # people can be walked into (BG-28), and from inside one there is no prompt
+            press('KeyS', ms=600)
         if go_to(name, seconds=30) and until(lambda: find('Talk '), 1, .1):
             key('KeyE', .3)
             return until(lambda: find('Goodbye', True), 3)
@@ -111,8 +113,9 @@ def open_inner(cell, piece):
     door = min((p for i, p in here if 'doorjamb' in i), key=lambda p: math.dist(p, hinge), default=hinge)
     for _ in range(4):  # somebody may stand in the way for a while
         walk([door[0], feet()[1], door[2]], 1.6, 8)
-        if seen := aim_at_door(door):
-            key('KeyE', 1.5)
+        if seen := aim_at_door(door, 'Close Door'):  # "Close Door": somebody else has opened it
+            if seen == 'Open':
+                key('KeyE', 1.5)
             break
     step(f'the inner door opens ({piece})', seen)
 

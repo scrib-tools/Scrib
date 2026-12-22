@@ -14,11 +14,27 @@ use bevy_shader::{ShaderDefVal, ShaderRef};
 pub const SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain.wesl";
 pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain_prepass.wesl";
 
+/// The ground's pipeline key: whether the far forest (`CANOPY`, [`crate::CanopyLayer`]) is compiled in.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TerrainKey {
+    pub canopy: bool,
+}
+
+impl From<&TerrainMaterial> for TerrainKey {
+    fn from(m: &TerrainMaterial) -> Self {
+        Self { canopy: m.canopy }
+    }
+}
+
 /// Bindings: see `shaders/common.wesl`. One instance per terrain; every
 /// patch entity shares it, so all patches batch into one indirect draw per
 /// view and mesh (full patch / quadrant).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
+#[bind_group_data(TerrainKey)]
 pub struct TerrainMaterial {
+    /// Not a binding: the pipeline key ([`TerrainKey`]).
+    pub canopy: bool,
     /// Per-frame parameters (`params.rs`), rewritten in place each frame.
     #[storage(100, read_only)]
     pub params: Handle<ShaderBuffer>,
@@ -80,6 +96,12 @@ pub struct TerrainMaterial {
     pub sand_noise: Handle<Image>,
     #[texture(122)]
     pub sand_ripple: Handle<Image>,
+    /// The far forest's cover and crowns ([`crate::CanopyLayer`]), def `CANOPY`, both read with `albedo_height`'s
+    /// sampler. Optional, so that an absent one binds the fallback image of the right dimension.
+    #[texture(124, dimension = "2d_array")]
+    pub canopy_cover: Option<Handle<Image>>,
+    #[texture(125)]
+    pub canopy_crowns: Option<Handle<Image>>,
 }
 
 impl Material for TerrainMaterial {
@@ -105,7 +127,7 @@ impl Material for TerrainMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         strip_blend(&mut descriptor.vertex.shader_defs);
         if let Some(fragment) = &mut descriptor.fragment {
@@ -120,6 +142,13 @@ impl Material for TerrainMaterial {
         descriptor.vertex.shader_defs.push("SAND_LOOK".into());
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("SAND_LOOK".into());
+        }
+        // The far forest (bindings 124 and 125, def `CANOPY`), in both passes: they raise the ground alike.
+        if key.bind_group_data.canopy {
+            descriptor.vertex.shader_defs.push("CANOPY".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("CANOPY".into());
+            }
         }
         Ok(())
     }

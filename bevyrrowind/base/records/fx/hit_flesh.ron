@@ -1,0 +1,33 @@
+// A blow on flesh: dark drops that fly on and fall, and a short fine mist.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "hit_flesh", value: (
+    max_distance_m: 40.0,
+    emitters: [
+      (
+        spawn: Burst(22),
+        shape: Cone(radius: 0.03, angle_deg: 60.0),
+        speed: (1.0, 3.5),
+        life_s: (0.3, 0.7),
+        gravity: 1.0,
+        drag: 0.8,
+        size_m: [(0.0, 0.014), (0.8, 0.014), (1.0, 0.0)],
+        color: [(0.0, (0.22, 0.01, 0.01, 1.0)), (1.0, (0.22, 0.01, 0.01, 0.8))],
+        facing: Velocity, stretch_s: 0.012,
+        capacity: 64,
+      ),
+      (
+        spawn: Burst(5),
+        shape: Sphere(radius: 0.04),
+        speed: (0.2, 0.7),
+        life_s: (0.4, 0.9),
+        gravity: -0.02,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.05), (1.0, 0.25)],
+        color: [(0.0, (0.25, 0.015, 0.015, 0.35)), (1.0, (0.25, 0.015, 0.015, 0.0))],
+        capacity: 64,
+      ),
+    ],
+  )),
+]

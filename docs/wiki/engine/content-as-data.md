@@ -41,6 +41,9 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
 | A group of the magic window (which spells, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (so far the magic window's; the older ones are still in their hosts, BG-401) | `ui.screen` | `bevyrrowind/base/ui/screens.ron` |
+| A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
+| Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
+| What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works

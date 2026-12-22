@@ -36,6 +36,8 @@ mw_doors_bevy.workspace = true
 # The crime host with Morrowind's rules (crime LW-WIRE).
 mw_crime_bevy.workspace = true
 mw_environment_bevy.workspace = true
+# Particle effects from the records (`sf.fx.effect`), off by default.
+mw_fx_bevy.workspace = true
 mw_game_core.workspace = true
 mw_graphs.workspace = true
 # The interaction shell's game wiring (IN32c1).
@@ -88,6 +90,8 @@ sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
+# The far forest and a level's trees (`level/scatter.rs`).
+sf_bigworld_bevy.workspace = true
 sf_level.workspace = true
 sf_level_bevy.workspace = true
 sf_shore.workspace = true

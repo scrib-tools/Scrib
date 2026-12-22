@@ -1,0 +1,341 @@
+//! [`NearTreesPlugin`]: the trees around the camera as meshes (big-world-rendering.md "Tiers", T0), from the same
+//! [`CanopyForest`] as the far forest. A tree is one slot of its species' GPU instance batch, never an entity.
+//!
+//! The tiles around the camera are placed on worker threads ([`TreeTiles`]). When the camera has moved, the origin has
+//! shifted, the view or a setting has changed or a tile has come or gone, the trees tall enough on screen are picked and
+//! every batch's slots are written again. Until species have models, a tree is a stand-in ([`stand_in`]).
+
+use bevy_app::{App, Last, Plugin, PostUpdate};
+use bevy_asset::{Assets, Handle, RenderAssetUsages};
+use bevy_camera::Projection;
+use bevy_ecs::prelude::*;
+use bevy_math::{DVec3, Mat3, Quat, Vec3};
+use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
+use bevy_pbr::gpu_instance_batch::{GpuBatchedMesh3d, GpuInstanceBatchPlugin};
+use bevy_pbr::{MeshMaterial3d, StandardMaterial};
+use bevy_transform::TransformSystems;
+use sf_bigworld::{CanopySpecies, Instance, RingSettings, StandInShape, TileKey, ViewScale, stand_in, tunables};
+use sf_coords::WorldPos;
+use sf_diag_bevy::{DiagCounters, sf_diag::unit};
+use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
+use sf_tunables_bevy::TunablesAppExt;
+
+use crate::CanopyForest;
+use crate::tiles::TreeTiles;
+use crate::upload::{self, SLOT_BYTES, SlotUploads, SlotWrite};
+use crate::view::{self, MainPassHeights, ViewData};
+
+/// The near trees' settings, each field one tunable of `sf_bigworld::tunables`.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct NearTreesSettings {
+    pub enabled: bool,
+    pub tile_m: f32,
+    pub hysteresis_tiles: u32,
+    pub tiles_in_flight: u32,
+    pub switch_px: f32,
+    pub max_instances: u32,
+    pub update_m: f32,
+    pub roughness: f32,
+    pub trunk_width: f32,
+    pub trunk_albedo: [f32; 3],
+}
+
+impl Default for NearTreesSettings {
+    fn default() -> Self {
+        Self {
+            enabled: tunables::MESH_ENABLED.default_value(),
+            tile_m: tunables::TILE_M.default_value(),
+            hysteresis_tiles: tunables::HYSTERESIS_TILES.default_value(),
+            tiles_in_flight: tunables::TREES_IN_FLIGHT.default_value(),
+            switch_px: tunables::MESH_SWITCH_PX.default_value(),
+            max_instances: tunables::MESH_MAX_INSTANCES.default_value(),
+            update_m: tunables::MESH_UPDATE_M.default_value(),
+            roughness: tunables::CANOPY_ROUGHNESS.default_value(),
+            trunk_width: tunables::STAND_IN_TRUNK_WIDTH.default_value(),
+            trunk_albedo: tunables::STAND_IN_TRUNK_ALBEDO.default_value(),
+        }
+    }
+}
+
+/// What the near trees are doing, for overlays, counters and tests.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NearTreesStats {
+    /// Tiles held.
+    pub tiles: usize,
+    /// Trees in them.
+    pub trees: usize,
+    /// Trees drawn.
+    pub drawn: usize,
+    /// Trees near enough that `bigworld.mesh.max_instances` left out.
+    pub overflow: usize,
+    /// Bytes sent to the GPU this frame.
+    pub upload_bytes: usize,
+    /// Every tile around the camera is there.
+    pub complete: bool,
+}
+
+/// On the instance batch of each species. The game adds what its own systems want of a caster to it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct NearTreeBatch;
+
+/// See the module docs. Draws nothing until a [`CanopyForest`] exists and `bigworld.mesh.enabled` is on. Add it after
+/// whoever else adds `GpuInstanceBatchPlugin`.
+#[derive(Default)]
+pub struct NearTreesPlugin;
+
+impl Plugin for NearTreesPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<GpuInstanceBatchPlugin>() {
+            app.add_plugins(GpuInstanceBatchPlugin);
+        }
+        register(app);
+        view::add(app);
+        app.init_resource::<NearTreesSettings>()
+            .init_resource::<NearTreesStats>()
+            .init_resource::<SlotUploads>()
+            .init_resource::<TerrainOrigin>()
+            .add_systems(PostUpdate, update.after(TransformSystems::Propagate).after(TerrainSystems::Origin))
+            .add_systems(Last, publish_counters.run_if(resource_exists::<DiagCounters>));
+    }
+
+    fn finish(&self, app: &mut App) {
+        upload::finish(app);
+    }
+}
+
+fn register(app: &mut App) {
+    use NearTreesSettings as S;
+    app.register_tunables(tunables::TUNABLES);
+    let _ = app.add_tunable(&tunables::MESH_ENABLED).bind_resource(|s: &mut S, v| s.enabled = v);
+    let _ = app.add_tunable(&tunables::TILE_M).bind_resource(|s: &mut S, v| s.tile_m = v);
+    let _ = app.add_tunable(&tunables::HYSTERESIS_TILES).bind_resource(|s: &mut S, v| s.hysteresis_tiles = v);
+    let _ = app.add_tunable(&tunables::TREES_IN_FLIGHT).bind_resource(|s: &mut S, v| s.tiles_in_flight = v);
+    let _ = app.add_tunable(&tunables::MESH_SWITCH_PX).bind_resource(|s: &mut S, v| s.switch_px = v);
+    let _ = app.add_tunable(&tunables::MESH_MAX_INSTANCES).bind_resource(|s: &mut S, v| s.max_instances = v);
+    let _ = app.add_tunable(&tunables::MESH_UPDATE_M).bind_resource(|s: &mut S, v| s.update_m = v);
+    let _ = app.add_tunable(&tunables::CANOPY_ROUGHNESS).bind_resource(|s: &mut S, v| s.roughness = v);
+    let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_WIDTH).bind_resource(|s: &mut S, v| s.trunk_width = v);
+    let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_ALBEDO).bind_resource(|s: &mut S, v| s.trunk_albedo = v);
+}
+
+#[allow(clippy::cast_precision_loss, clippy::needless_pass_by_value)] // counts; system parameters
+fn publish_counters(stats: Res<NearTreesStats>, counters: Res<DiagCounters>) {
+    let set = |name: &str, u: &str, v: usize| counters.set_named(name, u, v as f64);
+    set("bigworld/tiles/t0", unit::COUNT, stats.tiles);
+    set("bigworld/instances/t0", unit::COUNT, stats.trees);
+    set("bigworld/slots/t0", unit::COUNT, stats.drawn);
+    set("bigworld/overflow", unit::COUNT, stats.overflow);
+    set("bigworld/upload_bytes", unit::BYTES, stats.upload_bytes);
+}
+
+/// Smallest batch, slots; it doubles as needed and never shrinks.
+const FIRST_CAPACITY: u32 = 256;
+
+struct Batch {
+    entity: Entity,
+    capacity: u32,
+    /// Slots from the first that may hold a tree on the GPU.
+    written: u32,
+}
+
+/// What the slots were written for.
+#[derive(Clone, Copy, PartialEq)]
+struct Written {
+    eye: DVec3,
+    origin: WorldPos,
+    view: ViewScale,
+    switch_px: f32,
+    max_instances: u32,
+}
+
+impl Written {
+    fn holds(&self, now: &Self, update_m: f32) -> bool {
+        Self { eye: now.eye, ..*self } == *now && self.eye.distance(now.eye) <= f64::from(update_m)
+    }
+}
+
+struct Near {
+    species: Vec<CanopySpecies>,
+    max_scale: f32,
+    shape: StandInShape,
+    tile_m: f32,
+    tiles: TreeTiles<Vec<Instance>>,
+    meshes: Vec<Handle<Mesh>>,
+    material: Handle<StandardMaterial>,
+    batches: Vec<Option<Batch>>,
+    written: Option<Written>,
+    /// Another forest took over: the old slots stay until its tiles are all there.
+    refilling: bool,
+}
+
+fn mesh_of(species: &CanopySpecies, shape: &StandInShape) -> Mesh {
+    let m = stand_in(species, shape);
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
+        .with_inserted_indices(Indices::U32(m.indices))
+}
+
+/// Each species' trees that are tall enough on screen from `at.eye`, as slot bytes; how many `at.max_instances` left out,
+/// the farthest ones.
+pub(crate) fn mesh_slots<'a>(
+    tiles: impl Iterator<Item = (TileKey, &'a Vec<Instance>)>,
+    tile_m: f32,
+    species: &[CanopySpecies],
+    (eye, origin, view, switch_px, max_instances): (DVec3, WorldPos, ViewScale, f32, u32),
+) -> (Vec<Vec<u8>>, usize) {
+    let ends: Vec<f32> = species
+        .iter()
+        .map(|s| if s.dims.crown_m > 0.0 { view.distance(s.dims.height_m, switch_px) } else { 0.0 })
+        .collect();
+    let zero = origin.to_f64();
+    let near_eye = (eye - zero).as_vec3();
+    let mut picked: Vec<(f32, Vec3, &Instance)> = Vec::new();
+    for (key, trees) in tiles {
+        let [x, z] = key.min_corner(tile_m);
+        let corner = DVec3::new(x, 0.0, z) - zero;
+        for tree in trees {
+            let Some(end) = ends.get(usize::from(tree.species)) else { continue };
+            let at = (corner + Vec3::from(tree.pos).as_dvec3()).as_vec3();
+            let away = at.distance_squared(near_eye);
+            let end = end * tree.scale;
+            if tree.scale > 0.0 && away < end * end {
+                picked.push((away, at, tree));
+            }
+        }
+    }
+    let most = max_instances as usize;
+    let overflow = picked.len().saturating_sub(most);
+    if overflow > 0 {
+        picked.select_nth_unstable_by(most, |a, b| a.0.total_cmp(&b.0));
+        picked.truncate(most);
+    }
+    let mut slots = vec![Vec::new(); species.len()];
+    for (_, at, tree) in picked {
+        let up = Vec3::from(tree.up).try_normalize().unwrap_or(Vec3::Y);
+        let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(tree.yaw);
+        let m = Mat3::from_quat(turn) * tree.scale;
+        let out = &mut slots[usize::from(tree.species)];
+        for (i, t) in at.to_array().into_iter().enumerate() {
+            out.extend(m.row(i).extend(t).to_array().into_iter().flat_map(f32::to_le_bytes));
+        }
+        // Active; no tag; padding.
+        out.extend([1_u32, 0, 0, 0].into_iter().flat_map(u32::to_le_bytes));
+    }
+    (slots, overflow)
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "slots below max_instances, a u32")]
+fn write_batches(near: &mut Near, slots: Vec<Vec<u8>>, commands: &mut Commands, uploads: &mut Vec<SlotWrite>) -> usize {
+    let mut sent = 0;
+    for (i, mut bytes) in slots.into_iter().enumerate() {
+        let count = (bytes.len() / SLOT_BYTES) as u32;
+        let have = near.batches[i].as_ref().map_or(0, |b| b.capacity);
+        if count > have {
+            let capacity = count.next_power_of_two().max(FIRST_CAPACITY);
+            let mesh = GpuBatchedMesh3d { mesh: near.meshes[i].clone(), max_capacity: capacity, ranges: Vec::new() };
+            let entity = match &near.batches[i] {
+                Some(b) => commands.entity(b.entity).insert(mesh).id(),
+                None => commands.spawn((mesh, MeshMaterial3d(near.material.clone()), NearTreeBatch)).id(),
+            };
+            // Its new slots are cleared with this write.
+            near.batches[i] = Some(Batch { entity, capacity, written: capacity });
+        }
+        let Some(batch) = &mut near.batches[i] else { continue };
+        bytes.resize(batch.written.max(count) as usize * SLOT_BYTES, 0);
+        batch.written = count;
+        if !bytes.is_empty() {
+            sent += bytes.len();
+            uploads.push(SlotWrite { batch: batch.entity, first_slot: 0, bytes });
+        }
+    }
+    sent
+}
+
+/// Absent in an app that draws nothing.
+type DrawAssets<'w> = (ResMut<'w, Assets<Mesh>>, ResMut<'w, Assets<StandardMaterial>>);
+
+/// See the module docs.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+fn update(
+    mut commands: Commands,
+    set: Res<NearTreesSettings>,
+    forest: Option<Res<CanopyForest>>,
+    cameras: Query<ViewData, With<TerrainCamera>>,
+    (origin, heights): (Res<TerrainOrigin>, Res<MainPassHeights>),
+    mut near: Local<Option<Near>>,
+    assets: Option<DrawAssets>,
+    mut uploads: ResMut<SlotUploads>,
+    mut stats: ResMut<NearTreesStats>,
+) {
+    let shape = StandInShape { trunk_width: set.trunk_width, trunk_albedo: set.trunk_albedo };
+    let stale = |n: &Near| {
+        n.shape != shape || n.tile_m.to_bits() != set.tile_m.to_bits() || !forest.as_ref().is_some_and(|f| set.enabled && f.species == n.species)
+    };
+    if let Some(old) = near.take_if(|n| stale(n)) {
+        for batch in old.batches.into_iter().flatten() {
+            commands.entity(batch.entity).despawn();
+        }
+        uploads.0.clear();
+        *stats = NearTreesStats::default();
+    }
+    let (true, Some(forest), Some((mut meshes, mut materials))) = (set.enabled, forest, assets) else { return };
+    let Some((entity, camera, Projection::Perspective(lens), at)) = cameras.iter().next() else { return };
+    let Some(view) = heights.scale(entity, camera, lens) else { return };
+
+    let n = near.get_or_insert_with(|| Near {
+        species: forest.species.clone(),
+        max_scale: forest.source.max_scale(),
+        shape,
+        tile_m: set.tile_m,
+        tiles: TreeTiles::new(forest.source.clone(), |_, trees| trees),
+        meshes: forest.species.iter().map(|s| meshes.add(mesh_of(s, &shape))).collect(),
+        material: materials.add(StandardMaterial { perceptual_roughness: set.roughness, ..StandardMaterial::default() }),
+        batches: forest.species.iter().map(|_| None).collect(),
+        written: None,
+        refilling: false,
+    });
+    if !n.tiles.are_from(&forest.source) {
+        n.max_scale = forest.source.max_scale();
+        n.tiles = TreeTiles::new(forest.source.clone(), |_, trees| trees);
+        n.refilling = true;
+    }
+    if set.is_changed()
+        && let Some(mut m) = materials.get_mut(&n.material)
+    {
+        m.perceptual_roughness = set.roughness;
+    }
+
+    let now = Written {
+        eye: origin.0.offset(at.translation()).to_f64(),
+        origin: origin.0,
+        view,
+        switch_px: set.switch_px,
+        max_instances: set.max_instances,
+    };
+    let tallest = n.species.iter().map(|s| s.dims.height_m).fold(0.0, f32::max);
+    let ring = RingSettings {
+        tile_m: set.tile_m,
+        radius_m: view.distance(tallest * n.max_scale, set.switch_px),
+        hysteresis_tiles: set.hysteresis_tiles,
+        bounds: None,
+    };
+    let changed = n.tiles.advance([now.eye.x, now.eye.z], &ring, set.tiles_in_flight);
+    let complete = n.tiles.is_complete();
+    let same_place = n.written.is_some_and(|w| w.origin == now.origin);
+    let wait = n.refilling && !complete && same_place;
+    let mut next = NearTreesStats { complete, upload_bytes: 0, ..*stats };
+    if !wait && (changed || n.refilling || n.written.is_none_or(|w| !w.holds(&now, set.update_m))) {
+        n.refilling &= !complete;
+        n.written = Some(now);
+        let place = (now.eye, now.origin, view, set.switch_px, set.max_instances);
+        let (slots, overflow) = mesh_slots(n.tiles.ready(), n.tile_m, &n.species, place);
+        next.drawn = slots.iter().map(|s| s.len() / SLOT_BYTES).sum();
+        next.overflow = overflow;
+        next.tiles = n.tiles.ready().count();
+        next.trees = n.tiles.ready().map(|(_, t)| t.len()).sum();
+        next.upload_bytes = write_batches(n, slots, &mut commands, &mut uploads.0);
+    }
+    stats.set_if_neq(next);
+}

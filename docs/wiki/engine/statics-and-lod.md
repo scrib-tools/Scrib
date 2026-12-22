@@ -36,6 +36,11 @@ at L1/L2, dropped at L3, `sf_lod/src/build.rs:150`) draw with `BlendProxyMateria
 (`levels.rs`, `FadeRange`). A far-eligible placement hands off only if its L1 node draws it: `NodeHeader::unrepresented` (`sf_lod/src/build.rs`) lists models the node draws nothing for (policy `Drop`, no cook, boundless particle models), and `Ends::inputs` (`sf_world_bevy/src/stream.rs`) keeps those to their own ring. Blended sources made of back-to-back triangle pairs are folded first (`cluster::fold_back_faces`), else the weld collapses them. `residency_pass` (`runtime.rs:570`) forces a parent visible while any child that should draw is
 not resident (no holes).
 
+**Near trees of a scattered forest (`sf_bigworld_bevy/src/near.rs`, `bigworld.mesh.enabled`, off).** With a `CanopyForest`
+(only a test level has one) the trees at least `bigworld.mesh.switch_px` tall on screen are slots of one `GpuBatchedMesh3d` per
+species, written from the CPU when the camera moved; no entities, no models yet (`sf_bigworld/src/stand_in.rs`). The far
+forest is in `terrain.md`; nothing draws between the two yet.
+
 **Impostors (`ImpostorMaterial`, `sf_lod_bevy/src/materials.rs:59`).** One mesh per far node holds its impostor cards:
 alpha-masked, forward-shaded, with their own prepass shader. The alpha test runs once, in the camera's depth prepass
 (BW-2c, 2026-11-26): in a view with a depth prepass `Material::specialize` (`materials.rs:100`) sets the main pass to

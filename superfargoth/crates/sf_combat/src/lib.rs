@@ -43,7 +43,7 @@ mod step;
 pub mod tokens;
 
 pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
-pub use feel::{FeelPatch, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble, ThudTuning};
+pub use feel::{FeelPatch, HIT_FEEL_KIND, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble, ThudTuning};
 pub use fighter::{Defense, FightState, Fighter, Offense, Pool, Probe, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
 pub use item_use::{UseKind, UseRun, UseTuning};

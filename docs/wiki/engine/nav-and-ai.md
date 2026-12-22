@@ -151,6 +151,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (`open`), walks through and releases (the door closes behind). Doors in `NpcRefusedDoors` (locked, trapped or `OnActivate`-scripted swing doors, AI14f2: the AI12c rule) or
   kept shut by a gate fail the pass (`WalkerDoorRefused`) and retry after `ai.slots.repick_s`; the corridor still runs
   through them (NV10a). A walker holding a chair claim opens without a ticket and the door stays open (BG-100).
+  A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
+  starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
+  (combat moves them, not `MoveIntent`) do not step aside yet.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky

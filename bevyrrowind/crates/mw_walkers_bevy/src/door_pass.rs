@@ -14,7 +14,8 @@
 //! - **Refused** doors (the adapter's [`NpcRefusedDoors`]: locked, trapped or scripted) are never
 //!   activated: the walker waits at the wait point, a [`WalkerDoorRefused`] goes out (the use fails
 //!   `DoorRefused`), and after `ai.slots.repick_s` the pass ends and the next tick tries again.
-//!   The corridor still runs through the door: filtering it out is the navmesh's (`NV10a`).
+//!   The corridor still runs through the door: filtering it out is the navmesh's (`NV10a`). A creature that opens no
+//!   doors ([`crate::walkers::record_opens_doors`]) meets every shut door as a refused one.
 //! - **Claim.** A walker holding nothing asks `Enqueue` on the door's slot (doors queue): a claim
 //!   is occupied at once (no lease while it passes), a ticket waits (renewed each tick) until it
 //!   is promoted. A walker already holding a slot (walking to its chair) cannot hold a second one
@@ -25,7 +26,11 @@
 //!   length plus the capsule radius from the doorway plane, on the other side the radius (it
 //!   starts to stand its braking glide earlier, from its speed and velocity spring). The
 //!   swing side is the core's `swing_sign` with no user position (a walker has no `ActionBody`,
-//!   so the door default sees the doorway as the shell does).
+//!   so the door default sees the doorway as the shell does). One that starts inside the arc walks straight out of it
+//!   first; with no room to, it asks after `ai.slots.repick_s` all the same.
+//! - **Out of the way.** A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf,
+//!   whoever moved it, walks out of it: into the room of an opening one, to the nearer side of a closing one (`OpenMW`'s
+//!   `AiAvoidDoor`). Without this a door and the one who stands behind it wait for each other for good (BG-408).
 //! - **Open** with an `ActivateCommand` (`open`, no slot) as the walker's `InteractionUser` (one
 //!   is inserted when it has none: the serving directive's claim priority, else the ambient one);
 //!   it waits while the leaf moves, then walks through. A door still shut `ai.slots.repick_s`
@@ -42,13 +47,14 @@ use std::collections::{BTreeMap, HashSet};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogicalBody, AiSlotSettings};
+use sf_character_bevy::Character;
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_ids::ActorKey;
 use sf_interaction_bevy::sf_interaction::{
     Granted, Hold, KindTag, Op, Request, SlotRef, SlotTerms, SlotUser, TagFilter, TagId, UserKey, VERB_OPEN, swing_sign,
 };
-use sf_interaction_bevy::{ActivateCommand, ClaimAnswered, ClaimRequest, Door, Doors, InteractionClaims, InteractionIndex, InteractionSettings, InteractionUser};
+use sf_interaction_bevy::{ActivateCommand, ClaimAnswered, ClaimRequest, Door, DoorSweeps, Doors, InteractionClaims, InteractionIndex, InteractionSettings, InteractionUser};
 use sf_nav_bevy::NavCorridor;
 use sf_script::Handle;
 use sf_sky_bevy::GameClock;
@@ -56,6 +62,7 @@ use sf_world::PlacementId;
 
 use crate::performer::WalkerBody;
 use crate::slot_use::{npc_tags, point_in, priority_of};
+use crate::walkers::{WalkerContent, record_opens_doors};
 
 /// The swing doors NPCs never open (the adapter fills it: locked, trapped, or a door script that
 /// answers activation). Empty by default.
@@ -98,7 +105,7 @@ pub struct WalkerDoorPass {
     holds: bool,
     /// When it sent its `open` (game s), if it did.
     asked_open: Option<f64>,
-    /// Refused: when it tries again (game s).
+    /// Refused: when it tries again; opening: when it stops looking for room to stand clear (game s).
     retry_at: f64,
 }
 
@@ -115,6 +122,9 @@ impl WalkerDoorPass {
         self.door
     }
 }
+
+/// Feet farther than this from a leaf's middle stand on another storey, m.
+const STOREY_M: f32 = 2.0; // tunables: const (geometry: a doorway's height)
 
 /// A swing door's doorway in the world: the closed leaf's plane, its span and its swing side.
 #[derive(Clone, Copy, Debug)]
@@ -169,6 +179,19 @@ impl Doorway {
     fn clearance(&self, side: f32, radius: f32) -> f32 {
         if side > 0.0 { self.leaf + radius } else { radius }
     }
+
+    /// Whether the leaf would come to a body at `p`: on its swing side, nearer than where a walker waits (half a radius of
+    /// slack, so one who waits is clear).
+    fn in_arc(&self, p: Vec3, radius: f32) -> bool {
+        let (side, along) = (self.side(p), (p - self.hinge).dot(self.along));
+        let reach = self.leaf + 0.5 * radius;
+        side > 0.0 && side < reach && (-radius..reach).contains(&along) && (p.y - self.centre.y).abs() < STOREY_M
+    }
+
+    /// The way out of the arc of a leaf that is opening or closing, unit.
+    fn way_out(&self, p: Vec3, opening: bool) -> Vec3 {
+        if opening || self.side(p) > 0.5 * self.leaf { self.normal } else { -self.normal }
+    }
 }
 
 /// Whether the path from `feet` through `corners`, cut at `probe` metres, crosses `door`.
@@ -205,6 +228,12 @@ fn stand(mover: &Mover, intent: &mut MoveIntent, at: Vec3) {
     intent.0 = LocomotionIntent { desired_facing: Some(facing), ..LocomotionIntent::IDLE };
 }
 
+/// Walks the mover along `way` at `speed`, facing `at`.
+fn step_out(mover: &Mover, intent: &mut MoveIntent, way: Vec3, speed: f32, at: Vec3) {
+    stand(mover, intent, at);
+    intent.0.desired_velocity = way.with_y(0.0).normalize_or_zero() * speed;
+}
+
 /// The answers to this tick's `Enqueue` requests, by user.
 fn enqueue_answers(answered: &mut MessageReader<ClaimAnswered>) -> BTreeMap<UserKey, Option<Granted>> {
     answered
@@ -221,12 +250,13 @@ pub(crate) fn drive_door_passes(
     clock: Option<Res<GameClock>>,
     (slots, refused, store): (Option<Res<AiSlotSettings>>, Option<Res<NpcRefusedDoors>>, Option<Res<AiDirectives>>),
     (interact, claims, index, doors): (Res<InteractionSettings>, Res<InteractionClaims>, Res<InteractionIndex>, Res<Doors>),
+    (sweeps, content): (Res<DoorSweeps>, Option<Res<WalkerContent>>),
     mut answered: MessageReader<ClaimAnswered>,
     (mut out, mut activate, mut refusals): (MessageWriter<ClaimRequest>, MessageWriter<ActivateCommand>, MessageWriter<WalkerDoorRefused>),
     mut commands: Commands,
     mut walkers: Query<(
         (Entity, &AiActor, &Mover, &mut MoveIntent),
-        (Option<&NavCorridor>, Option<&mut WalkerDoorPass>, Option<&InteractionUser>, Option<&WalkerBody>),
+        (Option<&NavCorridor>, Option<&mut WalkerDoorPass>, Option<&InteractionUser>, Option<&WalkerBody>, Option<&Character>),
         (Has<Dormant>, Has<AiLogicalBody>),
     )>,
 ) {
@@ -238,7 +268,9 @@ pub(crate) fn drive_door_passes(
     let slots = slots.map_or_else(AiSlotSettings::default, |s| *s);
     let answers = enqueue_answers(&mut answered);
     let tags: Vec<TagId> = npc_tags().collect();
-    for ((entity, actor, mover, mut intent), (nav, pass, user, body), (dormant, logical)) in &mut walkers {
+    let swinging: Vec<(Doorway, bool)> =
+        sweeps.iter().filter_map(|(id, _)| doors.get(id)).filter_map(|d| Some((Doorway::of(d)?, d.state.open))).collect();
+    for ((entity, actor, mover, mut intent), (nav, pass, user, body, character), (dormant, logical)) in &mut walkers {
         let key = UserKey::Actor(actor.0);
         let walking = nav.filter(|n| n.goal.is_some() && n.corridor.is_some());
         if dormant || logical || body.is_some_and(WalkerBody::aborted) {
@@ -249,6 +281,11 @@ pub(crate) fn drive_door_passes(
         }
         let feet = mover.loco.position.to_f64().as_vec3();
         let radius = mover.params.radius;
+        let speed = nav.map_or(0.0, |n| n.follower.speed);
+        if let Some((way, opening)) = swinging.iter().find(|(way, _)| way.in_arc(feet, radius)) {
+            step_out(mover, &mut intent, way.way_out(feet, *opening), speed, way.centre);
+            continue;
+        }
         let Some(mut pass) = pass else {
             let Some(nav) = walking else { continue };
             let corners = || nav.corridor.iter().flat_map(|c| c.corners().iter().map(|l| l.pos.to_f64().as_vec3()));
@@ -274,11 +311,11 @@ pub(crate) fn drive_door_passes(
                 phase: PassPhase::Opening,
                 holds: false,
                 asked_open: None,
-                retry_at: 0.0,
+                retry_at: now_s + f64::from(slots.repick_s),
             };
-            if refused.as_ref().is_some_and(|r| r.0.contains(&slot.placement)) {
+            let opens = content.as_deref().zip(character).is_none_or(|(c, ch)| record_opens_doors(c, ch));
+            if !opens || refused.as_ref().is_some_and(|r| r.0.contains(&slot.placement)) {
                 pass.phase = PassPhase::Refused;
-                pass.retry_at = now_s + f64::from(slots.repick_s);
                 refusals.write(WalkerDoorRefused { actor: actor.0, door: slot.placement });
             } else {
                 if user.is_none() {
@@ -304,6 +341,7 @@ pub(crate) fn drive_door_passes(
         };
         let at_wait =
             way.side(feet) * pass.side > 0.0 && way.side(feet).abs() <= way.clearance(pass.side, radius) + brake_m(mover);
+        let in_arc = way.in_arc(feet, radius);
         match pass.phase {
             PassPhase::Asking => match answers.get(&key) {
                 Some(Some(Granted::Claimed)) => {
@@ -338,7 +376,7 @@ pub(crate) fn drive_door_passes(
                     pass.phase = PassPhase::Passing;
                 } else if !door.state.open && !door.state.is_moving() {
                     match pass.asked_open {
-                        None if at_wait => {
+                        None if at_wait && (!in_arc || now_s >= pass.retry_at) => {
                             activate.write(ActivateCommand {
                                 user: key,
                                 actor: Handle(actor.0.0),
@@ -375,7 +413,11 @@ pub(crate) fn drive_door_passes(
         }
         // Short of the open doorway: stand out of the leaf's arc, facing it.
         if pass.phase != PassPhase::Passing && at_wait {
-            stand(mover, &mut intent, way.centre);
+            if in_arc {
+                step_out(mover, &mut intent, way.normal, speed, way.centre);
+            } else {
+                stand(mover, &mut intent, way.centre);
+            }
         }
     }
 }
