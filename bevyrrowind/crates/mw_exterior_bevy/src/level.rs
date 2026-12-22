@@ -446,7 +446,7 @@ fn spawn(
     mut images: ResMut<Assets<Image>>,
     mut physics: Option<ResMut<Physics>>,
     mut surfaces: ResMut<Surfaces>,
-    mut aims: ResMut<FocusBodies>,
+    aims: Option<ResMut<FocusBodies>>,
     mut interaction: Option<ResMut<InteractionData>>,
     mut doors: Option<ResMut<DoorBodies>>,
 ) {
@@ -458,6 +458,8 @@ fn spawn(
     let (mut bodies, mut props, mut triangles) = (0, 0, 0);
     let mut fixed = Vec::new();
     // What the player can aim at: each hook object's body, under the placement its def is indexed at (BG-240).
+    let mut unread = FocusBodies::default();
+    let aims = aims.map_or(&mut unread, ResMut::into_inner);
     aims.clear();
     let points = sf_level_bevy::points::points(level);
     for (i, object) in level.objects.iter().enumerate() {
@@ -478,7 +480,7 @@ fn spawn(
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
-            list_aim(&mut aims, ws, id, points.iter().find(|p| p.index == i), &name);
+            list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -510,7 +512,7 @@ fn spawn(
                 if let Some(leaf) = &mut leaf {
                     *leaf = DoorBody::owned(ws.clone(), pose, id);
                 }
-                list_aim(&mut aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
                 fixed.push(id);
                 bodies += 1;
             }

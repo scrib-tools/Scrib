@@ -69,8 +69,7 @@ fn every_part_but_the_ground_is_a_shelter_caster() {
         .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<Assets<Image>>()
         .init_resource::<WorldspaceRegistry>()
-        .init_resource::<sf_controller_bevy::Surfaces>()
-        .init_resource::<mw_player_bevy::FocusBodies>();
+        .init_resource::<sf_controller_bevy::Surfaces>();
     let ws = super::worldspace(NAME);
     let setup = LevelSetup {
         level: Arc::new(level.clone()),
