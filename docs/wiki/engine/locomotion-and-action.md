@@ -162,7 +162,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 `withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
 struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
 `mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
-`mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
+`mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
+frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
+over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
+(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one). Seen in scene `level-archery`.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but the bow play the sword sheet) and waits for the

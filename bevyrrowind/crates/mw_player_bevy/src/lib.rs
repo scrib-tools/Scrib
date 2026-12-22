@@ -45,6 +45,7 @@
 //! look, wheel zoom, E use, left mouse attack, F ready weapon ([`combat`]).
 
 pub mod avatar;
+pub mod aiming;
 pub mod combat;
 pub mod combat_noise;
 pub mod defense;

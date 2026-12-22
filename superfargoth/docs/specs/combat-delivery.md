@@ -179,7 +179,15 @@ game sheet draws yet and nothing launches a shot.
   its own: OpenMW flies bolts and ammunition both along the model's +Y (`projectilemanager.cpp:433-449`, ca5e2576), which our importer makes the front.
 - **Scene** (2026-12-22; decided by the agents, owner to confirm): `level-archery` (CB-26), targets at 5, 15 and 40 m, a wall beside the first. The level
   field `player_equipped` gives bow and arrows. `mw.combat.ranged.gravity_mult` (1) multiplies the record's `gravity_scale` for the next shot.
-- Not yet: shoulder camera and reticle, an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
+- **Aiming** (S4, 2026-12-22; decided by the agents, owner to confirm; never seen): `mw_player_bevy/src/aiming.rs` decides per frame, `sf_camera` `aim.rs`
+  frames (`camera.aim.*`, all guesses). Drawing without a lock: 0.4 m over the shoulder, 0.75 of the usual distance; Guard held, drawing or not: 0.5, and
+  in first person a view 15 % narrower; half-life 0.08 s. The frame goes through the camera's own wall cast and rests at exactly the old camera.
+  - The body faces the view meanwhile, standing and sprinting too (`Command.aim_view`; `move.view.turn_limit_deg` does not hold it back).
+  - Guard overrides the lock for the shot, the body and the camera; the lock stays and is back when Guard is let go. An arrow let loose while aiming
+    keeps its aim until it has left. The camera stays out through the loose, so it does not swing between two quick shots.
+  - Reticle: a ring at the screen's centre in both views, closing in with the draw (held time over full time), another colour at full draw. Drawing at a
+    locked target the ring stays in the centre as the gauge and the dot is on the target, where the arrow goes. Look speed is not slowed.
+- Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

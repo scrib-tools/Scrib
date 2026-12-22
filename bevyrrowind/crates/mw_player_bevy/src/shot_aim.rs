@@ -2,7 +2,8 @@
 //! `Command::aim`, filled at frame rate with what the drawn picture shows.
 //!
 //! - **When**: a weapon that shoots (`combat::ArmedClass::shoots`) is out or coming out; else there is no aim.
-//! - **Locked**: the locked target's lock point (`sf_action_bevy::LockAim`), wherever the camera looks. It is not led.
+//! - **Locked**: the locked target's lock point (`sf_action_bevy::LockAim`), wherever the camera looks. It is not led. Not while
+//!   the player aims ([`crate::aiming`]): then the screen's middle decides.
 //! - **Else** the point the middle of the screen covers ([`sf_combat::shot::aim_point`]), first person and third alike: a ray from
 //!   the drawn eye, which starts as deep as the shooter is, so nothing between the camera and the body is ever aimed at. It
 //!   meets the ground probe `G` and everyone but the shooter: fighters by their hurt shape, walkers by their capsule, as a
@@ -15,8 +16,8 @@ use mw_combat::ranged::HEIGHT_FRAC;
 use mw_walkers_bevy::physics::Dead;
 use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action_bevy::{ActionBody, LockAim, PlayerInput};
+use sf_camera::AimStage;
 use sf_camera_bevy::PlayerCamera;
-use sf_character::Readiness;
 use sf_combat::HurtShape;
 use sf_combat::shot::{AimBody, TRACE_MAX, aim_point};
 use sf_combat_bevy::Combatant;
@@ -27,6 +28,7 @@ use sf_coords::WorldPos;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::PlayerBody;
+use crate::aiming::{PlayerAim, launcher_out};
 use crate::combat::{PlayerCombat, Stance, Wielded, face_view};
 
 /// The live values of `combat.delivery.aim.trace_max_m` and `mw.combat.ranged.height_frac`.
@@ -60,6 +62,7 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     if app.world().contains_resource::<Added>() {
         return;
     }
+    crate::aiming::add(app);
     app.insert_resource(Added)
         .init_resource::<ShotAimSettings>()
         .add_systems(RunFixedMainLoop, aim_shots::<G>.in_set(sf_action_bevy::ActionSystems::Gather).after(face_view));
@@ -74,7 +77,7 @@ type Shooter = (&'static mut PlayerInput, &'static ActionBody, &'static Wielded,
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
 fn aim_shots<G: GroundProbe + Resource>(
     settings: Res<ShotAimSettings>,
-    combat: Option<Res<PlayerCombat>>,
+    (combat, aiming): (Option<Res<PlayerCombat>>, Res<PlayerAim>),
     ground: Option<Res<G>>,
     active: Option<Res<ActiveWorldspace>>,
     cameras: Query<&PlayerCamera>,
@@ -84,15 +87,9 @@ fn aim_shots<G: GroundProbe + Resource>(
 ) {
     for cam in &cameras {
         let Ok((mut input, body, wielded, stance, lock)) = shooters.get_mut(cam.follow) else { continue };
-        let out = match stance {
-            Stance::Drawn => true,
-            Stance::Changing(change) => change.to == Readiness::Drawn,
-            Stance::Sheathed => false,
-        };
-        let shoots = out && combat.as_ref().and_then(|c| c.classes.get(wielded.class)).is_some_and(crate::combat::ArmedClass::shoots);
-        let aim = if !shoots {
+        let aim = if launcher_out(combat.as_deref(), wielded, stance).is_none() {
             None
-        } else if let Some(to) = lock.and_then(|l| l.0) {
+        } else if let Some(to) = lock.and_then(|l| l.0).filter(|_| aiming.stage != AimStage::Aim) {
             Some(body.loco.position.offset(to))
         } else {
             cam.pose().map(|pose| {

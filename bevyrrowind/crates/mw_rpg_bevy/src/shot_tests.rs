@@ -447,3 +447,140 @@ fn the_gravity_multiple_scales_what_the_next_arrow_drops() {
         assert!((scale - want).abs() < 1e-5, "{value}: {scale}");
     }
 }
+
+use mw_player_bevy::aiming::PlayerAim;
+use sf_camera::AimStage;
+
+impl Rig {
+    fn guard(&mut self, held: bool) {
+        let mut input = self.app.world_mut().get_mut::<PlayerInput>(self.body).unwrap();
+        if held { input.sampler.press(ActionClass::Guard) } else { input.sampler.release(ActionClass::Guard) }
+        self.ticks(3);
+    }
+
+    fn cam(&mut self) -> PlayerCamera {
+        self.app.world_mut().query::<&PlayerCamera>().single(self.app.world()).unwrap().clone()
+    }
+
+    fn aiming(&self) -> PlayerAim {
+        *self.app.world().resource::<PlayerAim>()
+    }
+
+    fn yaw(&self) -> f32 {
+        self.app.world().get::<ActionBody>(self.body).unwrap().loco.motion.yaw
+    }
+}
+
+/// Guard with the bow aims, in both views, at the same spot and with the body turned to it, drawing or not, and never ends the
+/// draw, whose share runs from 0 to 1; a dodge does. With the sword it guards, and nothing aims.
+#[test]
+fn guard_aims_a_bow_and_guards_with_a_sword() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.app.insert_resource(Yard(Some(20.0)));
+    let spot = Vec3::new(8.0, 2.5, 20.0);
+    for view in [ViewChoice::ThirdPerson, ViewChoice::FirstPerson] {
+        rig.look_at(view, spot);
+        assert_eq!(rig.aiming(), PlayerAim::default());
+        rig.guard(true);
+        rig.look_at(view, spot);
+        assert_eq!((rig.aiming().stage, rig.aiming().reticle()), (AimStage::Aim, Some(0.0)));
+        assert!(rig.aim().unwrap().distance(spot) < 0.05, "{view:?}: {:?}", rig.aim());
+        assert!((rig.yaw() - rig.cam().look().yaw).abs() < 0.01, "{view:?}: the body faces the view, {}", rig.yaw());
+        rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+        let mut last = 0.0;
+        for _ in 0..100 {
+            rig.ticks(1);
+            let drawn = rig.aiming().drawn;
+            assert!(drawn >= last, "{view:?}: {drawn} after {last}");
+            last = drawn;
+        }
+        assert!((last - 1.0).abs() < 1e-6, "{view:?}: {last}");
+        rig.guard(false);
+        rig.guard(true);
+        assert!((rig.aiming().drawn - 1.0).abs() < 1e-6, "still drawn");
+        rig.guard(false);
+        let mut input = rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap();
+        input.sampler.press(ActionClass::Dodge);
+        rig.ticks(3);
+        assert!(rig.aiming().drawn == 0.0 && rig.aiming().stage == AimStage::Off, "{view:?}: a dodge ends it");
+        let mut input = rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap();
+        input.sampler.release(ActionClass::Dodge);
+        input.sampler.release(ActionClass::Light);
+        rig.ticks(90);
+    }
+    let mut rig = Rig::new(false, "blunt_twig");
+    rig.look_at(ViewChoice::ThirdPerson, spot);
+    rig.guard(true);
+    assert_eq!((rig.aiming(), rig.cam().aim, rig.aim()), (PlayerAim::default(), AimStage::Off, None));
+    let mov = rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.mov;
+    assert_eq!(mov, RuleKey::of("sword_1h.guard"), "the sword's guard is up");
+}
+
+/// Locked, a draw is the lock's; Guard takes the shot to the screen's middle and gives it back; the lock never breaks.
+#[test]
+fn guard_overrides_the_lock_while_it_is_held() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.app.world_mut().entity_mut(rig.target).insert(Lockable { aim_height: 1.1 });
+    rig.look_at(ViewChoice::ThirdPerson, Vec3::new(1.5, 1.2, 8.0));
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.request_lock(LockRequest::Toggle);
+    rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
+    rig.ticks(5);
+    let chest = Vec3::new(0.0, 1.1, 8.0);
+    assert!(rig.aiming().locked && rig.cam().aim == AimStage::Off && rig.aim().unwrap().distance(chest) < 1e-3);
+    rig.guard(true);
+    let aside = Vec3::new(12.0, 3.0, 14.0);
+    rig.look_at(ViewChoice::ThirdPerson, aside);
+    assert!(rig.app.world().get::<ActionCharacter>(rig.body).unwrap().state.lock.is_some(), "the lock stays");
+    assert_eq!(rig.cam().aim, AimStage::Aim);
+    assert!(rig.aim().unwrap().normalize().dot(aside.normalize()) > 0.99, "{:?}", rig.aim());
+    rig.guard(false);
+    assert!(rig.aim().unwrap().distance(chest) < 1e-3, "back to the lock");
+}
+
+/// However an aim ends, the camera is exactly the one from before.
+#[test]
+fn the_camera_is_its_old_self_however_the_aim_ends() {
+    let far = Vec3::new(0.0, 2.0, 60.0);
+    for end in ["let go", "sheathe", "death", "view", "switch"] {
+        let mut rig = Rig::new(true, "blunt_twig");
+        rig.app.insert_resource(Yard(Some(90.0)));
+        rig.look_at(ViewChoice::ThirdPerson, far);
+        let before = *rig.cam().pose().unwrap();
+        rig.guard(true);
+        rig.ticks(60);
+        assert!(rig.cam().pose().unwrap().arm_length < before.arm_length * 0.7, "{end}: closer");
+        match end {
+            "let go" => rig.guard(false),
+            "sheathe" => *rig.app.world_mut().get_mut::<Stance>(rig.body).unwrap() = Stance::Sheathed,
+            "death" => rig.app.world_mut().get_mut::<Combatant>(rig.body).unwrap().fighter.vitals.health.cur = 0.0,
+            "switch" => _ = rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "false", SetBy::Console)),
+            _ => {
+                let mut q = rig.app.world_mut().query::<&mut PlayerCamera>();
+                q.single_mut(rig.app.world_mut()).unwrap().set_view(ViewChoice::FirstPerson);
+                rig.ticks(5);
+                assert!(rig.cam().fov_widening() < 0.0, "first person: narrower");
+                rig.guard(false);
+                rig.ticks(60);
+                assert_eq!(rig.cam().fov_widening().to_bits(), 0.0_f32.to_bits());
+                q.single_mut(rig.app.world_mut()).unwrap().set_view(ViewChoice::ThirdPerson);
+            }
+        }
+        rig.ticks(240);
+        assert_eq!(rig.cam().aim, AimStage::Off, "{end}");
+        let after = *rig.cam().pose().unwrap();
+        assert!((after.arm_length.to_bits(), after.look) == (before.arm_length.to_bits(), before.look), "{end}: {after:?} {before:?}");
+    }
+}
+
+/// The numbers are the store's, live.
+#[test]
+fn the_aiming_cameras_numbers_are_live() {
+    let mut rig = Rig::new(true, "blunt_twig");
+    rig.look_at(ViewChoice::ThirdPerson, Vec3::new(0.0, 2.0, 60.0));
+    for (name, value) in [("shoulder_m", "0.9"), ("draw_arm", "0.6"), ("aim_arm", "0.3"), ("blend_s", "0.2"), ("fp_narrow", "0.4")] {
+        rig.app.world_mut().write_message(SetTunable::new(format!("camera.aim.{name}"), value, SetBy::Console));
+    }
+    rig.ticks(3);
+    let want = sf_camera::AimParams { shoulder: 0.9, draw_arm: 0.6, aim_arm: 0.3, halflife: 0.2, narrow: 0.4 };
+    assert_eq!(rig.cam().params.aim, want);
+}
