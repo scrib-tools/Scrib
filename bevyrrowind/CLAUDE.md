@@ -49,6 +49,8 @@ window title. Code: `bevyrrowind/crates/mw_devtools_bevy/src/remote.rs`.
   Poll `ready` before `brp_extras_screenshot`. Other A/B keys (F4 DLSS, B
   bodies, ...) via `brp_extras_send_keys`. `world_query` and friends only
   see reflected, registered types (Bevy's, and few of ours yet).
+- **Scripted player:** `python bevyrrowind/tools/play/m1.py` plays milestone 1 with keys and mouse only and prints PASS or FAIL per step;
+  `drive.py` is its library (walk by `nav.path`, look, click a text), `places.py find <id or cell>` says where people and doors stand.
 - **Not a replacement** for headless tests, benchmarks or the owner's sign-off: screenshots never judge
   the look (`../CONTRIBUTING.md` "Tests and visual checks"). Never benchmark with BRP on (`--bench` runs
   don't start it).
