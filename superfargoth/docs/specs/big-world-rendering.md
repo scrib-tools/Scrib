@@ -489,6 +489,11 @@ slices append their detail there and keep a few lines here.
 
 ## Risks and open questions
 
+- **T1 reaches farther than this spec says, and not with a slot per tree** (code study 2026-12-22, estimates, nothing run:
+  [tree-impostors-2026-12-22.md](../research/tree-impostors-2026-12-22.md)). The far forest is complete at `aggregate.end_px`, so impostors must run to about
+  4.4 km at High, not 2.2 km: about 2.4 M resident trees at 400/ha. As 64 B slots that is 155 MB, all rewritten at every
+  origin shift. Adopted for BW-4 (decided by the agents, owner to confirm): one slot per cluster of 128 cards, trees as 16 B
+  instances in a storage buffer. The T1 ranges, slot memory and `impostor.max_instances` above are not corrected yet.
 - **BW-3 notes** (code study 2026-12-22, nothing run). BW-3 stays open: it is built only if CPU-filled slots cannot hold the
   tree count.
   - One workgroup per job of 64 instances, not per tile (a stand tile holds about 2600 trees). `atomicAdd` per range; then a tail pass switches off the slots between this frame's and last frame's count. No readback needed for correctness.
