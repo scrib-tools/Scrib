@@ -155,8 +155,8 @@ band and line of sight once C8e ships ranged rows (declared, not built).
   a flight at once: no checks, no yield, no ally or door preference; the way is a `Goal::Away` from that one threat. It
   adds **no hostility** (the line in "Hostility" stands), so nothing that lists the player's enemies counts the person, and
   a load leaves nothing that would turn them into a fighter. It ends farther than `rally_m` and unseen for `rally_s` while
-  standing, or `give_up_s` after the last blow, and the actor walks home. On in the game like `crime.witness.enabled`, whose
-  gap it closes: without it a struck scholar just stands (decided by the agents, owner to confirm).
+  standing, or `give_up_s` after the last blow, and the actor walks home. Off in the game until
+  the owner has seen it (`ai.flight.enabled`), on in scene `level-ai`: without it a struck scholar just stands.
 - **Who starts one** (as built): a hit and a witnessed crime ask the same temperament answer (`AttackAnswers`), so whoever
   would run from a blow runs from a crime too; the host may write `AiFleeRequest` for its own reason (a record's rating).
 - **Chased and cornered** (as built; decided by the agents, owner to confirm): `give_up_s` never ends a flight while the
@@ -223,7 +223,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.replan_m | 5 | 0.5-50 m | the threat moved this far: a new way |
 | ai.morale.clear_m | 2 | 0-20 m | a way that passes the threat nearer: not taken |
 | ai.morale.hurry | 2.5 | 1-4 | a fleeing walker's speed, times its walk |
-| ai.flight.enabled | on | switch | off: a timid person stands where it was struck |
+| ai.flight.enabled | off | switch | off: a timid person stands where it was struck |
 | ai.morale.cornered_m | 4 | 0-20 m | flee path shorter: cornered |
 | ai.morale.yield_r_m | 2.5 | 0.5-10 m | hostile this close while fleeing |
 | ai.morale.yield_s | 3 | 0.5-20 s | for this long: yield |

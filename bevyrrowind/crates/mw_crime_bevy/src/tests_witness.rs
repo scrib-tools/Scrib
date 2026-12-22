@@ -196,9 +196,19 @@ fn a_seen_theft_cues_the_thief_line_under_the_id_the_dialogue_rules_know() {
 }
 
 /// `AI37`: two townspeople with full Alarm see the player strike a third. By the record all would attack; the timid one runs, the
-/// one that freezes stands, the bold one fights, and a guard comes whatever its temperament.
+/// one that freezes stands, the bold one fights, and a guard comes whatever its temperament. With flight off all three fight.
 #[test]
 fn a_timid_witness_with_full_alarm_flees_where_a_bold_one_fights() {
+    assert_eq!(full_alarm_witnesses(true), ([true, false, false], [false, true, false]));
+}
+
+#[test]
+fn with_flight_off_every_witness_with_full_alarm_fights() {
+    assert_eq!(full_alarm_witnesses(false), ([true; 3], [false; 3]));
+}
+
+/// Which of a bold, a timid and a frozen witness is hostile, and which runs.
+fn full_alarm_witnesses(flight: bool) -> ([bool; 3], [bool; 3]) {
     const BOLD: ActorKey = ActorKey(30);
     const TIMID: ActorKey = ActorKey(40);
     const FROZEN: ActorKey = ActorKey(50);
@@ -220,6 +230,7 @@ fn a_timid_witness_with_full_alarm_flees_where_a_bold_one_fights() {
     let id = |app: &App, name: &str| app.world().resource::<sf_ai_bevy::AiConcernRules>().0.temperaments().id(name).expect("shipped");
     let town = Town([(BOLD, id(&app, "fight")), (TIMID, id(&app, "flee")), (FROZEN, id(&app, "freeze"))]);
     app.insert_resource(sf_ai_bevy::AiRelations(Box::new(town)));
+    app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>().enabled = flight;
     let victim = person(&mut app, CITIZEN, -2.0, false);
     let people = [BOLD, TIMID, FROZEN].map(|key| {
         let e = person(&mut app, key, -4.0, false);
@@ -235,9 +246,9 @@ fn a_timid_witness_with_full_alarm_flees_where_a_bold_one_fights() {
     let target = PerceptTarget::Player(PlayerKey(1));
     let hostile = [BOLD, TIMID, FROZEN].map(|k| w.resource::<AiHostilities>().hostile(k, target));
     let runs = people.map(|e| w.get::<sf_ai_bevy::AiFlight>(e).is_some_and(|f| f.flees(target)));
-    assert_eq!((hostile, runs), ([true, false, false], [false, true, false]));
     assert!(w.get::<sf_ai_bevy::AiFlight>(guard).is_none());
     assert!(w.resource::<CrimePursuits>().chasing(GUARD).is_some(), "the guard comes");
+    (hostile, runs)
 }
 
 #[test]

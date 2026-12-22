@@ -17,12 +17,15 @@
 //!   `ai.morale.give_up_s` after the last blow, unless the threat is still at its heels (known within `ai.morale.rally_m`
 //!   during the last `ai.morale.rally_s`) and it has somewhere to run. The threat's awareness entry goes (else the actor would search for it) and
 //!   [`AiFlight::over`] asks the host to walk it to [`AiFlight::home`] and take the component off.
+//! - **Cut short** ([`release`], [`sleep`]): the host takes the component off (a death) or the actor despawns: its path
+//!   request, its pin and its steering go with it. One that goes [`Dormant`] drops its request and asks again awake.
 //! - Per-tick state, not saved: a load ends every flight where the actor stands.
 //! - **Tunables** ([`FLIGHT_TUNABLES`]), bound to [`AiFlightConfig`] by [`crate::AiConcernPlugin`].
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use sf_ai::{PerceptTarget, Pin};
+use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
 use sf_nav::{Goal, PathPriority, PathQuery, RequestId};
@@ -38,14 +41,14 @@ use crate::body::{AiBody, loco};
 use crate::combat::{AiCombatSystems, AiFleeRequest, AiHostilities, answer_hits, decide_combat};
 use crate::perception::AiAwareness;
 use crate::sight::AiPerceptClock;
-use crate::{AiActor, AiFighterConfig};
+use crate::{AiActor, AiEngaged, AiFighterConfig};
 
 /// The shared metadata: gameplay, live, a guess until played.
 const fn gp<T: sf_tunables::Type>(d: Def<T>) -> Def<T> {
     d.source(Source::Guess).scope(Scope::Dev).net(Net::Gameplay).lifetime(Lifetime::Live)
 }
 
-pub const ENABLED: Def<bool> = gp(def!(bool "ai.flight.enabled" = true)
+pub const ENABLED: Def<bool> = gp(def!(bool "ai.flight.enabled" = false)
     .help("Off: an NPC whose temperament flees stands where it was struck instead of running away"));
 pub const FLEE_M: Def<f32> = gp(def!(float "ai.morale.flee_m" = 30.0)
     .range(5.0, 200.0)
@@ -141,6 +144,12 @@ impl AiFlight {
         self.way.last().copied()
     }
 
+    /// Whether it asked for a way that has not come yet.
+    #[must_use]
+    pub fn waits_for_a_way(&self) -> bool {
+        self.request.is_some()
+    }
+
     /// Whether it is running from `target` right now.
     #[must_use]
     pub fn flees(&self, target: PerceptTarget) -> bool {
@@ -155,6 +164,7 @@ pub(crate) fn add(app: &mut App) {
         FixedUpdate,
         (start_flights.after(answer_hits).before(decide_combat), run_flights.after(decide_combat).before(NavSystems::Queries)).in_set(AiCombatSystems),
     );
+    app.add_observer(release).add_observer(sleep);
     let _ = app.add_tunable(&ENABLED).bind_resource(|c: &mut C, v| c.enabled = v);
     let _ = app.add_tunable(&FLEE_M).bind_resource(|c: &mut C, v| c.flee_m = v);
     let _ = app.add_tunable(&REPLAN_M).bind_resource(|c: &mut C, v| c.replan_m = v);
@@ -163,6 +173,35 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&RALLY_S).bind_resource(|c: &mut C, v| c.rally_s = v);
     let _ = app.add_tunable(&GIVE_UP_S).bind_resource(|c: &mut C, v| c.give_up_s = v);
     let _ = app.add_tunable(&HURRY).bind_resource(|c: &mut C, v| c.hurry = v);
+}
+
+/// A flight that goes before it is over takes what it put on the actor with it (module docs, "Cut short").
+fn release(removed: On<Remove<AiFlight>>, flights: Query<(&AiFlight, Option<&AiPin>, Has<AiEngaged>)>, queries: Option<ResMut<NavQueries>>, mut commands: Commands) {
+    let Ok((flight, pin, engaged)) = flights.get(removed.entity) else { return };
+    if flight.over {
+        return;
+    }
+    if let (Some(id), Some(mut q)) = (flight.request, queries) {
+        let _ = q.cancel(id);
+    }
+    let Ok(mut e) = commands.get_entity(removed.entity) else { return };
+    if pin.is_some_and(|p| p.0 == Pin::Combat) {
+        e.try_remove::<AiPin>();
+    }
+    if engaged {
+        e.try_remove::<(NpcEngage, NpcSteer, NpcLook, AiEngaged)>();
+    }
+}
+
+/// Nobody takes a sleeping actor's reply: it asks again awake.
+fn sleep(added: On<Add<Dormant>>, mut flights: Query<&mut AiFlight>, queries: Option<ResMut<NavQueries>>) {
+    let Ok(mut flight) = flights.get_mut(added.entity) else { return };
+    if let Some(id) = flight.request.take() {
+        flight.planned = None;
+        if let Some(mut q) = queries {
+            let _ = q.cancel(id);
+        }
+    }
 }
 
 /// [`AiFleeRequest`] to [`AiFlight`] (module docs, "Start").

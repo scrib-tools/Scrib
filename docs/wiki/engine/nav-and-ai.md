@@ -154,7 +154,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   A leaf waits for whoever stands in its path, so every walker in the arc of a swinging leaf steps out of it, and an opener who
   starts inside the arc does so before it opens (BG-408). Creatures without the Biped or Weapon flag open no doors. Fighters
   (combat moves them, not `MoveIntent`) are steered out by `fighters_make_way` (`NpcSteer`, over what their fight asks).
-- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, on): an `AiFleeRequest` with a known threat puts `AiFlight` on the
+- **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
   counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, on the actor's own
   `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`) is dropped: cornered. Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the

@@ -2,7 +2,8 @@
 //!
 //! - **Reactions** ([`apply_reactions`]): each [`OffenceAssessed`] witness that answers `Fight` becomes hostile to the
 //!   offender in [`AiHostilities`], if its temperament would fight back at all ([`AttackAnswers`]; the law always does): a
-//!   timid one runs ([`AiFleeRequest`]), one that freezes stands. `Flee` runs; `Pursue` starts a chase.
+//!   timid one runs ([`AiFleeRequest`]), one that freezes stands. `Flee` runs. With `ai.flight.enabled` off nobody runs:
+//!   every `Fight` fights, `Flee` does nothing; `Pursue` starts a chase.
 //! - **Chase** ([`pursue`]): a [`LawEnforcer`] that sees (Alerted) a player its own jurisdiction wants, or was told to
 //!   pursue, walks to it with an `Investigate` directive, re-planned when the player moved `crime.pursuit.replan_m`, at
 //!   `crime.pursuit.hurry` times its walk ([`AiHurry`]). In reach it warns or writes [`ArrestRequest::Confront`]. It
@@ -24,7 +25,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
 use sf_ai::{AttackAnswer, AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, HostileReason, ModernPolicy, PerceptTarget};
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiFleeRequest, AiHostilities, AiPerceptClock, AttackAnswers,
+    AiActor, AiAwareness, AiCannotReport, AiCombatConfig, AiDirectives, AiFleeRequest, AiFlightConfig, AiHostilities, AiPerceptClock, AttackAnswers,
 };
 use sf_ai_bevy::body::AiHurry;
 use sf_controller_bevy::{Dormant, Mover};
@@ -219,7 +220,7 @@ pub fn apply_reactions(
     tick: Res<InteractionTick>,
     mut pursuits: ResMut<CrimePursuits>,
     mut fights: Fights,
-    answers: AttackAnswers,
+    (answers, flight): (AttackAnswers, Res<AiFlightConfig>),
     actors: Query<(Entity, &AiActor, Has<LawEnforcer>)>,
     mut flee: MessageWriter<AiFleeRequest>,
 ) {
@@ -240,8 +241,9 @@ pub fn apply_reactions(
                     pursuits.start(r.witness, attempt.offender, tick.0.0);
                     continue;
                 }
+                Reaction::Flee if !flight.enabled => continue,
                 Reaction::Flee => AttackAnswer::Flee,
-                Reaction::Fight if body().is_some_and(|(_, _, law)| law) => AttackAnswer::FightBack,
+                Reaction::Fight if !flight.enabled || body().is_some_and(|(_, _, law)| law) => AttackAnswer::FightBack,
                 Reaction::Fight => answers.of(r.witness).unwrap_or(AttackAnswer::FightBack),
             };
             match answer {

@@ -17,9 +17,9 @@ use mw_ai::settings::{FleeGmst, FleeInput, aggro_distance_units, flee_rating, wa
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::combat::answer_hits;
 use sf_ai_bevy::flight::start_flights;
-use sf_ai_bevy::{AiActor, AiAwareness, AiCombatSystems, AiFleeRequest, AiHostilities, AiRelations};
+use sf_ai_bevy::{AiActor, AiAwareness, AiCombatSystems, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiRelations};
 use sf_controller_bevy::Mover;
-use sf_nav_bevy::NavCorridor;
+use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_stats_bevy::sf_stats::Role;
 use sf_stats_bevy::{StatTableRes, Stats};
 
@@ -29,7 +29,22 @@ use crate::walkers::WalkerContent;
 
 /// Adds the rule (called by [`crate::fight_sight::add`]).
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems));
+    app.add_systems(FixedUpdate, (flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems), end_flights_of_the_dead.after(AiCombatSystems)));
+}
+
+/// The dead run from nobody: the flight goes (and with it what `sf_ai_bevy` put on the actor), and the corridor's goal.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn end_flights_of_the_dead(
+    mut dead: Query<(Entity, Option<&mut NavCorridor>), (With<Dead>, With<AiFlight>)>,
+    mut queries: Option<ResMut<NavQueries>>,
+    mut commands: Commands,
+) {
+    for (entity, nav) in &mut dead {
+        if let Some(mut nav) = nav {
+            crate::walkers::clear_corridor_goal(&mut nav, queries.as_deref_mut());
+        }
+        commands.entity(entity).try_remove::<AiFlight>();
+    }
 }
 
 /// Whether an actor with `health` (current, maximum) runs from an enemy `distance_units` away.
@@ -60,9 +75,9 @@ fn flee_by_rating(
     book: Res<AiHostilities>,
     mut gmst: Local<Option<FleeGmst>>,
     actors: Query<Actors, (With<NavCorridor>, Without<Dead>)>,
-    mut flee: MessageWriter<AiFleeRequest>,
+    (cfg, mut flee): (Res<AiFlightConfig>, MessageWriter<AiFleeRequest>),
 ) {
-    if book.is_empty() {
+    if !cfg.enabled || book.is_empty() {
         return;
     }
     let gmst = *gmst.get_or_insert_with(|| content.as_ref().map_or_else(FleeGmst::default, |c| FleeGmst::from_db(&c.db)));

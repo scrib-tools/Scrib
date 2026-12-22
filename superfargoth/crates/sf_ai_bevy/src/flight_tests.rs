@@ -12,7 +12,7 @@ use glam::Vec3;
 use sf_ai::{Concern, ConcernRelation, HostileReason, Pin, RelationOf, TemperamentId};
 use sf_action_bevy::ActionBody;
 use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
-use sf_controller_bevy::Mover;
+use sf_controller_bevy::{Dormant, Mover};
 use sf_ids::ActorKey;
 use sf_nav::{AgentClassId, GridBackend, GridCell, GridConfig, PolyFlags, QueryFilter};
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavPlugin, NavQueryPlugin};
@@ -58,6 +58,7 @@ fn app(name: &str, rows: &[&str]) -> App {
     app.update();
     let id = app.world().resource::<AiConcernRules>().0.temperaments().id(name).expect("shipped temperament");
     app.insert_resource(AiRelations(Box::new(Everyone(id))));
+    app.world_mut().resource_mut::<AiFlightConfig>().enabled = true;
     app
 }
 
@@ -328,7 +329,16 @@ fn flee_m_is_live_and_the_switch_turns_flight_off() {
     let (near, far) = (refuge("ai.morale.flee_m", "10").unwrap(), refuge("ai.morale.flee_m", "25").unwrap());
     println!("refuge {near:.1} m away with flee_m 10, {far:.1} m with 25");
     assert!(far > near + 5.0);
-    assert_eq!(refuge("ai.flight.enabled", "false"), None);
+    assert!(!crate::flight::ENABLED.default_value(), "off in the game until the owner has seen it");
+    assert!(refuge("ai.flight.enabled", "true").is_some());
+    let mut app = yard("flee");
+    app.insert_resource(AiFlightConfig::default());
+    let e = npc(&mut app);
+    let player = target(&mut app, HOME + Vec3::new(0.0, 0.0, 1.5));
+    step(&mut app);
+    hit(&mut app, e, player);
+    step(&mut app);
+    assert!(app.world().get::<AiFlight>(e).is_none() && flee_cries(&app) == 0);
 }
 
 #[test]
@@ -345,5 +355,74 @@ fn every_flight_tunable_reaches_the_config() {
             .collect();
     for (id, v) in rows {
         assert!((got[id] - v.parse::<f32>().unwrap()).abs() < 1e-6, "{id}: {got:?}");
+    }
+}
+
+/// Path requests and replies nobody took.
+fn asked(app: &App) -> usize {
+    app.world().resource::<sf_nav_bevy::NavQueries>().published().count()
+}
+
+/// The ticks a search across the yard takes, and more: its reply is there by then.
+fn long_enough(app: &mut App) {
+    for _ in 0..60 {
+        step(app);
+    }
+}
+
+/// A person in flight the tick it asked for its way: the reply comes ticks later.
+fn just_struck(app: &mut App) -> Entity {
+    let e = npc(app);
+    let player = target(app, HOME + Vec3::new(0.0, 0.0, 1.5));
+    step(app);
+    hit(app, e, player);
+    step(app);
+    assert!(app.world().get::<AiFlight>(e).is_some_and(AiFlight::waits_for_a_way), "it asked for a way");
+    e
+}
+
+#[test]
+fn a_flight_whose_actor_despawns_or_sleeps_leaves_no_path_request() {
+    let mut app = yard("flee");
+    let e = just_struck(&mut app);
+    let _ = app.world_mut().despawn(e);
+    long_enough(&mut app);
+    assert_eq!(asked(&app), 0, "despawned");
+
+    let mut app = yard("flee");
+    let e = just_struck(&mut app);
+    app.world_mut().entity_mut(e).insert(Dormant);
+    long_enough(&mut app);
+    assert_eq!(asked(&app), 0, "asleep");
+    // Awake again it runs on.
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    run(&mut app, e, 60);
+    assert!(app.world().get::<AiFlight>(e).unwrap().refuge().is_some());
+    assert!(wpos(HOME).delta_f32(at(&app, e)).length() > 2.0);
+}
+
+#[test]
+fn a_flight_taken_off_or_switched_off_releases_the_fighter() {
+    for switch in [false, true] {
+        let mut app = yard("flee");
+        let e = fighter(&mut app);
+        let player = target(&mut app, HOME + Vec3::new(0.0, 0.0, 1.5));
+        step(&mut app);
+        hit(&mut app, e, player);
+        run_fighter(&mut app, e, 60, |_| {});
+        assert!(app.world().get::<NpcSteer>(e).is_some() && app.world().get::<AiPin>(e).is_some(), "on the run");
+        if switch {
+            app.world_mut().resource_mut::<AiFlightConfig>().enabled = false;
+            step(&mut app);
+            assert!(app.world().get::<AiFlight>(e).unwrap().over);
+        } else {
+            // A corpse: the host takes the body's action components with it.
+            app.world_mut().entity_mut(e).remove::<(ActionBody, AiFlight)>();
+        }
+        let w = app.world();
+        assert!(w.get::<AiPin>(e).is_none() && w.get::<AiEngaged>(e).is_none(), "switch {switch}");
+        assert!(w.get::<NpcEngage>(e).is_none() && w.get::<NpcSteer>(e).is_none() && w.get::<NpcLook>(e).is_none());
+        assert!(w.get::<AiCombat>(e).is_none());
+        assert_eq!(asked(&app), 0);
     }
 }

@@ -314,7 +314,7 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   is the Classic rule; the modern response (flee by temperament and danger) is AI49. Intimidation already lives in
   `mw_rpg::persuasion`.
   Wired 2026-12-22 (`mw_walkers_bevy/src/flee_rating.rs`): whoever has no temperament (creatures, a class without a row,
-  all of Classic) and is hostile to someone runs once the rating reaches 100 (`sf_ai_bevy::flight`). Health is the sheet's,
+  all of Classic) and is hostile to someone runs once the rating reaches 100 (`sf_ai_bevy::flight`), only with `ai.flight.enabled` (off by default). Health is the sheet's,
   Flee the record's until the sheet's modified value is read; the best action's rating counts as 0 (fists).
 - **Temperament** (AI49, Modern; `superfargoth/docs/specs/ai.md` "Temperament"): every class of the shipped content
   has an `sf.ai.temperament_of` row `class:<class>` (`bevyrrowind/base/records/temperaments.ron`): fight for guards,

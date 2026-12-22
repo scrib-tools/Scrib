@@ -483,7 +483,7 @@ reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later di
 
 ## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
 
-`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true`; the
+`levels/ai-lab.ron`, scene `level-ai` (camera `overview`, start hour 12, weather clear, `--set ai.labels=true --set ai.flight.enabled=true`; the
 labels: `superfargoth/docs/specs/ai-debug.md`). Every AI owner check runs here from now on (lane roadmap AIL rows);
 real towns are the later in-context check. NPCs come from the real records and the game's own AI drives them
 (schedules, free time, slots, doors), nothing scripted.
@@ -599,7 +599,7 @@ the first world link into it. Cast (from the real Balmora schedule report, vetoe
 
 As built (AIL-2b1, 2026-12-01): `levels/ai-lab.ron` (six stations as tabled, real furniture records checked on the
 install: `active_de_r_bed_01` beds, `in_hlaalu_door` swing + locked, `ex_common_door_01` load door, `furn_de_r_table_03`
-counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true`).
+counter and table; wanderer = `fargoth`), `levels/ai-lab.kit.ron` (rows only), scene `level-ai` (`--set ai.labels=true --set ai.flight.enabled=true`).
 `level::ai_lab::wire` runs at the end of the app build (after `mw_doors_bevy::add`): feed into `ScheduleSwitch`'s index,
 `DoorLinks`, `NpcRefusedDoors`; free time via the new `ai_ambient::AmbientBuild` (lab round + `shelter_veto` shelterers,
 `AiAmbient` rebuilt); `AmbientShelters::also_outdoors` (empty in the game) holds the lab worldspace.

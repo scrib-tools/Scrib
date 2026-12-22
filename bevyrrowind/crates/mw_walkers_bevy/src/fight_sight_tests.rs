@@ -133,6 +133,7 @@ fn a_creature_with_flee_100_runs_a_guard_does_not() {
     });
     let player = app.world_mut().query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Perceivable>>().single(app.world()).unwrap();
     run(&mut app, 1);
+    app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>().enabled = true;
     for victim in all {
         app.world_mut().write_message(sf_ai_bevy::AiDamaged { victim, by: Some(player), at: home(), harm: 0.2 });
     }

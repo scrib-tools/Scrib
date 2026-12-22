@@ -237,7 +237,11 @@ pub fn engage_fighters(
         let Some(fight) = fight else {
             // The drive dropped, or the flight ended: only what this module wrote goes.
             if ours {
-                commands.entity(entity).remove::<(NpcEngage, NpcSteer, NpcLook, AiEngaged)>();
+                let mut e = commands.entity(entity);
+                e.remove::<(NpcEngage, NpcSteer, AiEngaged)>();
+                if flight.is_some() {
+                    e.remove::<NpcLook>();
+                }
             }
             continue;
         };
