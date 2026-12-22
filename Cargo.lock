@@ -6038,6 +6038,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_death_bevy",
+ "sf_diag_bevy",
  "sf_fx",
  "sf_interaction_bevy",
  "sf_level",
