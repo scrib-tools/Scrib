@@ -476,6 +476,10 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         })
     };
 
+    // Let go since the last press of each class; a button that is down again is not.
+    let buttons = &cmd.buttons;
+    state.let_go = ClassSet((state.let_go.0 & !buttons.pressed.0 | buttons.released.0) & !buttons.held.0);
+
     // 3. Buffer: latch inside accept; an airborne Jump goes to the jump buffer instead.
     // Physics (C2c): down, nothing latches; the get-up's windows take presses again.
     let held = seated || cur.is_some_and(|i| rules.at(i).rule.owner == Owner::Physics);
@@ -550,7 +554,9 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                 // A hold move lasts while one of its classes is held.
                 let released = r.holds() && !fresh && cmd.buttons.held.intersection(r.classes).is_empty();
                 // The player let go. A button that is just gone (the controls went away, a load) only makes it lapse.
-                let let_go = released && !cmd.buttons.released.intersection(r.classes).is_empty();
+                // A committed move remembers it.
+                let edges = if r.rule.commit { state.let_go } else { cmd.buttons.released };
+                let let_go = released && !edges.intersection(r.classes).is_empty();
                 let exit = r.exits.iter().find(|(on, _)| match on {
                     ExitOn::End => g.ended,
                     ExitOn::Touchdown => (landed || entered_water) && !fresh,
@@ -562,7 +568,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                 });
                 // An automatic move lasts while its entry holds.
                 let quit = approach.is_some_and(|a| a.quits(i)) && !fresh;
-                let lapsed = released || quit || (automatic(r) && !fresh && facts.entry(r).is_err());
+                let lapsed = (released && !(r.rule.commit && let_go)) || quit || (automatic(r) && !fresh && facts.entry(r).is_err());
                 (exit.copied(), g.ended || exit.is_some() || lapsed)
             }
             None => (None, true),
@@ -593,8 +599,9 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
             }
             let cur_rule = cur.map(|c| rules.at(c));
             let gated = !by.is_empty() && !other && by.intersection(sense.refused) == by;
-            // A press let go before its hold move could start is dropped.
-            let let_go = r.rule.hold && requested && by.intersection(cmd.buttons.held).is_empty();
+            // A press let go before its hold move could start is dropped, but for one the move commits to.
+            let committed = r.rule.commit && !by.intersection(state.let_go).is_empty();
+            let let_go = r.rule.hold && requested && !committed && by.intersection(cmd.buttons.held).is_empty();
             let checked = facts
                 .entry(r)
                 .and(if prev_ok(r, cur_rule) { Ok(()) } else { Err(Refused::Prev) })
