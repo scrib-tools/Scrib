@@ -138,6 +138,7 @@ pub mod furniture;
 pub mod home;
 #[cfg(feature = "physics")]
 pub mod impact;
+pub mod ladder;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
@@ -175,6 +176,8 @@ mod tests_impact;
 #[cfg(all(test, feature = "physics"))]
 mod tests_strike;
 #[cfg(test)]
+mod tests_ladder;
+#[cfg(test)]
 mod tests_light;
 #[cfg(test)]
 mod tests_noise;
@@ -206,6 +209,7 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
+pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo};
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
 pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]
@@ -323,6 +327,26 @@ pub const FOCUS_COMMIT_HOLD_S: Def<f32> = def!(float "interact.focus.commit_hold
     .net(Net::Presentation)
     .lifetime(Lifetime::Live)
     .help("Hold of a verb that must be committed (taking an owned item) before it runs (Cyberpunk car exit 1 s; under XAG's 3 s barrier)");
+pub const LADDER_SPEED_MPS: Def<f32> = gp(def!(float "interact.ladder.speed_mps" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::None)
+    .help("m/s: a ladder is climbed at this speed (IN43)"));
+pub const LADDER_DOWN_MUL: Def<f32> = gp(def!(float "interact.ladder.down_mul" = 1.3)
+    .range(0.5, 4.0)
+    .unit(Unit::Ratio)
+    .help("Climbing down a ladder is this many times as fast as up (IN43)"));
+pub const LADDER_ENTER_S: Def<f32> = gp(def!(float "interact.ladder.enter_s" = 0.35)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("From where the climber stands onto the ladder (IN43)"));
+pub const LADDER_EXIT_S: Def<f32> = gp(def!(float "interact.ladder.exit_s" = 0.35)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("From a ladder's end to its standing spot (IN43)"));
+pub const LADDER_END_M: Def<f32> = gp(def!(float "interact.ladder.end_m" = 0.6)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("A use this near an end, along the ladder, gets off there (IN43)"));
 pub const LINK_MAX_STEPS: Def<u32> = def!(count "interact.link.max_steps" = 8)
     .range(1, 32)
     .unit(Unit::Count)
@@ -673,6 +697,11 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &FOCUS_HOLD_S,
     &FOCUS_COMMIT_HOLD_S,
     &LINK_MAX_STEPS,
+    &LADDER_SPEED_MPS,
+    &LADDER_DOWN_MUL,
+    &LADDER_ENTER_S,
+    &LADDER_EXIT_S,
+    &LADDER_END_M,
     &FOCUS_LIST_WARN_ROWS,
     &FOCUS_POINT_PX_PER_ROW,
     &FOCUS_POINT_STICK_ROWS_PER_S,
@@ -1020,6 +1049,7 @@ impl Plugin for InteractionPlugin {
         build_reports(app);
         outcome::build(app);
         link::build(app);
+        ladder::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));
@@ -1119,6 +1149,11 @@ fn bind_rules(app: &mut App) {
 fn bind_focus(app: &mut App) {
     bind!(app, FOCUS_HOLD_S, |p, v| p.focus_hold_s = v);
     bind!(app, FOCUS_COMMIT_HOLD_S, |p, v| p.focus_commit_hold_s = v);
+    bind!(app, LADDER_SPEED_MPS, |p, v| p.ladder_speed_mps = v);
+    bind!(app, LADDER_DOWN_MUL, |p, v| p.ladder_down_mul = v);
+    bind!(app, LADDER_ENTER_S, |p, v| p.ladder_enter_s = v);
+    bind!(app, LADDER_EXIT_S, |p, v| p.ladder_exit_s = v);
+    bind!(app, LADDER_END_M, |p, v| p.ladder_end_m = v);
     bind!(app, LINK_MAX_STEPS, |p, v| p.link_max_steps = to_u8(v));
     bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
     bind!(app, FOCUS_POINT_PX_PER_ROW, |p, v| p.focus_point_px_per_row = v);

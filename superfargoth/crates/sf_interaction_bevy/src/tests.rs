@@ -290,6 +290,11 @@ fn def_defaults_are_the_struct_defaults() {
         (&ACTIVITY_WAY_MAX_S, d.activity_way_max_s),
         (&ACTIVITY_APART_M, d.activity_apart_m),
         (&HOME_NEAR_M, d.home_near_m),
+        (&LADDER_SPEED_MPS, d.ladder_speed_mps),
+        (&LADDER_DOWN_MUL, d.ladder_down_mul),
+        (&LADDER_ENTER_S, d.ladder_enter_s),
+        (&LADDER_EXIT_S, d.ladder_exit_s),
+        (&LADDER_END_M, d.ladder_end_m),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];

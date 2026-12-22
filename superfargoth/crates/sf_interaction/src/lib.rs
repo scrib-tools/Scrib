@@ -56,6 +56,7 @@ pub mod gesture;
 pub mod impact;
 pub mod index;
 pub mod life;
+pub mod ladder;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
@@ -98,6 +99,7 @@ pub use entrance::{pick_entrance, pick_exit, to_local};
 pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode, POINT_PER_ROW};
 pub use impact::{body_damage, impact_damage};
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
+pub use ladder::{LadderAt, LadderRide};
 pub use light::{
     LIGHT_REST_LIT, LIGHT_REST_UNLIT, LIGHT_STATE_OWNER, LIT, LightChanged, LightDef, LightRefusal, LightState,
     VERB_RELIGHT, VERB_SNUFF,
@@ -142,6 +144,8 @@ mod tests_gesture;
 mod tests_impact;
 #[cfg(test)]
 mod tests_life;
+#[cfg(test)]
+mod tests_ladder;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]

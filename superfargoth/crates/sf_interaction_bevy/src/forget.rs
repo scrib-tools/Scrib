@@ -25,6 +25,7 @@ fn unread<M: Message>(world: &mut World) {
 
 /// Forgets every object of the world just left (module docs).
 pub fn forget_world(world: &mut World) {
+    ladder::forget(world);
     macro_rules! each {
         ($f:ident: $($t:ty),* $(,)?) => { $($f::<$t>(world);)* };
     }

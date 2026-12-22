@@ -196,7 +196,7 @@ pub enum SlotKind {
   (Bevyrrowind: the fade in `mw_doors_bevy`, AI12).
 - **Lever** (IN34): no slot kind of its own: an object whose outcome sets its state, and an `sf.interact.link` that runs a
   verb on the targets (a door, a gate, a light); interaction-outcomes.md. Scripted activators stay scripts (the adapter's).
-- **Ladder** (IN43): the def's bottom-to-top points form an **edge chain** consumed by locomotion.md's
+- **Ladder** (IN43; the player's part as built: `interaction-ladders.md`): the def's bottom-to-top points form an **edge chain** consumed by locomotion.md's
   `MoverMode::Docked { edge, s, side, offset }`; entrances at both ends (enter clip onto the chain, exit clip off it;
   jump off mid-way releases). One user at a time (claim; `queue` optional by def). The def registers an off-mesh
   `ladder` link between its entrances (nav.md NV9) whose traversal is `UseSlot(ladder)`, so NPCs cross it (AI33).

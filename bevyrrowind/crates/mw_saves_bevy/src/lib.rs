@@ -491,9 +491,9 @@ fn close_menus(world: &mut World) {
 
 /// The player's gameplay body: the action state and the mover state.
 fn player_body(world: &World) -> Option<sections::CharacterBody> {
-    let mut q = world.try_query_filtered::<(&sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
-    let (character, body) = q.iter(world).next()?;
-    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.loco.clone() })
+    let mut q = world.try_query_filtered::<(&sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody, Option<&sf_action_bevy::Carried>), With<PlayerBody>>()?;
+    let (character, body, carried) = q.iter(world).next()?;
+    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.resting(carried) })
 }
 
 /// Where the player stands: the body's feet and facing, else the free camera's eye lowered to
@@ -501,7 +501,9 @@ fn player_body(world: &World) -> Option<sections::CharacterBody> {
 fn player_pose(world: &World) -> Option<(Location, f32, ViewChoice)> {
     let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
     let view = world.try_query::<&PlayerCamera>().and_then(|mut q| q.iter(world).next().map(PlayerCamera::view)).unwrap_or_default();
-    if let Some(body) = world.try_query_filtered::<&sf_action_bevy::ActionBody, With<PlayerBody>>().and_then(|mut q| q.iter(world).next().map(|b| (b.loco.render_position(), b.loco.motion.yaw)))
+    if let Some(body) = world.try_query_filtered::<(&sf_action_bevy::ActionBody, Option<&sf_action_bevy::Carried>), With<PlayerBody>>()
+        .and_then(|mut q| q.iter(world).next().map(|(b, carried)| b.resting(carried)))
+        .map(|loco| (loco.render_position(), loco.motion.yaw))
     {
         // Body yaw is `Look`'s (0 = +z).
         return Some((Location::new(worldspace, body.0), wrap(body.1 + std::f32::consts::PI), view));

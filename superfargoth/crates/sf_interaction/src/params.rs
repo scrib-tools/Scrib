@@ -211,11 +211,22 @@ pub struct InteractParams {
     pub home_near_m: f32,
     /// Links one use may pass on through before the chain is cut, count (range 1-32).
     pub link_max_steps: u8,
+    /// A ladder is climbed at this speed, m/s (range 0.3-4).
+    pub ladder_speed_mps: f32,
+    /// Going down is this many times as fast (range 0.5-4).
+    pub ladder_down_mul: f32,
+    /// From where the climber stands onto the ladder, s (range 0-2).
+    pub ladder_enter_s: f32,
+    /// From a ladder's end to its standing spot, s (range 0-2).
+    pub ladder_exit_s: f32,
+    /// A use this near an end, along the ladder, gets off there, m (range 0-3).
+    pub ladder_end_m: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
 
 impl Default for InteractParams {
+    #[allow(clippy::too_many_lines)] // one line per value
     fn default() -> Self {
         Self {
             // tunables: const (bound from interact.claim.priority_ambient in sf_interaction_bevy; Guess, order from UE Smart Objects)
@@ -408,6 +419,16 @@ impl Default for InteractParams {
             home_near_m: 0.05,
             // tunables: const (bound from interact.link.max_steps in sf_interaction_bevy (IN34); Guess)
             link_max_steps: 8,
+            // tunables: const (bound from interact.ladder.* in sf_interaction_bevy (IN43); Guess)
+            ladder_speed_mps: 1.2,
+            // tunables: const (as above)
+            ladder_down_mul: 1.3,
+            // tunables: const (as above)
+            ladder_enter_s: 0.35,
+            // tunables: const (as above)
+            ladder_exit_s: 0.35,
+            // tunables: const (as above)
+            ladder_end_m: 0.6,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

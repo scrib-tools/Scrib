@@ -105,7 +105,8 @@ pub mod held;
 pub mod index;
 pub mod input;
 pub mod light;
-pub mod links;
+pub mod ladder;
+mod links;
 pub mod material;
 pub mod noise;
 pub mod object_states;
@@ -175,7 +176,7 @@ pub use data::PackVocabulary;
 pub use debris::{DebrisLooks, DebrisSettings};
 pub use door::{DoorHook, SwingDoor, SwingDoors, TravelDoors};
 pub use index::{Extent, ResidentFurniture, SitSwitch};
-pub use input::{InteractLatch, commit_rules, furniture_prompt, long_lists};
+pub use input::{InteractLatch, PLAYER_USER, commit_rules, furniture_prompt, long_lists};
 pub use noise::InteractionNoiseKinds;
 pub use light::{LightAnchor, LightAnchors, LightFactsTable, LightHook, ResidentLights, SnuffSwitch};
 
@@ -297,6 +298,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     furniture_carry::add(app);
     object_states::add(app);
     links::add(app);
+    ladder::add(app);
     debris::add(app);
     reset::add(app);
 }

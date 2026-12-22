@@ -48,6 +48,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
   own default still runs. A use without a verb (a script's `Activate`) counts as what its default runs (`meant_verb`). A bad
   need, price or change of state drops the whole record. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); effect, clip and screen are only logged. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
+- **Ladders (IN43).** A `Ladder` slot's use claims it and puts the body on its chain (`sf_interaction_bevy/src/ladder.rs`, core `sf_interaction/src/ladder.rs`): the stick
+  along the view climbs, a push past an end steps off, a jump or a hit lets go. The body is `Carried` (`sf_action_bevy/src/lib.rs`); a save stands it at `Carried::rest`. The player's
+  refusals: `mw_interaction_bevy/src/ladder.rs`. No clip, no characters yet. Shown in `touch-lab`. Spec: `interaction-ladders.md`.
 - **Levers, buttons, switches (IN34).** An `sf.interact.link` record (`sf_interaction/src/link.rs`: `from`, `to`, `runs: { "pull": "open" }`) runs a verb on other
   objects when a use of its source counted (`sf_interaction_bevy/src/link.rs`, after the outcomes): a `ScriptActivate` by the same actor, so the target's gates run and its scripts
   do not; a verb the target does not offer now is silent. The lever's position is a state of its own outcome. Names are the host's (`LinkNames`). Loops and chains over
