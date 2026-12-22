@@ -543,6 +543,7 @@ spell-no-magicka = You do not have enough magicka.
 spell-silenced = You are silenced.
 spell-recharging = You have already used that power today.
 spell-failed = The spell failed.
+item-no-charge = The item does not have enough charge.
 
 # The character window (mw_rpg_bevy::character_sheet; sections: records/character_sheet.ron).
 character-condition = Condition

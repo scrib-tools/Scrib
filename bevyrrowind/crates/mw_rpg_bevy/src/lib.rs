@@ -39,6 +39,7 @@ pub mod shot;
 pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
+pub mod worn;
 
 #[cfg(test)]
 mod level_up_tests;
