@@ -627,7 +627,7 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
     }
     // Runs at the blackout's cut (`load_behind_fade`): the fade executes this travel in the same
     // frame, and `reload` respawns the resident cells from the loaded overlay (save.md "Loading").
-    world.write_message(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(host.facing), reload: true });
+    world.write_message(StartTravel { traveler: cam, to, rotation: Quat::from_rotation_y(host.facing), reload: true, party: false });
 }
 
 /// The app: the plugin with the user-data folder, the sections, keys, notices and the gate.
@@ -937,7 +937,7 @@ mod tests {
         let camera = app.world_mut().spawn_empty().id();
         let to = Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
         let go = |app: &mut App, reload: bool| {
-            app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });
+            app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload, party: false });
         };
         let arrive = |app: &mut App, reload: bool| {
             app.world_mut().write_message(TravelArrived { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });

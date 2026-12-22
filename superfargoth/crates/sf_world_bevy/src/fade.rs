@@ -61,6 +61,10 @@ pub struct StartTravel {
     /// the live one. The hold waits for the reload and, as the session's first world reveal, for the
     /// pipeline catalog too (W7, `RevealAsk::precompile`). False for doors.
     pub reload: bool,
+    /// Those who follow the traveler come along: a door walked through, a trip taken together. False for
+    /// a save load, a console move and any move forced on the traveler alone. The fade only carries it
+    /// ([`FadeTransition::departing`]): who follows is the game's to know.
+    pub party: bool,
 }
 
 /// Asks for a fade to black with no travel of its own: at full black the

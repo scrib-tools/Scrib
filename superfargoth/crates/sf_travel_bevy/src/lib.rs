@@ -174,7 +174,7 @@ impl TripStarter<'_> {
         }
         fade.time_next_travel(secs.0, secs.1);
         let to = Location::new(pose.at.worldspace.clone(), pose.at.pos.offset(traveler.offset));
-        moves.write(StartTravel { traveler: traveler.entity, to: to.clone(), rotation: Quat::from_rotation_y(pose.yaw), reload: false });
+        moves.write(StartTravel { traveler: traveler.entity, to: to.clone(), rotation: Quat::from_rotation_y(pose.yaw), reload: false, party: false });
         self.trips.0.insert(player, Trip { plan, traveler, to, next: 0, stage: Stage::Requested { frames: 0 } });
         Ok(())
     }
