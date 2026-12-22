@@ -860,10 +860,10 @@ fn limbs_take_the_hit_the_capsule_would_misjudge() {
     w.sockets = Box::new(limbed_sockets(false));
     swing(&mut w);
     assert!(w.landings().is_empty(), "{:?}", w.log);
-    // The blade's tip stops 0.1 mm short of the limbs' bounding capsule (reach 0.26 m: the hanging arm), so the
-    // broad phase alone rejects it.
-    let [(_, CombatEvent::Whiff { reason: WhiffReason::Gap { gap, shape: None }, .. })] = w.whiffs[..] else { panic!("{:?}", w.whiffs) };
-    assert!(gap > 0.0 && gap < 0.01, "{gap}");
+    // The blade's tip comes within 0.1 mm of the limbs' bounding capsule (reach 0.26 m: the hanging arm), but what
+    // counts is the nearest limb: the torso, 10 cm away.
+    let [(_, CombatEvent::Whiff { reason: WhiffReason::Gap { gap, shape: Some(0) }, .. })] = w.whiffs[..] else { panic!("{:?}", w.whiffs) };
+    assert!((gap - 0.1).abs() < 1e-3, "{gap}");
 }
 
 /// A body larger than its rig is hit where the grown body stands: the torso the blade misses at 1.6 m by 5 cm at the rig's
