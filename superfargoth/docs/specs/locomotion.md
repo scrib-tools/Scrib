@@ -109,7 +109,8 @@ body at its interpolated root) both use it; a host drops the samples while a scr
   horizontally, then probe down from step-up height. The character lands
   on the highest walkable hit within step-down, with height smoothed
   (half-life 0.08 s) when stepping up. Unwalkable hits block, sliding along
-  the contact. There is no actor-to-actor collision, but a cheap separation
+  the contact. There is no actor-to-actor collision (an action body, the
+  player's or a fighter's, is stopped by the others: `sf_action_bevy::OtherBodies`), but a cheap separation
   (radius push) between nearby characters, after ORCA avoidance has steered
   the intents ("Local avoidance (ORCA)"). Named as a stage of the
   controller, not a scaffold: its state and inputs are the M4 controller's.
