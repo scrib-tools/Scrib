@@ -39,6 +39,15 @@ pub const PROMOTE_WAIT_S: Def<f32> = def!(float "mw.combat.ranged.promote_wait_s
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 1.0)
+    .range(0.0, 5.0)
+    .unit(Unit::Ratio)
+    .help("How much an arrow drops, times its projectile record's own gravity_scale (from the next shot on)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The game settings of the launch speed, units/s, and what they are worth in a content without them.
 // tunables: const (fallbacks of content values, combat-adapter.md)
 // content: code (the record format's names of the settings)

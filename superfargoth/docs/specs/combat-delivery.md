@@ -177,7 +177,9 @@ game sheet draws yet and nothing launches a shot.
 - **Look** (2026-12-22; decided by the agents, owner to confirm; never seen): `mw_rpg_bevy/src/shot_look.rs`, the ammunition record's own model along the
   flight, tipping with the drop, no light, gone on the tick the flight ends. No model or a failed load: a thin stick 0.75 m long, one warning. No turn of
   its own: OpenMW flies bolts and ammunition both along the model's +Y (`projectilemanager.cpp:433-449`, ca5e2576), which our importer makes the front.
-- Not yet: shoulder camera and reticle, an arrow that sticks, its sound, enemies that shoot.
+- **Scene** (2026-12-22; decided by the agents, owner to confirm): `level-archery` (CB-26), targets at 5, 15 and 40 m, a wall beside the first. The level
+  field `player_equipped` gives bow and arrows. `mw.combat.ranged.gravity_mult` (1) multiplies the record's `gravity_scale` for the next shot.
+- Not yet: shoulder camera and reticle, an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).

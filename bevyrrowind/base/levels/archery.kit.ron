@@ -1,0 +1,23 @@
+// The archery range's controls (scene `level-archery`; test-scene-kit.md). Open the panel with Insert (pad L3+R3).
+// "Drink" is the quick item's (`mw_exterior_bevy` `level/sparring_drinks.rs`), "Fill" the level host's (`level/known.rs`).
+Kit(
+  title: "Archery range",
+  sections: [
+    ( name: "Bow", rows: [
+      Toggle( id: "bow", label: "Bows shoot", tunable: "mw.combat.ranged.enabled" ),
+      Slider( id: "gravity", label: "Arrow drop (next shot)", tunable: "mw.combat.ranged.gravity_mult", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "height", label: "Launch height, share of the body", tunable: "mw.combat.ranged.height_frac", min: 0.3, max: 1, step: 0.05 ),
+      Slider( id: "promote", label: "Wait for a peaceful target to feel it", tunable: "mw.combat.ranged.promote_wait_s", min: 0.05, max: 2, step: 0.05, unit: "s" ),
+      Button( id: "drink", label: "Drink a potion", action: "drink" ),
+      Button( id: "fill", label: "Fill magicka and health, targets too", action: "fill_pools" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CB-26", look_for: "F draws the bow; hold LMB about a second, let go; Tab for first person; the wall is on the right; X casts; Insert opens the panel, Drink is there", questions: [
+      "Does the arrow point along its flight, tip first, also from the side at the wall and dropping at 40 m?",
+      "Does the pose hold still while the button is held, with no twitch or restart, and let go cleanly?",
+      "Does the arrow end where the middle of the screen was, near and at 15 m, in third and in first person?",
+      "Do the drink and the spell cast still look as before, no frozen or cut-off end?",
+    ]),
+  ],
+)

@@ -172,6 +172,8 @@ sf_script_bevy.workspace = true
 mw_interaction.workspace = true
 # `swing_contact_tests.rs` (BG-123/BG-124): the sparring swings replayed headless on the baked Morrowind clips.
 mw_combat.workspace = true
+# `level/archery_tests.rs`: where the player's camera looks; already in the graph through `sf_camera_bevy`.
+sf_camera.workspace = true
 # `level/nav.rs` tests: a throwaway bake store.
 tempfile.workspace = true
 

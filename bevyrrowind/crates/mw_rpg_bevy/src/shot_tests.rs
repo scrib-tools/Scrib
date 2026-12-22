@@ -435,3 +435,15 @@ fn nothing_hit_is_the_far_point_the_lock_wins_and_a_sword_never_aims() {
     rig.ticks(2);
     assert_eq!(rig.aim(), None);
 }
+
+/// The slider's multiple on the record's own drop, for the arrows after it.
+#[test]
+fn the_gravity_multiple_scales_what_the_next_arrow_drops() {
+    for (value, want) in [("1", 0.35), ("0", 0.0), ("2", 0.7)] {
+        let mut rig = Rig::new(true, "blunt_twig");
+        rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.gravity_mult", value.to_owned(), SetBy::Console));
+        rig.draw(90);
+        let scale = rig.app.world().resource::<Projectiles>().0.iter().next().expect("it flies").1.spec.gravity_scale;
+        assert!((scale - want).abs() < 1e-5, "{value}: {scale}");
+    }
+}

@@ -50,10 +50,11 @@ use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::stats::MwStats;
 
-/// The live values of `mw.combat.ranged.promote_wait_s` and `combat.delivery.aim.min_point_m`.
+/// The live values of `mw.combat.ranged.promote_wait_s`, `mw.combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct ShotSettings {
     pub promote_wait_s: f32,
+    pub gravity_mult: f32,
     pub min_point_m: f32,
 }
 
@@ -61,6 +62,7 @@ impl Default for ShotSettings {
     fn default() -> Self {
         Self {
             promote_wait_s: ranged::PROMOTE_WAIT_S.default_value(),
+            gravity_mult: ranged::GRAVITY_MULT.default_value(),
             min_point_m: shot::MIN_POINT.default_value(),
         }
     }
@@ -124,6 +126,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
         .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
     let _ = app.add_tunable(&ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
+    let _ = app.add_tunable(&ranged::GRAVITY_MULT).bind_resource(|s: &mut ShotSettings, v| s.gravity_mult = v);
     let _ = app.add_tunable(&shot::MIN_POINT).bind_resource(|s: &mut ShotSettings, v| s.min_point_m = v);
 }
 
@@ -216,7 +219,8 @@ impl Making<'_, '_> {
         let (sin, cos) = command.view.pitch.sin_cos();
         let from = self.aim.muzzle(body);
         let dir = sf_combat::shot_direction(from, command.aim, forward(command.view.yaw) * cos + Vec3::Y * sin, self.settings.min_point_m);
-        let launch = Launch { token: 0, owner: character.id, spec: spec.clone(), from, vel: dir * speed, burst_m: 0.0 };
+        let spec = ProjectileSpec { gravity_scale: spec.gravity_scale * self.settings.gravity_mult, ..spec.clone() };
+        let launch = Launch { token: 0, owner: character.id, spec, from, vel: dir * speed, burst_m: 0.0 };
         Ok((launch, Flying { shot, by: r.who, ammo: ammo.clone() }))
     }
 }

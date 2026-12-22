@@ -5687,6 +5687,7 @@ dependencies = [
  "sf_audio_bevy",
  "sf_bake",
  "sf_calendar",
+ "sf_camera",
  "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",

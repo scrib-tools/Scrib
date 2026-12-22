@@ -67,6 +67,10 @@ pub struct Level {
     /// scene's kit). Empty: the player's own pack.
     #[serde(default)]
     pub player_items: Vec<(String, u32)>,
+    /// Items (host item id, count) the player starts the level with in the pack and equipped, once; the host's rules choose
+    /// the slots. Empty: the player's own equipment.
+    #[serde(default)]
+    pub player_equipped: Vec<(String, u32)>,
     /// Abilities the player knows on top of their own when the level starts, once (host ids: spells, powers, skills). The
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
@@ -590,15 +594,7 @@ impl Level {
                 }
             }
         }
-        if self.player_held.iter().any(|item| item.trim().is_empty()) {
-            out.push("empty player_held item".to_owned());
-        }
-        if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
-            out.push("empty player_items item or zero count".to_owned());
-        }
-        if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
-            out.push("empty player_known ability".to_owned());
-        }
+        self.player_problems(&mut out);
         self.actor_problems(&mut out);
         for (i, p) in self.placed.iter().enumerate() {
             if let Some(n) = &p.name
@@ -653,6 +649,22 @@ impl Level {
                 }
                 Some(_) => {}
             }
+        }
+    }
+
+    /// What the player holds, carries and knows ([`Self::problems`]).
+    fn player_problems(&self, out: &mut Vec<String>) {
+        if self.player_held.iter().any(|item| item.trim().is_empty()) {
+            out.push("empty player_held item".to_owned());
+        }
+        if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
+            out.push("empty player_items item or zero count".to_owned());
+        }
+        if self.player_equipped.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
+            out.push("empty player_equipped item or zero count".to_owned());
+        }
+        if self.player_known.iter().any(|ability| ability.trim().is_empty()) {
+            out.push("empty player_known ability".to_owned());
         }
     }
 

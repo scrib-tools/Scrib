@@ -175,6 +175,8 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   equipment); the host shows them on the player while drawn. Validation: no empty ids.
 - `player_items` (2026-12-14, INV1): `[(item id, count)]` the player's pack holds when the level starts, once (the inventory
   scene). Validation: no empty ids, counts > 0.
+- `player_equipped` (2026-12-22, archery scene): `[(item id, count)]` the player starts with in the pack and equipped, once; the
+  host's own equip rules choose the slots. Validation: no empty ids, counts > 0.
 - `player_known` (2026-12-22, flying-spell scene): abilities the player knows on top of their own when the level starts, once
   (host ids, e.g. spells); the first is the one readied. Left out: the player's own. Validation: no empty ids.
 

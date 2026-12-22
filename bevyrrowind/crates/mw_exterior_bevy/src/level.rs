@@ -39,6 +39,7 @@ pub mod ai_lab_data;
 pub mod cloud_lab;
 pub mod day;
 pub mod nav;
+mod pack;
 pub mod rock_lab;
 pub mod kit;
 pub mod screen_edges_lab;
@@ -102,6 +103,8 @@ mod swash_lab_probe_tests;
 mod ground_texture_probe_tests;
 #[cfg(test)]
 mod swash_lab_tests;
+#[cfg(test)]
+mod archery_tests;
 #[cfg(test)]
 mod open_sea_tests;
 
@@ -312,7 +315,6 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == sparring_lab::LEVEL {
         sparring_lab::add(app);
-        sparring_drinks::add(app);
     }
     if setup.level.name == inventory_lab::LEVEL {
         inventory_lab::add(app, &setup.level);
@@ -331,6 +333,8 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     sf_level_bevy::points::add(app, &setup.level);
     known::add(app, &setup.level);
+    pack::add(app, &setup.level);
+    sparring_drinks::add(app, &setup.level);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
