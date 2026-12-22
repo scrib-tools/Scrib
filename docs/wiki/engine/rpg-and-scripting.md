@@ -56,7 +56,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Deadline`; the host's `DialogueSession::expire(now)` picks the default on `at_tick` (no content uses it yet).
   Quick replies (DQ-39a, `sf_rpg::replies`, spec quick-replies.md): `BarkLine.replies` carries the rule's set (else
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
-  `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
+  `reply.<set>`), `pick` fires memory (the option and the attach rule, so an unanswered offer comes back with the next
+  greeting; `dialogue.replies.gap_s` still holds it) and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
   or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.

@@ -6,8 +6,8 @@
 //! attach query, so a pack can add replies to lines it does not own). [`ReplyOffers::offer`] runs
 //! the set's `Ranked` query on `reply.<set>` (one winner per `slot`, up to
 //! [`MAX`]) and opens a timed offer on the shared [`Deadline`] whose default is
-//! [`REPLY_IGNORE`]. Selection is pure: the attach rule is fired into memory only when its offer
-//! opens, the picked reply only when the player picks.
+//! [`REPLY_IGNORE`]. Selection is pure: the attach rule and the picked reply are fired into memory only
+//! when the player picks, so an offer that ended without an answer comes back with the next line.
 //!
 //! The host then sends the player's [`ReplyCommand`]s to [`ReplyOffers::pick`], calls
 //! [`ReplyOffers::tick`] once per host tick (deadline, walking away past [`LEAVE_M`], a speaker
@@ -189,8 +189,6 @@ pub struct Opened {
     pub id: u32,
     /// A lower-urgency offer this one replaced (ended `Cancelled`).
     pub replaced: Option<ReplyResolved>,
-    /// The attach rule's fire, already applied to memory.
-    pub fired: Option<RuleFired>,
 }
 
 /// An offer that ended through [`ReplyOffers::pick`] or [`ReplyOffers::tick`].
@@ -220,6 +218,8 @@ struct Open {
     offer: ReplyOffer,
     /// Each option's rule, by `value`.
     rules: SmallVec<[RuleIdx; MAX_OPTIONS]>,
+    /// The attach rule that named the set, fired with the pick (its cooldown and once count answers).
+    attach: Option<RuleIdx>,
     ctx: QueryCtx,
 }
 
@@ -283,7 +283,7 @@ impl ReplyOffers {
         host: &dyn ReplyHost,
         db: &RuleDb,
         facts: &dyn Facts,
-        mem: &mut DialogueMemory,
+        mem: &DialogueMemory,
         now: DialogueTick,
     ) -> Result<Opened, ReplyRefused> {
         let p = self.params;
@@ -337,11 +337,6 @@ impl ReplyOffers {
         }
 
         let replaced = self.open.remove(&player).map(|o| resolved(&o, None, ReplyEnd::Cancelled, now));
-        let fired = attach.map(|rule| {
-            let f = RuleFired { rule, ctx: ctx.clone(), tick: now, fact: None };
-            mem.fire(db, &f);
-            f
-        });
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let offer = ReplyOffer {
@@ -354,9 +349,9 @@ impl ReplyOffers {
             deadline: Deadline { at_tick: DialogueTick(now.0 + p.window_ticks), default: REPLY_IGNORE },
             opened: now,
         };
-        self.open.insert(player, Open { offer, rules, ctx });
+        self.open.insert(player, Open { offer, rules, attach, ctx });
         self.last.insert(player, (now.0, line.urgency));
-        Ok(Opened { id, replaced, fired })
+        Ok(Opened { id, replaced })
     }
 
     /// The player picked a reply ("Resolve", pick): host-validated, fires memory, cues the outcome.
@@ -370,6 +365,9 @@ impl ReplyOffers {
         let Some(open) = self.open.remove(&player) else { return Err(PickRejected::NoOffer) };
         let idx = open.rules[i];
         let option = &open.offer.options[i];
+        if let Some(rule) = open.attach {
+            mem.fire(db, &RuleFired { rule, ctx: open.ctx.clone(), tick: now, fact: None });
+        }
         let fired = RuleFired { rule: idx, ctx: open.ctx.clone(), tick: now, fact: None };
         mem.fire(db, &fired);
 
