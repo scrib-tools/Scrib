@@ -22,7 +22,7 @@
 //! core runs them in one call so contact order stays deterministic across them.
 //!
 //! Socket tracks are built at load ([`socket_tracks`]) from the content's cooked clips and
-//! skeleton into [`CombatData`]; the content also inserts its compiled sheets there and adds
+//! skeleton, or read from a text file of timed points where there are no clips (`SocketTracks::from_ron`), into [`CombatData`]; the content also inserts its compiled sheets there and adds
 //! their rules and slots to `ActionRules`. Gizmos (feature `debug`): [`CombatGizmos`].
 //!
 //! Lock-on ([`lock`], C1c): [`SfLockOnPlugin`] keeps each [`LockOwner`]'s `ActionState::lock`
@@ -54,6 +54,7 @@ pub mod marker;
 pub mod npc;
 pub mod projectile;
 pub mod settings;
+mod standard;
 pub mod strike;
 pub mod swing_world;
 #[cfg(test)]
@@ -79,6 +80,7 @@ pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, StruckMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
+pub use standard::StandardCombat;
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
 
 /// The combat sets in `FixedUpdate` (see the crate docs).
