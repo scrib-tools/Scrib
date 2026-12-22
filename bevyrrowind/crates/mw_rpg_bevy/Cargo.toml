@@ -111,7 +111,6 @@ sf_picture_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_records.workspace = true
 # The map (`map_ui.rs`): the baked layer's index and tile paths, the marks, the camera's heading.
-bevy_asset.workspace = true
 sf_bake.workspace = true
 sf_camera_bevy.workspace = true
 sf_console_bevy.workspace = true
