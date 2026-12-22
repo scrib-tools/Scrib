@@ -33,7 +33,7 @@ reads it; clients play it from events.
 - `deny_unknown_fields`: a wrong record is an error at its line, the rest applies (`sf_mods/src/native.rs:14`). `EffectDef::check`
   refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A faulty reload keeps the last good one.
 - Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
-  new file rarely compiles a shader. `texture` = an asset server path. Round soft edge, no depth fade (D: only if a look asks).
+  new file rarely compiles a shader. `texture` = an asset server path. Round soft edge, no depth fade (D).
 
 ## Crates
 - `sf_fx` (Bevy-free): `EffectDef`, `Emission::tick(def, amount, dt, moved_m)`, `Budget`, `Library`, `register_kinds`, `TUNABLES`. `sf_fx_bevy`: `FxPlugin`, pool, shaders.
