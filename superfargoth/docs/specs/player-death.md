@@ -25,7 +25,8 @@ player. Before this, `CombatantDied` was written and nothing followed.
   has no documented default; our beat is a `Guess`.
 - Xbox Accessibility Guideline 116: no timed auto-dismiss on non-core prompts: the screen waits for a choice. Game Accessibility
   Guidelines: autosave plus manual saves.
-- Not built, optional later setting: Elden Ring (drop currency + checkpoint) and RDR2 (respawn with a cost), the other family.
+- A return without a save: the screen offers it (`DeathChoice::Respawn` in `DeathScreenModel::offers`, 2026-12-22), the game carries it out
+  (`sf_sample/src/death.rs`). Not built, optional later setting: Elden Ring (drop currency + checkpoint) and RDR2 (respawn with a cost), the other family.
 
 ## Design
 1. **Who.** `DeathCycle` marks the local player's combatant (the game puts it on the body it spawns); `Dead` marks it while dead.

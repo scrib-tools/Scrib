@@ -417,6 +417,9 @@ fn no_id() -> RecordId {
 impl RuleDef {
     /// Compiles the record: interns keys, converts seconds to ticks, validates writes.
     pub fn compile(&self, table: &mut FactTable, resolver: &dyn FactResolver, tick_hz: f32) -> Result<Rule, RuleError> {
+        if self.id.as_str().is_empty() {
+            return Err(RuleError::NoId { concept: self.concept.clone() });
+        }
         let mut rule = Rule::new(self.id.clone(), self.concept.clone());
         rule.priority = self.priority;
         rule.once = self.once;
@@ -454,6 +457,8 @@ impl RuleDef {
 /// Why a rule was refused at load.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RuleError {
+    #[error("a rule about {concept:?} has no `id`")]
+    NoId { concept: Concept },
     #[error(transparent)]
     Key(#[from] KeyError),
     #[error("criterion `{0}`: expected `<key> <op> <number>`, `<key> <op> @<key>`, `<key> is [not] <id>`, `present` or `absent`")]
