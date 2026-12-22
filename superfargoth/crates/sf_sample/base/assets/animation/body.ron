@@ -1,0 +1,14 @@
+// Where a creature's drawn body goes while a move plays, written as in weapon.ron: `at` is how far it is off its place, `turn`
+// how it leans about its feet (the second number: forward, minus is back). A slot without a line leaves it upright. A dead
+// one stays as the last point has it.
+{
+    "post.hit": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.08, at: (0.0, 0.0, 0.0), turn: (0.0, -18.0, 0.0)),
+        (t: 0.3, at: (0.0, 0.0, 0.0)),
+    ],
+    "post.death": [
+        (t: 0.0, at: (0.0, 0.0, 0.0)),
+        (t: 0.45, at: (0.0, 0.35, 0.0), turn: (0.0, -90.0, 0.0)),
+    ],
+}

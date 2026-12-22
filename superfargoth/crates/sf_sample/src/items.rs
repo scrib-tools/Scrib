@@ -25,7 +25,7 @@ use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
-use crate::{Feel, Player};
+use crate::{Creature, Feel, Player};
 
 /// The record kind of an item.
 pub const ITEM_KIND: &str = "sample.item";
@@ -113,9 +113,9 @@ impl Look {
 #[derive(Component)]
 pub struct Lying(pub PlacementId);
 
-/// The item in the character's hand, on the character.
+/// The item in the character's hand, on the character, and where it is held.
 #[derive(Component)]
-pub struct Held;
+pub struct Held(pub Vec3);
 
 /// The items the level's text places, before any change.
 #[derive(Resource)]
@@ -128,9 +128,10 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 
 /// # Errors
 /// The level places something no record defines.
-pub(crate) fn check(level: &Level, items: &Items, people: &People) -> Result<(), String> {
-    let unknown = level.placed.iter().find(|p| !items.0.contains_key(&RecordId::new(&p.id)) && !people.0.contains_key(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item or person `{}`", level.name, p.id)))
+pub(crate) fn check(level: &Level, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>) -> Result<(), String> {
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id);
+    let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -298,7 +299,7 @@ fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, player
     }
     if let (Some(item), Some(look), Ok(player)) = (item, look, players.single()) {
         // The mover faces +z, so its right is -x.
-        let at = Transform::from_translation(item.hold * Vec3::new(-1.0, 1.0, 1.0));
-        commands.entity(player).with_child((Held, look, at, Visibility::default()));
+        let at = item.hold * Vec3::new(-1.0, 1.0, 1.0);
+        commands.entity(player).with_child((Held(at), look, Transform::from_translation(at), Visibility::default()));
     }
 }

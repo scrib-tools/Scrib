@@ -14,11 +14,13 @@ use crate::Feel;
 
 const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
-const BUTTONS: [&str; 10] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, ITEMS];
+const BUTTONS: [&str; 11] = ["move_forward", "move_back", "move_left", "move_right", "zoom", "jump", "sprint", "walk", USE, ITEMS, ATTACK];
 const STICKS: [&str; 2] = ["move", "look"];
 
 /// The action that uses the focused object.
 const USE: &str = "use";
+/// The action that swings.
+const ATTACK: &str = "attack";
 /// The action that opens and closes the list of what one has.
 pub(crate) const ITEMS: &str = "items";
 
@@ -76,6 +78,7 @@ pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, feel: &Feel, bo
             PlayerAction::Button(ActionClass::Jump) => "jump",
             PlayerAction::Button(ActionClass::Sprint) => "sprint",
             PlayerAction::Button(ActionClass::Interact) => USE,
+            PlayerAction::Button(ActionClass::Light) => ATTACK,
             PlayerAction::Walk => "walk",
             PlayerAction::Button(_) | PlayerAction::DodgeSprint => continue,
         };

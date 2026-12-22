@@ -1,9 +1,13 @@
 // How long each move's clip lasts while the sample has no clips: `Loop`, or `Once(seconds)`.
-// The names are the slots of the framework's move rules (superfargoth/base/framework/rules/base.ron).
+// The names are the slots of the framework's move rules (superfargoth/base/framework/rules/base.ron) and of the sheets in combat/.
 {
     "loco.move": Loop,
     "air.fall": Loop,
     "air.jump": Once(0.3),
     "air.land.normal": Once(0.25),
     "air.land.hard": Once(0.5),
+    "stick.left": Once(0.6),
+    "stick.right": Once(0.6),
+    "post.hit": Once(0.35),
+    "post.death": Once(0.6),
 }

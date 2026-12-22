@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 mod door;
+mod fight;
 mod items;
 mod start;
 mod talk;

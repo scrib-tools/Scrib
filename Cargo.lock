@@ -9766,6 +9766,8 @@ dependencies = [
  "sf_base",
  "sf_camera",
  "sf_camera_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
  "sf_controller",
  "sf_coords",
  "sf_ids",

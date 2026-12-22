@@ -64,21 +64,34 @@ People (decided by the agents, owner to confirm):
 - A rule that asks for or does what the sample cannot (a dice check, an unknown item or fact) stops it at the start by name.
 - For a save: `Story::save` and `Story::load` (`StorySave`, serde; the engine's save codec, since RON has no 128-bit ids).
 
+Fighting (decided by the agents, owner to confirm):
+
+- A creature is a `sample.creature` record and a `placed` line. The player's own numbers and moves are a record too (`sample.player`).
+- Left mouse and pad right bumper swing, as in the other game here. One always swings the player's own moveset; what is in the
+  hand goes along with it and changes nothing yet.
+- Rules are the engine's (`StandardCombat`). No move costs stamina, as nothing shows it.
+- What is drawn in a swing is the shape that hits. A creature's body leans and falls by `body.ron`; every creature's sheet needs a
+  death with such a path, checked at the start, since nothing else would show it.
+- Dead, it lies where it stood, blocks no one, and stays. It is not saved yet.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
-| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items and people (`placed`) ([format](test-levels.md)) |
+| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, people and creatures (`placed`) ([format](test-levels.md)) |
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, moveset; the same for how the player fights |
+| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
+| `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, everything people say |
 | `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list and the talk, the theme; its colours |
 | `assets/controls.toml` | keys and pad buttons |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, person, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, person, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
@@ -87,7 +100,8 @@ One more box, lamp, door, item, person, topic, choice, kind or level: a file (a 
 3. **A door** (built, awaiting the owner's look).
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
-6. **One creature to fight** that walks, attacks and can be beaten.
+6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
+   6b (next): it comes and attacks (`sf_combat_bevy::npc`: `NpcFightPlugin`, `NpcEngage`, `DuelistSteer`).
 7. **Dying and coming back.**
 8. **Save and load.**
 9. **A small job** with a reward.
@@ -109,7 +123,8 @@ Found only in the game part, so every new game writes it again. Most useful firs
    (`bevyrrowind/crates/mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs`).
 5. **Capsule feed:** bodies push, and doors stop for, an action-driven character only if the host writes its
    `CharacterCapsule` (`bevyrrowind/crates/mw_walkers_bevy/src/physics.rs:589`; here `src/doors.rs` `capsule`).
-6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths.
+6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths. The weapon's path
+   has a reader since 6a (`SocketTracks::from_ron`).
 7. **Focus query:** what a player faces is each host's (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:1209`, a camera ray;
    here `src/usable.rs` `aim`), as are the key-to-gesture and command systems (`mw_interaction_bevy/src/input.rs:339`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records
@@ -123,3 +138,7 @@ Found only in the game part, so every new game writes it again. Most useful firs
 11. **Dialogue host:** the session, memory, effects and choice rows are tied together by each game
     (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1008`, `:1058`, `:1731`; here `src/talk.rs`). The engine's `dialogue.*`
     tunables are registered there too, so in the sample they stay at their defaults.
+12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record
+    (`bevyrrowind/crates/mw_player_bevy/src/combat.rs`; here `src/fight.rs` `Fights::read`, `combatant`). The engine's
+    `combat.*` tunables are registered by that host, so in the sample they stay at their defaults.
+13. **The dead:** a body that lies and blocks no one is each host's (`mw_player_bevy/src/npc_fighters.rs`; here `fall`).
