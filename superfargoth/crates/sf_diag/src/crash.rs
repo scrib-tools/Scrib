@@ -77,6 +77,8 @@ struct Log {
 
 struct State {
     settings: CrashSettings,
+    /// Lines of [`Crash::note`], after the header.
+    notes: String,
     marker: Option<File>,
     writer: Option<JoinHandle<()>>,
     panics: usize,
@@ -134,7 +136,7 @@ impl Crash {
             marked: config.marked,
             scrub: Arc::new(Mutex::new(config.scrub)),
             log: Arc::new((Mutex::new(Log { keep: config.settings.log_lines, ..Log::default() }), Condvar::new())),
-            state: Mutex::new(State { settings: config.settings, marker: None, writer: None, panics: 0, failed: false, ended: false }),
+            state: Mutex::new(State { settings: config.settings, notes: String::new(), marker: None, writer: None, panics: 0, failed: false, ended: false }),
         };
         crash.follow(&mut lock(&crash.state));
         crash
@@ -154,7 +156,7 @@ impl Crash {
         lock(&self.log.0).keep = state.settings.log_lines;
         let wanted = self.marked && state.settings.enabled && !state.ended;
         if wanted && state.marker.is_none() {
-            state.marker = self.mark();
+            state.marker = self.mark(&state.notes);
             lock(&self.log.0).ended = false;
             let (scrub, log, path) = (self.scrub.clone(), self.log.clone(), self.file("run", "log"));
             state.writer = std::thread::Builder::new().name("crash-log".into()).spawn(move || stream(&scrub, &log, &path)).ok();
@@ -168,12 +170,12 @@ impl Crash {
 
     /// The marker, held by an OS lock: it goes with the process however that ends, so no process id has to be
     /// looked up (or be reused). Locked before it gets the name the next start looks for.
-    fn mark(&self) -> Option<File> {
+    fn mark(&self, notes: &str) -> Option<File> {
         fs::create_dir_all(&self.dir).ok()?;
         let new = self.file("run", "new");
         let mut file = OpenOptions::new().read(true).write(true).create_new(true).open(&new).ok()?;
         let _ = file.try_lock();
-        let _ = file.write_all(self.header.as_bytes());
+        let _ = file.write_all((self.header.clone() + notes).as_bytes());
         fs::rename(&new, self.file("run", "marker")).ok()?;
         Some(file)
     }
@@ -211,10 +213,11 @@ impl Crash {
 
     /// A fact found out later (the GPU), for the report's head.
     pub fn note(&self, line: &str) {
-        let line = self.clean(line);
-        self.log_line(&line);
-        if let Some(file) = &mut lock(&self.state).marker {
-            let _ = writeln!(file, "{line}");
+        let line = self.clean(line) + "\n";
+        let mut state = lock(&self.state);
+        state.notes.push_str(&line);
+        if let Some(file) = &mut state.marker {
+            let _ = file.write_all(line.as_bytes());
         }
     }
 
@@ -264,6 +267,7 @@ impl Crash {
         let mut text = String::new();
         if state.panics == 1 {
             text.push_str(&self.header);
+            text.push_str(&state.notes);
             let lines: Vec<Arc<str>> = lock_soon(&self.log.0).map(|l| l.lines.iter().cloned().collect()).unwrap_or_default();
             let _ = write!(text, "\n{h:02}:{m:02}:{s:02} UTC {}\nLast log lines:\n", self.clean(what));
             for line in lines {

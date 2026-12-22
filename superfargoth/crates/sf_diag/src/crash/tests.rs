@@ -24,6 +24,8 @@ fn panic_on_worker(text: &'static str) {
 fn a_panic_on_a_worker_thread_leaves_a_report() {
     if let Some(dir) = child_dir() {
         install(config(&dir));
+        current().unwrap().note("GPU: a card");
+        (0..50).for_each(|i| current().unwrap().log_line(&format!("line {i}")));
         current().unwrap().log_line("the last line");
         hook(); // twice in front: still written once
         panic_on_worker("first");
@@ -34,7 +36,7 @@ fn a_panic_on_a_worker_thread_leaves_a_report() {
     child("a_panic_on_a_worker_thread_leaves_a_report", dir.path());
     let last = untold(dir.path(), 20).expect("the run died");
     let text = fs::read_to_string(&last.report).unwrap();
-    for want in ["Game 1.0", "worker-7", "first", "crash/tests.rs", "the last line", "Backtrace:", "number 2 of this run", "second"] {
+    for want in ["Game 1.0", "GPU: a card", "worker-7", "first", "crash/tests.rs", "the last line", "Backtrace:", "number 2 of this run", "second"] {
         assert!(text.contains(want), "{want}: {text}");
     }
     assert_eq!(text.matches("first\n").count(), 1);
@@ -47,6 +49,7 @@ fn a_panic_on_a_worker_thread_leaves_a_report() {
 fn a_run_that_dies_without_a_panic_leaves_its_last_lines() {
     if let Some(dir) = child_dir() {
         install(config(&dir));
+        current().unwrap().note("GPU: a card");
         (0..200).for_each(|i| current().unwrap().log_line(&format!("line {i}")));
         std::thread::sleep(Duration::from_millis(300));
         std::process::abort();
@@ -54,7 +57,7 @@ fn a_run_that_dies_without_a_panic_leaves_its_last_lines() {
     let dir = tempfile::tempdir().unwrap();
     child("a_run_that_dies_without_a_panic_leaves_its_last_lines", dir.path());
     let text = fs::read_to_string(untold(dir.path(), 3).unwrap().report).unwrap();
-    assert!(text.ends_with("line 197\nline 198\nline 199\n"), "{text}");
+    assert!(text.ends_with("line 197\nline 198\nline 199\n") && text.contains("GPU: a card"), "{text}");
     assert!(dir.path().join("last.log").exists());
 }
 
@@ -119,7 +122,7 @@ fn a_report_names_no_user_and_no_folder_of_theirs() {
         (r"\\nas\share\deep\a.txt", "<path>/deep/a.txt"),
         ("at /home/tolvane/p/crates/sf_x/src/y.rs:12:3", "at <user folder>/sf_x/src/y.rs:12:3"),
         ("/Users/other/.cargo/registry/src/idx-1/bevy_app-0.20.1/src/app.rs:9", "<registry>/bevy_app-0.20.1/src/app.rs:9"),
-        ("file:///C:/Users/Jane%20Doe/a.txt", "file:///<user folder>/a.txt"),
+        ("file:///C:/Users/Jane%20Doe/a.txt", "file:/<user folder>/a.txt"),
         ("hello TOLVANE, meshes/x/a.nif and/or https://a.b/c/d", "hello <user>, meshes/x/a.nif and/or https://a.b/c/d"),
     ] {
         assert_eq!(s.clean(text), want, "{text}");
