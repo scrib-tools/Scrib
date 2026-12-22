@@ -3,7 +3,7 @@
 ## What it does
 
 A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
-only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells, weapon hits on bodies and falls into water ask for effects; hits on the world do not yet.
+only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells, weapon hits on bodies and on the world, and falls into water ask for effects.
 
 ## How it works
 
@@ -45,7 +45,14 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
 - **Creatures**: the record's blood type, 0 = `flesh`, n = `blood_<n>` (`blood_material`): 1 bone, 2 metal, 3-7 bleed. It changes only
   the effect. A levelled list counts as the creature drawn for it.
 - **Guarded**: the type of the defender's held weapon (`long_blade_1h`, `bow`); bare hands: the body's.
-- `hit_wood` serves light armour and wooden weapons, `hit_stone` nobody yet.
+
+### Swings at the world
+
+`look` (`superfargoth/crates/sf_combat_bevy/src/swing_world.rs`) casts one ray a tick from the body's axis to the blade's tip while a hit row
+is open: the first static or terrain it meets is one `SwingMetWorld` per swing, unless the swing landed on a body. It only reads the fight.
+`bevyrrowind/crates/mw_player_bevy/src/surface_fx.rs` plays the surface's `sf.fx.surface` `hit` there, along the normal (`base/records/surface_fx.ron`;
+none: `default`'s, a faint puff), only while `fx.enabled` is on. Names and ids: `SurfaceNames` (`superfargoth/crates/sf_controller/src/probe.rs`), in the
+resource `Surfaces`; a level's object says `surface: "stone"`.
 
 ### Splashes
 
@@ -72,12 +79,11 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
-- Spells: only the player casts so far. In first person `cast`
-  plays at the body's hand, not at the drawn arms'. `hit` is as large on a rat as on a giant. A bolt off (`magic.bolt.enabled`): no trail, no burst.
-- Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`. A swing at a wall or a tree shows nothing: it tests bodies
-  only, and no static knows its surface. An NPC that holds its record's own weapon guards as with bare hands.
-- Splashes: a puddle splashes like the sea. Somebody who dies in the water and falls over makes none, nor does a knocked-down or a
-  Delirium body (no floater). The shore and the falls have their own.
+- Spells: only the player casts so far. In first person `cast` plays at the body's hand, not the drawn arms'. `hit` ignores the body's size.
+- Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`. An NPC that holds its record's own weapon guards as with bare hands.
+- World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a
+  re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
+- Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
 - No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

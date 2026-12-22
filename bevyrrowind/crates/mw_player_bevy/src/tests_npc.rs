@@ -21,7 +21,7 @@ use sf_stats_bevy::sf_stats::{ActorKey, StatOwner};
 use super::*;
 use crate::combat::PlayerCombat;
 use crate::npc_fighters::{NPC_FIGHTER_IDS, NpcFighter};
-use crate::tests::{action, app_setup, hold_key, mock};
+use crate::tests::{action, app_on, hold_key, mock};
 use crate::vitals::CombatSheet;
 use crate::vitals::testing::{HEALTH, add_stats, pool_of, sheet};
 
@@ -57,8 +57,13 @@ fn armed() -> (App, Entity) {
 
 /// [`armed`], with `more` in the app.
 pub(crate) fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
+    armed_on(&mw_base::GAME.text("levels/flat-slopes.ron"), more)
+}
+
+/// [`armed_with`] on the level `text`.
+pub(crate) fn armed_on(text: &str, more: impl FnOnce(&mut App)) -> (App, Entity) {
     let sheet_def = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
-    let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
+    let (mut app, player) = app_on(&sf_level::Level::parse(text).expect("the level parses"), 60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
         combat::add(app, Some(sheet_def.clone()), &PlayerClips::default());
         app.init_resource::<Log>()

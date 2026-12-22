@@ -69,13 +69,17 @@ use sf_controller::{
 };
 pub use sf_controller::{
     AvoidParams, AvoidRole, BodyTurn, BodyTurnParams, GroundProbe, Locomotion, LocomotionIntent, MoverMode, MoverParams,
-    RootMotion, SWIM_SPEED_SCALE, SurfaceId, TickPose, WaterFloor,
+    RootMotion, SWIM_SPEED_SCALE, SurfaceId, SurfaceNames, TickPose, WaterFloor,
 };
 use sf_coords::WorldPos;
 use sf_diag_bevy::DiagCounters;
 
 #[cfg(test)]
 mod tests;
+
+/// The names of the surfaces in the collision world: whoever makes collision asks it for ids, whoever reads a hit for names.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Surfaces(pub SurfaceNames);
 
 /// The sets, chained within their schedules (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]

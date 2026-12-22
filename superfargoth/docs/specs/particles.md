@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22; slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only.
 
 ## Reuse check
@@ -72,13 +72,13 @@ Kinds in `sf_fx`; no own record = id `default`.
   (`:51`). Hit: `Applied.class` cast, power, item.
 - **`sf.combat.hit_feel`** (built, `mw_player_bevy/src/hit_feel.rs`): row per class, tier, material; `vfx` = effect id. From
   `HitLanded`, feel on or off. Guard: its weapon's type; creature: blood type.
-- **`sf.fx.surface`**, id = surface name: `hit`. Not built: swings test bodies only (no static sweep), and
-  every static is `SurfaceId::DEFAULT` (needs a table in the collision bake).
+- **`sf.fx.surface`** (built, `sf_combat_bevy/src/swing_world.rs`), id = surface name (`SurfaceNames`): `hit`. A ray a tick, body axis to
+  tip; once a swing, none after a body. Baked statics, terrain: `default` (unnamed).
 - **`sf.fx.water`** (built, `mw_environment_bevy/src/water_fx.rs`), id `default`: `splash: [(from_j, effect)]`, `max_size`; ½mv², highest
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
   the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.
 
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
-3-5. **Spells**, **hits** on bodies, **splashes**: built; `R/fx_tests.rs`, `tests_hit_fx.rs`, `water_fx_tests.rs`.
+3-5. **Spells**, **hits**, **splashes**: built; `R/fx_tests.rs`, `tests_{hit,surface}_fx.rs`, `water_fx_tests.rs`.
 6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.

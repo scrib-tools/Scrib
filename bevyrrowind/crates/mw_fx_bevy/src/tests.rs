@@ -191,6 +191,20 @@ fn every_effect_a_shipped_hit_names_is_shipped() {
     }
 }
 
+/// As for the spells: no surface names an effect that is not there, or one that would never end; and the default has one.
+#[test]
+fn every_effect_a_shipped_surface_names_is_shipped() {
+    use sf_fx_bevy::sf_fx::{DEFAULT, NOTHING, SurfaceFx};
+    let db = base_record_db();
+    assert!(SurfaceFx::hit(&db, DEFAULT).is_some());
+    let named: Vec<_> = db.iter::<SurfaceFx>().filter_map(|(id, r)| Some((id, r.hit.as_ref()?))).filter(|(_, v)| v.as_str() != NOTHING).collect();
+    assert!(named.len() > 1, "the default and one of its own");
+    for (surface, hit) in named {
+        let effect = db.get::<EffectDef>(hit).unwrap_or_else(|| panic!("{}: no effect {}", surface.as_str(), hit.as_str()));
+        assert!(effect.ends(), "{}: {} never ends", surface.as_str(), hit.as_str());
+    }
+}
+
 /// As for the spells: no splash names an effect that is not there, or one that would never end.
 #[test]
 fn every_effect_a_shipped_splash_names_is_shipped() {

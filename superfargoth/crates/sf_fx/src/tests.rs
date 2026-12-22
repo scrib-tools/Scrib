@@ -198,6 +198,21 @@ fn own_record_then_default() {
     assert_eq!(SpellFx::effect(&RecordDb::new(), &RecordId::new("made_up"), SpellPart::Cast), None, "no records at all");
 }
 
+/// A surface without a record, and a record without the field, are the default's; `none` is an answer.
+#[test]
+fn a_surface_without_an_answer_is_the_default() {
+    let of = |text: &str, name: &str| {
+        let (db, errors) = read(&[text]);
+        (SurfaceFx::hit(&db, name).map(|id| id.as_str().to_owned()), errors.len())
+    };
+    let text = r#"[define(kind: "sf.fx.surface", id: "default", value: (hit: "puff")), define(kind: "sf.fx.surface", id: "zorpstuff", value: (hit: "goo")),
+        define(kind: "sf.fx.surface", id: "bare", value: ()), define(kind: "sf.fx.surface", id: "still", value: (hit: "none"))]"#;
+    let told = ["zorpstuff", "ZorpStuff", "bare", "unknown", "default", "still"].map(|n| of(text, n).0);
+    assert_eq!(told.each_ref().map(Option::as_deref), [Some("goo"), Some("goo"), Some("puff"), Some("puff"), Some("puff"), None]);
+    assert_eq!(of("[]", "zorpstuff"), (None, 0), "no records at all");
+    assert_eq!(of(r#"[define(kind: "sf.fx.surface", id: "typo", value: (hti: "goo"))]"#, "typo"), (None, 1), "a wrong word is told");
+}
+
 const WATER: &str = r#"[define(kind: "sf.fx.water", id: "default", value: (max_size: 3.0, splash: [
     (from_j: 100.0, effect: "a_wave"), (from_j: 2.0, effect: "a_drop"), (from_j: 5000.0, effect: "none"),
 ]))]"#;

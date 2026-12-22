@@ -62,7 +62,7 @@ pub use intent::{Gait, GaitSpeeds, LocomotionIntent};
 pub use motion::{MotionState, SpringParams, TurnRates, forward, spring_character, spring_yaw, turn_toward, wrap_angle};
 pub use mover::{CRUSH_DEPTH_M, SWIM_RISE_MPS, SWIM_SPEED_SCALE, Crush, KinematicMover, Locomotion, MoveInput, MoverMode, MoverParams, RootMotion, Squeeze, WaterFloor, block_by, separate, separate_moved};
 pub use path::{ArrivalParams, PathFollower, PathMode, PathNode, PathOutput};
-pub use probe::{GroundBody, GroundHit, GroundProbe, HeightSurface, Nearest, ProbeQuery, SurfaceId, TerrainProbe};
+pub use probe::{GroundBody, GroundHit, GroundProbe, HeightSurface, Nearest, ProbeQuery, SurfaceId, SurfaceNames, TerrainProbe};
 pub use statics::{COLLISION_FORMAT, CollisionBuilder, CollisionMesh, StaticId, StaticShape, StaticWorld};
 pub use stop::{Pivot, pivot, stop_offset, stop_time};
 pub use trajectory::{LocomotionParams, TRAJECTORY_TIMES, Trajectory, TrajectoryPoint};

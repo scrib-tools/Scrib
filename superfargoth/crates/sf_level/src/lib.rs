@@ -405,6 +405,9 @@ pub struct Object {
     /// Whether it gets a static collider.
     #[serde(default = "yes")]
     pub collide: bool,
+    /// What its static collider is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
+    #[serde(default)]
+    pub surface: Option<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
     /// collider (boxes only).
     #[serde(default)]
@@ -424,6 +427,13 @@ fn yes() -> bool {
 }
 
 impl Object {
+    /// What is wrong with `surface`.
+    fn surface_problems(&self) -> impl Iterator<Item = &'static str> {
+        let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
+        let nowhere = self.surface.is_some() && (!self.collide || self.dynamic.is_some());
+        [(empty, "empty surface"), (nowhere, "a surface needs a static collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+    }
+
     pub fn rotation(&self) -> Quat {
         Quat::from_rotation_y(self.yaw.to_radians())
     }
@@ -590,6 +600,7 @@ impl Level {
             if let Some(p) = o.shape.problem() {
                 out.push(format!("object {label}: {p}"));
             }
+            out.extend(o.surface_problems().map(|p| format!("object {label}: {p}")));
             if let Some(mass) = o.dynamic {
                 if !matches!(o.shape, Shape::Box { .. }) {
                     out.push(format!("object {label}: only boxes can be dynamic"));
