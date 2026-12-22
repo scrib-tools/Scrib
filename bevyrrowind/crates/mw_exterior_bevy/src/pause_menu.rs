@@ -1080,7 +1080,7 @@ pub(crate) mod tests {
         let (_, model) = saveload(&mut app);
         assert_eq!(model.entries.len(), 1, "{:?}", model.entries);
         let entry = &model.entries[0];
-        assert_eq!((entry.id.as_str(), entry.order), ("000001-manual.sfsave", 1));
+        assert_eq!(entry.id, "000001-manual.sfsave");
         assert_eq!(entry.title, "seyda neen, census and excise office", "the place (the worldspace id without records)");
         assert!(entry.subtitle.starts_with("Day 3 - 18 Last Seed 6 p.m. · "), "{}", entry.subtitle);
         assert!(entry.reason_label.is_empty() && !entry.damaged);

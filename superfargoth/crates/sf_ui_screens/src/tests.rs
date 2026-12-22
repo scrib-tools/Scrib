@@ -1954,6 +1954,27 @@ fn saveload_confirm_loads_saves_and_asks_before_overwriting() {
     assert_eq!(ui.focus(), parts.row(&entry("000007-quick")), "focus back");
 }
 
+/// A save written over moves to the top of the list: the focus goes with it, and never lands on the save that takes its row.
+#[test]
+fn saveload_keeps_the_same_save_focused_when_the_list_is_filled_again() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, saves(SaveLoadMode::Save));
+    // New, "000007-quick", "000004-manual", "000001-manual".
+    for _ in 0..3 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000001-manual")));
+    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
+    screen.model.entries.iter_mut().find(|e| e.id == "000001-manual").unwrap().order = 9;
+    ui.frames(2);
+    let (screen, parts) = saveload(&ui, root);
+    assert_eq!(screen.selected(), Some(&entry("000001-manual")));
+    assert_eq!(ui.focus(), parts.row(&entry("000001-manual")));
+    // Its row is the second now: one up is New, one down the next newest.
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000007-quick")));
+}
+
 #[test]
 fn saveload_delete_needs_confirmation_and_esc_backs_out() {
     let mut ui = saves_ui();

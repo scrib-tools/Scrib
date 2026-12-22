@@ -556,8 +556,14 @@ pub(crate) fn sync_saveload(
             if let Ok(mut node) = nodes.get_mut(parts.empty) {
                 show(&mut node, parts.order.is_empty());
             }
-            // A selection that left the list: the same index, else the first row.
+            // The list was filled again: the focus stays on its save, wherever that stands now (a save written over moves to
+            // the top), or the next confirm would hit another one. A save that left the list: the same index, else the last row.
             if let SaveLoadFocus::Row(i) = screen.focus
+                && let Some(now) = screen.selected.as_ref().and_then(|s| parts.order.iter().position(|k| k == s))
+                && now != i
+            {
+                screen.focus = SaveLoadFocus::Row(now);
+            } else if let SaveLoadFocus::Row(i) = screen.focus
                 && i >= parts.order.len()
             {
                 screen.focus = if parts.order.is_empty() {
