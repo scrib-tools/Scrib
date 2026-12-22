@@ -92,6 +92,21 @@ fn a_hit_fighter_engages_the_player_steers_to_its_standoff_and_lets_go_when_the_
 }
 
 #[test]
+fn ai_near_says_whom_a_fighter_noticed_and_fights() {
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    let lines = crate::console::near_lines(app.world_mut(), 10.0);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(["4.00 m", "Alerted 1.00", "fight Engage", "CharacterId(1)"].iter().all(|w| lines[0].contains(w)), "{lines:?}");
+    let none = crate::console::near_lines(app.world_mut(), 1.0);
+    assert!(none.len() == 1 && none[0].starts_with("no actor"), "{none:?}");
+}
+
+#[test]
 fn a_walker_asks_to_be_promoted_only_inside_its_ring() {
     let mut app = app();
     let npc = app.world_mut().spawn((AiActor(ActorKey(1)), AiObserver { eye_m: EYE }, mover(Vec3::ZERO, 0.0))).id();
