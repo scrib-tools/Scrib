@@ -1,7 +1,7 @@
 # drive.py: a scripted player. It sees texts and positions, and acts only with keys and the mouse, like a person at the game.
 # The console is used to read (`nav.path`: the way over the navmesh), never to change the world.
 # Needs a dev build (`--features dev`: BRP on port 15712). Everything it writes goes to target/play/.
-import json, math, os, socket, subprocess, sys, time, urllib.request
+import json, math, os, shutil, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -70,6 +70,9 @@ def start(user_data, *args):
     """Starts the dev build on its own user data and waits until it answers."""
     os.makedirs(user_data, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
+    log = ROOT / 'bevyrrowind/target/run_dev.err.log'
+    if log.exists():  # each launch writes over it: the one before is kept beside its saves
+        shutil.copy(log, Path(user_data) / time.strftime('log-before-%H%M%S.txt'))
     env = {**os.environ, 'BEVYRROWIND_USER_DATA': str(user_data)}
     script = str(ROOT / 'bevyrrowind/tools/run_dev.ps1')
     subprocess.run(['powershell', '-File', script, *args], stdout=open(PID, 'w'), env=env)

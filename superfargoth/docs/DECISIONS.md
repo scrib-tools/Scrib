@@ -2424,3 +2424,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   root of the fall's energy, small from 1 J, large from 80 J.
 - 2026-12-22 (decided by the agents, owner to confirm) Middle-distance trees are clusters of 128 cards filled from the CPU, not one slot per tree and not
   a GPU producer.
+- 2026-12-22 (decided by the agents, owner to confirm) No dice for creatures either: a blow that touches lands, and is worth its record's damage times
+  the original's hit chance (OpenMW `getHitChance`), so a fight costs what it cost there. Off with one tunable.
