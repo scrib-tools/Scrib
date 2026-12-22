@@ -17,10 +17,12 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::*;
 use sf_crime::{CrimeSave, PlayerLaw};
 use sf_ids::{PlayerId, PlayerKey};
+use sf_interaction_bevy::InteractionTick;
 
 use crate::host::{CrimeView, ObjectLaws, StolenLedgers};
 use crate::jail::CrimeSentences;
 use crate::reports::CrimeLaw;
+use crate::walk_report::CrimeReportWalks;
 
 /// Saved player law no live host resource holds (module docs).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -69,6 +71,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
         .get_resource::<CrimeView>()
         .map(|v| v.players.iter().map(|p| (p.key, p.id)).collect())
         .unwrap_or_default();
+    let now = world.get_resource::<InteractionTick>().map_or(0, |t| t.0.0);
     let mut ledgers = BTreeMap::new();
     let mut law = CrimeLaw::default();
     let mut sentences = CrimeSentences::default();
@@ -76,7 +79,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     for (key, mut saved) in save.players {
         if let Some(id) = keys.get(&key) {
             ledgers.insert(*id, std::mem::take(&mut saved.stolen));
-            law.restore(*id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
+            law.restore(*id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports), now);
             if let Some(sentence) = saved.sentence.take() {
                 sentences.resume(*id, sentence);
             }
@@ -89,6 +92,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     world.insert_resource(law);
     world.insert_resource(sentences);
     world.insert_resource(HeldLaw(held));
+    world.insert_resource(CrimeReportWalks::loaded());
     // The loaded day is a new start: no decay for the days between the running game and the save.
     world.insert_resource(crate::decay::CrimeDecayClock::default());
     world.get_resource_or_init::<ObjectLaws>().restore(save.objects);
@@ -99,6 +103,7 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn adopt_held_law(
     view: Res<CrimeView>,
+    tick: Res<InteractionTick>,
     mut held: ResMut<HeldLaw>,
     mut ledgers: ResMut<StolenLedgers>,
     mut law: ResMut<CrimeLaw>,
@@ -114,7 +119,7 @@ pub fn adopt_held_law(
         }
         let has_law = law.ledgers_of(p.id).next().is_some() || law.reports().any(|r| r.offender == p.id);
         if (!saved.crime.is_empty() || !saved.reports.is_empty()) && !has_law {
-            law.restore(p.id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports));
+            law.restore(p.id, std::mem::take(&mut saved.crime), std::mem::take(&mut saved.reports), tick.0.0);
         }
         if !sentences.in_jail(p.id)
             && let Some(sentence) = saved.sentence.take()

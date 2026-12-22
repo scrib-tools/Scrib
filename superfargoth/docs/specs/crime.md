@@ -322,6 +322,8 @@ when it is stopped. (decided by the agents, owner to confirm):
 - *The offender leaves:* a walk begun ends `crime.report.away_s` later; else every door would be an escape. It needs no
   distances, so it also holds for a witness whose cell is gone.
 - *A witness who fights the offender* walks once the fight is over; an offender who runs from it is reported.
+- *Saves:* the open reports are saved, the walk is not: a load drops the saved directive and starts again; the timeout
+  counts from the load, since `Report::born` is in ticks no save keeps.
 - *A knocked-down witness* reports nothing. A witness under a script's or quest's order, or in company, stays.
 
 **Concern (LW-AI1, 2026-12-01).** The AI's sight climbs past Curious only toward a target someone has a concern about

@@ -228,6 +228,37 @@ fn a_walk_nobody_can_see_ends_on_the_clock_and_one_not_begun_never() {
     assert_eq!(ends(&mut app), [(1, ReportState::Delivered)]);
 }
 
+#[test]
+fn a_walk_saved_on_the_way_starts_again_after_a_load() {
+    let (mut old, ..) = scene();
+    body(&mut old, GUARD, 0.0, true);
+    run(&mut old, 10);
+    old.world_mut().resource_mut::<CrimeLaw>().reports.values_mut().for_each(|r| r.born = 900);
+    run(&mut old, 2);
+    let save = crime_save(old.world()).expect("open reports");
+    let stack = old.world().resource::<AiDirectives>().get(NEAR).expect("a stack").clone();
+    assert_eq!(stack.len(), 1, "saved in mid-walk");
+
+    let (mut app, ..) = scene();
+    body(&mut app, GUARD, 0.0, true);
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    crime_load(app.world_mut(), save);
+    run(&mut app, 2);
+    assert_eq!(walk(&app, NEAR), [at(0.0)], "one walk, not two");
+    run(&mut app, 340);
+    assert!(open(&app, 1) && open(&app, 2), "170 s after the load");
+    run(&mut app, 20);
+    assert!(!open(&app, 1) && !open(&app, 2), "180 s");
+
+    let (mut again, near_again, _) = scene();
+    body(&mut again, GUARD, 0.0, true);
+    let save = crime_save(again.world()).expect("open reports");
+    crime_load(again.world_mut(), save);
+    put(&mut again, near_again, 1.0);
+    run(&mut again, 2);
+    assert_eq!(ends(&mut again), [(1, ReportState::Delivered)]);
+}
+
 /// The robbed smith goes for the thief, who runs.
 #[test]
 fn a_witness_who_fights_the_offender_tells_once_the_offender_is_gone() {

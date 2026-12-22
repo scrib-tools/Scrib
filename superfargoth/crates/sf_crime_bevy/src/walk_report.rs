@@ -16,7 +16,8 @@
 //! - **Nobody there to see it** (the player left; the witness sleeps or streamed out): a walk already begun ends
 //!   `crime.report.away_s` later.
 //! - The walk is an `Investigate` directive (source `Reaction`, origin [`ORIGIN`]) at `crime.report.hurry` times the
-//!   witness's walk ([`AiHurry`]); it leaves the stack with the walk.
+//!   witness's walk ([`AiHurry`]); it leaves the stack with the walk. A load drops the saved ones and starts again from
+//!   the open reports, whose timeout counts from the load (`InteractionTick` is not saved).
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +33,7 @@ use sf_coords::WorldPos;
 use sf_crime::{CrimeId, JurisdictionId, Recognition, Report, ReportEvent, ReportState, ReportTarget};
 use sf_ids::{ActorKey, PlayerId};
 use sf_interaction_bevy::InteractionTick;
+use sf_records::RecordId;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, WorldspaceId};
@@ -138,9 +140,16 @@ pub struct CrimeReportWalks {
     failed: BTreeSet<(ActorKey, Goal)>,
     /// Since when nobody is there to see the walk.
     away: BTreeMap<ActorKey, u64>,
+    /// A save was loaded: the stacks may hold the walks of its session.
+    loaded: bool,
 }
 
 impl CrimeReportWalks {
+    /// After a load: nobody walks yet, and what the loaded stacks still hold of a walk is dropped on the next tick.
+    pub(crate) fn loaded() -> Self {
+        Self { loaded: true, ..Self::default() }
+    }
+
     /// The guard `witness` is walking to (`None`: it does not walk, or walks to a way out).
     #[must_use]
     pub fn guard_of(&self, witness: ActorKey) -> Option<ActorKey> {
@@ -269,6 +278,15 @@ pub fn walk_reports(
     mut stacks: Option<ResMut<AiDirectives>>,
     mut updates: MessageWriter<ReportUpdate>,
 ) {
+    if std::mem::take(&mut walks.loaded)
+        && let Some(stacks) = stacks.as_mut()
+    {
+        let ours = Some(RecordId::new(ORIGIN));
+        for stack in stacks.iter_mut() {
+            let clock = stack.clock();
+            stack.cancel_where(clock, &ModernPolicy, &mut Vec::new(), |d| d.spec.origin == ours);
+        }
+    }
     let open = q.open();
     if open.is_empty() && walks.walks.is_empty() {
         walks.failed.clear();
