@@ -110,7 +110,7 @@ The list with today's state per step: [`specs/player-chain.md`](specs/player-cha
 - [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): BG-129..131, BG-134, one more quest walked end to end, quest tracking on the HUD.
   `docs/roadmaps/dialogue-quests.md`.
 - [~] 2.8 **Crime, stealth, locks** (step 14): LW11a part 3 built 2026-12-22 (pick or probe in hand, the roll); both run in the game 2026-12-22; LW11b sweet spot built, off (`lock.by_hand`) until the owner tried it; next a locks scene, LW8 prompt,
-  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest by a guard not yet seen in the game); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
+  LW11c mastery, LW11d options; witnesses, bounty and pursuit built 2026-12-22 (arrest, pay, jail and resist seen in the game; left: BG-376, BG-378); then sneak eye, a thief's trade. `docs/roadmaps/crime.md`, `crime-locks.md` "The pick seam".
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 - [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
