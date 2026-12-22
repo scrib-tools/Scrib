@@ -13,7 +13,7 @@ use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::{
     AgentClassId, CorridorConfig, CorridorLink, Goal, LinkCosts, LinkFailRules, LinkFails, NavError,
-    PathCorridor, PathPriority, PathQuery, PathStatus, QueryFilter, RequestId, TraverseKind,
+    PathCorridor, PathPriority, PathQuery, PathStatus, PolyFlags, QueryFilter, RequestId, TraverseKind,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -226,7 +226,8 @@ impl Default for NavCorridorSettings {
 
 /// The feet and limits of a body that walks its [`NavCorridor`] without a [`Mover`] (an action character's): whoever walks it
 /// writes this before [`crate::NavSystems::Corridor`] each tick and takes it off when the walk ends. The [`MoveIntent`] is
-/// written as for a mover, and whoever steers the body reads it there.
+/// written as for a mover, and whoever steers the body reads it there. Nobody carries it over a link, so its paths keep to
+/// the ground ([`CorridorBody::crosses_links`]).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct NavBody {
     pub position: WorldPos,
@@ -295,6 +296,8 @@ pub struct NavCorridor {
     mesh_changed_since_request: bool,
     waits: Option<LinkWait>,
     fails: LinkFails,
+    /// The body does not cross links ([`CorridorBody::crosses_links`]): no path is asked over one.
+    grounded: bool,
 }
 
 impl NavCorridor {
@@ -314,6 +317,7 @@ impl NavCorridor {
             mesh_changed_since_request: false,
             waits: None,
             fails: LinkFails::default(),
+            grounded: false,
         }
     }
 
@@ -410,6 +414,9 @@ impl NavCorridor {
     /// The actor's filter with what links cost it now.
     fn query_filter(&self, settings: &NavCorridorSettings) -> QueryFilter {
         let mut f = self.filter.clone();
+        if self.grounded {
+            f.exclude |= PolyFlags::LINK;
+        }
         if f.uses_links() {
             for kind in TraverseKind::ALL {
                 f.links.set_kind(kind, f.links.of_kind(kind) + settings.link_costs.of_kind(kind));
@@ -417,6 +424,23 @@ impl NavCorridor {
             self.fails.add_to(&mut f.links, &settings.link_fails);
         }
         f
+    }
+
+    /// Whether the body crosses links from now on. One that no longer does leaves the link it waits at, and a way that may
+    /// lead over one: it asks for another.
+    fn set_grounded(&mut self, grounded: bool, queries: &mut NavQueries) {
+        if self.grounded == grounded {
+            return;
+        }
+        self.grounded = grounded;
+        if grounded && self.filter.uses_links() {
+            self.waits = None;
+            self.corridor = None;
+            self.failed = None;
+            if let Some(id) = self.pending.take() {
+                queries.cancel(id);
+            }
+        }
     }
 
     /// Queues a path from `from` to the goal, replacing the actor's other requests.
@@ -524,9 +548,9 @@ fn drive_corridors(
     let dt = ctrl.map_or(raw_dt, |c| raw_dt.min(c.max_dt));
 
     for (body, mut intent, mut nav, dormant, held) in &mut movers {
-        let (position, params) = match body {
-            (Some(m), _) => (m.loco.position, &m.params),
-            (None, Some(b)) => (b.position, &b.params),
+        let (position, params, crosses_links) = match body {
+            (Some(m), _) => (m.loco.position, &m.params, true),
+            (None, Some(b)) => (b.position, &b.params, false),
             (None, None) => unreachable!("`AnyOf` matches at least one"),
         };
         if mesh_changed && !nav.mesh_changed_since_request {
@@ -536,6 +560,7 @@ fn drive_corridors(
             position,
             params,
             inactive: dormant || held,
+            crosses_links,
         };
         let out =
             step_corridor(&body, &mut nav, dt, &settings, &*meshes.0, queries, debug_paths.as_deref_mut());
@@ -552,6 +577,9 @@ pub struct CorridorBody<'a> {
     pub params: &'a MoverParams,
     /// Asleep or held by another owner: nothing is steered or asked.
     pub inactive: bool,
+    /// Somebody takes this body over the links its filter lets it use ([`NavCorridor::at_link`]). If not, its paths keep to
+    /// the ground, whatever the filter says.
+    pub crosses_links: bool,
 }
 
 /// Steps one corridor by a tick: what its body should do, `None` to leave the body's intent alone.
@@ -567,6 +595,7 @@ pub fn step_corridor(
 ) -> Option<LocomotionIntent> {
     const IDLE: Option<LocomotionIntent> = Some(LocomotionIntent::IDLE);
     nav.fails.tick(dt);
+    nav.set_grounded(!body.crosses_links, queries);
     if !settle_link(nav, backend, queries, settings) {
         return if body.inactive { None } else { IDLE };
     }

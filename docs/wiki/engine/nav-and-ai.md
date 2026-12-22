@@ -308,7 +308,9 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   ai.nav.link.enabled=true`. No walker's query opts in (`QueryFilter::with_links`) yet.
 - Crossing a link (`sf_nav_bevy/src/corridor.rs` `at_link` / `answer_link`, `sf_ai_bevy/src/link_cross.rs`): the corridor
   holds at the link's start, the operator drives an action body over by commands and its own move rules, one body at a
-  ledge at a time. Framework only: the game does not add `LinkCrossPlugin` yet (nav.md "Links").
+  ledge at a time. Framework only: the game does not add `LinkCrossPlugin` yet (nav.md "Links"). A body nobody takes over
+  links (`CorridorBody::crosses_links` false: every `NavBody`, a fighter that follows or leads) gets paths on the ground only,
+  whatever its filter says, and leaves a link it waits at.
 One anchor (the player), humanoid class only, synchronous store reads: portals and the large class wait for
 NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight
