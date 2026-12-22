@@ -51,8 +51,8 @@ impl Default for WornSettings {
 pub struct Enchantments(pub Arc<BTreeMap<RecordId, MwEnchantment>>);
 
 /// On the effects layer ([`crate::effects::add`] calls it).
-pub(crate) fn add(app: &mut App, db: &RecordDb, fx: &MwEffects, gmst: &MwEffectGmst) {
-    let (table, _) = mw_effects::enchantments(fx, gmst, &EnchantGmst::from_db(db).0, db);
+pub(crate) fn add(app: &mut App, db: &RecordDb, fx: &MwEffects, gmst: MwEffectGmst) {
+    let (table, _) = mw_effects::enchantments(fx, &gmst, &EnchantGmst::from_db(db).0, db);
     app.insert_resource(Enchantments(Arc::new(table)))
         .init_resource::<WornSettings>()
         .register_tunables(TUNABLES)

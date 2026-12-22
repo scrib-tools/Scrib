@@ -99,7 +99,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
     if !app.is_plugin_added::<SfEffectsPlugin>() {
         app.add_plugins(SfEffectsPlugin);
     }
-    crate::worn::add(app, db, &fx, &gmst);
+    crate::worn::add(app, db, &fx, gmst);
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
         .insert_resource(SourceTableRes(Arc::new(sources)))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
