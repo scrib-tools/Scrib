@@ -8,17 +8,16 @@ use sf_camera_bevy::PlayerCamera;
 use sf_interaction_bevy::Lights;
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
-use sf_ui_bevy::SfUiPlugin;
 use sf_world::PlacementId;
 
 use crate::usable::Usables;
-use crate::{ActiveLevel, Feel, Player, Prompt};
+use crate::{ActiveLevel, Feel, HudPlugin, Player};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
 const SUMMER_DAY: f64 = 172.0; // tunables: const (the sky's date; a level format field if one is ever needed)
 
-/// Draws the sample. Needs `DefaultPlugins` and [`crate::SamplePlugin`], added before it.
+/// Draws the sample. Needs [`crate::Content::styles`], `DefaultPlugins` and [`crate::SamplePlugin`], added before it.
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
@@ -27,9 +26,9 @@ impl Plugin for ViewPlugin {
         let hour = app.world().resource::<ActiveLevel>().0.hour.unwrap_or(DEFAULT_HOUR);
         let mut clock = GameClock::at(SUMMER_DAY, hour, settings.calendar.day_ms());
         clock.paused = true;
-        app.add_plugins((SfUiPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
-            .add_systems(PostStartup, (draw_level, sky_camera, prompt_line))
-            .add_systems(Update, (draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)), show_prompt.run_if(resource_changed::<Prompt>)))
+        app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
+            .add_systems(PostStartup, (draw_level, sky_camera))
+            .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>), hold_cursor));
     }
 }
@@ -82,21 +81,6 @@ fn draw_lights(
             let place = Transform::from_translation(at.rotation.inverse() * (light.at - at.translation));
             commands.entity(entity).with_child((PointLight { color, intensity, range: light.light.radius_m, ..default() }, place));
         }
-    }
-}
-
-#[derive(Component)]
-struct PromptLine;
-
-/// Where the prompt stands: low in the middle, in the engine's default font.
-fn prompt_line(mut commands: Commands) {
-    let row = Node { position_type: PositionType::Absolute, width: percent(100), bottom: percent(20), justify_content: JustifyContent::Center, ..default() };
-    commands.spawn((row, children![(PromptLine, Text::default(), TextShadow::default())]));
-}
-
-fn show_prompt(prompt: Res<Prompt>, mut lines: Query<&mut Text, With<PromptLine>>) {
-    for mut line in &mut lines {
-        line.0 = prompt.0.clone().unwrap_or_default();
     }
 }
 

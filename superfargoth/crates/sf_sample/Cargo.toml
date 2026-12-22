@@ -39,7 +39,9 @@ sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
-sf_vfs.workspace = true
+sf_ui_css.workspace = true
+sf_ui_screens.workspace = true
+sf_vfs = { workspace = true, features = ["bevy"] }
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 toml.workspace = true

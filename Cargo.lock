@@ -9625,6 +9625,8 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
+ "sf_ui_css",
+ "sf_ui_screens",
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",

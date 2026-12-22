@@ -3,17 +3,23 @@
 use std::time::Duration;
 
 use bevy::MinimalPlugins;
+use bevy::image::TextureAtlasPlugin;
 use bevy::input::InputPlugin;
+use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::*;
+use bevy::text::TextPlugin;
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::UiPlugin;
 use sf_action_bevy::{ActionBody, TICK_HZ};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::Lights;
 use sf_level::Level;
 use sf_records::{RecordFormat, apply_record_file};
-use sf_sample::{BASE, Content, Feel, Player, Prompt, SamplePlugin, TUNABLES};
+use sf_sample::{BASE, Content, Feel, HudPlugin, Player, SamplePlugin, TUNABLES};
 use sf_tunables::SetBy;
 use sf_tunables_bevy::{SetTunable, Tunables};
+use sf_ui_css::UiCssReport;
+use sf_ui_screens::hud::HudParts;
 
 /// Feet this close to the ground's height stand on it, m.
 const REST: f32 = 0.02;
@@ -21,18 +27,22 @@ const REST: f32 = 0.02;
 struct Run {
     app: App,
     player: Entity,
+    hud: Option<Entity>,
 }
 
 impl Run {
     fn new(content: Content) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin, InputPlugin, SamplePlugin::new(content).expect("the files are sound")))
+        app.add_plugins((content.styles(), MinimalPlugins, TransformPlugin, InputPlugin))
+            .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
+            .add_plugins((SamplePlugin::new(content).expect("the files are sound"), HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
         app.finish();
         app.cleanup();
         app.update();
         let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).expect("one player");
-        Self { app, player }
+        let hud = app.world_mut().query_filtered::<Entity, With<HudParts>>().single(app.world()).ok();
+        Self { app, player, hud }
     }
 
     fn start() -> Self {
@@ -84,8 +94,13 @@ impl Run {
         self.frames(5);
     }
 
-    fn prompt(&self) -> Option<&str> {
-        self.app.world().resource::<Prompt>().0.as_deref()
+    /// The key and the verb the HUD shows, `None` while it shows no prompt.
+    fn prompt(&self) -> Option<(&str, &str)> {
+        let world = self.app.world();
+        let hud = self.hud.and_then(|root| world.get::<HudParts>(root)).expect("the HUD is open");
+        let text = |part: Entity| world.get::<Text>(part).map_or("", |t| t.0.as_str());
+        let shown = world.get::<Node>(hud.prompt()).is_some_and(|n| n.display != Display::None);
+        shown.then(|| (text(hud.prompt_glyph()), text(hud.prompt_text())))
     }
 
     /// Whether each lamp is on, by its place west to east.
@@ -204,11 +219,11 @@ fn the_lamp_of_the_level_is_walked_to_and_turned_on_and_off() {
     // It stands two metres to the left, three ahead.
     assert!(run.until(&[KeyCode::KeyW, KeyCode::CapsLock], 240, |r| r.feet().z < 5.2), "it walks up: {}", run.feet());
     assert!(run.until(&[KeyCode::KeyA, KeyCode::CapsLock], 240, |r| r.prompt().is_some()), "no prompt at {}", run.feet());
-    assert_eq!(run.prompt(), Some("[E] Turn on"));
+    assert_eq!(run.prompt(), Some(("E", "Turn on")));
     run.tap(KeyCode::KeyE);
-    assert_eq!((run.prompt(), run.lamps()), (Some("[E] Turn off"), vec![true]));
+    assert_eq!((run.prompt(), run.lamps()), (Some(("E", "Turn off")), vec![true]));
     run.tap(KeyCode::KeyE);
-    assert_eq!((run.prompt(), run.lamps()), (Some("[E] Turn on"), vec![false]));
+    assert_eq!((run.prompt(), run.lamps()), (Some(("E", "Turn on")), vec![false]));
     // Turned round on the spot, it is still in reach and no longer in front.
     run.until(&[KeyCode::KeyD], 12, |_| false);
     assert_eq!(run.prompt(), None, "facing away at {}", run.feet());
@@ -239,9 +254,25 @@ fn a_new_kind_is_a_record_and_the_prompt_names_the_bound_key() {
         content.controls = toml::from_str(&bound).expect("the controls parse");
     });
     assert!(run.until(&[KeyCode::KeyW], 120, |r| r.prompt().is_some()), "no prompt at {}", run.feet());
-    assert_eq!(run.prompt(), Some("[F] Turn off"));
+    assert_eq!(run.prompt(), Some(("F", "Turn off")));
     run.tap(KeyCode::KeyE);
     assert_eq!(run.lamps(), [false, true], "E is not bound");
     run.tap(KeyCode::KeyF);
     assert_eq!((run.lamps(), run.prompt()), (vec![false, false], None), "it has no verb to light it again");
+}
+
+#[test]
+fn the_theme_colours_the_prompt() {
+    let mut run = Run::start();
+    let hud = run.hud.and_then(|root| run.app.world().get::<HudParts>(root)).expect("the HUD is open").prompt_glyph();
+    let key = Color::srgb_u8(255, 200, 90);
+    assert!(BASE.text("assets/ui/theme.css").contains("--key: rgb(255, 200, 90)"));
+    // The sheet loads on another thread.
+    let coloured = (0..500).any(|_| {
+        run.frames(1);
+        std::thread::sleep(Duration::from_millis(1));
+        run.app.world().get::<TextColor>(hud).is_some_and(|c| c.0.to_srgba().to_u8_array() == key.to_srgba().to_u8_array())
+    });
+    let issues = &run.app.world().resource::<UiCssReport>().issues;
+    assert!(coloured && issues.is_empty(), "{issues:?}");
 }

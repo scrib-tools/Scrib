@@ -1,11 +1,12 @@
 //! The engine's plain starter sample (spec: `superfargoth/docs/specs/sample.md`).
 //!
 //! [`SamplePlugin`] is the whole game without a window: the level's colliders, one character on the engine's
-//! chooser and mover, and the engine's third-person camera. [`ViewPlugin`] draws it. The level, the speeds and
+//! chooser and mover, and the engine's third-person camera. [`ViewPlugin`] draws it, with the engine's HUD ([`HudPlugin`]). The level, the speeds and
 //! the keys are text files under `base/` ([`Content`]).
 
 mod content;
 mod controls;
+mod hud;
 mod tunables;
 mod usable;
 mod view;
@@ -24,13 +25,13 @@ use sf_level::{Level, Spawn};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsFocus, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
-use sf_ui_bevy::{UiKeymap, UiLocalizer};
+use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 pub use content::{BASE, Content};
+pub use hud::HudPlugin;
 pub use tunables::{Feel, TUNABLES};
-pub use usable::Prompt;
 pub use view::ViewPlugin;
 
 /// The spawn the character starts at.
@@ -78,7 +79,7 @@ impl Plugin for SamplePlugin {
             warn!("{refused}");
         }
         usable::add(app, &content);
-        app.insert_resource(UiLocalizer(content.strings));
+        app.insert_resource(UiLocalizer(content.strings)).insert_resource(UiRegistryRes(content.screens));
         app.insert_resource(ActiveWorldspace(Some(WorldspaceId::new(&content.level.name))))
             .insert_resource(ActiveLevel(content.level))
             .insert_resource(content.rules)

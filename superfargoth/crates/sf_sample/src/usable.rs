@@ -1,4 +1,4 @@
-//! Objects to use: which of them the player faces, the key, and the prompt. What a use does is the engine's
+//! Objects to use: which of them the player faces, the key, and the prompt for the HUD. What a use does is the engine's
 //! (`sf_interaction_bevy`); which objects there are is the level's `interact` and `records/objects.ron`.
 
 use bevy::prelude::*;
@@ -17,8 +17,8 @@ use sf_level::Level;
 use sf_physics::{BodyId, Layer};
 use sf_physics_bevy::Physics;
 use sf_script_bevy::{PLAYER, ScriptsPlugin};
-use sf_ui::{Device, FluentArgs};
-use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap, UiLocalizer};
+use sf_ui_bevy::UiLocalizer;
+use sf_ui_screens::{HudView, ScreenSystems, UsePrompt};
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
@@ -26,10 +26,6 @@ use crate::{Content, Feel, controls};
 
 /// The state tag the engine keeps on a light that is on; records test it in `requires`.
 const LIT: &str = "lit"; // content: code (the engine's light state)
-
-/// The line that tells the player what the key does now; `None` with nothing to use.
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Prompt(pub Option<String>);
 
 /// A level object that names a kind (`interact`).
 pub(crate) struct Usable {
@@ -85,10 +81,10 @@ pub(crate) fn add(app: &mut App, content: &Content) {
     }
     sf_level_bevy::points::add(app, &content.level);
     app.insert_resource(Usables::new(&content.level))
-        .init_resource::<Prompt>()
+        .init_resource::<HudView>()
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, press.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
-        .add_systems(Update, prompt.after(ActivationSystems::Default));
+        .add_systems(Update, prompt.after(ActivationSystems::Default).before(ScreenSystems::Sync));
 }
 
 /// How well `u` can be used from here, and its nearest point; `None` out of reach or not in front.
@@ -148,27 +144,17 @@ fn press(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, mut out: Messa
     out.write_batch(users.iter().filter_map(|u| focus.get(u.user)?.gesture_command(u.user, u.actor)));
 }
 
-fn prompt(
-    focus: Res<PlayerFocus>,
-    users: Query<&InteractionUser>,
-    data: Res<InteractionData>,
-    keymap: Res<UiKeymap>,
-    strings: Res<UiLocalizer>,
-    (mode, family): (Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
-    mut shown: ResMut<Prompt>,
-) {
-    let line = users.iter().find_map(|u| {
+fn prompt(focus: Res<PlayerFocus>, users: Query<&InteractionUser>, data: Res<InteractionData>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+    let prompt = users.iter().find_map(|u| {
         let state = focus.get(u.user)?;
         let verb = state.verbs().get(state.slots().primary?)?.verb;
         let words = data.vocabulary();
         let key = format!("verb-{}", words.verb_name(verb)?);
         let verb = strings.0.text(&key).or_else(|| words.label(verb).map(str::to_owned))?;
-        let device = mode.as_ref().map_or(Device::default(), |m| m.0);
-        let glyph = keymap.0.glyph(&controls::use_action(), device, family.as_ref().map(|f| f.0).unwrap_or_default())?;
-        let mut args = FluentArgs::new();
-        args.set("key", glyph.label);
-        args.set("verb", verb);
-        Some(strings.0.format("use-prompt", Some(&args)).into_owned())
+        // The action layer has no say here: a press always reaches `press`.
+        Some(UsePrompt { verb, ready: true, action: Some(controls::use_action()), ..UsePrompt::default() })
     });
-    shown.set_if_neq(Prompt(line));
+    if hud.prompt != prompt {
+        hud.prompt = prompt;
+    }
 }
