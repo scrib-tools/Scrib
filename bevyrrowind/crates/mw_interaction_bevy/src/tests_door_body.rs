@@ -1,4 +1,4 @@
-//! Headless tests of `door_body`: an opened swing door turns its kinematic body and its pivot, a
+//! Headless tests of the shell's `door_body` on real placements: an opened swing door turns its kinematic body and its pivot, a
 //! restored rest snaps both (also for a body inserted later), and without physics the pivot
 //! follows the shell. Wiring checks with loose tolerances (look and feel: sanity only).
 
@@ -14,7 +14,8 @@ use glam::Quat;
 use sf_controller::{CollisionBuilder, StaticShape, SurfaceId};
 use sf_coords::WorldTransform;
 use sf_interaction::{DOOR_STATE_OWNER, DoorState, VERB_OPEN};
-use sf_interaction_bevy::{DoorMoved, DoorRest, Doors, InteractionSettings, UseApproved};
+use sf_interaction_bevy::door_body::leaf_pose;
+use sf_interaction_bevy::{DoorMoved, DoorPivots, DoorRest, Doors, InteractionSettings, UseApproved};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyId, BodyKind, Layer, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsHook, PhysicsPlugin, PhysicsShapeSource, PhysicsStreaming};
 use sf_script_bevy::sf_script::{Handle, ScriptRuntime};
@@ -23,8 +24,7 @@ use sf_tunables_bevy::TunablesPlugin;
 use sf_world::IndexedPlacement;
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
-use crate::door::{DoorHook, DoorPivots};
-use crate::door_body::leaf_pose;
+use crate::door::DoorHook;
 use crate::tests::{Nothing, tick};
 use crate::tests_door::{DOOR, door, residency, spawn, ws};
 use crate::{FurnitureDefs, add_with_defs};
