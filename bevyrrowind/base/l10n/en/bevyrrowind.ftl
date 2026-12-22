@@ -579,6 +579,13 @@ magic-on-self = on yourself
 magic-on-touch = on touch
 magic-on-target = on a target
 
+# An item's magic in its description: how it is cast, then the effects (magic-effect-*)
+item-magic-once = Cast once, then used up
+item-magic-strike = Cast when it strikes
+item-magic-use = Cast when used
+item-magic-constant = Works while worn
+item-magic-charge = { $how }, charge { $charge }
+
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.

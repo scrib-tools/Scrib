@@ -41,8 +41,15 @@ fn playing() -> App {
 
 /// As [`playing`], with a bag, items cast by hand allowed, and where the player stands.
 fn with_a_bag() -> (App, Entity) {
+    with_a_bag_of(|_| {})
+}
+
+/// As [`with_a_bag`], with `more` records.
+pub(crate) fn with_a_bag_of(more: impl FnOnce(&mut sf_records::RecordDb)) -> (App, Entity) {
     let mut db = magic_db([]);
-    items_tests::define_items(Arc::get_mut(&mut db).expect("not shared yet"));
+    let records = Arc::get_mut(&mut db).expect("not shared yet");
+    items_tests::define_items(records);
+    more(records);
     let mut app = playing_over(db.clone());
     items_tests::add_bag(&mut app, db);
     items_tests::switch(&mut app, true);

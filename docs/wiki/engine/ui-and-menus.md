@@ -120,6 +120,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   (the sheet's `Role::CarryCapacity`); carried = every piece in the bag (`mw_rpg_bevy::stats::feed_carried` -> `Inputs::carried`).
   In play the body's `ActionMoveLimit` (`mw_player_bevy/src/encumbrance.rs`, rule `mw_combat::load::LoadParams::move_limit`,
   tunables `inventory.load.*`) refuses Sprint, scales speed and sprint/jump stamina (inventory.md "Weight").
+- **An item's magic** (`mw_rpg_bevy/src/item_magic.rs`): `ItemMagic::over(&catalog)` adds how it is cast, charge left of full and the effects
+  to `ItemInfo::line` (several lines) in every window that lists items; words from the magic window's `Page::item`. A new item window wraps its catalog too.
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
   item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
   trade windows keep the window cells and the same tabs without Equipped.

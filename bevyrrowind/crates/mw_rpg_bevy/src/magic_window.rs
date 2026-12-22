@@ -16,13 +16,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
-use mw_effects::{MwEffects, effect_label, flag};
+use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
 use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
-use sf_rpg::StackId;
+use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -30,7 +30,7 @@ use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, Shee
 use tes3::esp::Spell;
 
 use crate::cast::bolts::BoltSettings;
-use crate::cast::items::{CastItem, CastItems, PickItem, wear_picked};
+use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
 use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
@@ -282,37 +282,61 @@ impl Page<'_> {
             _ => None,
         };
         let why = idle(def, self.defs, self.bolts).or(refused);
-        SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(&def.effects, why, false).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
     /// The row of an item cast by hand, refused for `refused`.
     fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> SheetRow {
         let effects = &item.magic.source.effects;
-        // Rounded down: one short of a use reads as short of it.
-        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
         let value = match item.charge() {
-            Some(left) => say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(item.magic.max_charge))]),
+            Some(left) => self.charge(left, item.magic.max_charge),
             None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
-        SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(effects, why, false).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
-    /// `why` it is quiet, then a line per effect.
-    fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
+    /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
+    fn charge(&self, left: f32, full: f32) -> String {
+        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
+        say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
+    }
+
+    /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
+    /// when it keeps one, then a line per effect. What it does while worn has no time and nobody it is cast on (`OpenMW`
+    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`).
+    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs) -> String {
+        let how = match magic.trigger {
+            EnchantTrigger::Once => "item-magic-once",
+            EnchantTrigger::OnStrike => "item-magic-strike",
+            EnchantTrigger::OnUse => "item-magic-use",
+            EnchantTrigger::Constant => "item-magic-constant",
+        };
+        let mut how = say(self.l, how, &[]);
+        if let Some(left) = charge_of(magic, attrs) {
+            how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
+        }
+        let effects = &magic.source.effects;
+        let why = nothing(effects, self.defs).then_some("magic-no-effect");
+        let lines = self.lines(effects, why, magic.trigger == EnchantTrigger::Constant);
+        std::iter::once(how).chain(lines).collect::<Vec<_>>().join("\n")
+    }
+
+    /// `why` it is quiet, then a line per effect. `worn`: they last while the item is on.
+    fn lines(&self, effects: &[EffectEntry], why: Option<&str>, worn: bool) -> Vec<String> {
         let nothing = nothing(effects, self.defs);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing))).collect()
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, worn))).collect()
     }
 
     /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
     /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(&def.effects, None).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, None, false).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
-    /// that nothing comes of the spell.
-    fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
+    /// that nothing comes of the spell. `worn`: no time and nobody to name.
+    fn effect(&self, e: &EffectEntry, all_nothing: bool, worn: bool) -> String {
         let info = self.fx.info_by_key(&e.effect);
         let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
         // The label's own key means the game has no text for it.
@@ -341,6 +365,9 @@ impl Page<'_> {
                 say(self.l, "magic-effect-points", &[("points", number(high))])
             });
         }
+        if worn {
+            return parts.join(", ");
+        }
         if has(flag::NO_DURATION) && e.duration > 0.0 {
             parts.push(say(self.l, "magic-effect-seconds", &[("seconds", number(e.duration))]));
         }
@@ -359,4 +386,4 @@ impl Page<'_> {
 
 #[cfg(test)]
 #[path = "magic_window_tests.rs"]
-mod tests;
+pub(crate) mod tests;

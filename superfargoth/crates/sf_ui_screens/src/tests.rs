@@ -1213,6 +1213,7 @@ fn inventory_tooltip_follows_focus_with_comparison() {
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
+    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
     assert!(text.contains("damage"), "{text}");
 }
 

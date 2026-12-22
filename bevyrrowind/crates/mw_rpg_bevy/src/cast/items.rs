@@ -31,7 +31,7 @@ use mw_rpg::ATTR_CHARGE;
 use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp, GameMinutes, ItemKey, RollSeed};
 use sf_effects_bevy::{EffectClock, EffectCommand, EffectMessage, EffectSystems};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{AttrValue, EquipRules, InventoryError, ItemStack, Loadout, PlayerId, StackId};
+use sf_rpg::{AttrValue, Attrs, EquipRules, InventoryError, ItemStack, Loadout, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -143,7 +143,7 @@ pub(crate) struct CastItem<'a> {
 impl CastItem<'_> {
     /// The charge left; `None`: it keeps none and is used up instead.
     pub fn charge(&self) -> Option<f32> {
-        (self.magic.trigger != EnchantTrigger::Once).then(|| charge_left(&self.stack.attrs).unwrap_or(self.magic.max_charge))
+        charge_of(self.magic, &self.stack.attrs)
     }
 }
 
@@ -181,8 +181,13 @@ impl CastItems<'_> {
 }
 
 /// The enchantment of `item`, mapped.
-pub(super) fn magic_of<'a>(db: &RecordDb, table: &'a BTreeMap<RecordId, MwEnchantment>, item: &RecordId) -> Option<&'a MwEnchantment> {
+pub(crate) fn magic_of<'a>(db: &RecordDb, table: &'a BTreeMap<RecordId, MwEnchantment>, item: &RecordId) -> Option<&'a MwEnchantment> {
     table.get(&mw_effects::item_enchantment(db, item)?)
+}
+
+/// The charge left in a piece with `attrs`; `None`: this magic keeps none (used up at once, or on while worn).
+pub(crate) fn charge_of(magic: &MwEnchantment, attrs: &Attrs) -> Option<f32> {
+    matches!(magic.trigger, EnchantTrigger::OnStrike | EnchantTrigger::OnUse).then(|| charge_left(attrs).unwrap_or(magic.max_charge))
 }
 
 /// The name of an item that can carry an enchantment.
