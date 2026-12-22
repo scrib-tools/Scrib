@@ -16,11 +16,12 @@ pub struct QueryFilter {
 }
 
 impl Default for QueryFilter {
-    /// Detour's default: every flag included, none excluded, every area costs 1.
+    /// Every flag included, only off-mesh links excluded, every area costs 1 (Detour's default,
+    /// less the links: [`QueryFilter::with_links`]).
     fn default() -> Self {
         Self {
             include: PolyFlags::all(),
-            exclude: PolyFlags::empty(),
+            exclude: PolyFlags::LINK,
             area_cost: [1.0; MAX_AREAS],
         }
     }
@@ -31,7 +32,7 @@ impl QueryFilter {
     /// included, [`PolyFlags::DISABLED`] excluded.
     pub fn for_class(table: &AreaTable, class: AgentClassId) -> Self {
         let mut f = Self {
-            exclude: PolyFlags::DISABLED,
+            exclude: PolyFlags::DISABLED | PolyFlags::LINK,
             ..Self::default()
         };
         for a in table.iter() {
@@ -47,6 +48,13 @@ impl QueryFilter {
             f.exclude |= PolyFlags::SWIM;
         }
         f
+    }
+
+    /// Lets the query route over off-mesh links: only for a mover that can cross them.
+    #[must_use]
+    pub fn with_links(mut self) -> Self {
+        self.exclude -= PolyFlags::LINK;
+        self
     }
 
     #[must_use]

@@ -9,8 +9,8 @@ use sf_world::{Location, WorldspaceId};
 use thiserror::Error;
 
 use crate::{
-    AgentClass, AgentClassId, AreaId, AreaTable, JobState, NavPoint, NavRay, PathJob, PathQuery,
-    PathResult, PolyRef, PolyState, QueryFilter, SliceBudget, TileKey, TileRef,
+    AgentClass, AgentClassId, AreaId, AreaTable, BakedLink, JobState, LinkReport, NavPoint, NavRay,
+    PathJob, PathQuery, PathResult, PolyRef, PolyState, QueryFilter, SliceBudget, TileKey, TileRef,
 };
 
 #[derive(Clone, Debug, PartialEq, Error)]
@@ -121,6 +121,19 @@ impl BuildConfig {
     #[allow(clippy::cast_precision_loss, reason = "a small cell count")]
     pub fn border(&self) -> f32 {
         self.border_cells() as f32 * self.cell_size
+    }
+
+    /// How far past the tile's edges its input must reach: the border, plus as far as a link of
+    /// this class can land.
+    pub fn input_margin(&self) -> f32 {
+        let l = &self.class.links;
+        if l.is_none() {
+            return self.border();
+        }
+        let e = &l.envelope;
+        // Off the wall, across the widest crossing, and a body to land with.
+        let cross = e.max_jump_gap.max(e.vault_room).max(e.vault_depth);
+        self.border() + cross + 4.0 * (self.class.radius + 2.0 * self.cell_size)
     }
 
     pub fn validate(&self) -> Result<(), NavError> {
@@ -315,6 +328,8 @@ pub struct BlobTile {
     /// Region-local meters, Y up.
     pub verts: Vec<Vec3>,
     pub polys: Vec<BlobPoly>,
+    /// Its off-mesh links (not in `polys`; the backend numbers their polygons after them).
+    pub links: Vec<BakedLink>,
 }
 
 /// Constrained movement along the navmesh surface ([`NavBackend::move_along_surface`], Detour
@@ -341,6 +356,24 @@ pub trait NavBackend: Send + Sync {
         cfg: &BuildConfig,
         areas: &AreaTable,
     ) -> Result<Vec<u8>, NavError>;
+
+    /// Runs the tile's link generation again and says what it found and refused (debug draw,
+    /// counts; off the frame).
+    fn link_report(
+        &self,
+        input: &TileInput,
+        cfg: &BuildConfig,
+        areas: &AreaTable,
+    ) -> Result<LinkReport, NavError> {
+        let _ = (input, cfg, areas);
+        Err(NavError::Unsupported("link_report"))
+    }
+
+    /// The off-mesh link a path's polygon is; `None` for ground.
+    fn poly_link(&self, poly: PolyRef) -> Option<BakedLink> {
+        let _ = poly;
+        None
+    }
 
     /// Decodes a tile blob from [`NavBackend::build_tile`] without making it resident (bake side:
     /// door polygons and the coarse graph's border nodes, nav.md "Bake").

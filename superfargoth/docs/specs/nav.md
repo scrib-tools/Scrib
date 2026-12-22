@@ -482,6 +482,13 @@ gap from the launch arc), no nav-only numbers; they enter the tile input hash. I
 `ai.nav.link.dedupe_m` = dropped; `ai.nav.link.max_per_tile` keeps the earliest. **Tests** (synthetic ledges): exact
 links for each limit ± 1 cm per class, a blocked landing, a straight ledge, permuted input, a rebuilt tile.
 
+**As built, NV9b part 1** (decided by the agents, owner to confirm): `sf_nav::links` (envelope, rules, refusals),
+`sf_nav_recast::links` (generator), `AgentClass::links` (in the tile's input hash). Each link is one way, owned by the
+tile of its start. Method from navmesh-rs `bake::links` (vendored 0.2.6) and DotRecast `DtJumpLinkBuilder`; own code because
+the first measures in voxels, has no vault, lower limits or refusal reasons. Limits are measured on the triangles.
+Queries exclude `PolyFlags::LINK` unless `with_links()`. **No class has an envelope yet**: deriving it, the tunables and
+the game's classes are left.
+
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
 

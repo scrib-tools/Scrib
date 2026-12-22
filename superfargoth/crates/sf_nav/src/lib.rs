@@ -44,6 +44,7 @@ pub mod baked;
 pub mod corridor;
 pub mod filter;
 pub mod grid;
+pub mod links;
 pub mod portal_query;
 pub mod query;
 pub mod ring;
@@ -66,6 +67,7 @@ pub use corridor::{
 };
 pub use filter::QueryFilter;
 pub use grid::{GridBackend, GridCell, GridConfig};
+pub use links::{BakedLink, LinkRefusal, LinkReport, LinkRules, TraverseEnvelope};
 pub use portal_query::{Los, LosProvider, PathRules, PortalLinks, PortalPath, map, map_direction};
 pub use query::{
     DEFAULT_EXTENT, Goal, JobState, NavRay, PathJob, PathQuery, PathResult, PathStatus, SliceBudget,

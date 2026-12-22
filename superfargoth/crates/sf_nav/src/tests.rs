@@ -182,6 +182,7 @@ fn area_costs_per_class_change_the_route() {
         max_climb: 0.5,
         max_slope_deg: 45.0,
         can_swim: false,
+        links: LinkRules::NONE,
     };
     let q = PathQuery::new(
         L,
@@ -565,6 +566,7 @@ fn build_tile_from_triangles() {
         max_climb: 0.5,
         max_slope_deg: 45.0,
         can_swim: true,
+        links: LinkRules::NONE,
     };
     let cfg = BuildConfig {
         class,
@@ -767,6 +769,7 @@ fn serde_round_trips() {
         max_climb: 0.6,
         max_slope_deg: 40.0,
         can_swim: false,
+        links: LinkRules::NONE,
     };
     round_trip(&class, true);
     round_trip(&table(), true);

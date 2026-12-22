@@ -327,7 +327,7 @@ impl Step for TilesStep {
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let (key, cfg) = self.cfg(subject)?;
-        let (size, border) = (cfg.tile_size(), cfg.border());
+        let (size, border) = (cfg.tile_size(), cfg.input_margin());
         #[allow(clippy::cast_precision_loss, reason = "tile indices are small")]
         let lo = Vec2::new(key.x as f32 * size, key.z as f32 * size);
         let bounds = NavTileBounds {
