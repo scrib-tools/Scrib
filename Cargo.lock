@@ -9547,10 +9547,12 @@ dependencies = [
  "bevy_core_pipeline",
  "bevy_ecs",
  "bevy_image",
+ "bevy_light",
  "bevy_math",
  "bevy_pbr",
  "bevy_render",
  "bevy_shader",
+ "bevy_transform",
  "workspace-hack",
 ]
 
