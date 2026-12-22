@@ -104,3 +104,25 @@ fn first_person_aiming_only_narrows_the_view() {
     camera_mut(&mut app, cam).set_view(ViewChoice::ThirdPerson);
     assert!(camera(&app, cam).fov_widening().abs() < 1e-6, "cut with the view");
 }
+
+/// On the lens: narrower than the player's own field of view while aiming, and exactly that one again after.
+#[cfg(feature = "projection")]
+#[test]
+fn first_person_aiming_narrows_the_players_own_field_of_view_and_gives_it_back() {
+    use bevy_camera::{PerspectiveProjection, Projection};
+    let mut app = app(60);
+    let (_, cam) = spawn_at(&mut app, "open");
+    app.world_mut().entity_mut(cam).insert(Projection::Perspective(PerspectiveProjection::default()));
+    camera_mut(&mut app, cam).set_view(ViewChoice::FirstPerson);
+    camera_mut(&mut app, cam).settings.fov_world = 85.0;
+    let own = 85f32.to_radians();
+    for (stage, share) in [(AimStage::Off, 0.0), (AimStage::Aim, -AimParams::default().narrow), (AimStage::Off, 0.0)] {
+        camera_mut(&mut app, cam).aim = stage;
+        run(&mut app, 120);
+        let Some(Projection::Perspective(p)) = app.world().get::<Projection>(cam) else { panic!("a perspective") };
+        assert!((p.fov - sf_camera::feel::widened(own, share)).abs() < 1e-6, "{stage:?}: {}", p.fov);
+        if stage == AimStage::Off {
+            assert_eq!(p.fov.to_bits(), own.to_bits());
+        }
+    }
+}
