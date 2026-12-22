@@ -97,6 +97,9 @@ pub struct BackdropDef {
     /// Only for [`BackdropMode::Original`], and there of any size.
     #[serde(default)]
     pub only_when_chosen: bool,
+    /// Also a candidate of [`BackdropMode::FirstFound`], and there of any size.
+    #[serde(default)]
+    pub first_found: bool,
     /// Shapes it is stored in and those it is shown at; any other is shown as it is.
     #[serde(default)]
     pub shown_at: Vec<ShownAt>,
@@ -115,7 +118,7 @@ pub fn backdrops(db: &RecordDb, named: &BTreeMap<String, String>) -> Vec<Backdro
     rows
 }
 
-/// The player's choice of the menu's background.
+/// How the menu's background is chosen: the player's option, or [`Self::FirstFound`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BackdropMode {
     /// The first candidate that is there and sharp, else the drawn background.
@@ -125,6 +128,9 @@ pub enum BackdropMode {
     Drawn,
     /// The game's own ([`BackdropDef::only_when_chosen`]) of any size, then as [`Self::Automatic`].
     Original,
+    /// The first of [`BackdropDef::first_found`] that is there, of any size. Not an option of the player: a host whose menu
+    /// has no such option (the classic look) asks for it.
+    FirstFound,
 }
 
 impl BackdropMode {
@@ -159,12 +165,13 @@ pub enum BackdropFile {
 #[must_use]
 pub fn pick_backdrop(mode: BackdropMode, rows: &[BackdropDef], files: &[BackdropFile], sharp_px: u32) -> Option<usize> {
     let file = |i: usize| files.get(i).copied().unwrap_or_default();
+    let found = (0..rows.len()).filter(|i| mode == BackdropMode::FirstFound && rows[*i].first_found).map(|i| (i, 0));
     let of = |own: bool| (0..rows.len()).filter(move |i| rows[*i].only_when_chosen == own);
     let original = of(true).filter(|_| mode == BackdropMode::Original).map(|i| (i, 0));
     let sharp = of(false)
-        .filter(|_| mode != BackdropMode::Drawn)
+        .filter(|_| matches!(mode, BackdropMode::Automatic | BackdropMode::Original))
         .map(|i| (i, rows[i].sharp_px.unwrap_or(sharp_px)));
-    for (i, from) in original.chain(sharp) {
+    for (i, from) in found.chain(original).chain(sharp) {
         match file(i) {
             BackdropFile::Size(width, _) if width >= from => return Some(i),
             BackdropFile::Unknown => return None,

@@ -58,9 +58,16 @@ fn set(app: &mut App, name: &str, value: Value) {
     tunables.set_noted(id, value, SetBy::User, None).expect("in range");
 }
 
-/// The menu over `root`, pictures switched as given.
+fn modern(app: &mut App) {
+    set(app, "ui.main_menu.look", Value::Str("modern".into()));
+}
+
+/// The modern menu over `root`, pictures switched as given.
 fn start(root: &Path, pictures: bool) -> App {
-    release_with(root, |app| set(app, "save.thumbnail.on", Value::Bool(pictures)))
+    release_with(root, |app| {
+        modern(app);
+        set(app, "save.thumbnail.on", Value::Bool(pictures));
+    })
 }
 
 fn entry(app: &mut App, id: &str) -> Option<MainMenuEntry> {
@@ -231,6 +238,8 @@ struct Slow {
     go: Mutex<bool>,
     went: Condvar,
     asked: Mutex<Vec<ThreadId>>,
+    /// Those that asked for what is in a file.
+    read: Mutex<Vec<ThreadId>>,
 }
 
 impl Slow {
@@ -257,10 +266,12 @@ impl SaveFs for SlowFs {
         StdFs.write_synced(path, bytes)
     }
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read.lock().unwrap().push(thread::current().id());
         self.0.wait();
         StdFs.read(path)
     }
     fn open(&self, path: &Path) -> io::Result<Box<dyn ReadSeek>> {
+        self.0.read.lock().unwrap().push(thread::current().id());
         self.0.wait();
         StdFs.open(path)
     }
@@ -293,10 +304,16 @@ impl SaveFs for SlowFs {
     }
 }
 
-/// The menu over a slow disk, waiting `wait_s` for it.
+/// The modern menu over a slow disk, waiting `wait_s` for it.
 fn start_slow(root: &Path, wait_s: f64) -> (App, Arc<Slow>) {
     let slow = Arc::new(Slow::default());
-    let app = release_with(root, |app| {
+    let app = start_over(&slow, root, wait_s, modern);
+    (app, slow)
+}
+
+fn start_over(slow: &Arc<Slow>, root: &Path, wait_s: f64, look: impl Fn(&mut App)) -> App {
+    release_with(root, |app| {
+        look(app);
         app.insert_resource(SaveStorage(Arc::new(SlowFs(slow.clone()))));
         app.world_mut().resource_mut::<SaveConfig>().background = true;
         set(app, "save.thumbnail.on", Value::Bool(true));
@@ -305,8 +322,58 @@ fn start_slow(root: &Path, wait_s: f64) -> (App, Arc<Slow>) {
             s.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
         });
         set(app, "ui.main_menu.wait_s", Value::Float(wait_s));
+    })
+}
+
+/// The classic look: every entry is there at once, by the files' names; no save is opened on the frame, and none at all before
+/// Continue is chosen, which passes a damaged newest one over. A look chosen meanwhile keeps the entries and the focus.
+#[test]
+fn the_classic_entries_are_there_at_once() {
+    let root = temp_root("classic");
+    let saves = play(&root, &[Made("Old Mill", 0.5, None), Made("Grey Harbour", 1.0, Some(200))]);
+    std::fs::write(&saves[1], b"not a save").expect("damage the save");
+    let slow = Arc::new(Slow::default());
+    slow.let_go();
+    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    assert_eq!(menu(&mut app).model.ids(), ALL);
+    assert!(slow.read.lock().unwrap().is_empty(), "names only");
+
+    tap(&mut app, KeyCode::ArrowDown);
+    modern(&mut app);
+    until(&mut app, "the line", |app| {
+        assert_eq!(menu(app).model.ids(), ALL, "the entries stay");
+        !line(app).is_empty()
     });
-    (app, slow)
+    assert!(line(&mut app).starts_with("Old Mill"), "what Continue opens");
+    set(&mut app, "ui.main_menu.look", Value::Str("classic".into()));
+    frames(&mut app, 3);
+    assert_eq!((menu(&mut app).model.ids(), pictured(&mut app)), (ALL.map(String::from).to_vec(), None));
+    assert_eq!(menu(&mut app).focus(), &MainMenuFocus::Entry(NEW_GAME.into()));
+
+    assert!(!slow.read.lock().unwrap().contains(&thread::current().id()), "off the frame");
+    tap(&mut app, KeyCode::ArrowUp);
+    tap(&mut app, KeyCode::Enter);
+    until(&mut app, "the save before it", |app| app.world().resource::<SaveSession>().last_path.as_ref() == Some(&saves[0]));
+
+    // A backup alone is a save too.
+    let bak = saves[0].with_extension("sfsave.bak");
+    std::fs::rename(&saves[0], &bak).expect("only the backup is left");
+    std::fs::remove_file(&saves[1]).expect("deleted");
+    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    assert_eq!(menu(&mut app).model.ids(), ALL);
+    std::fs::copy(&bak, &saves[1]).expect("a second save");
+
+    // Every save gone while the list is open: the entries follow when it closes.
+    let mut app = start_over(&slow, &root, 10.0, |_| {});
+    choose(&mut app, LOAD);
+    frames(&mut app, 3);
+    for file in std::fs::read_dir(saves[0].parent().expect("its folder")).expect("read") {
+        std::fs::remove_file(file.expect("a file").path()).expect("deleted");
+    }
+    tap(&mut app, KeyCode::Escape);
+    frames(&mut app, 2);
+    assert_eq!(menu(&mut app).model.ids(), [NEW_GAME, OPTIONS, QUIT]);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The saves are read off the frame. Until they are, the menu shows no entry rather than one that moves; then all come at

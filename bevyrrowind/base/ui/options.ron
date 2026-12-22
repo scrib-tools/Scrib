@@ -6,9 +6,14 @@
     label: "set-inventory-cell", description: "set-inventory-cell-desc", page: "interface", group: "inventory",
     kind: Int(default: 84, min: 56, max: 120, step: 4),
   )),
+  define(kind: "ui.setting", id: "ui.main_menu.look", value: (
+    label: "set-menu-look", description: "set-menu-look-desc", page: "interface", group: "menu",
+    kind: Choice(default: "classic", options: ["classic", "modern"]),
+  )),
   define(kind: "ui.setting", id: "ui.backdrop.mode", value: (
     label: "set-menu-background", description: "set-menu-background-desc", page: "interface", group: "menu",
     kind: Choice(default: "automatic", options: ["automatic", "drawn", "original"]),
+    visible_if: [(setting: "ui.main_menu.look", is: "modern")],
   )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",

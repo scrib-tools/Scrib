@@ -261,8 +261,9 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 
 ### MM-1: Release start: main menu with no world behind it, New game (`bevyrrowind` with no arguments)
 - Build `cargo build -p bevyrrowind --features dev`, run `target/debug/bevyrrowind.exe` (no subcommand).
+- **Switch the new menu on first:** Options > Interface > Main menu style > Modern (applies at once; Classic, the menu as it was, is the default).
 - Front end (menu lane, 2026-12-22): text entries at the lower left over a drawn dark background, **no world** behind it: no terrain, sky,
-  NPCs or HUD, window title stays "Bevyrrowind". Vanilla's small menu video shows only with the background option on Original
+  NPCs or HUD, window title stays "Bevyrrowind". Vanilla's small menu video shows only with "Main menu background" (the row under it) on Original
   (Automatic takes it only if it is sharp). One entry is lit, by keys, pad or a moving mouse. Esc does nothing.
 - With a save, Continue comes first, already lit, and names the save it opens: place, date and hour, time played. With
   `save.thumbnail.on = true` in `<user data>/tunables.toml` (off by default) and a save made since, its picture is at the lower right while Continue is lit.

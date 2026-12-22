@@ -1,6 +1,9 @@
 //! What the main menu says about the saves: whether Continue and Load are there, and which save Continue opens (its place,
 //! date, time played and picture).
 //!
+//! - **The classic look** names no save: Continue and Load are there when the folder has a save file, by the names alone,
+//!   known at once when the menu opens and when the save/load screen closes. The rest here is the modern look's
+//!   (`ui.main_menu.look`); Continue's own check when it is chosen is the same in both.
 //! - **The answer is Continue's own**: `VerifyRequest(CONTINUE_FROM)`, the check Continue makes when it is chosen (read,
 //!   verified, migrated, decoded, off the frame), so a damaged or foreign newest save is passed over here as there. Asked
 //!   when the menu opens and when the save/load screen closes; the last answer stands until the next one.
@@ -23,7 +26,9 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
 use sf_ui_screens::MainMenuScreen;
 
-use crate::main_menu::{CONTINUE_FROM, MAIN_MENU, MenuArt, model};
+use sf_ui::MainMenuLook;
+
+use crate::main_menu::{CONTINUE_FROM, MenuArt, model};
 
 /// `ui.main_menu.wait_s`, real time.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -49,13 +54,14 @@ pub(crate) enum Offer {
     Waiting,
     /// No save, or not known in time.
     None,
-    /// Continue and Load, Continue with its line (empty: there are saves, none of them loads) and picture.
+    /// Continue and Load, Continue with its line (empty: there are saves, none of them known to load) and picture.
     Saves { line: String, picture: Option<Handle<Image>> },
 }
 
 enum Known {
     NoSave,
-    NoneLoads,
+    /// There are save files, and none loads or none was looked at.
+    Unnamed,
     Newest { path: PathBuf, meta: Box<SaveMeta> },
 }
 
@@ -72,6 +78,8 @@ enum Shot {
 pub(crate) struct MenuSaves {
     /// The last answer.
     known: Option<Known>,
+    /// Continue's check was asked for since the save folder last changed here.
+    asked: bool,
     /// When the wait began, real time.
     since: Option<Duration>,
     /// It is over, answer or not.
@@ -82,16 +90,22 @@ pub(crate) struct MenuSaves {
 }
 
 impl MenuSaves {
-    /// `asked`: there is a save folder and Continue's check runs; without one nothing is waited for.
-    pub(crate) fn new(asked: bool) -> Self {
-        Self { known: (!asked).then_some(Known::NoSave), ..Self::default() }
+    /// The classic look goes by the save folder's file names at once; the modern one waits for Continue's check. Without a save
+    /// folder there is nothing to wait for.
+    pub(crate) fn new(look: MainMenuLook, storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> Self {
+        let known = match (storage, config) {
+            (Some(_), Some(_)) if look == MainMenuLook::Modern => None,
+            (Some(storage), Some(config)) => Some(listed(storage, config)),
+            _ => Some(Known::NoSave),
+        };
+        Self { known, ..Self::default() }
     }
 
     fn answer(&mut self, done: &VerifyDone) {
         let known = match &done.result {
             Ok(found) => Known::Newest { path: found.path.clone(), meta: Box::new(found.meta.clone()) },
             Err(LoadError::NotFound) => Known::NoSave,
-            Err(_) => Known::NoneLoads,
+            Err(_) => Known::Unnamed,
         };
         let save = |k: &Known| match k {
             Known::Newest { path, meta } => Some((path.clone(), meta.save_id)),
@@ -135,7 +149,7 @@ impl MenuSaves {
             None if self.waited => Offer::None,
             None => Offer::Waiting,
             Some(Known::NoSave) => Offer::None,
-            Some(Known::NoneLoads) => Offer::Saves { line: String::new(), picture: None },
+            Some(Known::Unnamed) => Offer::Saves { line: String::new(), picture: None },
             Some(Known::Newest { path, meta }) => Offer::Saves {
                 line: mw_saves_bevy::menu::continue_line(localizer.map(|l| &l.0), calendar, path, meta),
                 picture: match &self.shot {
@@ -147,10 +161,16 @@ impl MenuSaves {
     }
 }
 
+/// Whether there is a save file, readable or not; none is opened.
+fn listed(storage: &SaveStorage, config: &SaveConfig) -> Known {
+    if mw_saves_bevy::any_save(storage, config) { Known::Unnamed } else { Known::NoSave }
+}
+
 /// What a save's files, answers and pictures come through.
 type Files<'w> = (Option<Res<'w, SaveStorage>>, Option<Res<'w, SaveConfig>>, Option<Res<'w, SavePictures>>, Option<ResMut<'w, Assets<Image>>>);
 
-/// The entries follow the answers, and a closed save/load screen (a save deleted there may have been the newest) asks again.
+/// The entries follow the answers, and a closed save/load screen (a save deleted there may have been the newest) asks again:
+/// Continue's check in the modern look, the folder's file names in the classic one.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn follow_saves(
     stack: Res<ScreenStackRes>,
@@ -166,18 +186,24 @@ pub(crate) fn follow_saves(
     let closed = std::mem::replace(&mut *was_open, open) && !open;
     let answer = done.read().filter(|d| d.source == CONTINUE_FROM).last();
     let (Some(storage), Some(config)) = (storage, config) else { return };
-    if closed && stack.0.is_open(MAIN_MENU) {
-        verify.write(VerifyRequest(CONTINUE_FROM));
-    }
     let mut images = images;
     for (mut menu, art, mut saves) in &mut menus {
+        let modern = menu.look() == MainMenuLook::Modern;
         let mut changed = answer.is_some();
         if let Some(answer) = answer {
             saves.answer(answer);
         }
+        saves.asked &= !closed;
+        if modern && !saves.asked {
+            verify.write(VerifyRequest(CONTINUE_FROM));
+            saves.asked = true;
+        } else if !modern && (closed || saves.known.is_none()) {
+            saves.known = Some(listed(&storage, &config));
+            changed = true;
+        }
         changed |= saves.wait_over(time.elapsed(), wait.0);
         if let Some(images) = images.as_deref_mut() {
-            changed |= saves.follow_picture(pictures.as_ref().is_some_and(|p| p.on), &storage, &config, images);
+            changed |= saves.follow_picture(modern && pictures.as_ref().is_some_and(|p| p.on), &storage, &config, images);
         }
         if !changed {
             continue;

@@ -1,8 +1,11 @@
 //! Main menu entry art (look pass L2): an entry with images shows its image part instead of its
-//! label and swaps it by state; an entry without shows its label; the version text slot.
+//! label and swaps it by state; an entry without shows its label; the version text slot. And what the two looks
+//! ([`MainMenuLook`]) do each their own way: what is lit, what the pointer does, second line, picture and scrim.
 
+use bevy_input_focus::InputFocusVisible;
 use bevy_picking::hover::Hovered;
 use bevy_ui::Pressed;
+use sf_ui::MainMenuLook::{self, Classic, Modern};
 
 use super::*;
 
@@ -30,8 +33,8 @@ fn art(ui: &mut Ui) -> MainMenuImages {
 }
 
 /// The demo menu with art on New game (the first enabled entry, so focused) and Options.
-fn open_with_art() -> (Ui, Entity, MainMenuImages) {
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+fn open_with_art(look: MainMenuLook) -> (Ui, Entity, MainMenuImages) {
+    let (mut ui, root) = open_main_menu_as(look, demo::main_menu());
     let images = art(&mut ui);
     {
         let mut screen = ui.world_mut().get_mut::<MainMenuScreen>(root).unwrap();
@@ -47,7 +50,7 @@ fn open_with_art() -> (Ui, Entity, MainMenuImages) {
 
 #[test]
 fn an_entry_with_art_shows_its_image_instead_of_its_label() {
-    let (ui, root, images) = open_with_art();
+    let (ui, root, images) = open_with_art(Classic);
     let parts = main_menu_parts(&ui, root);
     for id in ["new", "options"] {
         let entry = parts.entry(id).unwrap();
@@ -70,17 +73,23 @@ fn an_entry_with_art_shows_its_image_instead_of_its_label() {
 }
 
 #[test]
-fn art_follows_the_focus_and_the_press() {
-    let (mut ui, root, images) = open_with_art();
+fn art_follows_visible_focus_and_the_press() {
+    let (mut ui, root, images) = open_with_art(Classic);
     let new = main_menu_parts(&ui, root).entry("new").unwrap();
     assert_eq!(ui.focus(), Some(new));
-    assert_eq!(drawn(&ui, new), Some(images.over.clone()), "focused, by any device: over");
+    ui.world_mut().insert_resource(InputFocusVisible(false));
+    ui.frames(1);
+    assert_eq!(drawn(&ui, new), Some(images.normal.clone()), "focus not visible (mouse): normal");
+    ui.world_mut().insert_resource(InputFocusVisible(true));
+    ui.frames(1);
+    assert_eq!(drawn(&ui, new), Some(images.over.clone()), "pad or key focus: over");
     ui.world_mut().entity_mut(new).insert(Pressed);
     ui.frames(1);
     assert_eq!(drawn(&ui, new), Some(images.pressed.clone()), "held: pressed");
     ui.world_mut().entity_mut(new).remove::<Pressed>();
+    ui.world_mut().insert_resource(InputFocusVisible(false));
     ui.frames(1);
-    assert_eq!(drawn(&ui, new), Some(images.over.clone()));
+    assert_eq!(drawn(&ui, new), Some(images.normal.clone()));
 
     // Art taken away by the app: the label again, same entity.
     ui.world_mut()
@@ -94,6 +103,20 @@ fn art_follows_the_focus_and_the_press() {
     assert_eq!(display(&ui, label_of(&ui, new)), Display::Flex);
     let image = ui.world().get::<MainMenuEntryArt>(new).unwrap().image();
     assert_eq!(display(&ui, image), Display::None);
+}
+
+#[test]
+fn modern_art_follows_the_focus_alone() {
+    let (mut ui, root, images) = open_with_art(Modern);
+    let new = main_menu_parts(&ui, root).entry("new").unwrap();
+    assert_eq!(ui.focus(), Some(new));
+    assert_eq!(drawn(&ui, new), Some(images.over.clone()), "focused, by any device: over");
+    ui.world_mut().entity_mut(new).insert(Pressed);
+    ui.frames(1);
+    assert_eq!(drawn(&ui, new), Some(images.pressed.clone()), "held: pressed");
+    ui.world_mut().entity_mut(new).remove::<Pressed>();
+    ui.frames(1);
+    assert_eq!(drawn(&ui, new), Some(images.over.clone()));
 }
 
 #[test]
@@ -148,7 +171,7 @@ fn lit(ui: &Ui, root: Entity) -> Vec<String> {
 /// The pad and the mouse move one focus: one entry is lit, and a disabled one never is.
 #[test]
 fn one_entry_is_lit_whatever_moves_the_focus() {
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     assert_eq!(lit(&ui, root), ["new"]);
     ui.tap(GamepadButton::DPadDown);
     assert_eq!(lit(&ui, root), ["load"]);
@@ -169,7 +192,7 @@ fn one_entry_is_lit_whatever_moves_the_focus() {
 
 #[test]
 fn an_entry_shows_its_second_line_when_it_has_one() {
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     let entry = main_menu_parts(&ui, root).entry("new").unwrap();
     let line = ui.world().get::<MainMenuEntryArt>(entry).unwrap().detail();
     assert_eq!(display(&ui, line), Display::None);
@@ -181,7 +204,7 @@ fn an_entry_shows_its_second_line_when_it_has_one() {
 /// An entry's picture shows only while that entry is lit, whichever way the focus went, and follows the model.
 #[test]
 fn the_lit_entrys_picture_shows() {
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     let part = main_menu_parts(&ui, root).picture();
     assert_eq!(display(&ui, part), Display::None, "nothing has one");
     let [first, second] = {
@@ -216,17 +239,17 @@ fn a_late_first_entry_takes_the_focus_only_before_the_player_does() {
         ui.frames(1);
         lit(ui, root)
     };
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     assert_eq!(late(&mut ui, root), ["continue"]);
 
     // Moved, though the focus is where it was.
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     ui.tap(GamepadButton::DPadDown);
     ui.tap(GamepadButton::DPadUp);
     assert_eq!(late(&mut ui, root), ["new"]);
 
     // The mouse on the entry that has the focus already.
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     let entity = main_menu_parts(&ui, root).entry("new").unwrap();
     let (pointer, hit) = pointer_hit(&mut ui);
     ui.world_mut().trigger(PointerMove { entity, pointer, hit, delta: Vec2::X });
@@ -234,8 +257,61 @@ fn a_late_first_entry_takes_the_focus_only_before_the_player_does() {
     assert_eq!(late(&mut ui, root), ["new"]);
 
     // Chosen.
-    let (mut ui, root) = open_main_menu(demo::main_menu());
+    let (mut ui, root) = open_main_menu_as(Modern, demo::main_menu());
     ui.tap(GamepadButton::South);
     assert_eq!(take_main_menu(&mut ui), ["new"]);
     assert_eq!(late(&mut ui, root), ["new"]);
+}
+
+fn scrims(ui: &mut Ui) -> usize {
+    let mut names = ui.world_mut().query::<&Name>();
+    names.iter(ui.world()).filter(|n| n.as_str() == "sf-main-menu-scrim").count()
+}
+
+/// Moves the pointer onto an entry: the move message and hover, as the picking backend writes them.
+fn point_at(ui: &mut Ui, root: Entity, id: &str) {
+    let entity = main_menu_parts(ui, root).entry(id).unwrap();
+    let (pointer, hit) = pointer_hit(ui);
+    ui.world_mut().trigger(PointerMove { entity, pointer, hit, delta: Vec2::X });
+    ui.frames(2);
+    // Hover comes from the backend's hit map before each update, empty here: set for the one system that reads it.
+    ui.world_mut().entity_mut(entity).insert(Hovered(true));
+    ui.world_mut().run_system_cached(main_menu::main_menu_entry_art).unwrap();
+}
+
+/// The classic look lights what the pointer is on and leaves the focus where the keys put it; it shows no mark, second line,
+/// picture or scrim, though the model has them. The modern one is the same model with one focus and all of them.
+#[test]
+fn the_look_decides_what_the_same_model_shows() {
+    let model = |images: &MainMenuImages, picture: &Handle<Image>| {
+        let mut model = demo::main_menu();
+        for entry in &mut model.entries {
+            *entry = entry.clone().images(Some(images.clone())).detail("Day 3").picture(Some(picture.clone()));
+        }
+        model
+    };
+    for look in [Classic, Modern] {
+        let modern = look == Modern;
+        let (mut ui, root) = open_main_menu_as(look, demo::main_menu());
+        let (images, picture) = (art(&mut ui), Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(9), default()));
+        ui.world_mut().insert_resource(InputFocusVisible(false));
+        ui.world_mut().get_mut::<MainMenuScreen>(root).unwrap().model = model(&images, &picture);
+        ui.frames(2);
+        assert!(ui.class_of(root).split_whitespace().eq(["sf-main-menu", look.id()]), "{}", ui.class_of(root));
+        assert_eq!(scrims(&mut ui), usize::from(modern));
+        let entry = |ui: &Ui, id: &str| main_menu_parts(ui, root).entry(id).unwrap();
+        let (new, options) = (entry(&ui, "new"), entry(&ui, "options"));
+
+        point_at(&mut ui, root, "options");
+        assert_eq!(ui.focus(), Some(if modern { options } else { new }), "{look:?}");
+        assert_eq!(drawn(&ui, options), Some(images.over.clone()));
+        assert_eq!(drawn(&ui, new), Some(images.normal.clone()));
+        assert_eq!(lit(&ui, root).len(), usize::from(modern), "{look:?}: class and mark");
+        let line = ui.world().get::<MainMenuEntryArt>(new).unwrap().detail();
+        assert_eq!(display(&ui, line) == Display::Flex, modern);
+        assert_eq!(display(&ui, main_menu_parts(&ui, root).picture()) == Display::Flex, modern);
+        ui.world_mut().trigger(Activate { entity: options });
+        ui.frames(1);
+        assert_eq!(take_main_menu(&mut ui), ["options"]);
+    }
 }

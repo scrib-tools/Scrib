@@ -107,8 +107,12 @@ impl bevy::asset::AssetLoader for LoadsNothing {
     }
 }
 
-/// The menu over `files`, its candidates from the record files `rows`, one mod each.
+/// The modern menu over `files`, its candidates from the record files `rows`, one mod each.
 fn menu(files: &[(&str, Vec<u8>)], rows: &[&str]) -> App {
+    menu_as("modern", files, rows)
+}
+
+fn menu_as(look: &str, files: &[(&str, Vec<u8>)], rows: &[&str]) -> App {
     let mut db = RecordDb::new();
     sf_ui::register_kinds(&mut db).expect("UI kinds");
     for (i, text) in rows.iter().enumerate() {
@@ -126,6 +130,9 @@ fn menu(files: &[(&str, Vec<u8>)], rows: &[&str]) -> App {
             .add_plugins((VideoPlugin, AppPhasePlugin::default()));
         app.register_asset_loader(LoadsNothing);
         crate::main_menu::add(app, true);
+        if look != "classic" {
+            set(app, "ui.main_menu.look", Value::Str(look.into()));
+        }
     })
 }
 
@@ -270,6 +277,32 @@ fn without_a_candidate_the_drawn_background_shows() {
     let mut app = menu(&[], &[PICTURES]);
     assert_eq!(shown(&mut app), None);
     assert!(open(&app, MAIN_MENU));
+}
+
+/// The classic look over the shipped list: a mod's video, the install's, the picture; the first that is there, however small,
+/// filling the window in its own shape, whatever the option of the modern look says. Then the look is switched.
+#[test]
+fn the_classic_look_shows_the_first_found_filling_the_window() {
+    const ROWS: &str = include_str!("../../../base/records/backdrops.ron");
+    const DDS: &str = "textures/menu_morrowind.dds";
+    let small = || (DDS, picture(1024, 512));
+    let first = |files: &[(&str, Vec<u8>)]| shown(&mut menu_as("classic", files, &[ROWS]));
+    let all = [("video/menu_background.bik", video(8, 6, true)), ("video/mw_menu.bik", video(8, 6, true)), small()];
+    assert_eq!(first(&all).as_deref(), Some("video/menu_background.bik"));
+    assert_eq!(first(&all[1..]).as_deref(), Some("video/mw_menu.bik"));
+    let broken = [("video/menu_background.bik", b"not a video".to_vec()), ("video/mw_menu.bik", video(8, 6, false)), small()];
+    assert_eq!(first(&broken).as_deref(), Some(DDS), "videos that fail fall through");
+    assert_eq!(first(&[("textures/menu_morrowind.tga", picture(4096, 2048))]), None, "never looked for");
+
+    let mut app = menu_as("classic", &all[2..], &[ROWS]);
+    set(&mut app, "ui.backdrop.mode", Value::Str("drawn".into()));
+    assert_eq!(shown(&mut app).as_deref(), Some(DDS));
+    assert_near(place(&mut app, 640, 480), [100.0, 120.0, 0.0, -10.0]);
+    assert_near(place(&mut app, 1024, 512), [125.0, 100.0, -12.5, 0.0]);
+    set(&mut app, "ui.main_menu.look", Value::Str("modern".into()));
+    assert_eq!(shown(&mut app), None);
+    set(&mut app, "ui.main_menu.look", Value::Str("classic".into()));
+    assert_eq!(shown(&mut app).as_deref(), Some(DDS));
 }
 
 /// The shipped list: what a mod brings first, then the game's own; the video `Morrowind.ini` names stands in both places.

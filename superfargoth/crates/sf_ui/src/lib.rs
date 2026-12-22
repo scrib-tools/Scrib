@@ -46,8 +46,8 @@ mod ids;
 mod input;
 mod keymap;
 mod l10n;
-mod late_entries;
 mod list;
+mod main_menu;
 mod mods;
 pub mod motion;
 mod notify;
@@ -88,7 +88,7 @@ mod tests_settings_store;
 mod tests_settings_trial;
 
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
-pub use late_entries::{MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S};
+pub use main_menu::{MAIN_MENU_LOOK, MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S, MainMenuLook};
 pub use backdrop::{
     BACKDROP_TUNABLES, BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrops, contain_size,
     cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect,

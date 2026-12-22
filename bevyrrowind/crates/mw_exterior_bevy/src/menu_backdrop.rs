@@ -8,6 +8,8 @@
 //!   window, or whole over the drawn background; hidden until its size is known (no white flash).
 //! - **A video** is read on an IO task too, then plays looped through `sf_video_bevy::VideoPlayer`.
 //! - **Falling through.** A candidate that cannot be read, decoded or loaded is marked and the choice made again.
+//! - **The classic look** (`ui.main_menu.look`) has no option: the first of the records marked `first_found` that is there,
+//!   whatever its size, filling the window in its own shape.
 //! - **Live:** the option, the limits (`ui.backdrop.*`) and, in a dev build, a saved record file apply while the menu is open.
 
 use std::collections::BTreeMap;
@@ -20,11 +22,11 @@ use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::DespawnOnExit;
 use sf_records::RecordDb;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::{BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrop, backdrops, fit_backdrop, pick_backdrop, picture_size, shown_aspect};
+use sf_ui::{BackdropDef, BackdropFile, BackdropKind, BackdropMode, MainMenuLook, backdrop, backdrops, cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect};
 use sf_vfs::{Vfs, VfsPath};
 use sf_video_bevy::{VideoDecoderRegistry, VideoFinished, VideoPlayer, VideoSystems, sf_video::VideoDecoders};
 
-use crate::main_menu::MenuMovies;
+use crate::main_menu::{Look, MenuMovies};
 
 #[cfg(test)]
 #[path = "menu_backdrop_tests.rs"]
@@ -222,7 +224,7 @@ fn play(mut commands: Commands, mut reading: Query<(Entity, &mut ReadingVideo, &
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn choose(
     mut commands: Commands,
-    limits: Res<Limits>,
+    (limits, look): (Res<Limits>, Res<Look>),
     rows: Res<MenuBackdrops>,
     vfs: Option<Res<mw_assets::SharedVfs>>,
     assets: Res<AssetServer>,
@@ -230,7 +232,8 @@ fn choose(
 ) {
     let Some(vfs) = vfs else { return };
     for (entity, mut layer) in &mut layers {
-        let want = pick_backdrop(limits.mode, &rows.rows, &layer.files, limits.sharp_px);
+        let mode = if look.0 == MainMenuLook::Classic { BackdropMode::FirstFound } else { limits.mode };
+        let want = pick_backdrop(mode, &rows.rows, &layer.files, limits.sharp_px);
         if want == layer.shown.map(|(row, _)| row) {
             continue;
         }
@@ -268,15 +271,17 @@ type MediaParts = (&'static BackdropMedia, &'static ChildOf, &'static mut Node, 
 /// Sizes the media in percent of its layer, centred (the layer clips the rest). Hidden until its size is known (a video
 /// once open, a picture once loaded).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn fit(images: Res<Assets<Image>>, limits: Res<Limits>, rows: Res<MenuBackdrops>, layers: Query<&ComputedNode, With<MenuBackdrop>>, mut media: Query<MediaParts, Without<ReadingVideo>>) {
+fn fit(images: Res<Assets<Image>>, (limits, look): (Res<Limits>, Res<Look>), rows: Res<MenuBackdrops>, layers: Query<&ComputedNode, With<MenuBackdrop>>, mut media: Query<MediaParts, Without<ReadingVideo>>) {
     for (of, parent, mut node, mut visibility, image, video) in &mut media {
         let open = video.is_none_or(|v| v.image().is_some());
         let size = open.then(|| images.get(&image.image)).flatten().map(Image::size_f32);
         let container = layers.get(parent.parent()).map(ComputedNode::size).unwrap_or_default();
         let shown = match (size, rows.rows.get(of.row)) {
             (Some(size), Some(row)) if container.min_element() > 0.0 && size.min_element() > 0.0 => {
-                let aspect = shown_aspect(row, size.into(), limits.shape_tolerance);
-                let (w, h) = fit_backdrop(container.into(), aspect, limits.cover_from);
+                let (w, h) = match look.0 {
+                    MainMenuLook::Classic => cover_size(container.into(), size.into()),
+                    MainMenuLook::Modern => fit_backdrop(container.into(), shown_aspect(row, size.into(), limits.shape_tolerance), limits.cover_from),
+                };
                 let (w, h) = (w / container.x * 100.0, h / container.y * 100.0);
                 let fit = (Val::Percent(w), Val::Percent(h), Val::Percent((100.0 - w) / 2.0), Val::Percent((100.0 - h) / 2.0));
                 if (node.width, node.height, node.left, node.top) != fit {

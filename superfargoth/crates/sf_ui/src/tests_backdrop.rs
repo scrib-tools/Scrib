@@ -11,8 +11,8 @@ use crate::{
 };
 
 const ROWS: &str = r#"[
-    define(kind: "ui.backdrop", id: "last", value: (kind: Picture, path: "c.dds", order: 3)),
-    define(kind: "ui.backdrop", id: "first", value: (kind: Video, path: "a.vid", order: 1, named: Some("film"), sharp_px: Some(1000))),
+    define(kind: "ui.backdrop", id: "last", value: (kind: Picture, path: "c.dds", order: 3, first_found: true)),
+    define(kind: "ui.backdrop", id: "first", value: (kind: Video, path: "a.vid", order: 1, named: Some("film"), sharp_px: Some(1000), first_found: true)),
     define(kind: "ui.backdrop", id: "own", value: (kind: Picture, path: "b.dds", order: 2, only_when_chosen: true,
         shown_at: [(own: (2, 1), shown: (4, 3))])),
 ]"#;
@@ -51,6 +51,19 @@ fn the_mode_and_the_real_sizes_choose() {
     assert_eq!(pick(auto, [Unknown, Unknown, Size(1920, 1080)]), None);
     assert_eq!(pick_backdrop(auto, &rows, &[], 1920), None);
     assert!(BackdropMode::IDS.iter().map(|id| BackdropMode::from_id(id)).eq([auto, drawn, original]));
+}
+
+/// The first marked row whose file is there, however small, and past a file that failed: no size test, no other rows.
+#[test]
+fn the_first_found_wins_whatever_its_size() {
+    use BackdropFile::{Size, Unknown, Unusable};
+    let rows = rows(&[]);
+    let pick = |files: [BackdropFile; 3]| pick_backdrop(BackdropMode::FirstFound, &rows, &files, 1920);
+    assert_eq!(pick([Size(64, 48), Size(4096, 2048), Size(4096, 2048)]), Some(0));
+    assert_eq!(pick([Unusable, Size(4096, 2048), Size(64, 32)]), Some(2), "\"own\" is not marked");
+    assert_eq!(pick([Unusable, Size(4096, 2048), Unusable]), None);
+    assert_eq!(pick([Unknown, Unknown, Size(64, 32)]), None, "the first may still be there");
+    assert!(!BackdropMode::IDS.iter().any(|id| BackdropMode::from_id(id) == BackdropMode::FirstFound), "no option of the player");
 }
 
 #[test]

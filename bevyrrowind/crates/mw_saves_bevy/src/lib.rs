@@ -87,10 +87,10 @@ use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds, parse_file_name};
 use sf_save_bevy::{
     LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
-    SfSavePlugin, sections,
+    SaveStorage, SfSavePlugin, sections,
 };
 use sf_sky_bevy::GameClock;
 use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
@@ -721,6 +721,17 @@ fn keys(
     loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
+/// There is a save of any world, readable or not, or the backup of one: by the files' names, none is opened.
+pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
+    let fs = &*storage.0;
+    let is_save = |file: &PathBuf| {
+        let backup = file.extension().is_some_and(|e| e == "bak");
+        let save = if backup { file.with_extension("") } else { file.clone() };
+        parse_file_name(&save).is_some()
+    };
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| fs.list(dir.dir()).unwrap_or_default().iter().any(is_save))
+}
+
 /// `A` started this frame.
 fn started<A: InputAction>(actions: &Query<&ActionEvents, With<Action<A>>>) -> bool {
     actions.iter().any(|e| e.contains(ActionEvents::START))
@@ -783,8 +794,7 @@ mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
     use bevy_ecs::message::Messages;
-    use sf_save_bevy::SaveStorage;
-    use sf_save_bevy::sf_save::{SaveMode, list_worlds};
+    use sf_save_bevy::sf_save::SaveMode;
     use mw_install::MorrowindInstall;
     use mw_rpg_bevy::dialogue::{LocalKey, RegionCell};
     use mw_rpg::NoSheets;

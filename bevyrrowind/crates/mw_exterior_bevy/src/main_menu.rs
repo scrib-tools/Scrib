@@ -20,7 +20,9 @@
 //!   Options, Quit. Continue and Load are listed only while a single-player save of any world
 //!   exists (`OpenMW` hides `loadgame` rather than disabling it), and Continue says which one it opens
 //!   (`menu_saves.rs`, off the frame). No Credits (no credits screen yet).
-//! - **Art**, only under a theme whose record says `menu_art` (else every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
+//! - **Look** (`ui.main_menu.look`, the option "Main menu style"): classic or modern, one menu, two presentations
+//!   (`sf_ui_screens` `MainMenuLook`, `theme.css` `.classic` / `.modern`). A change applies at once ([`follow_look`]).
+//! - **Art**, in the classic look only (in the modern one every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
 //!   Continue (ours, no art) stays text. The version text (`Bevyrrowind <version>`) sits
@@ -44,12 +46,13 @@ use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
 use sf_records::RecordDb;
-use sf_save_bevy::{LoadSource, SaveConfig, VerifyDone, VerifyRequest};
+use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
 
 use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
-use sf_ui::UiRegistry;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettings, UiSettingsStore};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_ui::{MainMenuLook, UiRegistry};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
 
@@ -72,6 +75,10 @@ id = "main_menu"
 value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "main_menu" } }
 "#;
 
+/// The player's look of the menu, bound to `ui.main_menu.look`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Look(pub MainMenuLook);
+
 /// After `pause_menu::add` and the app phases (`phase.rs`). `open`: the release start, whose
 /// front end shows the menu.
 pub fn add(app: &mut App, open: bool) {
@@ -84,6 +91,8 @@ pub fn add(app: &mut App, open: bool) {
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
     app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
+    app.init_resource::<Look>();
+    let _ = app.add_tunable(&sf_ui::MAIN_MENU_LOOK).bind_resource(|l: &mut Look, v| l.0 = MainMenuLook::from_id(v));
     crate::menu_backdrop::add(app);
     crate::menu_saves::add(app);
     // The new-game baseline: the content's pristine state, before any world exists (New game).
@@ -93,7 +102,7 @@ pub fn add(app: &mut App, open: bool) {
         .add_systems(
             Update,
             (
-                (host_main_menu, start_confirmed, load_chosen, continue_checked, follow_saves).chain().run_if(in_state(AppPhase::Frontend)),
+                (host_main_menu, start_confirmed, load_chosen, continue_checked, follow_look, follow_saves).chain().run_if(in_state(AppPhase::Frontend)),
                 leave_without_menu.run_if(in_state(AppPhase::Frontend)),
             )
                 .chain()
@@ -168,6 +177,14 @@ fn art_id(id: &str) -> Option<&'static str> {
 pub(crate) struct MenuArt(Vec<(&'static str, MainMenuImages)>);
 
 impl MenuArt {
+    /// What `look` shows: the classic one pictures, the modern one text.
+    fn of(look: MainMenuLook, vfs: Option<&mw_assets::SharedVfs>, assets: Option<&AssetServer>) -> Self {
+        match (look, vfs, assets) {
+            (MainMenuLook::Classic, Some(vfs), Some(assets)) => Self::find(&vfs.0, assets),
+            _ => Self::default(),
+        }
+    }
+
     fn find(vfs: &Vfs, assets: &AssetServer) -> Self {
         let entries = [NEW_GAME, LOAD, OPTIONS, QUIT].into_iter().filter_map(|id| {
             let art = art_id(id)?;
@@ -220,26 +237,48 @@ fn open_main_menu(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     localizer: Option<Res<UiLocalizer>>,
-    (config, mut verify): (Option<Res<SaveConfig>>, MessageWriter<VerifyRequest>),
-    files: (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
-    look: Option<Res<UiSettings>>,
+    (storage, config): (Option<Res<SaveStorage>>, Option<Res<SaveConfig>>),
+    (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    look: Res<Look>,
 ) {
-    let wants_art = look.is_some_and(|l| registry.0.theme(l.theme.as_str()).is_some_and(|t| t.def.menu_art));
-    if config.is_some() {
-        verify.write(VerifyRequest(CONTINUE_FROM));
-    }
-    let saves = MenuSaves::new(config.is_some());
-    let (vfs, assets) = files;
-    let art = match (vfs.as_deref(), assets.as_deref()) {
-        (Some(vfs), Some(assets)) if wants_art => MenuArt::find(&vfs.0, assets),
-        _ => MenuArt::default(),
-    };
-    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art));
-    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art, saves)).id();
+    let saves = MenuSaves::new(look.0, storage.as_deref(), config.as_deref());
+    let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
+    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
+    spawn_menu(&mut commands, screen, art, saves);
     if let Err(e) = stack.0.push(&registry.0, MAIN_MENU) {
         warn!("main menu: {e:?}");
     }
-    crate::menu_backdrop::spawn(&mut commands, root);
+}
+
+/// The menu's root and its background.
+fn spawn_menu(commands: &mut Commands, screen: MainMenuScreen, art: MenuArt, saves: MenuSaves) {
+    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art, saves)).id();
+    crate::menu_backdrop::spawn(commands, root);
+}
+
+/// Another look chosen while the menu is open (in the options over it): a new root with the same screen, saves and focus, so
+/// nothing of the old look's styling is left on a part.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn follow_look(
+    mut commands: Commands,
+    look: Res<Look>,
+    (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    mut menus: Query<(Entity, &MainMenuScreen, &mut MenuSaves)>,
+) {
+    for (root, screen, mut saves) in &mut menus {
+        if screen.look() == look.0 {
+            continue;
+        }
+        info!("main menu: the {} look", look.0.id());
+        let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
+        let mut screen = screen.clone().with_look(look.0);
+        for entry in &mut screen.model.entries {
+            entry.images = art.get(&entry.id);
+        }
+        let saves = std::mem::take(&mut *saves);
+        commands.entity(root).despawn();
+        spawn_menu(&mut commands, screen, art, saves);
+    }
 }
 
 /// `Morrowind.ini`'s `[Movies]` names (ui-adapter.md "Menus and front end"), read by the app
@@ -849,24 +888,19 @@ pub(crate) mod tests {
         assert!(app.world().resource::<sf_world_bevy::Streaming>().in_burst(), "the start burst is armed");
     }
 
-    /// A release start over an in-memory VFS of `files`.
-    fn release_with_vfs(files: &[(&str, &[u8])]) -> App {
-        release_with_theme(files, "[]")
+    fn set_look(app: &mut App, look: &str) {
+        use sf_tunables_bevy::{SetBy, Tunables, Value};
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id("ui.main_menu.look").expect("registered");
+        tunables.set_noted(id, Value::Str(look.to_owned()), SetBy::User, None).expect("a look");
     }
 
-    /// The same under the theme `made_up` of `themes` (RON records).
-    fn release_with_theme(files: &[(&str, &[u8])], themes: &str) -> App {
-        let mut db = RecordDb::new();
-        sf_ui::register_kinds(&mut db).expect("UI kinds");
-        let src = db.add_source("made_up", &[]);
-        let out = sf_records::apply_record_file(&mut db, src, themes, sf_records::RecordFormat::Ron).expect("themes");
-        assert!(out.errors.is_empty(), "{:?}", out.errors);
+    /// A release start over an in-memory VFS of `files`.
+    fn release_with_vfs(files: &[(&str, &[u8])]) -> App {
         let source = files.iter().fold(sf_vfs::MemSource::new("test"), |s, (path, bytes)| s.with(path, bytes.to_vec()));
         let vfs = std::sync::Arc::new(Vfs::builder().mount(source).build());
         app_with(|app| {
             app.insert_resource(mw_assets::SharedVfs(vfs));
-            app.world_mut().resource_mut::<UiRegistryRes>().0.extend_themes(&UiRegistry::build(&db).0);
-            app.insert_resource(UiSettings { theme: sf_ui::ThemeId::from("made_up"), ..UiSettings::default() });
             app.add_plugins(AppPhasePlugin::default());
             add(app, true);
         })
@@ -888,15 +922,12 @@ pub(crate) mod tests {
         assert_eq!(MenuMovies::from_ini(|_| None), MenuMovies::default());
     }
 
-    /// The shipped sheet as the game serves it, through the real cascade: no rule is refused, and the menu's `--menu-*`
-    /// tokens (shares of the screen's height) reach the text, the padding and the scrim. The test window is 1600x1000.
-    #[test]
-    fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
-        use bevy::text::RemSize;
-        use bevy::ui::{BackgroundGradient, Gradient};
-
-        let vfs = std::sync::Arc::new(Vfs::builder().mount(mw_boot_bevy::ui_theme::source(None)).build());
-        let mut app = app_with_first(
+    /// The menu under the shipped sheet as the game serves it, through the real cascade, with the shipped fonts. The window is
+    /// 1600x1000.
+    fn release_with_sheet(look: &str) -> App {
+        let framework = sf_vfs::DirSource::scan("framework", concat!(env!("CARGO_MANIFEST_DIR"), "/../../../superfargoth/base")).expect("the framework's files");
+        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(mw_boot_bevy::ui_theme::source(None)).build());
+        app_with_first(
             |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
             |app| {
                 let mut db = RecordDb::new();
@@ -909,8 +940,128 @@ pub(crate) mod tests {
                 mw_boot_bevy::ui_theme::add(app);
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
+                if look != "classic" {
+                    set_look(app, look);
+                }
             },
-        );
+        )
+    }
+
+    fn rect(app: &App, e: Entity) -> Rect {
+        let (node, at) = (app.world().get::<ComputedNode>(e).expect("laid out"), app.world().get::<UiGlobalTransform>(e).expect("placed"));
+        Rect::from_center_size(at.translation, node.size())
+    }
+
+    /// The classic look is laid out as before the modern one came: button pictures of 128x64 with a step of 48 px, centred and
+    /// 24 px off the bottom, text entries in the same column, the version in its box at the bottom right; no gradient.
+    /// Switched to it from the modern look, nothing of that one stays.
+    #[test]
+    fn the_shipped_sheet_lays_the_classic_menu_out() {
+        for from in ["classic", "modern"] {
+            let mut app = release_with_sheet(from);
+            set_look(&mut app, "classic");
+            frames(&mut app, 2);
+            let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+            let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+            {
+                let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
+                let art = MainMenuImages::new(picture.clone(), picture.clone(), picture);
+                for id in [OPTIONS, QUIT] {
+                    let entry = screen.model.entries.iter_mut().find(|e| e.id == id).expect("listed");
+                    entry.images = Some(art.clone());
+                }
+            }
+            let of = |app: &App, id: &str| rect(app, app.world().get::<MainMenuParts>(root).expect("drawn").entry(id).expect("listed"));
+            let quit = Rect::new(736.0, 912.0, 864.0, 976.0);
+            for _ in 0..1000 {
+                app.update();
+                if of(&app, QUIT) == quit {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            frames(&mut app, 3);
+            assert_eq!(of(&app, QUIT), quit, "{from}");
+            assert_eq!(of(&app, OPTIONS), Rect::new(736.0, 864.0, 864.0, 928.0), "{from}: 16 px over the next");
+            let new = of(&app, NEW_GAME);
+            assert!((new.min.x, new.max.x) == (736.0, 864.0) && (new.max.y - 880.0).abs() < 1.0, "{from}: {new:?}");
+            let version = rect(&app, app.world().get::<MainMenuParts>(root).expect("drawn").version());
+            assert_eq!(version, Rect::new(1320.0, 950.0, 1600.0, 1000.0), "{from}");
+            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).count(), 0, "{from}");
+        }
+    }
+
+    /// Every sign of Continue's second line, its middle dots too, comes from the theme's font or the framework's fallback in
+    /// the menu itself: no glyph is number 0, the font's box.
+    #[test]
+    fn continues_line_has_no_missing_sign() {
+        use bevy::text::{ComputedTextBlock, FontSource};
+        let mut app = release_with_sheet("modern");
+        let meta = sf_save_bevy::sf_save::SaveMeta { location_label: "Grey Harbour".into(), play_time_ms: 120_000, ..Default::default() };
+        let line = mw_saves_bevy::menu::continue_line(None, None, std::path::Path::new("x"), &meta);
+        assert!(line.contains('\u{b7}'), "{line}");
+        let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+        app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu").model.entries[0].detail = line;
+        frames(&mut app, 2);
+        let entry = app.world().get::<MainMenuParts>(root).expect("drawn").entry(NEW_GAME).expect("listed");
+        let text = app.world().get::<sf_ui_screens::MainMenuEntryArt>(entry).expect("its parts").detail();
+        // (in the theme's font, signs, boxes)
+        let drawn = |app: &App| {
+            let themed = app.world().get::<TextFont>(text).expect("text").font != FontSource::default();
+            let block = app.world().get::<ComputedTextBlock>(text).expect("text").buffer();
+            let runs = block.lines().flat_map(|l| l.runs().collect::<Vec<_>>());
+            let ids: Vec<u32> = runs.flat_map(|r| r.clusters().flat_map(|c| c.glyphs().map(|g| g.id).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+            (themed, ids.len(), ids.iter().filter(|id| **id == 0).count())
+        };
+        for _ in 0..1000 {
+            app.update();
+            if matches!(drawn(&app), (true, 1.., 0)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("(themed, signs, boxes) = {:?}", drawn(&app));
+    }
+
+    /// Keys and the pointer reach every entry in both looks, and each does the same.
+    #[test]
+    fn every_entry_is_chosen_by_keys_and_pointer_in_both_looks() {
+        for look in ["classic", "modern"] {
+            let mut app = release();
+            set_look(&mut app, look);
+            frames(&mut app, 3);
+            assert_eq!(menu(&mut app).look().id(), look);
+            tap(&mut app, KeyCode::ArrowDown);
+            tap(&mut app, KeyCode::Enter);
+            frames(&mut app, 2);
+            assert!(open(&app, OPTIONS_SCREEN), "{look}: options by keys");
+            tap(&mut app, KeyCode::Escape);
+            frames(&mut app, 2);
+            tap(&mut app, KeyCode::ArrowDown);
+            tap(&mut app, KeyCode::Enter);
+            assert!(menu(&mut app).asking_quit(), "{look}: quit by keys");
+            tap(&mut app, KeyCode::Escape);
+            let parts = app.world_mut().query::<&MainMenuParts>().single(app.world()).expect("drawn");
+            let (new, options) = (parts.entry(NEW_GAME).expect("listed"), parts.entry(OPTIONS).expect("listed"));
+            app.world_mut().trigger(bevy::ui_widgets::Activate { entity: options });
+            frames(&mut app, 2);
+            assert!(open(&app, OPTIONS_SCREEN), "{look}: options by a click");
+            tap(&mut app, KeyCode::Escape);
+            frames(&mut app, 2);
+            app.world_mut().trigger(bevy::ui_widgets::Activate { entity: new });
+            frames(&mut app, 3);
+            assert!(!open(&app, MAIN_MENU), "{look}: new game by a click");
+        }
+    }
+
+    /// The modern look under the shipped sheet: no rule is refused, and the menu's `--menu-*` tokens (shares of the screen's
+    /// height) reach the text, the padding and the scrim.
+    #[test]
+    fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
+        use bevy::text::RemSize;
+        use bevy::ui::{BackgroundGradient, Gradient};
+
+        let mut app = release_with_sheet("modern");
         let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
         let entry = app.world().get::<MainMenuParts>(root).expect("the menu is drawn").entry(NEW_GAME).expect("New game");
         let label = app.world().get::<Children>(entry).expect("its label")[0];
@@ -942,10 +1093,7 @@ pub(crate) mod tests {
         frames(&mut app, 5);
         let parts = app.world().get::<MainMenuParts>(root).expect("the menu is drawn");
         let detail = app.world().get::<sf_ui_screens::MainMenuEntryArt>(entry).expect("its parts").detail();
-        let rect = |e: Entity| {
-            let (node, at) = (app.world().get::<ComputedNode>(e).expect("laid out"), app.world().get::<UiGlobalTransform>(e).expect("placed"));
-            Rect::from_center_size(at.translation, node.size())
-        };
+        let rect = |e: Entity| rect(&app, e);
         let (shot, column, version, detail) = (rect(parts.picture()), rect(entry), rect(parts.version()), rect(detail));
         assert!((shot.size() - Vec2::new(420.0, 236.25)).abs().max_element() < 1.0, "{shot:?}");
         assert!((shot.max.x - 1511.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
@@ -989,11 +1137,13 @@ pub(crate) mod tests {
             ("textures/menu_exitgame_over.dds", b"dds"),
             ("textures/menu_exitgame_pressed.dds", b"dds"),
         ];
-        // The default look is text, whatever art there is.
         let mut app = release_with_vfs(files);
+        // The modern look is text, whatever art there is; back in the classic one the art is.
+        set_look(&mut app, "modern");
+        frames(&mut app, 2);
         assert!(menu(&mut app).model.entries.iter().all(|e| e.images.is_none()));
-
-        let mut app = release_with_theme(files, r#"[define(kind: "ui.theme", id: "made_up", value: (name: "x", stylesheet: "x.css", menu_art: true))]"#);
+        set_look(&mut app, "classic");
+        frames(&mut app, 2);
         let screen = menu(&mut app);
         assert_eq!(screen.model.ids(), [NEW_GAME, OPTIONS, QUIT]);
         let images = |id: &str| screen.model.entry(id).and_then(|e| e.images.clone());

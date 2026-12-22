@@ -2382,11 +2382,15 @@ fn collect_main_menu(mut events: MessageReader<MainMenuEvent>, mut out: ResMut<M
 }
 
 fn open_main_menu(model: MainMenuModel) -> (Ui, Entity) {
+    open_main_menu_as(sf_ui::MainMenuLook::default(), model)
+}
+
+fn open_main_menu_as(look: sf_ui::MainMenuLook, model: MainMenuModel) -> (Ui, Entity) {
     let mut ui = Ui::with(|app| {
         app.init_resource::<MainMenuChoices>()
             .add_systems(Update, collect_main_menu.after(ScreenSystems::Sync));
     });
-    let root = ui.open("main_menu", MainMenuScreen::new(model));
+    let root = ui.open("main_menu", MainMenuScreen::new(model).with_look(look));
     ui.frames(2);
     (ui, root)
 }

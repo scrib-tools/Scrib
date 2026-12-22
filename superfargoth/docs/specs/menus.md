@@ -113,15 +113,22 @@ to Frontend. The save screen opens over the main menu (`DeferLoads` → `LoadCho
   video.md), `title_image` an optional title image from the same hook.
 - Menu music: the pack names a cue (`MenuMusic`), played on the music bus in `Frontend`.
 
-*As built (2026-12-22; decided by the agents, owner to confirm):* entries are the theme's text, a column at the lower left, 40 px
-of 1080 lines at a 60 px pitch, 96 px from the side and 54 from the bottom, in vh: sharp at any size. Pictures of words are for a
-theme that asks (`ThemeDef::menu_art`). Exactly one entry is lit (full bright and a marker); a moving mouse takes the focus, one at
+*Two looks (2026-12-22; decided by the agents, owner to confirm):* `ui.main_menu.look` (Options > Interface > Main menu style, live).
+**Classic is the default** until the owner has passed the new one: the menu as it was, button pictures in a centred column (text
+where a file is missing), lit by hover or a visible focus, over the first `ui.backdrop` record marked `first_found` that is there,
+at any size, filling the window in its own shape. It has no background option, second line, picture, mark or scrim. **Modern** is
+the rest of this section. One screen, one list of entries, the same actions; the look is a class on the menu's root (`theme.css`
+`.classic`, `.modern`) and `MainMenuScreen::with_look`. A change replaces the root, so no styling of the old look is left.
+
+*As built, the modern look (2026-12-22; decided by the agents, owner to confirm):* entries are the theme's text, a column at the lower left, 40 px
+of 1080 lines at a 60 px pitch, 96 px from the side and 54 from the bottom, in vh: sharp at any size. Pictures of
+words belong to the classic look. Exactly one entry is lit (full bright and a marker); a moving mouse takes the focus, one at
 rest does not. Quiet and lit text keep 4.5:1 on the scrim even over white (XAG 102 as quoted in third-party notes, github.com/RoyalNoob/game-ui-design-skill).
 OpenMW draws `menu_<id>.dds` 64 units high in a centred column and has no Continue (`apps/openmw/mwgui/mainmenu.cpp`).
 Without a picture or video the theme's gradient shows. Sharp widths: 1920 for pictures (a Full HD screen), 1280 for videos (it
 moves); both guesses. Sizes come from file headers on an IO task; until then the drawn background shows.
 
-*As built, Continue's line and picture (2026-12-22; decided by the agents, owner to confirm):* a second line names the save
+*As built, Continue's line and picture in the modern look (2026-12-22; decided by the agents, owner to confirm):* a second line names the save
 Continue opens, in the save list's words (place, in-game date and hour, time played). Its picture, 42 vh wide, stands at the lower
 right above the version text, only while Continue is focused and `save.thumbnail.on` is on.
 - *Which save:* the answer of the check Continue itself makes (`VerifyRequest(Newest)`: read, verified, migrated, decoded, on the IO
