@@ -301,8 +301,8 @@ fn open(
     mut host: Host,
     mut screens: UiCommands,
 ) {
-    let Some(used) = uses.read().filter(|u| u.verb == Some(TagId::of(TALK))).last() else { return };
-    let Some((who, mut at)) = people.iter_mut().find(|(p, _)| p.placement.0 == used.activation.target.0).filter(|_| talking.is_empty()) else { return };
+    let Some(last) = uses.read().filter(|u| u.verb == Some(TagId::of(TALK))).last() else { return };
+    let Some((who, mut at)) = people.iter_mut().find(|(p, _)| p.placement.0 == last.activation.target.0).filter(|_| talking.is_empty()) else { return };
     if let Ok(player) = players.single() {
         let to = player.translation - at.translation;
         at.rotation = Quat::from_rotation_y(to.x.atan2(to.z));

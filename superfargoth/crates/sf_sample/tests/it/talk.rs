@@ -11,9 +11,12 @@ use super::*;
 
 const WALK: KeyCode = KeyCode::CapsLock;
 
+/// The last line, the choices (words, can be picked), the topics.
+type Window = (String, Vec<(String, bool)>, Vec<String>);
+
 impl Run {
-    /// The open window: the last line, the choices (words, can be picked), the topics.
-    fn window(&mut self) -> Option<(String, Vec<(String, bool)>, Vec<String>)> {
+    /// The open window.
+    fn window(&mut self) -> Option<Window> {
         let world = self.app.world_mut();
         let mut screen = world.query::<&mut DialogueScreen>().iter_mut(world).next()?;
         let view = &mut screen.view;
