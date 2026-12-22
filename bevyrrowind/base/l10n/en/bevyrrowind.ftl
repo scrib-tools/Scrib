@@ -373,6 +373,9 @@ leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
 
+## After a crash (mw_exterior_bevy crash_report.rs)
+crash-report-found = The game stopped unexpectedly last time. A report is at { $path }
+
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died
 death-load-recent = Load the most recent save

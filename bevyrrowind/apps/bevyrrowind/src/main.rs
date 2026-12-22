@@ -27,6 +27,7 @@ use mw_exterior_bevy::exterior::{ExteriorOptions, Quality};
 use mw_install::{MorrowindInstall, Origin};
 use mw_records::KindVisitor;
 use mw_viewers_bevy::view::{Baked, SkinnedView, ViewOptions};
+use sf_diag_bevy::sf_diag::crash;
 use sf_records::{RecordDb, RecordId};
 use sf_vfs::{DirEntry, Vfs, VfsPath};
 
@@ -955,13 +956,45 @@ fn parse_camera(raw: &str) -> std::result::Result<(bevy::math::Vec3, bevy::math:
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(cli) {
+    install_crash_report(&cli);
+    let done = run(cli);
+    crash::end();
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Before anything else can die (superfargoth diag.md "Crash report"): `<user data>/crashes`. Only the game itself, as a
+/// player starts it, is a run whose end the next start is told about; a tool or a test view leaves a report of a panic.
+fn install_crash_report(cli: &Cli) {
+    let root = mw_mods::UserDirs::detect(cli.user_data.as_deref()).map_or_else(|| PathBuf::from("userdata"), |dirs| dirs.root);
+    let root = std::path::absolute(&root).unwrap_or(root);
+    let mut scrub = crash::Scrub::of_this_machine();
+    scrub.folder(&root, "<user data>", crash::Tail::Whole);
+    // Below it are the names the player gave their characters.
+    scrub.folder(&root.join("saves"), "<saves>", crash::Tail::Nothing);
+    crash::install(crash::CrashConfig {
+        dir: root.join("crashes"),
+        app: format!("Bevyrrowind {} (commit {})", env!("CARGO_PKG_VERSION"), option_env!("SCRIB_COMMIT").unwrap_or("unknown")),
+        scrub,
+        marked: cli.command.is_none(),
+        settings: sf_diag_bevy::crash::defaults(),
+    });
+}
+
+/// [`MorrowindInstall::detect`], and the crash report no longer says where the player keeps the game.
+fn detect_install(explicit: Option<&std::path::Path>) -> Result<(MorrowindInstall, Origin)> {
+    let found = MorrowindInstall::detect(explicit)?;
+    if let Some(crash) = crash::current() {
+        for folder in [&found.0.data_files, &found.0.root] {
+            crash.name_folder(&std::path::absolute(folder).unwrap_or_else(|_| folder.clone()), "<game data>", crash::Tail::Whole);
+        }
+    }
+    Ok(found)
 }
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -975,7 +1008,7 @@ fn run(cli: Cli) -> Result {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
     }
     let Some(command) = cli.command else {
-        let (install, _) = MorrowindInstall::detect(cli.morrowind.as_deref())?;
+        let (install, _) = detect_install(cli.morrowind.as_deref())?;
         return play(&install);
     };
     let command = match command {
@@ -1016,7 +1049,7 @@ fn run(cli: Cli) -> Result {
         }
         other => other,
     };
-    let (install, origin) = MorrowindInstall::detect(cli.morrowind.as_deref())?;
+    let (install, origin) = detect_install(cli.morrowind.as_deref())?;
     match command {
         Command::Detect
         | Command::AnimSources

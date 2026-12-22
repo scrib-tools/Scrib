@@ -265,6 +265,7 @@ PM-1 | confirmed with follow-up (2026-10-30: mouse sliders, mute icon, Main menu
 SV-7 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A save shows a picture of the place you stood in, without menus, and saving does not hitch (release start, console `set save.thumbnail.on on`)
 SV-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A damaged save: Continue goes past it and says so, Load offers another (release start, one save file cut short)
 SV-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Automatic saves by time, door and rest, and their four Gameplay options (release start)
+CR-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | After a crash the main menu says once where the report is; the report names nobody (`cargo dev`, console `crash.test`, start again)
 SV-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Saves titled by the town, region or house you stand in (release start)
 SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: Quit, Main menu and the window's X save first, Continue resumes there (release start)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
