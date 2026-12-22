@@ -23,13 +23,19 @@ use crate::rest::RestEnded;
 use crate::stats::MwStats;
 
 pub(crate) fn app() -> App {
+    let mut app = unstarted();
+    app.update();
+    app
+}
+
+/// [`app`] before its first frame (a test that adds plugins with startup systems).
+pub(crate) fn unstarted() -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0));
     crate::stats::add(&mut app, Some(crate::effects::test_records::spell_db(&[])));
     crate::level_up::add(&mut app);
-    app.update();
     app
 }
 

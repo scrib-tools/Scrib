@@ -1484,10 +1484,15 @@ fn shift(keys: &ButtonInput<KeyCode>) -> bool {
     keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
 }
 
+/// `Shift+U` went down: the dev ring's press, not the character window's (its action is on U by default).
+pub(crate) fn dev_ring_pressed(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.just_pressed(KeyCode::KeyU) && shift(keys)
+}
+
 /// Dev: `Shift+U` gives the player Fargoth's ring (scaffold [`DevGiveRing`]).
 #[allow(clippy::needless_pass_by_value)]
 fn dev_give_ring(keys: Res<ButtonInput<KeyCode>>, mut rpg: ResMut<Rpg>) {
-    if !keys.just_pressed(KeyCode::KeyU) || !shift(&keys) {
+    if !dev_ring_pressed(&keys) {
         return;
     }
     let _ = DevGiveRing;

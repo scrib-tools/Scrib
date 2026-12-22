@@ -1,10 +1,13 @@
 //! The character window's host (ui-adapter.md U-P7): the player's sheet as `sf_ui_screens::sheet_screen` rows. Which
 //! stats, in which sections: `sf.stats.section` records (`records/character_sheet.ron`); names: the stat table's GMSTs.
 //! Opened and closed by the rebindable `character` action, opened by the pause menu ([`CharacterOpen`]); the world pauses.
+//! It opens only on a living game: a player sheet exists, no menu or message box is open (the main menu and the creation
+//! screen are menus) and no loading screen covers the world.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::{Action, ActionEvents};
+use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_log::warn;
 use mw_controls_bevy::CharacterAction;
 use mw_game_core::player::HOST_KEY;
@@ -14,7 +17,7 @@ use sf_stats_bevy::sf_stats::{SheetRead, StatIdx, StatOwner};
 use sf_stats_bevy::{StatIndex, Stats};
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{ScreenSystems, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone};
+use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone};
 use tes3::esp::{Birthsign, Class, GameSetting, GameSettingValue, Race};
 
 use crate::chargen::PlayerIdentity;
@@ -53,19 +56,24 @@ fn screens() -> UiRegistry {
     UiRegistry::build(&db).0
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn toggle(
     mut commands: Commands,
     actions: Query<&ActionEvents, With<Action<CharacterAction>>>,
     mut asks: MessageReader<CharacterOpen>,
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    index: Option<Res<StatIndex>>,
+    loading: Query<(), With<LoadingScreen>>,
 ) {
     let asked = asks.read().count() > 0;
-    let pressed = actions.iter().any(|e| e.contains(ActionEvents::START));
+    let dev_ring = keys.is_some_and(|k| crate::dialogue::dev_ring_pressed(&k));
+    let pressed = !dev_ring && actions.iter().any(|e| e.contains(ActionEvents::START));
+    let free = stack.0.top(Layer::Menu).is_none() && stack.0.top(Layer::Modal).is_none() && loading.is_empty();
     if pressed && stack.0.is_open(CHARACTER) {
         stack.0.close(CHARACTER);
-    } else if (pressed || asked) && stack.0.top(Layer::Menu).is_none() {
+    } else if (pressed || asked) && free && index.is_some_and(|i| i.get(StatOwner::Player(HOST_KEY)).is_some()) {
         commands.spawn((UiScreenRoot(CHARACTER.into()), SheetScreen::default()));
         if let Err(e) = stack.0.push(&registry.0, CHARACTER) {
             warn!("character window: {e:?}");
