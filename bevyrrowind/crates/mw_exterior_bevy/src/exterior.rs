@@ -916,10 +916,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
     // The sword sheet, sparring schedule and move rules, through the VFS (a mod's layer wins; base content slice 4).
-    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs).unwrap_or_else(|e| {
-        error!("player files: {e}; the shipped base files are used");
-        mw_player_bevy::PlayerFiles::from_base()
-    }));
+    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs));
     let clips = player_clips(&options.store, &manifest, options.actors.as_deref(), &files);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
     // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).
