@@ -3,12 +3,13 @@
 Open checks of the forests (BW-*). Index and how-to: [`../visual-checks.md`](../visual-checks.md). Spec:
 `superfargoth/docs/specs/big-world-rendering.md`.
 
-### BW-far: the far forest, drawn by the ground itself (`scene level-forest`; built 2026-12-22)
+### BW-far: a forest from your feet to the horizon (`scene level-forest`; built 2026-12-22)
 
 Status: awaiting owner.
-Built: past the last single trees the ground draws the forest (cover, colour, height and shade measured from the level's own trees), on 32 km of made-up hills. Around the camera single trees stand (plain trunk-and-crown stand-ins, no models yet, no wind), to about 200 m. **Between them and the far forest at about 2 km the ground is bare** (both farther at a higher render resolution): the middle distance is the next slice.
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-forest` (camera `ridge`, 10:00, clear, `--set bigworld.canopy.enabled=true --set bigworld.mesh.enabled=true`; both off in the game).
-Do: panel (Insert), Go to camera `ridge`, `clearing`, `skyline`, `overview`; toggle Near trees and Far forest; try trees, lift and shade. After a start, a jump or a change of trees it fills in from near to far for some seconds. `wood` stands among the near trees; "Drawn while at least this tall" moves their edge.
-Questions: 1. From the ridge and the overview, does it read as a forest to the horizon? 2. Is the raised outline of the wooded ridge (`skyline`) acceptable? 3. Does it stop cleanly at the clearing and below the bare tops? 4. Is it calm in slow flight, no flicker or jumps?
-Cost: console, camera still, once filled in: `ab bigworld.canopy.enabled false,true`; near trees, camera `wood`: `ab bigworld.mesh.enabled false,true`.
+Built: one forest in three kinds of tree, all from the level's own trees, on 32 km of made-up hills. To about 200 m single trees stand (plain trunk-and-crown stand-ins, no models yet, no wind). From there each tree is a flat picture of the same stand-in that turns to the camera. Between about 2 and 4 km the trees leave one by one and the ground draws the forest (cover, colour, height and shade). All three reach farther at a higher render resolution.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-forest` (camera `ridge`, 10:00, clear, near trees, tree pictures and far forest on; all three off in the game).
+Do: panel (Insert), Go to camera `ridge`, `clearing`, `skyline`, `overview`, `wood`; switch Near trees, Tree pictures and Far forest off and on to see which is which; try trees, lift and shade. After a start, a jump or a change of trees it fills in from near to far for some seconds.
+Look for: a ring of bare ground, or of another brightness or colour, where one kind changes into the next; trees that jump, swell or turn as you walk towards them. The pictures cast no shadow, so ground shadows end with the near trees: known, not asked.
+Questions: 1. From the ridge and the overview, one forest to the horizon, with no bare ring and no ring of another colour? 2. `wood`, walking forward: do trees turn from pictures into near trees without a gap or a jump you notice? 3. Is the raised outline of the wooded ridge (`skyline`) acceptable, and does the forest stop cleanly at the clearing and below the bare tops? 4. Is it calm in slow flight, no flicker or jumps?
+Cost: console, camera still, once filled in: `ab bigworld.impostor.enabled false,true` (cameras `ridge`, `overview`), `ab bigworld.canopy.enabled false,true`; camera `wood`: `ab bigworld.mesh.enabled false,true`.
 Reachable: `mw_exterior_bevy` `forest_lab_tests::`.

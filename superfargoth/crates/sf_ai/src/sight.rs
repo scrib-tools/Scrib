@@ -113,6 +113,9 @@ pub struct SightCheck {
     pub target: WorldPos,
     /// The observer already sees this target: its range is `lose_m` (UE `LoseSightRadius`).
     pub seen_before: bool,
+    /// The observer is Alerted to the target and it is still near where it was last seen
+    /// ([`AwarenessMeter::keeps`]): behind the observer it gains as in the peripheral band.
+    pub kept: bool,
     /// `clamp(1 - concealment / 100, 0, 1)` (crime's `DetectionRules::concealment`), 0..1.
     pub visibility: f32,
     /// `AwarenessMeter::alertness` (the band and groggy factor, on top of the profile's).
@@ -160,7 +163,7 @@ pub fn sight_rate(params: &SightParams, cfg: &SightConfig, budget: &SightBudget,
     }
     let range = if check.seen_before { params.lose_m } else { params.range_m };
     let dist = f_dist(d, cfg.near_m, range)?;
-    let cone = f_cone(params, cfg.peripheral_mul, check.facing, to, d)?;
+    let cone = f_cone(params, cfg.peripheral_mul, check.facing, to, d).or(check.kept.then_some(cfg.peripheral_mul))?;
     let rate = params.rate * dist * cone * check.visibility.clamp(0.0, 1.0) * check.alertness.max(0.0);
     (rate >= budget.skip_gain && rate > 0.0).then_some(rate)
 }

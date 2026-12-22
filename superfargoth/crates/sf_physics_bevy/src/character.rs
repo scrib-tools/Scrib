@@ -249,9 +249,20 @@ fn crushes(mut stats: ResMut<CharacterStats>, mut out: MessageWriter<CharacterCr
 /// (physics.md "Fell out": `TerrainHeights` − 2 m).
 const TERRAIN_KILL_DEPTH: f32 = 2.0;
 
-/// Each simulating character's last walkable ground (first: where it was first seen).
+/// A parked character that woke farther than this from where it was parked was placed there by
+/// something else: its old ground is no longer its own.
+const PLACED_M: f32 = 1.0; // tunables: const (tells a placement from a tick of motion)
+
+/// Each character's last walkable ground (first: where it was first seen). Kept while it is
+/// parked: one parked in the middle of a fall (BG-424) still goes back to the ground it had.
 #[derive(Resource, Default)]
-struct SafeGround(HashMap<Entity, WorldPos>);
+struct SafeGround(HashMap<Entity, Safe>);
+
+struct Safe {
+    ground: WorldPos,
+    /// Where it was parked, while it is.
+    parked: Option<WorldPos>,
+}
 
 /// Fell-out recovery for walking characters, after the mover step: in the
 /// air more than [`TERRAIN_KILL_DEPTH`] under the resident terrain, or where
@@ -267,16 +278,26 @@ fn fell_out(
     mut stats: ResMut<CharacterStats>,
     mut out: MessageWriter<CharacterFellOut>,
     mut movers: Query<(Entity, &mut Mover), Without<Dormant>>,
+    parked: Query<&Mover, With<Dormant>>,
 ) {
-    safe.0.retain(|e, _| movers.contains(*e));
+    safe.0.retain(|e, s| {
+        if let Ok(m) = parked.get(*e) {
+            s.parked.get_or_insert(m.loco.position);
+            return true;
+        }
+        movers.contains(*e)
+    });
     let kill = physics.worlds.active_world().and_then(PhysicsWorld::kill_height);
     for (entity, mut m) in &mut movers {
         let pos = m.loco.position;
         let walkable = m.params.min_normal_y();
-        let last = *safe.0.entry(entity).or_insert(pos);
+        let safe = safe.0.entry(entity).or_insert(Safe { ground: pos, parked: None });
+        if safe.parked.take().is_some_and(|at| at.delta_f32(pos).length() > PLACED_M) {
+            safe.ground = pos;
+        }
         match m.loco.grounded {
             Some(g) if g.walkable(walkable) => {
-                safe.0.insert(entity, pos);
+                safe.ground = pos;
                 continue;
             }
             // On ground, however steep or deep: not out of the world.
@@ -293,6 +314,7 @@ fn fell_out(
         if !below || !matches!(m.loco.mode, MoverMode::Ground) {
             continue;
         }
+        let last = safe.ground;
         let loco = &mut m.loco;
         loco.position = last;
         loco.vertical_speed = 0.0;

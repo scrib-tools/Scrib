@@ -28,6 +28,8 @@ bevy_tasks = { workspace = true, features = ["futures-lite"] }
 # Time<Virtual>: play time and the autosave timer.
 bevy_time = { workspace = true, features = ["std"] }
 blake3.workspace = true
+# A save's picture (`picture`): crop, scale, PNG. In the graph already through `bevy_image`; no GPU.
+image = { version = "0.25", default-features = false, features = ["png"] }
 log.workspace = true
 # RON extension bits of untyped record values (`sections::records`).
 ron.workspace = true

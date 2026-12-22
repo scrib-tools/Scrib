@@ -10,7 +10,7 @@ use sf_ui::{SettingKey, SettingValue, SettingsStore, UiRegistry};
 
 use crate::*;
 
-/// `m.res` (Machine choice) and `m.subs` (Profile bool).
+/// `m.res` (Machine choice), `m.subs` (Profile bool) and `m.hat` (Machine, on trial for 2 s).
 fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     sf_ui::register_kinds(&mut db).unwrap();
@@ -25,6 +25,11 @@ value = { label = "res", kind = { Choice = { default = "1080p", options = ["1080
 kind = "ui.setting"
 id = "m.subs"
 value = { label = "subs", kind = { Bool = { default = false } } }
+
+[[define]]
+kind = "ui.setting"
+id = "m.hat"
+value = { label = "hat", kind = { Bool = { default = false } }, scope = "Machine", apply = { Confirm = { keep_seconds = 2 } } }
 "#;
     let outcome = apply_record_file(&mut db, src, text, RecordFormat::Toml).unwrap();
     assert_eq!(outcome.errors, []);
@@ -173,4 +178,65 @@ fn a_corrupt_machine_file_loads_defaults_and_reports_it() {
         Some(err.to_string().as_str())
     );
     assert_eq!(machine.path, path);
+}
+
+/// The machine file as text; empty when there is none.
+fn file(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+/// One frame is half a second of real time, with the game's clock paused.
+fn start_paused(path: &Path) -> App {
+    let mut app = start(Some(path));
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(500),
+    ));
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    app
+}
+
+fn begin_hat(app: &mut App) {
+    let mut store = app.world_mut().resource_mut::<UiSettingsStore>();
+    let hat = ("m.hat".to_owned(), SettingValue::Bool(true));
+    assert_eq!(store.0.begin_trial([hat]), Ok(true));
+}
+
+/// A consumer sees a trial begin and end as two ordinary changes; the countdown runs while the
+/// game is paused with no screen open, and the file never held the new value.
+#[test]
+fn a_trial_reverts_in_real_time_and_never_reaches_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("machine.toml");
+    let mut app = start_paused(&path);
+    begin_hat(&mut app);
+    for _ in 0..3 {
+        app.update();
+    }
+    let news = |app: &mut App| seen(app).into_iter().map(|c| c.new).collect::<Vec<_>>();
+    assert_eq!(news(&mut app), [SettingValue::Bool(true)], "applied at once");
+    assert_eq!(file(&path), "");
+    app.update();
+    app.update();
+    assert_eq!(news(&mut app), [SettingValue::Bool(false)], "put back at 2 s");
+    assert_eq!(file(&path), "");
+}
+
+/// Quitting during the trial saves everything but the value on trial; keeping it saves it.
+#[test]
+fn an_exit_during_a_trial_saves_the_old_value_and_a_keep_saves_the_new_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("machine.toml");
+    let mut app = start_paused(&path);
+    set(&mut app, "m.res", text("1440p"));
+    begin_hat(&mut app);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert!(file(&path).contains("1440p") && !file(&path).contains("hat"), "{}", file(&path));
+
+    let mut app = start_paused(&path);
+    begin_hat(&mut app);
+    app.update();
+    assert!(app.world_mut().resource_mut::<UiSettingsStore>().0.keep());
+    app.update();
+    assert!(file(&path).contains("hat = true"), "{}", file(&path));
 }

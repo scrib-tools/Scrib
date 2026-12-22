@@ -46,6 +46,11 @@ pub struct NpcSteer {
     pub gait: f32,
 }
 
+/// What a fighter engaged with nobody looks at (the AI's reaction to something noticed): it turns on the spot to this point.
+/// Read only while its [`NpcEngage`] names no living target.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct NpcLook(pub WorldPos);
+
 /// Steering scaffold (combat-npc.md "Duelist (C6e)"; removed when AI15/AI36 steer every fighter): without an
 /// [`NpcSteer`], the stick closes to `Close.to_m` and holds the ring at `Wait.ring_m`, sidestepping by
 /// `combat.npc.duelist.strafe`.
@@ -98,6 +103,8 @@ pub struct NpcTuning {
     pub floors: TelegraphFloors,
     /// [`DuelistSteer`]'s sidestep share.
     pub strafe: f32,
+    /// How far off its facing a standing fighter lets its target drift, degrees.
+    pub turn_limit_deg: f32,
     /// The world's seed (rolls are keyed on it, the fighter and the tick).
     pub seed: u64,
 }
@@ -118,6 +125,7 @@ impl NpcTuning {
             tokens: TokenTuning::from_values(&read, &count),
             floors: TelegraphFloors { light_s: read(&sf_combat::lint::LIGHT_S), heavy_s: read(&sf_combat::lint::HEAVY_S) },
             strafe: read(&sf_combat::npc::DUELIST_STRAFE),
+            turn_limit_deg: read(&sf_combat::npc::TURN_LIMIT_DEG),
             seed: 0,
         }
     }
@@ -253,6 +261,7 @@ type FighterItem<'a> = (
     &'a mut NpcBrain,
     &'a mut FighterIntent,
     Option<&'a NpcSteer>,
+    Option<&'a NpcLook>,
     Has<DuelistSteer>,
 );
 
@@ -304,7 +313,7 @@ fn fight(
     }
     let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
     let TokenLedger { book, requests, releases } = &mut *ledger;
-    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, duelist) in &mut set.p1() {
+    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
         // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
         if engage.target.is_some() && !combatant.fighter.hostile {
@@ -358,6 +367,14 @@ fn fight(
             }
             if let Some(s) = steer {
                 cmd.stick = steer_stick(me.pos, s);
+            }
+            if let Some(NpcLook(at)) = look {
+                let to = me.pos.delta_f32(*at);
+                if Vec2::new(to.x, to.z).length_squared() > 1e-8 {
+                    cmd.view = ViewDir { yaw: to.x.atan2(to.z), pitch: 0.0 };
+                    cmd.turn_with_view = true;
+                    ch.params.view_turn_limit = tuning.turn_limit_deg.to_radians();
+                }
             }
             intent.0 = None;
             ch.command = cmd;
@@ -484,6 +501,8 @@ fn fight(
         let withheld = combatant.withheld;
         let can_start = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| s.classes.iter().next().is_some_and(|c| !withheld.contains(c)));
         let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s));
+        // A fighter turns on the spot for its attacks, not for a camera: its own limit, inside its narrowest arc.
+        ch.params.view_turn_limit = sf_combat::npc::turn_limit(tuning.turn_limit_deg, tactics, &reach);
         let health = combatant.fighter.vitals.health;
         let input = PickInput {
             who: me.id,

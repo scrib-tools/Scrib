@@ -19,7 +19,7 @@ use sf_terrain_bevy::{TerrainCamera, TerrainOrigin};
 use sf_tunables_bevy::sf_tunables::SetBy;
 use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 
-use crate::upload::{SLOT_BYTES, SlotUploads};
+use crate::upload::{SLOT_BYTES, SlotUploads, WriteTarget};
 use crate::{CanopyForest, NearTreesPlugin, NearTreesStats};
 
 const TILE_M: f32 = 256.0;
@@ -81,11 +81,12 @@ impl World {
         self.app.update();
         let writes = std::mem::take(&mut self.app.world_mut().resource_mut::<SlotUploads>().0);
         for w in writes {
-            let capacity = self.app.world().get::<GpuBatchedMesh3d>(w.batch).expect("a batch").max_capacity as usize;
+            let WriteTarget::Batch(batch) = w.target else { panic!("near trees write slots only") };
+            let capacity = self.app.world().get::<GpuBatchedMesh3d>(batch).expect("a batch").max_capacity as usize;
             // Garbage where nothing was written.
-            let slots = self.gpu.0.entry(w.batch).or_default();
+            let slots = self.gpu.0.entry(batch).or_default();
             slots.resize(capacity * SLOT_BYTES, 0xff);
-            let first = w.first_slot as usize * SLOT_BYTES;
+            let first = usize::try_from(w.offset).expect("small");
             slots[first..first + w.bytes.len()].copy_from_slice(&w.bytes);
         }
     }

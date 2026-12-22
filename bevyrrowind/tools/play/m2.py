@@ -53,28 +53,46 @@ def dead(record):
     return max((int(n) for n in re.findall(re.escape(record) + r' dead: (\d+)', log)), default=0)
 
 
-def kill(name, seconds=60):
-    """Fights the nearest `name` still up with the drawn weapon until one more is dead."""
+def bodies():
+    """The entities that have died, by the game's log ("combat: 77589v2 died"; BRP counts an entity's index down from the top)."""
+    log = (ROOT / 'bevyrrowind/target/run_dev.err.log').read_text('utf8', 'replace')
+    return {(int(v) << 32) + 0xFFFFFFFF - int(i) for i, v in re.findall(r'combat: (\d+)v(\d+) died', log)}
+
+
+def locked():
+    """Whether the lock-on dot is on somebody."""
+    marks = named('lock marker')
+    r = marks and call('world.get_components', {'entity': marks[0], 'components': [SHOWN]}).get('result')
+    return bool(r and one(r['components'].get(SHOWN, False)))
+
+
+def kill(name, seconds=90):
+    """Fights the nearest `name` still up with the drawn weapon until one more is dead, locked on as a player would be."""
     before, end = dead(name), time.time() + seconds
+    down = bodies()
     while time.time() < end:
         if dead(name) > before:
             return True
         up = min((n for e in named(name) if e not in down and (p := place(e)) and (n := (math.dist(feet(), p), e, p))), default=None)
         if not up:
             return False
-        if up[0] > 1.9:
+        if up[0] > 1.9 and not locked():
             walk(up[2], 1.4, 4)
         p = place(up[1]) or up[2]
-        look([p[0], p[1] + .3, p[2]], 2)
-        ex('click_mouse', button='Left')
-        time.sleep(.45)
-        if dead(name) > before:
-            down.add(up[1])
-            return True
+        if not locked():
+            look([p[0], p[1] + .3, p[2]], 2)
+            ex('click_mouse', button='Middle')
+        # Up to the target; not locked, a swing goes where one walks, not where one looks.
+        far = max(0, math.dist(feet(), p) - 1.6)
+        ex('send_keys', keys=['KeyW'], duration_ms=int(min(1000, 150 + far * 300)))
+        time.sleep(min(1, far * .3))
+        # At a person's pace: every question to the game between two swings gives the rat another bite.
+        for _ in range(3):
+            ex('click_mouse', button='Left')
+            time.sleep(.55)
     return False
 
 
-down = set()  # the bodies
 RAT, GUILD = 'rat_cave_fgrh', 'balmora, guild of fighters'
 HOUSE, STORE = "balmora, drarayne thelas' house", "balmora, drarayne thelas' storage"
 

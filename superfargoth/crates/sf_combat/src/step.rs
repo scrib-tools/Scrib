@@ -746,7 +746,6 @@ fn resolve<R: CombatRules + ?Sized>(
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
     let guarded = dspec.and_then(|s| s.guard).is_some_and(|g| g.covers(d.output.clock.0, facing.dot(-toward)));
     let armor = dspec.map_or(1.0, |s| s.armor_at(d.output.clock.1));
-    let poise_broken = d.fight.poise_broken(ctx.tick);
     let contact = Contact {
         attacker: aid,
         defender: did,
@@ -764,7 +763,8 @@ fn resolve<R: CombatRules + ?Sized>(
         region: region_of(ctx, d.fighter.moveset, p.limb),
         direction: toward,
         side,
-        defender_state: DefenderState { guarded, in_reaction, poise_broken, ..DefenderState::default() },
+        defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), ..DefenderState::default() },
+        luck: crate::rules::swing_luck(aid, a.action.started),
     };
     let mut outcome = rules.resolve_contact(&contact, a.fighter, d.fighter);
     scale_by_difficulty(&mut outcome, ctx.difficulty, a.player, d.player);

@@ -84,6 +84,8 @@ sf_combat_bevy.workspace = true
 sf_diag_bevy.workspace = true
 # The water lab (`level:water-lab`, WL-2): key N lands or ends Water Walking on the player's sheet.
 sf_effects_bevy.workspace = true
+# The particle level (`level/effects.rs`): the loaded effects and what runs; already in the graph through `mw_fx_bevy`.
+sf_fx_bevy.workspace = true
 sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true
@@ -152,6 +154,8 @@ sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# `level/effects_tests.rs`: the shipped effect files; already in the graph through `mw_fx_bevy`.
+mw_mods.workspace = true
 # The death screen's reach test (`pause_menu.rs` tests): the cycle's plugin and its marker.
 sf_death_bevy.workspace = true
 # `level/water_lab` tests: the game's effect table.
@@ -179,6 +183,12 @@ mw_interaction.workspace = true
 mw_combat.workspace = true
 # `level/nav.rs` tests: a throwaway bake store.
 tempfile.workspace = true
+# `come_back_tests.rs`: the saved parts no other test here fills; already in the graph through `mw_saves_bevy`.
+sf_camera.workspace = true
+sf_crime.workspace = true
+sf_crime_bevy.workspace = true
+sf_map.workspace = true
+sf_map_bevy.workspace = true
 
 [features]
 # Delirium active ragdoll takeovers on human NPCs (ROADMAP 3.2/3.2b; `mw_delirium_bevy`). Links delirium-physics,

@@ -1,0 +1,36 @@
+// A small thing falls into water: a low crown of drops and a breath of mist. As it is here for 1 J (100 g from 1 m), up to 3 times as
+// large (`water_fx.ron`).
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "splash_small", value: (
+    max_distance_m: 40.0,
+    emitters: [
+      // The crown.
+      (
+        spawn: Burst(26),
+        shape: Cone(radius: 0.05, angle_deg: 40.0),
+        speed: (0.5, 1.4),
+        life_s: (0.25, 0.55),
+        gravity: 1.0,
+        drag: 0.4,
+        size_m: [(0.0, 0.008), (0.7, 0.007), (1.0, 0.0)],
+        color: [(0.0, (0.9, 0.93, 0.95, 0.9)), (1.0, (0.9, 0.93, 0.95, 0.5))],
+        facing: Velocity, stretch_s: 0.015,
+        capacity: 64,
+      ),
+      // The mist over it.
+      (
+        spawn: Burst(4),
+        shape: Disc(radius: 0.05),
+        speed: (0.05, 0.2),
+        life_s: (0.3, 0.7),
+        gravity: 0.05,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.04), (1.0, 0.16)],
+        color: [(0.0, (0.9, 0.93, 0.95, 0.18)), (1.0, (0.9, 0.93, 0.95, 0.0))],
+        capacity: 64,
+      ),
+    ],
+  )),
+]

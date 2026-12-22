@@ -331,11 +331,12 @@ pub enum SettingApply {
     /// The consumer applies it on change.
     #[default]
     Live,
-    /// Staged behind Apply/Revert; with `keep_seconds`, a keep-or-revert
-    /// countdown follows Apply.
+    /// Staged behind Apply/Revert; Apply starts a trial of `keep_seconds`, at whose end the old
+    /// value comes back unless the player keeps the new one
+    /// ([`crate::SettingsStore::begin_trial`]). 0: no trial, Apply keeps it at once.
     Confirm {
-        #[serde(default)]
-        keep_seconds: Option<u32>,
+        #[serde(default = "keep_seconds")]
+        keep_seconds: u32,
     },
     /// Stored now, read at the next start.
     Restart,
@@ -367,6 +368,11 @@ pub enum ValueFormat {
     /// A multiplier ("1.5x").
     #[serde(rename = "x")]
     Times,
+}
+
+/// Windows' own display countdown, and the figure of menus.md §5.
+fn keep_seconds() -> u32 {
+    15
 }
 
 fn yes() -> bool {
@@ -423,10 +429,11 @@ pub enum SettingKind {
     /// One of a set of option ids (labels are Fluent keys `<setting>-<option>`).
     Choice {
         default: String,
-        /// The static options, used when `options_from` is absent.
+        /// The options the record names itself; with `options_from` they come first.
         #[serde(default)]
         options: Vec<String>,
-        /// Id of a registered options provider (`display.monitors`, ...).
+        /// Id of a list the app gives while it runs (`display.monitors`, ...;
+        /// [`crate::SettingsStore::offer_options`]).
         #[serde(default)]
         options_from: Option<String>,
     },

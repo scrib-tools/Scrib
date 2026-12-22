@@ -186,8 +186,10 @@ so no weapon (below).
 
 - As built 2026-12-22 (S1; decided by the agents, owner to confirm): `defense::refresh_attack` writes `AttackStats` from the
   held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **off**: off,
-  every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands, creatures and an NPC
-  that holds only its record's own loadout keep 10.
+  every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands and an NPC
+  that holds only its record's own loadout keep 10. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
+  (`min + (max - min) x Contact::luck`, one even roll per swing, as OpenMW's AI strength: `aicombat.cpp` 673, `creature.cpp` 315) by the
+  row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**.
 
 ## Hit feel (C29)
 
@@ -201,7 +203,8 @@ material). Morrowind fills the two keys it owns, `mw.combat.feel.*`:
   one armour slot of the defender picked at random; a light, medium or heavy armour piece there gives `light_armor`,
   `medium_armor`, `heavy_armor` (its armour skill), another armour item `armor`, an empty slot `flesh`. The pick hashes
   (hit tick, attacker, defender, hit row), so peers agree. A blocked hit: the shield's armour class (`combat.cpp` blocker
-  sound, same commit). Creatures: `flesh` (blood types U).
+  sound, same commit). Creatures: the record's blood type, `(FLAG >> 10) & 7` (`components/esm3/loadcrea.cpp` 151 @
+  `47de293`), 0 `flesh`, n `blood_<n>` (`hit_feel::blood_material`); OpenMW's names: 1 skeleton, 2 metal sparks (`files/openmw.cfg` 199-200).
 - **Sound** (adapter, `PlaySound` at the hit point): `light_armor` -> `Light Armor Hit`, `medium_armor` -> `Medium Armor
   Hit`, `heavy_armor` -> `Heavy Armor Hit`, `armor` -> `Hand To Hand Hit`, `flesh` -> none; then `Health Damage` when the hit
   took health (OpenMW `local.lua` 100-110). VFX tag `blood` when it took health (OpenMW spawns blood at the hit point).

@@ -137,6 +137,7 @@ pub fn witness_check(
             facing: c.facing,
             target: target.chest,
             seen_before: false,
+            kept: false,
             visibility: c.visibility,
             alertness: c.alertness,
         };

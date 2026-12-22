@@ -121,7 +121,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
   the walkers rebuild it. **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
-  their keys, reach measured from the strike joint's track, `MoveGeometry::measure`); a rig with no attacks is a
+  their keys, reach measured straight ahead from the strike joint's track, `MoveGeometry::measure`; the strike joint is the one that moves most in front of the body); a rig with no attacks is a
   reactions-only target; one whose sheet fails stays a walker.
 
 - **The approach before a sit** (IN2c4): an offered seat whose enter warp would refuse (correction over half the
@@ -155,6 +155,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
+A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
+`creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

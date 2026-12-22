@@ -16,6 +16,7 @@
 //! ```
 
 mod assets;
+mod atlas;
 mod depth_equal;
 mod emitters;
 mod materials;
@@ -27,6 +28,7 @@ pub use assets::{
     FarDirectoryAsset, FarDirectoryLoader, FarLoadError, FarNodeAsset, FarNodeLoader, ImpostorAtlasAsset, ImpostorAtlasLoader, NearCombineLoader,
     ProxySurface,
 };
+pub use atlas::{OctaShaderPlugin, atlas_arrays};
 pub use depth_equal::{DEPTH_EQUAL_MAIN_DEF, NO_PREPASS_COUNTER, depth_equal_main_pass};
 pub use emitters::{EmitterClassId, FarEmitter, FarEmitterTerms};
 pub use materials::{
@@ -232,6 +234,9 @@ pub struct FarFieldPlugin {
 
 impl Plugin for FarFieldPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<OctaShaderPlugin>() {
+            app.add_plugins(OctaShaderPlugin);
+        }
         load_shader_library!(app, "shaders/impostor_common.wesl");
         load_shader_library!(app, "shaders/far_shadow_map.wesl");
         embedded_asset!(app, "shaders/proxy.wesl");

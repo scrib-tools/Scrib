@@ -27,7 +27,7 @@ is an event and an `info!` line.
 - **Game glue** (`mw_audio_bevy::add`, `lib.rs:79`, called at `mw_exterior_bevy/src/exterior.rs:226`): listener on the
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
   cell's near level and unloaded with it (`emitter_census` logs counts); explore/battle music; footsteps from clip
-  `SoundGen` text keys (graph `footstep` events), else a `StrideTimer`; a swing door's open or close sound on each toggle
+  `SoundGen` text keys (graph `footstep` events; walkers and action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`; a swing door's open or close sound on each toggle
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
 - **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:492`): NPC voices (the Hello the walker greeting asks
   for, answered by `say_hellos` `lib.rs:547` on the fixed tick; idle chatter, `SayVoice`, `LipSync`), NPC boots.

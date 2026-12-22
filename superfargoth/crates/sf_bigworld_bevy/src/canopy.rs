@@ -41,7 +41,7 @@ pub struct CanopyForest {
 
 impl CanopyForest {
     /// The species' mean crown width in metres; `None` where no species has one, so there is nothing to draw.
-    fn crown_m(&self) -> Option<f32> {
+    pub(crate) fn crown_m(&self) -> Option<f32> {
         let crowns = || self.species.iter().map(|s| s.dims.crown_m).filter(|c| c.is_finite() && *c > 0.0);
         #[allow(clippy::cast_precision_loss, reason = "a few species")]
         let count = crowns().count() as f32;
@@ -143,9 +143,20 @@ pub enum CanopySystems {
 #[derive(Default)]
 pub struct CanopyPlugin;
 
-impl Plugin for CanopyPlugin {
+/// The shader library every tier takes its distances from. Add it unless it is there already.
+pub(crate) struct CanopyMathPlugin;
+
+impl Plugin for CanopyMathPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "shaders/canopy_math.wesl");
+    }
+}
+
+impl Plugin for CanopyPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<CanopyMathPlugin>() {
+            app.add_plugins(CanopyMathPlugin);
+        }
         load_shader_library!(app, "shaders/canopy.wesl");
         register(app);
         view::add(app);

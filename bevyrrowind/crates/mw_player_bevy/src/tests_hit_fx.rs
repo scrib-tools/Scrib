@@ -5,12 +5,14 @@ use bevy_app::Last;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use sf_combat::feel::{FLESH, HEAVY, LIGHT, MEDIUM, UNARMED};
 use sf_combat::{GuardResult, HitFeelTable, Tier};
-use sf_combat_bevy::{CombatData, HitFeelSettings, HitLanded, HitMaterial};
+use sf_audio_bevy::PlaySound;
+use sf_character_bevy::Character;
+use sf_combat_bevy::{CombatData, Combatant, HitFeelCue, HitFeelSettings, HitLanded, HitMaterial};
 use sf_fx::{EffectDef, FxPlace, FxRequest, PlayFx};
 use sf_records::{RecordFormat, apply_record_file};
 
 use super::*;
-use crate::tests_npc::{armed_with, frames, strike, tap_f, walker};
+use crate::tests_npc::{Log, armed_with, creature, creature_asset, frames, strike, tap_f, wait_rig, walker};
 
 /// Everything asked for so far.
 #[derive(Resource, Default)]
@@ -22,6 +24,8 @@ fn records(text: &str) -> Arc<RecordDb> {
     sf_fx::register_kinds(&mut db).unwrap();
     db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND).unwrap();
     db.register::<tes3::esp::Weapon>("WEAP").unwrap();
+    db.register::<tes3::esp::Creature>(mw_actors::CREATURE_KIND).unwrap();
+    db.register::<tes3::esp::LeveledCreature>(mw_actors::LEVELED_CREATURE_KIND).unwrap();
     let source = db.add_source("base", &[]);
     for file in mw_base::GAME.files("records/fx/", "ron").into_iter().chain(["records/hit_feel.ron".into()]) {
         let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(&file), RecordFormat::Ron).unwrap();
@@ -31,6 +35,13 @@ fn records(text: &str) -> Arc<RecordDb> {
         let data = tes3::esp::WeaponData { weapon_type, ..Default::default() };
         db.define(source, RecordId::new(id), tes3::esp::Weapon { id: id.into(), data, ..Default::default() }).unwrap();
     }
+    for blood_type in 0..8 {
+        let id = format!("zorp_beast_{blood_type}");
+        db.define(source, RecordId::new(&id), tes3::esp::Creature { id, blood_type, ..Default::default() }).unwrap();
+    }
+    // The lowest level is the one drawn.
+    let creatures = vec![("zorp_beast_0".into(), 9), ("zorp_beast_1".into(), 2)];
+    db.define(source, RecordId::new("zorp_list"), tes3::esp::LeveledCreature { id: "zorp_list".into(), creatures, ..Default::default() }).unwrap();
     let saved = db.add_source("saved", &[]);
     assert!(apply_record_file(&mut db, saved, text, RecordFormat::Ron).unwrap().errors.is_empty());
     Arc::new(db)
@@ -117,6 +128,83 @@ fn one_more_material_needs_only_a_saved_file() {
         app.insert_resource(LiveRecords(records(&text)));
         frames(&mut app, 1);
         assert_eq!(blow(&mut app, hit, GuardResult::Unguarded), want, "{vfx}");
+    }
+}
+
+/// What one fight came to: every hit, move start and death, the health after the first blow, the sounds, the feel of each hit without its effect.
+#[derive(Debug, PartialEq)]
+struct Told {
+    hits: Vec<(u32, HitLanded)>,
+    starts: Vec<(u32, Entity, RuleKey)>,
+    died: Vec<Entity>,
+    health: f32,
+    sounds: Vec<PlaySound>,
+    feel: Vec<sf_combat::HitFeel>,
+}
+
+/// A swing at a body of the creature record `id`, a guarded blow, then swings until it is dead: the effects of the first two,
+/// and the rest.
+fn fight_a(id: &str) -> (Vec<String>, Told) {
+    #[derive(Resource, Default)]
+    struct Heard(Vec<PlaySound>, Vec<sf_combat::HitFeel>);
+    let (mut app, _, npc) = fight();
+    app.init_resource::<Heard>().add_systems(
+        Last,
+        |mut s: MessageReader<PlaySound>, mut c: MessageReader<HitFeelCue>, mut heard: ResMut<Heard>| {
+            heard.0.extend(s.read().cloned());
+            heard.1.extend(c.read().map(|c| sf_combat::HitFeel { vfx: None, ..c.feel }));
+        },
+    );
+    app.world_mut().entity_mut(npc).insert(Character::record(mw_actors::CREATURE_KIND, RecordId::new(id))).remove::<HitMaterial>();
+    let hit = strike(&mut app, npc, 1, 6)[0].1;
+    let health = app.world().get::<Combatant>(npc).unwrap().fighter.vitals.health.cur;
+    let mut effects: Vec<String> = asked(&mut app).iter().map(|p| p.effect.as_str().to_owned()).collect();
+    effects.extend(blow(&mut app, hit, GuardResult::Held));
+    strike(&mut app, npc, 4, 12);
+    let heard = app.world_mut().remove_resource::<Heard>().unwrap();
+    let log = app.world_mut().remove_resource::<Log>().unwrap();
+    (effects, Told { hits: log.hits, starts: log.starts, died: log.died, health, sounds: heard.0, feel: heard.1 })
+}
+
+/// A creature shows what its record's blood type is made of, and that is all it changes: the same fight to the tick, the same
+/// sounds, for every type.
+#[test]
+fn blood_type_changes_only_the_effect() {
+    let (effects, plain) = fight_a("zorp_beast_0");
+    assert_eq!(effects, ["hit_flesh"; 2]);
+    assert!(plain.hits.len() >= 3 && plain.died.len() == 1 && !plain.starts.is_empty() && !plain.sounds.is_empty() && plain.feel.len() == plain.hits.len(), "{plain:?}");
+    for (n, effect) in [(1, "hit_bone"), (2, "hit_metal"), (3, "hit_flesh"), (7, "hit_flesh")] {
+        let (effects, told) = fight_a(&format!("zorp_beast_{n}"));
+        assert_eq!(effects, [effect; 2], "type {n}");
+        assert_eq!(told, plain, "type {n}");
+    }
+}
+
+/// A placed levelled list, promoted on its own rig: struck as the creature it is drawn as.
+#[test]
+fn a_levelled_creature_is_what_it_is_drawn_as() {
+    let (mut app, player, npc) = fight();
+    app.world_mut().entity_mut(npc).despawn();
+    let beast = creature(&mut app, player, 1.2, "zorprig", creature_asset(&["Attack1", "Hit1"]));
+    app.world_mut().entity_mut(beast).insert(Character::record(mw_actors::LEVELED_CREATURE_KIND, RecordId::new("zorp_list")));
+    wait_rig(&mut app, "zorprig");
+    frames(&mut app, 5);
+    asked(&mut app);
+    strike(&mut app, beast, 1, 6);
+    assert_eq!(asked(&mut app)[0].effect.as_str(), "hit_bone");
+}
+
+/// Prints what the install's creatures are made of (is there one to look at?).
+#[test]
+#[ignore = "measurement: creatures per blood type in the install"]
+fn creatures_per_blood_type() {
+    let Some(game) = mw_testkit::game() else { return };
+    let mut by_type = std::collections::BTreeMap::<u8, Vec<&str>>::new();
+    for (id, c) in game.db.iter::<tes3::esp::Creature>() {
+        by_type.entry(c.blood_type).or_default().push(id.as_str());
+    }
+    for (n, ids) in by_type {
+        println!("type {n}: {} creatures, {}", ids.len(), ids[..ids.len().min(8)].join(", "));
     }
 }
 

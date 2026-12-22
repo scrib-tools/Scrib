@@ -1,0 +1,18 @@
+// Synthetic test level (docs/specs/test-levels.md): every loaded particle effect on a stand of its own (superfargoth
+// particles.md; visual check FX-1). Meters, y up, x east, z south. There is no list here: one more file in `records/fx/`
+// is one more stand. Open with `bevyrrowind scene level-particles`.
+(
+    name: "particles",
+    description: "26 m floor; every loaded particle effect on a stand with its name, played again every 2.5 s, trails on a circle",
+    weather: Some("clear"),
+    cameras: [
+        (name: "front", eye: (0.0, 3.2, 8.0), target: (0.0, 2.2, -3.0)),
+        (name: "left", eye: (-4.5, 1.8, 3.5), target: (-4.5, 1.6, -3.0)),
+        (name: "middle", eye: (0.0, 1.8, 3.5), target: (0.0, 1.6, -3.0)),
+        (name: "right", eye: (4.5, 1.8, 3.5), target: (4.5, 1.6, -3.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 6.0))],
+    objects: [(name: "floor", shape: Ground(size: (26.0, 26.0)))],
+    // Five in a row, each row behind higher. A longer `every_s` when effects get longer lives.
+    effects: (per_row: 5, spacing: (3.0, 3.0), every_s: 2.5),
+)

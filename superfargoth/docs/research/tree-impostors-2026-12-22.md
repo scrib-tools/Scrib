@@ -1,7 +1,7 @@
 # Tree impostors from CPU-filled slots: code study and design (2026-12-22)
 
 Made before the near trees were built; nothing here was run, figures marked "est." are arithmetic. **S1 is built**
-(`sf_bigworld_bevy` `near.rs`, `tiles.rs`, `upload.rs`, `view.rs`); S2 and S3 are open. Since then: `TreeTiles<T>` holds the
+(`sf_bigworld_bevy` `near.rs`, `tiles.rs`, `upload.rs`, `view.rs`); S2 and S3 too (`impostor.rs`, `blocks.rs`, `far_trees.rs`; S3 keeps only active clusters in the pool, spec "As built"). Since then: `TreeTiles<T>` holds the
 tiles for any tier, `SlotUploads` writes batches only (S2 adds a storage buffer target), `rank(seed)` does not exist yet,
 `MainPassHeights` is in `view.rs`.
 

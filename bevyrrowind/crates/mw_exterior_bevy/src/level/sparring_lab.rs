@@ -280,12 +280,14 @@ mod tests {
     /// TK-8: the kit loads, every row's action is registered by the lab and every bound tunable exists.
     #[test]
     fn the_sparring_kit_loads_and_every_tunable_exists() {
-        let app = lab();
+        let mut app = lab();
+        // The drawing plugin's, which the game always has.
+        let _ = sf_tunables_bevy::TunablesAppExt::add_tunable(&mut app, &sf_fx_bevy::sf_fx::FX_ENABLED);
         let kit = &app.world().resource::<ActiveKit>().kit;
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 22);
+        assert_eq!(kit.rows().count(), 23);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
     }
