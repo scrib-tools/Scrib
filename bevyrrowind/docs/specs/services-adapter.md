@@ -372,6 +372,13 @@ A6 (2026-12-22, unit + headless tests, no look): repair in game (`mw_rpg::repair
 worn piece keeps its stack and slot. No question before paying and no refund: only gold is spent. The list words its empty
 state and "repaired" itself (`sf_ui_screens::ListTexts`, Fluent `service-repair-*`; decided by the agents, owner to
 confirm). OpenMW's "Repair" sound is not played yet. Little wears out in play so far (BG-395).
+A5 (2026-12-22, unit + headless tests, no look): spells in game (`mw_rpg::spell_sale`; the host's `Rpg::spell_sale` fills
+`MwServiceRules::spells`). A row is a spell id; its second line is what the spell does, in the magic window's words
+(`magic_window::Page::about`), "does nothing yet" included. The seller's spells are its book's and its record's
+(`MwSheets::record_book`, read once at the opening): a book saved before autocalc NPCs had computed spells lacks those. So
+a spell a script took from a seller is still sold (decided by the agents, owner to confirm). `Grant` queues the spell
+(`PaidSpell`), `teach_spells` sends `EffectOp::Learn`; the book has it on the next fixed tick, until then it counts as
+known, so no second payment. One not in the book two ticks later (a load came between) is for sale again.
 Detail: [archive/services-adapter-history.md](archive/services-adapter-history.md).
 
 ## Build plan (one deliverable per slice; framework SV1-SV3 first)

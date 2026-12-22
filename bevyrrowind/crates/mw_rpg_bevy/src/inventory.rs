@@ -92,7 +92,7 @@ pub enum TakeKind {
     Container,
 }
 
-/// Which records the player can take (the loaded records).
+/// Which records the player can take: the loaded records, with those made in play over them (`created.rs`).
 #[derive(Resource, Clone)]
 pub struct ItemRecords(pub Arc<RecordDb>);
 
@@ -246,6 +246,7 @@ pub struct ItemsTaken {
 /// After `dialogue::add` (the `Rpg` host) and `scripts::add` (activations).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     let Some(db) = db else { return };
+    crate::created::add(app, db.clone());
     app.insert_resource(RefCounts::from_records(&db))
         .insert_resource(RefOwners::from_records(&db))
         .insert_resource(ItemRecords(db))

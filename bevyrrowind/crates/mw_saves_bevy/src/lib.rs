@@ -4,6 +4,8 @@
 //! - **Sections** (one file per save, versioned sections, stable ids only, never entity bits):
 //!   - `sf/overlay`: the placement overlay ([`WorldOverlay`]): taken or removed placements by
 //!     `PlacementId` (and physics' moved items, its blobs).
+//!   - `sf/records`: the records made in play ([`CreatedRecords`]), loaded before everything that names one. An
+//!     older save without it loads none.
 //!   - `sf/rpg`: quests, journal, known topics (`RpgState::world`).
 //!   - `sf/clock`: the sky clock (day and hour, time scale) and the sim tick.
 //!   - `sf/weather`: the world weather's seed and overrides (`sf_weather_bevy::WorldWeather`;
@@ -60,8 +62,7 @@
 //! - **Continue** (the main menu): `LoadSource::Newest` of any reason. It, quickload and the death screen go past saves that
 //!   do not load, and [`notices`] names the newest of those.
 //! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs), else log.
-//! - Not yet (leftovers): the load-side identity check and mod diff (S3), `sf/records` (no
-//!   runtime records in the game yet), a save during dialogue, the host's profile `PlayerKey`
+//! - Not yet (leftovers): the load-side identity check and mod diff (S3), a save during dialogue, the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
 
 use std::collections::BTreeMap;
@@ -76,6 +77,7 @@ use bevy_transform::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use mw_rpg::NpcStates;
 use mw_rpg_bevy::chargen::PlayerIdentity;
+use mw_rpg_bevy::created::CreatedRecords;
 use serde::{Deserialize, Serialize};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
@@ -314,6 +316,12 @@ fn deaths_section() -> SaveSection {
     )
 }
 
+/// `sf/records`: the records made in play. First of all sections (`order::RECORDS`): bags, stores and dropped things
+/// name their ids.
+fn records_section() -> SaveSection {
+    sections::records(|w| w.get_resource::<CreatedRecords>().map(|c| c.overlay().clone()), mw_rpg_bevy::created::replace)
+}
+
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
 /// identity sync from [`GameProfile`].
 pub fn register(app: &mut App) {
@@ -334,6 +342,7 @@ pub fn register(app: &mut App) {
         snapshot_overlay,
         set_overlay,
     ))
+    .add_save_section(records_section())
     .add_save_section(sections::rpg(
         |w| w.get_resource::<Rpg>().map(|r| r.state.world.clone()),
         |w, v| {
@@ -1532,6 +1541,146 @@ mod tests {
         drop_round_trip("drop-area", true);
     }
 
+    // ---- records made in play
+
+    fn brew(name: &str) -> tes3::esp::Alchemy {
+        tes3::esp::Alchemy { name: name.into(), mesh: "m\\flask.nif".into(), ..Default::default() }
+    }
+
+    /// Makes a potion called `name` and puts one in the player's bag.
+    fn make(app: &mut App, name: &str) -> RecordId {
+        let id = mw_rpg_bevy::created::get_or_create(app.world_mut(), "ALCH", "potion", &brew(name)).unwrap();
+        app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(id.clone(), 1, sf_rpg::Attrs::new()).unwrap();
+        id
+    }
+
+    /// What the bag's records and the talk's records call `id`.
+    fn called(app: &App, id: &RecordId) -> Option<String> {
+        let bag = app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<tes3::esp::Alchemy>(id).map(|p| p.name.clone());
+        let talk = app.world().resource::<Rpg>().records().get::<tes3::esp::Alchemy>(id).map(|p| p.name.clone());
+        assert_eq!(bag, talk);
+        bag
+    }
+
+    /// Dropped, saved, loaded in a new process, its cell left and entered, picked up, saved and loaded again: it keeps
+    /// its name, its model and its count.
+    #[test]
+    fn a_created_potion_survives_save_and_load() {
+        let (root, db) = (temp_root("created"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let (kept, dropped) = (make(&mut app, "Kept"), make(&mut app, "Dropped"));
+        let stack = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().find(|s| s.item == dropped).unwrap().id;
+        mw_rpg_bevy::item_drop::drop_stack(app.world_mut(), stack, 1, &ws(), WorldTransform::IDENTITY).expect("it can lie in the world");
+        let before = count(&app);
+        let file = save_file(&mut app);
+
+        let mut app = drop_app(root.clone(), &db);
+        assert_eq!(called(&app, &kept), None);
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &kept).as_deref(), called(&app, &dropped).as_deref()), (Some("Kept"), Some("Dropped")));
+        assert_eq!(count(&app), before);
+        let (_, _, _, _, lies) = lying(&app).remove(0);
+        assert_eq!(lies.placement.model.as_ref().map(|m| m.as_str().to_owned()), mw_world_model(&app, &dropped), "it has its model");
+        assert!(lies.placement.model.is_some());
+        stream_in(&mut app);
+        assert_eq!(stream_out(&mut app), 1);
+        stream_in(&mut app);
+        take_all(&mut app);
+        assert_eq!(count(&app).bag, BTreeMap::from([(kept.as_str().to_owned(), 1), (dropped.as_str().to_owned(), 1)]));
+        let file = save_file(&mut app);
+        let mut app = drop_app(root.clone(), &db);
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &dropped).as_deref(), count(&app).floor.len()), (Some("Dropped"), 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn mw_world_model(app: &App, id: &RecordId) -> Option<String> {
+        let db = &app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0;
+        db.get::<tes3::esp::Alchemy>(id).map(|p| format!("meshes/{}", p.mesh.replace('\\', "/")))
+    }
+
+    /// Another save's records replace this game's, and a new game starts with none.
+    #[test]
+    fn loading_an_older_save_forgets_created_records() {
+        let (root, db) = (temp_root("created-older"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        sf_save_bevy::capture_baseline(app.world_mut());
+        let empty = save_file(&mut app);
+        let id = make(&mut app, "Tonic");
+        let one = save_file(&mut app);
+        load_file(&mut app, empty);
+        assert_eq!(called(&app, &id), None, "not in that save");
+        assert_eq!((make(&mut app, "Other"), called(&app, &id).as_deref()), (id.clone(), Some("Other")), "that game goes on by itself");
+        load_file(&mut app, one);
+        assert_eq!(called(&app, &id).as_deref(), Some("Tonic"));
+        sf_save_bevy::apply_baseline(app.world_mut()).unwrap();
+        assert_eq!(called(&app, &id), None);
+        assert_eq!(*app.world().resource::<CreatedRecords>().overlay(), sections::RecordOverlay::default());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A save from before the section, made by an app without the resource: it loads, and with it no created record.
+    #[test]
+    fn a_save_without_the_section_loads() {
+        let (root, db) = (temp_root("created-none"), drop_db());
+        let mut old = drop_app(root.clone(), &db);
+        old.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new("misc_bottle"), 3, sf_rpg::Attrs::new()).unwrap();
+        old.world_mut().remove_resource::<CreatedRecords>();
+        let file = save_file(&mut old);
+        let has_section = |file: &PathBuf| std::fs::read(file).unwrap().windows(8).any(|w| w == b"\x07records");
+        assert!(!has_section(&file), "the file has no such section");
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        assert!(has_section(&save_file(&mut app)), "a save of today has it");
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &id), count(&app).bag), (None, BTreeMap::from([("misc_bottle".to_owned(), 3)])));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ids_do_not_repeat_after_a_load() {
+        let (root, db) = (temp_root("created-ids"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let first = [make(&mut app, "One"), make(&mut app, "Two")];
+        let file = save_file(&mut app);
+        let mut app = drop_app(root.clone(), &db);
+        load_file(&mut app, file);
+        let third = make(&mut app, "Three");
+        assert!(!first.contains(&third), "{third}");
+        assert_eq!(make(&mut app, "One"), first[0], "the same potion is still the same record");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The created records are in place before the first section that names an id (`order`): probed at the overlay's place.
+    #[test]
+    fn created_records_load_before_what_names_them() {
+        #[derive(Resource)]
+        struct Seen(bool);
+        let (root, db) = (temp_root("created-order"), drop_db());
+        let probed = |root: PathBuf| {
+            let mut app = drop_app(root, &db);
+            let probe = SaveSection::value(
+                SectionKey::new(OWNER, "probe").unwrap(),
+                1,
+                |_: &World| Some(0u8),
+                |w: &mut World, _: u8| {
+                    let seen = w.resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<tes3::esp::Alchemy>(&RecordId::new("save:potion.0")).is_some();
+                    w.insert_resource(Seen(seen));
+                },
+            );
+            app.add_save_section(probe.order(sections::order::RECORDS + 1));
+            app
+        };
+        let mut app = probed(root.clone());
+        make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+        let mut app = probed(root.clone());
+        load_file(&mut app, file);
+        assert!(app.world().resource::<Seen>().0);
+        const { assert!(sections::order::RECORDS < sections::order::OVERLAY) };
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// `MA22a`: `sf/ai` through the game's registration (no install). A world without AI state
     /// writes no section, and loading it (like a save from before the section) clears the store;
     /// a keyed NPC's scripted `AITravel` stack comes back exactly.
@@ -1945,7 +2094,7 @@ mod tests {
         use std::time::Duration;
 
         use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
-        use mw_rpg_bevy::effects::test_records::POOL_ABILITY;
+        use mw_rpg_bevy::effects::test_records::{HEAL_SPELL, POOL_ABILITY};
         use sf_effects_bevy::sf_effects::{EffectEntry, EffectKey, EffectOp, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
         use sf_effects_bevy::{EffectCommand, EffectIds, Effects};
         use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
@@ -1992,7 +2141,9 @@ mod tests {
             rolls: RollSeed(3),
         };
         let learn = EffectOp::Learn { source: RecordId::new(POOL_ABILITY) };
-        app.world_mut().write_message(EffectCommand::new(hero, vec![learn, potion]));
+        // As a spell bought from a seller.
+        let bought = EffectOp::Learn { source: RecordId::new(HEAL_SPELL) };
+        app.world_mut().write_message(EffectCommand::new(hero, vec![learn, bought, potion]));
         app.update();
         let spend = StatOp::PoolSetCurrent { pool: magicka, value: 30.0 };
         app.world_mut().write_message(StatCommand::new(hero, CauseKind::Debug, vec![spend]));
@@ -2008,6 +2159,9 @@ mod tests {
         app.insert_resource(WorldOverlay::default()).insert_resource(EffectIds::default());
         load(&mut app);
         assert_eq!(read(&mut app), before, "magicka 30 / 60 and health over its max, not shifted twice");
+        let mut books = app.world_mut().query::<(&Stats, &Effects)>();
+        let (_, fx) = books.iter(app.world()).find(|(s, _)| s.owner == hero).expect("the player");
+        assert!(fx.book.knows(&RecordId::new(HEAL_SPELL)), "still known");
 
         // The fortify ends 110 ticks on; the ability stays until forgotten.
         step(&mut app, 1.0 / 60.0);

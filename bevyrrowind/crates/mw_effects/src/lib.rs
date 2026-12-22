@@ -24,7 +24,7 @@ mod mgef;
 mod source;
 mod stats;
 
-pub use autocalc::{AutoSpellActor, AutoSpellGmst, auto_player_spells};
+pub use autocalc::{AutoSpellActor, AutoSpellGmst, auto_npc_spells, auto_player_spells};
 pub use book::{StartSpells, source_table, start_spells};
 pub use cast::{
     BaseChance, CastChanceIn, ChanceEffectIn, ModernCast, ModernCastIn, MwModernEffectRules, OpenMwEffectRules,

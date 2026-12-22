@@ -4,7 +4,7 @@
 //! service bits of the provider (the class's for autocalc NPCs) give the dialogue buttons and
 //! what the merchant trades; prices and the haggle go through A1's [`barter_price`] and
 //! [`barter_haggle`]. List services: training's rows and purchase are `crate::training` (A3), repair's
-//! `crate::repair` (A6); travel's are the host's (`crate::travel`), spells (A5) are empty for now.
+//! `crate::repair` (A6); spells' `crate::spell_sale` (A5); travel's are the host's (`crate::travel`).
 //!
 //! Ported from `OpenMW` (GPL-3.0) at commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`, paths
 //! under `apps/openmw/` (line numbers from the spec where given; the rest name the function):
@@ -55,6 +55,7 @@ use tes3::esp::{
 };
 
 use crate::repair::{repair_entries, repair_purchase};
+use crate::spell_sale::{SpellSale, spell_entries, spell_purchase};
 use crate::services::{
     BarterPriceIn, BarterTerms, EffectiveValueIn, HaggleIn, HaggleOut, barter_haggle, barter_price, effective_value,
 };
@@ -465,13 +466,24 @@ pub struct MwServiceRules<'a, H: ?Sized> {
     pub host: &'a H,
     pub options: BarterOptions,
     pub training: TrainingOptions,
+    /// The spell seller's stock and the player's spells, for the spell list (empty: nothing to sell).
+    pub spells: SpellSale,
     /// The crime host's stolen-goods veto (`None`: no crime host, every deal passes).
     pub stolen: Option<&'a dyn StolenVet>,
 }
 
 impl<'a, H: MwTradeHost + ?Sized> MwServiceRules<'a, H> {
     pub fn new(records: &'a RecordDb, gmst: &'a MwGmst, bound: &'a BoundItems, host: &'a H) -> Self {
-        Self { records, gmst, bound, host, options: BarterOptions::default(), training: TrainingOptions::default(), stolen: None }
+        Self {
+            records,
+            gmst,
+            bound,
+            host,
+            options: BarterOptions::default(),
+            training: TrainingOptions::default(),
+            spells: SpellSale::default(),
+            stolen: None,
+        }
     }
 
     fn facts(&self, ctx: &ServiceCtx) -> Option<ProviderFacts> {
@@ -629,7 +641,7 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
     }
 
     /// The rows of a list service the provider offers: training's ([`training_entries`]), repair's
-    /// ([`repair_entries`]); none for the others.
+    /// ([`repair_entries`]), spells ([`spell_entries`]); none for the others.
     fn entries(&self, ctx: &ServiceCtx, kind: &ServiceKind) -> Vec<ServiceEntry> {
         let terms = || self.host.barter_terms(ctx.player, ctx.provider);
         match self.offered(ctx, kind) {
@@ -641,12 +653,15 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
                 .host
                 .loadout(Holder::Player(ctx.player))
                 .map_or_else(Vec::new, |l| repair_entries(self.records, ctx.player, l, terms(), self.gmst)),
+            Some(MwService::Spells) => {
+                spell_entries(self.records, &ctx.provider_base, &self.spells, terms(), self.gmst)
+            }
             _ => Vec::new(),
         }
     }
 
-    /// The purchase re-checked now ([`training_purchase`], [`repair_purchase`]); `Unknown` for what
-    /// the provider doesn't offer.
+    /// The purchase re-checked now ([`training_purchase`], [`repair_purchase`],
+    /// [`spell_purchase`]); `Unknown` for what the provider doesn't offer.
     fn buy_entry(
         &self,
         ctx: &ServiceCtx,
@@ -662,6 +677,9 @@ impl<H: MwTradeHost + ?Sized> ServiceRules for MwServiceRules<'_, H> {
             Some(MwService::Repair) => {
                 let loadout = self.host.loadout(Holder::Player(ctx.player)).ok_or(EntryRefusal::Unknown)?;
                 repair_purchase(self.records, ctx.player, loadout, terms(), self.gmst, entry)
+            }
+            Some(MwService::Spells) => {
+                spell_purchase(self.records, &ctx.provider_base, &self.spells, terms(), self.gmst, entry)
             }
             _ => Err(EntryRefusal::Unknown),
         }
