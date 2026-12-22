@@ -18,7 +18,7 @@ fn swing(start: u32) -> Swing {
 }
 
 fn seen(tick: u32, dist_m: f32, swing: Option<Swing>) -> Seen {
-    Seen { tick: Tick(tick), view: TargetView { dist_m, ..TargetView::default() }, swing }
+    Seen { tick: Tick(tick), view: TargetView { dist_m, ..TargetView::default() }, swing, ..Seen::default() }
 }
 
 fn all(_: Answer) -> bool {

@@ -17,6 +17,8 @@
 //!   else `Wait` on the ring with a token request for the best row that lacks one; else `Close` to
 //!   the band of the best row out of reach; else `Wait`. Moves never read a swing direction
 //!   (decision 7): the move names its clip.
+//! - **Shooting** rows (their move is a draw, [`TacticRow::shoots`]): the fighter stands and waits where it is, but inside the row's
+//!   band by `combat.delivery.ranged.band_margin_m`: too near it backs off, in band it stays.
 //! - Reactions (C6c) are [`crate::npc_react`] (the table's `react` odds, `NpcState.reacted_to`); boss
 //!   phases (C6f) come later and their table field is ignored until then.
 
@@ -67,6 +69,12 @@ pub const RING_MARGIN_M: Def<f32> = def!(float "combat.npc.ring_margin_m" = 1.5)
     .help("A waiting fighter circles this far outside its own best reach")
     .net(Net::Gameplay);
 
+pub const BAND_MARGIN_M: Def<f32> = def!(float "combat.delivery.ranged.band_margin_m" = 1.0)
+    .range(0.0, 5.0)
+    .unit(Unit::Meters)
+    .help("A fighter that shoots stands at least this far inside its shot's distance band, on both ends")
+    .net(Net::Gameplay);
+
 /// The duelist's steering scaffold (C6e `DuelistSteer`, removed when AI15/AI36 steer fighters): the stick share of
 /// its sidestep while it waits on its ring.
 pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.4)
@@ -94,7 +102,7 @@ pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Opt
 }
 
 /// The picker tunables of `f32` type.
-pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
+pub const TUNABLES: [&Def<f32>; 7] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &BAND_MARGIN_M];
 
 /// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
 pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
@@ -109,6 +117,7 @@ pub struct PickTuning {
     pub habit_decay_s: f32,
     pub habit_min: f32,
     pub ring_margin_m: f32,
+    pub band_margin_m: f32,
 }
 
 impl Default for PickTuning {
@@ -129,6 +138,7 @@ impl PickTuning {
             habit_decay_s: read(&HABIT_DECAY_S),
             habit_min: read(&HABIT_MIN),
             ring_margin_m: read(&RING_MARGIN_M),
+            band_margin_m: read(&BAND_MARGIN_M),
         }
     }
 }
@@ -300,12 +310,16 @@ pub struct TacticRow {
     pub reach: Option<MoveGeometry>,
     /// What a whiffed swing of this row does to its own fighter (C6f; the runtime effect is not built yet).
     pub whiff: Option<Whiff>,
+    /// Its move is a draw (`MoveDef::draw`): it shoots. Read off the sheet by whoever holds the table, not table data; such a row
+    /// needs a `band`.
+    #[serde(skip)]
+    pub shoots: bool,
 }
 
 impl Default for TacticRow {
     fn default() -> Self {
         // tunables: const (a content row's unset fields: neutral weight, no cooldown; the table data sets them)
-        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None, whiff: None }
+        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None, whiff: None, shoots: false }
     }
 }
 
@@ -604,6 +618,15 @@ fn own_reach(input: &PickInput<'_>, tactics: &Tactics) -> f32 {
     tactics.rows.iter().filter_map(|r| (input.reach)(&r.mov)).map(|r| r.reach_max(input.target_radius_m)).fold(0.0, f32::max)
 }
 
+/// Where a fighter `dist_m` off stands to shoot by `row`: right there, but `margin_m` inside its band (a band too narrow for
+/// that: its middle). `None`: the row does not shoot.
+#[must_use]
+pub fn shooting_m(row: &TacticRow, dist_m: f32, margin_m: f32) -> Option<f32> {
+    let band = row.band.filter(|_| row.shoots)?;
+    let (lo, hi) = (band.0 + margin_m, band.1 - margin_m);
+    Some(if lo < hi { dist_m.clamp(lo, hi) } else { f32::midpoint(band.0, band.1) })
+}
+
 /// Picks this tick's intent (module docs) and the token to ask for. A chosen attack enters the
 /// memory and starts its row's cooldown.
 pub fn pick(input: &PickInput<'_>, tactics: &Tactics, state: &mut NpcState, tuning: &PickTuning, tokens: &TokenTuning) -> (NpcIntent, Option<TokenRequest>) {
@@ -639,19 +662,22 @@ pub fn pick(input: &PickInput<'_>, tactics: &Tactics, state: &mut NpcState, tuni
     if input.running.is_some() {
         return (NpcIntent::Hold, None);
     }
-    let ring_m = own_reach(input, tactics) + tuning.ring_margin_m;
-    if let Some((_, kind, _, reach_max)) = heaviest(&c.wanting, |w| w.2) {
+    let stand = |row: Option<&TacticRow>| row.and_then(|r| shooting_m(r, input.view.dist_m, tuning.band_margin_m));
+    let ring = |row: Option<&TacticRow>| stand(row).unwrap_or_else(|| own_reach(input, tactics) + tuning.ring_margin_m);
+    if let Some((mov, kind, _, reach_max)) = heaviest(&c.wanting, |w| w.2) {
         let since = *state.waiting_since.get_or_insert(input.tick);
         #[allow(clippy::cast_precision_loss)] // ticks of one fight
         let waited_s = input.tick.0.saturating_sub(since.0) as f32 / TICK_HZ as f32;
         let placement = tokens.placement(input.view.dist_m, *reach_max, waited_s, false);
         let request = TokenRequest { who: input.who, target: input.target, kind: *kind, placement };
-        return (NpcIntent::Wait { ring_m }, Some(request));
+        return (NpcIntent::Wait { ring_m: ring(tactics.row(mov)) }, Some(request));
     }
-    if let Some((_, band, _)) = heaviest(&c.far, |f| f.2) {
-        return (NpcIntent::Close { to_m: f32::midpoint(band.0, band.1) }, None);
+    if let Some((mov, band, _)) = heaviest(&c.far, |f| f.2) {
+        return (NpcIntent::Close { to_m: stand(tactics.row(mov)).unwrap_or_else(|| f32::midpoint(band.0, band.1)) }, None);
     }
-    (NpcIntent::Wait { ring_m }, None)
+    // Nothing legal. A fighter with a shot (one that still has a reach) waits where it shoots from.
+    let shots: Vec<&TacticRow> = tactics.rows.iter().filter(|r| r.shoots && (input.reach)(&r.mov).is_some()).collect();
+    (NpcIntent::Wait { ring_m: ring(heaviest(&shots, |r| r.weight).copied()) }, None)
 }
 
 #[cfg(test)]

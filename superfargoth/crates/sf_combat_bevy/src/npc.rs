@@ -10,6 +10,9 @@
 //! once per tick before the gate (a grant is seen by the next tick's pick). [`FighterIntent`] shows the tick's
 //! intent to the AI and the debug trace; [`TokenNote`] carries the pools' events.
 //!
+//! Shooting (C8e): a row whose move is a draw is played only by a fighter with a [`Launcher`], drawn, aimed and let go by
+//! [`crate::npc_shot`]; its token is held from the press to the tick the shot leaves.
+//!
 //! Tables: [`TacticsBook`] by sheet id (content RON; [`load_tactics`] parses and logs the telegraph lint, C6d).
 //! Tunables: [`NpcTuning`], rebuilt by the host from the store (`combat.npc.*`, declared in `sf_combat`).
 
@@ -18,16 +21,18 @@ use std::collections::HashMap;
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
-use bevy_math::{Vec2, Vec3};
+use bevy_math::{Quat, Vec2, Vec3};
 use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
+use sf_combat::lead::{LeadTuning, turned};
 use sf_combat::lint::{TelegraphFloors, telegraph};
-use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, pick};
-use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, pick, shooting_m};
+use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react, shot_error};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
-use sf_combat::{CompiledSheet, MoveSpec, Tier};
+use sf_combat::{CompiledSheet, DrawSpec, HitSource, MoveSpec, Tier};
 use sf_coords::WorldPos;
 
+use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
 use crate::{CombatData, CombatSystems, Combatant, HitLanded};
 
 /// Fight `target` (the AI's combat drive or a test level sets it; `None`: engaged with nobody, the fighter only
@@ -78,6 +83,8 @@ pub struct NpcBrain {
     pub landed: bool,
     /// The running attack's recovery release was sent.
     pub recovered: bool,
+    /// The shot it is making.
+    pub shot: Option<ShotRun>,
     /// Its death was told to the book.
     pub dead: bool,
 }
@@ -101,6 +108,7 @@ pub struct NpcTuning {
     pub react: ReactTuning,
     pub tokens: TokenTuning,
     pub floors: TelegraphFloors,
+    pub lead: LeadTuning,
     /// [`DuelistSteer`]'s sidestep share.
     pub strafe: f32,
     /// How far off its facing a standing fighter lets its target drift, degrees.
@@ -124,6 +132,7 @@ impl NpcTuning {
             react: ReactTuning::from_values(&read),
             tokens: TokenTuning::from_values(&read, &count),
             floors: TelegraphFloors { light_s: read(&sf_combat::lint::LIGHT_S), heavy_s: read(&sf_combat::lint::HEAVY_S) },
+            lead: LeadTuning::from_values(&read, &count),
             strafe: read(&sf_combat::npc::DUELIST_STRAFE),
             turn_limit_deg: read(&sf_combat::npc::TURN_LIMIT_DEG),
             seed: 0,
@@ -136,12 +145,20 @@ impl NpcTuning {
 pub struct NpcTable {
     pub tactics: Tactics,
     keys: Vec<RuleKey>,
+    /// What each row's draw lets loose.
+    looses: Vec<Option<RuleKey>>,
 }
 
 impl NpcTable {
     /// The row move running as `key`.
     fn row_of(&self, key: RuleKey) -> Option<&str> {
         self.keys.iter().position(|k| *k == key).map(|i| self.tactics.rows[i].mov.as_str())
+    }
+
+    /// The row a running `key` belongs to: its move, or what its draw let loose.
+    fn row_playing(&self, key: RuleKey) -> Option<&str> {
+        let loose = || self.looses.iter().position(|k| *k == Some(key)).map(|i| self.tactics.rows[i].mov.as_str());
+        self.row_of(key).or_else(loose)
     }
 }
 
@@ -153,9 +170,13 @@ pub struct TacticsBook {
 
 impl TacticsBook {
     /// Adds `sheet`'s table (a second one replaces the first: a mod's file wins).
-    pub fn insert(&mut self, sheet: &CompiledSheet, tactics: Tactics) {
-        let keys = tactics.rows.iter().map(|r| sheet.rule_key(&r.mov)).collect();
-        self.tables.insert(sheet.key, NpcTable { tactics, keys });
+    pub fn insert(&mut self, sheet: &CompiledSheet, mut tactics: Tactics) {
+        let keys: Vec<RuleKey> = tactics.rows.iter().map(|r| sheet.rule_key(&r.mov)).collect();
+        let looses: Vec<Option<RuleKey>> = keys.iter().map(|k| sheet.moves.moves.get(k)?.draw.map(|d| d.loose)).collect();
+        for (row, loose) in tactics.rows.iter_mut().zip(&looses) {
+            row.shoots = loose.is_some();
+        }
+        self.tables.insert(sheet.key, NpcTable { tactics, keys, looses });
     }
 }
 
@@ -208,6 +229,9 @@ struct Shown {
     pos: WorldPos,
     yaw: f32,
     speed: f32,
+    /// The middle of its body, and how that moves over the ground.
+    middle: WorldPos,
+    vel: Vec3,
     radius: f32,
     phase: TargetPhase,
     /// A running attack: (move, start tick, predicted first hit tick, moveset).
@@ -217,15 +241,18 @@ struct Shown {
     dead: bool,
 }
 
-/// A running move's phase as an opponent reads it, and the tick its first hit lands (startup only).
+/// A running move's phase as an opponent reads it, and the tick its first hit lands (startup only). Only a blade is a swing to
+/// guard or dodge: a draw, and its loose until the shot leaves, reads as a cast, and after that as recovery.
 fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
     let Some(spec) = spec else { return (TargetPhase::Idle, None) };
     let t = state.clock.elapsed;
     let ticks = |c: ClockTime| c.0 / ClockTime::TICK.0;
     match spec.category {
+        Category::Attack if spec.draw.is_some() || shot_at(spec).is_some_and(|at| played(state) < at) => (TargetPhase::Casting, None),
         Category::Attack => {
-            let first = spec.hits.iter().map(|h| h.start).min();
-            let last = spec.hits.iter().map(|h| h.end).max();
+            let swings = || spec.hits.iter().filter(|h| h.source != HitSource::Shot);
+            let first = swings().map(|h| h.start).min();
+            let last = swings().map(|h| h.end).max();
             match (first, last) {
                 (Some(a), _) if t < a => {
                     let to = ticks(ClockTime(a.0 - t.0));
@@ -263,6 +290,7 @@ type FighterItem<'a> = (
     Option<&'a NpcSteer>,
     Option<&'a NpcLook>,
     Has<DuelistSteer>,
+    Option<&'a Launcher>,
 );
 
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
@@ -293,6 +321,8 @@ fn fight(
             pos: body.loco.position,
             yaw: body.loco.motion.yaw,
             speed: Vec2::new(v.x, v.z).length(),
+            middle: body.loco.position.offset(Quat::from_rotation_y(body.loco.motion.yaw) * c.fighter.hurt.bottom.midpoint(c.fighter.hurt.top)),
+            vel: Vec3::new(v.x, 0.0, v.z),
             radius: ch.params.radius,
             phase: if dead { TargetPhase::Down } else { phase },
             attack: if dead { None } else { attack },
@@ -313,7 +343,7 @@ fn fight(
     }
     let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
     let TokenLedger { book, requests, releases } = &mut *ledger;
-    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist) in &mut set.p1() {
+    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
         // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
         if engage.target.is_some() && !combatant.fighter.hostile {
@@ -330,6 +360,7 @@ fn fight(
                 releases.push(TokenRelease::Fighter { who: me.id, reason: ReleaseReason::Death });
                 brain.dead = true;
             }
+            brain.shot = None;
             intent.0 = None;
             ch.command = cmd;
             continue;
@@ -358,6 +389,17 @@ fn fight(
         }
         if landed.contains(&entity) {
             brain.landed = true;
+        }
+        // The shot in the making. One that was broken off (a blow, no launcher, nobody left to shoot) gives its token back; let go,
+        // it flies where it was aimed, whatever becomes of its target.
+        let own = moveset.and_then(|m| data.movesets.spec(m, ch.state.mov));
+        let making = std::mem::take(&mut brain.shot);
+        brain.shot = ShotRun::follow(making, &ch.state, own);
+        if brain.shot.is_none() && making.is_some_and(|s| !s.loosing(ch.state.mov)) {
+            releases.push(TokenRelease::Fighter { who: me.id, reason: ReleaseReason::Recovery });
+        }
+        if let Some(aim) = brain.shot.filter(|s| s.loosing(ch.state.mov)).and_then(|s| s.aim) {
+            aim.write(&mut cmd);
         }
         let target = engage.target.and_then(|t| by_id.get(&t)).and_then(|e| shown.get(e)).copied();
         let (Some(tgt), Some(sheet), Some(table)) = (target, sheet, table) else {
@@ -419,14 +461,20 @@ fn fight(
             behind: forward(tgt.yaw).dot(-flat) < 0.0,
             guard_up: tgt.guard_up,
         };
-        brain.trace.push(Seen { tick: now, view, swing });
+        let current = Seen { tick: now, view, swing, middle: tgt.middle, vel: tgt.vel };
+        brain.trace.push(current);
         let skill = effective_skill(tactics.skill, skill_scale, &tuning.react);
-        let seen_view = brain.trace.at(now, delay_ticks(skill, &tuning.react)).map_or(view, |s| s.view);
+        let seen = brain.trace.at(now, delay_ticks(skill, &tuning.react)).copied().unwrap_or(current);
+        // Where a shot at it would go, before the aim error.
+        let lead = launcher.filter(|_| tactics.rows.iter().any(|r| r.shoots)).map(|l| {
+            let muzzle = l.muzzle(me.pos);
+            (muzzle, tuning.lead.aim(&l.flight, muzzle, &seen, now, skill))
+        });
         if flat.length_squared() > 1e-8 {
             cmd.view = ViewDir { yaw: flat.x.atan2(flat.y), pitch: 0.0 };
             cmd.face_view = true;
         }
-        let spec = data.movesets.spec(sheet.key, ch.state.mov);
+        let spec = own;
         let category = spec.map(|s| s.category);
         // A held guard lasts while the swing it answers is in its startup or hits.
         if let Some(g) = brain.guarding {
@@ -489,18 +537,71 @@ fn fight(
             ch.command = cmd;
             continue;
         }
+        // The shot: hold the draw, let go at full strength once settled, aim to the tick it leaves. Out of reach by then, the
+        // button is only gone, and the draw lapses with its shot unspent.
+        if let Some(run) = &mut brain.shot {
+            let aim = lead.zip(run.since()).and_then(|((muzzle, lead), since)| {
+                let (dir, far) = lead?;
+                let (yaw, pitch) = shot_error(skill, seen.view.speed_mps, tuning.seed, me.id, since, &tuning.react);
+                let dir = turned(dir, yaw, pitch);
+                Some(ShotAim { dir, point: muzzle.offset(dir * far.max(tuning.lead.min_point_m)) })
+            });
+            run.aim = aim.or(run.aim);
+            if let Some(aim) = run.aim {
+                aim.write(&mut cmd);
+            }
+            match spec.and_then(|s| s.draw) {
+                Some(d) if launcher.is_some() => {
+                    let settled = played(&ch.state) >= ClockTime(d.full.0.saturating_add(ClockTime::from_secs(tuning.lead.settle_s).0));
+                    if !settled {
+                        run.hold(&mut cmd);
+                    } else if aim.is_some() {
+                        run.let_go(&mut cmd);
+                    }
+                }
+                None if launcher.is_some() && !run.loosing(ch.state.mov) => run.hold(&mut cmd),
+                _ => {}
+            }
+            // On the tick the shot leaves its token goes back and a continuation may be pressed: the picker's.
+            if !(run.loosing(ch.state.mov) && spec.and_then(shot_at).is_some_and(|at| passes_now(&ch.state, at))) {
+                intent.0 = Some(NpcIntent::Hold);
+                ch.command = cmd;
+                continue;
+            }
+        }
         // The picker.
         let running = match category {
             Some(Category::Attack) => {
                 let last = spec.and_then(|s| s.hits.iter().map(|h| h.end).max()).unwrap_or(ClockTime::ZERO);
-                let accept_open = ch.state.clock.elapsed >= last;
-                Some(Running { mov: table.row_of(ch.state.mov).unwrap_or(""), accept_open, landed: brain.landed })
+                let accept_open = match spec.and_then(shot_at) {
+                    Some(at) => passes_now(&ch.state, at),
+                    None => ch.state.clock.elapsed >= last,
+                };
+                Some(Running { mov: table.row_playing(ch.state.mov).unwrap_or(""), accept_open, landed: brain.landed })
             }
             _ => None,
         };
         let withheld = combatant.withheld;
-        let can_start = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| s.classes.iter().next().is_some_and(|c| !withheld.contains(c)));
-        let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s));
+        // A draw also needs its launcher loaded (also by the end of the loose it would continue) and a target its shot gets to.
+        let reloading = |c: ActionClass| combatant.fight.reloads.iter().any(|r| r.moveset == sheet.key && r.classes.contains(c));
+        let in_range = lead.is_some_and(|(_, lead)| lead.is_some());
+        let playing = ch.state.mov;
+        let loaded = |d: &DrawSpec| in_range && !(d.loose == playing && d.reload > ClockTime::ZERO);
+        let can_start = |m: &str| {
+            sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| {
+                s.classes.iter().next().is_some_and(|c| !withheld.contains(c) && !reloading(c)) && s.draw.as_ref().is_none_or(loaded)
+            })
+        };
+        let reach = |m: &str| {
+            let s = sheet.moves.moves.get(&sheet.rule_key(m)).filter(|s| s.draw.is_none() || launcher.is_some())?;
+            let mut r = tactics.reach_of(m, s);
+            if let Some(d) = s.draw {
+                // From the press to the shot; a draw hits nobody itself.
+                let loose = sheet.moves.moves.get(&d.loose).and_then(shot_at).unwrap_or(ClockTime::ZERO);
+                r.startup_ticks = (d.full.0 + ClockTime::from_secs(tuning.lead.settle_s).0 + loose.0) / ClockTime::TICK.0;
+            }
+            Some(r)
+        };
         // A fighter turns on the spot for its attacks, not for a camera: its own limit, inside its narrowest arc.
         ch.params.view_turn_limit = sf_combat::npc::turn_limit(tuning.turn_limit_deg, tactics, &reach);
         let health = combatant.fighter.vitals.health;
@@ -509,7 +610,7 @@ fn fight(
             target: tgt.id,
             tick: now,
             seed: tuning.seed,
-            view: seen_view,
+            view: seen.view,
             target_radius_m: tgt.radius,
             health_frac: if health.max > 0.0 { health.cur / health.max } else { 0.0 },
             running,
@@ -517,8 +618,13 @@ fn fight(
             reach: &reach,
             book,
         };
-        let (chosen, request) = pick(&input, tactics, &mut brain.state, &tuning.pick, &tuning.tokens);
+        let (mut chosen, request) = pick(&input, tactics, &mut brain.state, &tuning.pick, &tuning.tokens);
         requests.extend(request);
+        // Out of its shot's reach it comes closer, as near as it shoots from at all.
+        if lead.is_some() && !in_range && matches!(chosen, NpcIntent::Wait { .. }) {
+            let nearest = tactics.rows.iter().filter_map(|r| shooting_m(r, 0.0, tuning.pick.band_margin_m)).fold(f32::INFINITY, f32::min);
+            chosen = NpcIntent::Close { to_m: nearest.min(seen.view.dist_m) };
+        }
         // An attack's recovery start ends its hold unless a continuation is pressed now.
         if let Some(run) = running.filter(|r| r.accept_open && !brain.recovered) {
             brain.recovered = true;
@@ -529,8 +635,12 @@ fn fight(
         }
         match &chosen {
             NpcIntent::Attack { mov } => {
-                if let Some(c) = sheet.moves.moves.get(&sheet.rule_key(mov)).and_then(|s| s.classes.iter().next()) {
-                    cmd.buttons.pressed.insert(c);
+                if let Some((s, c)) = sheet.moves.moves.get(&sheet.rule_key(mov)).and_then(|s| Some((s, s.classes.iter().next()?))) {
+                    if s.draw.is_some() {
+                        brain.shot = Some(ShotRun::ask(c, &ch.state, &mut cmd));
+                    } else {
+                        cmd.buttons.pressed.insert(c);
+                    }
                 }
             }
             NpcIntent::Close { to_m } => {

@@ -5,12 +5,69 @@
 //!   must leave toward `P(t) = to + vel t + up g t (t + dt) / 2`, and `t = |P(t)| / speed`. A few rounds of that from
 //!   `|to| / speed` settle on the low arc while a second more of flight costs less than a second of way.
 //! - **With drag** no such form exists: that answer is flown with the integrator itself, and aimed further by what it missed by.
+//! - A shooter aims at what it saw, moved on by its reaction delay, and leads by a share of the speed that grows with its skill
+//!   ([`LeadTuning::aim`]).
 //! - `None`: too far, too fast, or not settled. A shooter then comes closer; it never shoots a guess.
 
 use glam::Vec3;
-use sf_action::TICK_HZ;
+use sf_action::{TICK_HZ, Tick};
+use sf_coords::WorldPos;
+use sf_tunables::{Def, Net, Unit, def};
 
+use crate::npc_react::Seen;
 use crate::projectile::{GRAVITY, ProjectileSpec, pull};
+use crate::shot::MIN_POINT;
+
+pub const LEAD_ITERS: Def<u32> = def!(count "combat.delivery.ranged.lead_iters" = 5)
+    .range(1, 8)
+    .unit(Unit::Count)
+    .help("Rounds a fighter's aim gets to settle on where a moving target will be; one it does not settle on is not shot at")
+    .net(Net::Gameplay);
+pub const LEAD_MIN_FRAC: Def<f32> = def!(float "combat.delivery.ranged.lead_min_frac" = 0.3)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Share of a target's speed a shooter of skill 0 leads it by (skill 1: all of it)")
+    .net(Net::Gameplay);
+pub const SETTLE_S: Def<f32> = def!(float "combat.delivery.ranged.settle_s" = 0.25)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("A fighter holds its full draw this long before it lets go (the last of what its target has to see it coming)")
+    .net(Net::Gameplay);
+
+/// How a fighter aims and times its shots (tunables above).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeadTuning {
+    pub iters: u32,
+    pub min_frac: f32,
+    pub settle_s: f32,
+    /// [`MIN_POINT`]: nearer than this a point is not aimed at.
+    pub min_point_m: f32,
+}
+
+impl Default for LeadTuning {
+    fn default() -> Self {
+        Self::from_values(Def::default_value, Def::default_value)
+    }
+}
+
+impl LeadTuning {
+    /// From tunable values (`read` for `f32`, `count` for `u32`).
+    #[must_use]
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32, count: impl Fn(&Def<u32>) -> u32) -> Self {
+        Self { iters: count(&LEAD_ITERS), min_frac: read(&LEAD_MIN_FRAC), settle_s: read(&SETTLE_S), min_point_m: read(&MIN_POINT) }
+    }
+
+    /// The unit direction from `muzzle` at a target last `seen` before `now`, and how far off it is by now, m; `None`: out of reach.
+    /// Without the aim error ([`crate::npc_react::shot_error`]).
+    #[must_use]
+    pub fn aim(&self, b: &Ballistics, muzzle: WorldPos, seen: &Seen, now: Tick, skill: f32) -> Option<(Vec3, f32)> {
+        #[allow(clippy::cast_precision_loss)] // ticks of a reaction delay
+        let late_s = now.0.saturating_sub(seen.tick.0) as f32 * DT;
+        let to = muzzle.delta_f32(seen.middle) + seen.vel * late_s;
+        let share = self.min_frac + (1.0 - self.min_frac) * skill.clamp(0.0, 1.0);
+        solve(b, to, seen.vel * share, self.iters).map(|(dir, _)| (dir, to.length()))
+    }
+}
 
 /// How a shot flies, as far as aiming it goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

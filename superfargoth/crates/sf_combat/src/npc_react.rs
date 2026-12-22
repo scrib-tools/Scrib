@@ -26,7 +26,9 @@
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
+use glam::Vec3;
 use sf_action::{CharacterId, TICK_HZ, Tick};
+use sf_coords::WorldPos;
 use sf_tunables::{Def, Net, Source, Unit, def};
 
 use crate::npc::{Answer, NpcState, TargetView};
@@ -174,6 +176,10 @@ pub struct Seen {
     pub view: TargetView,
     /// The swing the target is making, if any.
     pub swing: Option<Swing>,
+    /// The middle of its body: what a shot is aimed at.
+    pub middle: WorldPos,
+    /// Over the ground, m/s.
+    pub vel: Vec3,
 }
 
 /// The last [`TRACE_CAP`] snapshots of one target (host state, beside the fighter's `NpcState`).

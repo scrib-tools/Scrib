@@ -318,6 +318,20 @@ Classic content may set melee `spare_allies: false`.
 
 ## Ranged fighters (C8e)
 
+**As built, framework part** (S8 slices 1-2, 2026-12-22; decided by the agents, owner to confirm; no game wires it yet, never seen):
+- **Switch**: a fighter shoots only with a `sf_combat_bevy::npc_shot::Launcher` (the host's: speed, gravity, drag, life, muzzle height)
+  and a tactics row whose move has a `draw`; either missing, nothing changes. The launcher gone in mid-draw drops the draw.
+- **Shot**: always full strength: held to `full` + `settle_s`, then the release edge. `Command.aim` is written on every tick of
+  draw and loose; a target that dies or is lost during the draw ends it, during the loose the shot flies where it was aimed.
+- **Token**: held from the press to the tick the shot leaves; a draw broken off gives it back at once; none is asked for in a
+  reload. A row's `chain` back to its draw shoots on under one token (`max_chain`), unless the draw reloads.
+- **Place**: it stands where it is, `band_margin_m` inside the row's `band` (which a shooting row must have): nearer backs off, further
+  closes in, waiting or not. Out of the solver's reach it closes in. It stands still while it draws.
+- **Aim**: `sf_combat::lead` at the middle of the body as `Seen` shows it late, moved on by the delay, plus `shot_error`: uniform
+  within C6c's magnitude, sideways and up, one roll per draw; its size follows the target's speed.
+- **Read by others**: a draw, and a loose until its shot leaves, is `TargetPhase::Casting`, then `Recovery`; no `Swing`.
+- **Not yet**: line of sight, allies in the way, dodging out of a draw, out of ammunition, melee when crowded (plan slices 4-6).
+
 - **Band**: ranged picker rows (combat-npc.md "Move picker") use `band: (min_m, max_m)` from the projectile's reach
   envelope; inside `min_m` the row is illegal and the fighter backs off (`Wait { ring_m: min_m + ring_margin_m }`) or a
   melee row wins.
