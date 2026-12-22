@@ -122,9 +122,9 @@ fn asked_for(reason: SaveReason) -> bool {
     matches!(reason, SaveReason::Quick | SaveReason::Manual)
 }
 
-/// One of those is being written, or can still be.
+/// One of those can still be written, or any save is being written: the app's exit would cut it off.
 fn owed(world: &World, runner: &Runner) -> bool {
-    runner.saving.as_ref().is_some_and(|s| asked_for(s.reason))
+    runner.saving.is_some()
         || runner.saves.iter().any(|r| asked_for(r.reason)) && barred(world, runner).is_none()
 }
 
@@ -169,6 +169,10 @@ pub(crate) fn finish(world: &mut World, runner: &mut Runner) {
     }
     if leaving.skip.is_some() {
         runner.saves.retain(|r| r.reason != SaveReason::Exit);
+        // An automatic save is waited for, its picture is not.
+        if runner.saving.as_ref().is_some_and(|s| !asked_for(s.reason)) {
+            start_held(world, runner, true);
+        }
     }
     let limit = world.resource::<SaveOnExit>().max_wait;
     let save = match leaving.saved.take() {
@@ -196,7 +200,7 @@ pub(crate) fn finish(world: &mut World, runner: &mut Runner) {
     // One still queued must not save what comes after.
     runner.saves.retain(|r| r.reason != SaveReason::Exit);
     runner.leave_failed = false;
-    // An automatic save nobody waits for must not be left holding for a picture.
+    // Overdue: a save still held for its picture gets its chance to be written.
     start_held(world, runner, true);
     go(world, to, save);
 }

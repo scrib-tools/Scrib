@@ -512,13 +512,16 @@ fn a_bad_optional_section_makes_no_damaged_save_but_replaces_no_whole_backup() {
     let fs = MemFs::default();
     fs.write_synced(path, &scratched).unwrap();
     assert!(verifies(&fs, path));
-    // No backup, a damaged one, one as scratched: it goes there. A whole one, one nobody can read now: it does not.
+    let mut newer = sample(1);
+    newer[4] = 9;
+    // No backup, a damaged one, one as scratched: it goes there. A whole one, one nobody can read now, a newer build's: it does not.
     for (old, locked, kept) in [
         (None, false, true),
         (Some(flipped(&sample(1), "sf/rpg")), false, true),
         (Some(flipped(&sample(1), "sf/thumbnail")), false, true),
         (Some(sample(1)), false, false),
         (Some(sample(1)), true, false),
+        (Some(newer), false, false),
     ] {
         let fs = MemFs::default();
         fs.write_synced(path, &scratched).unwrap();

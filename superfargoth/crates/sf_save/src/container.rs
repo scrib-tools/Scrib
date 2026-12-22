@@ -565,8 +565,9 @@ pub fn read_meta<R: Read + Seek>(reader: &mut R, limits: &Limits) -> Result<(Fil
 pub fn read_section<R: Read + Seek>(reader: &mut R, limits: &Limits, key: &SectionKey, max_raw_len: u64) -> Result<(u32, Vec<u8>), ContainerError> {
     let (preamble, toc) = read_toc(reader, limits)?;
     let e = toc.iter().find(|e| e.key == *key).ok_or_else(|| ContainerError::Missing(key.clone()))?;
-    if e.raw_len > max_raw_len {
-        return Err(ContainerError::RawLength { key: key.clone(), raw_len: e.raw_len });
+    // Stored larger than raw is no file of ours, and would be read whole before the raw length is checked.
+    if e.raw_len.max(e.stored_len) > max_raw_len {
+        return Err(ContainerError::RawLength { key: key.clone(), raw_len: e.raw_len.max(e.stored_len) });
     }
     reader.seek(SeekFrom::Start(preamble.area_start() + e.offset))?;
     Ok((e.version, raw_of(e, &read_stored(reader, e)?)?))

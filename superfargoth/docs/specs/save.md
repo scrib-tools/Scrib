@@ -157,7 +157,7 @@ OpenMW does not: `StateManager::requestQuit` only sets a flag that ends the main
 `apps/openmw/engine.cpp` at 4e718b50). Others do: Luanti saves players, metadata and map in `Server::~Server`
 (`src/server.cpp` at 5f02c089); Endless Sky saves after its main loop when the player is landed (`source/main.cpp` at b947bd83).
 A refused save leaves without one, a failed one keeps the player in the game once, and `save.exit_wait_s` bounds the wait.
-With the switch off, leaving still waits for a quick or manual save already asked for. The world's teardown drops everything
+With the switch off, leaving still waits for a quick or manual save already asked for, and for an autosave being written (it goes without its picture). The world's teardown drops everything
 else queued, loads included (`abandon_session`), so nothing saves an empty world or loads into the next one.
 Dev runs do not save on quit. Code: `sf_save_bevy/src/leave.rs`.
 

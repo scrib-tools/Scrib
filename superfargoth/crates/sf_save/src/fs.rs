@@ -228,7 +228,8 @@ fn worth_keeping(fs: &dyn SaveFs, path: &Path, bak: &Path) -> io::Result<bool> {
         Ok(Ok(Health::Whole)) => Ok(true),
         // A backup that cannot be read now may be whole.
         Ok(Ok(Health::Loads)) => Ok(match read_retrying(fs, bak) {
-            Ok(old) => health(old) != Ok(Health::Whole),
+            // A newer build's, which this one cannot judge, stays too.
+            Ok(old) => health(old).map_or_else(|e| !e.is_newer(), |h| h == Health::Loads),
             Err(e) => e.kind() == io::ErrorKind::NotFound,
         }),
         Ok(Err(e)) => Ok(e.is_newer() && !fs.exists(bak)),

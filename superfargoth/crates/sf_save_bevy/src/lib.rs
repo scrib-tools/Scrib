@@ -1009,7 +1009,9 @@ fn drive(world: &mut World, requests: &mut Requests) {
         runner.auto_retry = None;
     }
     let play_time = world.resource::<SaveSession>().play_time;
-    if runner.auto_retry.is_some_and(|since| play_time >= since + AUTOSAVE_RETRY) {
+    // Not while one is under way: held for its picture, it can take longer than the retry.
+    let autosaving = runner.saving.as_ref().is_some_and(|s| s.reason == SaveReason::Auto);
+    if !autosaving && runner.auto_retry.is_some_and(|since| play_time >= since + AUTOSAVE_RETRY) {
         runner.auto_retry = Some(play_time);
         saves.push(SaveRequest::slot(SaveReason::Auto));
     }

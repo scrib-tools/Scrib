@@ -49,6 +49,7 @@ const VERSION: u32 = 1; // tunables: const (format)
 /// The largest side and section a list decodes (a shared save is untrusted).
 const MAX_SIDE: u32 = 1024; // tunables: const (format limit, WIDTH's upper end)
 const MAX_BYTES: u64 = 4 << 20; // tunables: const (format limit, a MAX_SIDE picture's raw size and more)
+const MAX_ALLOC: u64 = 16 << 20; // tunables: const (format limit, decoding a MAX_SIDE picture; a chunk that inflates past it is refused)
 
 /// `sf/thumbnail`.
 pub fn picture_key() -> SectionKey {
@@ -237,6 +238,7 @@ fn decode(png: Vec<u8>) -> Result<Picture, String> {
     let mut reader = ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
     let mut limits = image::Limits::default();
     (limits.max_image_width, limits.max_image_height) = (Some(MAX_SIDE), Some(MAX_SIDE));
+    limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     let image = reader.decode().map_err(|e| e.to_string())?;
     Ok(Picture(image.into_rgba8()))

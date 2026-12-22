@@ -345,3 +345,41 @@ fn an_abandoned_session_finishes_the_write_and_drops_the_queue() {
         assert!(drain::<SaveDone>(&mut a).is_empty(), "the queue is gone");
     }
 }
+
+/// An autosave held for its picture when the player quits without an exit save: the exit waits until it is on the disk.
+#[test]
+fn the_exit_waits_for_an_autosave_held_for_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    a.update();
+    a.world_mut().resource_mut::<SaveConfig>().background = true;
+    a.world_mut().resource_mut::<SaveOnExit>().on = false;
+    a.world_mut().resource_mut::<SaveOnExit>().max_wait = Duration::from_secs(3600);
+    let mut pictures = a.world_mut().resource_mut::<SavePictures>();
+    pictures.set_source(true);
+    (pictures.on, pictures.wait) = (true, Duration::from_secs(3600));
+    let (_, gate) = faulty(&mut a);
+    a.world_mut().write_message(SaveRequest::slot(SaveReason::Auto));
+    a.update();
+    assert!(a.world().resource::<Runner>().saving.as_ref().is_some_and(|s| s.held.is_some()));
+    let went = |a: &mut App| drain::<LeaveEvent>(a).iter().any(|e| matches!(e, LeaveEvent::Go { .. }));
+    ask(&mut a, LeaveTo::Desktop);
+    for _ in 0..5 {
+        assert!(!went(&mut a), "the write is not done");
+        a.update();
+    }
+    gate.send(()).unwrap();
+    let mut left = false;
+    for _ in 0..2_000 {
+        a.update();
+        left = went(&mut a);
+        if left {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(left);
+    let world = a.world().resource::<SaveSession>().world_id;
+    let saves = SlotDir::world(dir.path(), SaveMode::Single, world).list(&StdFs);
+    assert!(matches!(&saves[..], [s] if s.meta.is_ok()), "{saves:?}");
+}

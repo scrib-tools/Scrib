@@ -271,6 +271,7 @@ fn a_held_save_outlives_the_world_it_is_of() {
     let world = a.world().resource::<SaveSession>().world_id;
     a.world_mut().write_message(LeaveRequest(LeaveTo::Desktop));
     a.update();
+    a.update();
     assert!(matches!(leave_save(&mut a), Some(LeaveSave::Skipped(_))));
     let autos = || SlotDir::world(dir.path(), SaveMode::Single, world).list(&StdFs).len();
     assert_eq!(autos(), 1);
@@ -325,4 +326,18 @@ fn a_bad_picture_is_none_and_its_save_loads() {
     a.update();
     let checked = drain::<VerifyDone>(&mut a).pop().unwrap().result.unwrap();
     assert_eq!((checked.path, checked.passed_over.len()), (path, 0));
+}
+
+/// A retried autosave can be held for longer than the retry: no second one is queued behind it.
+#[test]
+fn a_held_autosave_is_not_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    on(&mut a);
+    request(&mut a, SaveRequest::slot(SaveReason::Auto));
+    a.world_mut().resource_mut::<Runner>().auto_retry = Some(Duration::ZERO);
+    a.world_mut().resource_mut::<SaveSession>().play_time = AUTOSAVE_RETRY * 2;
+    a.update();
+    let runner = a.world().resource::<Runner>();
+    assert!(runner.saving.is_some() && runner.saves.is_empty());
 }
