@@ -1,4 +1,4 @@
-//! `cargo run -p sf_sample [level]`: plays `levels/<level>.ron`, `start` when none is named.
+//! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`.
 
 use std::path::PathBuf;
 
@@ -13,8 +13,13 @@ fn user_folder() -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let level = std::env::args().nth(1).unwrap_or_else(|| "start".to_owned());
-    let content = Content::load(&level)?;
-    App::new().add_plugins((content.styles(), DefaultPlugins, SamplePlugin::new(content)?.saving_in(user_folder()), ViewPlugin)).run();
+    let level = std::env::args().nth(1);
+    let content = Content::load(level.as_deref().unwrap_or("start"))?;
+    let styles = content.styles();
+    let mut game = SamplePlugin::new(content)?.saving_in(user_folder());
+    if level.is_none() {
+        game = game.with_menu();
+    }
+    App::new().add_plugins((styles, DefaultPlugins, game, ViewPlugin)).run();
     Ok(())
 }

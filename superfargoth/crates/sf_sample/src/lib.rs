@@ -14,6 +14,7 @@ mod hud;
 mod items;
 mod jobs;
 mod list;
+mod menu;
 mod people;
 mod player;
 mod save;
@@ -27,6 +28,7 @@ use std::sync::Mutex;
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
+use sf_app_bevy::{AppPhase, AppPhasePlugin};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
 use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
@@ -63,6 +65,7 @@ pub struct ActiveLevel(pub Level);
 pub struct SamplePlugin {
     parts: Mutex<Option<Parts>>,
     saves: Option<PathBuf>,
+    menu: bool,
 }
 
 /// The files, and what was read and checked from them.
@@ -80,13 +83,19 @@ impl SamplePlugin {
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights))), saves: None })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights))), saves: None, menu: false })
     }
 
     /// Saves go below `folder`; without one the game saves nothing.
     #[must_use]
     pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
         Self { saves: Some(folder.into()), ..self }
+    }
+
+    /// Opens on the main menu instead of in the level. Needs [`Self::saving_in`], whose engine starts a new game, and [`HudPlugin`].
+    #[must_use]
+    pub fn with_menu(self) -> Self {
+        Self { menu: true, ..self }
     }
 }
 
@@ -95,6 +104,7 @@ impl Plugin for SamplePlugin {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         let (content, keymap, people, lines, jobs, fights) = taken.expect("a plugin builds once");
         app.add_plugins((
+            AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
             TunablesPlugin,
             EnhancedInputPlugin,
             PhysicsPlugin::default(),

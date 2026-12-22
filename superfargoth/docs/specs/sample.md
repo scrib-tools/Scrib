@@ -4,7 +4,7 @@ A plain game on the framework crates alone: grey boxes, ground, sky, sun, one ch
 jumps, a third-person camera, a lamp to turn on and off, a door, items to pick up, hold and put down. No art, no setting, no game's data. It is what someone starting
 a new game copies. ROADMAP: SAMPLE-1.
 
-`cargo run -p sf_sample [level]` plays `levels/<level>.ron` (`start` by default).
+`cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 
 ## What starter templates ship (read 2026-12-22)
 
@@ -103,7 +103,7 @@ Saving (decided by the agents, owner to confirm):
 - F9 takes the newest quicksave of this playthrough; in a run that has not saved or loaded yet, of any. The death screen offers this
   playthrough's newest, so not in such a run (the engine's rule); F9 works there.
 - Saved: where the player is and faces, their health, what they have and hold, what lies where, who is dead and where, what people
-  remember and said. The rest is as after coming back. Not saved: the lamp and the door (the engine only lets one read them) and stamina.
+  remember and said. The rest is as after coming back. Not saved: the lamp, the door and stamina.
 - The dead lie where they fell, so that a loaded place looks as it was left.
 - A save belongs to its level. `placed` things are keyed by their record and how-manieth they are of it: other lines may come, go and
   move; reordering two of the same kind swaps what a save knows of them.
@@ -125,6 +125,24 @@ A job (decided by the agents, owner to confirm):
 - The line shows the one job followed (the engine's pick: the newest one open); there is no screen of all jobs.
 - A new person, Ben, gives it: Ann stays the example of plain talk.
 
+Menus (decided by the agents, owner to confirm):
+
+- The engine's phases (`AppPhase`) and screens (`MainMenuScreen`, `PauseMenuScreen`, `SaveLoadScreen`); here `src/menu.rs`. The level is one
+  and small, so it is built once and stands still behind the menu, covered by a plain colour. No `Loading` phase.
+- **New game** is the engine's baseline (`sf_save_bevy::baseline`): what every section of a save held at the start, applied as a load.
+  What no save holds is put back beside it: lamps, doors (`LightRest`, `DoorRest`), the way people face. Its first save starts a folder of its own.
+- **Continue** loads the newest save of any playthrough, and is there only if one loads (`VerifyRequest`). Load is there with any save, a
+  damaged one too, so that it can be deleted (F, pad West).
+- Esc and pad Start pause (the engine's keys). A window that is open closes first; the dead cannot pause, their screen comes in a moment.
+- **Leaving saves first** (Main menu and Quit in the pause; `sf_save_bevy::leave`, switch `save.on_exit`), after one question that says so.
+  Nothing is lost, so Continue goes on from there, in the middle of a fight too (the creatures are whole and at their places, as after
+  any load). Endless Sky saves on quitting too, when landed (v0.10.12 `source/main.cpp:502`); engine side: `save.md` "Save on quit". A save that fails keeps
+  one in the game once; the second time one leaves without. The window's own close button saves nothing yet.
+- Save in the pause writes a new save at once, no list to pick from: nothing is overwritten. These are kept until deleted.
+- F5 is refused behind the main menu; F9 works there, as in the game.
+- The list says how long ago a save was made, not the date: the engine knows no local time zone.
+- A `SamplePlugin` without a save folder has no main menu, and a pause with Resume and Quit only.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
@@ -139,8 +157,8 @@ A job (decided by the agents, owner to confirm):
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
-| `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, everything people say |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk and the death, the theme; its colours |
+| `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
 | `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
@@ -158,7 +176,7 @@ One more box, lamp, door, item, person, job, creature, moveset, topic, choice, k
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
-10. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
+10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b: options, keys.
 11. **Starter guide:** from an empty folder to a room with one item and one person, by files alone; a test follows its files.
 12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
 
@@ -206,4 +224,7 @@ Found only in the game part, so every new game writes it again. Most useful firs
 17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1194`,
     `quest_track.rs:51` `tell_hud`; here `src/jobs.rs`), and rules that move a quest on by themselves (here `Host::go_on`; the other
     game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
-18. **Lamps and doors in a save:** `Lights` and `Doors` cannot be set from outside (`sf_interaction_bevy/src/light.rs:77`, `door.rs:82`).
+18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs` `rest`), so it is only a section.
+19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words
+    (`bevyrrowind/crates/mw_exterior_bevy/src/main_menu.rs:449`, `pause_menu.rs:192`, `:219`, `leave.rs:65`, `teardown.rs:61`,
+    `mw_saves_bevy/src/menu.rs:188`, `:427`; here `src/menu.rs`), and stopping the game outside `InGame` (here `src/list.rs` `wait`).

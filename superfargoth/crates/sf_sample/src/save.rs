@@ -16,7 +16,7 @@ use sf_rpg::rules::DialogueTick;
 use sf_rpg::{CharacterRpg, PlayerKey};
 use sf_save_bevy::sf_save::{SaveReason, SectionKey};
 use sf_save_bevy::{
-    Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, read, sections,
+    Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, capture_baseline, read, sections,
 };
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiKeymap, UiLocalizer};
@@ -95,6 +95,8 @@ pub(crate) fn add(app: &mut App, root: PathBuf, level: &str) {
         .on_load_reset(reset)
         .add_input_context::<SaveKeys>()
         .add_systems(Startup, bind)
+        // What a new game brings back (`menu.rs`).
+        .add_systems(PostStartup, capture_baseline)
         .add_systems(Update, (keys, tell).chain());
 }
 

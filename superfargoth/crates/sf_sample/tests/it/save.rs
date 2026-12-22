@@ -16,7 +16,7 @@ use super::*;
 const POST: Vec3 = Vec3::new(-2.5, 0.0, -1.0);
 
 /// The level with the stone at the start's feet, Ann behind it, and `more` replaced.
-fn yard(more: &[(&str, &str)]) -> Content {
+pub(super) fn yard(more: &[(&str, &str)]) -> Content {
     let mut text = BASE.text("assets/levels/start.ron");
     let near = [("\"sample/stone\", at: (-1.5, 0.0, 8.0)", "\"sample/stone\", at: (0.0, 0.0, 7.2)"), ("\"sample/ann\", at: (5.0, 0.0, 8.0)", "\"sample/ann\", at: (0.0, 0.0, 5.0)")];
     for (from, to) in near.iter().chain(more) {
@@ -45,7 +45,7 @@ impl Run {
         told.concat()
     }
 
-    fn menu_open(&self) -> bool {
+    pub(super) fn menu_open(&self) -> bool {
         self.app.world().resource::<ScreenStackRes>().0.top(Layer::Menu).is_some()
     }
 
@@ -54,12 +54,12 @@ impl Run {
     }
 
     /// What one has, and what lies where.
-    fn things(&self) -> (Belongings, Vec<u8>) {
+    pub(super) fn things(&self) -> (Belongings, Vec<u8>) {
         let world = self.app.world();
         (world.resource::<Belongings>().clone(), world.resource::<WorldOverlay>().0.read().expect("free").to_bytes())
     }
 
-    fn remembers(&self) -> bool {
+    pub(super) fn remembers(&self) -> bool {
         !self.app.world().resource::<Story>().save(DialogueTick(0)).memory.is_empty()
     }
 
@@ -77,7 +77,7 @@ impl Run {
     }
 }
 
-fn files(folder: &Path) -> Vec<PathBuf> {
+pub(super) fn files(folder: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = Vec::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(dir) = folders.pop() {
