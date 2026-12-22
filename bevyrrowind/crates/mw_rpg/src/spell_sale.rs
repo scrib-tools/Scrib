@@ -22,6 +22,8 @@ pub struct SpellSale {
     pub stock: Vec<(RecordId, i32)>,
     /// What the player knows, and what is paid for and on its way into the book.
     pub known: Vec<RecordId>,
+    /// Of `stock`, what the host cannot make work yet, with why: shown, never sold (BG-450).
+    pub idle: Vec<(RecordId, LabelRef)>,
 }
 
 /// The label of a spell row's second line: what the spell does. The host words it.
@@ -54,7 +56,7 @@ pub fn spell_entries(
             label: LabelRef(id.clone()),
             detail: EntryDetail::Text(spell_effects_label(id)),
             price: i64::from(spell_price(&SpellPriceIn::new(terms, *cost, g))),
-            state: EntryState::Available,
+            state: sale.idle.iter().find(|(s, _)| s == id).map_or(EntryState::Available, |(_, why)| EntryState::Refused(why.clone())),
         };
         rows.push((spell.name.to_lowercase(), entry));
     }
@@ -67,6 +69,7 @@ pub fn spell_entries(
 ///
 /// # Errors
 /// [`EntryRefusal::Unknown`]: the seller has no such spell for this player any more, or the player knows it.
+/// [`EntryRefusal::Refused`]: nothing would come of casting it.
 pub fn spell_purchase(
     records: &RecordDb,
     seller: &RecordId,
@@ -77,5 +80,8 @@ pub fn spell_purchase(
 ) -> Result<Vec<ServiceEffect>, EntryRefusal> {
     let rows = spell_entries(records, seller, sale, terms, g);
     let row = rows.into_iter().find(|e| e.id == *entry).ok_or(EntryRefusal::Unknown)?;
+    if let EntryState::Refused(why) = row.state {
+        return Err(EntryRefusal::Refused(why));
+    }
     Ok(vec![ServiceEffect::Pay { amount: row.price }, ServiceEffect::Grant { what: row.id.0 }])
 }

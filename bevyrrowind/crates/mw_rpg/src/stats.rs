@@ -67,6 +67,11 @@ pub trait MwSheets {
         let _ = spell;
         None
     }
+    /// Why nothing would come of casting `spell` in this build of the game, as a text's key. `None`: it works.
+    fn spell_idle(&self, spell: &RecordId) -> Option<&'static str> {
+        let _ = spell;
+        None
+    }
 }
 
 /// No stats: every sheet function is neutral (headless tools, tests, a run without records).

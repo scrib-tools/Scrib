@@ -3,7 +3,7 @@
 
 use mw_stats::MwGmst;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal, ServiceEffect};
+use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal, EntryState, LabelRef, ServiceEffect};
 use tes3::esp::{Npc, Race, Spell, SpellType};
 
 use crate::{BarterTerms, PartyTerms, SpellSale, spell_effects_label, spell_entries, spell_purchase};
@@ -40,7 +40,7 @@ fn db() -> RecordDb {
 }
 
 fn sale(stock: &[(&str, i32)], known: &[&str]) -> SpellSale {
-    SpellSale { stock: stock.iter().map(|(s, cost)| (id(s), *cost)).collect(), known: known.iter().map(|s| id(s)).collect() }
+    SpellSale { stock: stock.iter().map(|(s, cost)| (id(s), *cost)).collect(), known: known.iter().map(|s| id(s)).collect(), idle: Vec::new() }
 }
 
 fn listed(sale: &SpellSale) -> Vec<(String, i64)> {
@@ -79,4 +79,16 @@ fn a_spell_no_longer_sold_is_refused() {
     assert_eq!(buy(&sale(&[("spark", 5)], &[])), Ok(vec![ServiceEffect::Pay { amount: 50 }, ServiceEffect::Grant { what: id("spark") }]));
     assert_eq!(buy(&sale(&[("mist", 5)], &[])), Err(EntryRefusal::Unknown), "no longer the seller's");
     assert_eq!(buy(&sale(&[("spark", 5)], &["spark"])), Err(EntryRefusal::Unknown), "known by now");
+}
+
+/// BG-450: no gold for a spell that does nothing; the row stays and says why.
+#[test]
+fn a_spell_that_does_nothing_is_shown_but_not_sold() {
+    let (db, g, why) = (db(), MwGmst::vanilla(), LabelRef(id("nothing-yet")));
+    let sale = SpellSale { idle: vec![(id("spark"), why.clone())], ..sale(&[("spark", 5), ("mist", 5)], &[]) };
+    let states: Vec<_> = spell_entries(&db, &id("sage"), &sale, Some(even()), &g).into_iter().map(|e| e.state).collect();
+    assert_eq!(states, [EntryState::Available, EntryState::Refused(why.clone())]);
+    let buy = |spell: &str| spell_purchase(&db, &id("sage"), &sale, Some(even()), &g, &EntryId(id(spell)));
+    assert_eq!(buy("spark"), Err(EntryRefusal::Refused(why)));
+    assert!(buy("mist").is_ok());
 }

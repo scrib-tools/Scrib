@@ -219,6 +219,22 @@ fn not_offered(effects: &[EffectEntry]) -> &'static str {
     if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
+/// Nothing `effects` do is built.
+fn nothing(effects: &[EffectEntry], defs: &EffectTable) -> bool {
+    effects.iter().all(|e| defs.get(&e.effect).is_none())
+}
+
+/// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
+/// (`dialogue/services.rs`).
+pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+    if def.is_castable() { idle_by(&def.effects, defs, bolts) } else { Some(not_offered(&def.effects)) }
+}
+
+/// As [`idle`], for what an item casts.
+fn idle_by(effects: &[EffectEntry], defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -265,7 +281,7 @@ impl Page<'_> {
             Some(CastPlan::Refused(reason)) => Some(reason_key(reason)),
             _ => None,
         };
-        let why = self.idle(def).or(refused);
+        let why = idle(def, self.defs, self.bolts).or(refused);
         SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
@@ -278,34 +294,20 @@ impl Page<'_> {
             Some(left) => say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(item.magic.max_charge))]),
             None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
         };
-        let idle = if leaves_by(effects, self.bolts).is_none() { Some(not_offered(effects)) } else { self.nothing(effects).then_some("magic-no-effect") };
-        let why = idle.or(refused.map(reason_key));
+        let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
         SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
-    }
-
-    /// Nothing `effects` do is built.
-    fn nothing(&self, effects: &[EffectEntry]) -> bool {
-        effects.iter().all(|e| self.defs.get(&e.effect).is_none())
-    }
-
-    /// Why nothing would come of casting `def`, whoever casts it.
-    fn idle(&self, def: &SourceDef) -> Option<&'static str> {
-        if leaves_as(def, self.bolts).is_none() {
-            Some(not_offered(&def.effects))
-        } else {
-            self.nothing(&def.effects).then_some("magic-no-effect")
-        }
     }
 
     /// `why` it is quiet, then a line per effect.
     fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
-        let nothing = self.nothing(effects);
+        let nothing = nothing(effects, self.defs);
         why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing))).collect()
     }
 
-    /// What `spell` does, for someone who does not have it yet: the lines of its row here.
+    /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
+    /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(&def.effects, self.idle(def)).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, None).join("\n"))
     }
 
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already

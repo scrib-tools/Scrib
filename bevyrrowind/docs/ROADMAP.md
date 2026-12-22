@@ -73,7 +73,8 @@ Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 - [ ] FB-7 **Nightly check** on the owner's laptop, about ten minutes (§6; owner 2026-12-21: yes): script, scheduler entry, history.
 - [~] 1.2 Bench gates at 16.7 ms (2026-12-21); left: the per-preset table (FB-6) and `flight`'s origin-shift spikes. `docs/ledger/perf.md`.
 - [~] 1.22 **CPU frame plan** (owner, confirmed 2026-12-20): next F4b one static vertex layout at bake, F5 fewer command buffers, F6
-  PostUpdate scans, F7 standing GPU (atmosphere LUT slicing, half-rate SSPR), F8 culling per view. Full row; `docs/ledger/perf.md`.
+  PostUpdate scans, F7 standing GPU (atmosphere LUT slicing, half-rate SSPR), F8 culling per view (the walk's largest main-thread cost, 2 ms
+  over its line: BG-451). Full row; `docs/ledger/perf.md`.
 - [~] 1.25 **CPU waste program**: switches CW-1..CW-17 built, on by default except the lamp cache; next CW-4 S3 (static lamp cache),
   CW-5 submit cost, CW-10. Full row; `docs/reviews/frame-waste-audit-2026-11-16.md`.
 - [~] 1.28 **Live feature switches**: next FS-L4..L8 (lamps, water, rain, particles), FS-C2 GPU ms per switch, FS-P preset coverage.
