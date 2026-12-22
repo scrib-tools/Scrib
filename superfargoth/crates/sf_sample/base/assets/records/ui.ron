@@ -1,6 +1,8 @@
 // The screens the sample opens and how they look (fields: superfargoth/crates/sf_ui/src/records.rs).
 [
   define(kind: "ui.screen", id: "hud", value: (layer: Hud, implementation: Template("hud"))),
+  // The list of what one has; the game waits while it is open.
+  define(kind: "ui.screen", id: "items", value: (layer: Menu, pause: WhileOpen, implementation: Template("items"))),
   // `modern` is the engine's default theme id.
   define(kind: "ui.theme", id: "modern", value: (name: "theme-modern", stylesheet: "ui/theme.css")),
 ]

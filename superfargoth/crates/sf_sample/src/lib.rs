@@ -8,6 +8,8 @@ mod content;
 mod controls;
 mod doors;
 mod hud;
+mod items;
+mod list;
 mod tunables;
 mod usable;
 mod view;
@@ -30,8 +32,9 @@ use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-pub use content::{BASE, Content};
+pub use content::{BASE, Content, items};
 pub use hud::HudPlugin;
+pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use tunables::{Feel, TUNABLES};
 pub use view::ViewPlugin;
 
@@ -57,6 +60,7 @@ impl SamplePlugin {
         if content.level.spawn(START).is_none() {
             return Err(format!("level {}: no spawn named `{START}`", content.level.name));
         }
+        items::check(&content.level, &content.items)?;
         Ok(Self(Mutex::new(Some((content, keymap)))))
     }
 }
@@ -75,6 +79,7 @@ impl Plugin for SamplePlugin {
         ));
         tunables::add(app);
         usable::add(app, &content);
+        items::add(app, &content.level, content.items);
         doors::add(app);
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();

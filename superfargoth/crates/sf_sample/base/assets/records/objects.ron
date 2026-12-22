@@ -5,6 +5,10 @@
   define(kind: "sf.interact.verb", id: "snuff", value: (label: "Turn off")),
   define(kind: "sf.interact.verb", id: "open", value: (label: "Open")),
   define(kind: "sf.interact.verb", id: "close", value: (label: "Close")),
+  define(kind: "sf.interact.verb", id: "take", value: (label: "Pick up")),
+
+  // An item that lies in the world; which items there are is items.ron.
+  define(kind: "sf.interact.def", id: "sample/item", value: (verbs: { "take": Some(()) })),
 
   // A lamp: `radius_m` and `intensity` of its light, whether it starts lit, and where the light sits on the object.
   define(kind: "sf.interact.def", id: "sample/lamp", value: (

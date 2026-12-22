@@ -9776,6 +9776,7 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
+ "sf_rpg",
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_tunables",

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 mod door;
+mod items;
 mod start;
 mod use_objects;
 

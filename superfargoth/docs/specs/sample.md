@@ -1,7 +1,7 @@
 # The sample (`sf_sample`)
 
 A plain game on the framework crates alone: grey boxes, ground, sky, sun, one character that walks, runs, sprints and
-jumps, a third-person camera, a lamp to turn on and off, a door. No art, no setting, no game's data. It is what someone starting
+jumps, a third-person camera, a lamp to turn on and off, a door, items to pick up, hold and put down. No art, no setting, no game's data. It is what someone starting
 a new game copies. ROADMAP: SAMPLE-1.
 
 `cargo run -p sf_sample [level]` plays `levels/<level>.ron` (`start` by default).
@@ -21,7 +21,9 @@ Everything is the engine's own; the crate is wiring. Level: `sf_level` (its pars
 `sf_action_bevy` (chooser, 60 Hz tick, mover) on `sf_physics_bevy::Physics` as the ground. Camera: `sf_camera_bevy`.
 Sky and sun: `sf_sky_bevy`. Files: `sf_mods` over `sf_vfs` and `sf_records`. Speeds: `sf_tunables_bevy`. Keys: the
 `sf_ui` keymap. Objects to use: `sf_interaction_bevy` (focus, verbs, activation, `Light`, swing doors), indexed from the
-level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui_css`. No new system.
+level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui_css`. Items: `sf_rpg`'s
+`CharacterRpg` (inventory; the hand is an equipment slot), `sf_world`'s `PlacementOverlay` (what was taken, what lies where),
+`sf_ui_screens`' `SheetScreen` for the list. No new system.
 
 ## Where it lives (decided by the agents, owner to confirm)
 
@@ -38,26 +40,40 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 - In focus: the object's nearest point is within reach of the body's surface, within an angle of the way the character
   (not the camera) faces, with nothing solid between. The best by nearness and facing wins; the engine's focus steadies it.
 
+Items (decided by the agents, owner to confirm):
+
+- A level places an item with a `placed` line (`sf_level`: "a content record placed as is"), not `interact` on an object: an
+  object line needs a shape, and the item's record already has it for the hand and for where it is put down.
+- The use key puts the held item down when nothing to use is in front, as the other game here does
+  (`docs/wiki/engine/interaction.md` "Carry keys"), so there is no key for it. I and pad North open the list, as there.
+- The list is `SheetScreen`, not the stock inventory: that one's cells are pictures without names
+  (`sf_ui_screens/src/carry.rs:1`), and these items have none. The game waits while it is open.
+- Put down: ahead, a gap from the body; blocked, further round to either side; no room, it stays in the hand. It lands on
+  what is below (the ground, a box) and stands still: a fixed body cannot fall through the ground.
+- For a save: `Belongings` (serde) and `WorldOverlay` (`to_bytes`); the world follows the overlay when it is replaced. A
+  level's items are keyed by their place in `placed`, as its usable objects are: reordering lines moves the changes.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
 |---|---|
-| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`) ([format](test-levels.md)) |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time |
+| `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items (`placed`) ([format](test-levels.md)) |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
-| `assets/l10n/en/sample.ftl` | the prompt's words |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the HUD's screen and theme; its colours |
+| `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/l10n/en/sample.ftl` | the words of the prompt and the list |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the HUD's and the list's screens, the theme; its colours |
 | `assets/controls.toml` | keys and pad buttons |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, kind or level: a file. Files are read at the start, not while it runs.
+One more box, lamp, door, item, kind or level: a file. Files are read at the start, not while it runs.
 
 ## Slices
 
 1. **Start** (built, awaiting the owner's look). Tests: `cargo test -p sf_sample`.
 2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props are still to do.
 3. **A door** (built, awaiting the owner's look).
-4. **An item:** pick up, carry, a list of what one has.
+4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **One enemy** that walks, attacks and can be beaten.
 6. **Save and load.**
 7. **Menu:** title, pause, options, keys (`AppPhase`, `sf_ui_screens`).
@@ -82,3 +98,9 @@ Found only in the game part, so every new game writes it again. Most useful firs
    here `src/usable.rs` `aim`), as are the key-to-gesture and command systems (`mw_interaction_bevy/src/input.rs:339`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records
    compile (`bevyrrowind/crates/mw_interaction/src/data.rs:65`; here `usable::add`).
+9. **Item host:** an item's record (name, look, how it is held), taking it from the world into an `Inventory` and putting it
+   back (`bevyrrowind/crates/mw_rpg_bevy/src/inventory.rs:297` `apply_takes`, tied to Morrowind's records, gold and crime
+   marks; `item_drop.rs:189` `drop_place` is generic but shares its file and tunables with that host; here `src/items.rs`).
+10. **Screens and the game:** stopping time and the player's keys while a screen says `pause`, freeing the cursor, a key that
+    opens a screen (`bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs:584`, `mw_player_bevy/src/lib.rs:1050`; here
+    `src/list.rs`, `src/view.rs` `hold_cursor`).
