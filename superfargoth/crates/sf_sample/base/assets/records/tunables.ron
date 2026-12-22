@@ -12,5 +12,8 @@
   define(kind: "sf.tunable", id: "sample.use.reach_m", value: (value: "0.9", source: "guess: an arm and a small step")),
   define(kind: "sf.tunable", id: "sample.use.angle_deg", value: (value: "50", source: "guess")),
   define(kind: "sf.tunable", id: "sample.lamp.lumens", value: (value: "20000", source: "guess: seen at dusk, not a real bulb")),
+  define(kind: "sf.tunable", id: "sample.items.put_height_m", value: (value: "0.9", source: "guess: a hanging hand")),
+  define(kind: "sf.tunable", id: "sample.items.put_gap_m", value: (value: "0.2", source: "guess")),
+  define(kind: "sf.tunable", id: "sample.items.put_depth_m", value: (value: "1", source: "guess")),
   define(kind: "sf.tunable", id: "interact.door.swing_s", value: (value: "0.6", source: "guess: a light inner door")),
 ]

@@ -2,11 +2,17 @@
 // `at` is the middle of an object's bottom, `yaw` in degrees (0 faces -z). One more box is one more line in `objects`.
 (
     name: "start",
-    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall",
+    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall, two items, someone to talk to",
     hour: Some(10.0),
     cameras: [(name: "overview", eye: (12.0, 8.0, 14.0), target: (0.0, 1.0, 0.0))],
     // The character starts at `start`.
     spawns: [(name: "start", at: (0.0, 0.2, 8.0), yaw: 0.0)],
+    // Items to pick up (records/items.ron) and people to talk to (records/people.ron), `at` as below. One more is one more line.
+    placed: [
+        (id: "sample/stone", at: (-1.5, 0.0, 8.0)),
+        (id: "sample/plank", at: (-5.0, 0.6, 2.8), yaw: 90.0),
+        (id: "sample/ann", at: (5.0, 0.0, 8.0), yaw: 90.0),
+    ],
     objects: [
         (name: "ground", shape: Ground(size: (80.0, 80.0)), at: (0.0, 0.0, 0.0), material: Floor),
         (name: "low-box", shape: Box(size: (2.0, 0.6, 2.0)), at: (-5.0, 0.0, 2.0), material: Grey),
