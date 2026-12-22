@@ -7,7 +7,7 @@
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time};
-use sf_controller::{LocomotionIntent, PathFollower, PathMode};
+use sf_controller::{LocomotionIntent, MoverParams, PathFollower, PathMode};
 use sf_controller_bevy::{ControllerSettings, ControllerSystems, Dormant, Held, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -118,6 +118,15 @@ impl Default for NavCorridorSettings {
             },
         }
     }
+}
+
+/// The feet and limits of a body that walks its [`NavCorridor`] without a [`Mover`] (an action character's): whoever walks it
+/// writes this before [`crate::NavSystems::Corridor`] each tick and takes it off when the walk ends. The [`MoveIntent`] is
+/// written as for a mover, and whoever steers the body reads it there.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct NavBody {
+    pub position: WorldPos,
+    pub params: MoverParams,
 }
 
 /// Drives a [`Mover`] along a navmesh [`PathCorridor`] via [`PathFollower`] (`NV8`).
@@ -291,7 +300,7 @@ fn drive_corridors(
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     mut debug_paths: Option<ResMut<NavDebugPaths>>,
-    mut movers: Query<(&Mover, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
+    mut movers: Query<(AnyOf<(&Mover, &NavBody)>, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
 ) {
     let Some(meshes) = meshes else { return };
     let Some(ref mut queries) = queries else {
@@ -306,12 +315,17 @@ fn drive_corridors(
     };
     let dt = ctrl.map_or(raw_dt, |c| raw_dt.min(c.max_dt));
 
-    for (mover, mut intent, mut nav, dormant, held) in &mut movers {
+    for (body, mut intent, mut nav, dormant, held) in &mut movers {
+        let body = match body {
+            (Some(m), _) => (m.loco.position, &m.params),
+            (None, Some(b)) => (b.position, &b.params),
+            (None, None) => unreachable!("`AnyOf` matches at least one"),
+        };
         if mesh_changed && !nav.mesh_changed_since_request {
             nav.mesh_changed_since_request = true;
         }
         step_mover_corridor(
-            mover,
+            body,
             &mut intent,
             &mut nav,
             dormant || held,
@@ -326,7 +340,7 @@ fn drive_corridors(
 
 #[allow(clippy::too_many_arguments)]
 fn step_mover_corridor(
-    mover: &Mover,
+    (position, params): (WorldPos, &MoverParams),
     intent: &mut MoveIntent,
     nav: &mut NavCorridor,
     inactive: bool,
@@ -351,11 +365,11 @@ fn step_mover_corridor(
         return;
     }
 
-    if !poll_pending_reply(mover, intent, nav, queries, debug_paths) {
+    if !poll_pending_reply(params, intent, nav, queries, debug_paths) {
         return;
     }
 
-    let from = Location::new(nav.worldspace.clone(), mover.loco.position);
+    let from = Location::new(nav.worldspace.clone(), position);
     let needs_initial_or_replan = nav
         .corridor
         .as_ref()
@@ -397,7 +411,7 @@ fn step_mover_corridor(
             corners.push(c.target().pos);
         }
         nav.follower.set_corridor_corners(&corners, stop_at_end);
-        let out = nav.follower.update(mover.loco.position, dt);
+        let out = nav.follower.update(position, dt);
         if out.finished && stop_at_end {
             nav.arrived = true;
             nav.corridor = None;
@@ -414,7 +428,7 @@ fn step_mover_corridor(
 }
 
 fn poll_pending_reply(
-    mover: &Mover,
+    params: &MoverParams,
     intent: &mut MoveIntent,
     nav: &mut NavCorridor,
     queries: &mut NavQueries,
@@ -439,7 +453,7 @@ fn poll_pending_reply(
                     Ok(()) => {
                         nav.corridor = Some(c);
                         nav.failed = None;
-                        nav.follower = nav.follower.clone().for_mover(&mover.params);
+                        nav.follower = nav.follower.clone().for_mover(params);
                         if let Some(dbg) = debug_paths {
                             dbg.record(nav.actor.0.to_string(), &path);
                         }

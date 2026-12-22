@@ -58,7 +58,7 @@ mod world_graph_tests;
 
 pub use corridor::{
     CORRIDOR_LOOKAHEAD_POLYS, CORRIDOR_MAX_CORNERS, CORRIDOR_OPTIMIZE_RANGE_M,
-    CORRIDOR_REPAIR_DRIFT_M, CORRIDOR_REPAIR_NODES, CORRIDOR_TOPOLOGY_PERIOD_S, NavCorridor,
+    CORRIDOR_REPAIR_DRIFT_M, CORRIDOR_REPAIR_NODES, CORRIDOR_TOPOLOGY_PERIOD_S, NavBody, NavCorridor,
     NavCorridorPlugin, NavCorridorSettings,
 };
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
