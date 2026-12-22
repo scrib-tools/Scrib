@@ -79,25 +79,29 @@ RAT, GUILD = 'rat_cave_fgrh', 'balmora, guild of fighters'
 HOUSE, STORE = "balmora, drarayne thelas' house", "balmora, drarayne thelas' storage"
 
 
-def closest(frm, to):
+def closest(frm, to, who=None):
     """(porch, door, behind) of the nearest door from `frm` to `to`. The porch is where one stands after coming out of it: the
-    free side of the door. One the navmesh does not reach (yet) comes after, by distance."""
+    free side of the door. One the navmesh does not reach (yet) comes after, by distance. `who`: rather the door that opens on that person's storey."""
     backs = [q for _, q in places.doors(to, frm)]
 
+    goal = who and places.person(who)[1]
+
     def cost(way):
+        if goal:
+            return flat_dist(way[2], goal) + 5 * abs(way[2][1] - goal[1])
         path, there = route(way[0])
         return (not there, sum(math.dist(a, b) for a, b in zip(path, path[1:])) if there else flat_dist(way[0], feet()))
     porch = lambda door: min((q for q in backs if math.dist(q, door) < 6), key=lambda q: math.dist(q, door), default=door)
     return min(((porch(d), d, q) for d, q in places.doors(frm, to)), key=cost)
 
 
-def go_through(frm, to, what):
-    porch, door, behind = closest(frm, to)
+def go_through(frm, to, what, who=None):
+    porch, door, behind = closest(frm, to, who)
     step(what, walk(porch, 1, 150) and through(door, behind, 20), f'at {feet()}')
 
 
-def enter(cell):
-    go_through('outside', cell, f'into {cell}')
+def enter(cell, who=None):
+    go_through('outside', cell, f'into {cell}', who)
 
 
 def open_inner(cell, piece):
@@ -128,7 +132,7 @@ if __name__ == '__main__':
     to_menu()
     new_game()
     ride('darvame hleran', 'Balmora')
-    enter(GUILD)
+    enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')
     ask('join the fighters guild', 'sign me up', 'sign me up')
     ask('orders', 'infestation of cave rats')
@@ -158,7 +162,7 @@ if __name__ == '__main__':
     goodbye()
     step('she pays 100 gold', gold() == before + 100, f'{before} -> {gold()}')
     leave(HOUSE)
-    enter(GUILD)
+    enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')
     ask('cave rat', 'journal has been updated')
     goodbye()

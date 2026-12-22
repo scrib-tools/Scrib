@@ -318,13 +318,10 @@ def aim_at_door(door):
 def through(door, behind, seconds=300):
     """Walks from its porch to a door, opens it with E, and waits until the player stands on its other side."""
     spot = [door[0], feet()[1], door[2]]  # on the porch's floor: a door hangs high enough to be nearer to the storey above
-    if not walk(spot, 1.4, seconds):
+    if not walk(spot, 1.8, seconds):
         return False
-    for up in (0, .6, -.6, 0, .6):
-        for side in (0, .4, -.4):  # like a player: aim until the prompt is the door's
-            look([door[0] + side, door[1] + up, door[2] + side])
-            if until(lambda: find('Open'), .6, .1):
-                break
+    for go in range(5):
+        aim_at_door(door)
         key('KeyE', .5)
         there = lambda: in_world() and math.dist(feet(), behind) < 6
         until(lambda: there() or find('Goodbye', True), 25)
@@ -332,6 +329,6 @@ def through(door, behind, seconds=300):
             time.sleep(1)
             return True
         if click('Goodbye', True, wait=.5):  # somebody stands in the doorway: step aside and try again
-            press('KeyA' if up else 'KeyD', ms=500)
-            walk(spot, 1.4, 10)
+            press('KeyA' if go % 2 else 'KeyD', ms=500)
+            walk(spot, 1.8, 10)
     return False
