@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **Crimes count** (LW9 game side, `crime.witness.enabled`): a theft, trespass, assault or killing that is seen raises the bounty (toast), the victim fights back, guards chase and open the arrest talk. Seen in the game: a mage and a guard hit by a touch spell fought back, +40 gold each. The chase and the arrest: headless only.
 - 2026-12-22 A touch spell cast with the key lands on whoever stands in front, not only on someone already fighting (BG-375). A view that opens high over a town no longer drops the player to their death (BG-371).
 - 2026-12-22 Fog on see-through surfaces reads clouds and sun visibility once per screen tile (BG-357): same picture, about 0.1 ms of GPU time less at 1440p High; the pass still costs 0.59 ms, so the bug stays open.
 - 2026-12-22 A harmful spell that lands is an attack: its target takes it as a blow from the caster and answers by its own policy (`cast/harm.rs`; headless, not yet run in the game). A dead player casts nothing (BG-372). Tonight's locks, walk and casting measured: no frame time lost (BG-374).
