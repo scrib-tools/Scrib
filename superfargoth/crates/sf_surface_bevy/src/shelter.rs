@@ -62,6 +62,9 @@
 //! one). A redraw whose meshes were skipped (the first one, while their shadow pipelines build) is
 //! not taken in: it is asked for again when it can be drawn, and until then the last map holds.
 //!
+//! A redraw of thousands of casters is spread over frames, one view a frame, for the same map (`crate::shelter_slices`,
+//! BG-356).
+//!
 //! Far level (SW-5e, owner 2026-11-16: snow under trees still sank as the camera neared): the
 //! raised cover stands out to the near-field handoff, but the near maps know shelter only within
 //! ±64 m, so a tree 70-360 m out had full raised snow under it until the near map reached it. Now
@@ -92,13 +95,14 @@ use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
-use sf_sky_bevy::sun_view::{Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource, ViewPart};
 use sf_surface::view::{
     DebugView, ExposureClock, ExposureMode, ExposurePass, NEAR_LEVEL, SHELTER_LEAF_PASS, SHELTER_SIZE, ShelterLevel,
     ShelterTrigger, outer_uv_map,
 };
 use crate::cells::camera_position;
 use crate::exposure::ExposureFrame;
+use crate::shelter_slices::{Map, ShelterSlicing, Slices};
 use crate::{
     ShelterFarSettings, ShelterReach, SkyVisibilityWanted, SurfaceGpu, SurfaceOrigin, SurfaceSettings, SurfaceStats, SurfaceUniform,
     SurfaceWeatherCamera,
@@ -221,6 +225,8 @@ pub(crate) struct LevelState {
 /// Both levels' state across frames.
 #[derive(Default)]
 pub(crate) struct ShelterState {
+    /// The parts of the redraws still to draw.
+    slices: Slices,
     near: LevelState,
     far: LevelState,
 }
@@ -346,6 +352,21 @@ pub(crate) fn split_casters<'a>(
     (solid, leaves)
 }
 
+/// A mesh that has just arrived, as far as [`arrival_meets`] reads it.
+type Arrival<'a> = (&'a GlobalTransform, Option<&'a Aabb>, Option<&'a RenderLayers>, Option<&'a VisibilityRange>);
+
+/// Whether a mesh that has just arrived can cast into `level`'s maps before their next recentre: a far proxy, another
+/// worldspace's mesh or one past the map redraws nothing. One still hidden or without bounds counts.
+fn arrival_meets((tf, aabb, layers, lod): Arrival, camera_layers: &RenderLayers, camera: Vec3, lod_distance: f32, level: &ShelterLevel) -> bool {
+    if !lod_casts(lod, lod_distance) || !layers.unwrap_or(&RenderLayers::default()).intersects(camera_layers) {
+        return false;
+    }
+    let Some(b) = aabb else { return true };
+    let (c, r) = (tf.transform_point(b.center.into()), tf.radius_vec3a(b.half_extents));
+    let reach = level.half_m + level.recenter_m + r;
+    (c.x - camera.x).abs() <= reach && (c.z - camera.z).abs() <= reach
+}
+
 /// Whether a changed box meets the square `level` can cover before its next recentre (its half
 /// width plus the recentre distance, around the camera).
 fn change_meets(change: &StaticCastersChanged, camera: Vec3, level: &ShelterLevel) -> bool {
@@ -457,13 +478,13 @@ pub(crate) fn update_shelter(
     mut stats: ResMut<SurfaceStats>,
     (gpu, anchor): (Res<SurfaceGpu>, Res<ShelterAnchor>),
     origin: Res<SurfaceOrigin>,
-    settings: (Res<SurfaceSettings>, Res<ShelterFarSettings>, Res<SkyVisibilityWanted>),
+    settings: (Res<SurfaceSettings>, Res<ShelterFarSettings>, Res<SkyVisibilityWanted>, Res<ShelterSlicing>),
     cameras: Query<(&Camera, &GlobalTransform), With<SurfaceWeatherCamera>>,
     camera_entities: Query<(Entity, &Camera, Option<&RenderLayers>), With<SurfaceWeatherCamera>>,
     casters: Query<Caster, CasterFilter>,
     (added, mut changed): (
         Query<
-            (),
+            Arrival,
             (
                 Or<(Added<Mesh3d>, Added<ShelterFoliage>)>,
                 Without<NotShadowCaster>,
@@ -478,7 +499,7 @@ pub(crate) fn update_shelter(
 ) {
     let (frame, canopy, far_frame, far_canopy, pending, underside) =
         (&mut frames.0, &mut frames.1, &mut frames.2, &mut frames.3, &mut frames.4, &mut frames.5);
-    let (settings, far_settings, sky) = (&*settings.0, &*settings.1, settings.2.0);
+    let (settings, far_settings, sky, per_frame) = (&*settings.0, &*settings.1, settings.2.0, settings.3.casters_per_frame);
     frame.0 = None;
     canopy.0 = None;
     underside.0 = None;
@@ -501,11 +522,14 @@ pub(crate) fn update_shelter(
     let dt = time.map_or(0.0, |t| t.delta_secs());
     let near_level = NEAR_LEVEL;
     let far_level = far_settings.level();
-    let added = !added.is_empty();
+    let meets = |cam: Option<Vec3>, lod_distance: f32, level: &ShelterLevel| {
+        cam.zip(camera.as_ref()).is_some_and(|(at, (_, layers))| added.iter().any(|a| arrival_meets(a, layers, at, lod_distance, level)))
+    };
+    let (added, far_added) = (meets(cam, SHELTER_LOD_DISTANCE_M, &near_level), meets(far_cam, far_settings.lod_distance_m, &far_level));
     // A map drawn for the weather alone has no undersides: the sky visibility asks for a whole one.
     let no_below = sky && !shelter.near.asked_below;
     let arrived = near_report.take_arrived() | below_report.take_arrived();
-    let (mut streamed, mut far_streamed) = (added | arrived | no_below, added | far_report.take_arrived());
+    let (mut streamed, mut far_streamed) = (added | arrived | no_below, far_added | far_report.take_arrived());
     for change in changed.read() {
         streamed |= cam.is_some_and(|c| change_meets(change, c, &near_level));
         far_streamed |= far_cam.is_some_and(|c| change_meets(change, c, &far_level));
@@ -516,6 +540,7 @@ pub(crate) fn update_shelter(
     if shelter.near.asked_below {
         near_capture = near_capture.and(below_report.capture(shelter.near.serial));
     }
+    let moved = shelter.near.origin != Some(origin.0);
     let (far_pass, far_redraw) = level_frame(
         &mut shelter.far,
         &far_level,
@@ -540,6 +565,12 @@ pub(crate) fn update_shelter(
         near_capture,
         LevelUniform { clip: &mut u.shelter_clip_from_world, shelter: &mut u.shelter, canopy: &mut u.canopy },
     );
+    // A level that is off or took its map in has no parts left; an origin shift moved render space under the ones it has.
+    for (far, over) in [(false, shelter.near.pending.is_none()), (true, shelter.far.pending.is_none())] {
+        if over || moved {
+            shelter.slices.drop_level(far);
+        }
+    }
     let now_pending = ShelterPending { near: shelter.near.pending.is_some(), far: shelter.far.pending.is_some() };
     if **pending != now_pending {
         **pending = now_pending;
@@ -567,6 +598,7 @@ pub(crate) fn update_shelter(
         clip_from_world: view.1,
         casters,
         serial,
+        part: ViewPart::default(),
     };
     if let Some(view) = far_redraw {
         let (solid, leaves) = split_casters(casters.iter(), view.0, far_settings.lod_distance_m, &camera_layers, &far_level);
@@ -576,8 +608,11 @@ pub(crate) fn update_shelter(
         if let Some(c) = counters.as_deref() {
             c.add_named("surface/shelter_far_redraws", "count", 1.0);
         }
-        far_frame.0 = Some(request(FAR_SHELTER_SUBVIEW, &gpu.far_shelter, view, solid, shelter.far.serial));
-        far_canopy.0 = Some(request(FAR_CANOPY_SUBVIEW, &gpu.far_canopy, view, leaves, shelter.far.serial));
+        let maps = vec![
+            (Map::FarShelter, request(FAR_SHELTER_SUBVIEW, &gpu.far_shelter, view, solid, shelter.far.serial)),
+            (Map::FarCanopy, request(FAR_CANOPY_SUBVIEW, &gpu.far_canopy, view, leaves, shelter.far.serial)),
+        ];
+        shelter.slices.push_level(true, maps, per_frame);
     }
     if let Some(view) = near_redraw {
         let (solid, leaves) = split_casters(casters.iter(), view.0, SHELTER_LOD_DISTANCE_M, &camera_layers, &near_level);
@@ -588,12 +623,29 @@ pub(crate) fn update_shelter(
             c.add_named("surface/shelter_redraws", "count", 1.0);
         }
         shelter.near.asked_below = sky;
+        let mut maps = Vec::with_capacity(3);
         if sky {
             let center = shelter.near.trigger.center().expect("set by a redraw");
-            underside.0 = Some(request(UNDERSIDE_SUBVIEW, &gpu.underside, near_level.view_below(center), solid.clone(), shelter.near.serial));
+            maps.push((Map::Underside, request(UNDERSIDE_SUBVIEW, &gpu.underside, near_level.view_below(center), solid.clone(), shelter.near.serial)));
         }
-        frame.0 = Some(request(SHELTER_SUBVIEW, &gpu.shelter, view, solid, shelter.near.serial));
-        canopy.0 = Some(request(CANOPY_SUBVIEW, &gpu.canopy, view, leaves, shelter.near.serial));
+        maps.push((Map::Shelter, request(SHELTER_SUBVIEW, &gpu.shelter, view, solid, shelter.near.serial)));
+        maps.push((Map::Canopy, request(CANOPY_SUBVIEW, &gpu.canopy, view, leaves, shelter.near.serial)));
+        shelter.slices.push_level(false, maps, per_frame);
+    }
+    for (map, mut part) in shelter.slices.next(per_frame) {
+        // Its cell may have streamed out since the redraw was asked for.
+        part.casters.retain(|(_, main)| casters.contains(main.id()));
+        if let Some(c) = counters.as_deref() {
+            c.add_named("surface/shelter_views", "count", 1.0);
+        }
+        let slot = match map {
+            Map::Shelter => &mut frame.0,
+            Map::Canopy => &mut canopy.0,
+            Map::Underside => &mut underside.0,
+            Map::FarShelter => &mut far_frame.0,
+            Map::FarCanopy => &mut far_canopy.0,
+        };
+        *slot = Some(part);
     }
 }
 

@@ -133,3 +133,19 @@ fn the_duelist_sidestep_follows_its_tuning() {
     let (still, side) = (lateral(0.0), lateral(0.8));
     assert!(still < 0.05 && side > 0.5, "no sidestep {still} m, sidestep {side} m");
 }
+
+/// BG-420: standing in its band with the target outside its attack arc, but not far enough off for the first person
+/// rule (60 degrees), a fighter turns to it and attacks. The arc here is 40 degrees, the target 50 off.
+#[test]
+fn a_standing_fighter_turns_to_a_target_outside_its_arc() {
+    let mut app = fight_app(&TABLE.replace("arc_deg: 90.0", "arc_deg: 40.0"));
+    let dummy = spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    // 0.95 m off (the middle of the band, so no step moves it), facing 50 degrees past the target.
+    let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 0.95), std::f32::consts::PI - 50_f32.to_radians());
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+    for _ in 0..240 {
+        app.update();
+    }
+    let hits = &app.world().resource::<Log>().0;
+    assert!(hits.iter().any(|h| (h.attacker, h.defender) == (npc, dummy)), "it never attacked: {:?}", intent(&app, npc));
+}

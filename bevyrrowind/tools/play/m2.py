@@ -18,8 +18,6 @@ def gold():
 def talk(name):
     """Walks up to somebody and talks; people walk on, so it turns to them again until the prompt is theirs."""
     def meet():
-        if (n := nearest(name)) and n[0] < .7:  # people can be walked into (BG-28), and from inside one there is no prompt
-            press('KeyS', ms=600)
         if go_to(name, seconds=30) and until(lambda: find('Talk '), 1, .1):
             key('KeyE', .3)
             return until(lambda: find('Goodbye', True), 3)
@@ -68,6 +66,7 @@ def kill(name, seconds=60):
             walk(up[2], 1.4, 4)
         p = place(up[1]) or up[2]
         look([p[0], p[1] + .3, p[2]], 2)
+        ex('send_keys', keys=['KeyW'], duration_ms=150)  # in third person a swing goes where one walks, not where one looks
         ex('click_mouse', button='Left')
         time.sleep(.45)
         if dead(name) > before:

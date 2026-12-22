@@ -2,6 +2,9 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 A creature with a narrow attack turns to you when you stand at its side; before, it could stop attacking for good (BG-420; tests only). The dev build starts faster (BG-391).
+- 2026-12-22 The player no longer walks through people: they block him and he slides round them (BG-28).
+- 2026-12-22 The roof and tree maps for rain and snow are redrawn in parts over several frames, same maps, to take stutters out of walking (BG-356; not measured yet).
 - 2026-12-22 **Milestone 2 played in one go**: `m2.py` goes from New Game to the paid rat hunt and back after a restart. Doors no longer jam against whoever stands behind them; animals open no doors (BG-408).
 - 2026-12-22 The map covers land nobody explored and opens as you walk (tests only so far).
 - 2026-12-22 Magic window (pause menu, Magic): powers and spells by school with cost and effects; choose one to ready it (tests only so far).

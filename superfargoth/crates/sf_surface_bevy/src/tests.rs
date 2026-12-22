@@ -167,8 +167,15 @@ fn book() -> WeatherBook {
     )
 }
 
+/// Overrides `surface.shelter.casters_per_frame`, as a preset or the panel does.
+fn casters_per_frame(app: &mut App, count: i64) {
+    let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let id = tunables.id(SHELTER_CASTERS_PER_FRAME.name()).expect("registered by the plugin");
+    tunables.set(id, sf_tunables::Value::Int(count)).expect("in range");
+}
+
 /// A headless app (no render app): weather, the surface state over a 256 m raster, the plugin,
-/// and a floating origin one 256 m grid cell east.
+/// and a floating origin one 256 m grid cell east. Every shelter map is drawn whole, in the frame that asks for it.
 pub(crate) fn app() -> App {
     let mut app = App::new();
     app.insert_resource(Assets::<Image>::default())
@@ -188,6 +195,7 @@ pub(crate) fn app() -> App {
             IVec3::new(1, 0, 0),
             Vec3::ZERO,
         )));
+    casters_per_frame(&mut app, 0);
     let land = app
         .world()
         .resource::<WeatherRecords>()
@@ -1230,4 +1238,100 @@ fn static_scene_batches_shelter_and_redraw_on_a_cell_change() {
     assert_eq!(run(&mut app, eye + Vec3::X * 20.0), (1, 1), "a cell beside the camera");
     assert_eq!(run(&mut app, eye + Vec3::X * 300.0), (0, 1), "a cell only the far level covers");
     assert_eq!(run(&mut app, eye + Vec3::X * 3000.0), (0, 0), "a cell past both levels");
+}
+
+/// BG-356: a redraw in parts draws one view a frame, lists the same casters as a whole one, and its pack takes the map in
+/// after the last part; an origin shift starts it again from the first part.
+#[test]
+fn a_redraw_in_parts_takes_one_view_a_frame_and_the_same_casters() {
+    use sf_sky_bevy::sun_view::{Capture, SunViewReport};
+    let mut app = app();
+    casters_per_frame(&mut app, 4);
+    // The test answers for the renderer.
+    let (top, leaf) = (SunViewReport::<ShelterFrame>::new(true), SunViewReport::<CanopyFrame>::new(true));
+    app.insert_resource(top.clone()).insert_resource(leaf.clone());
+    app.insert_resource(SunViewReport::<shelter::FarShelterFrame>::new(true)).insert_resource(SunViewReport::<shelter::FarCanopyFrame>::new(true));
+    let eye = Vec3::new(-240.0, 5.0, 20.0);
+    app.world_mut().spawn((Camera::default(), SurfaceWeatherCamera, GlobalTransform::from_translation(eye)));
+    let mut want: Vec<_> = (0..10u8)
+        .map(|i| {
+            let at = GlobalTransform::from_translation(eye + Vec3::new(f32::from(i), 4.0, 0.0));
+            app.world_mut().spawn((Mesh3d(Handle::default()), at, InheritedVisibility::VISIBLE)).id()
+        })
+        .collect();
+    want.sort_unstable();
+    app.update();
+    sf_weather_bevy::surface_set(app.world_mut(), Channel::Wet, 0.5, "land").unwrap();
+    // This frame's views: the near solid map's part, and how many views there are.
+    let views = |app: &App| {
+        let w = app.world();
+        let near = w.resource::<ShelterFrame>().0.clone();
+        let others = [w.resource::<CanopyFrame>().0.is_some(), w.resource::<shelter::FarShelterFrame>().0.is_some(), w.resource::<shelter::FarCanopyFrame>().0.is_some()];
+        let n = usize::from(near.is_some()) + others.iter().filter(|o| **o).count();
+        (near, n)
+    };
+    let near_parts = |app: &mut App| {
+        let mut got = Vec::new();
+        for i in 0..3 {
+            app.update();
+            let (near, n) = views(app);
+            let near = near.expect("the near solid map comes first");
+            assert_eq!((near.part.index, near.part.of, n), (i, 3, 1));
+            assert_eq!(app.world().resource::<exposure::ExposureFrame>().pass, None, "nothing takes a half map in");
+            got.extend(near.casters.iter().map(|c| c.1.id()));
+        }
+        got.sort_unstable();
+        got
+    };
+    assert_eq!(near_parts(&mut app), want);
+    app.world_mut().resource_mut::<SurfaceOrigin>().0 = WorldPos::new(IVec3::new(1, 0, 0), Vec3::X);
+    assert_eq!(near_parts(&mut app), want, "render space moved: from the first part, not where it was");
+    // The near canopy, then the far level's four; every one a frame of its own, then none.
+    let n: Vec<_> = (0..7)
+        .map(|_| {
+            app.update();
+            views(&app).1
+        })
+        .collect();
+    assert_eq!(n, [1, 1, 1, 1, 1, 0, 0]);
+    let pass = |app: &App| app.world().resource::<exposure::ExposureFrame>().pass.map(|p| p.mode);
+    assert_eq!(pass(&app), None, "nobody said the maps were drawn");
+    // The second redraw is the one asked for.
+    for (serial, taken) in [(1, false), (2, true)] {
+        top.tell(serial, Capture::Drawn);
+        leaf.tell(serial, Capture::Drawn);
+        app.update();
+        assert_eq!(pass(&app).is_some(), taken, "redraw {serial}");
+    }
+}
+
+/// BG-356: a mesh that streams in redraws the maps it can cast into, and no others.
+#[test]
+fn an_arrival_redraws_only_the_maps_it_casts_into() {
+    use bevy_camera::primitives::Aabb;
+    use bevy_camera::visibility::VisibilityRange;
+    let mut app = app();
+    let eye = Vec3::new(-240.0, 5.0, 20.0);
+    app.world_mut().spawn((Camera::default(), SurfaceWeatherCamera, GlobalTransform::from_translation(eye)));
+    app.update();
+    sf_weather_bevy::surface_set(app.world_mut(), Channel::Wet, 0.5, "land").unwrap();
+    let bounds = Aabb { center: Vec3::ZERO.into(), half_extents: Vec3::ONE.into() };
+    let run = |app: &mut App, x: f32, range: Option<VisibilityRange>| {
+        for _ in 0..130 {
+            app.update();
+        }
+        let before = (stats(app).shelter_redraws, stats(app).far_redraws);
+        let e = app.world_mut().spawn((Mesh3d(Handle::default()), GlobalTransform::from_translation(eye + Vec3::X * x), InheritedVisibility::VISIBLE, bounds)).id();
+        if let Some(range) = range {
+            app.world_mut().entity_mut(e).insert(range);
+        }
+        for _ in 0..130 {
+            app.update();
+        }
+        (stats(app).shelter_redraws - before.0, stats(app).far_redraws - before.1)
+    };
+    assert_eq!(run(&mut app, 20.0, None), (1, 1), "beside the camera");
+    assert_eq!(run(&mut app, 300.0, None), (0, 1), "only the far level covers it");
+    assert_eq!(run(&mut app, 3000.0, None), (0, 0), "past both");
+    assert_eq!(run(&mut app, 20.0, Some(VisibilityRange::abrupt(400.0, 1.0e6))), (0, 0), "a far proxy never casts");
 }
