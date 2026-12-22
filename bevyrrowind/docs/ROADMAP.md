@@ -139,7 +139,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
 - [~] CHAIN-2 **Cast a spell** (step 12): input, clips, next-spell key and HUD name built 2026-12-22 (A5b b); start spells by skill built (seen only with character creation, CHAIN-1); left: flying spells (C8a), window, visuals. **Needs the owner's brainstorm first** (open-ended, modders
   build their own). Rows A5b, C8d; `superfargoth/docs/specs/effects.md`, `combat-delivery.md`, `ui-adapter.md` U-P6, U-P8.
   Merged 2026-12-22: spells that fly at a target (C8a) and burst over their area (C8c), off behind `magic.bolt.enabled` until seen in the game (CB-25).
-- [~] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): spells and hits first, then splashes.
+- [~] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): built, off (`fx.enabled`): spells, hits on bodies and walls, splashes, level `level-particles` (FX-1, awaiting owner). Left: the look, the cost, surface names in the collision bake.
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [ ] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
@@ -263,7 +263,7 @@ the game:
 - [~] BW-3 to BW-8 **Forests to the horizon** (`claude/lane-forest`): the far forest drawn in the landscape shader first, then impostors, near trees,
   shadows, streaming, one test level. **Stops** (owner 2026-12-22) after the shader forest in its test level and the flat tree images at middle
   distance, on the impostors of `sf_lod_bevy` with the BW-2b fill fixes. `docs/roadmaps/bigworld.md`. Off in the game until its look and cost pass.
-  Merged 2026-12-22: BW-7, BW-8 and near trees as stand-ins (BW-5: no wind, no fade), scene `level-forest` (BW-far). Next BW-4. The baked canopy proxy is parked.
+  Merged 2026-12-22: BW-7, BW-8 and near trees as stand-ins (BW-5: no wind, no fade), scene `level-forest` (BW-far); BW-4 tree pictures at middle distance, off (`bigworld.impostor.enabled`). BW-3 open, not needed so far. The baked canopy proxy is parked.
 - [p] WG-R1 **Our own trees and rocks in place of Morrowind's** (owner 2026-12-22): once the owner likes what the generators make. A text file in
   `bevyrrowind/` says which generated species or rock class stands for which of the game's models; the original models stay a player's choice.
 - [p] The enlarged Morrowind map, and BW-9, BW-10 (the forest tiers in the game).

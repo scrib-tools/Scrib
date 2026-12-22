@@ -2420,3 +2420,7 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-22 (decided by the agents, owner to confirm) Loads that pick "the newest" pass over any save that does not load and name it; a save chosen by
   hand is never replaced without a yes; inside a world the save number decides what is newest, dates only compare worlds; rotation goes by the save's
   own kind and counts only saves that verify.
+- 2026-12-22 (decided by the agents, owner to confirm) Effects: a surface without a name shows neutral dust, not stone; a splash grows with the fourth
+  root of the fall's energy, small from 1 J, large from 80 J.
+- 2026-12-22 (decided by the agents, owner to confirm) Middle-distance trees are clusters of 128 cards filled from the CPU, not one slot per tree and not
+  a GPU producer.
