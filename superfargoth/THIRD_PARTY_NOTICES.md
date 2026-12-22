@@ -243,7 +243,7 @@ SOFTWARE.
 ## OpenMW (start spells)
 
 - Source: https://github.com/OpenMW/openmw, commit `5f3aafb010a26b789b6a5e590b4e218d1ddf0cd9`:
-  `apps/openmw/mwmechanics/autocalcspell.cpp` (`autoCalcPlayerSpells`, `attrSkillCheck`, `calcWeakestSchool`,
+  `apps/openmw/mwmechanics/autocalcspell.cpp` (`autoCalcPlayerSpells`, `autoCalcNpcSpells`, `attrSkillCheck`, `calcWeakestSchool`,
   `calcAutoCastChance`).
 - Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_effects/src/autocalc.rs`.
@@ -593,3 +593,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## DejaVu Sans (font, unmodified)
+
+- Source: https://github.com/dejavu-fonts/dejavu-fonts, release `version_2_37`, `ttf/DejaVuSans.ttf`, copied to
+  `base/framework/ui/fonts/fallback/DejaVuSans.ttf`: the font asked for signs a theme's font lacks (`crates/sf_ui_bevy/src/font_fallback.rs`).
+- Licence: the Bitstream Vera and Arev font licences (free to use, copy, embed and sell as part of a larger package, not by
+  itself); DejaVu's own changes are in the public domain. Full text: `base/framework/ui/fonts/DejaVuSans-LICENSE.txt`.

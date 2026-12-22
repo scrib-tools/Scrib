@@ -179,6 +179,19 @@ fn a_hit_on_the_dummy_lowers_its_sheets_health_and_a_sheet_death_refills_it() {
     assert_eq!(pool_of(&app, avatar, HEALTH), (dummy::DUMMY_HEALTH, dummy::DUMMY_HEALTH), "refilled");
 }
 
+/// BG-444: a blow that leaves the player less than one health kills them: `Depleted` comes a tick before the refresh
+/// would show combat a zero, and the death cycle only takes a body that is dead when it looks.
+#[test]
+fn a_blow_that_leaves_less_than_one_health_kills_the_player() {
+    let (mut app, player, _character) = armed_with_stats();
+    app.init_resource::<Hit>().add_systems(FixedUpdate, land_hit.after(CombatSystems::Step).before(StatSystems::Combat));
+    app.world_mut().entity_mut(player).insert(sf_death_bevy::DeathCycle);
+    app.world_mut().resource_mut::<Hit>().0 = Some((player, PLAYER_POOLS[0] - 0.8));
+    frames(&mut app, 3);
+    assert!(app.world().get::<Combatant>(player).unwrap().fighter.dead());
+    assert!(app.world().resource::<sf_death_bevy::PlayerDeath>().is_dead(), "the death screen's cycle runs");
+}
+
 /// C2a: a sparring dummy's hit on the player goes to the player's sheet through the S5 wiring:
 /// exactly the rules' damage (attack 10 x mv 1.0), cause `Combat`, and combat reads it back.
 #[test]

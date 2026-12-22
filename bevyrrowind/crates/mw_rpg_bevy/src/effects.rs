@@ -99,6 +99,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
     if !app.is_plugin_added::<SfEffectsPlugin>() {
         app.add_plugins(SfEffectsPlugin);
     }
+    crate::worn::add(app, db, &fx, gmst);
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
         .insert_resource(SourceTableRes(Arc::new(sources)))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
@@ -308,10 +309,10 @@ pub mod test_records {
     use std::sync::Arc;
 
     use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
-    use sf_records::{RecordDb, RecordId};
+    use sf_records::{RecordDb, RecordId, SourceId};
     use tes3::esp::{
-        Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange, EffectSchool,
-        Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MagicEffectData, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
+        Alchemy, AttributeId2, Birthsign, Class, ClassData, Creature, Effect, EffectId, EffectId2, EffectRange, EffectSchool,
+        Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MagicEffectData, MiscItem, Npc, NpcData, NpcFlags, NpcStats, Race, RaceData, Skill,
         SkillData, SkillId, SkillId2, Spell, SpellData, SpellFlags, SpellType, Weapon, WeaponData,
         WeaponType,
     };
@@ -363,6 +364,14 @@ pub mod test_records {
     /// NPC of [`RACE`] with [`NPC_ABILITY`], [`NPC_SPELL`], [`RACE_ABILITY`] again and an
     /// unknown id; attributes 40.
     pub const NPC: &str = "test_npc";
+    /// An autocalc NPC of [`CASTER_RACE`] and [`CASTER_CLASS`] with [`NPC_SPELL`] ([`add_caster`] only).
+    pub const CASTER: &str = "test_caster";
+    /// RACE: attributes 50, [`RACE_POWER`].
+    pub const CASTER_RACE: &str = "test_caster_race";
+    /// CLAS: Restoration is a major skill.
+    pub const CASTER_CLASS: &str = "test_caster_class";
+    /// SPEL spell, autocalc: Restore Health 10 points a second for 2 s on self, cost 5 ([`add_caster`] only).
+    pub const AUTO_SPELL: &str = "test_auto_heal";
     /// Every attribute of the `player` record and [`NPC`].
     pub const ATTRIBUTE: u8 = 40;
 
@@ -491,12 +500,57 @@ pub mod test_records {
         shared
     }
 
-    #[allow(clippy::too_many_lines, reason = "one flat list of records")]
     fn build(creatures: &[(&str, u32)], spells: bool) -> Arc<RecordDb> {
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).expect("kinds register");
-        db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("the projectile kind registers");
         let src = db.add_source("test", &[]);
+        fill(&mut db, src, creatures, spells);
+        Arc::new(db)
+    }
+
+    /// The records of [`spell_db`] into a table of the caller's, with [`CASTER`], its race, its class and [`AUTO_SPELL`].
+    pub fn add_caster(db: &mut RecordDb, src: SourceId) {
+        fill(db, src, &[], true);
+        let heal = MagicEffectData { base_cost: 5.0, school: EffectSchool::Restoration, ..MagicEffectData::default() };
+        let later = db.add_source("caster", &[]);
+        db.define(later, RecordId::new("restorehealth"), MagicEffect { effect_id: EffectId::RestoreHealth, data: heal, ..MagicEffect::default() })
+            .expect("mgef");
+        let mut spell = ability(AUTO_SPELL, SpellType::Spell, vec![on_self(EffectId2::RestoreHealth, AttributeId2::None, 10, 2)]);
+        (spell.data.flags, spell.data.cost) = (SpellFlags::AUTO_CALCULATE, 0);
+        db.define(later, RecordId::new(AUTO_SPELL), spell).expect("spel");
+        let fifty = [50, 50];
+        let race = Race {
+            id: CASTER_RACE.into(),
+            spells: vec![RACE_POWER.into()],
+            data: RaceData {
+                strength: fifty,
+                intelligence: fifty,
+                willpower: fifty,
+                agility: fifty,
+                speed: fifty,
+                endurance: fifty,
+                personality: fifty,
+                luck: fifty,
+                ..RaceData::default()
+            },
+            ..Race::default()
+        };
+        db.define(later, RecordId::new(CASTER_RACE), race).expect("race");
+        let class = Class { id: CASTER_CLASS.into(), data: ClassData { major1: SkillId::Restoration, ..ClassData::default() }, ..Class::default() };
+        db.define(later, RecordId::new(CASTER_CLASS), class).expect("class");
+        let caster = Npc {
+            npc_flags: NpcFlags::AUTO_CALCULATE,
+            race: CASTER_RACE.into(),
+            class: CASTER_CLASS.into(),
+            data: NpcData { level: 10, ..NpcData::default() },
+            ..npc(CASTER, &[NPC_SPELL])
+        };
+        db.define(later, RecordId::new(CASTER), caster).expect("npc");
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one flat list of records")]
+    fn fill(db: &mut RecordDb, src: SourceId, creatures: &[(&str, u32)], spells: bool) {
+        db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("the projectile kind registers");
         for (i, skill_id) in SKILLS.into_iter().enumerate() {
             let skill = Skill {
                 skill_id,
@@ -569,7 +623,7 @@ pub mod test_records {
             db.define(src, RecordId::new(id), c).expect("creature");
         }
         if !spells {
-            return Arc::new(db);
+            return;
         }
         for (id, effect_id) in [
             ("resistfire", EffectId::ResistFire),
@@ -661,6 +715,5 @@ pub mod test_records {
         let list = [NPC_ABILITY, NPC_SPELL, RACE_ABILITY, "test_no_such_spell"];
         db.define(src, RecordId::new(NPC), npc(NPC, &list))
             .expect("npc");
-        Arc::new(db)
     }
 }

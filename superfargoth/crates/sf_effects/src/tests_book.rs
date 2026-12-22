@@ -192,6 +192,7 @@ impl World {
                 sources: &self.sources,
                 land: &self.land,
                 cast,
+                items: &self.land,
                 sheet: Some(sheet),
                 time: self.time,
             };
@@ -485,4 +486,46 @@ fn game_minutes_are_the_instant_rounded_down() {
     assert_eq!(GameMinutes::from(GameInstant(59_999)), GameMinutes(0));
     assert_eq!(GameMinutes::from(GameInstant(86_400_000)), GameMinutes::DAY);
     assert_eq!(GameMinutes::from(GameInstant::from_minutes(1441)), GameMinutes(1441));
+}
+
+/// A use of item 9, whose magic is all of "spark"'s entries, from a record this step's source table does not hold.
+fn use_item(charge: Option<f32>, target: Option<StatOwner>) -> EffectOp {
+    EffectOp::UseItem {
+        item: ItemKey(9),
+        source: rid("band"),
+        entries: sources().get(&rid("spark")).unwrap().effects.clone(),
+        cost: Some(4.0),
+        charge,
+        target,
+        rolls: RollSeed(7),
+    }
+}
+
+#[test]
+fn a_used_item_delivers_as_a_cast_and_spends_charge_not_mana() {
+    let mut w = World::new();
+    let mana = w.sheets[&ME].view(&w.stats).current(MANA);
+    w.run(&[use_item(Some(4.0), Some(FOE))]);
+    assert_eq!(w.sheets[&ME].view(&w.stats).current(MANA), mana);
+    assert_eq!(w.events[0], EffectEvent::ItemUsed { user: ME, item: ItemKey(9), source: rid("band"), spent: 4.0, tick: w.tick });
+    let from = SourceRef { record: rid("band"), item: Some(ItemKey(9)) };
+    let own: Vec<_> = w.set.sources().iter().map(|s| (s.source.clone(), s.class)).collect();
+    assert_eq!(own, [(from.clone(), SourceClass::ItemCast)]);
+    let [EffectRequest::Touch { target, delivery }, EffectRequest::Launch(far)] = w.requests.as_slice() else {
+        panic!("{:?}", w.requests);
+    };
+    assert_eq!((*target, &delivery.source, delivery.class), (FOE, &from, SourceClass::ItemCast));
+    assert_eq!((&far.source, far.caster), (&from, ME));
+}
+
+#[test]
+fn an_item_with_too_little_charge_does_nothing_and_one_without_any_is_free() {
+    let mut w = World::new();
+    w.run(&[use_item(Some(3.9), Some(FOE))]);
+    let refused = EffectEvent::CastFailed { caster: ME, source: rid("band"), reason: CastFailReason::NoCharge, tick: w.tick };
+    assert_eq!((w.events.as_slice(), w.requests.len(), w.set.sources().len()), (&[refused][..], 0, 0));
+    w.events.clear();
+    w.run(&[use_item(None, None)]);
+    assert_eq!(w.events[0], EffectEvent::ItemUsed { user: ME, item: ItemKey(9), source: rid("band"), spent: 0.0, tick: w.tick });
+    assert_eq!((w.set.sources().len(), w.requests.len()), (1, 1), "no contact: the touch entry is dropped");
 }

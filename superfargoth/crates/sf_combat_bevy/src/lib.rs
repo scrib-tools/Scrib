@@ -151,6 +151,8 @@ pub struct CombatData {
     pub sockets: SocketTracks,
     /// The active difficulty row (C28; set by the settings bridge, C28c). `None`: no damage scaling.
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
+    /// How fast fighters lean toward a lower or higher target, rad/s (`combat.lean.*`, copied in by the host); 0: never.
+    pub lean_rate: f32,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
     /// Record the swept blades ([`CombatData::trails`]); the gizmo toggle sets it.
@@ -342,7 +344,7 @@ fn step<R: CombatRules + Resource>(
             Unit { fighter: &mut combatant.fighter, fight: &mut combatant.fight, action: &mut character.state, output: &character.output, body, player: *player }
         })
         .collect();
-    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), trace: data.trace };
+    let ctx = CombatCtx { tick: tick.0, movesets: &data.movesets, sockets: &data.sockets, difficulty: data.difficulty.as_ref(), lean_rate: data.lean_rate, trace: data.trace };
     let mut out = CombatOutput::default();
     sf_combat::step(&ctx, &mut units, &*rules, &mut out);
     let ids: HashMap<_, _> = units.iter().zip(&entities).map(|(u, &e)| (u.fighter.id, e)).collect();
@@ -478,14 +480,15 @@ fn draw_gizmos(
         if let Some(set) = sf_combat::hurt_pose(&data.movesets, &data.sockets, c.fighter.moveset, character.state.mov, t, &mut pose) {
             let mut limbs = sf_combat::PosedLimbs::new();
             set.pose(&pose, bevy_math::Vec3::ZERO, 0.0, &mut limbs);
+            let scale = hurt.rig_scale;
             for (a, b, r) in limbs {
-                let (a, b) = (gt.transform_point(a), gt.transform_point(b));
+                let (a, b, r) = (gt.transform_point(a * scale), gt.transform_point(b * scale), r * scale);
                 gizmos.sphere(bevy_math::Isometry3d::from_translation(a), r, color);
                 gizmos.sphere(bevy_math::Isometry3d::from_translation(b), r, color);
                 gizmos.line(a, b, color);
             }
             // The broad phase's bounding capsule, faint.
-            let (lo, hi, r) = set.bound;
+            let (lo, hi, r) = (set.bound.0 * scale, set.bound.1 * scale, set.bound.2 * scale);
             let faint = Color::srgba(0.2, 1.0, 0.3, 0.25);
             let (bottom, top) = (gt.transform_point(bevy_math::Vec3::Y * lo), gt.transform_point(bevy_math::Vec3::Y * hi));
             gizmos.sphere(bevy_math::Isometry3d::from_translation(bottom), r, faint);

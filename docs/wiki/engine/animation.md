@@ -31,7 +31,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `compile.rs`, inertialization `inertial.rs`. Pose maths, IK, warp, retarget, cook: `superfargoth/crates/sf_anim/src`.
 - **Ops** (`procedural.rs`, listed in `OpSpec`): `SpeedMatch` (play rate from measured speed), `StrideWarp`,
   `BodySway` (lean over the feet), `FootPlacement` (probes, plant/lock, pelvis, turn unplant), `Lean`, `LimbIk`, `ChainIk`, `LookAt`, `FullBodyIk`,
-  `HandIk`, `HitReact`, `SpringBones`, `OrientationWarp`, `SpineBend`. `max_lod` per op skips them at lower tiers.
+  `HandIk`, `HitReact`, `SpringBones`, `OrientationWarp`, `SpineBend`,
+  `AimPitch` (the host's own trunk bend, `AnimDrive.aim_pitch`; `aim_sink` lowers the hips with it, feet kept: a leaning swing). `max_lod` per op skips them at lower tiers.
   `LookAt` (humanoid since AN8, after `Lean`, A0 only) aims chest/upperChest/neck/head at `AnimDrive.look_target`
   (limits 8/10/30/60°, total 80°); it lets go past `release` 120° from the animated aim and rejoins under 105°, so a
   target behind never flips sides. Nothing in the game sets a target yet (AN8b).

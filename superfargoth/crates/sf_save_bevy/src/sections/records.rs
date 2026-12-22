@@ -158,11 +158,29 @@ impl RecordOverlay {
     /// Records `value` as a new record of `kind` with a fresh `save:<stem>.<n>` id, returned.
     /// Apply it to the running database with [`RecordOverlay::apply`] or `define_value`.
     pub fn create<T: Serialize>(&mut self, kind: &str, stem: &str, value: &T) -> Result<RecordId, ValueError> {
-        let value = Value::from_serialize(value)?;
-        let id = RecordId::new(&format!("{SAVE_NAMESPACE}{stem}.{}", self.next_id));
-        self.next_id += 1;
-        self.created.push(CreatedRecord { kind: kind.to_owned(), id: id.clone(), value: (&value).into() });
-        Ok(id)
+        Ok(self.create_saved(kind, stem, SavedValue::from(&Value::from_serialize(value)?), |_| false))
+    }
+
+    /// [`RecordOverlay::create`] of a value already in the save's shape. An id that a created
+    /// record has, or that `taken` says is somebody's, is passed over: a counter that came back
+    /// too low from a damaged save must not hand out an id twice.
+    pub fn create_saved(&mut self, kind: &str, stem: &str, value: SavedValue, taken: impl Fn(&RecordId) -> bool) -> RecordId {
+        let id = loop {
+            let id = RecordId::new(&format!("{SAVE_NAMESPACE}{stem}.{}", self.next_id));
+            self.next_id = self.next_id.wrapping_add(1);
+            if !taken(&id) && self.created.iter().all(|c| c.id != id) {
+                break id;
+            }
+        };
+        self.created.push(CreatedRecord { kind: kind.to_owned(), id: id.clone(), value });
+        id
+    }
+
+    /// The created record of `kind` that already holds exactly `value`. Only records made in play
+    /// are looked at, never the content's.
+    #[must_use]
+    pub fn find(&self, kind: &str, value: &SavedValue) -> Option<&RecordId> {
+        self.created.iter().find(|c| c.kind == kind && c.value == *value).map(|c| &c.id)
     }
 
     /// Records runtime patches to an existing record.

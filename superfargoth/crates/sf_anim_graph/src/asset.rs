@@ -1242,6 +1242,16 @@ pub enum OpSpec {
         #[serde(default = "lod1")]
         max_lod: u8,
     },
+    /// Bends the trunk by the host's own angle ([`UpdateInputs::aim_pitch`](crate::instance::UpdateInputs::aim_pitch)): a
+    /// swing or an aim at something lower or higher. Each of `joints` turns by its share about the character's side axis;
+    /// `counter` as in [`Lean`](Self::Lean). The host eases the angle.
+    AimPitch {
+        joints: Vec<(JointRef, f32)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        counter: Vec<(JointRef, f32)>,
+        #[serde(default = "lod1")]
+        max_lod: u8,
+    },
 }
 
 fn hit_depth() -> u8 {

@@ -1,0 +1,10 @@
+// What a quest asks for, stage by stage (`sf.quest.steps`; superfargoth `sf_rpg/src/tracked.rs`), shown for the quest the
+// player tracks. One more quest is one more row here or in a mod; the id is the quest's (Morrowind: its journal topic).
+// `from`: the first stage the step holds for, until a later step's. `text`: a Fluent key or the words themselves. A quest
+// without a row shows its latest journal entry. A row:
+//   define(kind: "sf.quest.steps", id: "lost_kettle", value: (steps: [
+//     (from: 10, text: "Ask the miller about the kettle."),
+//     (from: 40, text: "Bring the kettle to Oda."),
+//   ])),
+[
+]

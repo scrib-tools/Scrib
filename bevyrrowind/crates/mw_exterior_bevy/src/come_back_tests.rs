@@ -17,6 +17,7 @@ use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_rpg::NoSheets;
 use mw_rpg_bevy::chargen::PlayerIdentity;
+use mw_rpg_bevy::created::{CreatedRecords, get_or_create};
 use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg};
 use mw_rpg_bevy::effects::test_records;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
@@ -55,15 +56,36 @@ use crate::pause_menu::tests::frames;
 const MILLER: ActorKey = ActorKey(0xF00 << 64 | 1);
 const CHEST: u32 = 1;
 
-/// The game a release start runs, over made-up content; `extra` registers more of it.
+/// [`content_game`] with the stand-ins of this file: no time passes, no fade, and a player who is there from the start.
 fn game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
-    let mut app = release_with(root, |app| {
+    let mut app = content_game(root, |app| {
+        // Nothing moves but what the test does: the saves compare states, not how long a frame took.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO)).add_systems(Update, travel.before(mw_player_bevy::arrive));
+        extra(app);
+    });
+    let body = app.world_mut().spawn(hero()).id();
+    app.world_mut().spawn((DoorUser, PlayerCamera::new(body), CellCoord::default(), Transform::default()));
+    app.world_mut().run_schedule(FixedUpdate);
+    app
+}
+
+/// The player's body.
+pub(crate) fn hero() -> impl Bundle {
+    (
+        PlayerBody,
+        ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default()),
+        ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN),
+    )
+}
+
+/// The game a release start runs, over made-up content; `extra` registers more of it.
+pub(crate) fn content_game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
+    release_with(root, |app| {
         let db = Arc::new(content());
         let mut rpg = Rpg::new(db.clone()).expect("the made-up content");
-        // Nothing moves but what the test does: the saves compare states, not how long a frame took.
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
-            .insert_resource(GlobalScripts::new_game(&mut rpg))
+        app.insert_resource(GlobalScripts::new_game(&mut rpg))
             .insert_resource(rpg)
+            .insert_resource(CreatedRecords::new(db.clone()))
             .init_resource::<WorldWeather>()
             .init_resource::<WorldSurface>()
             .insert_resource(WeatherRecords(Arc::default()))
@@ -75,22 +97,11 @@ fn game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
             .init_resource::<mw_player_bevy::RestoreBody>()
             .init_resource::<mw_player_bevy::ArrivalSpot>()
             .add_message::<StartTravel>()
-            .add_systems(Update, (travel, mw_player_bevy::arrive).chain());
+            .add_systems(Update, mw_player_bevy::arrive);
         mw_rpg_bevy::stats::add(app, Some(db));
         crate::leave::add(app, true);
         extra(app);
-    });
-    let body = app
-        .world_mut()
-        .spawn((
-            PlayerBody,
-            ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default()),
-            ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN),
-        ))
-        .id();
-    app.world_mut().spawn((DoorUser, PlayerCamera::new(body), CellCoord::default(), Transform::default()));
-    app.world_mut().run_schedule(FixedUpdate);
-    app
+    })
 }
 
 /// The door fade's part of a load without a fade: the camera at the place asked for, and the arrival said.
@@ -136,7 +147,7 @@ fn thief() -> sf_crime_bevy::CrimePlayer {
     sf_crime_bevy::CrimePlayer { id: PlayerId::HOST, key: HOST_KEY, handle: sf_script_bevy::PLAYER, place, exterior: WorldPos::ORIGIN }
 }
 
-fn valley() -> WorldspaceId {
+pub(crate) fn valley() -> WorldspaceId {
     WorldspaceId::new("mill valley")
 }
 
@@ -176,10 +187,14 @@ fn map_book() -> MapBook {
 
 /// What a player did, in every saved part.
 #[allow(clippy::too_many_lines)] // one evening's play, part by part
-fn play(app: &mut App) {
+pub(crate) fn play(app: &mut App) {
     let id = RecordId::new;
     let feet = WorldPos::new(IVec3::new(2, 0, -1), Vec3::new(10.0, 4.0, 3.0));
     let w = app.world_mut();
+
+    // `sf/records`: a drink nobody's content holds.
+    let drink = tes3::esp::Alchemy { name: "Miller's Rest".into(), ..default() };
+    get_or_create(w, "ALCH", "potion", &drink).expect("the content takes a drink made in play");
 
     // `mw/scripts`, `sf/rpg`: the start script wrote the journal, the chest counted; a topic learnt.
     w.resource_scope(|w, mut scripts: Mut<GlobalScripts>| {
@@ -200,6 +215,7 @@ fn play(app: &mut App) {
         state.pc.loadout.add(id(test_records::MISC_ITEM), 7, default()).unwrap();
         state.deaths.counts.insert(id("mill rat"), 3);
         state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 2));
+        assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");
         rpg.services.purses.insert(MILLER, Purse { gold: 137, last_restock: sf_rpg::GameTime { day: 2, minute: 615 } });
     });
 
@@ -296,11 +312,11 @@ fn enter_game(app: &mut App) {
     assert_eq!(*app.world().resource::<State<AppPhase>>().get(), AppPhase::InGame);
 }
 
-type Parts = BTreeMap<SectionKey, Vec<u8>>;
+pub(crate) type Parts = BTreeMap<SectionKey, Vec<u8>>;
 
-/// The parts of the last save `app` wrote (its meta aside: the id, the time and the sequence are each save's own).
-fn parts(app: &App) -> Parts {
-    let path = app.world().resource::<SaveSession>().last_path.clone().expect("a save was written");
+/// The parts of the last save written (its meta aside: the id, the time and the sequence are each save's own).
+pub(crate) fn parts(world: &World) -> Parts {
+    let path = world.resource::<SaveSession>().last_path.clone().expect("a save was written");
     let file = SaveFile::open(std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(file.verify(), []);
     let keys = file.entries().iter().map(|e| e.key.clone()).filter(|k| *k != sf_save_bevy::sf_save::meta_key());
@@ -310,7 +326,7 @@ fn parts(app: &App) -> Parts {
 fn save_now(app: &mut App) -> Parts {
     app.world_mut().write_message(SaveRequest::slot(SaveReason::Manual));
     frames(app, 2);
-    parts(app)
+    parts(app.world())
 }
 
 /// The registered sections that hold nothing in `played` that an untouched game does not hold too.
@@ -320,14 +336,14 @@ fn without_data(app: &App, played: &Parts, untouched: &Parts) -> Vec<String> {
     empty.map(ToString::to_string).collect()
 }
 
-struct Roots(tempfile::TempDir);
+pub(crate) struct Roots(tempfile::TempDir);
 
 impl Roots {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(tempfile::tempdir().unwrap())
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.0.path().join(name)
     }
 }
@@ -346,7 +362,7 @@ fn every_saved_part_comes_back_after_leaving() {
     frames(&mut app, 3);
     assert!(app.should_exit().is_some(), "left");
     assert!(app.world().resource::<SaveSession>().last_path.as_ref().unwrap().to_string_lossy().ends_with("-exit.sfsave"));
-    let left = parts(&app);
+    let left = parts(app.world());
     assert_eq!(without_data(&app, &left, &untouched), [""; 0], "parts `play` does not change: give them data");
     let hero: sections::CharacterSave = decode(&left[&sections::character_key(HOST_KEY)]).unwrap();
     assert!(hero.body.is_some() && hero.stats.is_some() && hero.effects.is_some(), "{hero:?}");

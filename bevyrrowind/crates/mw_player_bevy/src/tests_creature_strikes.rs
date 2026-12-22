@@ -10,7 +10,7 @@ fn creature_strikes() {
     let (files, params) = (PlayerFiles::from_base(), mw_combat::windows::WindowParams::default());
     let (mut built, mut nowhere) = (0, 0);
     for (model, asset) in mw_testkit::last_creatures() {
-        let Ok(b) = build_rig(&model, &asset, &files, &params, 0.0) else { continue };
+        let Ok(b) = build_rig(&model, &asset, &files, None, &params, 0.0) else { continue };
         built += 1;
         let reach = b.tactics.rows.iter().filter_map(|r| r.reach.map(|g| format!("{} {:.2}+{:.2} m {:.0} deg", r.mov, g.travel_m, g.sweep_m, g.arc_deg)));
         println!("{model}: {}", reach.collect::<Vec<_>>().join(", "));
