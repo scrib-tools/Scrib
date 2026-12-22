@@ -37,9 +37,11 @@
 //! - [`apply_level`], [`derived_level`] and [`sync_driver`]: `ui.setting_preset`
 //!   levels behind a Choice driver that reads "custom" when no level matches
 //!   (menus.md "Settings v2").
+//! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 mod backdrop;
 mod conditions;
+pub mod display;
 mod ids;
 mod input;
 mod keymap;
@@ -67,6 +69,8 @@ mod tests_backdrop;
 mod tests_list;
 #[cfg(test)]
 mod tests_keymap;
+#[cfg(test)]
+mod tests_display;
 #[cfg(test)]
 mod tests_mods;
 #[cfg(test)]

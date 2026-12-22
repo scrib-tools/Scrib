@@ -33,11 +33,14 @@
 //! - **Readers** ([`reader`]): [`RichReader`] draws a paginated `sf_ui::RichDoc` as a book
 //!   (spread or single page) or a scroll, measured from its laid-out page nodes; actions are
 //!   [`ReaderEvent`]s.
+//! - **Fallback fonts** ([`font_fallback`]): a sign the text's font lacks comes from [`FallbackFonts`].
 //! - **Notifications** ([`notify`]): modal [`MessageBoxes`] answered as [`MessageBoxAnswer`]
 //!   messages, and timed [`Toasts`].
 
 pub mod actions;
 pub mod device;
+pub mod display;
+pub mod font_fallback;
 pub mod keybinds;
 pub mod motion;
 pub mod nav;
@@ -50,6 +53,8 @@ pub mod text_measure;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_display;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
@@ -75,6 +80,7 @@ pub use actions::{
     HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
     ui_keymap,
 };
+pub use font_fallback::{FallbackFontPlugin, FallbackFonts};
 pub use device::{Device, GamepadFamily, Glyph, InputMode, PadFamily, glyph};
 pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
@@ -82,6 +88,7 @@ pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
     MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
+pub use display::DisplaySettingsPlugin;
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
     sync_machine_settings,
@@ -327,6 +334,9 @@ pub struct UiTextPlugin;
 
 impl Plugin for UiTextPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<FallbackFontPlugin>() {
+            app.add_plugins(FallbackFontPlugin);
+        }
         app.init_resource::<RichTextTheme>()
             .init_resource::<MeasureCache>()
             .init_resource::<RichImages>()

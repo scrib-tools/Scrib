@@ -35,10 +35,13 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
+| The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
+| A font for signs the theme's font lacks | none (a font file each) | `superfargoth/base/framework/ui/fonts/fallback/`, or a mod's `framework/ui/fonts/fallback/` |
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
+| What a quest asks for, by stage (read once the tracked quest has its host) | `sf.quest.steps` | `quest_steps.ron` |
 | A group of the magic window (which spells, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (so far the magic window's; the older ones are still in their hosts, BG-401) | `ui.screen` | `bevyrrowind/base/ui/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |

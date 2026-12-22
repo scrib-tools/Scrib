@@ -7,7 +7,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 
 ## How it works
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
-  (`quest.rs:34`), `Journal` (`:129`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  (`quest.rs:34`), `Journal` (`:129`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
+  `QuestSteps`, `current_step`; no host or screen yet), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
@@ -56,10 +57,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Deadline`; the host's `DialogueSession::expire(now)` picks the default on `at_tick` (no content uses it yet).
   Quick replies (DQ-39a, `sf_rpg::replies`, spec quick-replies.md): `BarkLine.replies` carries the rule's set (else
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
-  `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
+  `reply.<set>`), `pick` fires memory (the option and the attach rule, so an unanswered offer comes back with the next
+  greeting; `dialogue.replies.gap_s` still holds it) and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
   or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
+  `barks::BarkWorld` (barks, replies, exchanges, the lab's voice buttons) leaves the `PlayerAvatar` out: it is a character too.
   Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
   Gated options (DQ-41a, `sf_rpg::options`, spec dialogue-checks.md): a shown line's set comes from the adapter's
   `DialogueRules::option_set` (`options::line_set`: the rule's `Response.options`, else attach `options.<concept>`);
@@ -86,7 +89,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Pc<Attribute>`/`Pc<Skill>` filter function (unknown ids refused at load); pack `Roll` checks are percentile
   (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
   `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared
-  `DialogueMemory`); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
+  `DialogueMemory`) and `Rpg::refresh_actions` (the Persuasion odds follow the sheet); answer and reply effects apply as result-script ops. Showcase: Arrille's greeting and "latest
   rumors" (talk lab, check DJ-11). Persuasion (DQ-43a): the Persuasion submenu prefixes each attempt with its exact
   odds, `[62%] Admire` (`mw_rpg::persuasion_odds`: the passing rolls of the same `persuasion_change` that resolves it,
   via `MwPersuasionRules: CheckRules`); `Rpg::show_persuasion_odds` is the Classic switch (on until a rules preset).
