@@ -856,6 +856,20 @@ fn limbs_take_the_hit_the_capsule_would_misjudge() {
     assert!(gap > 0.0 && gap < 0.01, "{gap}");
 }
 
+/// A body larger than its rig is hit where the grown body stands: the torso the blade misses at 1.6 m by 5 cm at the rig's
+/// own size is 15 cm thicker at twice it.
+#[test]
+fn a_body_larger_than_its_rig_is_hit_at_its_own_size() {
+    for (scale, lands) in [(1.0, 0), (2.0, 1), (0.5, 0)] {
+        let mut w = World::duel(1.6);
+        w.sockets = Box::new(limbed_sockets(false));
+        w.actors[1].fighter.hurt.rig_scale = scale;
+        w.press(ActionClass::Light);
+        w.until_loco(0, 200);
+        assert_eq!(w.landings().len(), lands, "scale {scale}: {:?} {:?}", w.log, w.whiffs);
+    }
+}
+
 /// S2: a fighter's hurt joints come from its playing slot's baked track at the move's clock, else the rig's rest
 /// pose; a rig without limbs has none.
 #[test]

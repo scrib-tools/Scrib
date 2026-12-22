@@ -72,6 +72,15 @@ impl SocketTracks {
         self.limbs.insert(moveset, set);
     }
 
+    /// One more rig's limbs with its own slots' tracks: only those widen its bound.
+    pub fn insert_rig(&mut self, moveset: MovesetKey, mut set: HurtSet, tracks: impl IntoIterator<Item = (SlotKey, JointTracks)>) {
+        for (slot, track) in tracks {
+            set.grow_bound(&track);
+            self.hurt.insert(slot, track);
+        }
+        self.limbs.insert(moveset, set);
+    }
+
     pub fn insert(&mut self, slot: SlotKey, track: SocketTrack) {
         let reach = track.frames.iter().map(|f| Vec3::new(f.translation.x, 0.0, f.translation.z).length()).fold(0.0, f32::max);
         self.tracks.insert(slot, (track, reach));
@@ -134,7 +143,7 @@ fn reach_bound(sockets: &dyn SocketSource, spec: &MoveSpec, w: WeaponShape, body
 /// plus the root's travel this tick (m).
 fn hurt_bound(hurt: &HurtShape, limbs: Option<&HurtSet>, body: &Body) -> f32 {
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2);
+    let extent = limbs.map_or_else(|| (flat(hurt.bottom).max(flat(hurt.top)) + hurt.radius).max(flat(hurt.head) + hurt.head_radius), |s| s.bound.2 * hurt.rig_scale);
     extent + body.pos.distance(body.prev_pos)
 }
 
@@ -447,7 +456,10 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
         let g = d.fighter.hurt.gap(pos, yaw, p, q, r);
         return (g, None, if g <= 0.0 { d.fighter.hurt.touch(pos, yaw, p, q, r) } else { None });
     };
-    let broad = set.bound_gap(pos, p, q, r);
+    // A body larger or smaller than its rig: the blade is brought into the rig's size around the feet, the answer back out.
+    let scale = d.fighter.hurt.rig_scale.max(1e-3);
+    let (p, q, r) = ((p - pos) / scale, (q - pos) / scale, r / scale);
+    let broad = set.bound_gap(Vec3::ZERO, p, q, r) * scale;
     if broad > 0.0 {
         return (broad, None, None);
     }
@@ -457,8 +469,8 @@ fn hurt_test(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32
     let mut pose = HurtPose::new();
     hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, t, &mut pose);
     let mut limbs = PosedLimbs::new();
-    set.pose(&pose, pos, yaw, &mut limbs);
-    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g, Some(i), (g <= 0.0).then_some(point)))
+    set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
+    HurtSet::nearest(&limbs, p, q, r).map_or((broad, None, None), |(g, i, point)| (g * scale, Some(i), (g <= 0.0).then_some(pos + point * scale)))
 }
 
 fn hurt_gap(ctx: &CombatCtx<'_>, d: &Unit<'_>, f: f32, p: Vec3, q: Vec3, r: f32) -> (f32, Option<u16>) {

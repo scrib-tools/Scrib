@@ -35,14 +35,16 @@ use mw_combat::creature::{AttackClip, CreatureRig, CreatureSheet, RigMove, build
 use mw_combat::windows::{CreatureKeys, WindowParams};
 use sf_action::SlotKey;
 use sf_action_bevy::ActionRules;
-use sf_anim::SocketTrack;
+use sf_anim::{JointTracks, SocketTrack};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_character_bevy::{Character, CharacterBody};
-use sf_combat::CompiledSheet;
+use sf_combat::{CompiledSheet, HurtSet};
 use sf_combat::npc::Tactics;
 use sf_combat_bevy::CombatData;
 use sf_combat_bevy::npc::TacticsBook;
 use sf_controller_bevy::Mover;
+use sf_physics_bevy::RagdollSource;
+use sf_physics_bevy::sf_ragdoll::RagdollDef;
 
 use crate::avatar::AvatarSlots;
 use crate::combat::{CombatTuning, PlayerCombat, SheetClips};
@@ -99,6 +101,8 @@ pub struct RigBuild {
     pub clips: Vec<SlotClip>,
     pub tactics: Tactics,
     pub sockets: Vec<(SlotKey, SocketTrack)>,
+    /// Its per-limb hurt shapes with each slot's joint tracks; `None`: its skeleton has no ragdoll, the capsule stands in.
+    pub limbs: Option<(HurtSet, Vec<(SlotKey, JointTracks)>)>,
     /// `(action slot, graph clip, clip seconds)`.
     pub names: Vec<(String, String, f32)>,
     pub notes: Vec<String>,
@@ -108,7 +112,7 @@ pub struct RigBuild {
 ///
 /// # Errors
 /// Why the rig has no sheet: its route, a template that doesn't parse or compile, or no move that survives.
-pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, params: &WindowParams, lunge_m: f32) -> Result<RigBuild, String> {
+pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, ragdoll: Option<&RagdollDef>, params: &WindowParams, lunge_m: f32) -> Result<RigBuild, String> {
     let graph = &asset.graph;
     let clip_of = |name: &str| graph.slot_clip(name).and_then(|i| asset.clips.get(usize::from(i)));
     let groups: Vec<&str> = graph.slot_clips.iter().map(|(n, _)| n.split('@').next().unwrap_or(n)).collect();
@@ -174,7 +178,15 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
         moves.retain(|m| m.sweep_m > 0.0);
     }
     let tactics = tactics_for(&id, &moves, lunge_m, files.creature_tactics.get(&id).map(String::as_str)).map_err(|e| format!("tactics {id}: {e}"))?;
-    Ok(RigBuild { sheet, clips, tactics, sockets, names, notes })
+    let limbs = ragdoll.map(|ragdoll| {
+        // An attack starts from the stance: its first frame is how the creature stands and walks up.
+        let stance = rs.moves.first().and_then(|m| rs.def.moves.get(&m.key)?.slots.first()).and_then(|s| clips.iter().find(|c| c.slot == *s)).or(clips.first());
+        let set = crate::combat::rig_limbs(&asset.skeleton, ragdoll, stance.map(|c| &*c.clip));
+        let joints: Vec<usize> = set.joints.iter().map(|&j| usize::from(j)).collect();
+        let tracks = clips.iter().map(|c| (SlotKey::of(&c.slot), sf_anim::sample_joint_tracks(&asset.skeleton, &c.clip, &joints, hz))).collect();
+        (set, tracks)
+    });
+    Ok(RigBuild { sheet, clips, tactics, sockets, limbs, names, notes })
 }
 
 /// A creature walker in the world whose skeleton has no build yet: its rig sheet starts building off the frame.
@@ -183,6 +195,7 @@ pub(crate) fn start_rig_builds(
     mut rigs: ResMut<CreatureRigs>,
     clips: Option<Res<SheetClips>>,
     tuning: Option<Res<CombatTuning>>,
+    ragdolls: Option<Res<RagdollSource>>,
     walkers: Query<(&Character, &CharacterBody), (With<Mover>, Without<Dead>)>,
     animators: Query<&Animator>,
 ) {
@@ -196,10 +209,14 @@ pub(crate) fn start_rig_builds(
         let (skeleton, asset, files) = (body.skeleton.clone(), Arc::clone(&animator.asset), Arc::clone(&clips.0.files));
         let tuning = tuning.as_deref().copied().unwrap_or_default();
         let (params, lunge_m) = (tuning.cook_params(), tuning.lunge_m);
+        let ragdolls = ragdolls.as_deref().cloned();
         let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
         let task = {
             let skeleton = skeleton.clone();
-            pool.spawn(async move { build_rig(&skeleton, &asset, &files, &params, lunge_m) })
+            pool.spawn(async move {
+                let ragdoll = ragdolls.and_then(|r| (r.0)(&skeleton));
+                build_rig(&skeleton, &asset, &files, ragdoll.as_deref(), &params, lunge_m)
+            })
         };
         rigs.by_skeleton.insert(skeleton, RigState::Building(task));
     }
@@ -250,6 +267,10 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         for (slot, track) in build.sockets {
             data.sockets.insert(slot, track);
         }
+        let limbs = build.limbs.as_ref().map_or(0, |(set, _)| set.limbs.len());
+        if let Some((set, tracks)) = build.limbs {
+            data.sockets.insert_rig(sheet.key, set, tracks);
+        }
         let tactics = build.tactics;
         book.insert(&sheet, tactics.clone());
         if let Some(avatar) = avatar.as_deref_mut() {
@@ -260,7 +281,7 @@ pub(crate) fn finish_rig_builds(mut host: RigHost) {
         rig_rules.sheets.push(sheet.clone());
         rig_rules.clips.extend(build.clips);
         let reach: Vec<String> = tactics.rows.iter().map(|r| r.reach.map_or_else(|| r.mov.clone(), |g| format!("{} {:.2} m {:.0} deg", r.mov, g.travel_m + g.sweep_m, g.arc_deg))).collect();
-        info!("combat: creature {skeleton} fights: sheet {} with {} moves ({})", sheet.id, sheet.moves.moves.len(), reach.join(", "));
+        info!("combat: creature {skeleton} fights: sheet {} with {} moves, {limbs} hurt limbs ({})", sheet.id, sheet.moves.moves.len(), reach.join(", "));
         rigs.by_skeleton.insert(skeleton, RigState::Ready(Box::new(sheet)));
         joined = true;
     }
