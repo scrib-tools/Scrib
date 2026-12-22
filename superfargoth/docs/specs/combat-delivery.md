@@ -71,7 +71,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Determinism**: integer ids from the host counter, `BTreeMap` order, sorted contacts, no `Entity` and no thread RNG;
   same command stream, same projectile bytes.
 
-### C8a, first slice (2026-12-22, by the agents, owner to confirm): flight core built, not yet in the game
+### C8a, first slice (2026-12-22, by the agents, owner to confirm): flight core and Bevy shell built, not yet in the game
 
 **Built:** `sf_combat/src/projectile.rs` (`ProjectileSpec`, `ProjectileSet::{launch, step, clear}`, `Target`, `Ended`, `entry`). As built, against the plan below:
 - The caller hands over a list of `Target`s and the world as a closure; a peaceful character (a mover, no `Combatant`) is a target like any other.
@@ -79,7 +79,16 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   back-off of the plan holds only for an endless cylinder.
 - Every launch ends exactly once with its token (`Character`, `World`, `Expired`, `Cleared`). At the cap the oldest expires (decided by the agents, owner to confirm).
 
-**Not built:** the Bevy shell, the record kind, the game's cast wiring, the look. A target spell still does nothing in the game. No `light` in the spec until
+**Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
+`ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
+`ProjectileEnded { ended, hit: Option<Entity> }` per launch. All of it (decided by the agents, owner to confirm):
+- Targets are every `ActionBody`, with or without a `Combatant`; the host adds bodies outside the action layer (`ProjectileTargets::extra`) and names those
+  that are not here (`skip`). An entity that is both is one target, its action body.
+- A target's last feet come from its body's tick poses (`prev_feet`), which a teleport resets: no feet kept in the shell, no teleport threshold.
+- A clear also ends the launches of the same tick. Any open i-frame lets a projectile through (`HitMask::NONE`: it has no hit row flags).
+- `combat.delivery.projectile.max_live` (256, 16-1024, guess), registered and bound by the plugin.
+
+**Not built:** the record's registration (`PROJECTILE_KIND` is named, no database knows it), the game's cast wiring (nothing adds the plugin), the look. A target spell still does nothing in the game. No `light` in the spec until
 something draws it. Movers' ids are 128-bit (`ActorKey`), `CharacterId` is 64: the shell needs a stable fold for ties. The plan:
 
 

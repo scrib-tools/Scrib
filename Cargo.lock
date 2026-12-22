@@ -8698,6 +8698,7 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "sf_records",
+ "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "toml",

@@ -20,6 +20,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sf_action::CharacterId;
 use sf_coords::WorldPos;
+use sf_tunables::{Def, Net, Unit, def};
 use smallvec::SmallVec;
 
 use crate::shape::{HurtShape, closest_points};
@@ -30,6 +31,15 @@ const GRAVITY: f32 = 9.81;
 /// Halvings of the interval an entry point lies in.
 // tunables: const (numerical method: 24 halvings are finer than f32 along a tick's segment)
 const BISECTIONS: usize = 24;
+
+/// The record kind of a [`ProjectileSpec`].
+pub const PROJECTILE_KIND: &str = "sf.combat.projectile";
+
+pub const MAX_LIVE: Def<u32> = def!(count "combat.delivery.projectile.max_live" = 256)
+    .range(16, 1024)
+    .unit(Unit::Count)
+    .help("Projectiles in the air at once; past it the oldest expires")
+    .net(Net::Gameplay);
 
 /// How a projectile flies (content data).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
