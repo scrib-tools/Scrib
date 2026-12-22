@@ -515,7 +515,7 @@ have no action body on a link and their queries do not opt in.
   running jump (`CharacterParams::running_jump`, also the envelope's source) is short of a jump link refuses it.
 - **Taken on a link** (a blow, a knockdown, death): a warp moves without collision, so the mover puts a body whose traversal
   is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
-  towards it), the drawn body glides after it, and a body falling with an edge under a part of it slides off that edge. In
+  towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
 - **Not done**: the walker borrowing an action body and the switch that opts walkers in.
 

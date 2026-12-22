@@ -1045,10 +1045,12 @@ fn smooth_height(loco: &mut Locomotion, params: &MoverParams, up: f32, d: Vec3, 
     }
 }
 
-/// The way off an edge for a body falling `down` from `feet` with the edge under a part of it: the
+/// The way off an edge for a body that fell `down` from `feet` with the edge under a part of it: the
 /// feet's ground cast is a ray, so it falls past the edge, and without this its body into the wall
-/// below. A slide along the edge's contact normal, horizontal only: the fall keeps its speed.
-fn slide_off(params: &MoverParams, feet: WorldPos, down: f32, probe: &dyn GroundProbe) -> Option<Vec3> {
+/// below. It rolls over the edge: sideways at most as far as it fell in the tick (near the edge's top
+/// clearing it takes far more), and `up` again to where it still touches. The fall keeps its speed.
+/// Where something stops it sideways it falls on, as does one that `landed`.
+fn slide_off(params: &MoverParams, feet: WorldPos, down: f32, landed: bool, probe: &dyn GroundProbe) -> Option<Vec3> {
     if down <= 0.0 {
         return None;
     }
@@ -1056,12 +1058,24 @@ fn slide_off(params: &MoverParams, feet: WorldPos, down: f32, probe: &dyn Ground
     let side = horizontal(h.normal);
     let n = side.length();
     // tunables: const (a flat contact has no side to slide to)
-    if h.normal.y <= 0.0 || n < 0.05 || h.distance >= down {
+    if h.normal.y <= 0.0 || n < 1e-3 || h.distance >= down {
         return None;
     }
-    let off = side / n * ((down - h.distance) * h.normal.y / n).min(params.radius);
-    let free = params.sweep(feet.offset(Vec3::NEG_Y * down), off).and_then(|q| probe.probe_one(q));
-    Some(free.map_or(off, |f| off.normalize_or_zero() * (f.distance - params.skin).clamp(0.0, off.length())))
+    // The edge from the middle of the capsule's lower ball: `out` beside it, `below` under it.
+    let ball = params.wall_capsule(feet).1;
+    let (out, below) = (ball * n, ball * h.normal.y);
+    let touch = ball + params.skin;
+    let height_at = |out: f32| (touch * touch - out * out).max(0.0).sqrt();
+    let left = (below - (down - h.distance)).max(0.0);
+    let clear = (touch * touch - left * left).sqrt() - out;
+    let want = side / n * if landed { clear } else { clear.min(down) };
+    let start = feet.offset(Vec3::NEG_Y * (h.distance - params.skin).max(0.0));
+    let free = params.sweep(start, want).and_then(|q| probe.probe_one(q)).map(|f| (f.distance - params.skin).max(0.0));
+    if let Some(free) = free.filter(|&f| f < want.length()) {
+        return Some(want.normalize_or_zero() * free);
+    }
+    let up = if landed { 0.0 } else { (height_at(out + want.length()) - left).clamp(0.0, down) };
+    Some(want + Vec3::Y * up)
 }
 
 /// One step of a launched body that starts it rising ([`Locomotion::launch`]): gravity
@@ -1222,9 +1236,10 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
                 loco.grounded = None;
             }
         }
-        if let Some(off) = above.and_then(|a| slide_off(params, a, -a.delta_f32(feet).y, probe)) {
+        let landed = loco.grounded.is_some();
+        if let Some(off) = above.and_then(|a| slide_off(params, a, -a.delta_f32(feet).y, landed, probe)) {
             feet = feet.offset(off);
-            let n = off.normalize_or_zero();
+            let n = horizontal(off).normalize_or_zero();
             loco.motion.velocity -= n * loco.motion.velocity.dot(n).min(0.0);
         }
     }
