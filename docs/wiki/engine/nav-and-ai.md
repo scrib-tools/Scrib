@@ -84,7 +84,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   behind, it stays where it stood (tier 0 knows no place of the player's, so it never jumps there) and walks on once they are back.
   Near a drawn weapon a follower is a fighter like everybody (so it can be struck): with no fight of its own `drive_directives` goes on
   serving its `Follow` or `Escort` (`in_company`), the corridor reads its feet from `sf_nav_bevy::NavBody`, and `AiWalks` has
-  `sf_ai_bevy/src/fighter.rs` `walk_fighters` steer the fighter by its `MoveIntent` (`NpcSteer`, `NpcLook`). A fight takes over at once.
+  `sf_ai_bevy/src/fighter.rs` `walk_fighters` steer the fighter by its `MoveIntent` (`NpcSteer`, `NpcLook`). A fight takes over at once,
+  and so does a flight (`AiFlight`): it runs from the weapon, and once that is over `drive_directives` takes the flight off and the company goes on from
+  there (an escort waits there until who it leads comes).
   Through a load door (`follow_doors.rs`; both kinds of body, `AiBody`): `StartTravel.party` (true for doors and paid trips) has the living followers within
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
   of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
@@ -184,7 +186,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   Return). A promoted fighter (anyone near a drawn weapon): `engage_fighters` (`sf_ai_bevy/src/fighter.rs`) engages it with nobody and steers it (`NpcSteer`) from point to point
   of `AiFlight::way`, `NpcLook` at the threat once it stands; far from the weapon it is demoted and the walker finishes the flight and goes to `AiFlight::home`. Not saved.
   Who else asks for one: a crime's witness or victim (`sf_crime_bevy/src/pursuit.rs` `apply_reactions` asks `AttackAnswers` before a `Fight`; the law always fights), and without
-  a temperament (creatures, Classic) the record's Flee and health (`mw_walkers_bevy/src/flee_rating.rs`, OpenMW's rating >= 100). Fliers and swimmers have no corridor: they fight on.
+  a temperament (creatures, Classic) the Flee of the sheet (`SetFlee` counts; the record's without a sheet) and health (`mw_walkers_bevy/src/flee_rating.rs`, OpenMW's rating >= 100). Fliers and swimmers have no corridor: they fight on.
 - **Perception** (AI8, 2026-11-25; `sf_ai` perception/profile/sight/light/search, `sf_ai_bevy` sight.rs, light.rs,
   hearing.rs): walkers are `AiObserver`s, the player is `Perceivable` (`mw_walkers_bevy/src/sight.rs`); per fixed tick,
   before `ControllerSystems::Drive`: profiles resolve, light is sampled (`AiLightInputs` from `light_inputs.rs`: sky
@@ -200,7 +202,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   the next tick on (`mw_rpg_bevy/src/dialogue/fight_disposition.rs`, set `FightSettingSystems`, before Sight); no sheet = the record's. Both read walkers and fighters. A fighter with no fight turns to what it notices (`sf_ai_bevy/src/fighter.rs` `wary_fighters`,
   the walkers' `ReactState` rule, through `NpcLook`).
 - **Fights by script** (`StartCombat` / `StopCombat`; `mw_walkers_bevy/src/script_fights.rs`, one message `ScriptFight`, after Damage and before the
-  combat decision): a start is a `Script` entry in `AiHostilities` plus Alerted at the target's feet, as a blow does, so someone looking away engages;
+  combat decision): a start is a `Script` entry in `AiHostilities` plus Alerted at the target's feet, as a blow does, so someone looking away engages; one running from that target runs on, and fights when it sees them again after the flight;
   already hostile, dead or absent = nothing. A stop drops the actor's fights on both sides, and both forget each other (`AwarenessMeter::forget`), so a
   follower follows on instead of searching. Gap: actor against actor does not come to blows (only the player is a sight target, and a walker's blows
   need a fighter opposite); allies neither join nor stop with it.

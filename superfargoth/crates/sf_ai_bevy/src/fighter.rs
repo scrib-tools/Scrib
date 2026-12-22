@@ -19,7 +19,7 @@
 //! - **Walking on** ([`walk_fighters`]): a fighter whose routine still walks it (it follows somebody, it leads them) carries
 //!   the host's [`AiWalks`] while it has no fight: its [`MoveIntent`] becomes the [`NpcSteer`] (a run a full stick, a walk
 //!   its share of the stick under the run threshold), a facing asked for on the spot the [`NpcLook`]. It minds no
-//!   noticing meanwhile; a fight takes over the tick it starts, and the walk goes on when it ends.
+//!   noticing meanwhile; a fight or a flight takes over the tick it starts, and the walk goes on when it ends.
 //! - **Flight** (`AI37`, [`crate::flight`]): a fighter in flight is engaged with nobody and steered from one point of its way
 //!   to the next, full stick up to the last; with no point left (the end, cornered) it stands and looks at the threat. It
 //!   notices nothing else meanwhile. A walker in flight is the walkers' own.
@@ -337,15 +337,22 @@ type Walking = (
     Option<&'static ActionCharacter>,
     &'static MoveIntent,
     (Has<AiWalks>, Has<AiWalking>, Has<AiCombat>),
-    Option<&'static NpcEngage>,
+    (Option<&'static NpcEngage>, Option<&'static AiFlight>),
     (Has<NpcSteer>, Has<NpcLook>),
 );
 
 /// A walking fighter's [`MoveIntent`] to its [`NpcSteer`] and [`NpcLook`] (module docs, "Walking on").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 pub fn walk_fighters(actors: Query<Walking, Or<(With<AiWalks>, With<AiWalking>)>>, mut commands: Commands) {
-    for (entity, body, character, intent, (walks, ours, fighting), engage, (steered, looking)) in &actors {
+    for (entity, body, character, intent, (walks, ours, fighting), (engage, flight), (steered, looking)) in &actors {
         let mut e = commands.entity(entity);
+        if character.is_some() && flight.is_some_and(|f| !f.over) {
+            // The flight's: it wrote the steer and the look this tick.
+            if ours {
+                e.remove::<AiWalking>();
+            }
+            continue;
+        }
         if fighting || engage.is_some_and(|g| g.target.is_some()) {
             // The fight's: it wrote the seam this tick.
             if ours {

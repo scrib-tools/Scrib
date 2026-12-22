@@ -65,8 +65,8 @@
 //!   them near (`OpenMW` `aiescort.cpp` @ 4e718b50, 82-133). It never goes through a door.
 //! - **A fighter** (an actor near a drawn weapon is an action character, its `Mover` an `ActionBody`): while it has no
 //!   fight of its own a `Follow` or an `Escort` goes on as above ([`in_company`]), its feet given to the corridor
-//!   ([`NavBody`]) and its [`MoveIntent`] steered into its own commands ([`AiWalks`], `sf_ai_bevy::fighter`). A fight stops
-//!   the walk, which starts again when it is over. Under any other directive its stack waits until it is a walker again.
+//!   ([`NavBody`]) and its [`MoveIntent`] steered into its own commands ([`AiWalks`], `sf_ai_bevy::fighter`). A fight or
+//!   a flight ([`AiFlight`]) stops the walk, which starts again when it is over. Under any other directive its stack waits until it is a walker again.
 //! - **Other kinds** (a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
 //!   routine runs as before (one `debug!` per kind; later slices).
 //!
@@ -99,7 +99,7 @@ use sf_ai::{
     NavCommand, OperatorKind, leg_operators,
 };
 use sf_ai_bevy::body::AiBody;
-use sf_ai_bevy::{AiActor, AiCombat, AiDirectives, AiExecSettings, AiLinkCrossed, AiLinkStats, AiLogicalBody, AiWalks};
+use sf_ai_bevy::{AiActor, AiCombat, AiDirectives, AiExecSettings, AiFlight, AiLinkCrossed, AiLinkStats, AiLogicalBody, AiWalks};
 use sf_combat_bevy::npc::NpcEngage;
 use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
@@ -459,7 +459,7 @@ pub(crate) fn drive_directives(
         (
             (Entity, &AiActor, AiBody, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
             (Has<AiLogicalBody>, Has<Scripted>),
-            (Has<AiCombat>, Option<&NpcEngage>, Has<AiWalks>, Option<&mut NavBody>),
+            (Has<AiCombat>, Option<&NpcEngage>, Option<&AiFlight>, Has<AiWalks>, Option<&mut NavBody>),
         ),
         (
             (Option<&Reaction>, &mut WalkerBody, Option<&sf_ai_bevy::body::AiHurry>),
@@ -490,7 +490,7 @@ pub(crate) fn drive_directives(
         Some((who, drive.since(d.id), actor.0))
     }));
     for (
-        ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted), (fighting, engage, walks, nav_body)),
+        ((entity, actor, whose, space, mut drive, mut extras, dormant), (logical, scripted), (fighting, engage, flight, walks, nav_body)),
         ((reaction, mut body, hurry), mut walker, mut nav, mut intent, mut avoider, character),
     ) in &mut actors
     {
@@ -502,11 +502,16 @@ pub(crate) fn drive_directives(
             continue;
         };
         let (loco, params) = (sf_ai_bevy::body::loco(whose), sf_ai_bevy::body::params(whose));
-        // A fighter (module docs): only one without a fight that follows or leads somebody is walked here.
+        // A fighter (module docs): only one without a fight or a flight that follows or leads somebody is walked here.
         let fighter = whose.0.is_none();
         let fights = fighting || engage.is_some_and(|e| e.target.is_some());
-        let goes_on = fighter && !fights && !dormant && stack.serving().is_some_and(|d| in_company(&d.spec.kind));
+        let fleeing = flight.is_some_and(|f| !f.over);
+        let goes_on = fighter && !fights && !fleeing && !dormant && stack.serving().is_some_and(|d| in_company(&d.spec.kind));
         if goes_on {
+            if flight.is_some() {
+                // Safe again: its company takes it on from here, not the way home a walker would go.
+                commands.entity(entity).try_remove::<AiFlight>();
+            }
             let feet = NavBody { position: loco.position, params: *params };
             match nav_body {
                 Some(mut b) => *b = feet,
@@ -519,7 +524,7 @@ pub(crate) fn drive_directives(
         }
         if fighter && !goes_on {
             if walks {
-                // The walk starts again from where the fight leaves it.
+                // The walk starts again from where the fight or the flight leaves it.
                 drive.goto = None;
                 body.set(Part::Walk, None);
                 if let Some(n) = nav.as_deref_mut() {

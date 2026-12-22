@@ -20,7 +20,7 @@ use mw_walkers_bevy::follow_doors::travel_company;
 use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
 use mw_walkers_bevy::walkers::{ActionDriven, ActorSpace};
 use sf_ai::{CombatConfig, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, HostileReason, PerceptClock, PerceptTarget};
-use sf_ai_bevy::{AiActor, AiDirectives, AiHostilities, AiWalks};
+use sf_ai_bevy::{AiActor, AiDirectives, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiWalks};
 use sf_character::OutfitKey;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_combat_bevy::npc::NpcEngage;
@@ -339,6 +339,33 @@ impl Scene {
         panic!("{id:?} never got into its fight");
     }
 
+    /// `id`, a fighter beside the player's drawn weapon, is frightened of it and runs until it is safe, however long the
+    /// player stands where they are. How far off it got, m.
+    fn frighten(&mut self, id: PlacementId) -> f32 {
+        let e = self.one(id);
+        {
+            // The room is small; it stays near enough to the weapon to be a fighter throughout.
+            let mut cfg = self.app.world_mut().resource_mut::<AiFlightConfig>();
+            (cfg.enabled, cfg.flee_m, cfg.rally_m, cfg.give_up_s) = (true, 10.0, 6.0, 4.0);
+        }
+        let at = Some(self.player_feet());
+        let from = Some(PerceptTarget::Player(HOST_KEY));
+        self.app.world_mut().write_message(AiFleeRequest { victim: e, actor: ActorKey(id.0), from, at });
+        let (mut ran, mut far) = (0, 0.0_f32);
+        for _ in 0..1200 {
+            self.app.update();
+            assert!(self.fights(id), "a fighter throughout");
+            let on_the_run = self.app.world().get::<AiFlight>(e).is_some_and(|f| !f.over);
+            if on_the_run {
+                ran += 1;
+                far = far.max(self.gap(id));
+            } else if ran > 0 {
+                return far;
+            }
+        }
+        panic!("{id:?} ran for {ran} frames and was {far} m off at most");
+    }
+
     fn target(&mut self, id: PlacementId) -> Option<CharacterId> {
         let e = self.one(id);
         self.app.world().get::<NpcEngage>(e).and_then(|g| g.target)
@@ -455,6 +482,56 @@ fn an_escort_leads_on_with_a_weapon_drawn() {
     assert!(left < 13.0 && s.fights(FRIEND), "sets off: {left} m to go");
     s.go(home().offset(Vec3::Z * 13.0), 1.2, |_| {});
     frames(&mut s.app, 240);
+    let left = s.feet(FRIEND).delta_f32(to.pos).length();
+    let served = s.app.world().resource::<AiDirectives>().get(ActorKey(FRIEND.0)).is_some_and(|d| d.serving().is_some());
+    assert!(left < 1.5 && !served, "there and done: {left} m, served {served}");
+}
+
+/// `AI37`: who is afraid runs from a drawn weapon although it follows whoever holds it, and follows again once it is
+/// safe. As a walker again it does not go back to where it ran from.
+#[test]
+fn a_timid_follower_runs_from_the_drawn_weapon_and_then_follows_again() {
+    let mut s = scene();
+    s.order(FRIEND, DirectiveKind::Follow(you()));
+    s.draw_beside(FRIEND);
+    frames(&mut s.app, 30);
+    let e = s.one(FRIEND);
+    assert!(s.app.world().get::<AiWalks>(e).is_some(), "it follows");
+    let far = s.frighten(FRIEND);
+    assert!(far > 8.0, "it ran: {far} m off");
+
+    s.go(home().offset(Vec3::Z * 9.0), 1.5, |_| {});
+    frames(&mut s.app, 420);
+    assert!(s.fights(FRIEND) && s.app.world().get::<AiFlight>(e).is_none(), "nothing of the flight is left");
+    let gap = s.gap(FRIEND);
+    assert!(gap < BESIDE_M, "beside the player again: {gap} m");
+
+    tap_f(&mut s.app);
+    let (mut walker, mut away) = (false, 0.0_f32);
+    for _ in 0..600 {
+        s.app.update();
+        walker |= !s.fights(FRIEND);
+        away = away.max(s.gap(FRIEND));
+    }
+    assert!(walker && away < BESIDE_M, "a walker again ({walker}), {away} m off at most");
+}
+
+#[test]
+fn a_timid_escort_runs_from_the_drawn_weapon_and_then_leads_on() {
+    let mut s = scene();
+    let to = Location::new(outside(), home().offset(Vec3::new(3.0, 0.0, 14.0)));
+    s.order(FRIEND, DirectiveKind::Escort { who: you(), to: to.clone() });
+    s.draw_beside(FRIEND);
+    let far = s.frighten(FRIEND);
+    assert!(far > 8.0, "it ran: {far} m off");
+    // It waits where it ran to, as for anybody who fell behind, until the player comes for it.
+    let waits = s.feet(FRIEND);
+    frames(&mut s.app, 120);
+    assert!(s.fights(FRIEND) && s.feet(FRIEND).delta_f32(waits).length() < 1.0, "it waits");
+    let to_it = s.player_feet().delta_f32(waits);
+    s.go(s.player_feet().offset(to_it.clamp_length_max(to_it.length() - 3.0)), 3.0, |_| {});
+    s.go(home().offset(Vec3::Z * 13.0), 1.2, |_| {});
+    frames(&mut s.app, 600);
     let left = s.feet(FRIEND).delta_f32(to.pos).length();
     let served = s.app.world().resource::<AiDirectives>().get(ActorKey(FRIEND.0)).is_some_and(|d| d.serving().is_some());
     assert!(left < 1.5 && !served, "there and done: {left} m, served {served}");
