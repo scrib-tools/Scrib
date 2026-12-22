@@ -23,7 +23,7 @@ use bevy_ecs::resource::IsResource;
 use crate::short_type_name;
 
 /// Fewest samples a verdict needs: four quarters of two.
-const MIN_SAMPLES: usize = 8;
+const MIN_SAMPLES: usize = 8; // tunables: const (arithmetic of the verdict: four quarters)
 
 type Count = Box<dyn FnMut(&mut World) -> usize>;
 type Sample = BTreeMap<String, usize>;
