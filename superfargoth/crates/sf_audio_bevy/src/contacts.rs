@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 
-use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
@@ -15,7 +14,7 @@ use bevy_transform::components::{GlobalTransform, Transform};
 use sf_audio::{ContactSample, ImpactAudio, SlideChange};
 
 use crate::{
-    AudioBank, AudioCues, AudioEvent, AudioMixer, CueInstance, Playback, PlaySound, SoundAt, Start, Voice, listener_pos, spawn_voice,
+    AudioBank, AudioCues, AudioEvent, AudioMixer, CueInstance, PlaySound, Player, SoundAt, Start, Voice, listener_pos, spawn_voice,
 };
 
 /// The impact state: fill `.0.map` (surface pairs -> cues) from the content adapter.
@@ -50,8 +49,7 @@ pub(crate) fn play_contacts(
     mut cues: ResMut<AudioCues>,
     bank: Res<AudioBank>,
     mixer: Res<AudioMixer>,
-    playback: Res<Playback>,
-    server: Option<Res<AssetServer>>,
+    player: Player,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     mut slides: Query<(&mut Voice, &mut Transform), With<SlideVoice>>,
     mut playing: Local<HashMap<u64, Entity>>,
@@ -68,7 +66,6 @@ pub(crate) fn play_contacts(
         let play = PlaySound { cue: hit.cue, at: SoundAt::Point(Vec3::from_array(hit.at)) };
         plays.write(PlaySoundScaled { play, volume: hit.volume });
     }
-    let server = if playback.0 { server.as_deref() } else { None };
     let ear = listener_pos(&listener);
     for change in frame.slides {
         match change {
@@ -86,7 +83,7 @@ pub(crate) fn play_contacts(
                 let at = Vec3::from_array(at);
                 let distance_gain = cue.attenuation.zip(ear).map(|(att, ear)| att.gain(at.distance(ear)));
                 let start = Start { spatial: cue.attenuation, pitch: Some(cue.pitch), distance_gain };
-                let e = spawn_voice(&mut commands, server, &file.path, voice, &mixer.0, &start)
+                let e = spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &start)
                     .insert((SlideVoice(body), CueInstance(cue.cue), Transform::from_translation(at)))
                     .id();
                 playing.insert(body, e);

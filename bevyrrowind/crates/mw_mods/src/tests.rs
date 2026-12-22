@@ -376,6 +376,34 @@ fn a_new_file_in_the_base_folder_is_applied() {
     assert_ne!(after.1, before.1);
 }
 
+/// What a quest asks for is a row a mod brings and a later one patches, over the shipped `records/quest_steps.ron`.
+#[test]
+fn a_mods_quest_steps_are_read_and_patched() {
+    use sf_rpg::tracked::QuestSteps;
+
+    assert_eq!(base_record_db().len::<QuestSteps>(), 0, "the shipped file only shows the format so far");
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let mut profile = default_profile(&install);
+    for (id, ops) in [
+        ("kettles", r#"define(kind: "sf.quest.steps", id: "lost_kettle", value: (steps: [(from: 10, text: "Ask the miller.")]))"#),
+        ("more_kettles", r#"patch(kind: "sf.quest.steps", id: "lost_kettle", append: {"steps": [(from: 40, text: "Go to Oda.")]})"#),
+    ] {
+        let root = user.mods().join(id);
+        fs::create_dir_all(root.join("assets/records")).unwrap();
+        fs::write(root.join("assets/records/steps.ron"), format!("[{ops}]")).unwrap();
+        let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/steps.ron\"]\n");
+        fs::write(root.join("mod.toml"), manifest).unwrap();
+        profile.enabled.push(ModId::new(id).unwrap());
+    }
+    profile.save(&user.profiles()).unwrap();
+    let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
+    let loaded = mods.load(&api());
+    let steps = loaded.records.get::<QuestSteps>(&RecordId::new("lost_kettle")).expect("the mod's quest");
+    assert_eq!([9, 10, 40].map(|stage| steps.at(stage).map(|s| s.text.as_str())), [None, Some("Ask the miller."), Some("Go to Oda.")]);
+}
+
 /// A package without its base folder: the builtin mod reports where it looked.
 #[test]
 fn a_missing_base_folder_is_reported() {

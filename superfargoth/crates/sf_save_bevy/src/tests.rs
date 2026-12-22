@@ -1063,6 +1063,18 @@ fn record_overlay_reapplies_and_reports_what_it_skips() {
     assert_eq!(db.get::<Item>(&RecordId::new("bread")).unwrap().magnitude, 2.0);
 }
 
+/// A created record is found by its value, and a counter that came back too low hands out no id twice.
+#[test]
+fn a_created_record_is_found_again_and_its_id_is_never_reused() {
+    let mut overlay = RecordOverlay::default();
+    let value = sections::SavedValue::String("x".into());
+    let first = overlay.create_saved("item", "thing", value.clone(), |_| false);
+    assert_eq!((overlay.find("item", &value), overlay.find("spell", &value)), (Some(&first), None));
+    overlay.next_id = 0;
+    let second = overlay.create_saved("item", "thing", sections::SavedValue::Unit, |id| id.as_str() == "save:thing.1");
+    assert_eq!((second.as_str(), overlay.next_id), ("save:thing.2", 3));
+}
+
 /// Save review C3: a character section whose key names another player is refused by the check
 /// phase, before any reset, so the running world is untouched.
 #[test]

@@ -218,4 +218,52 @@ mod tests {
         }
         assert!(opaque.contains("background-color: rgb(0, 0, 0)"));
     }
+
+    /// BG-427: with the real theme sheet, its real font and the framework's folder, no sign of the shipped strings (and none of
+    /// `EXTRA`, written in code) is a box. Real text layout; glyph 0 is the box.
+    #[test]
+    fn no_shipped_sign_is_a_box_in_the_theme_font() {
+        use bevy::picking::{InteractionPlugin, PickingPlugin};
+        use bevy::prelude::*;
+        use bevy::text::{ComputedTextBlock, FontSource, TextPlugin};
+        use bevy::ui::UiPlugin;
+
+        /// Signs the screens write in code: the save list's dot, arrows, ticks.
+        const EXTRA: &str = "1 p.m. \u{b7} Played 2 min \u{2192} \u{25b2} \u{2022} \u{2713}";
+        let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
+        let signs: std::collections::BTreeSet<char> = words.lines().filter(|l| !l.starts_with('#')).flat_map(str::chars).filter(|c| !c.is_ascii()).collect();
+        let line = format!("{EXTRA}{}", signs.into_iter().collect::<String>());
+
+        let framework = sf_base::FRAMEWORK.dir().unwrap();
+        let vfs = Vfs::builder().mount(sf_vfs::DirSource::scan("framework", framework).unwrap()).mount(source(None)).build();
+        let mut app = App::new();
+        add_source(&mut app, Arc::new(vfs));
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default()))
+            .add_plugins((bevy::image::TextureAtlasPlugin, TextPlugin, bevy::input::InputPlugin))
+            .add_plugins((PickingPlugin, InteractionPlugin, UiPlugin, UiCssPlugin))
+            .init_resource::<ManualTextureViews>()
+            .init_resource::<bevy::input_focus::InputFocus>()
+            .init_resource::<bevy::input_focus::InputFocusVisible>()
+            .insert_resource(sf_ui_css::UiCssSheets { framework: vec![STYLESHEET.to_owned()], ..Default::default() });
+        app.finish();
+        let label = app.world_mut().spawn((Text::new(line.clone()), Node::default())).id();
+        app.world_mut().spawn((sf_ui_bevy::UiScreenRoot("menu".into()), Node::default())).add_child(label);
+        // (in the theme's font, letters, boxes)
+        let drawn = |app: &App| {
+            let world = app.world();
+            let themed = world.get::<TextFont>(label).unwrap().font != FontSource::default();
+            let block = world.get::<ComputedTextBlock>(label).unwrap().buffer();
+            let runs = block.lines().flat_map(|l| l.runs().collect::<Vec<_>>());
+            let ids: Vec<u32> = runs.flat_map(|r| r.clusters().flat_map(|c| c.glyphs().map(|g| g.id).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+            (themed, ids.len(), ids.iter().filter(|id| **id == 0).count())
+        };
+        for _ in 0..1000 {
+            app.update();
+            if matches!(drawn(&app), (true, 1.., 0)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("(themed, letters, boxes) {:?} of {line}", drawn(&app));
+    }
 }

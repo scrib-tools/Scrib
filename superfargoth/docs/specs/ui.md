@@ -327,6 +327,21 @@ What the code does where it differs from the sketches above. Details, tests and 
 - **Not done yet**: `UiSettings` isn't fed from `ui.setting` values; Lua (parked). (The game app now calls
   `insert_from_profile`; U6 added PlayStation/Switch glyph names.)
 
+### Fallback fonts (BG-427, 2026-12-22)
+
+A sign the text's own font lacks is drawn from another font, for every theme and every text, with nothing said in the
+theme. `parley` picks the font per letter cluster: the style's families, then the collection's fallback list for the script
+(0.11 `shape/mod.rs` `FontSelector`; it also asks the Han list for any script, `fontique` `collection/query.rs`
+`set_fallbacks`). Bevy 0.20 turns system fonts off and never fills that list, so it was empty. `sf_ui_bevy`
+`font_fallback.rs` fills it from `FallbackFonts` through Bevy's public `FontCx`; no fork.
+
+- **Which fonts:** every font file in `framework/ui/fonts/fallback/` of the VFS (`sf_ui_css::FALLBACK_FONT_DIR`), by name; no other files (Bevy then drops the folder). One more (say, for
+  Chinese) is one more file, a mod's too. The framework ships DejaVu Sans 2.37: Bevy's built-in font is ASCII only (95
+  signs) and could not serve. OpenMW ships a DejaVu font beside Mystic Cards as well
+  (`components/fontloader/fontloader.cpp`, tag `openmw-0.49.0`). (decided by the agents, owner to confirm)
+- **Not system fonts** (`bevy_text/system_font_discovery`): the picture would differ per machine.
+- A theme that wants its own second font still lists it: `font-family: "A", "B"`.
+
 ### Stock screens (`sf_ui_screens`, U3-U4, 2026-10-22 to 10-25)
 
 Widget kit (parts carry `Name` + `UiPart` + `UiClass`; buttons, panels, value bars, `ScreenColors`,

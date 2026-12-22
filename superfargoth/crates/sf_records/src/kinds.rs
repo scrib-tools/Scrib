@@ -74,19 +74,6 @@ impl<T: Serialize + DeserializeOwned + Send + Sync + 'static> Codec for SerdeCod
     }
 }
 
-/// Defines (or fully replaces) a record from a value tree.
-pub(crate) fn define(
-    codec: &dyn Codec,
-    store: &mut dyn ErasedStore,
-    source: SourceId,
-    id: RecordId,
-    value: &Value,
-) -> Result<(), ValueError> {
-    let value = codec.decode(value)?;
-    store.define_any(source, id, value);
-    Ok(())
-}
-
 /// Patches a live record with field-path operations, all or nothing.
 pub(crate) fn patch(
     codec: &dyn Codec,

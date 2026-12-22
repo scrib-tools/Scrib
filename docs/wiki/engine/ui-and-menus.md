@@ -16,6 +16,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
+- **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
+  text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
@@ -54,7 +56,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   field, 0: no countdown) is staged until Apply, then on trial in the store (`SettingsStore::begin_trial/keep/revert/trial_left`,
   `sf_ui/src/settings.rs`; counted down in real time by `sf_ui_bevy/src/settings.rs` `tick_setting_trial`). The files keep the old value until
   Keep. A consumer only reads `SettingChanged` (apply and revert are both one). Run-time option lists: `options_from = "<id>"` in the
-  record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5". No shipped setting uses it yet.
+  record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5".
+- **Display page** (`sf.window_mode`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
+  `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
+  `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
+  set in `cleanup`, before the OS window exists, on the release start only; every other run keeps the window its flags say until
+  a row changes. Mode first, size a frame later. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
 - **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
@@ -68,6 +75,12 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Reading** (`mw_rpg_bevy/src/reading.rs`): `ReadOpen` (a book's use in the world, Use in the bag) opens the `reading` screen: `RichReader` with the
   record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. Skill books teach nothing yet; no page sounds.
 - **Book text and messages**: `mw_ui` (Bevy-free): BOOK markup to `RichDoc`, MessageBox formatting (ported from OpenMW).
+- **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
+  list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
+  followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
+- **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
+  the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
+  counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`

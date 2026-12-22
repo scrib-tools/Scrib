@@ -1,5 +1,5 @@
 //! DQ-39a exact tests (quick-replies.md "Tests"): options per slot in rank order capped at `max`;
-//! the attach query (only without a set, fired on open); refusals; replacement by urgency; pick
+//! the attach query (only without a set, fired with the pick); refusals; replacement by urgency; pick
 //! (memory, outcome cue with `event.reply`, `talk.open`); timeout and walking away; cancels;
 //! rejected picks; `BarkLine.replies`; `event.reply` pre-interned.
 
@@ -176,7 +176,7 @@ impl Rig {
     }
 
     fn offer(&mut self, l: &BarkLine, now: u64) -> Result<crate::replies::Opened, ReplyRefused> {
-        self.offers.offer(l, &self.world, &self.db, &self.facts, &mut self.mem, DialogueTick(now))
+        self.offers.offer(l, &self.world, &self.db, &self.facts, &self.mem, DialogueTick(now))
     }
 
     fn pick(&mut self, offer: u32, value: i32, now: u64) -> Result<crate::replies::ReplyStep, PickRejected> {
@@ -216,21 +216,20 @@ fn offers_one_option_per_slot_in_rank_order_capped_at_max() {
 }
 
 #[test]
-fn attach_query_only_without_a_set_and_its_cooldown_holds_the_next_greeting() {
+fn attach_query_only_without_a_set_and_its_cooldown_holds_the_greeting_after_an_answer() {
     let mut r = Rig::with(ReplyParams { gap_ticks: 0, ..params() });
     // The line's own set: the attach rule is neither run nor fired.
     let opened = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer");
-    assert_eq!(opened.fired, None);
+    r.pick(opened.id, 0, 100).expect("pick");
     assert!(r.mem.fired_ago(&id("attach.guard"), MemScope::Speaker(GUARD), DialogueTick(100)).is_none());
-    r.offers.cancel_player(PlayerId::HOST, DialogueTick(101));
 
-    // No set: the attach rule names it and is fired on open.
+    // No set: the attach rule names it, and is fired once the player answers.
     let opened = r.offer(&line(GUARD, BarkUrgency::Greet, None), 110).expect("attach offer");
     assert_eq!(r.offers.current(PlayerId::HOST).expect("open").set, id("guard"));
-    let fired = opened.fired.expect("attach fired");
-    assert_eq!(r.db.rule(fired.rule).id, id("attach.guard"));
-    assert_eq!(r.mem.fired_ago(&id("attach.guard"), MemScope::Speaker(GUARD), DialogueTick(110)), Some(0));
-    r.offers.cancel_player(PlayerId::HOST, DialogueTick(111));
+    let fired_ago = |r: &Rig, now| r.mem.fired_ago(&id("attach.guard"), MemScope::Speaker(GUARD), DialogueTick(now));
+    assert_eq!(fired_ago(&r, 110), None, "open is not answered");
+    r.pick(opened.id, 0, 110).expect("pick");
+    assert_eq!(fired_ago(&r, 110), Some(0));
 
     // Its 30 s speaker cooldown holds the same guard's next greeting, not another speaker's.
     assert_eq!(r.offer(&line(GUARD, BarkUrgency::Greet, None), 120), Err(ReplyRefused::NoSet));
@@ -243,6 +242,22 @@ fn attach_query_only_without_a_set_and_its_cooldown_holds_the_next_greeting() {
     other.concept = id("bark.idle");
     r.offers.cancel_player(PlayerId::HOST, DialogueTick(411));
     assert_eq!(r.offer(&other, 420), Err(ReplyRefused::NoSet));
+}
+
+/// BG-129: an offer nobody answered (the window ran out, the player walked off, the line was cut) costs nothing.
+#[test]
+fn an_offer_without_an_answer_comes_back_with_the_next_greeting() {
+    let mut r = Rig::with(ReplyParams { gap_ticks: 0, ..params() });
+    let greet = line(GUARD, BarkUrgency::Greet, None);
+    r.offer(&greet, 100).expect("first");
+    assert_eq!(r.tick(150)[0].resolved.end, ReplyEnd::Ignored, "ran out");
+    r.offer(&greet, 151).expect("after running out");
+    r.world = World::default().at(GUARD, 16.0);
+    assert_eq!(r.tick(152)[0].resolved.end, ReplyEnd::Ignored, "walked off");
+    r.world = World::default().at(GUARD, 5.0);
+    r.offer(&greet, 153).expect("after walking off");
+    r.offers.cancel_speaker(GUARD, DialogueTick(154));
+    r.offer(&greet, 155).expect("after a cut line");
 }
 
 #[test]

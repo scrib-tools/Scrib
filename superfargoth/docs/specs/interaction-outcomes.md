@@ -1,0 +1,86 @@
+# Interaction: what a use does, as data (`sf.interact.outcome`, IN49)
+
+Part of [interaction.md](interaction.md); extends [interaction-data.md](interaction-data.md) (IN48). IN48 lets a file add a
+verb to any object, but such a verb does nothing unless a script answers it. This spec gives a data verb its effect, so
+that one more use on one more kind of object is a record and nothing else. (Design decided by the agents, owner to
+confirm.)
+
+## Today (code read 2026-12-22)
+
+| Kind of object | What the player can do with it | Missing |
+|---|---|---|
+| Door, container | open, close, bash, pick, disarm | the reason of a refusal reaches the log only (`mw_interaction_bevy/src/report.rs`) |
+| Lamp, candle, fire | snuff, relight, take, saved (IN19) | |
+| Seat, bed, counter, lean spot | sit, lie, lean, sleep | |
+| Loose item | take, read, carry, throw | |
+| Crate, barrel, urn, sack | break, spill (IN1, IN38) | |
+| Furniture | only an NPC moves it (IN6b) | the player |
+| Activator | its script | everything without a script is inert |
+| Lever, ladder, workstation | nothing: slot kinds are data only (`def.rs`) | the behaviour |
+| Well, bell, instrument, basin | nothing | the behaviour |
+| Any object's states (`ObjectStates`) | blobs written by the shell, read by no game | the game's save |
+
+## Reuse check (CONTRIBUTING rule 0)
+
+| Step | Finding | Verdict |
+|---|---|---|
+| Our pipeline | `sf_records` record files, the bindings' matching and `Vocabulary` validation (`sf_interaction/src/data.rs`, IN48), states with a time to live and their save blob (`states.rs`, IN17a, IN39d), the noise inbox (`noise.rs`, IN18b), the gates and refusal reasons (`sf_interaction_bevy/src/activate.rs`). | **Used**: an outcome is one more record kind over them; the matching is shared (`MatchIndex`), not copied. |
+| World rules (`sf.interact.rule`) | A cause's tags on a material and states give states, damage, noise (`rules.rs`). No verb, no user, no refusal, first match in record order. | Not used: a use needs a user, a refusal with a text and the bindings' "most specific wins". Both write the same state table. |
+| Ours | The record, its validation, the gate and the message to the host. | Built here. |
+
+## Industry comparison
+
+| Engine | Their way (source opened 2026-12-22) | Ours |
+|---|---|---|
+| OpenMW | Lua handlers per object, then per record type; one returning false skips the rest and the standard action (`files/data/scripts/omw/activationhandlers.lua`, master). | Record before group, as there; scripts still go first and can suppress it all; but an outcome is data and **adds** to the engine's own action. |
+| Source | An output names a target, its input, a parameter, a delay and how often it fires (`game/server/entityoutput.h`, source-sdk-2013). | The same shape for links (`sf.interact.link`, IN34); "once" and cooldowns are states here, so they are saved and hide the verb. |
+
+## Model
+
+A record kind `sf.interact.outcome`, read by the shell's default step (after scripts and gates, on `UseApproved`):
+
+| Field | Meaning |
+|---|---|
+| `verb` | the verb it answers |
+| `match` | optional, as `sf.interact.bind` (`record`, `model`, `prefix`, `class`); none = every object with the verb |
+| `def` | instead of `match`: the objects an `sf.interact.def` layer applies to. The most specific wins: record > def > model > longest prefix > class > every |
+| `needs` | list of `(tags, say)`: checked in the gate step over the object's state and user tags; the first that fails refuses the use with its reason `say`. `requires` on the verb still hides it instead |
+| `adds`, `removes` | object states: a name with a time to live or until removed. States already feed `requires`, so toggles, cooldowns and "is empty now" need no other word |
+| `sends` | verbs to run on linked objects (`sf.interact.link`); not a field yet (IN34) |
+| `say`, `sound`, `clip`, `effect` | text key, sound, a short gesture, particles: names the host resolves |
+| `noise` | `(reach_m, kind, reveals_maker)` others hear, through the existing noise path |
+| `gives`, `takes`, `stats` | item and amount, stat and amount: names the host resolves |
+| `opens` | a screen of the host's (a station's menu) |
+
+States and links are the framework's; everything else goes out as one message `OutcomeRequested` that the host carries out.
+A name the host does not know is a logged data issue, never a crash. Every outcome must have something to notice: an
+outcome with none of `say`, `sound`, `clip`, `effect`, `adds`, `removes`, `sends`, `opens` is a data issue.
+
+`sf.interact.link`: `from` and `to` objects by name (a level object's name, or a placement), and which verb runs on `to`
+when `from` runs which verb. The target's verb passes the same gates as a script's `Activate` and never runs scripts again.
+A chain of links ends after a tunable number of steps.
+
+## Slices
+
+| Row | Deliverable |
+|---|---|
+| IN49a | records, compile and validation, gate, states, `OutcomeRequested`; made-up content in tests |
+| IN49b | the game's host: states saved, refusals and `say` shown, sound, gesture, items and stats; a test level `touch-lab` |
+| IN34 | links: levers, buttons, switches acting on doors, lights and any verb |
+| IN42 (player part) | stations through `opens`, water, bells and instruments as records |
+
+**As built (IN49a, 2026-12-22).** Core `sf_interaction::outcome`, shell `sf_interaction_bevy::outcome`.
+- **Adding a state declares it**: `Vocabulary::add_records` makes every `adds` name a known tag, so a verb's `requires`
+  can name it and a typo there is an issue. `adds` is a map, `{ "ringing": Secs(4.0), "marked": UntilRemoved }`, so a mod
+  patches one state. `lit`, `door.open` and the host's `Vocabulary::owned` tags can be tested, never set.
+- **Bad entries**: skipped with one issue; a bad `verb`, `match`, `def` or need drops the whole record, because an
+  outcome without its condition gives for nothing what the condition guards.
+- **Which object**: a placement's facts are those its hook last gave `InteractionData::resolve` for that base record. An
+  object that never went through it matches by record, prefix and "every" only.
+- **Order**: gate in `ActivationSystems::Gates`; apply in `Update` before the shell's own defaults, on approval, not on
+  their success. `requires` and needs are read again there: a second use in the same frame, or a script's use of a verb
+  not offered now, does nothing, silently. Expiry, save blob and unload are the rules' and `states.rs`'s, unchanged; a
+  re-insert keeps the states.
+- **Refusal text**: `InteractionData::reason_text(reason)`; `None` for another gate's reason.
+- **For IN49b**: the host fills `Vocabulary::owned` with its lock tags, orders its lock gate before
+  `OutcomeSystems::Gate`, and checks the names in `HostEffects` (the framework cannot).

@@ -11,7 +11,7 @@ use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::{InteractionPlugin, PickingPlugin, PickingSettings};
 use bevy::prelude::*;
 use bevy::render::texture::ManualTextureViews;
-use bevy::text::TextPlugin;
+use bevy::text::{ComputedTextBlock, FontSource, TextPlugin};
 use bevy::ui::UiPlugin;
 use sf_ui_bevy::{Device, InputMode, UiScreenRoot};
 
@@ -209,4 +209,41 @@ fn a_token_sets_the_width_and_colour_of_a_per_side_border_and_the_rule_picks_the
         assert!(run_until(&mut app, |app| seen(app).is_some_and(|(s, _)| s == want)), "{kind}: got {:?}", seen(&mut app));
         assert_eq!(seen(&mut app).unwrap().1, Color::srgb_u8(10, 20, 30), "{kind}: colour");
     }
+}
+
+/// BG-427 through the sheet: a theme's own font (here Bevy's, ASCII only) has no "·"; every font file of the framework's
+/// fallback folder is asked for it, with nothing said in the theme.
+#[test]
+fn a_themes_font_borrows_missing_signs_from_the_fallback_folder() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(
+        Path::new("ui/a/style.css"),
+        "@font-face { font-family: \"Plain\"; src: url(\"sf_ui_content://ui/a/plain.ttf\"); }\n\
+         #label { font-family: \"Plain\"; font-size: 20px; }",
+    );
+    content.insert_asset(Path::new("ui/a/plain.ttf"), bevy::text::DEFAULT_FONT_DATA.to_vec());
+    let shipped = concat!(env!("CARGO_MANIFEST_DIR"), "/../../base/", "framework/ui/fonts/fallback");
+    for file in std::fs::read_dir(shipped).unwrap() {
+        let file = file.unwrap();
+        let to = Path::new(crate::FALLBACK_FONT_DIR).join(file.file_name());
+        content.insert_asset(&to, std::fs::read(file.path()).unwrap());
+    }
+    let mut app = app(&content);
+    app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+    let label = app.world_mut().spawn((Name::new("label"), Text::new("1 p.m. · Played"), Node::default())).id();
+    app.world_mut().spawn((UiScreenRoot("menu".into()), Node::default())).add_child(label);
+    // (fonts used, boxes) of the label; a box is glyph 0.
+    let drawn = |app: &App| {
+        let block = app.world().get::<ComputedTextBlock>(label).unwrap();
+        let runs: Vec<_> = block.buffer().lines().flat_map(|l| l.runs().collect::<Vec<_>>()).collect();
+        let fonts: std::collections::HashSet<u64> = runs.iter().map(|r| r.font().data.id()).collect();
+        let boxes = runs.iter().flat_map(|r| r.clusters().flat_map(|c| c.glyphs().map(|g| g.id).collect::<Vec<_>>()).collect::<Vec<_>>());
+        (fonts.len(), boxes.filter(|id| *id == 0).count())
+    };
+    let styled = |app: &App| {
+        let font = &app.world().get::<TextFont>(label).unwrap().font;
+        *font != FontSource::default()
+    };
+    assert!(run_until(&mut app, |app| styled(app) && drawn(app) == (2, 0)), "{:?}", drawn(&app));
+    assert_eq!(app.world().resource::<sf_ui_bevy::FallbackFonts>().0.len(), 1);
 }

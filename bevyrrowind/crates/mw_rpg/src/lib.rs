@@ -27,6 +27,7 @@ mod script_host;
 mod script_stats;
 mod repair;
 mod services;
+mod spell_sale;
 mod state;
 mod stats;
 mod text;
@@ -34,7 +35,7 @@ pub mod travel;
 mod training;
 
 pub use barter::{
-    ALL_ITEMS, ATTR_HEALTH, ATTR_RESTOCK, BarterOptions, BoundItems, GOLD_IDS, MwItemClass, MwService, MwServiceRules,
+    ALL_ITEMS, ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, BarterOptions, BoundItems, GOLD_IDS, MwItemClass, MwService, MwServiceRules,
     MwTradeHost, ProviderFacts, SERVICE_REFUSAL_TOPIC, StolenVet, TradeItem, can_sell, is_gold, is_restocking, item_health,
     mercantile_use,
     provider_facts, record_entry_stack, trade_item,
@@ -76,6 +77,7 @@ pub use state::NpcStates;
 pub use checks::{DialoguePack, MwSkillCheckRules};
 pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
 pub use repair::{repair_entries, repair_entry, repair_purchase};
+pub use spell_sale::{SpellSale, spell_effects_label, spell_entries, spell_purchase};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
     refusal_label, skill_entry, trainer_skills, training_entries, training_purchase,
@@ -110,6 +112,8 @@ mod tests_script_ai;
 mod tests_repair;
 #[cfg(test)]
 mod tests_services;
+#[cfg(test)]
+mod tests_spell_sale;
 #[cfg(test)]
 mod tests_stats;
 #[cfg(test)]

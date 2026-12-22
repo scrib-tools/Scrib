@@ -30,6 +30,7 @@
 //!   leaves the menus, or on exit (`sf_ui_bevy` `sync_profile`, console/PC convention: not
 //!   once per slider step). "Key bindings" opens the keybinds screen on top (`controls.rs`);
 //!   its Back returns to the options.
+//! - **Display page** (`display_page.rs`): the framework's window mode, resolution and vsync rows, `Machine` settings too.
 //! - **Graphics page** (`graphics_page.rs`, tunables T5d): the preset rows are `ui.setting`
 //!   records added to the registry here; a pick applies live through the preset drivers, the rows
 //!   follow the drivers (`graphics_page::sync_rows`), and the picks are `Machine` settings, saved
@@ -332,9 +333,9 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
 }
 
 /// Settings with a live consumer of the store (the audio mixer reads the volume page, `mw_rpg_bevy` `player_options.rs` the
-/// game's own interface rows).
+/// game's own interface rows, `sf_ui_bevy` `display.rs` the Display page).
 fn applies_live(key: &str) -> bool {
-    key.starts_with("sf.audio_") || key.starts_with("ui.")
+    key.starts_with("sf.audio_") || key.starts_with("ui.") || sf_ui::display::is_display_key(key)
 }
 
 /// Option changes go to the store (saved into the profile when the menus close, consumers

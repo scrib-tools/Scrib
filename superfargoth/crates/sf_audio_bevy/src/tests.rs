@@ -18,7 +18,7 @@ fn app() -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(500)))
-        .add_plugins(SfAudioPlugin { bank, playback: false });
+        .add_plugins(SfAudioPlugin { bank, playback: false, vfs: None });
     app.update();
     app
 }

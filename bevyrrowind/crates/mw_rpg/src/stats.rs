@@ -46,6 +46,27 @@ pub trait MwSheets {
     fn rules(&self) -> Option<&Rules> {
         None
     }
+    /// The spells, powers and abilities `player` knows (`None`: no magic in this run, or no such player).
+    fn player_book(&self, player: PlayerId) -> Option<&[RecordId]> {
+        let _ = player;
+        None
+    }
+    /// The same of an NPC or creature by its actor key.
+    fn actor_book(&self, actor: ActorKey) -> Option<&[RecordId]> {
+        let _ = actor;
+        None
+    }
+    /// What the NPC or creature record `base` gives a new actor's book. Not cheap (an autocalc NPC's spells are computed):
+    /// not every frame.
+    fn record_book(&self, base: &RecordId) -> Vec<RecordId> {
+        let _ = base;
+        Vec::new()
+    }
+    /// The cost of casting spell `spell` (`calcSpellCost`). `None`: no such source, or nothing one casts for magicka.
+    fn spell_cost(&self, spell: &RecordId) -> Option<i32> {
+        let _ = spell;
+        None
+    }
 }
 
 /// No stats: every sheet function is neutral (headless tools, tests, a run without records).

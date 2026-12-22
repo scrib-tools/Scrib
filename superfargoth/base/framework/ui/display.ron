@@ -1,0 +1,29 @@
+// The Display page of the options screen (`sf_ui` `display.rs`, applied by `sf_ui_bevy` `DisplaySettingsPlugin`): the
+// framework's own `ui.setting` rows, kept per machine. Words: `set-window-mode` and so on in a game's `l10n/`.
+//
+// `sf.resolution` is the window's size in physical pixels. Its own option `auto` comes first, then the list the running game
+// gives (`display.resolutions`): the monitor's video modes and the sizes of `ui.window_sizes` below that fit the monitor.
+// One more window size is one more entry there. `auto` takes the biggest of those sizes within `auto_share` of the monitor's
+// width and height. `smallest`: monitors list modes down to 640 x 480, too small for the menus.
+[
+  define(kind: "ui.setting", id: "sf.window_mode", value: (
+    label: "set-window-mode", description: "set-window-mode-desc", page: "display", group: "window",
+    kind: Choice(default: "borderless", options: ["borderless", "windowed"]),
+    apply: Confirm(keep_seconds: 15), scope: Machine,
+  )),
+  define(kind: "ui.setting", id: "sf.resolution", value: (
+    label: "set-resolution", description: "set-resolution-desc", page: "display", group: "window",
+    kind: Choice(default: "auto", options: ["auto"], options_from: "display.resolutions"),
+    apply: Confirm(keep_seconds: 15), scope: Machine,
+    enabled_if: [(setting: "sf.window_mode", is: "windowed")], disabled_reason: "set-resolution-borderless",
+  )),
+  define(kind: "ui.setting", id: "sf.vsync", value: (
+    label: "set-vsync", description: "set-vsync-desc", page: "display", group: "window",
+    kind: Bool(default: true), scope: Machine,
+  )),
+  define(kind: "ui.window_sizes", id: "window_sizes", value: (
+    smallest: (1280, 720),
+    auto_share: 0.8,
+    sizes: [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3200, 1800), (3840, 2160)],
+  )),
+]

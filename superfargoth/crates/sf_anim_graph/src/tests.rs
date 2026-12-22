@@ -1122,6 +1122,22 @@ fn foot_placement_guards_stop_lock_drift_teleports_and_bad_samples() {
     assert!(drop.abs() < 1e-4 && stretch < 2e-3 && stats == FootStats::default(), "{stats:?} drop {drop}");
 }
 
+/// The host's bend turns the chest and what hangs off it by the angle it gives, and leaves the pose alone at none.
+#[test]
+fn aim_pitch_bends_the_trunk_by_the_hosts_angle() {
+    let rig = proc_rig(r#"AimPitch(joints: [(Joint("chest"), 1.0)], counter: [(Joint("head"), 0.5)])"#);
+    let b = rig.binding();
+    let posed = |aim_pitch: f32| {
+        let mut out = GraphOutput::new(&rig.graph);
+        GraphInstance::new(&b).update(&b, 1.0 / 60.0, 0, &UpdateInputs { aim_pitch, ..UpdateInputs::default() }, &mut out);
+        ["chest", "head", "thigh_l"].map(|j| out.model.rotation(rig.joint(j)))
+    };
+    let (still, bent) = (posed(0.0), posed(0.4));
+    let turned = [0, 1, 2].map(|i| (bent[i] * still[i].inverse()).to_scaled_axis().x);
+    assert!((turned[0] - 0.4).abs() < 1e-3 && (turned[1] - 0.2).abs() < 1e-3 && turned[2].abs() < 1e-4, "{turned:?}");
+    assert!(posed(f32::NAN)[0].angle_between(still[0]) < 1e-6);
+}
+
 #[test]
 fn look_at_and_hand_ik_reach_targets() {
     let ops = r#"LookAt(chain: [(Joint("chest"), 0.3, 0.6), (Joint("head"), 1.0, 1.2)], forward: (0.0, 0.0, 1.0), halflife: 0.01),

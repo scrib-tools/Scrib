@@ -1,7 +1,7 @@
 # Quests: status, objectives, aliases, facts, tracking (`sf_rpg`, `sf_rpg_ui`)
 
-Status: **spec (DQ-16, 2026-11-26)**, nothing built beyond the flat quest store (rpg.md "Quests", as built:
-`QuestLog` of stage + finished, `superfargoth/crates/sf_rpg/src/quest.rs:34`). Lane roadmap:
+Status: **spec (DQ-16, 2026-11-26)**; built: the flat quest store (rpg.md "Quests": `QuestLog` of stage + finished,
+`superfargoth/crates/sf_rpg/src/quest.rs:34`) and, over it, the tracked quest's rules and steps ("As built" below). Lane roadmap:
 `docs/roadmaps/dialogue-quests.md` Stage 3 (DQ-17..DQ-21), decisions 4, 7, 9. Related: [rpg.md](rpg.md) (journal,
 commands, `WorldRpg`), [journal-ui.md](journal-ui.md) "Quest log and tracked quest" (view-models),
 [map.md](map.md) "Compass (MAP4)" and "Guidance" (the one compass and the one route), [save.md](save.md),
@@ -57,7 +57,7 @@ Checked 2026-11-26.
 | Quest state readable by dialogue conditions | CK `GetStage`, `GetQuestCompleted`, `GetIsAliasRef`; Valve facts (Ruskin GDC 2012) | quest facts (below) | **match** |
 | Several quest ids in one log entry | OpenMW quest book groups journal topics by quest name (`apps/openmw/mwgui/journalviewmodel.cpp:155-183`, 4e718b50) | `QuestDef.group` | **match** |
 | One tracked quest, objective tracker on HUD | Witcher 3, Cyberpunk (one tracked); Skyrim (several, toast on change) | `PlayerQuests.tracked`, `quests.track.max` (1), HUD `hud.quest` slot | **match** |
-| Auto-track new / next quest | Witcher 3, Cyberpunk (memory) | `quests.track.auto_new`, `auto_next` | **match** |
+| Auto-track new / next quest | not checked | always on, an untrack sticks ("As built") | own choice, owner to confirm |
 | Compass markers for tracked objectives | Skyrim, Witcher 3, Cyberpunk mappins | objective marker source into map.md MAP4 | **match** |
 | Marker points at the door when the target is in another space | Skyrim, Witcher 3 | `TargetPositions` may return a portal proxy; default none (no marker) | **gap**: needs travel/nav portal query |
 | No markers, directions in text; guidance instead | Morrowind; KCD2, Elden Ring (memory) | `quests.markers = None / Guidance` | **match** |
@@ -185,7 +185,40 @@ pub enum TrackCommand { Track(RecordId), Untrack(RecordId), Clear }
   (same group first); with `quests.track.auto_new`, a `Started` listed quest is tracked when nothing is.
 - Ownership: per-player presentation state (decision 9). The client applies `TrackCommand` at once (no round trip)
   and sends it to the host only so the save carries it; the host never reads it for gameplay. Saved in the
-  player's `CharacterSave` (Saves).
+  save as `sf/quests` (Saves).
+
+### As built (2026-12-22, `sf_rpg/src/tracked.rs`)
+
+Over the flat store, before DQ-17's statuses and objectives.
+
+- `PlayerQuests { tracked: Option<RecordId>, off: bool }`: one quest. `off` is the player's own Untrack: nothing is
+  picked until they track again. `TrackCommand::{Track(quest), Untrack}`; tracking a finished, unlisted or unbegun
+  quest is refused.
+- `follow(world, names)` replaces `on_quest_changed`: a pure pass over the world's state, so a load needs no event. With
+  nothing tracked, or once the tracked quest is finished or gone, it picks the unfinished listed quest of the newest
+  journal entry (what `auto_new` and `auto_next` describe, always on). A newer quest never takes over an open one.
+- `QuestNames::listed_as(quest)` is the adapter's: `None` = bookkeeping, never picked; quests that share a name are one
+  to the player, finished as soon as one is, and the member written about last is the tracked one.
+- **Steps:** records `sf.quest.steps` (`QuestSteps { steps: [(from, text)] }`, id = the quest's, game file
+  `records/quest_steps.ron`, any mod adds or patches them). `current_step`: the step with the highest `from` not above the
+  stage, so it follows a stage down too; before the first step, or without a record, the latest journal entry. They stand
+  in for the authored objectives until DQ-17.
+- **Host** (`mw_rpg_bevy/src/quest_track.rs`): `Rpg::quests` is the host player's; `follow` runs in `Update` (an open
+  journal pauses virtual time) after `Rpg` changed, on a copy, written back only when it moved. Morrowind's `QuestNames`
+  is the journal table (`mw_rpg/src/db.rs`): the `QSTN` name, case-folded; an empty or missing one is bookkeeping.
+- **Journal** (`sf_ui_screens/src/journal.rs`): the button under the list, while an unfinished listed quest is open: "Track
+  this quest" or "Stop tracking" (`TrackAsked`); the followed quest's rows say "(tracked)", every row of that name. No
+  key: it is reached by mouse, the arrow keys or the pad's directions (Tab moves no focus in our menus).
+- **HUD line** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): name and step in an own node under the HUD root, slot
+  `hud.quest`, top right below two quiet marks, no clicks; `QuestLineStyle` places it once at spawn, a sheet or a layout may
+  move it. A step over `quests.hud.lines` ends in an ellipsis. `quests.hud.tracked_line`: `off`, `on_change` (shown for
+  `flash_s` after a change, then faded over `fade_s`), `always` (highlighted for `flash_s`). The time stands still while the
+  HUD is hidden or the world is paused, so a change made in a conversation is seen after it. The host (`quest_track.rs`
+  `tell_hud`) writes it only when it changed; a load (`restore`) and another language are no news. The game's base mod has it
+  `off` until the owner's look (DJ-17); no objective list before DQ-17.
+- **Automatic picks are not a setting** (decided by the agents, owner to confirm): with nothing followed the newest open
+  quest is picked, a finished one hands over, and the player's one switch is the journal's stop button, which stays off.
+  `quests.track.auto_new`, `.auto_next` and `.max` are therefore not declared. No other game was checked for this.
 
 ## Markers (decision 7)
 
@@ -216,9 +249,10 @@ pub enum TrackCommand { Track(RecordId), Untrack(RecordId), Clear }
   else 0. Golden shape test updated (`sf_save_bevy/src/tests_formats.rs:99`). Load: an objective or alias id the
   def no longer has is dropped with one log line (a mod changed the quest); an unknown quest id is kept (dormant
   mod data, save.md).
-- **`CharacterSave` v5** (`sections/character.rs:37`, `CHARACTER_VERSION` 4 -> 5, or the next free version when
-  built): field `quests: PlayerQuests`; v4 -> v5 tracks nothing (auto_next picks on the next change). A tracked id
-  that is no longer `Active` on load is dropped.
+- **`sf/quests` v1** (as built 2026-12-22, `sections::quests`; instead of a field of `CharacterSave`, whose version then
+  stays): `PlayerQuests` by `PlayerKey`, applied after `sf/rpg`. Players who never chose are left out, and nobody left
+  means no section. A save without it (every older one) loads as "never chose", so the last world's quest never stays;
+  the next `follow` picks. One that finished or left the content hands over the same way.
 
 ## Tunables
 
@@ -230,7 +264,7 @@ Prefix `quests.`; a game sets defaults by base-mod record, per preset where mark
 | `quests.markers.tracked_only` | true | bool | none | Reference(Witcher 3, Cyberpunk: tracked quest only) |
 | `quests.markers.max` | 8 | 1-64 | count | Guess |
 | `quests.track.max` | 1 | 1-8 | count | Reference(Witcher 3, Cyberpunk: one tracked quest) |
-| `quests.track.auto_new` | true | bool | none | Reference(Witcher 3, Cyberpunk auto-track, memory) |
+| `quests.track.auto_new` | true | bool | none | Guess (not declared, "As built") |
 | `quests.track.auto_next` | true | bool | none | Guess |
 | `quests.hud.tracked_line` (preset) | `Always` | Off/OnChange/Always | enum | Reference(Witcher 3 always; Skyrim on change) |
 | `quests.hud.lines` | 3 | 1-8 | lines | Guess (objective text clamp, ellipsis) |
