@@ -1637,6 +1637,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Loaded with other mods: the potion is there. Without the kind of record it is (stands for a mod that is gone) it
+    /// is kept in the save and is back when the kind is.
+    #[test]
+    fn a_created_potion_survives_a_changed_mod_list() {
+        let (root, db) = (temp_root("created-mods"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+
+        let mut bare = sf_records::RecordDb::new();
+        bare.register::<tes3::esp::MiscItem>("MISC").unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(bare));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id), None);
+        let file = save_file(&mut app);
+
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("another mod", &[]);
+        more.define(src, RecordId::new("p_theirs"), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &id).as_deref(), called(&app, &RecordId::new("p_theirs")).as_deref()), (Some("Tonic"), Some("Theirs")));
+        assert_eq!(count(&app).bag, BTreeMap::from([(id.as_str().to_owned(), 1)]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A mod that brings a record under the id of a potion in the save: the bag's potion stays what the player made.
+    #[test]
+    fn content_with_the_id_of_a_created_potion_does_not_replace_it() {
+        let (root, db) = (temp_root("created-clash"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("a mod", &[]);
+        more.define(src, id.clone(), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id).as_deref(), Some("Tonic"));
+        assert_ne!(make(&mut app, "Second"), id);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn ids_do_not_repeat_after_a_load() {
         let (root, db) = (temp_root("created-ids"), drop_db());

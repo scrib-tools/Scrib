@@ -110,6 +110,73 @@ fn a_reloaded_content_keeps_the_created_records() {
     assert!(app.world().resource::<LiveRecords>().0.get::<Alchemy>(&second).is_some());
 }
 
+/// A record file saved in the same frame as a brew, before `follow_reload` saw it: the new content stays.
+#[test]
+fn a_record_made_right_after_a_reload_keeps_the_new_content() {
+    let (mut app, db) = app();
+    let content = |name: &str| {
+        let mut db = RecordDb::over(db.clone());
+        let src = db.add_source("file", &[]);
+        db.define(src, RecordId::new("p_file"), brew(name, 1)).unwrap();
+        LiveRecords(Arc::new(db))
+    };
+    let named = |app: &App, id: &str| app.world().resource::<LiveRecords>().0.get::<Alchemy>(&RecordId::new(id)).map(|p| p.name.clone());
+    app.insert_resource(content("Old"));
+    app.update();
+    for name in ["New", "Newer"] {
+        app.insert_resource(content(name));
+        let id = make(&mut app, &brew(name, 9));
+        assert_eq!((named(&app, "p_file").as_deref(), named(&app, id.as_str()).as_deref()), (Some(name), Some(name)));
+        app.update();
+        assert_eq!((named(&app, "p_file").as_deref(), named(&app, id.as_str()).as_deref()), (Some(name), Some(name)));
+    }
+}
+
+/// The saved layout of a potion is the `tes3` crate's `Alchemy`. Saves hold it, so it may not change unseen: a field the
+/// crate adds has no default there, and every potion of an older save would be left out
+/// ([`a_potion_without_a_field_of_today_is_left_out`]). When this fails after an update of the crate: raise
+/// `RECORDS_VERSION`, give `sf_save_bevy::sections::records` a migration step that brings the old layout over, and
+/// only then change the text here.
+#[test]
+fn the_saved_layout_of_a_potion_is_pinned() {
+    use tes3::esp::{AttributeId2, Effect, EffectId2, EffectRange, SkillId2};
+    let (mut app, _) = app();
+    let effect = Effect { magic_effect: EffectId2::DrainSkill, skill: SkillId2::Alchemy, attribute: AttributeId2::Luck, range: EffectRange::OnSelf, area: 1, duration: 2, min_magnitude: 3, max_magnitude: 4 };
+    make(&mut app, &Alchemy { script: "s".into(), effects: vec![effect], ..brew("Tonic", 9) });
+    let value = &app.world().resource::<CreatedRecords>().overlay().created[0].value;
+    assert_eq!(format!("{value:?}"), POTION_LAYOUT);
+}
+
+const POTION_LAYOUT: &str = concat!(
+    r#"Struct([("flags", String("")), ("id", String("")), ("name", String("Tonic")), ("script", String("s")), "#,
+    r#"("mesh", String("m\\flask.nif")), ("icon", String("m\\flask.tga")), ("effects", Seq([Struct(["#,
+    r#"("magic_effect", Enum { variant: "DrainSkill", payload: None }), ("skill", Enum { variant: "Alchemy", payload: None }), "#,
+    r#"("attribute", Enum { variant: "Luck", payload: None }), ("range", Enum { variant: "OnSelf", payload: None }), "#,
+    r#"("area", U64(1)), ("duration", U64(2)), ("min_magnitude", U64(3)), ("max_magnitude", U64(4))])])), "#,
+    r#"("data", Struct([("weight", F64(0.5)), ("value", U64(9)), ("flags", String(""))]))])"#,
+);
+
+/// What the pinned layout is there for: no field of the record has a default, and one too many is ignored.
+#[test]
+fn a_potion_without_a_field_of_today_is_left_out() {
+    use sf_save_bevy::sections::SavedValue;
+    type Fields = Vec<(String, SavedValue)>;
+    let (mut app, _) = app();
+    let id = make(&mut app, &brew("Tonic", 9));
+    let whole = app.world().resource::<CreatedRecords>().overlay().clone();
+    let mut load = |edit: &dyn Fn(&mut Fields)| {
+        let mut overlay = whole.clone();
+        let SavedValue::Struct(fields) = &mut overlay.created[0].value else { panic!("a struct") };
+        edit(fields);
+        crate::created::replace(app.world_mut(), overlay.clone());
+        assert_eq!(*app.world().resource::<CreatedRecords>().overlay(), overlay, "the save's entry is kept either way");
+        app.world().resource::<ItemRecords>().0.get::<Alchemy>(&id).map(|p| p.name.clone())
+    };
+    assert_eq!(load(&|_| {}).as_deref(), Some("Tonic"));
+    assert_eq!(load(&|f| f.push(("of_tomorrow".into(), SavedValue::I64(1)))).as_deref(), Some("Tonic"));
+    assert_eq!(load(&|f| f.retain(|(name, _)| name != "script")), None);
+}
+
 /// The whole layer is built again for each new record: what the 500th costs.
 #[test]
 #[ignore = "measurement: the time of one more created record"]

@@ -375,3 +375,22 @@ fn a_kill_request_on_an_action_root_dies_limp() {
     app.update();
     assert!(limp_death(&app, body) && app.world().get::<Dead>(root).is_some(), "still dead, nothing else");
 }
+
+/// A potion made in play is not in the weights read at the start; it still falls with its own weight.
+#[test]
+fn an_item_made_in_play_has_its_own_mass() {
+    use sf_records::{RecordDb, RecordId};
+    use tes3::esp::{Alchemy, AlchemyData};
+    let id = RecordId::new("save:potion.0");
+    let mut db = RecordDb::new();
+    db.register::<Alchemy>("ALCH").unwrap();
+    let src = db.add_source("save", &[]);
+    db.define(src, id.clone(), Alchemy { data: AlchemyData { weight: 6.0, ..Default::default() }, ..Default::default() }).unwrap();
+    let mut world = World::new();
+    super::set_item_records(&world, Arc::new(RecordDb::new()));
+    let made = super::MadeItems::default();
+    world.insert_resource(made.clone());
+    assert_eq!(made.weight(&id), None);
+    super::set_item_records(&world, Arc::new(db));
+    assert_eq!(made.weight(&id), Some(6.0));
+}
