@@ -96,7 +96,7 @@ def kill(name, seconds=90, guard=False):
     """Fights the nearest `name` still up with the drawn weapon until one more is dead, locked on as a player would be.
     `guard`: takes the enemy's blow on the guard and answers it with two swings."""
     before, end = dead(name), time.time() + seconds
-    down = bodies()
+    down, rounds = bodies(), 0
     while time.time() < end:
         if dead(name) > before:
             return True
@@ -113,8 +113,10 @@ def kill(name, seconds=90, guard=False):
         far = max(0, math.dist(feet(), p) - 1.6)
         ex('send_keys', keys=['KeyW'], duration_ms=int(min(1000, 150 + far * 300)))
         time.sleep(min(1, far * .3))
-        if guard:
+        # The first swings are the player's; from then on the enemy's blow is waited for.
+        if guard and rounds:
             guard_a_blow()
+        rounds += 1
         # At a person's pace: every question to the game between two swings gives the rat another bite.
         for _ in range(2 if guard else 3):
             ex('click_mouse', button='Left')
@@ -203,8 +205,8 @@ if __name__ == '__main__':
     step('the first rat dies', kill(RAT, guard=fair))
     key('KeyF')
     leave(HOUSE)
+    key('KeyF')  # drawn before the door: two rats wait right behind it
     enter(STORE)  # locked: her key is in the bag
-    key('KeyF')
     step('the second rat dies', kill(RAT, guard=fair))
     step('the third rat dies', kill(RAT, guard=fair))
     step('the game counted three', dead(RAT) == 3, dead(RAT))
