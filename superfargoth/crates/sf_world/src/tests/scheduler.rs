@@ -195,6 +195,41 @@ fn covers_needs_every_touched_cell_at_the_level() {
     assert!(!s.covers(&ws("nowhere"), at(64.0), 2.0, Level::Far));
 }
 
+/// BG-424: a cell gives up its colliders over several frames. From the first one gone nothing
+/// may simulate in it, though its level drops only after the last.
+#[test]
+fn a_cell_on_its_way_out_is_not_covered() {
+    let mut sim = Sim::new(SchedulerConfig::default(), vec![grid_world("w", 12, 3, 0)]);
+    let near = |x: f64| {
+        [
+            anchor(0, AnchorRole::Gameplay, "w", DVec3::new(x, 1.0, 192.0)),
+            anchor(1, AnchorRole::Visual, "w", DVec3::new(x, 1.0, 192.0)),
+        ]
+    };
+    sim.run(800, &near(64.0));
+    let spot = WorldPos::from_f64(DVec3::new(64.0, 1.0, 192.0));
+    let cell = sim.s.directory(&ws("w")).unwrap().partition.cell_of(spot);
+    assert!(sim.s.covers(&ws("w"), spot, 2.0, Level::Active));
+    // Far away: the cell unloads, 40 colliders at a few a frame.
+    sim.items_per_stage = 40;
+    let mut half_gone = 0;
+    for _ in 0..2000 {
+        sim.frame(&near(1400.0));
+        let begun = sim.s.requests().any(|r| r.cell == cell && r.stage == Stage::Deactivate && r.progress > 0);
+        if begun {
+            half_gone += 1;
+            assert_eq!(sim.s.level(&ws("w"), cell), Level::Active, "the level drops at the end");
+            assert_eq!(sim.s.whole_level(&ws("w"), cell), Level::Near);
+            assert!(!sim.s.covers(&ws("w"), spot, 2.0, Level::Active), "part of its floor is gone");
+        }
+        if sim.s.level(&ws("w"), cell) < Level::Active {
+            break;
+        }
+    }
+    assert!(half_gone > 1, "the unload was sliced over frames ({half_gone})");
+    assert!(sim.s.whole_level(&ws("w"), cell) < Level::Active);
+}
+
 /// A fade's hold: the arrival shows once its content cells are spawned and
 /// no near load is left; empty cells don't hold it up.
 #[test]

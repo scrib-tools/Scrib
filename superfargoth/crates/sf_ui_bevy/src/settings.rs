@@ -10,6 +10,10 @@
 //!   the profile. [`load_machine_settings`] reads it into the store at app build and inserts
 //!   [`UiMachineSettings`]; [`sync_machine_settings`] writes it back on the profile's rule
 //!   (when the player leaves the menus, or on exit).
+//! - **Trial** (`apply = Confirm`): [`tick_setting_trial`] counts `sf_ui::SettingsStore`'s trial
+//!   down in real time and puts the old values back at its end, whether or not the screen that
+//!   started it is still open. Consumers need nothing for it: an apply and a revert are both
+//!   [`SettingChanged`]; a keep changes no value, so it says nothing.
 //!
 //! **Where the app calls it**: right after it inserts [`UiSettingsStore`] at app build (after
 //! [`crate::insert_from_profile`], or the game's own store), before plugins that read settings
@@ -23,6 +27,7 @@ use std::path::PathBuf;
 
 use bevy_app::AppExit;
 use bevy_ecs::prelude::*;
+use bevy_time::{Real, Time};
 use sf_ui::{Layer, MachineFileError, SettingError, SettingKey, SettingValue};
 
 use crate::{ScreenStackRes, UiSettingsStore};
@@ -51,6 +56,21 @@ pub fn emit_setting_changes(
         old: c.old,
         new: c.new,
     }));
+}
+
+/// Counts the settings on trial down (`PreUpdate`; real time, so the paused world behind the
+/// menu doesn't hold it). Marks the store changed only when it reverts.
+pub(crate) fn tick_setting_trial(
+    time: Option<Res<Time<Real>>>,
+    store: Option<ResMut<UiSettingsStore>>,
+) {
+    let (Some(time), Some(mut store)) = (time, store) else {
+        return;
+    };
+    let seconds = time.delta_secs_f64();
+    if store.bypass_change_detection().0.tick_trial(seconds) {
+        store.set_changed();
+    }
 }
 
 /// Where `Machine` settings are saved, and the save state.

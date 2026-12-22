@@ -18,6 +18,9 @@ if (-not (Test-Path $exe)) { throw "no dev build at $exe" }
 # The DLLs `cargo run` would put on PATH: Rust std (sysroot bin) and bevy_dylib (deps).
 $sysroot = (& rustc --print sysroot).Trim()
 $env:PATH = "$sysroot\bin;$root\target\debug\deps;$root\target\debug;$env:PATH"
+# The dev feature watches Bevy's base folder for shader edits and first opens every file below it (BG-391). Without this
+# that is the exe's folder with the whole build cache; the embedded shaders are here.
+$env:BEVY_ASSET_ROOT = Join-Path (Split-Path -Parent $root) 'superfargoth\crates'
 $quoted = @($args | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
 $splat = @{
     FilePath = $exe

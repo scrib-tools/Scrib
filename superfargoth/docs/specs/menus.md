@@ -133,7 +133,7 @@ first played sequence (UE/Unity keep such flags in the user config; a file of it
 
 | Field | Values | Default |
 |---|---|---|
-| `apply` | `Live` (consumer applies on change), `Confirm` (staged; Apply/Revert bar; with `keep_seconds` a keep-or-revert countdown), `Restart` (stored; badge "applies after restart") | `Live` |
+| `apply` | `Live` (consumer applies on change), `Confirm` (staged; Apply/Revert bar, then a keep-or-revert countdown of `keep_seconds`, 15 without one, 0: none), `Restart` (stored; badge "applies after restart") | `Live` |
 | `scope` | `Profile` (`[settings.<owner>]` in the profile), `Machine` (graphics/display, `<user dir>/machine.toml`), `Save` (stored in the save; later) | `Profile` |
 | `enabled_if`, `visible_if` | a small condition list, ANDed: `{ setting = "sf.upscaler", is = "dlss" }`, `{ trait = "dlss" }`, `{ phase = "frontend" }` | always |
 | `disabled_reason` | Fluent key shown on a disabled row | - |
@@ -160,8 +160,8 @@ first played sequence (UE/Unity keep such flags in the user config; a file of it
   drains it in `PostUpdate` (changed-and-back reports nothing). `Machine` keys skip the profile; `load_machine_settings(world,
   <user dir>/machine.toml)` right after the store is inserted at app build, saved on the profile's rule; a corrupt file
   loads defaults and returns the error. `Save` keys stay in the profile until saves carry settings.
-- **Dynamic providers** register `fn(&World) -> Vec<(value, label)>` by id; the options model re-queries on
-  open and on `WindowCreated`/monitor change.
+- **Dynamic options** (`options_from`): the app pushes a list by id, `SettingsStore::offer_options(id, Vec<SettingOption>)`, again
+  whenever it changes (`WindowCreated`, monitor change); an open screen follows. As built: §7 "MF-5".
 - Values are clamped and validated on load (range, option still offered, else default + a log line).
 
 ### 5. Options screen v2
@@ -249,8 +249,27 @@ Footer [Key bindings][Reset page]..[Back], Reset asks with `widgets::Question`, 
 Rows honour `enabled_if`/`visible_if`/`order`/`format` (`OptionsModel::refresh`; phase and traits wait for
 `set_condition_context`). Advanced page (`mw_exterior_bevy/src/advanced_page.rs`): rows generated from player-scope
 switches at `cleanup`, choices incl. `custom` = preset decides; `SettingsStore::add_settings`. RPG screens settle on a
-stack check (`end_closed_talk`). Open: MF-5, phase/traits source, `log_scale`, preset pick clearing Advanced picks, two
+stack check (`end_closed_talk`). Open: phase/traits source, `log_scale`, preset pick clearing Advanced picks, two
 strings not localized, `mw_controls_bevy` unused `bevy_ui` dependency.
+
+*As built (MF-5, 2026-12-22; decided by the agents, owner to confirm):* Apply, Revert and the keep-or-revert countdown.
+Compared with two shipped open-source games (behaviour only, no code taken): RBDOOM-3-BFG `ea29c006e84f`
+(`neo/d3xp/menus/MenuScreen_Shell_Resolution.cpp`, `neo/framework/Common_dialog.cpp`: the new mode is set while its config
+write is held back, `CVAR_ARCHIVE` cleared until accepted; a 20 s real-time dialog reverts) and 0 A.D. `61a3b9507d97`
+(`gui/options/options.js`: per-option `timeout`, "Changes will be reverted in N seconds", Revert and Save in the footer only
+enabled with changes, one yes/no question on closing with unsaved ones).
+- **Staged in the screen, on trial in the store.** A `Confirm` row keeps `OptionRow::in_force` beside the shown value;
+  `sf_ui_screens/src/options/apply.rs` puts the staged ones in the store itself (`SettingsStore::begin_trial`), so a game writes no
+  code: it hears of an apply and a revert as `SettingChanged`; a keep changes no value and sends nothing.
+- **One Apply, one answer:** everything applied together goes on trial for the longest `keep_seconds` and is kept or reverted together.
+- **The store owns the countdown** (`sf_ui_bevy` `tick_setting_trial`, `Time<Real>`), so it ends on the old values with the screen closed
+  too. `to_machine` / `to_profile` give the old value until Keep, which makes a crash or a quit during the trial safe.
+- **Leaving** (Back, Esc, a tab) with staged rows asks "Leave without them?", No focused: Yes drops them, No goes to Apply. Two
+  answers as in 0 A.D.; applying is not offered there, since it would start a countdown on the way out. Key bindings opens on top
+  and leaves nothing.
+- **Reset page** stages `Confirm` rows at their defaults and sends the others. A staged value shows in the `new` colour (row class `staged`).
+- **Options given while running:** the record's own `options` first, then the list. Before the first list (or after an empty one) any text is
+  accepted, since the file is read before the window exists; then a value not offered goes to the default, except one on trial.
 
 ## Industry comparison
 

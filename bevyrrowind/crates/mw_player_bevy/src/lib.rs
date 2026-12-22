@@ -820,8 +820,9 @@ pub(crate) fn respawn_on_load(
     }
 }
 
-/// A door moved the camera: the body follows to the arrival marker (a load: the saved body).
-fn arrive(
+/// A door moved the camera: the body follows to the arrival marker (a load: the saved body). Public for the "leave, come
+/// back" test (`mw_exterior_bevy`), which has no streamed world for the whole plugin.
+pub fn arrive(
     mut commands: Commands,
     mut arrived: MessageReader<TravelArrived>,
     mut mode: ResMut<PlayerMode>,
@@ -1450,6 +1451,8 @@ mod tests_body_lab;
 mod tests_pose_families;
 #[cfg(test)]
 mod tests_feel;
+#[cfg(test)]
+mod tests_creature_strikes;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]

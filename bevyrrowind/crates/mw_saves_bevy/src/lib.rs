@@ -59,7 +59,8 @@
 //!   With no save made or loaded in this run (a fresh start), quickload takes the newest
 //!   quicksave of any world, so "save, quit, start, F9" resumes.
 //! - **Save/load screen** (part 2): [`menu`], from the pause menu and the main menu.
-//! - **Continue** (the main menu): [`newest_save`] of any reason, quickload's search.
+//! - **Continue** (the main menu): `LoadSource::Newest` of any reason. It, quickload and the death screen go past saves that
+//!   do not load, and [`notices`] names the newest of those.
 //! - **Notices**: "Quicksaved" / "Saved" / "Loaded" toasts (`sf_ui_bevy::Toasts`, when the UI runs), else log.
 //! - Not yet (leftovers): the load-side identity check and mod diff (S3), a save during dialogue, the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
@@ -85,9 +86,9 @@ use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveMode, SaveReason, SectionKey, SlotDir, list_worlds};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds};
 use sf_save_bevy::{
-    LoadDone, LoadRequest, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
+    LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
     SaveStorage, SfSavePlugin, sections,
 };
 use sf_sky_bevy::GameClock;
@@ -104,8 +105,10 @@ use mw_player_bevy::RestoreBody;
 use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
+mod capture;
 pub mod death;
 pub mod menu;
+mod pictures;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 
 /// The adapter's section owner.
@@ -613,6 +616,7 @@ pub fn add(app: &mut App) {
     // Before the trips advance: the frame a trip ends in is still blocked.
     app.add_systems(Update, (gate_fade.before(TravelSystems), keys, notices).chain());
     menu::add(app);
+    capture::add(app);
     travel_autosave(app);
 }
 
@@ -693,8 +697,6 @@ fn keys(
     load_keys: Query<&ActionEvents, With<Action<QuickLoadAction>>>,
     fade: Option<Res<FadeTransition>>,
     session: Res<SaveSession>,
-    config: Res<SaveConfig>,
-    storage: Res<SaveStorage>,
     mut saves: MessageWriter<SaveRequest>,
     mut loads: MessageWriter<LoadRequest>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
@@ -710,31 +712,15 @@ fn keys(
         notice(toasts.as_deref_mut(), "Can't load during a transition");
         return;
     }
-    if session.world_id != 0 {
-        loads.write(LoadRequest::latest(Some(SaveReason::Quick)));
-        return;
-    }
     // A fresh run: the newest quicksave of any world.
-    match newest_save(&storage, &config, Some(SaveReason::Quick)) {
-        Some(path) => {
-            loads.write(LoadRequest::path(path));
-        }
-        None => notice(toasts.as_deref_mut(), "No quicksave"),
-    }
+    let quick = Some(SaveReason::Quick);
+    loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
-/// The newest single-player save of any world, by the wall clock it was written at (then its
-/// sequence), of `reason` only when given: quickload's fresh-run target (`Quick`) and the main
-/// menu's Continue (`None`: any reason, as `OpenMW` `apps/openmw/mwgui/mainmenu.cpp` at 675146bd,
-/// "return" loads the newest save). Saves whose meta can't be read are skipped.
-pub fn newest_save(storage: &SaveStorage, config: &SaveConfig, reason: Option<SaveReason>) -> Option<PathBuf> {
+/// There is a save file of any world, readable or not: Continue and Load are offered.
+pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
     let fs = &*storage.0;
-    list_worlds(fs, &config.root, SaveMode::Single)
-        .into_iter()
-        .filter_map(|(_, dir): (u128, SlotDir)| dir.latest(fs, reason))
-        .filter_map(|e| e.meta.as_ref().ok().map(|m| ((m.wall_clock, e.sequence), e.path.clone())))
-        .max_by_key(|(t, _)| *t)
-        .map(|(_, path)| path)
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| !dir.list(fs).is_empty())
 }
 
 /// `A` started this frame.
@@ -745,9 +731,11 @@ fn started<A: InputAction>(actions: &Query<&ActionEvents, With<Action<A>>>) -> b
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn notices(
     mut saved: MessageReader<SaveDone>,
-    mut loaded: MessageReader<LoadDone>,
+    (mut asked, mut loaded): (MessageReader<LoadRequest>, MessageReader<LoadDone>),
+    mut quick: Local<bool>,
     unread: Option<Res<UnreadPlayer>>,
     localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
+    calendar: Option<Res<sf_calendar::CalendarView>>,
     mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
     for done in saved.read() {
@@ -763,17 +751,21 @@ fn notices(
             Err(e) => notice(toasts.as_deref_mut(), &format!("Save failed: {e}")),
         }
     }
+    if let Some(LoadRequest(source)) = asked.read().last() {
+        *quick = matches!(source, LoadSource::Latest(Some(SaveReason::Quick)) | LoadSource::Newest(Some(SaveReason::Quick)));
+    }
     for done in loaded.read() {
         match &done.0 {
             Ok(r) => {
                 info!("loaded {} (prepare {:?}, apply {:?})", r.path.display(), r.prepare, r.apply);
-                notice(toasts.as_deref_mut(), "Loaded");
+                let told = menu::fell_back(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), &r.passed_over, &r.meta);
+                notice(toasts.as_deref_mut(), told.as_deref().unwrap_or("Loaded"));
                 if unread.as_ref().is_some_and(|u| u.0.is_some()) {
                     let text = localizer.as_ref().map_or_else(|| UNREAD_TEXT.to_owned(), |l| l.0.format(UNREAD_TEXT, None).into_owned());
                     notice(toasts.as_deref_mut(), &text);
                 }
             }
-            Err(e) => notice(toasts.as_deref_mut(), &format!("Load failed: {e}")),
+            Err(e) => notice(toasts.as_deref_mut(), &menu::load_failed(localizer.as_ref().map(|l| &l.0), calendar.as_deref(), e, *quick)),
         }
     }
 }
@@ -793,6 +785,7 @@ mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
     use bevy_ecs::message::Messages;
+    use sf_save_bevy::sf_save::SaveMode;
     use mw_install::MorrowindInstall;
     use mw_rpg_bevy::dialogue::{LocalKey, RegionCell};
     use mw_rpg::NoSheets;
@@ -841,6 +834,66 @@ mod tests {
         app.update();
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
         loaded[0].0.as_ref().expect("loaded");
+    }
+
+    /// F9 in the running game with the newest quicksave damaged: the one before it is loaded and the player is told.
+    #[test]
+    fn quickload_goes_past_a_damaged_quicksave_and_says_so() {
+        let root = temp_root("quickload-damaged");
+        let mut app = bare_app(root.clone());
+        app.init_resource::<GameClock>().init_resource::<sf_ui_bevy::Toasts>().add_systems(Update, (keys, notices).chain());
+        app.world_mut().resource_mut::<GameClock>().now = sf_sky_bevy::GameInstant(1000);
+        save(&mut app);
+        let good = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        app.world_mut().resource_mut::<GameClock>().now = sf_sky_bevy::GameInstant(2000);
+        save(&mut app);
+        let newest = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        let mut bytes = std::fs::read(&newest).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&newest, bytes).unwrap();
+
+        let key = app.world_mut().spawn((Action::<QuickLoadAction>::new(), ActionEvents::START)).id();
+        app.update();
+        app.world_mut().despawn(key);
+        app.update();
+        let done: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        assert_eq!(done.len(), 1);
+        let report = done[0].0.as_ref().expect("the good one loads");
+        assert_eq!((&report.path, report.passed_over.len(), report.passed_over[0].path == newest), (&good, 1, true));
+        assert_eq!(app.world().resource::<GameClock>().now, sf_sky_bevy::GameInstant(1000));
+        let told: Vec<_> = app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect();
+        assert!(told.iter().any(|t| t == "saves-fell-back-damaged"), "{told:?}");
+        assert!(newest.is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What is missing is what was asked for: no quicksave though a manual save is there, and no save at all though every
+    /// damaged one is a quicksave.
+    #[test]
+    fn a_failed_load_names_what_was_asked_for() {
+        let root = temp_root("asked");
+        let mut app = bare_app(root.clone());
+        app.init_resource::<GameClock>().init_resource::<sf_ui_bevy::Toasts>().add_systems(Update, notices);
+        save(&mut app);
+        let quick = app.world().resource::<SaveSession>().last_path.clone().unwrap();
+        let manual = quick.with_file_name("000001-manual.sfsave");
+        let mut told = |source: LoadSource| {
+            app.insert_resource(sf_ui_bevy::Toasts::default());
+            app.world_mut().write_message(LoadRequest(source));
+            app.update();
+            app.update();
+            let toasts = app.world().resource::<sf_ui_bevy::Toasts>();
+            toasts.queue().visible().iter().map(|t| t.text.clone()).collect::<Vec<_>>()
+        };
+        let quicksave = Some(SaveReason::Quick);
+        std::fs::write(&quick, b"not a save").unwrap();
+        assert_eq!(told(LoadSource::Latest(quicksave)), ["saves-no-quick-loads"]);
+        assert_eq!(told(LoadSource::Latest(None)), ["saves-none-loads"]);
+        std::fs::rename(&quick, &manual).unwrap();
+        assert_eq!(told(LoadSource::Latest(quicksave)), ["saves-no-quick"]);
+        std::fs::remove_file(&manual).unwrap();
+        assert_eq!(told(LoadSource::Latest(None)), ["saves-none"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// D2: a door travel arrival asks for an autosave; a load's own move (`reload`) does not, even right

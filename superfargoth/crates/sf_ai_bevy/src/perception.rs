@@ -49,6 +49,10 @@ pub const NEAR_M: Def<f32> = gp(def!(float "ai.perception.near_m" = 3.0)
     .range(1.0, 200.0)
     .unit(Unit::Meters)
     .help("Full sight gain up to this distance, then linear to 0 at the range (never scaled by a profile)"));
+pub const KEEP_M: Def<f32> = gp(def!(float "ai.perception.keep_m" = 5.0)
+    .range(0.0, 50.0)
+    .unit(Unit::Meters)
+    .help("An alerted observer keeps contact with a target within this of where it last saw it, also behind its back (UE AutoSuccessRangeFromLastSeenLocation; walls block; 0 = off)"));
 pub const CENTRAL_HALF_DEG: Def<f32> = gp(def!(float "ai.perception.central_half_deg" = 30.0)
     .range(0.0, 180.0)
     .unit(Unit::Degrees)
@@ -258,6 +262,7 @@ pub const PERCEPTION_TUNABLES: &[&dyn AnyDef] = &[
     &SIGHT_RANGE_M,
     &LOSE_SIGHT_RANGE_M,
     &NEAR_M,
+    &KEEP_M,
     &CENTRAL_HALF_DEG,
     &PERIPHERAL_HALF_DEG,
     &PERIPHERAL_MUL,
@@ -345,6 +350,7 @@ pub fn add_perception_tunables(app: &mut App) {
     bind!(app, SIGHT_RANGE_M, |s, v| s.sight.sight_range_m = v);
     bind!(app, LOSE_SIGHT_RANGE_M, |s, v| s.sight.lose_sight_range_m = v);
     bind!(app, NEAR_M, |s, v| s.sight.near_m = v);
+    bind!(app, KEEP_M, |s, v| s.sight.keep_m = v);
     bind!(app, CENTRAL_HALF_DEG, |s, v| s.sight.central_half_deg = v);
     bind!(app, PERIPHERAL_HALF_DEG, |s, v| s.sight.peripheral_half_deg = v);
     bind!(app, PERIPHERAL_MUL, |s, v| s.sight.peripheral_mul = v);

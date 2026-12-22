@@ -255,6 +255,7 @@ impl Plugin for SfUiPlugin {
                     sync_machine_settings,
                 ),
             )
+            .add_systems(PreUpdate, settings::tick_setting_trial)
             .add_systems(PostUpdate, emit_setting_changes)
             .add_input_context::<UiScreenInput>()
             .configure_sets(

@@ -150,6 +150,29 @@ pub fn last_first_person_beast() -> Option<Arc<AnimAsset>> {
     }
 }
 
+/// Every creature model in the last bake with its graph and clips, loaded per call (empty, printed: no install or no bake).
+pub fn last_creatures() -> Vec<(String, AnimAsset)> {
+    let Some(baked) = bake() else { return Vec::new() };
+    let library = mw_bake::anim::AnimLibrary::new(baked.store.clone(), baked.manifest.clone());
+    let models: std::collections::BTreeSet<String> = baked
+        .manifest
+        .products
+        .keys()
+        .filter_map(|k| {
+            let k = k.to_string();
+            let (a, b) = (k.find("meshes/r/")?, k.find(".nif")?);
+            k.get(a..b + ".nif".len()).map(str::to_owned)
+        })
+        .collect();
+    models
+        .into_iter()
+        .filter_map(|m| {
+            let a = library.load(&m, mw_graphs::Template::Creature.path()).ok()?;
+            Some((m, AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
+        })
+        .collect()
+}
+
 type BodySlot = Arc<OnceLock<Option<Arc<AnimAsset>>>>;
 static BODIES: LazyLock<Mutex<BTreeMap<String, BodySlot>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 

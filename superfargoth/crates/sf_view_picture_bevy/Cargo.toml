@@ -1,0 +1,34 @@
+[package]
+name = "sf_view_picture_bevy"
+description = "A small picture of what the game's camera shows, without the UI, asked for by a caller and read back without a stall (save.md \"Pictures\")"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Thin (ARCHITECTURE §8b rule 6): one question, one pass, one answer. Who asks, and what for, is the host's.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_math = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+# `ui_pass`: the picture is taken before it.
+bevy_ui_render.workspace = true
+log.workspace = true
+# `GameView`: which cameras show the game.
+sf_view_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# Shader compile check (no GPU, no picture), as sf_atmos_bevy's.
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
+
+[lints]
+workspace = true

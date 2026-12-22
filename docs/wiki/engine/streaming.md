@@ -16,7 +16,8 @@ runs `drive_streaming` in `Update` (`lib.rs:130`). `Streaming::drive` (`stream.r
 marks assets done when models, far proxy and scene table are ready, with one settle frame before a spawn so mesh upload and
 instance extraction do not coincide (`stream.rs:592-630`); then runs `Despawn, Deactivate, Spawn, Upload, Activate`
 (`stream.rs:656`, `run_stage` `:956`) with ms budgets (bytes for `Upload`). Stages: `sf_world/src/scheduler.rs:67`. Level
-changes publish `CellLoaded`/`CellUnloaded` (`stream.rs:980`).
+changes publish `CellLoaded`/`CellUnloaded` (`stream.rs:980`). `Scheduler::level` drops only after a stage's last
+item; `whole_level` (which `covers`, the processing range, asks) drops with its first, so nothing simulates on a floor half gone.
 
 **Origin-shift guard.** While the floating origin is within 0.05 s of travel of a grid-cell change, plus 2 frames after one,
 the five main-thread stages wait, at most 6 frames in a row, never in burst mode (`stream.rs:54-58, 637, 702-709`): a shift

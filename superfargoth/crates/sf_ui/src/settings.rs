@@ -21,6 +21,16 @@
 //! before; [`SettingsStore::take_changes`] drains it as [`SettingChange`]s
 //! (`sf_ui_bevy` turns them into `SettingChanged` messages once per frame).
 //! A key changed and changed back before the drain reports nothing.
+//!
+//! **Trial** (`apply = Confirm`, menus.md §5): [`SettingsStore::begin_trial`] puts new values in
+//! force for the record's seconds; [`SettingsStore::keep`] makes them stay,
+//! [`SettingsStore::revert`] or the end of the countdown ([`SettingsStore::tick_trial`]) puts the
+//! old ones back. Until they are kept, the tables to save hold the old values, so a crash on a
+//! bad display mode starts the next run on the good one.
+//!
+//! **Options given while running** (`options_from`): the app feeds a list with
+//! [`SettingsStore::offer_options`]. Before that any text is accepted (the value of a file read
+//! before the window exists); from then on, only what is offered.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,7 +38,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 
 use crate::ids::{ModId, SettingKey};
-use crate::records::{SettingDef, SettingKind, SettingScope};
+use crate::records::{SettingApply, SettingDef, SettingKind, SettingScope};
 use crate::registry::{FRAMEWORK_MOD, UiRegistry};
 
 /// Volume buses on the framework's audio settings page, in menu order
@@ -199,11 +209,29 @@ pub enum MachineFileError {
     Parse { path: PathBuf, message: String },
 }
 
+/// One option of a list the app gives ([`SettingsStore::offer_options`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingOption {
+    /// The value stored.
+    pub id: String,
+    /// What the player reads, already localized by the app.
+    pub label: String,
+}
+
+/// Values in force until the player keeps them or the countdown ends.
+#[derive(Default)]
+struct Trial {
+    /// Per key on trial, the value to put back (and the one the files hold meanwhile).
+    old: IndexMap<SettingKey, SettingValue>,
+    seconds_left: f64,
+}
+
 struct Slot {
     owner: ModId,
     /// Key inside the owner's profile table.
     local: String,
     kind: SettingKind,
+    apply: SettingApply,
     scope: SettingScope,
     value: SettingValue,
 }
@@ -220,6 +248,7 @@ impl Slot {
             owner: d.owner.clone(),
             local,
             kind: d.def.kind.clone(),
+            apply: d.def.apply,
             scope: d.def.scope,
             value: default_of(&d.def.kind),
         }
@@ -241,6 +270,9 @@ pub struct SettingsStore {
     /// Keys written since the last [`Self::take_changes`], with their value
     /// before the first of those writes.
     changed: IndexMap<SettingKey, SettingValue>,
+    trial: Option<Trial>,
+    /// The lists of [`Self::offer_options`], by provider id.
+    offered: BTreeMap<String, Vec<SettingOption>>,
 }
 
 impl SettingsStore {
@@ -256,7 +288,120 @@ impl SettingsStore {
             unknown: BTreeMap::new(),
             machine_unknown: BTreeMap::new(),
             changed: IndexMap::new(),
+            trial: None,
+            offered: BTreeMap::new(),
         }
+    }
+
+    /// Gives the options of every choice whose `options_from` is `provider`, in list order
+    /// (after the record's own `options`); a later call replaces them (a monitor plugged in).
+    /// An empty list takes them away: nothing is known, so any value is accepted again. A
+    /// setting whose value is not offered goes to its default, except one on trial; the values
+    /// dropped are returned.
+    pub fn offer_options(
+        &mut self,
+        provider: &str,
+        options: Vec<SettingOption>,
+    ) -> Vec<SettingError> {
+        if options.is_empty() {
+            self.offered.remove(provider);
+            return Vec::new();
+        }
+        self.offered.insert(provider.to_owned(), options);
+        let mut errors = Vec::new();
+        for (key, slot) in &mut self.slots {
+            let on_trial = self.trial.as_ref().is_some_and(|t| t.old.contains_key(key));
+            if on_trial {
+                continue;
+            }
+            if let Err(e) = accept(&self.offered, key.as_str(), &slot.kind, slot.value.clone()) {
+                errors.push(e);
+                write(&mut self.changed, key, slot, default_of(&slot.kind));
+            }
+        }
+        errors
+    }
+
+    /// The options last given for `provider`; `None` before that.
+    pub fn offered(&self, provider: &str) -> Option<&[SettingOption]> {
+        self.offered.get(provider).map(Vec::as_slice)
+    }
+
+    /// Puts staged values in force together. When one of those that change is a `Confirm`
+    /// setting with a countdown, they all go on trial for the longest of the countdowns;
+    /// otherwise they are kept at once. Whether a trial runs. A refused value changes nothing.
+    pub fn begin_trial(
+        &mut self,
+        values: impl IntoIterator<Item = (String, SettingValue)>,
+    ) -> Result<bool, SettingError> {
+        let mut accepted = Vec::new();
+        for (key, value) in values {
+            let Some((at, _, slot)) = self.slots.get_full(key.as_str()) else {
+                return Err(SettingError::Unknown(key));
+            };
+            let value = accept(&self.offered, &key, &slot.kind, value)?;
+            if value != slot.value {
+                accepted.push((at, value));
+            }
+        }
+        let seconds = accepted
+            .iter()
+            .map(|(at, _)| match self.slots[*at].apply {
+                SettingApply::Confirm { keep_seconds } => keep_seconds,
+                SettingApply::Live | SettingApply::Restart => 0,
+            })
+            .max()
+            .unwrap_or(0);
+        if seconds > 0 {
+            self.trial.get_or_insert_default().seconds_left = f64::from(seconds);
+        }
+        for (at, value) in accepted {
+            let Some((key, slot)) = self.slots.get_index_mut(at) else {
+                continue;
+            };
+            if let Some(trial) = &mut self.trial {
+                trial
+                    .old
+                    .entry(key.clone())
+                    .or_insert_with(|| slot.value.clone());
+            }
+            write(&mut self.changed, key, slot, value);
+        }
+        Ok(self.trial.is_some())
+    }
+
+    /// Seconds until the values on trial are put back; `None` while none are.
+    pub fn trial_left(&self) -> Option<f64> {
+        self.trial.as_ref().map(|t| t.seconds_left)
+    }
+
+    /// Ends the trial with the new values, which the files hold from now on. Whether one ran.
+    pub fn keep(&mut self) -> bool {
+        self.trial.take().is_some()
+    }
+
+    /// Ends the trial with the old values back in force (a change like any other, so their
+    /// consumers apply them). Whether one ran.
+    pub fn revert(&mut self) -> bool {
+        let Some(trial) = self.trial.take() else {
+            return false;
+        };
+        for (key, old) in trial.old {
+            if let Some(slot) = self.slots.get_mut(&key) {
+                write(&mut self.changed, &key, slot, old);
+            }
+        }
+        true
+    }
+
+    /// Counts the trial down by `seconds` (real time: a paused game doesn't hold it) and
+    /// reverts it at 0. Whether it reverted.
+    pub fn tick_trial(&mut self, seconds: f64) -> bool {
+        let Some(trial) = &mut self.trial else {
+            return false;
+        };
+        trial.seconds_left -= seconds;
+        trial.seconds_left <= 0.0 && self.revert()
     }
 
     /// Adds the settings of `registry` this store has no slot for yet (registered after the
@@ -282,7 +427,7 @@ impl SettingsStore {
                 .and_then(|t| t.remove(&slot.local));
             if let Some(raw) = raw {
                 let result = match from_toml(&raw) {
-                    Some(v) => coerce(d.id.as_str(), &slot.kind, v),
+                    Some(v) => accept(&self.offered, d.id.as_str(), &slot.kind, v),
                     None => Err(SettingError::WrongType {
                         key: d.id.0.clone(),
                         expected: expected(&slot.kind),
@@ -357,7 +502,7 @@ impl SettingsStore {
             .get_full_mut(key)
             .map(|(_, k, s)| (k, s))
             .ok_or_else(|| SettingError::Unknown(key.to_owned()))?;
-        let value = coerce(key.as_str(), &slot.kind, value)?;
+        let value = accept(&self.offered, key.as_str(), &slot.kind, value)?;
         write(&mut self.changed, key, slot, value);
         Ok(&slot.value)
     }
@@ -406,7 +551,7 @@ impl SettingsStore {
                     continue;
                 }
                 let result = match from_toml(raw) {
-                    Some(v) => coerce(key.as_str(), &slot.kind, v),
+                    Some(v) => accept(&self.offered, key.as_str(), &slot.kind, v),
                     None => Err(SettingError::WrongType {
                         key: key.0.clone(),
                         expected: expected(&slot.kind),
@@ -416,9 +561,14 @@ impl SettingsStore {
                     errors.push(e);
                     default_of(&slot.kind)
                 });
+                // The file's value is the kept one.
+                if let Some(trial) = &mut self.trial {
+                    trial.old.shift_remove(key);
+                }
                 write(&mut self.changed, key, slot, value);
             }
         }
+        self.trial.take_if(|t| t.old.is_empty());
         if machine {
             self.machine_unknown = unknown;
         } else {
@@ -467,8 +617,12 @@ impl SettingsStore {
         self.machine_unknown.clear();
         for (key, slot) in self.slots.iter_mut().filter(|(_, s)| s.machine()) {
             let value = default_of(&slot.kind);
+            if let Some(trial) = &mut self.trial {
+                trial.old.shift_remove(key);
+            }
             write(&mut self.changed, key, slot, value);
         }
+        self.trial.take_if(|t| t.old.is_empty());
     }
 
     /// The machine file's tables: `Machine` values that differ from their
@@ -512,21 +666,22 @@ impl SettingsStore {
         self.tables(false)
     }
 
-    /// Non-default values of one storage's settings plus its unknown entries.
+    /// Non-default values of one storage's settings plus its unknown entries. A key on trial
+    /// counts at the value it had before.
     fn tables(&self, machine: bool) -> BTreeMap<String, toml::Table> {
         let mut out = if machine {
             self.machine_unknown.clone()
         } else {
             self.unknown.clone()
         };
-        for slot in self
-            .slots
-            .values()
-            .filter(|s| s.machine() == machine && s.value != default_of(&s.kind))
-        {
-            out.entry(slot.owner.0.clone())
-                .or_default()
-                .insert(slot.local.clone(), to_toml(&slot.value));
+        for (key, slot) in self.slots.iter().filter(|(_, s)| s.machine() == machine) {
+            let on_trial = self.trial.as_ref().and_then(|t| t.old.get(key));
+            let value = on_trial.unwrap_or(&slot.value);
+            if *value != default_of(&slot.kind) {
+                out.entry(slot.owner.0.clone())
+                    .or_default()
+                    .insert(slot.local.clone(), to_toml(value));
+            }
         }
         out
     }
@@ -580,6 +735,36 @@ fn expected(kind: &SettingKind) -> &'static str {
     }
 }
 
+/// [`coerce`], then for a choice with `options_from`: once the app has given that list, only
+/// what it or the record offers (the record's default always).
+fn accept(
+    offered: &BTreeMap<String, Vec<SettingOption>>,
+    key: &str,
+    kind: &SettingKind,
+    value: SettingValue,
+) -> Result<SettingValue, SettingError> {
+    let value = coerce(key, kind, value)?;
+    if let SettingKind::Choice {
+        default,
+        options,
+        options_from: Some(from),
+    } = kind
+        && let SettingValue::Text(id) = &value
+        && let Some(list) = offered.get(from)
+        && id != default
+        && !options.contains(id)
+        && !list.iter().any(|o| o.id == *id)
+    {
+        return Err(SettingError::NotAnOption {
+            key: key.to_owned(),
+            value: id.clone(),
+        });
+    }
+    Ok(value)
+}
+
+/// `value` as `kind` stores it. A choice with `options_from` takes any text here: its list is
+/// only known to a running store ([`accept`]).
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub(crate) fn coerce(
     key: &str,
@@ -628,8 +813,15 @@ pub(crate) fn coerce(
             }
             Ok(SettingValue::Float(x))
         }
-        (SettingKind::Choice { options, .. }, SettingValue::Text(s)) => {
-            if options.contains(&s) {
+        (
+            SettingKind::Choice {
+                options,
+                options_from,
+                ..
+            },
+            SettingValue::Text(s),
+        ) => {
+            if options_from.is_some() || options.contains(&s) {
                 Ok(SettingValue::Text(s))
             } else {
                 Err(SettingError::NotAnOption {

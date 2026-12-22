@@ -116,6 +116,12 @@ set-audio-movie-muted-desc = Silences the intro and other videos.
 ## The options screen's description pane (sf_ui_screens `ScreenLabels`; pause_menu.rs).
 options-restart = Applies after restart
 options-default = Default
+## Settings that wait for Apply: the footer's buttons, leaving without applying, the countdown after Apply.
+options-apply = Apply
+options-revert = Revert
+options-confirm-leave = You have changes that are not applied. Leave without them?
+options-confirm-keep = Keep these settings? Reverting in { $seconds } s
+options-keep = Keep
 
 ## The interface page: the intro videos choice (sf_ui `INTRO_VIDEOS_KEY`; options `-<id>`).
 set-page-interface = Interface
@@ -257,6 +263,22 @@ saves-reason-exit = Exit save
 saves-reason-guestleft = Guest left
 saves-untitled = Save { $n }
 saves-damaged = Damaged save
+saves-newer = Save from a newer version
+saves-reason-manual = Save
+saves-name = { $place } ({ $date })
+saves-name-unread = { $kind } { $n }
+## A save that does not load: gone past for an older one, offered another for, or refused.
+saves-fell-back-damaged = Your newest save is damaged: { $name }. Loaded instead: { $instead }.
+saves-fell-back-newer = Your newest save was made by a newer version of the game: { $name }. Loaded instead: { $instead }.
+saves-fell-back-other = Your newest save can't be loaded: { $name }. Loaded instead: { $instead }.
+saves-none = There is no save to load.
+saves-no-quick = There is no quicksave to load.
+saves-none-loads = None of your saves can be loaded. The newest is { $name }. Nothing was deleted.
+saves-no-quick-loads = Your quicksaves can't be loaded. Choose another save from the menu.
+saves-load-instead = This save is damaged. Load { $instead } instead?
+saves-refused-damaged = This save is damaged, and there is no other one to load in its place.
+saves-refused-newer = This save was made by a newer version of the game. Update the game to load it.
+saves-refused-other = This save can't be loaded: { $error }
 saves-default-name = Day { $day } - { $date } { $month } { $hour } { $half }
 saves-am = a.m.
 saves-pm = p.m.

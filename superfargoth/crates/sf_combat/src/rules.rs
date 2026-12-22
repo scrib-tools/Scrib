@@ -104,6 +104,10 @@ pub struct Contact {
     pub direction: Vec3,
     pub side: Side,
     pub defender_state: DefenderState,
+    /// The swing's own chance, `0..1` ([`swing_luck`]): one number per swing, the same for every defender, hit row and
+    /// peer. For rules that deal damage inside a range; [`StandardRules`] ignores it.
+    #[serde(default)]
+    pub luck: f32,
 }
 
 /// What a contact does.
@@ -277,6 +281,17 @@ pub fn roll(seed: u64, character: CharacterId, tick: Tick) -> u32 {
     #[allow(clippy::cast_possible_truncation)]
     let r = (x >> 32) as u32;
     r
+}
+
+/// Salt of the swings' luck stream.
+const SALT_LUCK: u64 = 0x6c75_636b;
+
+/// [`Contact::luck`]: `0..1` (even) from the attacker and the tick its move started.
+#[must_use]
+pub fn swing_luck(attacker: CharacterId, started: Tick) -> f32 {
+    #[allow(clippy::cast_possible_truncation)]
+    let luck = (f64::from(roll(SALT_LUCK, attacker, started)) / f64::from(u32::MAX)) as f32;
+    luck
 }
 
 #[cfg(test)]

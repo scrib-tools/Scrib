@@ -164,6 +164,13 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     set(&mut labels.confirm_main_menu, "pause-confirm-main-menu");
     set(&mut labels.restart, "options-restart");
     set(&mut labels.default, "options-default");
+    set(&mut labels.apply, "options-apply");
+    set(&mut labels.revert, "options-revert");
+    set(&mut labels.confirm_leave, "options-confirm-leave");
+    set(&mut labels.keep, "options-keep");
+    if let Some(t) = localizer.0.template("options-confirm-keep", &["seconds"]) {
+        labels.confirm_keep = t;
+    }
     if let Some(t) = localizer.0.template("dialogue-interjection", &["skill", "text"]) {
         labels.interjection = t;
     }
@@ -856,7 +863,7 @@ pub(crate) mod tests {
             assert_eq!(last != manual, release);
             assert_eq!(last.to_string_lossy().ends_with("-exit.sfsave"), release);
             let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
-            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(last), "Continue's save");
+            assert_eq!(newest_file(storage, config), Some(last), "Continue's save");
             assert_eq!(app.world().resource::<SaveSession>().sequence, 1 + u64::from(release), "one save");
             assert_eq!(phase(&app) == AppPhase::Frontend, n == 0);
             assert_eq!(app.should_exit().is_some(), n != 0);
@@ -906,7 +913,7 @@ pub(crate) mod tests {
             assert!(!app.world().resource::<SaveGate>().is_blocked());
             assert_eq!(std::fs::read_dir(manual.parent().unwrap()).unwrap().count(), 1, "no new file");
             let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
-            assert_eq!(mw_saves_bevy::newest_save(storage, config, None), Some(manual), "Continue's save");
+            assert_eq!(newest_file(storage, config), Some(manual), "Continue's save");
             let told = app.world().resource::<UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
             assert_eq!(format!("{:?}", app.world().resource::<Toasts>().queue()).contains(&told), on);
             let _ = std::fs::remove_dir_all(&root);
@@ -976,7 +983,7 @@ pub(crate) mod tests {
 
     /// Player death, "reach": the player's death (what the sparring kit's "Next hit on me is lethal" ends in, proved in
     /// `mw_player_bevy` `the_armed_lethal_blow_kills_the_player_and_is_not_refilled`) brings up the death screen over the
-    /// game's real host; with a save it offers Load most recent save, which sends the load; no save: the entry is absent.
+    /// game's real host; with a save it offers Load most recent save, which loads the newest one that is not damaged; no save: the entry is absent.
     #[test]
     fn a_dead_player_reaches_the_death_screen_and_loads_the_most_recent_save() {
         use bevy::ecs::message::Messages;
@@ -1003,6 +1010,14 @@ pub(crate) mod tests {
         assert_eq!(*app.world().resource::<DeathTiming>(), DeathTiming { beat_s: 0.0, fade_s: 0.0 }, "the tunables are the knob");
         app.world_mut().write_message(SaveRequest::slot(sf_save_bevy::sf_save::SaveReason::Manual));
         frames(&mut app, 3);
+        let good = app.world().resource::<sf_save_bevy::SaveSession>().last_path.clone().expect("saved");
+        // A newer one, damaged behind a header that still reads.
+        app.world_mut().write_message(SaveRequest::quick());
+        frames(&mut app, 3);
+        let damaged = app.world().resource::<sf_save_bevy::SaveSession>().last_path.clone().expect("saved");
+        let mut bytes = std::fs::read(&damaged).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&damaged, bytes).unwrap();
         let fighter = Fighter {
             id: sf_action::CharacterId(1),
             moveset: sf_action::MovesetKey::of("test"),
@@ -1030,8 +1045,16 @@ pub(crate) mod tests {
         app.update();
         app.update();
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
-        assert!(loaded.iter().any(|d| d.0.is_ok()), "the most recent save was loaded: {loaded:?}");
+        let report = loaded.iter().find_map(|d| d.0.as_ref().ok()).unwrap_or_else(|| panic!("the most recent save that loads: {loaded:?}"));
+        assert_eq!((&report.path, &report.passed_over[0].path), (&good, &damaged));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The newest save of any world: Continue's first pick.
+    fn newest_file(storage: &sf_save_bevy::SaveStorage, config: &sf_save_bevy::SaveConfig) -> Option<std::path::PathBuf> {
+        use sf_save_bevy::sf_save::{list_worlds, newest_first};
+        let fs = &*storage.0;
+        newest_first(fs, list_worlds(fs, &config.root, config.mode).into_iter().map(|(_, d)| d)).into_iter().next().map(|e| e.path)
     }
 
     /// The open save/load screen.
@@ -1110,7 +1133,7 @@ pub(crate) mod tests {
 
         // Load it: done, the menus close and the game runs.
         choose(&mut app, SaveLoadChoice::Load("000001-manual.sfsave".into()));
-        app.update();
+        frames(&mut app, 2); // checked, then loaded
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].0.as_ref().expect("loaded").path, file);
