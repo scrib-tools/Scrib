@@ -49,6 +49,8 @@ use mw_walkers_bevy::physics::PhysicsHooked;
 use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS};
 use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
+use sf_scenekit_bevy::KitAppExt;
+use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, gate};
 use sf_tunables_bevy::Tunables;
 use sf_worldgen::standin::StandinLook;
@@ -96,6 +98,10 @@ const REPORT_EVERY_S: u64 = 5;
 /// A provider and its cumulative per-level timing summary.
 pub type WorldgenTiles = (Arc<dyn TerrainTiles>, Arc<dyn Fn() -> String + Send + Sync>);
 
+/// The panel readout of [`WorldgenContent::about`] (a kit row's `action`).
+// tunables: const (format: the readout's id)
+pub const WORLD_READOUT: &str = "worldgen.world";
+
 /// What the viewer needs to show a generated world.
 pub struct WorldgenSetup {
     /// The terrain tiles (for the exterior worldspace).
@@ -133,6 +139,8 @@ pub struct WorldgenContent {
     /// The look of every plant model without a mesh of its own (`standin/<species>`); with any, `add` registers the
     /// stand-ins' spawners and the gates of the scatter layers.
     pub standins: HashMap<VfsPath, StandinLook>,
+    /// The world in one line (seed, counts), for a scene panel's readout ([`WORLD_READOUT`]); empty: none.
+    pub about: String,
 }
 
 impl WorldgenContent {
@@ -286,6 +294,10 @@ pub(crate) fn add(app: &mut App, ext: &WorldspaceId, setup: &WorldgenSetup, stor
             mw_walkers_bevy::physics::add_rock_shapes(app, libs.clone());
             app.insert_resource(RockLibrarySource(libs))
                 .add_systems(Startup, register_rock_spawner.after(crate::exterior::SpawnersSetup));
+        }
+        if !c.about.is_empty() {
+            let about = c.about.clone();
+            app.kit_value(WORLD_READOUT, move |_| Some(KitValue::Text(about.clone())));
         }
         if !c.standins.is_empty() {
             add_standins(app, c.standins.clone());

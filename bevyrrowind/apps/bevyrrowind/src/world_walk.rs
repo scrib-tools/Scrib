@@ -57,7 +57,8 @@ pub(crate) fn own_scatter(
         out.dropped,
         began.elapsed().as_secs_f32()
     );
-    Some(WorldgenContent { extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })
+    let about = format!("seed {seed}: {}", counts.join(", "));
+    Some(WorldgenContent { about, extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -107,6 +108,7 @@ mod tests {
         let roomy = Params { start_clear_m: prm.start_clear_m + 60.0, ..prm };
         let libs = Arc::new(libs());
         let content = own_scatter(&dir, &shown, Some([x, y]), &prm, Some(libs.clone())).expect("content");
+        assert!(content.about.starts_with("seed 5: rocks "), "{}", content.about);
         assert!(content.placements.is_empty() && content.extra.len() == 4 && content.extra.iter().all(|(_, l)| !l.is_empty()));
         let models = content.all().filter_map(|p| p.model.as_ref());
         let plants: Vec<_> = models.filter(|m| m.as_str().starts_with(sf_worldgen::standin::PREFIX)).collect();
