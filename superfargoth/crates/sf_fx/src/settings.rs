@@ -1,0 +1,52 @@
+//! What the host binds: the particle effects' tunables.
+
+use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
+
+/// `fx.enabled`.
+pub const FX_ENABLED: Def<bool> = def!(bool "fx.enabled" = false)
+    .help("Particle effects from the effect files (off until the owner passed their look and their cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.amount`.
+pub const FX_AMOUNT: Def<f32> = def!(float "fx.amount" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("Particle effects: how many particles, times what each file says")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.distance_scale`.
+pub const FX_DISTANCE_SCALE: Def<f32> = def!(float "fx.distance_scale" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("Particle effects: how far away they still start, times what each file says")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.max_instances`.
+pub const FX_MAX_INSTANCES: Def<i64> = def!(int "fx.max_instances" = 64)
+    .range(0, 1024)
+    .unit(Unit::Count)
+    .help("Particle effects: the most emitters at once (past it the smallest and farthest go)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.max_particles`.
+pub const FX_MAX_PARTICLES: Def<i64> = def!(int "fx.max_particles" = 20000)
+    .range(0, 1_000_000)
+    .unit(Unit::Count)
+    .help("Particle effects: the most particles at once (past it the smallest and farthest effects go)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.anchor_reach_m`.
+pub const FX_ANCHOR_REACH_M: Def<f32> = def!(float "fx.anchor_reach_m" = 500.0)
+    .range(10.0, 4000.0)
+    .unit(Unit::Meters)
+    .help("Particle effects: how far one that follows something goes before it counts from a new place (exactness against a new instance)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// This crate's tunables.
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M];

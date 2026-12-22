@@ -1,6 +1,6 @@
 # Particle effects from text files (CHAIN-2b)
 
-Design 2026-12-22, nothing built. (D) = decided by the agents, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
+Design 2026-12-22; built: `sf_fx`. (D) = decided by the agents, owner to confirm. `H/` = `bevy_hanabi-0.20.0/src/`, `W/` =
 `sf_water_fx_bevy/src/`, `R/` = `mw_rpg_bevy/src/cast/`. Presentation only: gameplay never
 reads it; clients play it from events.
 
@@ -20,7 +20,7 @@ reads it; clients play it from events.
 ```ron
 [define(kind: "sf.fx.effect", id: "ember_puff", value: (max_distance_m: 60, emitters: [(
   spawn: Burst(40), // Rate(per_s) | PerMetre(n)
-  shape: Cone(radius: 0.1, angle_deg: 35), // Point | Sphere(radius) | Disc(radius) | Box(half); +Y = dir
+  shape: Cone(radius: 0.1, angle_deg: 35), // Point | Sphere(radius: r) | Disc(radius: r) | Box(half: (x, y, z)); +Y = dir
   speed: (1.0, 4.0), life_s: (0.4, 0.9), gravity: 0.3, drag: 1.5, wind: 0.0,
   size_m: [(0.0, 0.06), (1.0, 0.0)], // (life 0-1, value), up to 4 keys
   color: [(0.0, (1.0, 0.8, 0.4, 1.0)), (1.0, (0.9, 0.2, 0.0, 0.0))], // linear
@@ -31,12 +31,12 @@ reads it; clients play it from events.
 )]))]
 ```
 - `deny_unknown_fields`: a wrong record is an error at its line, the rest applies (`sf_mods/src/native.rs:14`). `EffectDef::check`
-  refuses NaN, negatives, no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A faulty reload keeps the last good one.
+  refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A faulty reload keeps the last good one.
 - Numbers are effect properties; only blend, light, facing, texture and capacity class (64, 512, 4096) pick an `EffectAsset`: a new
   file rarely compiles a shader. Round soft edge, no depth fade (D: only if a look asks).
 
 ## Crates
-- `sf_fx` (Bevy-free): `EffectDef`, `Emission::tick(dt, moved_m)`, `Budget`, `register_kinds`, `TUNABLES`. `sf_fx_bevy`: `FxPlugin`, pool, shaders.
+- `sf_fx` (Bevy-free): `EffectDef`, `Emission::tick(def, amount, dt, moved_m)`, `Budget`, `Library`, `register_kinds`, `TUNABLES`. `sf_fx_bevy`: `FxPlugin`, pool, shaders.
 - **Shared light** moves to `sf_render_order_bevy/src/light.rs` (it holds the fog): `light_of` (`W/lib.rs:168`); from `sf_water_bevy`
   (re-exported there) `LightItem`, `light_pairs` (`caustics.rs:478`), `view_ambient`, `WaterLightTransmittance`.
 - **Shared fog**: the fog lines of `drops_vertex` and `mist_fragment` become `fog_point.wgsl`, `fog_pixel.wgsl` in `sf_fx_bevy`, on

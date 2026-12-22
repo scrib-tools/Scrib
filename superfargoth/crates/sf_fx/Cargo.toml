@@ -1,0 +1,19 @@
+[package]
+name = "sf_fx"
+description = "Bevy-free particle effects as data for superfargoth: the effect record, when its particles are born, what gives way over budget (particles.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+sf_records.workspace = true
+sf_tunables.workspace = true
+
+[lints]
+workspace = true

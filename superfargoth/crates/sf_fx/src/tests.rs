@@ -1,0 +1,176 @@
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+
+use super::*;
+
+/// The example of `particles.md`, word for word.
+const EXAMPLE: &str = r#"[define(kind: "sf.fx.effect", id: "ember_puff", value: (max_distance_m: 60, emitters: [(
+  spawn: Burst(40), // Rate(per_s) | PerMetre(n)
+  shape: Cone(radius: 0.1, angle_deg: 35), // Point | Sphere(radius: r) | Disc(radius: r) | Box(half: (x, y, z)); +Y = dir
+  speed: (1.0, 4.0), life_s: (0.4, 0.9), gravity: 0.3, drag: 1.5, wind: 0.0,
+  size_m: [(0.0, 0.06), (1.0, 0.0)], // (life 0-1, value), up to 4 keys
+  color: [(0.0, (1.0, 0.8, 0.4, 1.0)), (1.0, (0.9, 0.2, 0.0, 0.0))], // linear
+  blend: Add, // Blend
+  light: Glow(nits: 600, on_screen: 1.0), // Lit; emitters.md
+  facing: Velocity, stretch_s: 0.02, // Camera
+  texture: None, capacity: 64, inherit_tint: true, inherit_size: true,
+)]))]"#;
+
+fn read(texts: &[&str]) -> (RecordDb, Vec<String>) {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let mut errors = Vec::new();
+    for text in texts {
+        errors.extend(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors.iter().map(ToString::to_string));
+    }
+    (db, errors)
+}
+
+fn example() -> EffectDef {
+    read(&[EXAMPLE]).0.get::<EffectDef>(&RecordId::new("ember_puff")).unwrap().clone()
+}
+
+fn emitter(spawn: Spawn) -> EmitterDef {
+    EmitterDef { spawn, ..example().emitters.remove(0) }
+}
+
+#[test]
+#[allow(clippy::float_cmp)] // read as written
+fn example_reads() {
+    let (db, errors) = read(&[EXAMPLE]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut library = Library::default();
+    assert_eq!(library.refill(&db), Vec::<String>::new());
+    let def = library.get(&RecordId::new("Ember_Puff")).unwrap();
+    let e = &def.emitters[0];
+    assert_eq!((def.max_distance_m, e.spawn, e.shape), (60.0, Spawn::Burst(40), Shape::Cone { radius: 0.1, angle_deg: 35.0 }));
+    assert_eq!((e.color.len(), e.color[1].1), (2, [0.9, 0.2, 0.0, 0.0]));
+    assert_eq!((e.blend, e.light, e.facing, e.texture.as_deref()), (Blend::Add, Light::Glow { nits: 600.0, on_screen: 1.0 }, Facing::Velocity, None));
+    assert!(def.ends() && e.most() == 40);
+
+    // The least a file can say, the other shapes, a picture; and a patch from another file.
+    let short = r#"[
+        define(kind: "sf.fx.effect", id: "made_up_dust", value: (emitters: [
+            (spawn: Rate(20), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))]),
+            (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png"),
+        ])),
+        patch(kind: "sf.fx.effect", id: "ember_puff", set: { "max_distance_m": 25.0 }),
+    ]"#;
+    let (db, errors) = read(&[EXAMPLE, short]);
+    assert!(errors.is_empty(), "{errors:?}");
+    library.refill(&db);
+    let dust = library.get(&RecordId::new("made_up_dust")).unwrap();
+    assert_eq!((dust.emitters[0].light, dust.emitters[0].shape, dust.emitters[0].most()), (Light::Lit, Shape::Point, 40));
+    assert_eq!((dust.emitters[1].shape, dust.emitters[1].texture.as_deref()), (Shape::Box { half: [1.0, 2.0, 3.0] }, Some("fx/puff.png")));
+    assert!(!dust.ends());
+    assert_eq!(library.get(&RecordId::new("ember_puff")).unwrap().max_distance_m, 25.0);
+}
+
+#[test]
+fn bad_values_are_refused() {
+    let refused = |change: &dyn Fn(&mut EffectDef), says: &str| {
+        let mut def = example();
+        change(&mut def);
+        let why = def.check().expect_err(says);
+        assert!(why.contains(says), "{why} for {says}");
+    };
+    assert_eq!(example().check(), Ok(()));
+    refused(&|d| d.emitters.clear(), "no emitters");
+    refused(&|d| d.max_distance_m = f32::NAN, "max_distance_m");
+    refused(&|d| d.emitters[0].drag = -1.0, "drag");
+    refused(&|d| d.emitters[0].gravity = f32::NAN, "gravity");
+    refused(&|d| d.emitters[0].life_s = (0.0, 0.0), "life_s");
+    refused(&|d| d.emitters[0].speed = (3.0, 1.0), "speed");
+    refused(&|d| d.emitters[0].size_m = vec![(0.0, 1.0); 5], "5 keys");
+    refused(&|d| d.emitters[0].color.clear(), "0 keys");
+    refused(&|d| d.emitters[0].color[0].1[2] = f32::INFINITY, "color");
+    refused(&|d| d.emitters[0].size_m = vec![(0.6, 1.0), (0.2, 1.0)], "rise");
+    refused(&|d| d.emitters[0].capacity = 4097, "capacity");
+    refused(&|d| d.emitters[0].capacity = 8, "does not fit");
+    refused(&|d| d.emitters[0].spawn = Spawn::Rate(0.0), "above 0");
+    refused(&|d| d.emitters[0].shape = Shape::Cone { radius: 0.0, angle_deg: 200.0 }, "180");
+    refused(&|d| d.emitters[0].light = Light::Glow { nits: -5.0, on_screen: 0.0 }, "nits");
+    // Smoke rises.
+    let mut up = example();
+    up.emitters[0].gravity = -0.2;
+    assert_eq!(up.check(), Ok(()));
+
+    // A word nobody knows is an error at its line; the rest of the file applies.
+    let (db, errors) = read(&[&format!("{}, {}", EXAMPLE.strip_suffix(']').unwrap(), EXAMPLE.strip_prefix('[').unwrap().replace("ember_puff", "other").replace("drag", "dragg"))]);
+    assert_eq!((errors.len(), db.len::<EffectDef>()), (1, 1), "{errors:?}");
+    assert!(errors[0].contains("dragg"), "{errors:?}");
+
+    // One that goes bad keeps its last good self, one that was never good is not there, one that is gone is gone.
+    let mut library = Library::default();
+    library.refill(&read(&[EXAMPLE]).0);
+    let good = library.clone();
+    let bad = EXAMPLE.replace("drag: 1.5", "drag: -1.5");
+    let said = library.refill(&read(&[&bad, &bad.replace("ember_puff", "never_good")]).0);
+    assert_eq!((said.len(), &library), (2, &good), "{said:?}");
+    library.refill(&read(&[]).0);
+    assert!(library.is_empty());
+}
+
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn per_metre_ignores_frame_rate() {
+    let def = EmitterDef { life_s: (0.1, 0.2), capacity: 4096, ..emitter(Spawn::PerMetre(7.0)) };
+    let born = |hz: u32| {
+        let mut emission = Emission::default();
+        // 3 s at 12 m/s.
+        (0..3 * hz).map(|_| emission.tick(&def, 1.0, 1.0 / hz as f32, 12.0 / hz as f32)).sum::<u32>()
+    };
+    for hz in [20, 60, 144, 1000] {
+        assert!(born(hz).abs_diff(252) <= 1, "{hz} Hz: {}", born(hz));
+    }
+    // Standing still there is none; by the second it comes all the same.
+    let mut still = Emission::default();
+    assert_eq!((0..100).map(|_| still.tick(&def, 1.0, 0.1, 0.0)).sum::<u32>(), 0);
+    let mut by_time = Emission::default();
+    let rate = EmitterDef { spawn: Spawn::Rate(30.0), ..def };
+    assert!((0..100).map(|_| by_time.tick(&rate, 2.0, 0.1, 0.0)).sum::<u32>().abs_diff(600) <= 1);
+}
+
+#[test]
+fn a_burst_goes_off_once_and_nothing_passes_its_capacity() {
+    let def = emitter(Spawn::Burst(40));
+    let mut burst = Emission::default();
+    assert!(!burst.is_over(def.spawn));
+    assert_eq!((burst.tick(&def, 0.5, 0.016, 0.0), burst.tick(&def, 0.5, 0.016, 0.0)), (20, 0));
+    assert!(burst.is_over(def.spawn) && burst.alive() == 20);
+    burst.age(0.8);
+    assert_eq!(burst.alive(), 20, "the longest life is 0.9 s");
+    burst.age(0.1);
+    assert_eq!(burst.alive(), 0);
+    // More than the record says never means more than it has room for.
+    assert_eq!(Emission::default().tick(&def, 4.0, 0.016, 0.0), 64);
+    let full = EmitterDef { capacity: 10, ..emitter(Spawn::Rate(1000.0)) };
+    let mut emission = Emission::default();
+    for _ in 0..200 {
+        emission.tick(&full, 1.0, 0.01, 0.0);
+        assert!(emission.alive() <= 10);
+    }
+    assert!(emission.alive() > 0);
+}
+
+#[test]
+fn budget_drops_far_small_old() {
+    let load = |size_m, distance_m, age_s, particles| Load { size_m, distance_m, age_s, particles };
+    let running = [load(1.0, 10.0, 0.0, 100), load(1.0, 50.0, 0.0, 100), load(0.1, 10.0, 0.0, 100), load(1.0, 10.0, 5.0, 100)];
+    let over = |instances, particles| Budget { instances, particles }.over(&running);
+    assert_eq!(over(4, 400), Vec::<usize>::new());
+    // Small, then far, then of two equals the old one.
+    assert_eq!(over(1, 400), [2, 1, 3]);
+    assert_eq!(over(4, 250), [2, 1]);
+    assert_eq!(over(0, 400).len(), 4);
+    assert_eq!(Budget { instances: 1, particles: 1 }.over(&[load(1.0, 0.0, 0.0, 1)]), Vec::<usize>::new(), "right at the eye");
+}
+
+/// What the drawing asks for its bounds: with and without drag they meet.
+#[test]
+fn how_far_a_particle_gets() {
+    let e = |drag| EmitterDef { drag, speed: (0.0, 10.0), life_s: (1.0, 2.0), gravity: 1.0, ..emitter(Spawn::Burst(1)) };
+    assert!((e(0.0).flies_m() - 20.0).abs() < 1e-3 && (e(0.0).falls_m() - 19.62).abs() < 1e-3);
+    assert!((e(0.006).falls_m() - e(0.004).falls_m()).abs() < 0.1, "no step where the form changes");
+    assert!(e(2.0).flies_m() < 5.0 && e(2.0).falls_m() < 9.81);
+}

@@ -248,6 +248,7 @@ sf_diag_bevy = { path = "superfargoth/crates/sf_diag_bevy", version = "0.1.0", f
 sf_effects = { path = "superfargoth/crates/sf_effects", version = "0.1.0" }
 sf_emitters = { path = "superfargoth/crates/sf_emitters", version = "0.1.0" }
 sf_effects_bevy = { path = "superfargoth/crates/sf_effects_bevy", version = "0.1.0" }
+sf_fx = { path = "superfargoth/crates/sf_fx", version = "0.1.0" }
 sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }

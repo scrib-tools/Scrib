@@ -8956,6 +8956,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_fx"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sf_records",
+ "sf_tunables",
+]
+
+[[package]]
 name = "sf_gi"
 version = "0.1.0"
 dependencies = [
