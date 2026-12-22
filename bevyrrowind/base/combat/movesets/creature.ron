@@ -4,6 +4,7 @@
 // keys (`mw_combat::windows::cook_creature_attack`). The brain starts a move by pressing its first class, so each
 // attack has its own entry class. `root_scale: 1`: the lunge travels. The strike volume is a zero-length segment on the
 // socket of the joint that moves furthest toward the hit (`sf_combat_bevy::strike_joint`: bite = head, claw = forelimb).
+// A hit's `kind` names the attack range of the creature's record it deals (`attack1`..`attack3`, `mw_combat::modern`).
 (
     id: "creature",
     rig: "creature",
@@ -13,17 +14,17 @@
         "attack1": (
             category: Attack, classes: [Light], from: [Any], rank: 10,
             slots: ["Attack1"], root_scale: 1.0,
-            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Small, stop: 0.05)],
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "attack1", tier: Small, stop: 0.05)],
         ),
         "attack2": (
             category: Attack, classes: [Heavy], from: [Any], rank: 10,
             slots: ["Attack2"], root_scale: 1.0,
-            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Medium, stop: 0.07)],
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "attack2", tier: Medium, stop: 0.07)],
         ),
         "attack3": (
             category: Attack, classes: [Offhand], from: [Any], rank: 10,
             slots: ["Attack3"], root_scale: 1.0,
-            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Medium, stop: 0.07)],
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "attack3", tier: Medium, stop: 0.07)],
         ),
     },
     reactions: {

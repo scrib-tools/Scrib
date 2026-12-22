@@ -5,7 +5,8 @@
 //! - **Physical damage**: `max[swing] × condition × str_term × skill_term × mv × strength`. `swing` is the
 //!   hit row's `kind` (chop / slash / thrust) when the weapon offers it (its max ≥ [`DIR_MIN_FRAC`] × the
 //!   best max), else the weapon's best ("always use best attack" as a rule). The max, not a roll: modern
-//!   has no hit roll. Without the attacker's stats, the fighter's `offense.attack` as in `StandardRules`.
+//!   has no hit roll. A creature's own attack (a hit row of `kind` `attack1`..`attack3`) deals that range's max of its
+//!   record, no Strength or skill term ([`NaturalAttacks`]). Without the attacker's stats, the fighter's `offense.attack` as in `StandardRules`.
 //! - **Armour** (physical only): absorb `.absorb_max × AR / (AR + .ar_half)` ([`armour_absorb`]); without
 //!   the defender's stats, its flat `defense.absorb` on every type as in `StandardRules`.
 //! - **Resistances** ([`resist_mult`]: `1 − clamp(resist − weakness, −100, 100) / 100`): Resist Normal
@@ -98,6 +99,11 @@ pub const WEAPON_DAMAGE: Def<bool> = def!(bool "mw.combat.weapon_damage.enabled"
     .help("A hit deals the held weapon's own chop, slash or thrust damage (with Strength, skill and weight); off: every weapon deals the same flat 10")
     .net(Net::Gameplay);
 
+/// `mw.combat.creature_damage.enabled`: a creature's record decides what its own attacks take.
+pub const CREATURE_DAMAGE: Def<bool> = def!(bool "mw.combat.creature_damage.enabled" = true)
+    .help("A creature's bite or claw deals its record's own attack damage (a rat a little, a daedroth a lot); off: every creature deals the same flat 10")
+    .net(Net::Gameplay);
+
 /// The modern rules' tunables, for live registration.
 pub const TUNABLES: [&Def<f32>; 11] = [
     &ABSORB_MAX,
@@ -186,6 +192,21 @@ impl WeaponStats {
     }
 }
 
+/// The most each of a creature's own attacks takes: its record's `attack1`, `attack2`, `attack3` max. The hit row's `kind`
+/// names which one a move deals.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NaturalAttacks(pub [f32; 3]);
+
+impl NaturalAttacks {
+    /// The damage of a row of `kind`; `None` for any other kind. A range the record leaves at 0 takes its best one: the
+    /// rig plays an attack the record has no number for.
+    #[must_use]
+    pub fn damage(&self, kind: TagId) -> Option<f32> {
+        let own = ["attack1", "attack2", "attack3"].iter().zip(self.0).find(|(name, _)| TagId::of(name) == kind)?.1;
+        Some(if own > 0.0 { own } else { self.0.into_iter().fold(0.0, f32::max) })
+    }
+}
+
 /// What an attacker brings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttackStats {
@@ -221,6 +242,8 @@ impl DefendStats {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CombatStats {
     pub attack: Option<AttackStats>,
+    /// A creature's own attacks, for the hits no weapon deals.
+    pub natural: Option<NaturalAttacks>,
     pub defend: Option<DefendStats>,
     /// The attributes the hit push reads ([`crate::push`]), attacker and defender side.
     pub body: Option<crate::push::BodyStats>,
@@ -363,12 +386,12 @@ impl CombatRules for ModernRules {
         let attack = self.stats.get(&c.attacker).and_then(|s| s.attack.as_ref());
         let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
         let swing = SwingType::of_kind(c.kind);
-        let (base, swing) = match (attack, swing) {
-            (Some(a), Some(t)) => {
-                let t = a.weapon.swing(t, self.params.dir_min_frac);
-                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
-            }
-            _ => (attacker.offense.attack, swing),
+        let (base, swing) = if let (Some(a), Some(t)) = (attack, swing) {
+            let t = a.weapon.swing(t, self.params.dir_min_frac);
+            (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, Some(t))
+        } else {
+            let natural = self.stats.get(&c.attacker).and_then(|s| s.natural?.damage(c.kind));
+            (natural.unwrap_or(attacker.offense.attack), swing)
         };
         let guarded = c.defender_state.guarded;
         let mut total = base * c.mv * c.strength;
@@ -465,14 +488,30 @@ mod tests {
     /// fire 25.
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
         let mut r = ModernRules::default();
-        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, body: None });
+        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, natural: None, body: None });
         let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf };
-        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), body: None });
+        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), natural: None, body: None });
         r
     }
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
+    }
+
+    /// A creature's own attack deals its record's max for that attack, the best one where the record has none; another
+    /// kind and a creature without numbers deal the flat attack.
+    #[test]
+    fn a_creatures_attack_deals_its_records_number() {
+        let (a, d) = fighters();
+        let mut r = ModernRules::default();
+        let deals = |r: &ModernRules, kind: &str| -r.resolve_contact(&contact(kind, DamageSplit::single(PHYSICAL), false), &a, &d).defender.health / (1.5 * 0.5);
+        let flat = deals(&r, "attack1");
+        r.stats.insert(A, CombatStats { natural: Some(NaturalAttacks([3.0, 7.0, 0.0])), ..Default::default() });
+        let near = |x: f32, y: f32| (x - y).abs() < 1e-3;
+        assert!(near(deals(&r, "attack1") / flat, 3.0 / a.offense.attack), "{} of {flat}", deals(&r, "attack1"));
+        assert!(near(deals(&r, "attack2") / flat, 7.0 / a.offense.attack));
+        assert!(near(deals(&r, "attack3") / flat, 7.0 / a.offense.attack), "no number of its own: the best");
+        assert!(near(deals(&r, "chop"), flat));
     }
 
     #[test]
