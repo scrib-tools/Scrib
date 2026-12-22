@@ -282,6 +282,11 @@
     color: var(--mw-normal);
 }
 
+/* A step that still needs a pick; the open tab keeps the "selected" colour. */
+.sf-chargen-tab.missing {
+    color: var(--mw-negative);
+}
+
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
 .sf-journal-tab.selected,

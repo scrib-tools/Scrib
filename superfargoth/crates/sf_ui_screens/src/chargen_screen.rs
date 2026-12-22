@@ -18,7 +18,7 @@ use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, classes, framed_button, label, part, part_as, relabel, role, set_disabled};
+use crate::widgets::{ScreenColors, button, centred_window, classes, framed_button, label, part, part_as, relabel, role, set_disabled, set_label};
 use crate::{is_target, on_target, screen_of};
 
 /// The window and its columns (px); layout constants, a theme may restyle them.
@@ -347,7 +347,7 @@ pub(crate) fn sync_chargen_screen(
             for (entity, text, color) in
                 [(parts.heading, &model.heading, colors.text), (parts.preview, &model.preview, colors.text), (parts.note, &model.note, colors.muted)]
             {
-                commands.entity(entity).insert((Text::new(text.clone()), TextColor(color)));
+                set_label(&mut commands, entity, text.clone(), color);
             }
             let tabs: Vec<_> = (0..model.tabs.len()).map(ChargenPart::Tab).collect();
             parts.tabs.sync(&mut commands, tabs, |commands, part| commands.spawn((button("sf-chargen-tab", "", &colors), *part)).id());

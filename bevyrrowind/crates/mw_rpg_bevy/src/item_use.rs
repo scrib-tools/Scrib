@@ -355,23 +355,26 @@ fn hands(rpg: &Rpg) -> Vec<String> {
 }
 
 /// The avatar holds what the player equipped in the hands. Written only when the hands change, so
-/// a level's `player_held` stays until the player equips something.
+/// a level's `player_held` stays until the player equips something, and for an avatar that appears with something
+/// already in the hands (a new game's weapon, a loaded save's: BG-309).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn hold_equipped(
     mut commands: Commands,
     rpg: Res<Rpg>,
-    avatars: Query<(Entity, Option<&EquippedHeld>), With<PlayerAvatar>>,
+    avatars: Query<(Entity, Option<&EquippedHeld>, Ref<PlayerAvatar>)>,
     mut last: Local<Vec<String>>,
 ) {
-    if !rpg.is_changed() {
+    let appeared = avatars.iter().any(|(_, _, a)| a.is_added());
+    if !rpg.is_changed() && !appeared {
         return;
     }
     let now = hands(&rpg);
-    if now == *last {
+    let changed = now != *last;
+    if !changed && (!appeared || now.is_empty()) {
         return;
     }
-    for (avatar, held) in &avatars {
-        if held.map(|h| &h.0) != Some(&now) {
+    for (avatar, held, body) in &avatars {
+        if (changed || body.is_added()) && held.map(|h| &h.0) != Some(&now) {
             commands.entity(avatar).insert(EquippedHeld(now.clone()));
         }
     }

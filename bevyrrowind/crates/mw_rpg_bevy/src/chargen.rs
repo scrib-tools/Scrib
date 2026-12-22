@@ -4,11 +4,13 @@
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_game_core::player::{HOST_KEY, PlayerAvatar};
+use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
 use serde::{Deserialize, Serialize};
 use sf_character_bevy::Character;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::chargen::{ChargenChoices, ChargenFlow};
+use sf_rpg::Attrs;
+use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ItemGrant, item_grants};
+use sf_stats_bevy::{StatTableRes, Stats};
 use tes3::esp::{Birthsign, Class, Race};
 
 /// The flow a new game runs (`base/records/chargen.ron`).
@@ -78,6 +80,35 @@ pub fn quick_start(db: &RecordDb) -> Option<PlayerIdentity> {
     identity_of(db, flow, &ChargenChoices::defaults(flow))
         .map_err(|e| warn!("chargen: the quick start doesn't resolve ({e}): the `player` record's start"))
         .ok()
+}
+
+/// Gives the living player what the flow's `grants` say (once per new game, after the sheet is built).
+pub fn give_start(world: &mut World) {
+    let Some(db) = world.get_resource::<crate::stats::MwStats>().map(|s| s.db.clone()) else { return };
+    let Some(flow) = db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)) else { return };
+    let Some(table) = world.get_resource::<StatTableRes>().map(|t| t.0.clone()) else { return };
+    let mut players = world.query::<(&PlayerCharacter, &Stats)>();
+    let Some((_, sheet)) = players.iter(world).find(|(p, _)| p.key == HOST_KEY) else { return };
+    let view = sheet.view(&table);
+    let items = item_grants(&flow.grants, &|key| table.find(key).map(|i| view.base(i)));
+    let Some(mut rpg) = world.get_resource_mut::<crate::dialogue::Rpg>() else { return };
+    let rules = mw_rpg::MwEquipRules::from_records(&db);
+    let loadout = &mut rpg.state.pc.loadout;
+    for ItemGrant { id, count, wear } in items {
+        let item = RecordId::new(&id);
+        if rules.kind(&item).is_none() && wear {
+            warn!("chargen: the start grant {id:?} is no record that can be worn");
+            continue;
+        }
+        match loadout.add(item, count, Attrs::new()) {
+            Ok(stack) if wear => match rules.equip(loadout, stack) {
+                Ok(_) => info!("chargen: starts with {id:?}, equipped"),
+                Err(e) => warn!("chargen: the start grant {id:?} is only in the bag: {e:?}"),
+            },
+            Ok(_) => info!("chargen: starts with {count} {id:?}"),
+            Err(e) => warn!("chargen: the start grant {id:?} was not given: {e:?}"),
+        }
+    }
 }
 
 /// The avatar's body and what the people know of the player (race, class, sex, name in dialogue) follow

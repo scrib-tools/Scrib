@@ -309,6 +309,25 @@ fn use_equips_and_takes_off_and_the_avatar_holds_the_weapon() {
     assert_eq!(inventory(&app).len(), 3, "nothing used up");
 }
 
+/// BG-309: an avatar that appears after the weapon was equipped holds it (a new game, a loaded save); one that
+/// appears with empty hands keeps what else was put in them (a level's `player_held`).
+#[test]
+fn an_avatar_that_appears_later_holds_the_equipped_weapon() {
+    let mut app = app(&[(WEAPON_ITEM, 1)]);
+    let props = mw_actors_bevy::held::EquippedHeld(vec!["prop".into()]);
+    let bare = app.world_mut().spawn((mw_game_core::player::PlayerAvatar, props)).id();
+    app.update();
+    assert_eq!(held(&mut app, bare), Some(vec!["prop".to_owned()]));
+    app.world_mut().despawn(bare);
+    let screen = screen(&mut app);
+    use_from_screen(&mut app, screen, WEAPON_ITEM);
+    app.update();
+    app.update();
+    let late = app.world_mut().spawn(mw_game_core::player::PlayerAvatar).id();
+    app.update();
+    assert_eq!(held(&mut app, late), Some(vec![WEAPON_ITEM.to_owned()]));
+}
+
 fn worn_of(app: &App, avatar: Entity) -> Option<Vec<String>> {
     let Some(Character::Record { state, .. }) = app.world().get::<Character>(avatar) else { panic!("a record character") };
     state.worn.as_ref().map(|w| w.iter().map(|i| i.as_str().to_owned()).collect())

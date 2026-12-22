@@ -2,6 +2,8 @@
 // The `default` of each step is the quick start: a new game that skips creation is this character. `source` `Host(..)`
 // asks the game for `name`, `race`, `sex` (`male` / `female`), `class` or `birthsign`; the picks are record ids.
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
+// `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
+// the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
 // Race and sex match the `player` record (avatar and dialogue still read it).
 [
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
@@ -11,5 +13,13 @@
     (id: "class", title: "chargen-step-class", kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true),
     (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
     (id: "review", title: "chargen-step-review", kind: review),
+  ], grants: [
+    best_of([
+      ("longblade", [item(id: "iron longsword", wear: true)]),
+      ("shortblade", [item(id: "iron shortsword", wear: true)]),
+      ("bluntweapon", [item(id: "iron club", wear: true)]),
+      ("axe", [item(id: "iron war axe", wear: true)]),
+      ("spear", [item(id: "iron spear", wear: true)]),
+    ]),
   ])),
 ]

@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-22 **A new character starts armed**: New Game puts the iron weapon of the class's best weapon skill in the hand (`grants` in `records/chargen.ron`, one line per gift). An avatar that appears after its weapon was equipped now holds it (BG-309). Label colours on the creation screen fixed (BG-386); the preview says the sex.
+- 2026-12-22 Unbaked models get every hook of their class whatever the order of setup (BG-387, engine). Cheaper reads of the water level map and the two far sun shadow maps no longer redraw in the same frame (`shadow.sun.hold.spread`): both built, not measured.
 - 2026-12-22 Benches in a fraction of the time: one short warm-up per suite, several live settings in one launch (`perf ab --ab ... --ab ...`), a 21 s walk for decisions, void runs stop at once.
 - 2026-12-22 **You look like who you chose** (character creation slice 3, BG-385): body, first-person arms, height and dialogue follow race, sex, class and name; any playable race, seen from New Game as an Argonian woman. Saving is refused while no game runs (F5 on the menus could overwrite good quicksaves). Lamp shadows ruled out as the walk's stutter.
 - 2026-12-22 **New Game asks who you are** (character creation slice 2): name, race, sex, class, birthsign on one screen of tabs, with the resulting character beside it; `skip: true` in `records/chargen.ron` turns it off, console `chargen screen` opens it in play. Seen from the main menu into the world. The body on screen does not follow the choice yet (BG-385).

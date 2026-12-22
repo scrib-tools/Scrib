@@ -151,3 +151,36 @@ fn the_avatar_and_the_talk_follow_the_choice() {
     app.update();
     assert_eq!(person(&app, first), None, "nobody made: the record");
 }
+
+/// F4c: a new character starts with the weapon of its best weapon skill in hand, one per new game.
+#[test]
+fn a_new_character_starts_with_the_weapon_it_is_best_at() {
+    let Some(db) = db(|t| t) else { return };
+    let mut app = game(db.clone());
+    // (A High Elf has no weapon bonus; an Orc's breaks the Barbarian's tie of axe and club.)
+    let picks = [
+        ("high elf", "Spellsword", "iron longsword"),
+        ("high elf", "Agent", "iron shortsword"),
+        ("high elf", "Healer", "iron club"),
+        ("orc", "Barbarian", "iron war axe"),
+    ];
+    for (race, class, weapon) in picks {
+        console(app.world_mut(), &format!("race {race}")).unwrap();
+        console(app.world_mut(), &format!("class {class}")).unwrap();
+        app.insert_resource(crate::dialogue::Rpg::new(db.clone()).unwrap());
+        give_start(app.world_mut());
+        let loadout = &app.world().resource::<crate::dialogue::Rpg>().state.pc.loadout;
+        let hand = loadout.slot(mw_rpg::MwSlot::CarriedRight.id()).and_then(|s| loadout.inventory().get(s)).map(|s| (s.item.clone(), s.count));
+        assert_eq!(hand, Some((RecordId::new(weapon), 1)), "{race} {class}");
+    }
+    // Every weapon the file names can be held.
+    let rules = mw_rpg::MwEquipRules::from_records(&db);
+    let flow = db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)).unwrap();
+    let sf_rpg::chargen::Grant::BestOf(entries) = &flow.grants[0] else { panic!("the weapons") };
+    for (stat, grants) in entries {
+        for g in item_grants(grants, &|_| None) {
+            assert!(rules.kind(&RecordId::new(&g.id)).is_some(), "{stat}: {}", g.id);
+        }
+        assert!(app.world().resource::<StatTableRes>().0.find(stat).is_some(), "{stat}");
+    }
+}

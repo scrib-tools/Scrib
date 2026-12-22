@@ -229,10 +229,29 @@ pub fn relabel(commands: &mut Commands, entity: Entity, text: String, color: Col
         else {
             return;
         };
-        if let Ok(mut e) = world.get_entity_mut(child) {
-            e.insert((Text::new(text), TextColor(color)));
-        }
+        write_label(world, child, text, color);
     });
+}
+
+/// The unthemed colour a text entity was last given ([`set_label`]).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+struct LabelFallback(Color);
+
+/// Sets the text and unthemed colour of the text entity `entity`, in place. The colour is written only when it
+/// changes: a theme writes a label's colour only when its own value changes, so a second write here would stay
+/// over it (BG-386).
+pub fn set_label(commands: &mut Commands, entity: Entity, text: String, color: Color) {
+    commands.queue(move |world: &mut World| write_label(world, entity, text, color));
+}
+
+fn write_label(world: &mut World, entity: Entity, text: String, color: Color) {
+    let Ok(mut e) = world.get_entity_mut(entity) else { return };
+    if e.get::<Text>().is_none_or(|t| t.0 != text) {
+        e.insert(Text::new(text));
+    }
+    if e.get::<LabelFallback>() != Some(&LabelFallback(color)) {
+        e.insert((TextColor(color), LabelFallback(color)));
+    }
 }
 
 /// A panel part: `node` with the fallback background.

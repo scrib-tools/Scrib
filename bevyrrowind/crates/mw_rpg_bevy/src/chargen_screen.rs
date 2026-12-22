@@ -293,7 +293,8 @@ fn preview_text(l: Option<&Localizer>, stats: &MwStats, identity: &PlayerIdentit
     let mut out = vec![identity.name.clone()];
     let race = db.get::<Race>(&identity.race).map_or("", |r| r.name.as_str());
     let class = db.get::<Class>(&identity.class).map_or("", |c| c.name.as_str());
-    out.push(format!("{race} {class}"));
+    let sex = tr(l, if identity.female { "chargen-sex-female" } else { "chargen-sex-male" });
+    out.push(format!("{sex} {race} {class}"));
     out.push(String::new());
     for (key, pool) in [("chargen-health", idx.health), ("chargen-magicka", idx.magicka), ("chargen-fatigue", idx.fatigue)] {
         out.push(format!("{}  {:.0}", tr(l, key), v.max(pool)));

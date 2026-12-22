@@ -18,6 +18,63 @@ pub struct ChargenFlow {
     /// A new game takes the defaults without asking.
     #[serde(default)]
     pub skip: bool,
+    /// What the finished character starts with, whoever they are.
+    #[serde(default)]
+    pub grants: Vec<Grant>,
+}
+
+/// Something a new character is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grant {
+    /// `count` of the item record `id`; `wear`: equipped, the host's rules choosing the slot.
+    Item {
+        id: String,
+        #[serde(default = "one")]
+        count: u32,
+        #[serde(default)]
+        wear: bool,
+    },
+    /// The grants of the entry whose stat the character is best at (a tie: the first one listed).
+    BestOf(Vec<(String, Vec<Grant>)>),
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// One item of a new character's grants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemGrant {
+    pub id: String,
+    pub count: u32,
+    pub wear: bool,
+}
+
+/// The items `grants` come to for a character whose stat `key` is `value(key)` (`None`: no such stat, its entry
+/// is never the best).
+#[must_use]
+pub fn item_grants(grants: &[Grant], value: &dyn Fn(&str) -> Option<f32>) -> Vec<ItemGrant> {
+    let mut out = Vec::new();
+    for grant in grants {
+        match grant {
+            Grant::Item { id, count, wear } => out.push(ItemGrant { id: id.clone(), count: *count, wear: *wear }),
+            Grant::BestOf(entries) => {
+                let mut best: Option<(f32, &[Grant])> = None;
+                for (stat, grants) in entries {
+                    if let Some(v) = value(stat)
+                        && best.is_none_or(|(b, _)| v > b)
+                    {
+                        best = Some((v, grants));
+                    }
+                }
+                if let Some((_, grants)) = best {
+                    out.extend(item_grants(grants, value));
+                }
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +170,13 @@ mod tests {
             (id: "keepsake", title: "t-keep", kind: pick_one, source: Some(Options("keepsakes")), default: Some("locket"), required: true),
             (id: "hat", title: "t-hat", kind: pick_one),
             (id: "summary", title: "t-sum", kind: review, required: true),
+        ], grants: [
+            item(id: "crumb", count: 3),
+            best_of([
+                ("whistling", [item(id: "flute", wear: true)]),
+                ("juggling", [item(id: "ball", count: 2), item(id: "cap", wear: true)]),
+                ("unheard of", [item(id: "nothing")]),
+            ]),
         ])),
     ]"#;
 
@@ -139,5 +203,21 @@ mod tests {
         assert!(choices.missing(&flow).is_empty());
         assert_eq!(choices.of_host(&flow, "nom"), Some("Ash"));
         assert_eq!(choices.of_host(&flow, "other"), None);
+    }
+
+    #[test]
+    fn the_best_stat_picks_its_grants_and_a_tie_the_first() {
+        let grants = flow().grants;
+        let ids = |whistling: f32, juggling: f32| -> Vec<(String, u32, bool)> {
+            let value = |key: &str| match key {
+                "whistling" => Some(whistling),
+                "juggling" => Some(juggling),
+                _ => None,
+            };
+            item_grants(&grants, &value).into_iter().map(|g| (g.id, g.count, g.wear)).collect()
+        };
+        assert_eq!(ids(1.0, 2.0), [("crumb".into(), 3, false), ("ball".into(), 2, false), ("cap".into(), 1, true)]);
+        assert_eq!(ids(2.0, 2.0), [("crumb".into(), 3, false), ("flute".into(), 1, true)]);
+        assert_eq!(item_grants(&grants, &|_| None).len(), 1, "no known stat: no best");
     }
 }

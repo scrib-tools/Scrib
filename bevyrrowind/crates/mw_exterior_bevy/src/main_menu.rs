@@ -463,6 +463,7 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
         {
             error!("main menu: new game: the character did not apply: {e}");
         }
+        mw_rpg_bevy::chargen::give_start(world);
     });
     stack.0.close(MAIN_MENU);
     phase.set(AppPhase::Loading);

@@ -36,7 +36,9 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
 - `mw_stats::chargen_ops(table, gmst, player, Chargen { race, female, class })` (`mw_stats/src/init.rs:321`): attributes, skills, health.
 - `MwStats::player_spells(birthsign)` with `skill_spells`: start spells by skill, race powers, birthsign spells.
 - `sf_rpg::chargen`: `ChargenFlow` / `ChargenChoices`; the flow `new_game` in `bevyrrowind/base/records/chargen.ron`, whose
-  defaults are the quick start (a Dark Elf spellsword under The Lady). `sf.chargen.option` and grants: slice 2.
+  defaults are the quick start (a Dark Elf spellsword under The Lady). Its `grants` (`item`, `best_of` a stat) are what every new
+  character starts with: the weapon of the best weapon skill, in the hand (`mw_rpg_bevy/src/chargen.rs` `give_start`, New Game only).
+  `sf.chargen.option` and its grants: slice 4.
 - `new_player` (`mw_rpg_bevy/src/stats.rs`) takes the `PlayerIdentity` (`chargen.rs`), saved with the character;
   `apply_identity` replaces the living player. Without one (older save, no flow): the `player` record.
 - The screen: `sf_ui_screens/src/chargen_screen.rs`; its host `mw_rpg_bevy/src/chargen_screen.rs` (providers, option texts, preview
@@ -53,7 +55,7 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
 3. **Everything that reads who the player is (body, arms, height and dialogue built 2026-12-22; head and hair are the first
    playable ones until appearance is a step)**: dialogue filters (race, class, sex), the avatar's body and head, first-person
    voice and height. Check each against the identity, not the `player` record.
-4. Item grants and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the
+4. Item grants (on the flow, built 2026-12-22) and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the
    questionnaire, appearance: order in the research.
 
 Slice 3 comes before the feature is called done: a creator whose choice nobody notices is broken.

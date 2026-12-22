@@ -132,3 +132,32 @@ fn a_long_list_scrolls_to_the_pick_inside_the_window() {
     assert!(y(pick) > 0.0 && y(pick) < y(confirm), "pick at {}, confirm at {}", y(pick), y(confirm));
     assert!(y(confirm) < TARGET.as_vec2().y, "Confirm is on the screen: {}", y(confirm));
 }
+
+/// BG-386: a theme writes a label's colour once; a later pick must not put the unthemed one back over it on the rows
+/// it did not touch.
+#[test]
+fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
+    let mut ui = typing_ui();
+    let root = open(&mut ui);
+    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().open_tab(1);
+    ui.frames(3);
+    let label = |ui: &Ui, i: usize| {
+        let row = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, ChargenPart::Option(i)).unwrap();
+        ui.world().get::<Children>(row).unwrap()[0]
+    };
+    let theme = Color::srgb(0.8, 0.6, 0.4);
+    let (still, old) = (label(&ui, 3), label(&ui, 35));
+    for e in [still, old] {
+        ui.world_mut().entity_mut(e).insert(TextColor(theme));
+    }
+    let mut next = model();
+    if let ChargenBody::Options { picked, .. } = &mut next.tabs[1].body {
+        *picked = Some(7);
+    }
+    next.preview = "Health 50".into();
+    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model = next;
+    ui.frames(2);
+    let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
+    assert_eq!(color(&ui, still), theme, "a row whose state did not change");
+    assert_ne!(color(&ui, old), theme, "the old pick is no longer the pick");
+}
