@@ -12,26 +12,29 @@ screen and Continue.
   `v -> v+1` migrations; newer versions refused by name.
 - **Write**: `write_atomic` (`fs.rs:196`): temp, fsync, read-back verify, optional `.bak`, rename. Slots: `SlotDir`
   (`slots.rs:88`), `<n>-<reason>.sfsave`, automatic saves rotate. CLI `sf_save info|verify|dump`.
-- **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:301`) -> `SaveGate` (`:161`; transient blockers wait, a
-  refused autosave retries every `AUTOSAVE_RETRY` 1 s `:786`) -> snapshot at frame end after `FixedUpdate` -> encode and
-  write on the IO pool -> `SaveDone`. `LoadRequest` (`:330`): read/verify/migrate off-thread, then replace every
-  provider in apply order (never merge) -> `LoadDone`. A `LoadTransition` defers apply to the fade's black cut
-  (`apply_pending_load` `:1017`).
-- **Sections** are added with `add_save_section`; sections no provider knows stay in `DormantSections` (`:212`) and are
-  written back byte for byte. `Autosave`: 10 min of play time by default, plus the game's `AutosaveTrigger`
-  (`Travel`, `Rest`) behind tunables `save.autosave.on_travel` / `on_rest` (default on, Skyrim's `bSaveOnTravel/Rest`).
-  `SaveGate::refuse(reason)` refuses every save at once while held (the player is dead); an autosave stays pending.
-- **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go` (Desktop: the plugin writes
-  `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by `save.exit_wait_s` (10 s real
-  time); switch `save.on_exit`. Loads are refused meanwhile. Game: `mw_exterior_bevy/src/leave.rs` (pause menu, window close; release start
-  only, `view`/`scene` leave unsaved).
+- **Plugin** (`sf_save_bevy/src/lib.rs`): `SaveRequest` (`:392`) -> `SaveGate` (`:176`; transient blockers wait;
+  `refuse(reason)`, the player is dead, answers every save at once while held; a refused autosave retries every
+  `AUTOSAVE_RETRY` 1 s) -> snapshot at frame end after `FixedUpdate` -> encode and write on the IO pool -> `SaveDone`.
+  `LoadRequest` (`:421`): read/verify/migrate off-thread, then replace every provider in apply order (never merge) ->
+  `LoadDone`. A `LoadTransition` defers apply to the fade's black cut (`apply_pending_load` `:1172`).
+- **Sections** are added with `add_save_section`; sections no provider knows stay in `DormantSections` (`:303`) and are
+  written back byte for byte.
+- **Autosave** (`Autosave` `:229`): `save.autosave.interval_min` of play (10; 0 = off; any save restarts it) and the game's
+  `AutosaveTrigger` (`Travel`, `Rest`; `save.autosave.on_travel` / `on_rest`, on). Kept per playthrough:
+  `save.autosave.keep` 3, `save.quick.keep` 2; only a new save of the same kind removes older ones, never a manual save.
+  Dropped while a load runs. `Autosave::enabled` false (`view`/`scene` runs, `leave.rs`): no automatic save, F5 and the
+  menu still save, so a test level becomes Continue's save only if somebody saves there. Interval, triggers and
+  `save.on_exit` are rows of the Gameplay options (`base/ui/options.ron`).
+- **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
+  (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
+  `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Game: `mw_exterior_bevy/src/leave.rs` (pause menu,
+  window close; release start only).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
   `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `mw/rpg` (dialogue state, containers, script
   locals/globals). Stable ids only, never entity bits.
-- **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`; two quicksaves rotate. F5/F9, rebindable
-  (`mw_controls_bevy::Control::QuickSave`).
+- **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body
   (`mw_player_bevy/src/lib.rs` `respawn_on_load`; every hold of the old one, death, knockdown, physics layer, goes with
@@ -50,26 +53,31 @@ Counters (with `SfDiagPlugin`): `save/snapshot_ms`, `save/encode_ms`, `save/writ
 `load/total_ms`. No `--off` part.
 
 ## Player death (D1, 2026-12-18)
-A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most recent
-save = `LoadRequest::latest(None)`); a door's arrival writes `AutosaveTrigger::Travel` (`autosave_on_arrival`), a finished rest
-`Rest` (`autosave_on_rest`). Spec `superfargoth/docs/specs/player-death.md`.
+A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most
+recent save = `LoadRequest::latest(None)`). A door's arrival writes `Travel` (`autosave_on_arrival`), a finished rest `Rest`
+(`autosave_on_rest`, not when dead; a load drops a rest still pending). Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)
-A killed NPC or creature writes the `death` overlay blob of its placement (game ms, pinned;
-`mw_walkers_bevy/src/deaths.rs` `remember_deaths`). Once the physics layer marks the corpse's pose `PoseAtRest` (Rapier ragdoll asleep, Delirium's corpse frozen once it lay still; never a blown-up or timed-out one, which may hang in the air), `remember_death_poses` keeps it as the `death_pose` blob (`sf_character_bevy::death::DeathPose`: skeleton id (`Skeleton::id`), joint locals + rig scale, ~21 B a joint, own version byte 2; layout 1, a non-positive scale or a non-unit rotation read as no pose); it is cleared when the body moves again. A pose taken on another skeleton (a mod that reordered joints) is not shown: the body crumples. Where it lies is its rig's rest place, written like any actor
-pose: at its cell's unload, in the save snapshot (`snapshot_overlay` -> `poses.rs` `persist_actor_poses`, which also saves
-living NPCs where they stand) and at a cell crossing (`crossing.rs`: dead bodies and Mover-less fighters re-home too). A
-character spawned from it gets `DiedBefore` (`sf_character_bevy/src/death.rs` `mark_died_before`) and dies again where it
-lies, no blow, once its ground is loaded (`lay_out_dead`, the walkers' `GroundReady` gate). With a kept pose (`RestPoseBefore`) it shows that pose from its first frame and dies lying still (BG-343): takeover kind `Rest` (Delirium: its frozen corpse, no fall), else the limp ragdoll spawned asleep (`sf_physics_bevy::RagdollAtRest`); without one (older save, a save mid-fall) it crumples as before. A searched
-body's `searched` blob re-dresses it from its saved store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`). Rides
-`sf/overlay`: no new section. Spec save.md "Dead actors".
+Rides `sf/overlay`; spec save.md "Dead actors".
+- **Written:** a kill writes the placement's `death` blob (game ms, pinned; `mw_walkers_bevy/src/deaths.rs`
+  `remember_deaths`). Once the corpse is `PoseAtRest` (Rapier ragdoll asleep, Delirium's frozen after lying still; never a
+  blown-up or timed-out one), `remember_death_poses` keeps the `death_pose` blob (`sf_character_bevy::death::DeathPose`:
+  `Skeleton::id`, joint locals + rig scale, ~21 B a joint, version byte 2; layout 1, a non-positive scale or a non-unit
+  rotation read as no pose), cleared when the body moves again.
+- **Place:** its rig's rest place, like any actor pose: at cell unload, in the snapshot (`snapshot_overlay` -> `poses.rs`
+  `persist_actor_poses`, living NPCs too) and at a cell crossing (`crossing.rs`: dead bodies, Mover-less fighters).
+- **Back:** `DiedBefore` (`sf_character_bevy/src/death.rs` `mark_died_before`) dies again where it lies, no blow, once its
+  ground is loaded (`lay_out_dead`, `GroundReady`). With a kept pose (`RestPoseBefore`) it lies in it from the first frame
+  (BG-343): takeover kind `Rest` (Delirium), else the limp ragdoll spawned asleep (`sf_physics_bevy::RagdollAtRest`).
+  Without one (older save, saved mid-fall, another skeleton) it crumples. A `searched` blob re-dresses it from its saved
+  store (`mw_rpg_bevy/src/body_loot.rs` `searched_again`).
 
 ## No game, no save
 Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not.
 
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
-a constant; guest character files (S4) not built; the autosave interval and the kept counts are no tunables yet.
+a constant; guest character files (S4) not built.
 
 ## Specs
 `superfargoth/docs/specs/save.md`, `net.md` ("Saves").

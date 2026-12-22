@@ -287,6 +287,7 @@ fn sync_identity(profile: Option<Res<GameProfile>>, mut identity: ResMut<SaveIde
 pub fn register(app: &mut App) {
     app.add_systems(First, sync_identity);
     app.on_load_reset(close_menus);
+    app.on_load_reset(forget_rest);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
     app.world_mut().resource_mut::<sections::BlobVersions>().declare(mw_rpg_bevy::stats::STATS_BLOB, mw_rpg_bevy::stats::STATS_BLOB_VERSION);
     // Their effects too (`mw_rpg_bevy::effects`); effect output in flight is dropped on load.
@@ -573,10 +574,25 @@ fn travel_autosave(app: &mut App) {
 }
 
 /// A rest or wait that passed ([`mw_rpg_bevy::rest::RestEnded`]) asks for an [`sf_save_bevy::AutosaveTrigger::Rest`]
-/// (its switch `save.autosave.on_rest` decides).
-fn autosave_on_rest(mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>, mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>) {
-    for _ in ended.read() {
+/// (its switch `save.autosave.on_rest` decides). Not for a player who died meanwhile; a load drops the rest itself
+/// ([`forget_rest`]).
+fn autosave_on_rest(
+    mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>,
+    death: Option<Res<sf_death_bevy::PlayerDeath>>,
+    mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>,
+) {
+    if ended.read().count() > 0 && !death.is_some_and(|d| d.is_dead()) {
         out.write(sf_save_bevy::AutosaveTrigger::Rest);
+    }
+}
+
+/// A rest still waiting for its cut, or just over, belongs to the world a load replaces.
+fn forget_rest(world: &mut World) {
+    if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
+        pending.0 = None;
+    }
+    if let Some(mut ended) = world.get_resource_mut::<Messages<mw_rpg_bevy::rest::RestEnded>>() {
+        ended.clear();
     }
 }
 
@@ -812,6 +828,72 @@ mod tests {
         app.update();
         let got: Vec<_> = app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().collect();
         assert_eq!(got, [AutosaveTrigger::Rest]);
+    }
+
+    /// Dead when the rest ends: nothing to autosave.
+    #[test]
+    fn a_rest_the_player_died_in_asks_for_no_autosave() {
+        use mw_rpg_bevy::rest::RestEnded;
+        use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
+        use sf_death_bevy::{DeathCycle, PlayerDeath, SfDeathPlugin};
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::AutosaveTrigger;
+        let mut app = App::new();
+        app.add_plugins(SfDeathPlugin).init_resource::<bevy_time::Time>();
+        app.add_message::<AutosaveTrigger>().add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        let fighter = Fighter {
+            id: sf_action::CharacterId(1),
+            moveset: sf_action::MovesetKey::of("test"),
+            vitals: Vitals { health: Pool { cur: 0.0, max: 100.0 }, stamina: Pool::full(100.0), poise: None },
+            weapon: WeaponShape { a: Vec3::ZERO, b: Vec3::Z, radius: 0.05 },
+            hurt: HurtShape::from_capsule(0.3, 1.8),
+            offense: Offense { attack: 10.0 },
+            defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
+            hostile: false,
+            min_tier: Tier::Small,
+            poise: PoiseSpec::default(),
+        };
+        let who = app.world_mut().spawn((sf_combat_bevy::Combatant::new(fighter), DeathCycle)).id();
+        app.world_mut().write_message(sf_combat_bevy::CombatantDied { who, killer: None });
+        app.update();
+        assert!(app.world().resource::<PlayerDeath>().is_dead());
+        app.world_mut().write_message(RestEnded { plan: RestPlan::new(8, RestKind::Sleep, 24) });
+        app.update();
+        assert!(app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().next().is_none());
+    }
+
+    /// A finished rest writes one autosave; one that ends, or still waits for its cut, while a load runs writes none.
+    #[test]
+    fn a_rest_autosaves_once_and_a_load_drops_it() {
+        use mw_rpg_bevy::rest::{RestEnded, RestPending};
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::sf_save::SaveReason;
+        use sf_save_bevy::{LoadDone, LoadRequest, SaveDone, SaveRequest};
+        let root = temp_root("rest-autosave");
+        let mut app = bare_app(root.clone());
+        app.insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        app.add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        let plan = RestPlan::new(8, RestKind::Sleep, 24);
+        let reasons = |app: &mut App| {
+            // The trigger is read the frame after the rest; a message lives two frames.
+            app.update();
+            app.update();
+            let done = app.world_mut().resource_mut::<Messages<SaveDone>>().drain().collect::<Vec<_>>();
+            done.into_iter().map(|d| d.0.expect("saved").reason).collect::<Vec<_>>()
+        };
+        app.world_mut().write_message(SaveRequest::quick());
+        assert_eq!(reasons(&mut app), [SaveReason::Quick]);
+        app.world_mut().write_message(RestEnded { plan });
+        assert_eq!(reasons(&mut app), [SaveReason::Auto]);
+        app.insert_resource(RestPending(Some(plan)));
+        app.world_mut().write_message(RestEnded { plan });
+        app.world_mut().write_message(LoadRequest::latest(Some(SaveReason::Quick)));
+        assert_eq!(reasons(&mut app), []);
+        assert!(app.world_mut().resource_mut::<Messages<LoadDone>>().drain().any(|d| d.0.is_ok()));
+        assert_eq!(app.world().resource::<RestPending>().0, None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

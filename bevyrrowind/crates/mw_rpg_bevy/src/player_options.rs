@@ -102,7 +102,7 @@ mod tests {
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
         // The player crate registers these in the game.
-        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES);
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(sf_save_bevy::TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);
@@ -124,6 +124,42 @@ mod tests {
             app.update();
             assert!((cell(&app) - want).abs() < 1e-6, "{} not {want}", cell(&app));
         }
+    }
+
+    /// The automatic saves' rows show their tunables' defaults, and the player's choice reaches the save plugin.
+    #[test]
+    fn the_autosave_options_reach_the_save_plugin() {
+        use std::time::Duration;
+
+        use sf_save_bevy::{Autosave, INTERVAL_MIN, ON_EXIT, ON_REST, ON_TRAVEL, SaveOnExit, SfSavePlugin};
+        let mut app = App::new();
+        app.add_plugins((sf_tunables_bevy::TunablesPlugin, SfSavePlugin::default()));
+        let empty = UiRegistry::build(&RecordDb::new()).0;
+        app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
+        app.add_plugins(PlayerOptionsPlugin);
+        app.finish();
+        app.cleanup();
+        app.update();
+        let state = |app: &App| {
+            let auto = app.world().resource::<Autosave>();
+            (auto.interval, auto.on_travel, auto.on_rest, app.world().resource::<SaveOnExit>().on)
+        };
+        assert_eq!(state(&app), (Some(Duration::from_secs(600)), true, true, true));
+        let int = |v: u32| SettingValue::Int(v.into());
+        let rows = [
+            (INTERVAL_MIN.name(), int(INTERVAL_MIN.default_value()), int(0)),
+            (ON_TRAVEL.name(), SettingValue::Bool(ON_TRAVEL.default_value()), SettingValue::Bool(false)),
+            (ON_REST.name(), SettingValue::Bool(ON_REST.default_value()), SettingValue::Bool(false)),
+            (ON_EXIT.name(), SettingValue::Bool(ON_EXIT.default_value()), SettingValue::Bool(false)),
+        ];
+        for (name, default, off) in rows {
+            let mut store = app.world_mut().resource_mut::<UiSettingsStore>();
+            assert_eq!(store.0.get(name), Some(&default), "{name}");
+            store.0.set(name, off).unwrap();
+        }
+        app.update();
+        app.update();
+        assert_eq!(state(&app), (None, false, false, false));
     }
 
     /// The edge rows' defaults are their tunables', and 0 from the menu is 0 for the pass.

@@ -261,6 +261,7 @@ IN-LIFE | PASS (owner 2026-12-08; a shield clips the face in a yawn: BG-261) | [
 LW-7 | PASS 2026-12-01 (Q4 not tried; BG-152, BG-153 seen) | [crime](visual-checks/crime.md) | Stolen goods: a held Take of an item Arrille owns files a theft; Arrille refuses to buy it back and takes it; an honest item still sells (LW-WIRE, LW-WIRE2; 2026-12-01)
 LW-8 | PASS 2026-12-01 | [crime](visual-checks/crime.md) | Arrest in Balmora: with a console bounty a guard offers pay / jail / resist; paying takes gold, jail fades to the prison and releases; a Sadrith Mora guard ignores Balmora's bounty (LW14b, LW15b; 2026-12-01)
 PM-1 | confirmed with follow-up (2026-10-30: mouse sliders, mute icon, Main menu button) | [player-ui](visual-checks/player-ui.md) | Escape menu and options (volume live and saved)
+SV-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Automatic saves by time, door and rest, and their four Gameplay options (release start)
 SV-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Saves titled by the town, region or house you stand in (release start)
 SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: Quit, Main menu and the window's X save first, Continue resumes there (release start)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)

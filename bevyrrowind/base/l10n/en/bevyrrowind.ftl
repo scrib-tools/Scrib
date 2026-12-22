@@ -143,6 +143,16 @@ set-combat-hud-enemy-bars-desc = Shows a health bar over the enemy you fight, an
 set-combat-hud-poise = Enemy Poise Meter
 set-combat-hud-poise-desc = Shows how close an enemy is to being staggered, under its health bar.
 
+## Automatic saves (base/ui/options.ron; tunables `save.*`).
+set-autosave-interval = Autosave Every (Minutes)
+set-autosave-interval-desc = Minutes of play between automatic saves. 0 turns the timed saves off.
+set-autosave-travel = Autosave on Travel
+set-autosave-travel-desc = Saves when you arrive through a door or a journey.
+set-autosave-rest = Autosave on Rest
+set-autosave-rest-desc = Saves when you finish resting or waiting.
+set-autosave-exit = Save on Quit
+set-autosave-exit-desc = Saves when you quit or go back to the main menu.
+
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.
 

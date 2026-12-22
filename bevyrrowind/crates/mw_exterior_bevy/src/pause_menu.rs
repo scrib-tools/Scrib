@@ -769,6 +769,13 @@ pub(crate) mod tests {
             tap(&mut app, KeyCode::Escape);
             assert_eq!(app.world().resource::<ScreenLabels>().confirm_quit.contains("saved first"), release);
             let manual = app.world().resource::<SaveSession>().last_path.clone().expect("saved");
+            if !release {
+                // A test level never saves by itself, so it never becomes Continue's save.
+                app.world_mut().write_message(sf_save_bevy::AutosaveTrigger::Travel);
+                app.world_mut().write_message(SaveRequest::slot(SaveReason::Auto));
+                frames(&mut app, 3);
+                assert_eq!(app.world().resource::<SaveSession>().last_path.as_ref(), Some(&manual));
+            }
             app.world_mut().resource_mut::<SaveGate>().block("held");
             let screen = app.world_mut().query_filtered::<Entity, With<PauseMenuScreen>>().single(app.world()).unwrap();
             match n {

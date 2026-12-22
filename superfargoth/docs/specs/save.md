@@ -159,6 +159,13 @@ OpenMW does not: `StateManager::requestQuit` only sets a flag that ends the main
 A refused save leaves without one, a failed one keeps the player in the game once, and `save.exit_wait_s` bounds the wait.
 Dev runs do not save on quit. Code: `sf_save_bevy/src/leave.rs`.
 
+### Autosave policy
+
+(decided by the agents, owner to confirm, 2026-12-22) A timed autosave every 10 minutes of play (`save.autosave.interval_min`,
+0 = off; OpenTTD's default), one on arriving through a door or a journey and one when a rest ends (as Skyrim). Kept: 3
+automatic saves (`save.autosave.keep`), 2 quicksaves (`save.quick.keep`); manual saves are never removed. None while dead,
+while a load runs, or in a dev run for a test level. The player sets the interval and the three switches under Gameplay.
+
 ## Loading
 
 Load is a **full replace**, never a merge into the running world:
@@ -336,7 +343,7 @@ and missing mods (dormant data kept until cleaned). Table: [archive](archive/sav
    keep Morrowind's "no saving with enemies nearby" rule (`can_save`), and should co-op guests be able to
    ask the host for a save?
 4. **Autosave**: default triggers and counts (here: 3 rotating autosaves, every 10 min of play, on rest,
-   on a guest leaving; door crossings too, as Bethesda does?).
+   on a guest leaving; door crossings too, as Bethesda does?). Built meanwhile: "Autosave policy".
 5. **Hosting a single-player world in co-op**: allow copying a single-player world into the co-op saves
    (its character becoming the host's), or co-op worlds only from a new game? (Related to net.md
    question 1.)

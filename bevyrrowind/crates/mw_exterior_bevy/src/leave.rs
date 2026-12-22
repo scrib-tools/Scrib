@@ -1,13 +1,13 @@
 //! Leaving a release game (superfargoth `save.md` "Save on quit"): the pause menu's Quit and Main menu and the window's
-//! close button ask `sf_save_bevy` to save first. Dev runs (`view`, `scene`) leave at once: their world is not the one
-//! Continue should offer.
+//! close button ask `sf_save_bevy` to save first. Dev runs (`view`, `scene`) leave at once and never save by themselves
+//! ([`Autosave::enabled`]): their world is not the one Continue should offer.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::WindowCloseRequested;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
-use sf_save_bevy::{LeaveEvent, LeaveRequest, LeaveTo, SaveOnExit, leaving_saves};
+use sf_save_bevy::{Autosave, LeaveEvent, LeaveRequest, LeaveTo, SaveOnExit, leaving_saves};
 use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{PauseMenuScreen, ScreenLabels, ScreenSystems};
@@ -23,6 +23,8 @@ pub(crate) fn add(app: &mut App, release: bool) {
         app.insert_resource(ReleaseRun)
             .add_systems(Update, (close_window, go_on.run_if(resource_exists::<ScreenStackRes>)))
             .add_systems(Update, questions.before(ScreenSystems::Spawn).run_if(any_with_component::<PauseMenuScreen>));
+    } else {
+        app.world_mut().get_resource_or_init::<Autosave>().enabled = false;
     }
 }
 
