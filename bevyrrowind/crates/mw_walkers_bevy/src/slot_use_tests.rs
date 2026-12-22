@@ -85,8 +85,10 @@ pub(super) fn asset_of(slots: &[&str], edit: impl Fn(&mut sf_anim::Clip)) -> Arc
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let mut clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
     edit(&mut clip);
+    // Plain quotes: a caller may put several names in one (`a", "b`).
+    let slots = slots.join("\", \"");
     let ron = format!(
-        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: {slots:?})"#,
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{slots}"])"#,
         mw_graphs::names::slots::FULL
     );
     let graph = compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
