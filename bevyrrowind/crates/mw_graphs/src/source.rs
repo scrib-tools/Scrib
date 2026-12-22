@@ -90,22 +90,26 @@ impl ClipPart {
 }
 
 /// The sub-parts [`attack_part`] cuts from an attack section (`<section>.<sub>`).
-pub const ATTACK_SUBPARTS: [&str; 6] = ["strike", "small", "medium", "large", "antic", "over"];
+pub const ATTACK_SUBPARTS: [&str; 9] = ["strike", "small", "medium", "large", "antic", "over", "draw", "hold", "loose"];
 
 /// An attack part cut from a section's keys (`AN33`, `AN34b`; combat-clips.md "Morrowind attack clips"):
 /// `slash.strike` = `Slash Start`..`Slash Hit`; `slash.small` / `.medium` / `.large` = that follow-through
 /// (`Small Follow Start`..`Stop`), or the unsized `Follow Start`..`Stop` when the section has no sizes. A move plays
 /// the strike then one follow: `OpenMW` jumps from `Hit` to the follow chosen by strength (`character.cpp` 1794-1808
 /// @ `4e718b5`). The accents are one-frame additive poses: `slash.antic` = the `Max Attack` pose over the `Start`
-/// pose, `slash.over` = the `Hit` pose over the `Max Attack` pose. `None` when the section or its keys are missing.
+/// pose, `slash.over` = the `Hit` pose over the `Max Attack` pose. A section with a `Release` key (C8b) is bent, held
+/// and let go: `shoot.draw` = `Shoot Start`..`Max Attack`, `shoot.hold` = the one frame at `Max Attack`, `shoot.loose` =
+/// `Max Attack`..the section's end. `None` when the section or its keys are missing.
 pub fn attack_part(group: &Group, part: &str) -> Option<ClipPart> {
-    use mw_anim::events::{ATTACK_CHARGE, ATTACK_FOLLOW, ATTACK_HIT};
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_FOLLOW, ATTACK_HIT, ATTACK_RELEASE};
     let (section, sub) = part.split_once('.')?;
     let sec = group.section(section)?;
     let inside = |t: f32| t >= sec.start - 1e-4 && t <= sec.stop + 1e-4;
     let key = |name: &str| group.events.iter().find(|e| e.name == name && e.payload == section && inside(e.time));
     let hit = key(ATTACK_HIT).map(|e| e.time);
     let max_attack = key(ATTACK_CHARGE).and_then(|e| e.end);
+    // What `Max Attack` splits in a section that lets something go.
+    let bent = || max_attack.filter(|&m| m >= sec.start && key(ATTACK_RELEASE).is_some_and(|r| r.time >= m));
     let follow = |payload: &str| {
         group.events.iter().find(|e| e.name == ATTACK_FOLLOW && e.payload == payload && inside(e.time)).and_then(|e| Some((e.time, e.end?)))
     };
@@ -116,6 +120,9 @@ pub fn attack_part(group: &Group, part: &str) -> Option<ClipPart> {
         "small" | "medium" | "large" => follow(&format!("{section} {sub}")).or_else(|| follow(section)).map(plain),
         "antic" => max_attack.filter(|&m| m >= sec.start).map(|m| accent(m, sec.start)),
         "over" => max_attack.zip(hit).filter(|&(m, h)| h >= m).map(|(m, h)| accent(h, m)),
+        "draw" => bent().map(|m| plain((sec.start, m))),
+        "hold" => bent().map(|m| plain((m, m))),
+        "loose" => bent().filter(|&m| m < sec.stop).map(|m| plain((m, sec.stop))),
         _ => None,
     }
 }

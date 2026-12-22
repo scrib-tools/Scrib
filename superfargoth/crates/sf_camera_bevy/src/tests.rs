@@ -67,7 +67,7 @@ fn rules() -> ActionRules {
     ActionRules { rules: RuleSet::from_ron(&BASE_RULES).expect("base rules"), slots: Box::new(slots) }
 }
 
-fn app(fps: u32) -> App {
+pub(super) fn app(fps: u32) -> App {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((SfActionPlugin::<Statics>::default(), SfCameraPlugin::<Statics>::default()))
@@ -79,7 +79,7 @@ fn app(fps: u32) -> App {
 
 /// A character at a level spawn (spawn yaw: degrees, 0 = -z) and a player camera on it, looking
 /// the way the character faces.
-fn spawn_at(app: &mut App, spawn: &str) -> (Entity, Entity) {
+pub(super) fn spawn_at(app: &mut App, spawn: &str) -> (Entity, Entity) {
     let level = level();
     let s = level.spawn(spawn).unwrap_or_else(|| panic!("no spawn {spawn}"));
     let yaw = sf_camera::wrap_angle(s.yaw.to_radians() + PI);
@@ -96,30 +96,30 @@ fn spawn_body(app: &mut App, feet: Vec3, yaw: f32) -> (Entity, Entity) {
     (player, camera)
 }
 
-fn camera(app: &App, e: Entity) -> &PlayerCamera {
+pub(super) fn camera(app: &App, e: Entity) -> &PlayerCamera {
     app.world().get::<PlayerCamera>(e).expect("player camera")
 }
 
-fn camera_mut(app: &mut App, e: Entity) -> Mut<'_, PlayerCamera> {
+pub(super) fn camera_mut(app: &mut App, e: Entity) -> Mut<'_, PlayerCamera> {
     app.world_mut().get_mut::<PlayerCamera>(e).expect("player camera")
 }
 
-fn pose(app: &App, e: Entity) -> CameraPose {
+pub(super) fn pose(app: &App, e: Entity) -> CameraPose {
     *camera(app, e).pose().expect("a pose after the first frame")
 }
 
 /// The drawn body's root.
-fn root(app: &App, player: Entity) -> Vec3 {
+pub(super) fn root(app: &App, player: Entity) -> Vec3 {
     let body = app.world().get::<ActionBody>(player).unwrap();
     let t = app.world().get::<Transform>(player).unwrap();
     WorldPos::ORIGIN.delta_f32(body.frame_origin.offset(t.translation))
 }
 
-fn at(p: WorldPos) -> Vec3 {
+pub(super) fn at(p: WorldPos) -> Vec3 {
     WorldPos::ORIGIN.delta_f32(p)
 }
 
-fn run(app: &mut App, frames: usize) {
+pub(super) fn run(app: &mut App, frames: usize) {
     for _ in 0..frames {
         app.update();
     }
@@ -131,7 +131,7 @@ fn full_arm() -> f32 {
     o.distance.normal.hypot(o.shoulder_offset)
 }
 
-fn eye_radius() -> f32 {
+pub(super) fn eye_radius() -> f32 {
     CollisionParams::default().radius
 }
 
@@ -305,7 +305,7 @@ fn zoom_eases_the_arm_within_its_limits() {
 }
 
 /// A lockable target entity at `feet`.
-fn spawn_target(app: &mut App, feet: Vec3) -> Entity {
+pub(super) fn spawn_target(app: &mut App, feet: Vec3) -> Entity {
     app.world_mut().spawn((Lockable::default(), Transform::from_translation(feet))).id()
 }
 

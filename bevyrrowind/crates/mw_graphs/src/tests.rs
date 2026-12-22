@@ -47,6 +47,34 @@ fn movement_conditions_are_exclusive_and_complete() {
 
 /// The names the code has for a graph's values are the file's: every stance, and the numbers the file gives the turn clips
 /// and the get-ups.
+/// C8b: a section with a release is bent, held on one frame and let go; one without (a swing) has no such parts.
+#[test]
+fn a_shot_splits_at_its_full_draw() {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_RELEASE};
+    let event = |mut e: sf_anim::Event, payload: &str| {
+        e.payload = payload.into();
+        e
+    };
+    let section = |name: &str, start: f32, stop: f32| mw_anim::Section { name: name.into(), start, stop };
+    let g = mw_anim::Group {
+        name: "Twanger".into(),
+        start: 0.0,
+        stop: 9.0,
+        loop_range: None,
+        sections: vec![section("shoot", 1.0, 3.0), section("chop", 4.0, 6.0)],
+        events: vec![
+            event(sf_anim::Event::window(1.5, 2.0, ATTACK_CHARGE), "shoot"),
+            event(sf_anim::Event::point(2.25, ATTACK_RELEASE), "shoot"),
+            event(sf_anim::Event::window(4.5, 5.0, ATTACK_CHARGE), "chop"),
+        ],
+    };
+    let part = |p: &str| crate::attack_part(&g, p).map(|c| (c.range, c.base));
+    assert_eq!(part("shoot.draw"), Some(((1.0, 2.0), None)));
+    assert_eq!(part("shoot.hold"), Some(((2.0, 2.0), None)));
+    assert_eq!(part("shoot.loose"), Some(((2.0, 3.0), None)));
+    assert_eq!(["chop.draw", "chop.hold", "chop.loose"].map(part), [None; 3]);
+}
+
 #[test]
 fn the_codes_names_are_the_files() {
     for t in [Template::Humanoid, Template::FirstPerson] {

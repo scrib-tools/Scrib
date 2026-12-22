@@ -114,7 +114,7 @@ pub use container::{
     ContainerScreen, ContainerSide,
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
-pub use hud::{HudBar, HudMarks, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
+pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
@@ -319,7 +319,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::sync_dialogue,
                     dialogue::scroll_dialogue,
-                    (hud::sync_hud, hud::sync_hud_marks),
+                    (hud::sync_hud, hud::sync_hud_marks, hud::sync_reticle),
                     replies::tick_reply_panel,
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
