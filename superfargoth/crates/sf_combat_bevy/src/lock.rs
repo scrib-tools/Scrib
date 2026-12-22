@@ -28,26 +28,46 @@ use bevy_app::{App, FixedUpdate, Plugin, RunFixedMainLoop};
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use bevy_math::Vec3;
-use sf_action::{LockRequest, TICK_HZ, TargetId};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, LockAim, PlayerControls, PlayerInput, SoftAim};
+use sf_action::{LockRequest, MovesetKey, RuleKey, TICK_HZ, TargetId};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, HeldStop, LockAim, PlayerControls, PlayerInput, SoftAim};
 pub use sf_camera::{BreakReason, LockParams, LockTimers, SoftAimParams};
 use sf_camera::{Candidate, acquire};
 pub use sf_camera_bevy::{LockOn, Lockable};
 use sf_camera_bevy::PlayerCamera;
-use sf_combat::{LockEvent, LockInput, SoftAimInput, soft_aim_axis, soft_aim_wanted, update_lock, update_soft_aim};
+use sf_combat::{HurtShape, LockEvent, LockInput, SoftAimInput, soft_aim_axis, soft_aim_wanted, update_lock, update_soft_aim};
 use sf_controller::{GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
 
-use crate::{CombatSystems, Combatant};
+use crate::npc::BladeSweeps;
+use crate::{CombatData, CombatSystems, Combatant};
 
 /// A character that owns a lock-on (local players; AI later). Its target is `ActionState::lock`.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-#[require(LockAim, SoftAim)]
+#[require(LockAim, SoftAim, HeldStop, HeldReach)]
 pub struct LockOwner {
     pub timers: LockTimers,
     /// The last event that changed the lock (HUD, sounds, tests).
     pub last: Option<LockEvent>,
 }
+
+/// What an owner's swings reach with the weapon in its hand, measured as it swings (behind [`HeldStop`]).
+#[derive(Component, Clone, Debug, Default)]
+pub struct HeldReach(BladeSweeps);
+
+impl HeldReach {
+    /// How far `k`'s move `mov` reaches a body `foe` with the weapon in its hand, m.
+    fn lands(&mut self, data: &CombatData, k: &Combatant, mov: RuleKey, (hurt, rig): Body) -> Option<f32> {
+        self.0.refresh(data, data.movesets.sheets.get(&k.fighter.moveset)?, mov, (k.fighter.weapon, hurt, rig));
+        self.0.of(mov)
+    }
+}
+
+/// The body a blade meets: its hurt shape, and the moveset whose rig its limbs are.
+type Body = (HurtShape, MovesetKey);
+
+/// Somebody who can be locked on: its entity, id and aim point, whether it fights somebody (or has no combat side to say
+/// so), and its body.
+type LockTarget = (Entity, TargetId, WorldPos, bool, Option<Body>);
 
 /// Lock-on tuning.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -59,11 +79,13 @@ pub struct LockConfig {
     pub los_radius: f32,
     /// The attacks' soft aim without a lock (content tuning; R6 §5 defaults).
     pub soft: SoftAimParams,
+    /// A swing's step ends this far inside what the held blade reaches (`combat.step.reach_inset_m`), m.
+    pub step_inset: f32,
 }
 
 impl Default for LockConfig {
     fn default() -> Self {
-        Self { params: LockParams::default(), eye_height: 1.5, los_radius: 0.1, soft: SoftAimParams::default() }
+        Self { params: LockParams::default(), eye_height: 1.5, los_radius: 0.1, soft: SoftAimParams::default(), step_inset: sf_combat::lock::STEP_INSET_M.default_value() }
     }
 }
 
@@ -128,6 +150,7 @@ type LockQuery = (
     Option<&'static mut LockOwner>,
     Option<&'static mut LockAim>,
     Option<&'static mut SoftAim>,
+    Option<(&'static mut HeldStop, &'static mut HeldReach)>,
     Option<&'static LockOn>,
 );
 
@@ -136,6 +159,7 @@ type LockQuery = (
 fn update_locks<G: GroundProbe + Resource>(
     mut commands: Commands,
     config: Res<LockConfig>,
+    data: Option<Res<CombatData>>,
     ground: Option<Res<G>>,
     mut cameras: Query<&mut PlayerCamera>,
     mut characters: Query<LockQuery>,
@@ -143,17 +167,16 @@ fn update_locks<G: GroundProbe + Resource>(
     #[allow(clippy::cast_precision_loss)]
     let dt = 1.0 / TICK_HZ as f32;
     let probe = ground.as_deref().map(|g| g as &dyn GroundProbe);
-    // The last value: it fights somebody (or has no combat side to say so).
-    let targets: Vec<(Entity, TargetId, WorldPos, bool)> = characters
+    let targets: Vec<LockTarget> = characters
         .iter()
         .filter_map(|(e, c, body, lockable, combatant, ..)| {
             let lockable = lockable?;
             (!combatant.is_some_and(|k| k.fighter.dead()))
-                .then(|| (e, TargetId(c.id.0), body.loco.position.offset(Vec3::Y * lockable.aim_height), combatant.is_none_or(|k| k.fighter.hostile)))
+                .then(|| (e, TargetId(c.id.0), body.loco.position.offset(Vec3::Y * lockable.aim_height), combatant.is_none_or(|k| k.fighter.hostile), combatant.map(|k| (k.fighter.hurt, k.fighter.moveset))))
         })
         .collect();
     let mut candidates = Vec::with_capacity(targets.len());
-    for (e, mut c, body, _, combatant, owner, aim, soft, lock_on) in &mut characters {
+    for (e, mut c, body, _, mut combatant, owner, aim, soft, held, lock_on) in &mut characters {
         let Some(mut owner) = owner else { continue };
         let c = &mut *c;
         let request = c.command.lock_request;
@@ -164,7 +187,7 @@ fn update_locks<G: GroundProbe + Resource>(
             // Held without a press: only the target's own line of sight matters.
             let all = c.state.lock.is_none() || request != LockRequest::None;
             candidates.clear();
-            candidates.extend(targets.iter().filter(|t| t.0 != e).map(|&(_, id, pos, _)| Candidate {
+            candidates.extend(targets.iter().filter(|t| t.0 != e).map(|&(_, id, pos, ..)| Candidate {
                 id,
                 pos,
                 los: (all || c.state.lock == Some(id)) && line_of_sight(probe, eye, pos, config.los_radius),
@@ -195,14 +218,14 @@ fn update_locks<G: GroundProbe + Resource>(
             }
         }
         let target = c.state.lock.and_then(|id| targets.iter().find(|t| t.1 == id));
-        let soft_target = combatant.and_then(|mut k| {
+        let soft_foe = combatant.as_mut().and_then(|k| {
             let eye = body.loco.position.offset(Vec3::Y * config.eye_height);
             let p = &config.soft;
             if soft_aim_wanted(&k.fight, &c.state, p) && c.state.lock.is_none() {
                 // Line of sight only for the few in reach (the cone is checked by the pick).
                 candidates.clear();
                 // Never a bystander: a swing at a foe must not bend to somebody who only stands there.
-                candidates.extend(targets.iter().filter(|t| t.0 != e && t.3).filter_map(|&(_, id, pos, _)| {
+                candidates.extend(targets.iter().filter(|t| t.0 != e && t.3).filter_map(|&(_, id, pos, ..)| {
                     let d = eye.delta_f32(pos);
                     (Vec3::new(d.x, 0.0, d.z).length() <= p.reach).then(|| Candidate { id, pos, los: line_of_sight(probe, eye, pos, config.los_radius) })
                 }));
@@ -216,8 +239,14 @@ fn update_locks<G: GroundProbe + Resource>(
                 locked: c.state.lock.is_some(),
             };
             let id = update_soft_aim(&mut k.fight, &c.state, &input, p)?;
-            targets.iter().find(|t| t.1 == id).map(|t| body.loco.position.delta_f32(t.2))
+            targets.iter().find(|t| t.1 == id)
         });
+        let soft_target = soft_foe.map(|t| body.loco.position.delta_f32(t.2));
+        if let Some((mut stop, mut reach)) = held {
+            let foe = target.or(soft_foe).and_then(|t| t.4);
+            let lands = data.as_deref().zip(combatant.as_deref()).zip(foe).and_then(|((data, k), foe)| reach.lands(data, k, c.state.mov, foe));
+            stop.set_if_neq(HeldStop(lands.map(|m| m - config.step_inset)));
+        }
         if let Some(mut soft) = soft
             && soft.0 != soft_target
         {

@@ -91,11 +91,11 @@ pub struct NpcBrain {
     pub sweeps: BladeSweeps,
 }
 
-/// A table row's hit windows' span and its reach, m.
-type RowReach = (Option<(ClockTime, ClockTime)>, Option<f32>);
+/// A move, its hit windows' span and its reach, m.
+type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<f32>);
 
-/// How far each row of a fighter's table reaches with the blade in its hand ([`blade_reach`]: centre to centre, m), measured
-/// again when the weapon, the target's body or a move's hit windows change.
+/// How far a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, m), each measured once and
+/// again when the weapon, the target's body or the move's hit windows change.
 #[derive(Clone, Debug, Default)]
 pub struct BladeSweeps {
     /// The blade, and the target's hurt shape and rig, they were measured with.
@@ -104,19 +104,29 @@ pub struct BladeSweeps {
 }
 
 impl BladeSweeps {
-    fn refresh(&mut self, data: &CombatData, sheet: &CompiledSheet, table: &NpcTable, with: (WeaponShape, HurtShape, MovesetKey)) {
-        let specs = || table.keys.iter().map(|k| sheet.moves.moves.get(k));
-        let span = |s: Option<&MoveSpec>| s.and_then(|s| Some((s.hits.iter().map(|h| h.start).min()?, s.hits.iter().map(|h| h.end).max()?)));
-        if self.with == Some(with) && self.rows.len() == table.keys.len() && specs().zip(&self.rows).all(|(s, r)| span(s) == r.0) {
+    /// Measures `mov` of `sheet` for that blade and target, unless it is known.
+    pub(crate) fn refresh(&mut self, data: &CombatData, sheet: &CompiledSheet, mov: RuleKey, with: (WeaponShape, HurtShape, MovesetKey)) {
+        if self.with != Some(with) {
+            self.rows.clear();
+            self.with = Some(with);
+        }
+        let spec = sheet.moves.moves.get(&mov);
+        let span = spec.and_then(|s| Some((s.hits.iter().map(|h| h.start).min()?, s.hits.iter().map(|h| h.end).max()?)));
+        let row = self.rows.iter().position(|r| r.0 == mov);
+        if row.is_some_and(|i| self.rows[i].1 == span) {
             return;
         }
         let (weapon, hurt, rig) = with;
-        self.rows = specs().map(|s| (span(s), s.and_then(|s| blade_reach(s, &data.sockets, &weapon, &hurt, data.sockets.limbs(rig))))).collect();
-        self.with = Some(with);
+        let new = (mov, span, spec.and_then(|s| blade_reach(s, &data.sockets, &weapon, &hurt, data.sockets.limbs(rig))));
+        match row {
+            Some(i) => self.rows[i] = new,
+            None => self.rows.push(new),
+        }
     }
 
-    fn of(&self, tactics: &Tactics, mov: &str) -> Option<f32> {
-        self.rows.get(tactics.rows.iter().position(|r| r.mov == mov)?)?.1
+    /// The measured reach of `mov`.
+    pub(crate) fn of(&self, mov: RuleKey) -> Option<f32> {
+        self.rows.iter().find(|r| r.0 == mov)?.2
     }
 }
 
@@ -629,11 +639,13 @@ fn fight(
             })
         };
         let sweeps = &mut brain.sweeps;
-        sweeps.refresh(&data, sheet, table, (combatant.fighter.weapon, tgt.hurt, tgt.rig));
+        for k in &table.keys {
+            sweeps.refresh(&data, sheet, *k, (combatant.fighter.weapon, tgt.hurt, tgt.rig));
+        }
         let inset = tuning.pick.reach_inset_m;
         let reach = |m: &str| {
             let s = sheet.moves.moves.get(&sheet.rule_key(m)).filter(|s| s.draw.is_none() || launcher.is_some())?;
-            let mut r = tactics.reach_of(m, s, sweeps.of(tactics, m).map(|reach| reach - tgt.radius - inset));
+            let mut r = tactics.reach_of(m, s, sweeps.of(sheet.rule_key(m)).map(|reach| reach - tgt.radius - inset));
             if let Some(d) = s.draw {
                 // From the press to the shot; a draw hits nobody itself.
                 let loose = sheet.moves.moves.get(&d.loose).and_then(shot_at).unwrap_or(ClockTime::ZERO);

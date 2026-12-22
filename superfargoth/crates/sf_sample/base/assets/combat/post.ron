@@ -1,0 +1,10 @@
+// The post takes blows and gives none (fields: as in stick.ron). `reactions`: what it does when hit, by how hard and from where;
+// a side that isn't there plays `Front`'s, a strength that isn't there the next lower one's. Every creature needs a
+// `(Death, Front)`.
+(
+    id: "post",
+    rig: "none",
+    weapon: (socket: "hand", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.1)), radius: 0.06),
+    moves: {},
+    reactions: { (Small, Front): (slot: "post.hit"), (Death, Front): (slot: "post.death") },
+)
