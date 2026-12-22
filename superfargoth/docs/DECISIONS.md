@@ -2373,3 +2373,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   panels' quick-key modifier (BG-360); toggle is the player's setting.
 - 2026-12-22 (decided by the agents overnight, owner to confirm) Casting is a sheet move like the drink: a wind-up on the upper body, the spell leaves
   at its release tick, a poise break before it costs nothing. Keys: X cast (pad L2), Z next spell (pad d-pad left). `effects-adapter.md` "A5b".
+- 2026-12-22 (decided by the agents overnight, owner to confirm) Character creation: one screen, a tab per step in any order, a live preview, quick
+  start; steps and options are records (`sf.chargen.flow`, `sf.chargen.option`), the preview is built by the code that starts the game.
+  `specs/character-creation.md`.

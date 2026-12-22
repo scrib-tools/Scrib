@@ -1,0 +1,58 @@
+# Character creation
+
+Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); nothing built. Research, sources and the
+comparison with shipped games: [`../research/character-creation-2026-12-22.md`](../research/character-creation-2026-12-22.md).
+
+## Decision
+
+One screen, one tab per step, any order, a live preview beside it, a final confirm. "Quick start" takes the defaults. Steps and
+their options are records, so a game or a mod adds a step ("keepsake", "lifepath") by saving a file. Later, a script opens a single
+step by its id: that is Morrowind's census office, with no second system.
+
+Why tabs and not a locked wizard: the choices do not depend on each other, and in Baldur's Gate 3, Cyberpunk and Morrowind the player can go back to earlier choices.
+
+## Data (framework records)
+
+- `sf.chargen.flow`: `{ steps: [{ id, title, kind, source, default, required }] }`.
+- Step kinds are the Rust verbs: `text`, `pick_one`, `review`. Later `build` (custom class) and `questionnaire`.
+- `source`: `Options("<group>")` reads `sf.chargen.option` `{ group, name, text, icon, requires, grants }`; `Host("<name>")` asks the
+  game's provider for the same option view, so race, class and birthsign records are projected, never copied.
+- `grants` (generic): set or add a stat, raise or tag a skill, learn a source (spell, power, ability), add an item.
+- Titles are Fluent ids; names and texts of a content pack's own records are shown as they are.
+
+## Parts
+
+| Part | Where | Knows |
+|---|---|---|
+| Flow, options, choices (`ChargenChoices`: step id to pick), "what is missing", merge of grants | `sf_rpg` (Bevy-free), beside `level_up.rs` | no game, no UI |
+| The screen: tabs, list, text of the focused entry, preview column, Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
+| The host: provider for `race`, `sex`, `class`, `birthsign`; preview; apply | `mw_rpg_bevy`, pattern `level_up.rs` | Morrowind |
+
+**The preview is the result.** Host builds the sheet with the code that starts the game (`new_player`: `chargen_ops`, start spells,
+`fresh_sheet`) on a scratch owner and shows its numbers; the confirm uses the same call. No second formula.
+
+## What exists (checked 2026-12-22)
+
+- `mw_stats::chargen_ops(table, gmst, player, Chargen { race, female, class })` (`mw_stats/src/init.rs:321`): attributes, skills, health.
+- `MwStats::player_spells(birthsign)` with `skill_spells`: start spells by skill, race powers, birthsign spells.
+- `new_player` (`mw_rpg_bevy/src/stats.rs`) builds the sheet once, in plugin build, from the `player` record. It takes no choice yet.
+- `PlayerBirthsign` is a resource and is saved. Name, race, sex and class are not stored: slice 1 adds them.
+- New Game: `mw_exterior_bevy/src/main_menu.rs`. Dev runs (`view`, `scene`) skip creation (owner, DECISIONS 2026-10-26).
+
+## Slices
+
+1. **Rules, headless.** `ChargenChoices` + a `PlayerIdentity` (name, race, sex, class, birthsign) saved with the character;
+   `new_player` takes it; applying it to the living player replaces sheet and book. Tests: a high elf mage under the Apprentice has
+   the numbers and spells of OpenMW's rules; an old save without identity loads as today.
+2. **The flow and the screen.** The records, the screen, the host. New Game opens it; dev runs open it by console (`chargen`).
+   Tests: a made-up step and option added by file reach the sheet; keyboard and pad alone get through.
+3. **Everything that reads who the player is**: dialogue filters (race, class, sex), the avatar's body and head, first-person
+   voice and height. Check each against the identity, not the `player` record.
+4. Item grants and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the
+   questionnaire, appearance: order in the research.
+
+Slice 3 comes before the feature is called done: a creator whose choice nobody notices is broken.
+
+## Tunables
+
+None expected in slice 1. Slice 2: screen width and preview layout are layout constants; the flow and defaults are records.
