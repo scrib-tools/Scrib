@@ -122,6 +122,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .init_resource::<Balls>()
         .add_message::<HandedBack>()
         .add_message::<Kill>()
+        .add_message::<sf_character_bevy::death::CharacterDied>()
         .insert_resource(Auto::from_env())
         .add_systems(PostStartup, hook)
         .init_resource::<FpsCap>()

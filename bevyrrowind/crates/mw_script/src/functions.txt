@@ -45,7 +45,7 @@ GetDeadCount            id                  int    deaths      live     -
 # --- activation, events, locks, enable ---------------------------------------------------
 Activate                -                   void   activation  live     r
 OnActivate              -                   int    activation  live     r
-OnDeath                 -                   int    events      stub     r
+OnDeath                 -                   int    events      live     r
 OnKnockout              -                   int    events      stub     r
 OnMurder                -                   int    events      stub     r
 OnPCAdd                 -                   int    events      stub     r

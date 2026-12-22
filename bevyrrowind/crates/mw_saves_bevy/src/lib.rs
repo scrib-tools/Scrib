@@ -24,6 +24,8 @@
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
+//!   - `mw/deaths` ([`Deaths`]): how many actors of each base record died, and the deaths no `OnDeath` read yet.
+//!     Bodies already dead in a save from before the section are not counted.
 //!   - `mw/ai_runs` (`MA2c3b`, [`AiRunsSave`]): what the AI script reads answer
 //!     (`mw_walkers_bevy::script_ai::AiRuns`: `GetAIPackageDone`, `GetCurrentAIPackage`), as
 //!     `OpenMW` saves `AiSequence::mDone` / `mLastAiPackage`; placement-id actors only. A save from
@@ -95,7 +97,7 @@ use mw_controls_bevy::{QuickLoadAction, QuickSaveAction};
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::RestoreBody;
-use mw_rpg_bevy::dialogue::{GlobalScripts, Rpg, RpgState, ScriptsSave};
+use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 pub mod death;
@@ -112,6 +114,9 @@ pub const RPG_VERSION: u32 = 1;
 /// keeps them and starts the locals empty (DQ-5c).
 pub const SCRIPTS: &str = "scripts";
 pub const SCRIPTS_VERSION: u32 = 2;
+/// `mw/deaths`: [`mw_rpg_bevy::dialogue::Deaths`].
+pub const DEATHS: &str = "deaths";
+pub const DEATHS_VERSION: u32 = 1;
 /// `mw/ai_runs`: [`AiRunsSave`].
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
@@ -282,6 +287,20 @@ fn sync_identity(profile: Option<Res<GameProfile>>, mut identity: ResMut<SaveIde
     }
 }
 
+/// `mw/deaths`: the RPG state's [`Deaths`]; left out while nobody died.
+fn deaths_section() -> SaveSection {
+    SaveSection::value(
+        SectionKey::new(OWNER, DEATHS).expect("valid key"),
+        DEATHS_VERSION,
+        |w: &World| w.get_resource::<Rpg>().map(|r| r.state.deaths.clone()).filter(|d| *d != Deaths::default()),
+        |w: &mut World, v: Deaths| {
+            if let Some(mut rpg) = w.get_resource_mut::<Rpg>() {
+                rpg.state.deaths = v;
+            }
+        },
+    )
+}
+
 /// Registers the game's sections (after `SfSavePlugin`; the app and the headless test) and the
 /// identity sync from [`GameProfile`].
 pub fn register(app: &mut App) {
@@ -364,6 +383,8 @@ pub fn register(app: &mut App) {
             *w.get_resource_or_insert_with(AiRuns::default) = v.into_runs();
         },
     ))
+    // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
+    .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
     .add_save_section(SaveSection::value(
         SectionKey::new(OWNER, RPG).expect("valid key"),
@@ -1401,6 +1422,9 @@ mod tests {
         let yes = view.choices()[1].value;
         rpg.request(&mut talk, &mut view, &DialogueRequest::Choose(yes), &NoSheets);
         assert_eq!(rpg.state.world.quests.stage(&quest), 100);
+        // Three rats died, one of them unseen by its script (`mw/deaths`).
+        rpg.state.deaths.counts.insert(RecordId::new("rat_cave_fgrh"), 3);
+        rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 11));
         let before = rpg.state.clone();
         let mut app = app(root.clone(), rpg);
         app.world().resource::<WorldOverlay>().0.write().unwrap().remove(TAKEN);
@@ -2144,7 +2168,7 @@ End
         use mw_walkers_bevy::physics::{Dead, Kill, kills};
         use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
         use mw_walkers_bevy::walkers::ActorSpace;
-        use sf_character_bevy::death::{DeathFact, DiedBefore, death_of, mark_died_before};
+        use sf_character_bevy::death::{CharacterDied, DeathFact, DiedBefore, death_of, mark_died_before};
         use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
         use sf_coords::{WorldPos, WorldTransform};
         use sf_rpg::{Attrs, CharacterRpg};
@@ -2183,6 +2207,7 @@ End
         app.insert_resource(sf_world_bevy::OverlayReset { now_ms: 7_000, ..Default::default() })
             .init_resource::<ResidentActors>()
             .add_message::<Kill>()
+            .add_message::<CharacterDied>()
             .add_systems(Update, ((mark_died_before, mw_walkers_bevy::deaths::lay_out_dead, kills).chain(), mw_walkers_bevy::deaths::remember_deaths));
         let (dead_at, living_at) = (PlacementId(0xDEAD << 64 | 1), PlacementId(0xDEAD << 64 | 2));
         let npc = |app: &mut App, p: PlacementId| app.world_mut().spawn((Character::record("NPC_", RecordId::new(NPC)), CharacterPlacement(p), Transform::IDENTITY)).id();

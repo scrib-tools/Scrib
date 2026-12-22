@@ -273,7 +273,8 @@ impl Host<'_> {
             | ResultEffect::Say { .. }
             | ResultEffect::StreamMusic { .. }
             | ResultEffect::Crime(_)
-            | ResultEffect::ShowMap { .. }) => {
+            | ResultEffect::ShowMap { .. }
+            | ResultEffect::DeathSeen { .. }) => {
                 self.events.push(e);
             }
             ResultEffect::Journal { .. } => unreachable!("handled by the caller"),

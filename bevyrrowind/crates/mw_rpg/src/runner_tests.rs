@@ -27,6 +27,10 @@ struct TestWorld {
     jailed: bool,
     /// `GetPCTraveling`'s world answer.
     traveling: bool,
+    /// `GetDeadCount`'s world answers.
+    deaths: HashMap<RecordId, i32>,
+    /// Whose `OnDeath` is unread.
+    died: Vec<Target>,
 }
 
 impl MwWorld for TestWorld {
@@ -35,6 +39,12 @@ impl MwWorld for TestWorld {
     }
     fn pc_traveling(&self, _: &ConversationCtx) -> bool {
         self.traveling
+    }
+    fn deaths(&self, base: &RecordId) -> i32 {
+        self.deaths.get(base).copied().unwrap_or(0)
+    }
+    fn died_unseen(&self, _: &ConversationCtx, target: &Target) -> bool {
+        self.died.contains(target)
     }
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.globals.get(name).copied()
@@ -398,6 +408,22 @@ fn get_pc_traveling_reads_the_world() {
     assert_eq!(f.run_as("home", "set state to GetPCTraveling").unwrap(), [state(0.0)]);
     f.env.traveling = true;
     assert_eq!(f.run_as("away", "set state to GetPCTraveling").unwrap(), [state(1.0)]);
+}
+
+/// `GetDeadCount` reads the world's count; `OnDeath` reads 1 once, and says the death was seen.
+#[test]
+fn deaths_are_counted_and_each_is_seen_once() {
+    let mut f = Fixture::new();
+    let state = |v: f32| ResultEffect::SetLocal { target: Target::Speaker, name: id("state"), value: v };
+    f.env.deaths.insert(id("rat_cave_fgrh"), 3);
+    f.env.died.push(Target::Speaker);
+    assert_eq!(
+        f.run("set state to GetDeadCount \"rat_cave_fgrh\"
+set state to GetDeadCount \"rat\"
+set state to OnDeath
+set state to OnDeath"),
+        [state(3.0), state(0.0), ResultEffect::DeathSeen { target: Target::Speaker }, state(1.0), state(0.0)]
+    );
 }
 
 /// DQ-15a: the crime calls and `ShowMap` become effects in call order; `GetPCInJail` reads the

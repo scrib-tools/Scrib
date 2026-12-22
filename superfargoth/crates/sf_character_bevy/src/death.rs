@@ -27,6 +27,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_math::{Quat, Vec3};
 use sf_anim::Trs;
+use sf_records::RecordId;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass};
 use sf_world_bevy::WorldOverlay;
 
@@ -58,6 +59,15 @@ impl DeathFact {
             _ => Self::default(),
         }
     }
+}
+
+/// A placement character died, for good and for the first time: sent once per death, by the host, when
+/// [`record_death`] kept it (a body laid out again after a load sends none). Quests and scripts count these.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct CharacterDied {
+    pub placement: PlacementId,
+    /// Its base record (`None`: a ready recipe, which has none).
+    pub record: Option<RecordId>,
 }
 
 /// Records that placement `id` died (module docs). An actor already recorded dead keeps its first fact: false.

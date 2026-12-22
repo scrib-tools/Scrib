@@ -33,6 +33,7 @@ use mw_rpg::replies::PackReplies;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 use mw_script::aifn::package_type;
 use serde::{Deserialize, Serialize};
+use sf_character_bevy::death::CharacterDied;
 use sf_character_bevy::{Character, CharacterPlacement};
 use mw_interaction::{DefaultAction, runs_default};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
@@ -113,7 +114,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, trade_config};
+pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -220,6 +221,29 @@ pub struct RpgState {
     pub inventories: BTreeMap<ActorKey, CharacterRpg>,
     pub locals: BTreeMap<(ActorKey, RecordId), f32>,
     pub globals: BTreeMap<RecordId, f32>,
+    pub deaths: Deaths,
+}
+
+/// Who died, for `GetDeadCount`, the dialogue `Dead` filter and `OnDeath` ([`count_deaths`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deaths {
+    /// Deaths per base record, whoever killed (`OpenMW` 4e718b50 `mwmechanics/actors.cpp` `mDeathCount`).
+    pub counts: BTreeMap<RecordId, u32>,
+    /// Actors whose death no `OnDeath` read yet (`OpenMW`'s `hasDied`).
+    pub unseen: std::collections::BTreeSet<ActorKey>,
+}
+
+impl Deaths {
+    /// An `OnDeath` read `actor`'s death (`None`: no such actor).
+    fn seen(&mut self, actor: Option<ActorKey>) {
+        if let Some(actor) = actor {
+            self.unseen.remove(&actor);
+        }
+    }
+
+    fn count(&self, base: &RecordId) -> i32 {
+        self.counts.get(base).map_or(0, |&n| i32::try_from(n).unwrap_or(i32::MAX))
+    }
 }
 
 /// Read-only content and per-session facts.
@@ -462,9 +486,8 @@ impl MwView for View<'_> {
         sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(&self.s.pc.loadout), path)
     }
 
-    /// No deaths tracked yet (Phase 3 combat).
-    fn dead_count(&self, _base: &RecordId) -> i32 {
-        0
+    fn dead_count(&self, base: &RecordId) -> i32 {
+        self.s.deaths.count(base)
     }
 
     fn disposition(&self, ctx: &ConversationCtx) -> i32 {
@@ -503,6 +526,14 @@ impl MwWorld for View<'_> {
 
     fn pc_traveling(&self, ctx: &ConversationCtx) -> bool {
         self.c.travelling.contains(&ctx.player)
+    }
+
+    fn deaths(&self, base: &RecordId) -> i32 {
+        self.s.deaths.count(base)
+    }
+
+    fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        self.target(ctx, target).is_some_and(|k| self.s.deaths.unseen.contains(&k))
     }
 
     /// `id.var` names a global script's local when `id` is a script record, else a local of
@@ -1167,16 +1198,20 @@ impl Rpg {
                 }
             }
             // The actor's directive stack, by its key (the walkers stack it: `send_ai_pushes`).
-            ResultEffect::Ai { target, push } => {
-                if let Some(actor) = target_key(self, &target) {
-                    self.ai_pushes.push(ScriptAiPush { actor, package: push.package() });
-                } else {
-                    debug!("result scripts: AI push {push:?} on {target:?} names no actor");
-                }
-            }
+            ResultEffect::Ai { target, push } => self.push_ai(target_key(self, &target), &push),
+            ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
+    }
+
+    /// A script's AI package for `actor` (`None`: its target names none).
+    fn push_ai(&mut self, actor: Option<ActorKey>, push: &mw_rpg::AiPush) {
+        if let Some(actor) = actor {
+            self.ai_pushes.push(ScriptAiPush { actor, package: push.package() });
+        } else {
+            debug!("result scripts: AI push {push:?} names no actor");
+        }
     }
 }
 
@@ -1316,6 +1351,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
         .add_message::<ScriptAiPush>()
+        .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(registry()))
         .insert_resource(rpg)
         .init_resource::<JournalSeenStore>()
@@ -1331,6 +1367,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             (
                 services::sync_clock,
                 sync_ai_runs,
+                // The same frame as the death: a save between the two would keep the body and lose the count.
+                count_deaths.after(mw_walkers_bevy::deaths::remember_deaths),
                 host_dialogue,
                 walk_away::close_when_apart,
                 end_closed_talk,
@@ -1800,6 +1838,18 @@ fn send_ai_pushes(mut rpg: ResMut<Rpg>, mut commands: Commands) {
     }
 }
 
+/// Counts the walkers' deaths for quests and scripts ([`Deaths`]).
+fn count_deaths(mut died: MessageReader<CharacterDied>, mut rpg: ResMut<Rpg>) {
+    for d in died.read() {
+        let deaths = &mut rpg.state.deaths;
+        deaths.unseen.insert(ActorKey(d.placement.0));
+        if let Some(record) = &d.record {
+            *deaths.counts.entry(record.clone()).or_default() += 1;
+            info!("{record} dead: {}", deaths.counts[record]);
+        }
+    }
+}
+
 /// Copies the walkers' [`AiRuns`] for the AI script reads when they changed (before the
 /// dialogue on `Update` and the scripts on `FixedUpdate`).
 #[allow(clippy::needless_pass_by_value)]
@@ -1910,6 +1960,30 @@ mod tests {
     /// `IN32c2`: an approved primary use (or `talk`) of an NPC, through the activation pipeline's
     /// gates, starts the talk with it; a gate's refusal, another verb or a non-NPC target starts
     /// nothing.
+    /// A kill quest ends on the real content: Drarayne pays for her three rats, and not for two.
+    #[test]
+    fn three_dead_rats_end_the_rat_hunt() {
+        let Some(game) = mw_testkit::vanilla() else { return };
+        let (quest, rat, gold) = (id("fg_rathunt"), id("rat_cave_fgrh"), id("gold_001"));
+        let drarayne = ActorKey(0xF00 << 64 | 3);
+        let mut app = App::new();
+        app.insert_resource(Rpg::new(game.db.clone()).unwrap()).add_message::<CharacterDied>().add_systems(Update, count_deaths);
+        let mut paid = |dead: u128| {
+            app.world_mut().write_message(CharacterDied { placement: sf_world::PlacementId(0xF01 << 64 | dead), record: Some(rat.clone()) });
+            app.update();
+            let mut rpg = app.world_mut().resource_mut::<Rpg>();
+            assert!(rpg.add_actor(drarayne, &id("drarayne thelas"), "Balmora"));
+            rpg.state.world.quests.set_stage(quest.clone(), 30, sf_rpg::StageFlags::default());
+            rpg.state.world.topics.learn(id("cave rat"));
+            let before = rpg.state.pc.loadout.count(&gold);
+            let (mut talk, mut view) = rpg.open(drarayne, &NoSheets).unwrap();
+            rpg.request(&mut talk, &mut view, &DialogueRequest::Ask(id("cave rat")), &NoSheets);
+            rpg.state.pc.loadout.count(&gold) - before
+        };
+        assert_eq!((paid(1), paid(2)), (0, 0), "one dead, two dead: not done");
+        assert_eq!(paid(3), 100, "three dead: paid");
+    }
+
     #[test]
     fn an_approved_use_of_an_npc_talks_and_a_refused_one_does_not() {
         use mw_interaction::activation::verb;
