@@ -17,14 +17,16 @@ use bevy_math::{Quat, Vec3};
 use mw_ai::MorrowindPolicy;
 use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime};
 use sf_ai_bevy::{AiActor, AiDirectives, AiSlotSettings};
+use sf_character_bevy::Character;
 use sf_controller_bevy::Mover;
 use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::{
     ClipFamily, DoorDef, Frame, IkTargets, InteractableDef, Occupancy, SlotDef, SlotKind, SlotRef, TagFilter, TagId, UserKey,
     VERB_OPEN, VerbDef,
 };
-use sf_interaction_bevy::{ActivationSystems, Doors, IndexChange, InteractionClaims, InteractionPlugin, PendingUses};
+use sf_interaction_bevy::{ActivateCommand, ActivationSystems, Doors, IndexChange, InteractionClaims, InteractionPlugin, PendingUses};
 use sf_records::RecordId;
+use sf_script::Handle;
 use sf_script_bevy::{Activated, ActivationOutcome};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
@@ -32,6 +34,7 @@ use sf_world::{Location, PlacementId};
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
 use crate::door_pass::{NpcRefusedDoors, PassPhase, WalkerDoorPass, WalkerDoorRefused};
+use crate::walkers::WalkerContent;
 
 const HZ: usize = 60;
 const DOOR: PlacementId = PlacementId(9);
@@ -244,4 +247,70 @@ fn a_door_a_gate_keeps_shut_fails_as_refused() {
     assert!(!seen.refused.is_empty(), "a door that stayed shut did not fail the pass");
     assert!(!door_state(&app).open);
     assert!(side(&app, e) >= LEAF_M, "the walker stands {} m from the shut door", side(&app, e));
+}
+
+/// BG-408: a walker that stands in the leaf's arc when its way leads through the shut door walks out of it before it opens
+/// (a leaf waits for whoever stands in its path, so it would wait for its own opener for good).
+#[test]
+fn a_walker_inside_the_arc_steps_out_before_it_opens() {
+    let mut app = app();
+    let e = spawn_walker(&mut app);
+    let near = home().offset(Vec3::new(0.0, 0.0, -0.6));
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = near;
+    let mut nearest_swinging = f32::INFINITY;
+    for _ in 0..20 * HZ {
+        app.update();
+        let s = side(&app, e);
+        if s < 0.0 {
+            break;
+        }
+        if door_state(&app).is_moving() {
+            nearest_swinging = nearest_swinging.min(s);
+        }
+    }
+    assert!(side(&app, e) < 0.0, "never passed (side {} m, phase {:?})", side(&app, e), phase(&app, e));
+    assert!(nearest_swinging.is_finite() && nearest_swinging >= LEAF_M, "{nearest_swinging} m from the swinging leaf");
+    assert_eq!(app.world().resource::<Seen>().activated.len(), 1);
+}
+
+/// BG-408: a door somebody else opens toward a walker sends it out of the arc.
+#[test]
+fn a_walker_makes_way_for_a_door_somebody_else_opens() {
+    let mut app = app();
+    let e = spawn_wanderer(&mut app, &nav_ws(), home().offset(Vec3::new(0.0, 0.0, -0.6)), KEY, 11);
+    app.world_mut().entity_mut(e).insert(AiActor(ActorKey(KEY)));
+    app.world_mut().write_message(ActivateCommand {
+        user: UserKey::Actor(ActorKey(77)),
+        actor: Handle(77),
+        target: DOOR,
+        verb: Some(VERB_OPEN),
+        slot: None,
+        priority: 1,
+        tags: Default::default(),
+    });
+    for _ in 0..2 * HZ {
+        app.update();
+    }
+    assert!(door_state(&app).open);
+    assert!(side(&app, e) >= LEAF_M, "still {} m from the plane", side(&app, e));
+}
+
+/// A creature without hands or weapons opens no doors.
+#[test]
+fn an_animal_never_opens_a_door() {
+    let mut app = app();
+    let id = RecordId::new("made_up_rat");
+    let mut db = sf_records::RecordDb::new();
+    db.register::<tes3::esp::Npc>(mw_actors::NPC_KIND).expect("npc kind");
+    db.register::<tes3::esp::Creature>(mw_actors::CREATURE_KIND).expect("creature kind");
+    let esm = db.add_source("made_up.esm", &[]);
+    db.define(esm, id.clone(), tes3::esp::Creature { id: id.as_str().to_owned(), ..Default::default() }).expect("creature");
+    app.insert_resource(WalkerContent { db: Arc::new(db), min_walk: 1.0, max_walk: 2.0, idle_mult: 1.0 });
+    let e = spawn_walker(&mut app);
+    app.world_mut().entity_mut(e).insert(Character::record("CREA", id));
+    for _ in 0..10 * HZ {
+        app.update();
+    }
+    assert!(app.world().resource::<Seen>().activated.is_empty(), "it opened the door");
+    assert!(!door_state(&app).open);
 }

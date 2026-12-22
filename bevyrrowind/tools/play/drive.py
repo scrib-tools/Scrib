@@ -305,14 +305,14 @@ def go_to(name, near=1.8, seconds=180):
     return False
 
 
-def aim_at_door(door):
-    """Like a player: looks over a door until the prompt says Open. Its place is its hinge, the leaf hangs to one side."""
+def aim_at_door(door, *also):
+    """Like a player: looks over a door until the prompt says Open (or one of `also`), and returns that word. Its place is its hinge, the leaf hangs to one side."""
     for side in ((0, 0), (0, .5), (.5, 0), (0, -.5), (-.5, 0), (0, .9), (.9, 0), (0, -.9), (-.9, 0)):
         for up in (0, -.7):
             look([door[0] + side[0], door[1] + up, door[2] + side[1]])
-            if until(lambda: find('Open'), .4, .1):
-                return True
-    return False
+            if word := until(lambda: next((w for w in ('Open', *also) if find(w)), None), .4, .1):
+                return word
+    return None
 
 
 def through(door, behind, seconds=300):
