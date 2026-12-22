@@ -58,7 +58,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`
   switches, any other line runs as MWScript.
 - **Reading** (`mw_rpg_bevy/src/reading.rs`): `ReadOpen` (a book's use in the world, Use in the bag) opens the `reading` screen: `RichReader` with the
-  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. Skill books teach nothing yet; no page sounds.
+  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. A text whose record has a skill
+  raises it by one at the first opening (`teach`: `StatOp::RaiseSkill`, source `Book`), once per record and character (`BooksUsed`,
+  saved; emptied by `apply_identity`); at 100 it is used up for nothing. The open page pauses the world, so the raise and its toast may
+  come when it closes. No page sounds, no refusal in a fight.
 - **Book text and messages**: `mw_ui` (Bevy-free): BOOK markup to `RichDoc`, MessageBox formatting (ported from OpenMW).
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of

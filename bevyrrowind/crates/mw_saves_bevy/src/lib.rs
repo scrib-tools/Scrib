@@ -14,7 +14,7 @@
 //!   - `sf/character/<host key>`: the host character: worldspace + feet position, facing, the
 //!     gameplay body (`ActionState`, `Locomotion`; restored through `RestoreBody`), the
 //!     inventory (`RpgState::pc`), and an `mw` extension blob ([`PlayerExt`]: first / third
-//!     person).
+//!     person, who the player is, the skill books that taught them).
 //!   - Effects: the player's in its `CharacterSave` (`effects`, v4), an NPC's or creature's in
 //!     the overlay `effects` blob beside its `stats` blob (`mw_rpg_bevy::effects`); `sf/effects`
 //!     holds the effect instance counter. Older saves load with none active.
@@ -64,7 +64,7 @@
 //!   runtime records in the game yet), a save during dialogue, the host's profile `PlayerKey`
 //!   (a constant for now), localized notices.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
@@ -101,6 +101,7 @@ use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerBody;
 use mw_player_bevy::RestoreBody;
 use mw_rpg_bevy::dialogue::{Deaths, GlobalScripts, Rpg, RpgState, ScriptsSave};
+use mw_rpg_bevy::reading::{BooksUsed, set_books_used};
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
 
 mod capture;
@@ -128,8 +129,9 @@ pub const AI_RUNS_VERSION: u32 = 1;
 /// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
 /// clothes are in the bag (v1's shape; the version is the mark that they were given, so a v1 save
 /// gets them once, on load: [`restore_characters`]). v3: who the player is ([`PlayerIdentity`]); an
-/// older save has none and loads as the `player` record.
-pub const PLAYER_EXT_VERSION: u32 = 3;
+/// older save has none and loads as the `player` record. v4: the skill books that already taught them
+/// ([`BooksUsed`]); an older save has read none.
+pub const PLAYER_EXT_VERSION: u32 = 4;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -213,6 +215,7 @@ impl AiRunsSave {
 pub struct PlayerExt {
     pub view: ViewChoice,
     pub identity: Option<PlayerIdentity>,
+    pub books_used: BTreeSet<RecordId>,
 }
 
 /// The first version of [`PlayerExt`] that says who the player is.
@@ -224,6 +227,13 @@ struct PlayerExtV2 {
     view: ViewChoice,
 }
 
+/// [`PlayerExt`] at v3.
+#[derive(Serialize, Deserialize)]
+struct PlayerExtV3 {
+    view: ViewChoice,
+    identity: Option<PlayerIdentity>,
+}
+
 /// Who the loaded character is, as the save has it, when this build cannot read it (BG-388): every save of this game
 /// writes it back unchanged, so a build that can read it still finds the name, race and class.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
@@ -232,7 +242,8 @@ struct UnreadPlayer(Option<(String, sections::VersionedBlob)>);
 /// The saved blob at its own version's shape; `None`: a newer or broken one.
 fn decode_player_ext(blob: &sections::VersionedBlob) -> Option<PlayerExt> {
     let decoded = match blob.version {
-        ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: None }),
+        ..=2 => sf_save_bevy::sf_save::decode::<PlayerExtV2>(&blob.bytes).map(|e| PlayerExt { view: e.view, ..PlayerExt::default() }),
+        3 => sf_save_bevy::sf_save::decode::<PlayerExtV3>(&blob.bytes).map(|e| PlayerExt { view: e.view, identity: e.identity, ..PlayerExt::default() }),
         PLAYER_EXT_VERSION => sf_save_bevy::sf_save::decode::<PlayerExt>(&blob.bytes),
         newer => {
             warn!("load: the player's mw blob is version {newer}, this build reads {PLAYER_EXT_VERSION}");
@@ -527,7 +538,8 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     let unread = world.get_resource::<UnreadPlayer>().and_then(|u| u.0.clone()).filter(|_| identity.is_none());
     let (name, blob) = unread.unwrap_or_else(|| {
         let name = identity.as_ref().map_or_else(|| "Player".to_owned(), |i| i.name.clone());
-        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity });
+        let books_used = world.get_resource::<BooksUsed>().map(|b| b.0.clone()).unwrap_or_default();
+        let bytes = sf_save_bevy::sf_save::encode(&PlayerExt { view, identity, books_used });
         (name, sections::VersionedBlob { version: PLAYER_EXT_VERSION, bytes })
     });
     let ext = BTreeMap::from([(OWNER.to_owned(), blob)]);
@@ -563,6 +575,8 @@ fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
     if let (Some(blob), None) = (saved.filter(|b| b.version >= IDENTITY_SINCE), &ext) {
         world.insert_resource(UnreadPlayer(Some((host.name.clone(), blob.clone()))));
     }
+    // Always, so the books of the character that was playing teach the loaded one again.
+    set_books_used(world, ext.as_ref().map(|e| e.books_used.clone()).unwrap_or_default());
     // Before the sheet: stats and spells the save lacks come from who the player is. None saved: the `player` record.
     match ext.as_ref().and_then(|e| e.identity.clone()) {
         Some(identity) => world.insert_resource(identity),
@@ -1260,11 +1274,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The `mw` blob as version 3 wrote it, byte for byte: third person, then the identity. Written down, not encoded here, so
+    /// the older layout stays readable whatever happens to today's types.
+    const V3_BLOB: &[u8] = b"\x01\x01\x07Made Up\x08zorpfolk\x01\x07zorpist\x01\x08zorpsign";
+
+    fn used(app: &App) -> Vec<&str> {
+        app.world().resource::<BooksUsed>().0.iter().map(RecordId::as_str).collect()
+    }
+
+    /// The books that taught the player come back with them, and only theirs: a save that read nothing empties the set.
+    #[test]
+    fn used_books_come_back_with_the_character() {
+        let root = temp_root("books");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let mut app = app(root.clone(), Rpg::new(db).unwrap());
+        let before = save_file(&mut app);
+        set_books_used(app.world_mut(), ["Zorp Tome", "zorp note"].map(RecordId::new).into());
+        let after = save_file(&mut app);
+        load_file(&mut app, before.clone());
+        assert!(used(&app).is_empty(), "a save without them, over a player with them: {:?}", used(&app));
+        load_file(&mut app, after.clone());
+        assert_eq!(app.world().resource::<BooksUsed>().0, ["zorp tome", "ZORP NOTE"].map(RecordId::new).into());
+        assert_ne!(before, after, "two files");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Version 3 knew the player and no books: they stay who they are, and every book can still teach.
+    #[test]
+    fn a_save_before_books_loads_with_none() {
+        let blob = sections::VersionedBlob { version: 3, bytes: V3_BLOB.to_vec() };
+        let who = PlayerIdentity {
+            name: "Made Up".into(),
+            race: RecordId::new("zorpfolk"),
+            female: true,
+            class: RecordId::new("zorpist"),
+            birthsign: Some(RecordId::new("zorpsign")),
+        };
+        let v3 = PlayerExtV3 { view: ViewChoice::ThirdPerson, identity: Some(who.clone()) };
+        assert_eq!(sf_save_bevy::sf_save::encode(&v3), V3_BLOB, "what this build takes for version 3");
+        let root = temp_root("before-books");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let mut app = app(root.clone(), Rpg::new(db).unwrap());
+        set_books_used(app.world_mut(), [RecordId::new("zorp tome")].into());
+        let mut old = host_character(app.world());
+        old[0].ext.insert(OWNER.to_owned(), blob);
+        restore_characters(app.world_mut(), old);
+        assert!(used(&app).is_empty(), "{:?}", used(&app));
+        assert_eq!(app.world().get_resource::<PlayerIdentity>(), Some(&who));
+        assert_eq!(app.world().resource::<UnreadPlayer>(), &UnreadPlayer::default());
+        // Written again, it is today's version and still the same player.
+        let blob = host_character(app.world())[0].ext[OWNER].clone();
+        assert_eq!(blob.version, PLAYER_EXT_VERSION);
+        assert_eq!(decode_player_ext(&blob).unwrap().identity, Some(who));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// BG-388: a save whose player this build cannot read (a newer version, broken bytes) loads as nobody, and every save
     /// after it still holds those bytes and the name. A new identity or a good load ends that.
     #[test]
     fn who_the_player_is_survives_a_build_that_cannot_read_it() {
-        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }) });
+        let whole = sf_save_bevy::sf_save::encode(&PlayerExt { view: ViewChoice::default(), identity: Some(PlayerIdentity { name: "Made Up".into(), ..Default::default() }), ..Default::default() });
         let cut = whole[..whole.len() / 2].to_vec();
         for (n, blob) in [(PLAYER_EXT_VERSION + 1, vec![7, 0, 255, 3]), (PLAYER_EXT_VERSION, cut)].into_iter().enumerate() {
             let blob = sections::VersionedBlob { version: blob.0, bytes: blob.1 };

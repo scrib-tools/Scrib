@@ -453,7 +453,7 @@ pub fn restore_player_sheet(world: &mut World, key: sf_rpg::PlayerKey, save: Opt
 }
 
 /// Makes the living player `key` the character `identity` describes: a new sheet and book, as a
-/// new game builds them. The body's inputs stay.
+/// new game builds them, and no book has taught them yet. The body's inputs stay.
 pub fn apply_identity(world: &mut World, key: sf_rpg::PlayerKey, identity: PlayerIdentity) -> Result<(), String> {
     let stats = world.get_resource::<MwStats>().cloned().ok_or("no stats in this run")?;
     let rules = world.get_resource::<StatRules>().cloned().ok_or("no stats in this run")?;
@@ -466,6 +466,7 @@ pub fn apply_identity(world: &mut World, key: sf_rpg::PlayerKey, identity: Playe
     }
     set_player_character(world, key, (sheet, fx));
     if key == HOST_KEY {
+        crate::reading::set_books_used(world, std::collections::BTreeSet::default());
         world.insert_resource(identity);
     }
     Ok(())
