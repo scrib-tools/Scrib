@@ -105,15 +105,45 @@ fn the_scene_turns_the_forest_on_and_the_panel_binds() {
     let scenes = mw_base::GAME.text("scenes.ron");
     let scene = &scenes[scenes.find("name: \"level-forest\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
-    assert!(scene.contains("level: \"forest-lab\"") && scene.contains("\"bigworld.canopy.enabled=true\"") && scene.contains("\"bigworld.mesh.enabled=true\"") && scene.contains("\"BW-far\""));
-    assert!(!tunables::CANOPY_ENABLED.default_value() && !tunables::MESH_ENABLED.default_value(), "off in the game");
+    assert!(scene.contains("level: \"forest-lab\"") && scene.contains("\"bigworld.canopy.enabled=true\"") && scene.contains("\"bigworld.mesh.enabled=true\"") && scene.contains("\"bigworld.impostor.enabled=true\"") && scene.contains("\"BW-far\""));
+    for off in [tunables::CANOPY_ENABLED, tunables::MESH_ENABLED, tunables::IMPOSTOR_ENABLED] {
+        assert!(!off.default_value(), "off in the game");
+    }
     let kit = Kit::parse(&mw_base::GAME.text("levels/forest-lab.kit.ron")).expect("the kit parses");
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    for switch in ["bigworld.mesh.enabled", "bigworld.impostor.enabled", "bigworld.canopy.enabled"] {
+        assert!(kit.tunables().any(|name| name == switch), "{switch} has no switch on the panel");
+    }
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
     assert!(kit.quick_keys().is_empty());
     assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["BW-far"]);
+}
+
+/// A whole view from every camera of the level fits the impostors' pool, at the resolution of High and at 1440 lines.
+#[test]
+fn the_cards_of_every_camera_fit_the_pool() {
+    let (level, land) = (level(), land());
+    let species = &land.scatter.as_ref().expect("a scatter").species;
+    #[allow(clippy::cast_precision_loss, reason = "two species")]
+    let crown = species.iter().map(|s| s.crown as f32).sum::<f32>() / species.len() as f32;
+    for lines in [960.0, 1440.0] {
+        let view = sf_bigworld_bevy::sf_bigworld::ViewScale::new(lines, std::f32::consts::FRAC_PI_3);
+        let [start, end] = [tunables::AGGREGATE_SWITCH_PX, tunables::AGGREGATE_END_PX].map(|px| view.distance(crown, px.default_value()));
+        // Every tile with all 220 trees a hectare, clearings and tops too: more than there can be.
+        let per_tile = 1.12 * 220.0 * TILE_M * TILE_M / 1e4;
+        let n = (end / TILE_M).ceil() as i32 + 1;
+        for c in &level.cameras {
+            let middle = TileKey::containing(f64::from(c.eye.x), f64::from(c.eye.z), TILE_M);
+            let clusters: f32 = (-n..=n)
+                .flat_map(|x| (-n..=n).map(move |z| TileKey::new(middle.x + x, middle.z + z)))
+                .map(|key| key.distance_to(f64::from(c.eye.x), f64::from(c.eye.z), TILE_M) as f32)
+                .map(|away| (per_tile * sf_bigworld_bevy::sf_bigworld::canopy_math::keep(away, start, end) / 128.0).ceil())
+                .sum();
+            assert!(clusters < tunables::IMPOSTOR_MAX_CLUSTERS.default_value() as f32, "{} at {lines} lines: {clusters}", c.name);
+        }
+    }
 }
 
 /// Where a look from `eye` meets the land: the place and how far.

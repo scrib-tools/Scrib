@@ -41,6 +41,11 @@ not resident (no holes).
 species, written from the CPU when the camera moved; no entities, no models yet (`sf_bigworld/src/stand_in.rs`). The far
 forest is in `terrain.md`; nothing draws between the two yet.
 
+**Middle trees (`sf_bigworld_bevy/src/far_trees.rs`, `impostor.rs`, `bigworld.impostor.enabled`, off).** From the end of those
+meshes to `bigworld.aggregate.end_px` the same trees are cards with a picture of the stand-in. A slot draws a cluster of 128, whose
+trees lie at the same number in a storage buffer (`blocks.rs`); a tile's trees are sorted by the order they leave in and only
+clusters with a tree left are held. Cards stay where a mesh is missing (`near.rs` `NearTreesReach`). Counters `bigworld/*/t1`.
+
 **Impostors (`ImpostorMaterial`, `sf_lod_bevy/src/materials.rs:59`).** One mesh per far node holds its impostor cards:
 alpha-masked, forward-shaded, with their own prepass shader. The alpha test runs once, in the camera's depth prepass
 (BW-2c, 2026-11-26): in a view with a depth prepass `Material::specialize` (`materials.rs:100`) sets the main pass to

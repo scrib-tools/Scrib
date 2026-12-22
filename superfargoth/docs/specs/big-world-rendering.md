@@ -130,8 +130,8 @@ High preset: DLSS Q internal `H` = 960, fov_y = 60° (`sf_camera/src/comfort.rs:
 | Tier | Shown while | High (12 m tree, 8 m crown) | Representation | Shadows |
 |---|---|---|---|---|
 | T0 mesh | height ≥ `mesh.switch_px` (80 px) | 0 → ~125 m | cooked LOD chain (meshopt), geometry leaves where the model has them (alpha-card leaves are tested once, fill rule 5), wind | casts through a shadow LOD of its chain, in its own slot range (fill rule 4); wind only inside T0 |
-| T1 impostor | crown width ≥ `aggregate.switch_px` (3 px) | ~125 m → ~2.2 km | octahedral impostor, one card per tree on a trimmed hull, 12×12 frames, depth + normal, 3-frame blend, dither fade; flat card depth (no `frag_depth`) | the card casts nothing; inside the cascade range (~500 m) an opaque proxy casts for it (fill rules 1, 2); none past it |
-| T2 aggregate | below that | ~2.2 km → horizon | the forest drawn by the terrain itself ("T2 in the terrain"); the baked canopy proxy is parked | canopy darkening in the shader; casts nothing |
+| T1 impostor | crown width ≥ `aggregate.switch_px` (3 px); from there to `aggregate.end_px` (1.5 px) trees leave by rank | ~125 m → ~2.2 km whole, → ~4.4 km the last | octahedral impostor, one card per tree (a quad; the trimmed hull is open), 16×16 frames, normal (the pictures hold depth, unused), 3-frame blend, dither fade; flat card depth (no `frag_depth`) | the card casts nothing; inside the cascade range (~500 m) an opaque proxy casts for it (fill rules 1, 2); none past it |
+| T2 aggregate | below that | from ~2.2 km, complete at ~4.4 km → horizon | the forest drawn by the terrain itself ("T2 in the terrain"); the baked canopy proxy is parked | canopy darkening in the shader; casts nothing |
 
 Rules:
 - Neighbouring tiers overlap in a dithered crossfade band (`fade_band`). Inside the band an instance is written to both
@@ -247,8 +247,8 @@ any other; no pass of our own.
 
 - A species is a model plus its tier data:
   - a LOD chain (meshopt; `simplify_sloppy`/`prune` on leaf clouds);
-  - an impostor atlas: `sf_lod::impostor::capture` at 12×12 frames, `impostor.atlas_px` per preset (High 1024²:
-    ~85 px frames, enough for an 80 px tree), albedo+alpha and normal+depth in BC7, ~2.8 MB with mips;
+  - an impostor atlas: `sf_lod::impostor::capture` at `impostor.frames`² pictures of `impostor.frame_px` (High 16×16 of
+    64 px: 1024²), albedo+alpha and normal+depth, RGBA8 today, ~11 MB with mips (BC7 would be ~2.8 MB);
   - crown radius, height, pivot, and an average colour for T2.
 - Atlases live in one texture array per worldspace.
 - **T2 canopy proxy** per tile and quadtree level (parked, see "T2 in the terrain"):
@@ -302,8 +302,8 @@ passes are bandwidth-bound. Densities: **avg** 60/ha everywhere, **stand** 400/h
 | Item (High) | avg | stand | Basis | stand, measured (BW-2) |
 |---|---|---|---|---|
 | T0 trees in ring / drawn (≈¼ in frustum) | 295 / ~75 | 1,960 / ~490 | π·125² m² × density | 1,973 in the ring |
-| T1 trees in ring / drawn | 91 k / ~23 k | 608 k / ~150 k | π·(2.2² − 0.125²) km² × density | 179,901 active cards |
-| Pool bytes (16 B) / slot bytes (64 B + 144 B materialize tail) | 1.5 MB / 10 MB | 10 MB / 60 MB | 1.6 × drawn slots for headroom | 254,096 slots |
+| T1 trees whole to 2.2 km / in the pool to 4.4 km | 91 k / 0.24 M | 608 k / 1.6 M | π·(2.2² − 0.125²) km² × density; the pool: tiles × `keep` at their nearest point, whole clusters | 179,901 active cards |
+| T1 pool bytes / its slots (one per 128 trees, 64 B + 144 B materialize tail) | 5.2 MB / 0.5 MB | 26 MB / 2.6 MB | 2,532 and 12,752 clusters of 2,064 B; reserved: 42 MB / 4.3 MB | 254,096 slots |
 | Producer + materialize (GPU) | 0.05 ms | 0.3 ms | bytes / 256 GB/s, ×1.5 overhead | **0.33 ms** materialize alone (no producer in the bench): 1.3 ns per slot of capacity. Holds |
 | Preprocess, camera + 4 cascades (GPU) | 0.05 ms | 0.25 ms | 144 B in + 176 B per visible instance per view | **1.04 ms** (4.2×): 0.8 ns per slot of capacity per view, not per visible instance |
 | T0 raster, camera + cascades (avg LOD 1.5 k tris) | 0.1 ms | 0.6 ms | ~1.8 M tris at stand, ~2.5 Gtri/s effective | with the next row: **12.4 ms** (10×) |
@@ -318,7 +318,7 @@ passes are bandwidth-bound. Densities: **avg** 60/ha everywhere, **stand** 400/h
 Groundcover's 0.8 ms is separate. Anchors: Horizon's placement is 0.25 ms; Decima's visibility was 1-2 ms on a GPU
 about 6× slower; Chlorophyll's whole dense-forest frame on a 3080 is ~12.5 ms.
 
-| Preset | mesh.switch_px | aggregate.switch_px | T1 end (8 m crown) | atlas | Tree shadows | First model, GPU (avg / stand) |
+| Preset | mesh.switch_px | aggregate.switch_px | T1 whole to (8 m crown; the last tree at twice that) | atlas | Tree shadows | First model, GPU (avg / stand) |
 |---|---|---|---|---|---|---|
 | Ultra | 50 | 2 | ~3.3 km | 2048² | shadow LOD + proxy | 0.9 / 3.0 ms |
 | High | 80 | 3 | ~2.2 km | 1024² | shadow LOD + proxy | 0.55 / 1.95 ms |
@@ -378,6 +378,8 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.impostor.alpha_cutoff` | 0.5 | 0.05-0.95 | ratio | Guess | Live |
 | `bigworld.impostor.depth_equal` | true | bool | - | Industry: UE `r.EarlyZPassOnlyMaterialMasking` | Live |
 | `bigworld.impostor.frames` | 16 | 4-24 | count | Guess (Fortnite 12×12; 16 × 64 px = 1024²) | Live (pictures again) |
+| `bigworld.impostor.max_clusters` | 20 480 | 32-131 072 | count of 128 trees | Guess (42 MB; High at 400/ha needs 12.8 k, 1440 lines at 220/ha 16 k) | Live (fills again) |
+| `bigworld.impostor.clusters_per_frame` | 512 | 1-8192 | count of 128 trees | Guess (1 MB a frame) | Live |
 | `bigworld.shadow.impostors` | false | bool | - | Ledger 2026-11-26 (BW-2b: masked cards in the cascades 1.24 ms); `true` is the owner's A/B arm | Live |
 | `bigworld.shadow.proxy` | true | bool | - | Owner(2026-11-26), BW1 | Live |
 | `bigworld.shadow.mesh_lod_bias` | 1 | 0-4 | levels | Guess (HZD: one fixed shadow LOD per cascade) | Live |
@@ -420,7 +422,7 @@ is the owner's (visual checks `BW-`). Build slices wait for the owner's go (road
 | BW-2c | Fill rule 5 on today's impostor: `ImpostorMaterial` gets the depth-equal main pass through `Material::specialize`, the discard stays only for views without a depth prepass | `sf_lod_bevy` (granted by meta 2026-11-26) | pipeline-descriptor test (main: `Equal`, no depth write; prepass and shadow unchanged; no depth prepass: stock); a counter of main-pass draws that no prepass drew under `OcclusionCulling`, expected 0; the far field's impostor visual check re-opened for the owner |
 | BW-2d | Bench arms for what BW-2b did not price: shadow LOD, trimmed hull, the depth-equal main pass | `sf_bigworld_bevy` (example only) | orchestrator runs it, one run, on meta's go |
 | BW-3 | GPU producer: tile pool upload, per-tile + per-instance tier/fade/frustum, slot writes into ranges | `sf_bigworld_bevy` | GPU twin test vs the `sf_bigworld` CPU function (slot counts and order-free sets); headless timing at 10⁶ pool instances |
-| BW-4 | Slot impostor material on a trimmed hull: octahedral 3-frame blend, mask-only prepass, depth-equal main pass (no discard, no `frag_depth`), dither fade from `tag`, casts nothing; atlas capture at `atlas_px` | `sf_bigworld_bevy` (+ `sf_lod::impostor` read-only) | naga compile of every variant; capture test (coverage, depth range); owner look `BW-impostor` (example scene) |
+| BW-4 | Slot impostor material on a trimmed hull: octahedral 3-frame blend, mask-only prepass, depth-equal main pass (no discard, no `frag_depth`), dither fade from `tag`, casts nothing; atlas capture at `frames` × `frame_px` | `sf_bigworld_bevy` (+ `sf_lod::impostor` read-only) | naga compile of every variant; capture test (coverage, depth range); owner look `BW-impostor` (example scene) |
 | BW-5 | T0 mesh tier: LOD chain levels as ranges, geometry leaves or leaves masked once (fill rules 3, 5), crossfade with T1, wind in vertex and prepass | `sf_bigworld_bevy` | slot-span test per level; owner look `BW-near` (example scene, walk-in) |
 | BW-5b | Shadow ranges on the shadow-only layer: the T0 shadow LOD and the T1 opaque proxy inside `shadow.mesh_range_m` (fill rules 2, 4) | `sf_bigworld_bevy` | slot-span test (every instance inside the range is in exactly one shadow range, none in a camera view); ms per preset; owner look `BW-shadow` (proxy on / off / card shadows A/B) |
 | BW-6 | Tile streaming on tasks: generate, upload, evict, overflow thinning | `sf_bigworld_bevy` | headless: flight at 60 m/s over a synthetic world, no frame over 1.5× median from uploads, `tile_gen_ms` printed |
@@ -492,21 +494,24 @@ slices append their detail there and keep a few lines here.
   seed, so a source must spread its seeds. `sf_lod_bevy`: `OctaShaderPlugin` (`octa.wesl`, the view mapping without bindings) and
   `atlas_arrays` (`atlas.rs`), both usable without the far field.
 - **T1, pictures and material (S2 of BW-4; 2026-12-22):** `TreeImpostorsPlugin` (`impostor.rs`; `bigworld.impostor.enabled`, off,
-  and not added in the game yet) pictures each species from T0's stand-in on a worker thread and keeps one
-  `TreeImpostorMaterial` for all. A slot is a cluster of 128 cards (tag = block << 12 | cluster); its trees are 16-byte
+  in the game off) pictures each species from T0's stand-in on a worker thread and keeps one
+  `TreeImpostorMaterial` for all. A slot is a cluster of 128 cards (tag = its place in the pool); its trees are 16-byte
   instances in a storage buffer (`blocks.rs`: header, then the tile's trees by rank). The vertex shader thins by rank and
   brings a card in under its mesh, whole `mesh.update_m` before the mesh ends. Cut-out in the camera prepass only, main pass
-  depth-equal, no shadow. Seen by a device test only: one fixed block against T0's meshes. Missing: the tiles around the
-  camera that fill the blocks (S3), weather and terrain shadow past the cascades on the cards, any look, any ms.
+  depth-equal, no shadow. Missing: weather and terrain shadow past the cascades on the cards, trimmed hull, any look, any ms.
+- **T1, the trees around the camera (S3 of BW-4; 2026-12-22; `far_trees.rs`):** tiles out to `aggregate.end_px` as T0's, nearest
+  first, packed by rank in main memory (~43 MB at 400/ha). The pool holds only clusters with a tree left at the tile's nearest point (exact, from
+  the ranks), not whole tiles: 26 MB instead of 43 at High, 400/ha. Place in the pool = number of the slot, both written together, so a
+  slot never shows old trees; a place is one cluster, so tiles of any density leave no gaps. The pool is held to the adapter's
+  binding limit; full, it leaves out the farthest (`bigworld/overflow/t1`) and places no tile past them. An origin shift
+  writes the slots once (0.8 MB), no trees. Another forest, look or tile size starts a new batch.
+- **T1 under T0:** a card leaves its tree to the mesh only as far as no mesh is missing (`NearTreesReach`: the nearest tree
+  `mesh.max_instances` left out, the nearest tile not placed yet). Known gap: the first time meshes are switched on live, they
+  are missing until their pipelines are compiled, and the cards do not wait for that.
 <!-- /agent-summary -->
 
 ## Risks and open questions
 
-- **T1 reaches farther than this spec says, and not with a slot per tree** (code study 2026-12-22, estimates, nothing run:
-  [tree-impostors-2026-12-22.md](../research/tree-impostors-2026-12-22.md)). The far forest is complete at `aggregate.end_px`, so impostors must run to about
-  4.4 km at High, not 2.2 km: about 2.4 M resident trees at 400/ha. As 64 B slots that is 155 MB, all rewritten at every
-  origin shift. Adopted for BW-4 (decided by the agents, owner to confirm): one slot per cluster of 128 cards, trees as 16 B
-  instances in a storage buffer. The T1 ranges, slot memory and `impostor.max_instances` above are not corrected yet.
 - **BW-3 notes** (code study 2026-12-22, nothing run). BW-3 stays open: it is built only if CPU-filled slots cannot hold the
   tree count.
   - One workgroup per job of 64 instances, not per tile (a stand tile holds about 2600 trees). `atomicAdd` per range; then a tail pass switches off the slots between this frame's and last frame's count. No readback needed for correctness.
