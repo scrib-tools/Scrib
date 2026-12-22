@@ -178,6 +178,12 @@ fn who_stays_and_who_comes() {
     let _ = s.app.world_mut().resource_mut::<AiHostilities>().entry(ActorKey(FOE.0)).add(foe, HostileReason::Attacked, clock, &CombatConfig::default());
     s.app.insert_resource(StaysOutside(Arc::new(|_, key| key == ActorKey(HOUSEBOUND.0))));
 
+    // Whom a trip charges for: the same people. None of them stays outside when the trip lands there.
+    let company = s.app.world_mut().run_system_cached(travel_company).unwrap();
+    let keys = |ids: &[PlacementId]| ids.iter().map(|id| ActorKey(id.0)).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(company.outside.iter().copied().collect::<std::collections::BTreeSet<_>>(), keys(&[ID, FRIEND, HOUSEBOUND]));
+    assert_eq!(company.inside.iter().copied().collect::<std::collections::BTreeSet<_>>(), keys(&[ID, FRIEND]));
+
     travel(&mut s, arrive(), true, false);
     for id in [ID, FRIEND] {
         assert_eq!(places(&mut s, id), [inside()], "{id:?} comes along");
@@ -197,6 +203,8 @@ fn who_stays_and_who_comes() {
     for id in [ID, FRIEND, FAR, HOUSEBOUND, FOE, GUIDE, BYSTANDER] {
         assert_eq!(places(&mut s, id), [outside()], "{id:?} once, outside");
     }
+    let stood = feet(&mut s, FAR).delta_f32(out_at(HOME_X + 2.0 - 11.6)).length();
+    assert!(stood < 0.5 && follows_player(&s, FAR), "who was too far is where the player left it, still following: {stood} m off");
 }
 
 #[test]

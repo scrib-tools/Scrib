@@ -1,4 +1,4 @@
-//! Who follows the player comes through a load door with them (`docs/specs/ai-adapter.md` "Doors and followers";
+//! Who follows the player comes through a load door, and on a paid trip, with them (`docs/specs/ai-adapter.md` "Doors and followers";
 //! `followers.md` "Through doors as built"): one body, on the other side before the fade lifts, still following.
 //!
 //! While the fade goes out for a travel that takes the party ([`StartTravel::party`]), [`note_party`] keeps who
@@ -11,6 +11,8 @@
 //!   ([`leader_of`]; an escort leads, it does not follow), at most `mw.ai.follow.door_m` from the player.
 //! - **Who stays**: one whose script says `stayoutside`, when going inside from the exterior ([`StaysOutside`]); one
 //!   who fights the player, who then gives the fight up.
+//! - **On a trip**: the same, with its [`StartTravel::party`]; [`travel_company`] tells the counter beforehand whom to
+//!   charge for (`travelwindow.cpp` @ 4e718b50, 75-80).
 //! - **Out**: `Streaming::despawn_from`, as an actor's own door crossing ([`crate::link_cross`]), but never stored as
 //!   tier 0: a stored actor gets a body only while nobody looks. A cell with work in flight refuses, and the next frame
 //!   tries again; one that left Active has no list to take it from, and the body goes by hand. The overlay holds the
@@ -27,6 +29,7 @@ use std::sync::{Arc, PoisonError};
 use bevy_app::App;
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::info;
 use bevy_math::Vec3;
 use mw_game_core::doors::ARRIVAL_EYE_M;
@@ -43,7 +46,7 @@ use sf_nav_bevy::{NavCorridor, NavMeshes};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
-use sf_world::{IndexedPlacement, Level, Location, Placement, PlacementId};
+use sf_world::{IndexedPlacement, Level, Location, Placement, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, FadeTransition, PlacementSpawners, StartTravel, Streaming, TravelArrived, WorldOverlay};
 
 use crate::crossing::BodyCell;
@@ -56,7 +59,7 @@ use crate::walkers::{ActorSpace, Walker};
 pub const FOLLOW_DOOR_M: Def<f32> = def!(float "mw.ai.follow.door_m" = 11.43)
     .range(0.0, 200.0)
     .unit(Unit::Meters)
-    .help("Followers at most this far from the player come through a load door with them")
+    .help("Followers at most this far from the player come through a load door and on a paid trip with them")
     .source(Source::Reference("OpenMW actionteleport.cpp getFollowers 800 units"))
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -108,7 +111,7 @@ pub(crate) struct DoorParty {
 #[derive(Debug)]
 struct Noted {
     traveler: Entity,
-    from: sf_world::WorldspaceId,
+    from: WorldspaceId,
     to: Location,
     who: Vec<(ActorKey, PlacementId)>,
 }
@@ -127,6 +130,58 @@ struct Coming {
     nth: usize,
     /// It left the place the player left.
     out: bool,
+}
+
+/// Who follows the player near enough to come along.
+#[derive(SystemParam)]
+pub struct Company<'w, 's> {
+    settings: Option<Res<'w, FollowDoorSettings>>,
+    active: Option<Res<'w, ActiveWorldspace>>,
+    stacks: Option<Res<'w, AiDirectives>>,
+    players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
+    #[allow(clippy::type_complexity)]
+    bodies: Query<'w, 's, (&'static AiActor, &'static CharacterPlacement, &'static Mover, &'static ActorSpace), Without<Dead>>,
+}
+
+impl Company<'_, '_> {
+    /// The place the player is in and who is near them there; `None` without a player in a world.
+    fn near(&self) -> Option<(WorldspaceId, Vec<(ActorKey, PlacementId)>)> {
+        let from = self.active.as_ref()?.0.clone()?;
+        let at = self.players.iter().next()?.loco.position;
+        let stacks = self.stacks.as_deref()?;
+        let door_m = self.settings.as_deref().copied().unwrap_or_default().door_m;
+        let led: Vec<(ActorKey, ActorKey)> =
+            self.bodies.iter().filter_map(|(a, ..)| Some((a.0, leader_of(stacks.get(a.0)?)?))).collect();
+        let who = party_of(ActorKey::player(HOST_KEY), &led)
+            .into_iter()
+            .filter_map(|key| {
+                let (_, id, mover, space) = self.bodies.iter().find(|(a, ..)| a.0 == key)?;
+                let near = space.0 == from && at.delta_f32(mover.loco.position).length() <= door_m;
+                near.then_some((key, id.0))
+            })
+            .collect();
+        Some((from, who))
+    }
+}
+
+/// Who would come along if the player travelled now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TravelCompany {
+    /// To a place outside.
+    pub outside: Vec<ActorKey>,
+    /// To a place inside: not who stays outside.
+    pub inside: Vec<ActorKey>,
+}
+
+/// Whom a paid trip takes along, as [`set_out`] decides it on arrival (a system: pipe it to the counter).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn travel_company(world: &World, company: Company<'_, '_>) -> TravelCompany {
+    let Some((from, near)) = company.near() else { return TravelCompany::default() };
+    let foe = |key| world.get_resource::<AiHostilities>().is_some_and(|h| h.hostile(key, PerceptTarget::Player(HOST_KEY)));
+    let outside: Vec<ActorKey> = near.into_iter().map(|(key, _)| key).filter(|key| !foe(*key)).collect();
+    let stays = world.get_resource::<StaysOutside>().filter(|_| from == mw_world::ids::exterior());
+    let inside = outside.iter().copied().filter(|key| !stays.is_some_and(|s| (s.0)(world, *key))).collect();
+    TravelCompany { outside, inside }
 }
 
 /// Registers the door party on the walkers' schedule.
@@ -179,36 +234,14 @@ fn party_of(leader: ActorKey, led: &[(ActorKey, ActorKey)]) -> Vec<ActorKey> {
 
 /// `Update`, before the fade moves the player: who is with them, kept fresh until they arrive; and the black screen
 /// held while somebody is still on the way.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn note_party(
-    mut fade: ResMut<FadeTransition>,
-    mut party: ResMut<DoorParty>,
-    settings: Res<FollowDoorSettings>,
-    active: Option<Res<ActiveWorldspace>>,
-    stacks: Option<Res<AiDirectives>>,
-    players: Query<&ActionBody, With<PlayerBody>>,
-    bodies: Query<(&AiActor, &CharacterPlacement, &Mover, &ActorSpace), Without<Dead>>,
-) {
+fn note_party(mut fade: ResMut<FadeTransition>, mut party: ResMut<DoorParty>, company: Company<'_, '_>) {
     if !party.coming.is_empty() {
         fade.hold();
     }
-    let noted = (|| {
-        let StartTravel { traveler, to, .. } = fade.departing().filter(|t| t.party)?;
-        let from = active.as_ref()?.0.clone()?;
-        let at = players.iter().next()?.loco.position;
-        let stacks = stacks.as_deref()?;
-        let led: Vec<(ActorKey, ActorKey)> =
-            bodies.iter().filter_map(|(a, ..)| Some((a.0, leader_of(stacks.get(a.0)?)?))).collect();
-        let who = party_of(ActorKey::player(HOST_KEY), &led)
-            .into_iter()
-            .filter_map(|key| {
-                let (_, id, mover, space) = bodies.iter().find(|(a, ..)| a.0 == key)?;
-                let near = space.0 == from && at.delta_f32(mover.loco.position).length() <= settings.door_m;
-                near.then_some((key, id.0))
-            })
-            .collect();
+    let noted = fade.departing().filter(|t| t.party).and_then(|StartTravel { traveler, to, .. }| {
+        let (from, who) = company.near()?;
         Some(Noted { traveler: *traveler, from, to: to.clone(), who })
-    })();
+    });
     if noted.is_some() || party.noted.is_some() {
         party.noted = noted;
     }
@@ -292,7 +325,7 @@ fn set_out(world: &mut World, noted: &Noted, travel: &TravelArrived, coming: &mu
 }
 
 /// The body of placement `id`, with its worldspace.
-fn body_of(world: &mut World, id: PlacementId) -> Option<(Entity, Option<sf_world::WorldspaceId>)> {
+fn body_of(world: &mut World, id: PlacementId) -> Option<(Entity, Option<WorldspaceId>)> {
     let mut bodies = world.query::<(Entity, &CharacterPlacement, Option<&ActorSpace>)>();
     bodies.iter(world).find(|(_, p, _)| p.0 == id).map(|(e, _, space)| (e, space.map(|s| s.0.clone())))
 }

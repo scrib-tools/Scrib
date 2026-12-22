@@ -79,12 +79,15 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   re-aims with `NavCorridor::move_goal`, which walks on along the old path until the new one is in. It ends by its hours or at its
   end point (`PackageExtra::FollowUntil`: in the named cell, or outside when none is named; a script's is kept by actor and directive in
   `follow_ends.rs` `FollowEnds`, saved as `mw/follow_ends`, not on the body). A follower minds no crowding or
-  tailing by its leader (`personal_space.rs`) and says no Hello. Not yet: paid trips, escorts, catching up from tier 0.
-  Through a load door (`follow_doors.rs`): `StartTravel.party` (true for doors only) has the living followers within
+  tailing by its leader (`personal_space.rs`) and says no Hello. Not yet: escorts. Left
+  behind, it stays where it stood (tier 0 knows no place of the player's, so it never jumps there) and walks on once they are back.
+  Through a load door (`follow_doors.rs`): `StartTravel.party` (true for doors and paid trips) has the living followers within
   `mw.ai.follow.door_m` (11.43 m; followers of followers too) noted until the fade moves the player; that frame they are taken out
   of their cell and written into the overlay at the landing (so the arrival autosave has them there), and the screen stays black until
   their body stands beside the player (`mw.ai.follow.door_step_m`). Staying: `stayoutside` (hook `StaysOutside`, answered by
   `mw_rpg_bevy`) going inside from the exterior, and a fighter against the player, who gives up.
+  A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
+  for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
   `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
   walks back when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the

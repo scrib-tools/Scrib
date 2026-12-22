@@ -9,14 +9,14 @@ use mw_ai::packages::{NOWHERE, PackageExtra};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
 use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, yaw_toward};
-use sf_ai_bevy::AiActor;
+use sf_ai_bevy::{AiActor, AiLogical, AiTimeSkips};
 use sf_controller::Locomotion;
-use sf_controller_bevy::{Mover, MoverParams};
+use sf_controller_bevy::{Dormant, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::{SetBy, SetTunable};
-use sf_world::Location;
+use sf_world::{Location, WorldspaceId};
 use sf_world_bevy::ActiveWorldspace;
 use tes3::esp::{AiFollowPackage, AiPackage, FixedString};
 
@@ -279,4 +279,42 @@ fn a_repeating_follow_keeps_its_end_point() {
         ends.settle(actor, Some(&stack));
         assert!(ends.is_empty());
     }
+}
+
+/// Left behind (asleep at tier 0, the player elsewhere): it stays where it stood, also through a night's rest, and never
+/// jumps beside the player; the order stays, and once the player is back it walks up to them.
+#[test]
+fn a_follower_left_behind_waits_where_it_was_and_follows_again() {
+    let (mut app, player) = room(at(4.0, 0.0));
+    let (e, _) = spawn(&mut app, 1, Vec::new());
+    wait(&mut app, 1);
+    tell(&mut app, 1, 0, "", None);
+    wait(&mut app, 4);
+    let left = feet(&app, e);
+    let follows = |app: &App| matches!(stack(app, 1).serving().unwrap().spec.kind, DirectiveKind::Follow(_));
+    assert!(follows(&app));
+
+    for elsewhere in [Some(WorldspaceId::new("made_up_cellar")), Some(nav_ws())] {
+        app.insert_resource(ActiveWorldspace(elsewhere.clone()));
+        let away = if elsewhere == Some(nav_ws()) { at(17.0, 17.0) } else { WorldPos::ORIGIN };
+        app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = away;
+        app.world_mut().entity_mut(e).insert(Dormant);
+        wait(&mut app, 2);
+        assert!(app.world().resource::<AiLogical>().contains(ActorKey(1)), "tier 0 holds it");
+        let from = app.world().resource::<GameClock>().now;
+        let to = from.plus(8 * sf_ids::clock::MS_PER_HOUR);
+        app.world_mut().resource_mut::<GameClock>().now = to;
+        app.world_mut().resource_mut::<AiTimeSkips>().record(from, to);
+        wait(&mut app, 2);
+        let kept = app.world().resource::<AiLogical>().get(ActorKey(1)).unwrap().pos.clone();
+        assert!(kept.worldspace == nav_ws() && kept.pos.delta_f32(left).length() < 0.1, "it stands where it was left: {kept:?}");
+        assert!(feet(&app, e).delta_f32(left).with_y(0.0).length() < 0.1);
+        assert!(follows(&app), "the order is still on");
+    }
+
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    wait(&mut app, 12);
+    let gap = gap(&app, e, player);
+    assert!(gap <= STAND_M + BAND_M, "it came to the player again: {gap} m");
+    assert!(feet(&app, e).delta_f32(left).length() > 5.0 && follows(&app));
 }
