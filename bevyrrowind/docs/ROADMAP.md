@@ -122,6 +122,9 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
   Merged 2026-12-22: tiles, arrow, places discovered and saved. Left: a real bake, a run in the game, cover over unexplored land, pins.
+- [ ] CHAIN-5b **Map, then books, in the hands** (owner 2026-12-22: right after this milestone). In order: H2, the sheet in both hands in a small
+  test level (owner look first), MAP3b2, MAP3b3 (`superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
+  `book.read` grip record exists: a short design first). The flat screens stay until then.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; left: ownership and theft prompts, container weight.
 - [~] 2.3 **Text**: Morrowind markup parser, MessageBox formatting. `superfargoth/docs/specs/ui-text.md`.
 
