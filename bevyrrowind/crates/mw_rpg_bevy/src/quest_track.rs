@@ -19,6 +19,7 @@ use crate::stats::MwStats;
 /// `Update`: an open journal pauses virtual time, and the quest is chosen there.
 pub(crate) fn add(app: &mut App) {
     app.add_message::<TrackAsked>()
+        .init_resource::<Followed>()
         .init_resource::<LastShown>()
         .init_resource::<QuestLineView>()
         .init_resource::<QuestLineSettings>()
@@ -29,13 +30,34 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&FADE_S).bind_resource(|s: &mut QuestLineSettings, v| s.fade_s = v);
 }
 
-/// The quest and the step the HUD said last, as the game has them (before translation).
-#[derive(Resource, Default, PartialEq)]
-enum LastShown {
-    /// A world just began or was loaded: what it says is no news.
-    #[default]
-    Unknown,
-    Said(Option<(RecordId, String)>),
+/// What the followed quest and its line depend on. `Rpg` itself changes with every fixed tick of the scripts.
+#[derive(Clone, PartialEq)]
+struct Basis {
+    log: u64,
+    journal: u64,
+    quests: PlayerQuests,
+}
+
+impl Basis {
+    fn of(rpg: &Rpg) -> Self {
+        let world = &rpg.state.world;
+        Self { log: world.quests.revision(), journal: world.journal.revision(), quests: rpg.quests.clone() }
+    }
+}
+
+/// What [`follow`] looked at last; written each time it looks.
+#[derive(Resource, Default)]
+struct Followed(Option<Basis>);
+
+/// What the HUD said last; written each time the line is made. `None`: a world just began or was loaded, or the line was
+/// off, and what it says is no news.
+#[derive(Resource, Default)]
+struct LastShown(Option<Shown>);
+
+struct Shown {
+    of: Basis,
+    /// The quest and its step as the game has them (before translation).
+    said: Option<(RecordId, String)>,
 }
 
 /// A load puts back what the host player follows; the HUD shows it without a flash.
@@ -43,21 +65,31 @@ pub fn restore(world: &mut World, quests: PlayerQuests) {
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.quests = quests;
     }
-    world.insert_resource(LastShown::Unknown);
+    world.insert_resource(LastShown::default());
 }
 
-/// The followed quest and its step for the HUD, written only when they changed.
+/// The followed quest and its step for the HUD, made only when they may have changed and the line's setting is on.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn tell_hud(
     rpg: Res<Rpg>,
     records: Option<Res<LiveRecords>>,
     stats: Option<Res<MwStats>>,
     localizer: Option<Res<UiLocalizer>>,
+    settings: Res<QuestLineSettings>,
     mut last: ResMut<LastShown>,
     mut view: ResMut<QuestLineView>,
 ) {
-    let news = rpg.is_changed() || last.is_changed();
-    if !news && !records.as_ref().is_some_and(DetectChanges::is_changed) && !localizer.as_ref().is_some_and(DetectChanges::is_changed) {
+    if settings.shown == TrackedLine::Off {
+        // Nothing old stands there for a frame when it comes back on.
+        if last.0.is_some() {
+            last.0 = None;
+            view.line = None;
+        }
+        return;
+    }
+    let of = Basis::of(&rpg);
+    let other_words = records.as_ref().is_some_and(DetectChanges::is_changed) || localizer.as_ref().is_some_and(DetectChanges::is_changed);
+    if !other_words && last.0.as_ref().is_some_and(|l| l.of == of) {
         return;
     }
     let db = records.as_ref().map(|l| &*l.0).or_else(|| stats.as_ref().map(|s| &*s.db));
@@ -72,9 +104,8 @@ fn tell_hud(
         said = Some((quest.clone(), raw.to_owned()));
         line = Some(QuestLine { quest: rpg.quest_name(quest).unwrap_or_default(), step });
     }
-    let said = LastShown::Said(said);
-    let changes = view.changes + u32::from(*last != LastShown::Unknown && *last != said);
-    last.set_if_neq(said);
+    let changes = view.changes + u32::from(last.0.as_ref().is_some_and(|l| l.said != said));
+    last.0 = Some(Shown { of, said });
     view.set_if_neq(QuestLineView { line, changes });
 }
 
@@ -118,14 +149,15 @@ impl Rpg {
 }
 
 /// After the world changed. Writes only what changed: a changed [`Rpg`] lays an open journal out again.
-fn follow(mut rpg: ResMut<Rpg>) {
-    if !rpg.is_changed() {
+fn follow(mut rpg: ResMut<Rpg>, mut last: ResMut<Followed>) {
+    let mut now = Basis::of(&rpg);
+    if last.0.as_ref() == Some(&now) {
         return;
     }
-    let mut next = rpg.quests.clone();
-    if next.follow(&rpg.state.world, rpg.journal_db()) {
-        rpg.quests = next;
+    if now.quests.follow(&rpg.state.world, rpg.journal_db()) {
+        rpg.quests = now.quests.clone();
     }
+    last.0 = Some(now);
 }
 
 #[cfg(test)]
