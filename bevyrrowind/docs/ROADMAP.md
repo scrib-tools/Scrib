@@ -58,6 +58,7 @@ create only); UAL2 clip pack purchase.
 ## 2. Frame budget
 
 Spec for all of it: `superfargoth/docs/specs/frame-budget.md` (targets §1, shares §2, gate §5, values audit §7, paying back §8).
+**Optimisation comes before new features until V1** (owner 2026-12-23): targets above, walking and standing in Balmora at 1440p.
 Last measured High: 15.38 ms median, 17.47 p99, one standing view, 2026-12-14.
 
 - [x] FB-1 **Measure in the running game**: console `ab` and `sweep` built and used in the live game 2026-12-21. Wiki `feature-switches.md`.

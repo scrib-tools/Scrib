@@ -2481,3 +2481,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) Pad: D-pad down readies the weapon, the journal sits in the pause menu, zoom starts after a 0.25 s tap time. A script's line is never culled by distance and counts from its `Say` on.
 - 2026-12-23 (decided by the agents, owner to confirm) A merchant's stock agrees with their look: a list the look dressed from gives the same piece, the others roll by merchant and player level. Repairing by hand is refused in a fight.
 - 2026-12-23 (decided by the agents, owner to confirm) A playthrough's one seed sets both the foes' dice and the test player's.
+- 2026-12-23 Optimisation before new features until V1 (owner, 15:45): the frame targets of 2026-12-21, walking and standing.
