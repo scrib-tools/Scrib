@@ -231,7 +231,9 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   *Waiting for a build (2026-12-23).* A reply that failed or fell short lists the tiles round its end and the goal's, with
   what the ring knew of each (`PathReply::near_end`). One of them `Building` makes it "not yet":
   `NavCorridor::awaits_tiles()`, with `failed` left unset, so everyone who gives up on `failed` waits by itself; whoever
-  gives up on `falls_short` asks `awaits_tiles` (activities, chases). A change of a listed tile asks again, at once
+  gives up on `falls_short` asks `awaits_tiles` (activities, chases); an executor's `MoveTo` (wander, schedule, directive)
+  is told `NavMoveState::Waiting`, which stops its stuck timer. A tile that came in while the search ran counts as
+  `Building` in the reply (`NavCoverage::came_in`); a request taken back in flight compares the last answer anew. A change of a listed tile asks again, at once
   for one that was being built, else at the end of the path; a change elsewhere (the only way round may lead over it) asks
   again on the walker's own tick of every `ai.nav.corridor.far_retry_s` (10 s, Guess, 1-600; the tick from its key, so a
   crowd is spread and a replay is the same), so one search per that time at most; without a ring any mesh change does, as before. The wait
