@@ -151,6 +151,10 @@ space (hash of a save-persisted counter). A cell load applies the overlay
 after reading the page (`apply`: index order minus removed and moved,
 then moved/spawned placements now in the cell, by id), so streaming never
 reverts gameplay changes. Overlay additions count as near-ring content.
+Hidden placements (DQ-7, format v3) are a set of ids beside these: left out
+of every load, kept through moves and resets, shown again on request
+(decided by the agents, owner to confirm: a reset never shows an authored
+one, as who is hidden is the story's; a spawned one it forgets whole).
 
 ## Rings
 
@@ -814,7 +818,7 @@ them and adds what neither covered. "Unverified" marks claims from memory.
 | Load doors + prefetch | Bethesda load doors, OpenMW preload; UE "loaded, hidden" | Prefetched state, fade | **match** (above) |
 | Origin rebasing keeps temporal history | UE `ApplyWorldOffset` offsets previous view/primitive data; HDRP previous camera position | `OriginRebase` (FLICKER-1, "Origin shift and temporal history") | **match** |
 | Fast I/O path | DirectStorage + GPU decompression (GDeflate), PS5 Kraken hardware decode (Ratchet & Clank), UE IoStore + Oodle; Unity async read manager | LZ4 `.sfmesh` decoded on the task pool, one file per product | **differ**: decode runs at GB/s and isn't the bottleneck (spikes are main/render-thread work); revisit only with HD texture packs (texture streaming, audit row 23) |
-| **Runtime-toggled placement groups** | UE World Partition **Data Layers** (runtime states Unloaded/Loaded/Activated, per-layer HLODs, unverified detail); Creation Engine **enable parents** (one marker toggles a group; previs/precombines are broken by toggled refs, hence the "don't disable precombined refs" rule, unverified); older Creation-era scripts toggle single refs | `DISABLED` flag + overlay "removed ids"; no group toggle, no re-enable state, far field baked without toggles | **GAP (P2)**: open question 2 |
+| **Runtime-toggled placement groups** | UE World Partition **Data Layers** (runtime states Unloaded/Loaded/Activated, per-layer HLODs, unverified detail); Creation Engine **enable parents** (one marker toggles a group; previs/precombines are broken by toggled refs, hence the "don't disable precombined refs" rule, unverified); older Creation-era scripts toggle single refs | `DISABLED` flag + overlay "removed ids"; single placements hide and show again (DQ-7); no group toggle, far field baked without toggles | **GAP (P2)**: open question 2 |
 
 **Sources:** industry-audit.md "Sources"; UE Data Layers:
 https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition---data-layers-in-unreal-engine

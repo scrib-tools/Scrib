@@ -290,3 +290,53 @@ fn speech_ducks_the_music_bus_and_releases() {
     app.update();
     assert!((music(&app) - 1.0).abs() < 1e-7);
 }
+
+/// A hit, frames in which nothing touches, the next hit as hard: heard again once the cooldown is over, not before.
+#[test]
+fn a_bounce_sounds_again_after_the_cooldown() {
+    let mut app = app();
+    app.world_mut().resource_mut::<ContactAudio>().0.map.insert(None, None, sf_audio::ImpactCues::impact(0.0, id("thunder")));
+    app.world_mut().resource_mut::<ContactAudio>().0.params.cooldown_s = 1.2;
+    let mut hit = |silent: usize| {
+        for _ in 0..silent {
+            app.update();
+        }
+        app.world_mut().write_message(contact(1, 4.0, 0.0, [0.0; 3]));
+        app.update();
+        cue_events(&mut app).len()
+    };
+    // Frames of half a second.
+    assert_eq!([hit(0), hit(0), hit(2)], [1, 0, 1]);
+}
+
+/// What the player sets reaches the impacts: louder things only, and how many of them.
+#[test]
+fn overrides_reach_the_impacts() {
+    use sf_tunables_bevy::{SetBy, SetTunable};
+    let mut app = App::new();
+    let bank = SoundBank([(id("thunder"), SoundFile { path: "thunder.wav".into(), volume: 0.5 })].into());
+    app.add_plugins((TimePlugin, sf_tunables_bevy::TunablesPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(500)))
+        .add_plugins(SfAudioPlugin { bank, playback: false, vfs: None });
+    app.update();
+    app.world_mut().resource_mut::<ContactAudio>().0.map.insert(None, None, sf_audio::ImpactCues::impact(0.0, id("thunder")));
+    let heard = |app: &mut App, first: u64| {
+        for body in first..first + 4 {
+            app.world_mut().write_message(contact(body, 2.0, 0.0, [0.0; 3]));
+        }
+        app.update();
+        cue_events(app).len()
+    };
+    let most = heard(&mut app, 1);
+    let set = |app: &mut App, name: &str, value: &str| {
+        app.world_mut().write_message(SetTunable { name: name.into(), value: value.into(), layer: SetBy::Console, note: None });
+        app.update();
+    };
+    set(&mut app, "audio.impact.max_per_tick", "1");
+    let one = heard(&mut app, 11);
+    set(&mut app, "audio.impact.min_speed_mps", "3");
+    assert_eq!((most > 1, one, heard(&mut app, 21)), (true, 1, 0));
+    assert!(!app.world().resource::<ImpactsOn>().0, "off by itself");
+    set(&mut app, "audio.impact.enabled", "true");
+    assert!(app.world().resource::<ImpactsOn>().0);
+}

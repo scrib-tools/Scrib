@@ -210,7 +210,8 @@ const HANDLE_CLASSES: [PlacementClass; 7] = [
 ];
 
 /// Wraps the placement spawners so R0 activation registers the placement as a script handle.
-fn hook_placements(spawners: Option<ResMut<PlacementSpawners>>) {
+/// `PostStartup` ([`add`]); public for tests of the whole chain.
+pub fn hook_placements(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
     for class in HANDLE_CLASSES {
         spawners.wrap(class, |inner| Arc::new(ScriptHandleHook(inner)));

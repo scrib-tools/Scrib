@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bevy_app::{App, Last};
+use bevy_app::{App, First, Last};
 use bevy_ecs::prelude::*;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{EntryDraft, GameTime, RpgCommand, StageFlags};
@@ -14,7 +14,7 @@ use sf_tunables_bevy::Tunables;
 use sf_ui_screens::{JournalSource, QuestLineSettings, QuestLineView, ScreenLabels, TrackAsked};
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, QuestState};
 
-use super::add;
+use super::{Followed, LastShown, add};
 use crate::dialogue::Rpg;
 
 const KETTLE: &str = "tst_kettle";
@@ -165,6 +165,65 @@ fn a_saved_steps_file_changes_the_line() {
     assert!(told(&mut app, TrackCommand::Untrack));
     app.update();
     assert_eq!(line(&app), (None, 5));
+}
+
+/// How often the followed quest was looked for, and its line made.
+#[derive(Resource, Default, Debug, PartialEq, Clone, Copy)]
+struct Work(u32, u32);
+
+/// [`app`], with `Rpg` marked changed every frame as the scripts' fixed ticks do, and the [`Work`] counted.
+fn ticking_app() -> App {
+    let mut app = app();
+    app.init_resource::<Work>();
+    app.add_systems(First, |mut rpg: ResMut<Rpg>| rpg.set_changed());
+    app.add_systems(Last, |followed: Res<Followed>, shown: Res<LastShown>, mut work: ResMut<Work>| {
+        work.0 += u32::from(followed.is_changed());
+        work.1 += u32::from(shown.is_changed());
+    });
+    app.update();
+    app
+}
+
+fn set_line(app: &mut App, choice: &str) {
+    let mut store = app.world_mut().resource_mut::<Tunables>();
+    let id = store.id("quests.hud.tracked_line").unwrap();
+    store.set_text(id, choice).unwrap();
+    app.update();
+}
+
+#[test]
+fn ticking_scripts_do_not_look_for_the_quest_again() {
+    let mut app = ticking_app();
+    stage(&mut app, KETTLE, 10, false);
+    app.update();
+    let work = |app: &App| *app.world().resource::<Work>();
+    let before = work(&app);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(work(&app), before);
+    stage(&mut app, KETTLE, 20, false);
+    app.update();
+    assert_eq!(work(&app), Work(before.0 + 1, before.1 + 1));
+    assert_eq!(line(&app).0.as_deref(), Some("The Lost Kettle: tst_kettle 20"));
+}
+
+#[test]
+fn a_line_switched_off_is_not_made_and_comes_back_right_without_a_flash() {
+    let mut app = ticking_app();
+    stage(&mut app, KETTLE, 10, false);
+    let (_, changes) = line(&app);
+    set_line(&mut app, "off");
+    let made = app.world().resource::<Work>().1;
+    stage(&mut app, KETTLE, 20, false);
+    stage(&mut app, MILL, 10, false);
+    stage(&mut app, KETTLE, 100, true);
+    assert_eq!(app.world().resource::<Work>().1, made);
+    assert_eq!((line(&app), tracked(&app).as_deref()), ((None, changes), Some(MILL)), "the journal still follows");
+    set_line(&mut app, "always");
+    assert_eq!(line(&app), (Some("The Mill: tst_mill 10".into()), changes));
+    stage(&mut app, MILL, 20, false);
+    assert_eq!(line(&app), (Some("The Mill: tst_mill 20".into()), changes + 1), "news again");
 }
 
 /// All four reach the widget's settings, live.

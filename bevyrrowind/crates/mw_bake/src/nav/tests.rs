@@ -887,4 +887,7 @@ fn links_come_from_the_rule_files_and_only_when_switched_on() {
     let low = rule_files(&sf_action::TRAVERSAL_RULES.replace("(0.85, 1.25)", "(0.85, 1.1)"));
     assert_eq!(of(&linked_classes(&low, &t).unwrap(), HUMANOID).envelope.mantle, (0.3 * height, 1.1 * height));
     assert!(linked_classes(&Vfs::builder().build(), &t).is_err());
+    // One whose file is broken leaves the links of the file below it.
+    let broken = low.with_top_layer(std::sync::Arc::new(sf_vfs::MemSource::new("zz mod").with(sf_action::BASE_RULES_PATH, "(")));
+    assert_eq!(of(&linked_classes(&broken, &t).unwrap(), HUMANOID).envelope.mantle, (0.3 * height, 1.1 * height));
 }

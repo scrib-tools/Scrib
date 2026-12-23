@@ -6,12 +6,18 @@
 
 use std::collections::HashMap;
 
+use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_audio::SpatialListener;
 use bevy_transform::components::{GlobalTransform, Transform};
-use sf_audio::{ContactSample, ImpactAudio, SlideChange};
+use sf_audio::{
+    ContactSample, IMPACT_COOLDOWN_S, IMPACT_ENABLED, IMPACT_FULL_SPEED, IMPACT_MAX_PER_TICK, IMPACT_MIN_SPEED, IMPACT_MIN_VOLUME,
+    IMPACT_OVERRIDE_RATIO, IMPACT_SLIDE_FADE_S, IMPACT_SLIDE_FULL, IMPACT_SLIDE_HOLD_S, IMPACT_SLIDE_MIN, IMPACT_SLIDE_MIN_LEVEL,
+    ImpactAudio, SlideChange,
+};
+use sf_tunables_bevy::TunablesAppExt;
 
 use crate::{
     AudioBank, AudioCues, AudioEvent, AudioMixer, CueInstance, PlaySound, Player, SoundAt, Start, Voice, listener_pos, spawn_voice,
@@ -20,6 +26,28 @@ use crate::{
 /// The impact state: fill `.0.map` (surface pairs -> cues) from the content adapter.
 #[derive(Resource, Default, Clone, Debug)]
 pub struct ContactAudio(pub ImpactAudio);
+
+/// `audio.impact.enabled`: the physics bridge reports contacts at all.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImpactsOn(pub bool);
+
+pub(crate) fn add(app: &mut App) {
+    app.init_resource::<ContactAudio>().insert_resource(ImpactsOn(IMPACT_ENABLED.default_value()));
+    let _ = app.add_tunable(&IMPACT_ENABLED).bind_resource(|on: &mut ImpactsOn, v| on.0 = v);
+    let _ = app.add_tunable(&IMPACT_MIN_SPEED).bind_resource(|c: &mut ContactAudio, v| c.0.params.min_speed = v);
+    let _ = app.add_tunable(&IMPACT_FULL_SPEED).bind_resource(|c: &mut ContactAudio, v| c.0.params.full_speed = v);
+    let _ = app.add_tunable(&IMPACT_MIN_VOLUME).bind_resource(|c: &mut ContactAudio, v| c.0.params.min_volume = v);
+    let _ = app.add_tunable(&IMPACT_COOLDOWN_S).bind_resource(|c: &mut ContactAudio, v| c.0.params.cooldown_s = v);
+    let _ = app.add_tunable(&IMPACT_OVERRIDE_RATIO).bind_resource(|c: &mut ContactAudio, v| c.0.params.override_ratio = v);
+    let _ = app
+        .add_tunable(&IMPACT_MAX_PER_TICK)
+        .bind_resource(|c: &mut ContactAudio, v| c.0.params.max_per_tick = usize::try_from(v).unwrap_or(1));
+    let _ = app.add_tunable(&IMPACT_SLIDE_MIN).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_min = v);
+    let _ = app.add_tunable(&IMPACT_SLIDE_FULL).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_full = v);
+    let _ = app.add_tunable(&IMPACT_SLIDE_MIN_LEVEL).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_min_level = v);
+    let _ = app.add_tunable(&IMPACT_SLIDE_HOLD_S).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_hold_s = v);
+    let _ = app.add_tunable(&IMPACT_SLIDE_FADE_S).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_fade_s = v);
+}
 
 /// One physics contact report (`sample.at` in the listener's frame: `GlobalTransform` space).
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -59,6 +87,8 @@ pub(crate) fn play_contacts(
 ) {
     let samples: Vec<ContactSample> = contacts.read().map(|c| c.0).collect();
     if samples.is_empty() && state.0.slide_count() == 0 {
+        // The clock goes on, or a thing that bounces would still be in the cooldown of its first hit when it lands again.
+        state.0.wait(time.delta_secs());
         return;
     }
     let frame = state.0.tick(time.delta_secs(), &samples);

@@ -1,7 +1,7 @@
 # Quests: status, objectives, aliases, facts, tracking (`sf_rpg`, `sf_rpg_ui`)
 
 Status: **spec (DQ-16, 2026-11-26)**; built: the flat quest store (rpg.md "Quests": `QuestLog` of stage + finished,
-`superfargoth/crates/sf_rpg/src/quest.rs:34`) and, over it, the tracked quest's rules and steps ("As built" below). Lane roadmap:
+`superfargoth/crates/sf_rpg/src/quest.rs:55`) and, over it, the tracked quest's rules and steps ("As built" below). Lane roadmap:
 `docs/roadmaps/dialogue-quests.md` Stage 3 (DQ-17..DQ-21), decisions 4, 7, 9. Related: [rpg.md](rpg.md) (journal,
 commands, `WorldRpg`), [journal-ui.md](journal-ui.md) "Quest log and tracked quest" (view-models),
 [map.md](map.md) "Compass (MAP4)" and "Guidance" (the one compass and the one route), [save.md](save.md),
@@ -204,7 +204,9 @@ Over the flat store, before DQ-17's statuses and objectives.
   stage, so it follows a stage down too; before the first step, or without a record, the latest journal entry. They stand
   in for the authored objectives until DQ-17.
 - **Host** (`mw_rpg_bevy/src/quest_track.rs`): `Rpg::quests` is the host player's; `follow` runs in `Update` (an open
-  journal pauses virtual time) after `Rpg` changed, on a copy, written back only when it moved. Morrowind's `QuestNames`
+  journal pauses virtual time) after `QuestLog::revision`, `Journal::revision` or the choice changed (new on every change and
+  on a load, never saved; `Rpg` itself is marked changed by every fixed tick of the scripts), on a copy, written back only
+  when it moved. Morrowind's `QuestNames`
   is the journal table (`mw_rpg/src/db.rs`): the `QSTN` name, case-folded; an empty or missing one is bookkeeping.
 - **Journal** (`sf_ui_screens/src/journal.rs`): the button under the list, while an unfinished listed quest is open: "Track
   this quest" or "Stop tracking" (`TrackAsked`); the followed quest's rows say "(tracked)", every row of that name. No
@@ -214,7 +216,7 @@ Over the flat store, before DQ-17's statuses and objectives.
   move it. A step over `quests.hud.lines` ends in an ellipsis. `quests.hud.tracked_line`: `off`, `on_change` (shown for
   `flash_s` after a change, then faded over `fade_s`), `always` (highlighted for `flash_s`). The time stands still while the
   HUD is hidden or the world is paused, so a change made in a conversation is seen after it. The host (`quest_track.rs`
-  `tell_hud`) writes it only when it changed; a load (`restore`) and another language are no news. The game's base mod has it
+  `tell_hud`) makes it on the same condition, not at all while it is `off`, and switched on it is no news; a load (`restore`) and another language are no news. The game's base mod has it
   `off` until the owner's look (DJ-17); no objective list before DQ-17.
 - **Automatic picks are not a setting** (decided by the agents, owner to confirm): with nothing followed the newest open
   quest is picked, a finished one hands over, and the player's one switch is the journal's stop button, which stays off.

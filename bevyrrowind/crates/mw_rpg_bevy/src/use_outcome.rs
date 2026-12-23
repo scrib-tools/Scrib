@@ -23,6 +23,7 @@ use mw_game_core::player::HOST_KEY;
 use mw_player_bevy::Focus;
 use mw_player_bevy::use_gesture::UseGestureAsked;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
+use mw_rpg::gold_as_001;
 use sf_coords::WorldPos;
 use sf_fx::{FxPlace, FxRequest, PlayFx};
 use sf_interaction_bevy::sf_interaction::{HostEffects, TagId};
@@ -41,7 +42,7 @@ use sf_world_bevy::WorldOrigin;
 use sf_world_bevy::coords::origin_relative;
 
 use crate::dialogue::Rpg;
-use crate::inventory::{ItemRecords, TakeKind, give, gold_as_001};
+use crate::inventory::{ItemRecords, TakeKind, give};
 use crate::stats::MwStats;
 
 /// The refusals the game words itself: reason and text key (`move_*`, `climb_*`: `mw_interaction_bevy`).

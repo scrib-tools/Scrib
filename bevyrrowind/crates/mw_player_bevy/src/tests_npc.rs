@@ -788,7 +788,7 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     let npc = walker(&mut app, player, 1.2);
     tap_f(&mut app);
     frames(&mut app, 5);
-    assert!(!app.world().resource::<combat::CombatTuning>().weapon_damage, "off by default");
+    assert!(app.world().resource::<combat::CombatTuning>().weapon_damage, "on by default");
     for (on, want) in [(false, 10.0), (true, 12.0), (false, 10.0)] {
         app.world_mut().get_mut::<Combatant>(npc).unwrap().fighter.vitals.health.cur = 25.0;
         // As the console sets it: through the store, not the tuning it is copied to.

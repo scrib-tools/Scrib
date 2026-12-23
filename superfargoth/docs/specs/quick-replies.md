@@ -104,6 +104,8 @@ The selection is pure; nothing fires until the player picks.
   (`event.reply` joins the pre-interned event keys, `rules/facts.rs` `event`, so the emitter needs no table); the reserved
   outcome concept `talk.open` instead opens the dialogue window with that speaker (the session's normal open path).
   `ReplyResolved { end: Picked(slot), rule: Some(id) }`.
+- **Too far to talk** (BG-153): a pick whose outcome is `talk.open` is refused while the speaker is farther than
+  `dialogue.interrupt.leave_range_m`, where a conversation ends; the offer stays open and other replies still work.
 - **Ignore:** on `deadline.at_tick`, or when player and speaker are farther apart than `dialogue.replies.leave_m`
   (walking away is ignoring, as Left ends a conversation; not the conversation's 6 m `leave_range_m`, since a bark may
   address the player from farther than that): a `BarkCue` on `reply.<set>.ignored` (urgency `Reaction`), and
@@ -221,6 +223,9 @@ page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed 
   distance, session open). The gap holds only offers of equal or lower urgency than the last one, so a warning right
   after a greeting still opens. `ReplyOffer.opened` gives the bar its full length; the outcome cue is due on its tick
   (`BarkQueue::push_later`); `tick` cancels on gone, `speaker.can_speak = 0` or a session the player opened.
+- **A speaker who attacks (BG-377, 2026-12-23):** `ReplyHost::hostile(speaker, player)`: `offer` refuses (`Hostile`), `tick`
+  cancels. The host runs `tick` before the tick's picks, so an offer that ends on a tick (the deadline too) takes no answer
+  on it (decided by the agents, owner to confirm).
 - **DQ-39b (2026-12-01):** `sf_rpg_ui::ReplyPanel` (`replies.rs`, 4 unit tests). Rows carry value, slot, action
   (`REPLY_ACTIONS`), the input layer's key name and the text hook's label (the slot id when it has none). `press` returns
   the `ReplyCommand` and highlights the row; `resolved` highlights a host-reported pick, fades an ignore and closes a
