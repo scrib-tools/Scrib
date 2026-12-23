@@ -34,9 +34,10 @@ use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
-use super::directive_drive_tests::{HZ, spawn, stack};
+use super::directive_drive_tests::{HZ, body_writes, count_body_writes, spawn, stack};
 use super::drive_tests::{app_with, home, nav_ws};
-use crate::lamp_round::{GameLamps, LampRoundStats, LampSettings};
+use crate::lamp_round::{GameLamps, LampRoundStats, LampSettings, WalkerLampUse, drive_lamp_uses};
+use crate::performer::HostSystems;
 
 const KEY: u128 = 1;
 /// The nearest lamp, then the player's, then the last.
@@ -231,6 +232,31 @@ fn the_lamplighter_walks_the_round_lights_the_lamps_out_and_finishes_each_use() 
     assert_eq!(relit_from.len(), 2);
     assert!(relit_from.iter().all(|m| *m <= 0.6), "relit standing at each lamp: {relit_from:?} m");
     assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the wander takes the actor back");
+}
+
+/// Who has no lamp to do keeps an unwritten body; a lamplighter's is written when it sets out and when it is done, not while
+/// it walks.
+#[test]
+fn a_body_is_written_for_a_lamp_only_when_its_ask_changes() {
+    let (mut app, e) = app();
+    count_body_writes(&mut app, HostSystems::Slot, drive_lamp_uses, HostSystems::Errand);
+    let _ = spawn(&mut app, 2, vec![]);
+    app.update();
+    let idle = body_writes(&app);
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(body_writes(&app) - idle, 0, "nobody has a lamp to do");
+
+    push_round(&mut app);
+    for _ in 0..(40 * HZ) {
+        app.update();
+        if app.world().get::<WalkerLampUse>(e).is_none() && app.world().resource::<LampRoundStats>().relights == 3 {
+            break;
+        }
+    }
+    assert_eq!(*app.world().resource::<LampRoundStats>(), LampRoundStats { relights: 3, skipped: 1, snuffs: 0 });
+    assert_eq!(body_writes(&app) - idle, 6, "three walks, each taken up and let go; the unknown lamp takes none");
 }
 
 #[test]
