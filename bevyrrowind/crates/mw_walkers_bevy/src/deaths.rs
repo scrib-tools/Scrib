@@ -7,7 +7,8 @@
 //!   unload, a save, and a crossing into another cell ([`crate::crossing`], through `Streaming::rehome`) write it,
 //!   and for a dead body that pose is its rig's, where the ragdoll brought it to rest. Nothing here writes a pose:
 //!   a write past the streaming bookkeeping would list the body in a cell that does not own it (a twin, or a
-//!   corpse gone with its old cell). The overlay is what the save's `sf/overlay` section writes. Each death kept
+//!   corpse gone with its old cell). Beside the fact goes whether its weapon was out: spawned again it lies there with
+//!   the weapon in its hand, not hidden as one put away. The overlay is what the save's `sf/overlay` section writes. Each death kept
 //!   sends one [`CharacterDied`]: the quests' kill counts.
 //! - **Laid out again** ([`lay_out_dead`]): a dressed character spawned [`DiedBefore`] dies where it stands, with no
 //!   blow ([`Kill`], zero impulse): the same death as a living one's (the physics layer's takeover for a human, else
@@ -37,8 +38,8 @@ use bevy_log::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::Transform;
 use sf_anim_bevy::{Animator, PhysicsPose, PoseAtRest};
-use sf_character_bevy::death::{CharacterDied, DeathFact, DeathPose, DiedBefore, RestPoseBefore, clear_death_pose, record_death, record_death_pose};
-use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_character_bevy::death::{CharacterDied, DeathFact, DeathPose, DiedBefore, RestPoseBefore, clear_death_pose, record_death, record_death_pose, record_death_readiness};
+use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness};
 use sf_controller_bevy::{Held, Mover};
 use sf_physics_bevy::{Ragdoll, RagdollAtRest, RagdollMode};
 use sf_world_bevy::{OverlayReset, WorldOverlay, WorldPosOf};
@@ -49,16 +50,18 @@ use crate::walkers::GroundReady;
 /// Records every new death of a placement character (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn remember_deaths(
-    corpses: Query<(&CharacterPlacement, Option<&Character>), Added<Dead>>,
+    corpses: Query<(&CharacterPlacement, Option<&Character>, Option<&CharacterReadiness>), Added<Dead>>,
     overlay: Option<Res<WorldOverlay>>,
     reset: Option<Res<OverlayReset>>,
     mut died: MessageWriter<CharacterDied>,
 ) {
     let Some(overlay) = overlay else { return };
     let died_ms = reset.map_or(0, |r| r.now_ms);
-    for (placement, character) in &corpses {
+    for (placement, character, readiness) in &corpses {
         let id = placement.0;
-        if record_death(&mut overlay.0.write().unwrap_or_else(PoisonError::into_inner), id, DeathFact { died_ms }) {
+        let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
+        if record_death(&mut overlay, id, DeathFact { died_ms }) {
+            record_death_readiness(&mut overlay, id, readiness.map(|r| r.0).unwrap_or_default());
             let record = match character {
                 Some(Character::Record { id, .. }) => Some(id.clone()),
                 _ => None,

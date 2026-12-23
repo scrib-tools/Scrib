@@ -13,7 +13,7 @@
    weapon equipped, restock marks): whoever comes first wins.
 
 ## Slices, one commit each
-- **S1 (2)**: a one-byte state blob `death_readiness` beside the fact (as `DeathPose`), written only for Drawn; `mark_died_before` also inserts `CharacterReadiness(Drawn)`; `remember_deaths` (W/deaths.rs) records it when
+- **S1 (2), built 2026-12-23**: a one-byte state blob `death_readiness` beside the fact (as `DeathPose`), written only for Drawn; `mark_died_before` also inserts `CharacterReadiness(Drawn)`; `remember_deaths` (W/deaths.rs) records it when
   `record_death` returns true. Test W/deaths_tests.rs `one_who_died_with_a_weapon_out_has_it_out_when_spawned_again`; one assertion in the deaths round trip of mw_saves_bevy.
 - **S2 (1)**: `held_equipped(kind, ..)`: `CREA` through `held::equipped`, `LEVC` through `leveled_pick`; drop the gate in `dress_bodies`. Tests `a_creature_given_nothing_to_hold_holds_nothing`,
   `a_creatures_weapon_leaves_its_hand_when_taken` ("zorp" with "flat_stick").
