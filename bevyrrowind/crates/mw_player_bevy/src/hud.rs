@@ -31,6 +31,8 @@
 //!   following rebinds and the device; a target with no verb (a creature, a fixed light) shows
 //!   its name only, no glyph, as Morrowind's tooltip.
 
+use std::borrow::Cow;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
@@ -74,16 +76,13 @@ pub fn breath_value(breath: Option<&Breath>) -> Option<(f32, f32)> {
 /// The bars' (id, current, max) from the local player's sheet (stats.md "Consumers": roles
 /// `Health`, `Mana`, `Stamina`); the current in whole numbers, as Morrowind shows it (and the HUD
 /// resyncs only when one changes). A role the table lacks has no bar.
-#[must_use]
-pub fn bar_values(table: &StatTable, stats: &Stats) -> Vec<(&'static str, f32, f32)> {
+pub fn bar_values<'a>(table: &'a StatTable, stats: &'a Stats) -> impl Iterator<Item = (&'static str, f32, f32)> + Clone + 'a {
     let sheet = stats.view(table);
-    BARS.iter()
-        .filter_map(|&(id, role)| {
-            let idx = table.role(role)?;
-            let max = sheet.max(idx).max(0.0);
-            Some((id, sheet.current(idx).round().clamp(0.0, max), max))
-        })
-        .collect()
+    BARS.iter().filter_map(move |&(id, role)| {
+        let idx = table.role(role)?;
+        let max = sheet.max(idx).max(0.0);
+        Some((id, sheet.current(idx).round().clamp(0.0, max), max))
+    })
 }
 
 /// The HUD root, its view-model and the systems that drive them. Called from [`crate::add`];
@@ -166,8 +165,43 @@ fn use_prompt(t: &FocusTarget, localizer: Option<&UiLocalizer>) -> UsePrompt {
     prompt
 }
 
+/// What the HUD's words were last built from: they are built again only when it differs.
+#[derive(Default)]
+struct Worded {
+    /// Whether there were localized words (`None`: nothing built yet).
+    words: Option<bool>,
+    carrying: bool,
+    target: Option<Named>,
+}
+
+/// The parts of a [`FocusTarget`] its prompt shows.
+struct Named {
+    name: String,
+    verb: Option<Cow<'static, str>>,
+    extras: crate::PromptExtras,
+}
+
+impl Named {
+    fn is(&self, t: &FocusTarget) -> bool {
+        self.name == t.name && self.verb == t.verb && self.extras == t.extras
+    }
+}
+
+/// Whether the bars shown are these, in this order, with these numbers.
+#[allow(clippy::float_cmp)] // values copied, not computed
+fn same_bars(shown: &[HudBar], mut values: impl Iterator<Item = (&'static str, f32, f32)>) -> bool {
+    shown.iter().all(|b| values.next().is_some_and(|(id, current, max)| b.id == id && b.current == current && b.max == max)) && values.next().is_none()
+}
+
+/// How often [`drive_hud`] built the bars or the prompt.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct HudBuilds(usize);
+
 /// Player state → [`HudView`] (written only on a change, so the HUD resyncs only then). The bars
-/// read the local player's sheet ([`bar_values`]); without one there are none.
+/// read the local player's sheet ([`bar_values`]); without one there are none. The numbers are compared with what the view
+/// holds and the target with the last one, so words are looked up only for something new ([`Worded`]). The prompt names
+/// actions, not keys: the HUD screen resolves the glyph (binding, device, pad family) itself.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn drive_hud(
     (mode, breaths): (Res<PlayerMode>, Query<&Breath>),
@@ -178,19 +212,51 @@ fn drive_hud(
     cams: Query<(&GlobalTransform, &PlayerCamera)>,
     aim: Option<Res<PlayerAim>>,
     (mut view, mut reticle): (ResMut<HudView>, ResMut<HudReticle>),
+    mut last: Local<Worded>,
+    #[cfg(test)] mut builds: Option<ResMut<HudBuilds>>,
 ) {
+    let new_words = last.words != Some(localizer.is_some()) || localizer.as_ref().is_some_and(DetectChanges::is_changed);
     let localizer = localizer.as_deref();
+    last.words = Some(localizer.is_some());
+
     let sheet = players.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s);
-    let mut values = table.as_ref().zip(sheet).map(|(t, s)| bar_values(&t.0, s)).unwrap_or_default();
-    let breath = mode.body.and_then(|b| breaths.get(b).ok());
-    values.extend(breath_value(breath).map(|(current, max)| (BREATH_BAR, current, max)));
-    let bars = values
-        .into_iter()
-        .map(|(id, current, max)| HudBar { id: id.to_owned(), label: localized(localizer, &format!("hud-bar-{id}"), id), current, max })
-        .collect();
+    let breath = breath_value(mode.body.and_then(|b| breaths.get(b).ok())).map(|(current, max)| (BREATH_BAR, current, max));
+    let values = table.as_ref().zip(sheet).map(|(t, s)| bar_values(&t.0, s)).into_iter().flatten().chain(breath);
+    if new_words || !same_bars(&view.bars, values.clone()) {
+        #[cfg(test)]
+        if let Some(n) = builds.as_mut() {
+            n.0 += 1;
+        }
+        let bars = values
+            .map(|(id, current, max)| HudBar { id: id.to_owned(), label: localized(localizer, &format!("hud-bar-{id}"), id), current, max })
+            .collect();
+        if view.bars != bars {
+            view.bars = bars;
+        }
+    }
+
+    // While something is carried the target does not show.
+    let target = focus.target.as_ref().filter(|_| !focus.carrying);
+    let same_target = match (&last.target, target) {
+        (Some(l), Some(t)) => l.is(t),
+        (None, None) => true,
+        _ => false,
+    };
+    if new_words || focus.carrying != last.carrying || !same_target {
+        #[cfg(test)]
+        if let Some(n) = builds.as_mut() {
+            n.0 += 1;
+        }
+        let prompt = if focus.carrying { Some(carry_prompt(localizer)) } else { target.map(|t| use_prompt(t, localizer)) };
+        if view.prompt != prompt {
+            view.prompt = prompt;
+        }
+        last.carrying = focus.carrying;
+        last.target = target.map(|t| Named { name: t.name.clone(), verb: t.verb.clone(), extras: t.extras.clone() });
+    }
+
     // Whole degrees: the label shows no more, and the HUD resyncs only when it changes.
     let heading = cams.iter().next().and_then(|(t, _)| heading_degrees(*t.forward())).map(|d| d.round().rem_euclid(360.0));
-    let prompt = if focus.carrying { Some(carry_prompt(localizer)) } else { focus.target.as_ref().map(|t| use_prompt(t, localizer)) };
     // While the lock marker is on screen it is the cursor: one reticle, not two.
     let locked = lock_shown.is_some_and(|s| s.0);
     // Third person shows no centre dot (souls-likes: no reticle in free movement; the off-centre
@@ -199,8 +265,13 @@ fn drive_hud(
     let aim = aim.map(|a| *a).filter(|_| mode.body.is_some()).unwrap_or_default();
     let dot = aim.stage == AimStage::Aim || ((first_person || aim.stage == AimStage::Draw) && !locked);
     reticle.set_if_neq(HudReticle(aim.reticle()));
-    let want = HudView { bars, heading, crosshair: mode.body.is_some() && dot, prompt };
-    view.set_if_neq(want);
+    let crosshair = mode.body.is_some() && dot;
+    if view.heading != heading {
+        view.heading = heading;
+    }
+    if view.crosshair != crosshair {
+        view.crosshair = crosshair;
+    }
 }
 
 /// The HUD shows in player mode with a body, while no menu, modal or console is open.
@@ -623,5 +694,154 @@ value = { layer = "Menu", implementation = { Template = "pause" } }
         assert_eq!(stats.apply(&table, &rules, &ops, cause, &mut Vec::new()), 0);
         frames(&mut app, 2);
         assert_eq!(bars(&app), want(25.0, 0.0, 176.0), "24.6 shows as 25");
+    }
+
+    fn changed_views(view: Res<HudView>, mut n: ResMut<Views>) {
+        n.0 += usize::from(view.is_changed());
+    }
+
+    /// Frames in which somebody wrote the [`HudView`].
+    #[derive(Resource, Default)]
+    struct Views(usize);
+
+    /// The HUD with a lit candle in focus, at rest; the counters stand at 0.
+    fn at_rest() -> App {
+        let mut app = app();
+        app.init_resource::<HudBuilds>().init_resource::<Views>().add_systems(Update, changed_views.after(drive_hud));
+        app.world_mut().resource_mut::<Focus>().target = Some(cup("Candle", "Take"));
+        frames(&mut app, 3);
+        counts(&mut app);
+        app
+    }
+
+    fn cup(name: &str, verb: &'static str) -> FocusTarget {
+        FocusTarget {
+            handle: sf_script::Handle(9),
+            record: "test_cup".into(),
+            name: name.into(),
+            verb: Some(verb.into()),
+            distance: 1.0,
+            extras: crate::PromptExtras { secondary: Some("Snuff".into()), state: vec!["lit"], ..Default::default() },
+        }
+    }
+
+    /// (builds of bars or prompt, frames that wrote the view) since the last call.
+    fn counts(app: &mut App) -> (usize, usize) {
+        let builds = std::mem::take(&mut app.world_mut().resource_mut::<HudBuilds>().0);
+        (builds, std::mem::take(&mut app.world_mut().resource_mut::<Views>().0))
+    }
+
+    #[test]
+    fn a_still_hud_formats_nothing() {
+        let mut app = at_rest();
+        for i in 0..100_u8 {
+            // The ray writes the target anew every frame, with another distance.
+            app.world_mut().resource_mut::<Focus>().target = Some(FocusTarget { distance: 1.0 + f32::from(i) * 0.01, ..cup("Candle", "Take") });
+            frames(&mut app, 1);
+        }
+        assert_eq!(counts(&mut app), (0, 0), "the same target, the same numbers: nothing built, nothing written");
+        app.world_mut().resource_mut::<Focus>().carrying = true;
+        frames(&mut app, 100);
+        assert_eq!(counts(&mut app), (1, 1), "the carried keys, once");
+    }
+
+    /// Each of the HUD's inputs after a long rest: on the view in the same frame.
+    #[test]
+    fn a_rested_hud_shows_a_change_in_the_same_frame() {
+        use crate::vitals::testing::{MAGICKA, sheet};
+        let mut app = at_rest();
+        let prompt = |app: &App| app.world().resource::<HudView>().prompt.clone().expect("a prompt");
+        let rest = |app: &mut App| {
+            frames(app, 100);
+            counts(app);
+        };
+        let focus = |app: &mut App, t: Option<FocusTarget>| {
+            app.world_mut().resource_mut::<Focus>().target = t;
+            frames(app, 1);
+        };
+        rest(&mut app);
+        focus(&mut app, Some(cup("Lantern", "Take")));
+        assert_eq!(prompt(&app).target.as_deref(), Some("Lantern"));
+        rest(&mut app);
+        focus(&mut app, Some(cup("Lantern", "Open")));
+        assert_eq!(prompt(&app).verb, "Open");
+        for (extras, seen) in [
+            (crate::PromptExtras { commit_progress: Some(0.5), commit: true, secondary: Some("Take".into()), ..Default::default() }, "Take ring"),
+            (crate::PromptExtras { rows: vec!["Take".into()], highlight: Some(0), ..Default::default() }, "list"),
+            (crate::PromptExtras { state: vec!["owned"], secondary: Some("Take".into()), ..Default::default() }, "Steal"),
+        ] {
+            rest(&mut app);
+            focus(&mut app, Some(FocusTarget { extras: extras.clone(), ..cup("Lantern", "Open") }));
+            let p = prompt(&app);
+            assert_eq!((p.commit_progress, p.highlight, p.rows.len(), p.state.len()), (extras.commit_progress, extras.highlight, extras.rows.len(), extras.state.len()), "{seen}");
+        }
+        assert_eq!(prompt(&app).secondary.expect("a second verb").verb, "Steal");
+        rest(&mut app);
+        focus(&mut app, None);
+        assert!(app.world().resource::<HudView>().prompt.is_none());
+        rest(&mut app);
+        app.world_mut().resource_mut::<Focus>().carrying = true;
+        focus(&mut app, Some(cup("Lantern", "Open")));
+        assert_eq!(prompt(&app).verb, "Throw");
+        rest(&mut app);
+        app.world_mut().resource_mut::<Focus>().carrying = false;
+        frames(&mut app, 1);
+        assert_eq!(prompt(&app).verb, "Open");
+
+        // The sheet, then no sheet; the camera.
+        rest(&mut app);
+        let new = sheet(&app, sf_stats_bevy::sf_stats::StatOwner::Player(HOST_KEY), [35.0, 60.0, 200.0]);
+        let mut q = app.world_mut().query_filtered::<Entity, With<PlayerCharacter>>();
+        let character = q.single(app.world()).expect("one character");
+        app.world_mut().entity_mut(character).insert(new);
+        frames(&mut app, 1);
+        assert_eq!(app.world().resource::<HudView>().bars[usize::from(MAGICKA.0)].max, 60.0);
+        rest(&mut app);
+        app.world_mut().entity_mut(character).remove::<Stats>();
+        frames(&mut app, 1);
+        assert!(app.world().resource::<HudView>().bars.is_empty());
+        set_view(&mut app, ViewChoice::FirstPerson);
+        assert!(app.world().resource::<HudView>().crosshair);
+    }
+
+    /// Another language, no language at all, another key and another device after a rest: on the screen in the same frame.
+    #[test]
+    fn a_rested_hud_follows_the_language_the_binding_and_the_device() {
+        use sf_ui::{Device, L10nSource, LanguageIdentifier, Localizer, PadFamily};
+        use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
+        let mut app = at_rest();
+        let (root, _) = hud_root(&mut app);
+        let glyph = app.world().get::<HudParts>(root).expect("parts").prompt_glyph();
+        let words = |app: &App| {
+            let v = app.world().resource::<HudView>();
+            (v.bars[0].label.clone(), v.prompt.as_ref().expect("a prompt").verb.clone())
+        };
+        assert_eq!((words(&app), text(&app, glyph)), (("Health".into(), "Take".into()), "E".into()));
+
+        frames(&mut app, 100);
+        let de: LanguageIdentifier = "de".parse().expect("a locale");
+        let source = L10nSource { mod_id: "test".into(), locale: de.clone(), path: "test.ftl".into(), text: "hud-bar-health = Leben\nhud-use-take = Nimm\n".into() };
+        app.insert_resource(UiLocalizer(Localizer::build(&[de], &[source], false).0));
+        frames(&mut app, 1);
+        assert_eq!(words(&app), ("Leben".into(), "Nimm".into()));
+        frames(&mut app, 100);
+        app.world_mut().remove_resource::<UiLocalizer>();
+        frames(&mut app, 1);
+        assert_eq!(words(&app), ("health".into(), "Take".into()), "the ids themselves");
+
+        // The glyph is the HUD screen's, from the action the prompt names.
+        frames(&mut app, 100);
+        app.world_mut().resource_mut::<UiKeymap>().0.set(&mw_controls_bevy::Control::Use.id(), Device::Kbm, &["key:KeyK"]).expect("a free key");
+        frames(&mut app, 1);
+        assert_eq!(text(&app, glyph), "K");
+        frames(&mut app, 100);
+        app.insert_resource(InputMode(Device::Gamepad));
+        frames(&mut app, 1);
+        let xbox = text(&app, glyph);
+        assert_ne!(xbox, "K", "the pad's button");
+        frames(&mut app, 100);
+        app.insert_resource(GamepadFamily(PadFamily::PlayStation));
+        frames(&mut app, 1);
+        assert_ne!(text(&app, glyph), xbox, "the other pad's name for it");
     }
 }

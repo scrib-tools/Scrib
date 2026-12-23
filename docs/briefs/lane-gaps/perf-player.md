@@ -80,7 +80,7 @@ Bevy evaluates a set's condition once, just before the set's first system. `run_
 6. **Done**, fed by `Changed<CharacterBody>`: `sf_character_bevy` (lib.rs:1058) writes a swapped body in place. P: `start_rig_builds` pending list. BENCH: known creatures and people are not walked each frame.
 7. **Done**, in two commits. `write_reach`, `refill`, `prime_knockdown`, `prime_lethal` and `land_knockdown` rest too: their conditions name everything they look at, and the two primes run once more after disarming. `opt_in` and `promote` still run. P: fighter, dummy and hit sets. BENCH: fixed step with nobody fighting.
 8. **Done**, a condition per system instead of one per set: the two `restore` have no common order after the fixed-tick writers of `IndexChange`. I: index, furniture and pending-use sets; log systems merged. BENCH: fixed step and Update with nothing used.
-9. P: `drive_hud`, then `refresh_vitals`. BENCH: HUD with nothing changing; stats of bystanders.
+9. **`drive_hud` done** (no `Local` copy of the bars: the view holds their numbers), then P: `refresh_vitals`. BENCH: HUD with nothing changing; stats of bystanders.
 10. P: `opt_in` spread, behind a switch that is off.
 
 Each message carries the section 1 counts before and after.
