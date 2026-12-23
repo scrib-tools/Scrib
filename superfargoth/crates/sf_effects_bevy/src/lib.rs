@@ -15,6 +15,9 @@
 //!    write order through `sf_effects::apply_book` on its target (casts, item uses, script and
 //!    book ops). A command for an owner without [`Effects`] is dropped with a warning. Before them, [`WornSources`]
 //!    (what the character wears, kept by the content) is compared with its running constant instances ([`wear`]).
+//!    Two more steps of magic.md stand around them (`magic.rs`): before, the casting clocks take this tick's
+//!    [`CastCommand`]s and release into the same tick; after, the triggers answer the landings of these commands and the
+//!    [`TriggerFactMessage`]s, and what they release waits for the next tick.
 //! 2. [`EffectSystems::Tick`]: `sf_effects::tick` on every set with timed effects (rates,
 //!    expiries), in owner order so the output never depends on query iteration; then the
 //!    commands' and the tick's requests go out as [`EffectRequestMessage`]s.
@@ -44,28 +47,41 @@ use bevy_time::Time;
 pub use sf_effects;
 use sf_effects::{
     ActiveSet, ActorRef, Body, Carried, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
-    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, Limits, SourceRef, SourceTable, SpellBook, Tag, Tagged,
-    WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE, WORDS_REPEAT_SHARE, WornSource, count,
+    EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, Limits, SourceRef, SourceTable, SpellBook,
+    TRIGGER_MAX_DEPTH, TRIGGER_MAX_PER_TICK, Tag, Tagged, TriggerLimits, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE,
+    WORDS_REPEAT_SHARE, WornSource, count,
 };
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick, Stats};
 
+mod magic;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_magic;
+
+pub use magic::{CastCommand, CastStepMessage, Casts, TriggerClocks, TriggerFactMessage};
 
 /// What a sentence of words keeps to, bound from the `magic.words.*` tunables: the content builds its
 /// `sf_effects::MagicTables` with these, and again when they change.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct WordLimits(pub Limits);
 
+/// How far triggers may go, bound from the `magic.trigger.*` tunables.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TriggerLimitsRes(pub TriggerLimits);
+
 fn bind_limits(app: &mut App) {
-    use WordLimits as L;
+    use {TriggerLimitsRes as T, WordLimits as L};
     app.init_resource::<L>().register_tunables(sf_effects::TUNABLES);
     let _max = app.add_tunable(&WORDS_MAX).bind_resource(|l: &mut L, v| l.0.max = count(v));
     let _then = app.add_tunable(&WORDS_MAX_THEN).bind_resource(|l: &mut L, v| l.0.max_then = count(v));
     let _repeat = app.add_tunable(&WORDS_REPEAT_SHARE).bind_resource(|l: &mut L, v| l.0.repeat_share = v);
     let _cost = app.add_tunable(&WORDS_MIN_COST_SHARE).bind_resource(|l: &mut L, v| l.0.min_cost_share = v);
+    app.init_resource::<T>();
+    let _depth = app.add_tunable(&TRIGGER_MAX_DEPTH).bind_resource(|t: &mut T, v| t.0 = t.0.deep(v));
+    let _full = app.add_tunable(&TRIGGER_MAX_PER_TICK).bind_resource(|t: &mut T, v| t.0.max_per_tick = count(v));
 }
 
 /// The effect definitions (content data), shared.
@@ -91,6 +107,7 @@ pub struct EffectClock(pub GameMinutes);
 
 /// One character's effects: what is active on it and what it knows.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[require(Casts, TriggerClocks)]
 pub struct Effects {
     pub owner: ActorRef,
     pub active: ActiveSet,
@@ -267,6 +284,10 @@ impl Plugin for SfEffectsPlugin {
             .add_observer(index_insert)
             .add_observer(index_discard)
             .add_observer(forget_worn)
+            .add_observer(magic::forget)
+            .add_message::<CastCommand>()
+            .add_message::<CastStepMessage>()
+            .add_message::<TriggerFactMessage>()
             .configure_sets(
                 FixedUpdate,
                 (
@@ -278,7 +299,7 @@ impl Plugin for SfEffectsPlugin {
                     .chain()
                     .before(StatSystems::Apply),
             )
-            .add_systems(FixedUpdate, (wear, run_commands).chain().in_set(EffectSystems::Commands))
+            .add_systems(FixedUpdate, (wear, magic::run_casts, run_commands, magic::end_failed_holds, magic::run_triggers).chain().in_set(EffectSystems::Commands))
             .add_systems(
                 FixedUpdate,
                 (tick_sets, publish_requests)
@@ -343,7 +364,7 @@ fn wear(tables: Tables, mut worn: Query<(&Effects, &WornSources, &mut WornStarte
 /// What the systems read: the tables and rules (if the content set them up), the tick, its
 /// length and the world clock.
 #[derive(bevy_ecs::system::SystemParam)]
-struct Tables<'w> {
+pub(crate) struct Tables<'w> {
     defs: Option<Res<'w, EffectTableRes>>,
     stats: Option<Res<'w, StatTableRes>>,
     sources: Res<'w, SourceTableRes>,

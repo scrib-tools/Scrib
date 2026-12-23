@@ -21,6 +21,8 @@
 //! [`run_cast`] keeps the time of a cast.
 //! Worn items: [`worn_ops`]; casting an item and its charge come later.
 
+pub use sf_records::RecordId;
+
 mod active;
 mod book;
 mod casting;

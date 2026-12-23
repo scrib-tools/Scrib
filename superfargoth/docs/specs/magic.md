@@ -101,7 +101,7 @@ pub struct Trigger {
     pub on: When,
     pub while_running: Option<EffectKey>, // carrier's events count only while this effect of the source runs; None: while any instance of it does
     pub when: Condition, pub chance: f32, pub cooldown: u32 /* ticks */,
-    /* pub cost: Option<Cost>: with the meters, M2 */ pub to: Toward /* Me | Other */, pub then: RecordId, // a source in the table
+    /* pub cost: Option<Cost>: with the meters, M2 */ pub to: Toward /* Me | Other; Every has no Other */, pub then: RecordId, // a source in the table
 }
 pub enum When { Cast, Lands, Ends, Strikes, Struck, Kills, Dies, Worn, TakenOff, Used, Every(f32 /* s */) }
 ```
@@ -110,16 +110,18 @@ pub enum When { Cast, Lands, Ends, Strikes, Struck, Kills, Dies, Worn, TakenOff,
   ability, a worn thing), or holds the item (`Strikes`, `Used`).
 - **What an item says** (row 5 builds it on this): "while worn" is its worn source (`WornSources`); one that only has triggers lands a `Mark` effect to live by;
   strikes, is struck, used, time passes are triggers of the same type, whose cost names the item's own meter. No second kind of trigger.
-- **Firing**: `sf_effects` reads its own events; combat facts come in as a message `TriggerFact { on, carrier, other, item, amount, depth }` written by
-  whoever knows (combat's `HitLanded`, deaths). A trigger fires as `EffectOp::Release { source, item, target, rolls, depth }`: deliver a source of
-  the table without book, chance or cast cost. It runs on the **next** tick, so a trigger never recurses inside a step.
+- **Firing** (`fire`, `every` in `trigger.rs`): a `TriggerFact { on, carrier, other, source, amount, distance_m, depth }`. Combat facts come from whoever knows, as
+  `TriggerFactMessage`; each landing by somebody that had an effect reports one `Lands` in `EffectOut::facts` (`self` is the caster, the other the body landed on; `source` limits it
+  to that source's own triggers). `Every` counts from its source's landing. A trigger fires as `EffectOp::Release { source, item, target, rolls, depth }`: deliver a source of
+  the table without book, chance or cast cost. It runs on the **next** tick, so a trigger never recurses inside a step. Its `Delivery` has `aim` (whom a bolt flies at; `None` for a
+  cast) and `depth`; a landing with a depth is `EffectOp::Land`. The item that struck joins the fact with M2.
 - The definition is looked up in the source table, not copied into the instance: **the save format stays**. If the record is gone, the effect ends
   normally and nothing fires.
 
 **Loops are bounded three times**: (1) at load: a ring of sources that release each other must hold a trigger with `cooldown_s > 0`, else every record in the ring
-is refused and named; (2) at run time a release carries `depth`, one more than its cause, and past `magic.trigger.max_depth` it does not fire;
+is refused and named (`refuse_rings`, for the host's whole list: words alone make no ring); (2) at run time a release carries `depth`, one more than its cause, and past `magic.trigger.max_depth` it does not fire;
 (3) `magic.trigger.max_per_tick` for the whole world, the rest dropped and counted in one log line. `Ends` starts again at depth 0 (instances do not save
-depth), so rule 1 counts it. Trigger cooldowns are per carrier, source and index, kept in the component, not saved (agents).
+depth), so rule 1 counts it. A trigger that did not fire (chance, conditions, a limit, no `Other`) starts no cooldown. Trigger cooldowns are per carrier, source and index, kept in the component, not saved (agents).
 
 ### Travel shapes
 
@@ -146,7 +148,7 @@ pub struct WordData { pub title: String, pub text: String, pub word: Word, pub t
     pub cost: f32 /* 0 */, pub cost_times: f32 /* 1 */, pub max: u8 /* per sentence, 1 */, pub learn: Learn /* Basic | Rare | Hidden */ }
 pub enum Word {
     Travels { shape: Shape, casting: Option<Casting> },              // default way of casting of a made spell
-    Does { effect: String, magnitude: (f32, f32), duration_s: f32, area_m: f32 },
+    Does { effect: String, arg: Option<ArgRef> /* the stat or record, when the effect leaves it open */, magnitude: (f32, f32), duration_s: f32, area_m: f32 },
     Changes { fits: Vec<Tag> /* empty: all */, what: Vec<Change> },
     Then { effect: String, duration_s: f32, on: When, to: Toward, when: Vec<String>, chance: f32, cooldown_s: f32 }, // `effect`: a Mark
 }
@@ -184,6 +186,8 @@ sf.effects.word `ward`: when[0] `self.stat.life <`: malformed condition
 sf.effects.spell `ember_dart`: word 1 `flame` does not travel; a sentence starts with a word that says how it travels
 sf.effects.spell `ember_dart`: word 3 `longer` fits [timed], but `flame` has [element.fire]
 sf.effects.spell `ember_dart`: `stronger` is used 4 times, at most 3
+sf.effects.word `flame`: cost: must be 0 or more, not -3
+sf.effects.spell `ward/then`: another spell releases a sentence of this name; give this one another id
 sf.effects.spell `echo_a`: releases itself through `echo_b`; one of them needs a cooldown_s
 ```
 
@@ -246,10 +250,11 @@ pub enum Breaks { Hit, Stagger, Never }
 |---|---|---|---|
 | `Instant` | the tick the press is run | at the release | at once |
 | `WindUp` | first tick `>= press + round(seconds x 60)`; letting go changes nothing (agents) | at the release; broken before it: nothing | release |
-| `Held` | after `wind_up_s`, then every `every_s` while the button is held (agents) | each release pays one pulse | let go, broken, no resource, `longest_s` |
+| `Held` | after `wind_up_s`, then every `every_s` while the button is held (agents) | each release pays one pulse | let go, broken, no resource, `longest_s` after the first pulse |
 
 - A held spell is **released again** on each pulse; an entry with a duration a little over `every_s` runs on through the existing `Replace` stacking. Nothing new has to end.
-- **What breaks a cast**: `Hit`: any landed, unguarded harm; `Stagger`: only a hit that forces a reaction (`CastMoment::Cancelled`). Always: death, `state.silenced`, travel. A guarded hit does not (agents).
+- **What breaks a cast**: `Hit`: any landed, unguarded harm; `Stagger`: only a hit that forces a reaction (`CastMoment::Cancelled`). Always: death, `state.silenced`, travel. A guarded hit does not, unless it staggers (agents).
+- Broken on the very tick it was due: it does not leave. A held spell that is tapped leaves once; let go while it winds up, never. A press during a cast does nothing (agents).
 - Press checks the cost early and refuses without a start; the release checks again. The cooldown counts from the last release: pulses after the first skip the check and set it anew.
 - **Aim** is the caster's at the release tick, for each pulse anew.
 - **Networking**: press, let go and choose are commands with a tick; the host runs `CastClock` (pure, fixed tick, seed from tick, caster and pulse) and decides. A client may show the
@@ -299,7 +304,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 | `magic.trigger.max_depth` | 3 (0 to 8) | releases |
 | `magic.trigger.max_per_tick` | 64 (1 to 1024) | releases |
 
-Times, costs and strengths of a word or spell are content.
+`magic.words.enabled` is declared by the game half, which reads it. Times, costs and strengths of a word or spell are content.
 
 ## Build plan
 
@@ -324,12 +329,13 @@ Times, costs and strengths of a word or spell are content.
    `needs` fail is `EffectEvent::Rejected { reason: Rejection::Needs }`.
 3. `src/data.rs`: `EffectData`, `WordData`, `SpellData`, `register_kinds`, `MagicTables { effects: Vec<EffectDef>, words: Words, sources: Vec<SourceDef> }`, `MagicTables::build`, `MagicIssue { kind, id, message }`.
    `src/words.rs`: `compile`, `Limits`, the repeat, cost and grammar rules. `book.rs`: the four new fields of `SourceDef`.
-4. `src/trigger.rs`: `Trigger`, `When`, `TriggerFact`, `TriggerClock`, `fire(&SourceTable, &ActiveSet, &TriggerFact, ...) -> Vec<(ActorRef, EffectOp)>`, the ring check. `op.rs`: `EffectOp::Release`, `Delivery::depth: u8`
-   (`#[serde(default)]`), `depth` in `Applied`. M1 runs `Lands`, `Struck`, `Strikes`, `Every`; the other `When`s parse and give the issue "not built yet".
-5. `src/casting.rs`: `Casting`, `Breaks`, `CastClock { source, phase: Winding { until } | Holding { next, until }, started }` and
-   `step(&mut Option<CastClock>, input: &[CastInput /* Press(source) | LetGo | Harmed { staggered } | Gone */], table, tick, dt) -> SmallVec<[CastStep /* Started | Release { pulse } | Broke | Done */; 2]>`.
-6. `sf_effects_bevy`: messages `CastCommand { caster, input, target }` and `TriggerFactMessage`, component `Casts(Option<CastClock>)` required by `Effects`, systems `run_casts` then `run_triggers` in `EffectSystems::Commands`
-   **before** `run_commands`: a `Release` step becomes `EffectOp::Cast { source, target, rolls, pulse }` in the same tick (`pulse: u16` is new; above 0 it skips the cooldown check), so book, cost and chance stay in one place. A `CastFailed` while holding ends the hold. The tunables.
+4. **Built.** `src/trigger.rs`: `Trigger`, `When`, `TriggerFact`, `TriggerClock`, `fire`, `every`, `refuse_rings`. `op.rs`: `Release`, `Land` and `Pulse` at the end of `EffectOp`, because waiting ops
+   are in saves whose format names no fields: no field was added to an older op. M1 runs `Lands`, `Struck`, `Strikes`, `Every`; the other `When`s parse and give the issue "not built yet".
+5. **Built.** `src/casting.rs`: `CastClock`, `CastInput { Press | LetGo | Harmed { staggered, guarded } | Gone }`, `run_cast(&mut Option<CastClock>, input, &CastEnv) -> CastSteps`,
+   `CastStep { Started | Release { pulse } | Done | Broke(BrokenBy) | Refused(reason) }`; after `Started` exactly one of the last three ends it. A source without `casting` is refused.
+6. **Built.** `sf_effects_bevy/src/magic.rs`: in `CastCommand { caster, input, target }` and `TriggerFactMessage`, out `CastStepMessage`; components `Casts { clock, contact }` and `TriggerClocks`, required by `Effects`.
+   In `EffectSystems::Commands`: `run_casts` **before** `run_commands` (a release becomes `EffectOp::Pulse` in the same tick; above 0 it skips the cooldown check), after it
+   `end_failed_holds` and `run_triggers`. The tunables. A touch strikes `Casts::contact`, which the press sets and the host may keep current.
 7. Game: `mw_mods` registers the kinds (`base_record_db` and `register_kinds`, beside `sf_effects::page`); `mw_rpg_bevy/src/effects.rs` appends `MagicTables` to the table and sources it builds (an id already taken by the
    game: issue, the game's stays) and logs the issues. `cast/bolts.rs` flies `SourceDef::travel` when set. `cast/readied.rs`: for a source that has words, `CastCue::Start` sends `Press`, the button's release `LetGo`, `Cancelled` sends
    `Harmed { staggered: true }`, and the `Release` cue does nothing; other sources go the old way. `HitLanded` on a character sends `Harmed` and the facts `Struck` and `Strikes`. With `magic.words.enabled` off such a source is not offered or cast.

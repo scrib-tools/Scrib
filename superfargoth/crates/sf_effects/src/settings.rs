@@ -65,8 +65,7 @@ pub struct TriggerLimits {
 
 impl Default for TriggerLimits {
     fn default() -> Self {
-        let plain = Self { max_depth: 0, max_per_tick: count(TRIGGER_MAX_PER_TICK.default_value()) };
-        plain.deep(TRIGGER_MAX_DEPTH.default_value())
+        Self { max_depth: depth(TRIGGER_MAX_DEPTH.default_value()), max_per_tick: count(TRIGGER_MAX_PER_TICK.default_value()) }
     }
 }
 
@@ -74,8 +73,12 @@ impl TriggerLimits {
     /// With `v` of [`TRIGGER_MAX_DEPTH`].
     #[must_use]
     pub fn deep(self, v: i64) -> Self {
-        Self { max_depth: u8::try_from(v).unwrap_or_default(), ..self }
+        Self { max_depth: depth(v), ..self }
     }
+}
+
+fn depth(v: i64) -> u8 {
+    u8::try_from(v).unwrap_or_default()
 }
 
 /// What [`crate::compile`] keeps to.

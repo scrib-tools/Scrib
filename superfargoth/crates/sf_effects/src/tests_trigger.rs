@@ -84,9 +84,9 @@ fn a_trigger_asks_its_conditions_and_its_chance() {
     };
     let blow = || happened(When::Struck, ME, FOE);
     // The last blows are still on their way.
-    assert_eq!(hits(r#"on: Struck, to: Other"#, blow()), 198);
-    assert_eq!(hits(r#"on: Struck, to: Other, chance: 0.0"#, blow()), 0);
-    let half = hits(r#"on: Struck, to: Other, chance: 0.5"#, blow());
+    assert_eq!(hits("on: Struck, to: Other", blow()), 198);
+    assert_eq!(hits("on: Struck, to: Other, chance: 0.0", blow()), 0);
+    let half = hits("on: Struck, to: Other, chance: 0.5", blow());
     assert!((70..130).contains(&half), "{half}");
     let asks = r#"on: Struck, to: Other, when: ["event.amount > 10", "event.distance_m < 3", "target.tag.made.of present", "self.tag.state.warded present", "caster.stat.life.pct > 50"]"#;
     assert_eq!(hits(asks, blow()), 198);
