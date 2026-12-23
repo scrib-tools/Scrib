@@ -17,7 +17,7 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-State 2026-12-23 08:45 UTC: slices 1 to 3 of row 5 are built; no session at work.
+State 2026-12-23 10:00 UTC: slices 1 to 3 of row 5 are built; a session is at work on the first start (setup screen).
 **First: the new first row, the first start inside the game** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok, not started). Then the everyday faults of slice 3, slice 4, row 6.
 Open from the review of 08:06 UTC: the message of an unreadable HUD layout may run out behind the loading screen (`tell_unread` in `mw_player_bevy/src/hud.rs`: wait for the loading screen too); what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
