@@ -257,12 +257,12 @@
     color: var(--mw-header);
 }
 
-/* How much the speaker likes you: a thin framed bar in the text's own colour, its number beside it. */
+/* How much the speaker likes you: a thin bar in the text's own colour, framed as the quiet style does, its number beside it. */
 .sf-dialogue-standing-bar {
     width: 160px;
     height: 8px;
     border: 1px;
-    border-color: var(--mw-frame-thin);
+    border-color: var(--quiet-muted);
 }
 
 .sf-dialogue-standing-bar .sf-bar-fill {
