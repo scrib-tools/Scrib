@@ -177,8 +177,8 @@ not been played against any screen.
 - `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
-**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m1 does not read the journal (its key
-is not in the keymap). m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m2 reads the job in the journal before the save and
+again after Continue; m1 still compares nothing that only its save has. m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
 `Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices
