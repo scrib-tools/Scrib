@@ -2,6 +2,13 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Swings, arrows and throws break crates, barrels, pots and baskets (C14); what breaks is a record file mods extend; breaking someone's crate is a crime; pieces keep their size (BG-155, BG-156). Scene level-touch-lab, not seen yet (IN-BREAK).
+- 2026-12-23 A dropped scripted item keeps what its script remembers, also over a save (BG-310).
+- 2026-12-23 Loose things collide with all of their parts; hollow ones could lack a leg or a wall (`body.cook`, prepared again once). The first start no longer prepares walking tiles nobody uses; who gets tiles is a record (`sf.nav.agent`).
+- 2026-12-23 Interface size is an option beside text size; the size check runs under both themes and on 1280x720. The first start's screen is built with made-up steps, no game opens it yet.
+- 2026-12-23 With a pad every menu can name its buttons in a line at the bottom (`ui.legend.enabled`, off: KM-6); saved buttons win over new defaults.
+- 2026-12-23 Less work where nothing happens: the sea's waves are computed only near open water, particles send only what changed, people standing still ask the navmesh once, and dozens of rules rest without a fight, a dummy or a player's touch. Counted headless.
+- 2026-12-23 `bevyrrowind playtest <name>` writes its frame times per step (`target/playtest/`); two benches as files, `bench-fight` and `bench-village`.
 - 2026-12-23 A repair hammer in the bag repairs damaged weapons and armour, on a screen of its own. Off until the owner has seen it (SR-1).
 - 2026-12-23 The talk window can show how much a person likes you. Off until the owner has seen it (DJ-19).
 - 2026-12-23 Merchants sell what their levelled lists give; what they wear is not for sale. A smith's repair is heard.

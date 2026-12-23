@@ -175,7 +175,7 @@ The player can: do the same job by fighting, sneaking, stealing, talking or magi
 
 The player can: two hours without a crash, a dead end or the console, 60 fps on High.
 
-- [ ] CHAIN-6 **Gamepad parity** (step 19): zoom, ready weapon, cast, map, journal, rest; every screen by pad (BG-46). After CHAIN-2 and CHAIN-5.
+- [~] CHAIN-6 **Gamepad parity** (step 19): ready weapon, zoom, journal, scrolling and every stock screen work by pad, headless (KM-2 to KM-6 awaiting owner); left: cast, rest, the live check (BG-46).
 - [~] 2.6 **Sound**: AU-3..5 wait; battle and death music (AU-7), script voices (AU-8) merged 2026-12-23, off; left: UI sounds, voice line of sight and barks, modern beds.
 - [~] 3.4b **First person** (step 5): camera feel and arms; FP-1, FP-1b, FP-2 wait, FP-5 failed; next FP-2c, FP-3.
   `superfargoth/docs/specs/first-person.md`.
@@ -249,7 +249,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
 - [~] 3.11 **World interactivity**: IN0 core. `superfargoth/docs/specs/interaction.md`. **Priority (owner 2026-12-23): a weapon breaks a crate**
-  (C14, never built: only the dev key, falls, throws, fire and lock bashing damage objects); lane touch, for V1. With it BG-139, BG-155, BG-156.
+  (C14, built 2026-12-23, headless, awaiting IN-BREAK); lane touch, for V1. With it BG-139, BG-155, BG-156.
   IN49a and b, levers and links (IN34), ladders (IN43), furniture (IN6) and hurting throws (IN36, both off) merged 2026-12-23, scene `level-touch-lab`; levers, buttons and the bell move. Left: first records for real objects.
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
