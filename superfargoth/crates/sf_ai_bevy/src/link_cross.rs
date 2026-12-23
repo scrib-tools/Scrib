@@ -15,6 +15,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, Ac
 use sf_ai::link_cross::{CrossFail, CrossPress, CrossRules, CrossSense, LinkClaims, LinkCross};
 use sf_combat_bevy::Combatant;
 use sf_controller_bevy::{Locomotion, Mover, MoverMode};
+use sf_coords::WorldPos;
 use sf_nav::{CorridorLink, NavBackend, NavPoint, TraverseKind};
 use sf_nav_bevy::{LinkAnswer, LinkFailure, NavCorridor, NavMeshes};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -235,6 +236,18 @@ pub struct Crossing {
 }
 
 impl Crossing {
+    /// A crossing of `link` about to begin, with `room_behind` meters of clear ground behind its start.
+    pub fn new(link: CorridorLink, rules: &CrossRules, room_behind: f32) -> Self {
+        let cross = LinkCross::new(link.kind, off(&link.from, &link.to), rules);
+        Self { link, cross, room_behind, waited_s: 0.0 }
+    }
+
+    /// Where its body goes on from if the crossing ended now: where it [`rests`], else the link's start (as
+    /// [`LentBody::place`], for a body that is the fighter's own).
+    pub fn place(&self, body: &ActionBody) -> WorldPos {
+        if rests(&body.loco) { body.loco.position } else { self.link.from.pos }
+    }
+
     pub fn link(&self) -> &CorridorLink {
         &self.link
     }
@@ -360,8 +373,7 @@ fn begin_crossings(
         queue.0.ask(e, &link.from, &link.to);
         let most = settings.rules.run_up_m.max(settings.wait_back_m);
         let room_behind = room_behind(&nav, &*meshes.0, &link, most);
-        let cross = LinkCross::new(link.kind, off(&link.from, &link.to), &settings.rules);
-        commands.entity(e).remove::<Bodyless>().insert(Crossing { link, cross, room_behind, waited_s: 0.0 });
+        commands.entity(e).remove::<Bodyless>().insert(Crossing::new(link, &settings.rules, room_behind));
     }
 }
 

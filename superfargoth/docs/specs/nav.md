@@ -525,6 +525,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
 - **A loan that ends early**: the walkers' processing range puts a lent body to sleep like a mover (its space is no longer
   the active one, its cells unload), and one that finds no place to stand for `ai.nav.link.loan_s` counts as a failed link. In
   the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
+  A fighter crossing in its own body is kept there too (`Crossing::place`), also one whose loan a fight ended in mid-climb.
 - **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
 - **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: off, on in synthetic levels): every
   `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending on another
