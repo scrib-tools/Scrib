@@ -576,7 +576,6 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         figure: true,
         tabs,
         preview: pick(long, "Health 40", &description()),
-        figure: true,
         note: name(long, 1, "All set"),
         confirm_label: pick(long, "Begin", LONG_BUTTON),
         ready: true,
