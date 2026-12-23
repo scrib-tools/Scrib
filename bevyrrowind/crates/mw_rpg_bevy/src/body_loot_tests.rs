@@ -21,7 +21,7 @@ use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen};
 use sf_world::PlacementId;
 use tes3::esp::{Armor, ArmorType, Creature, CreatureFlags, FixedString, MiscItem, Npc, Weapon};
 
-use super::{DeadBodies, LootRequest, SEARCHED_BLOB, Searched, apply_loots, dress_bodies, request_loots, searched_again, track_dead};
+use super::{DeadBodies, LootRequest, SEARCHED_BLOB, Searched, apply_loots, dress_bodies, request_loots, searched_again, settle_dead, track_dead};
 use crate::dialogue::{Rpg, RpgState};
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource};
 use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, screens, sync_open};
@@ -31,6 +31,7 @@ const BODY: u128 = (0xB0D1 << 64) | 7;
 const CUIRASS: &str = "test_cuirass";
 const BOTTLE: &str = "test_bottle";
 const STICK: &str = "flat_stick";
+const BETTER: &str = "good_stick";
 
 fn db() -> Arc<RecordDb> {
     let mut db = RecordDb::new();
@@ -45,6 +46,11 @@ fn db() -> Arc<RecordDb> {
     zorp.data.combat = 40;
     db.define(src, RecordId::new("zorp"), zorp).unwrap();
     db.define(src, RecordId::new(STICK), Weapon { id: STICK.into(), ..Default::default() }).unwrap();
+    let mut better = Weapon { id: BETTER.into(), ..Default::default() };
+    better.data.chop_max = 9;
+    db.define(src, RecordId::new(BETTER), better).unwrap();
+    let fighter = Npc { id: "test_fighter".into(), inventory: inv(&[(1, BETTER), (1, STICK), (1, CUIRASS)]), ..Default::default() };
+    db.define(src, RecordId::new("test_fighter"), fighter).unwrap();
     let mut cuirass = Armor { id: CUIRASS.into(), name: "Test Cuirass".into(), mesh: "a\\cuirass.nif".into(), ..Default::default() };
     cuirass.data.armor_type = ArmorType::Cuirass;
     cuirass.data.armor_rating = 10;
@@ -71,7 +77,7 @@ fn app(db: &Arc<RecordDb>) -> App {
         .init_resource::<PcSlots>()
         .init_resource::<DeadBodies>()
         .init_resource::<sf_world_bevy::WorldOverlay>()
-        .add_systems(Update, (track_dead, searched_again, request_loots, apply_loots, open_containers, host_containers, sync_open, dress_bodies).chain());
+        .add_systems(Update, (track_dead, searched_again, settle_dead, request_loots, apply_loots, open_containers, host_containers, sync_open, dress_bodies).chain());
     app.finish();
     app
 }
@@ -197,6 +203,51 @@ fn a_creatures_weapon_leaves_its_hand_when_taken() {
     assert_eq!(told(&app), None, "a bottle was never in its hand");
     take(&mut app, STICK);
     assert_eq!(told(&app), Some(EquippedHeld::default()), "the stick is out of its hand");
+}
+
+/// One who changed weapons before it died (an archer out of arrows) lies there with the one it died with, in the hand and in the
+/// store, and so again when its place is entered anew; what the store does not have, the hand lets go.
+#[test]
+fn a_body_holds_what_it_died_with() {
+    let db = db();
+    let hand = |app: &App, e: Entity| app.world().get::<EquippedHeld>(e).cloned();
+    let equipped = |app: &App| super::hands(&app.world().resource::<Rpg>().state.inventories[&ActorKey(BODY)].loadout);
+    let mut app = app(&db);
+    let died_with = |app: &mut App, item: &str| {
+        let who = body(app, NPC_KIND, "test_fighter", false);
+        app.world_mut().entity_mut(who).insert(EquippedHeld(vec![item.to_owned()]));
+        app.update();
+        app.world_mut().entity_mut(who).insert(Dead);
+        app.update();
+        app.update();
+        who
+    };
+    let corpse = died_with(&mut app, STICK);
+    assert_eq!((equipped(&app), hand(&app, corpse)), (vec![RecordId::new(STICK)], Some(EquippedHeld(vec![STICK.to_owned()]))));
+
+    app.world_mut().despawn(corpse);
+    let again = body(&mut app, NPC_KIND, "test_fighter", true);
+    app.update();
+    app.update();
+    assert_eq!(hand(&app, again), Some(EquippedHeld(vec![STICK.to_owned()])), "not the better one of its record");
+    assert_eq!(worn(&app, again), None, "it wears what its record gave it");
+
+    press(&mut app);
+    let (screen, rows, .., (from, to)) = window(&mut app).expect("Search opened the window");
+    assert_eq!(rows.len(), 3, "nothing was lost: {rows:?}");
+    let stack = rows.iter().find(|(_, i, _)| i.as_str() == STICK).expect("listed").0;
+    app.world_mut().write_message(ContainerEvent { screen, intent: ContainerIntent::Move { from, to, stack, count: 1 } });
+    app.update();
+    app.update();
+    assert_eq!(hand(&app, again), Some(EquippedHeld::default()), "taken, it is out of its hand");
+
+    // The stick was taken from it while it lived.
+    let mut app = self::app(&db);
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    let store = super::body_store(&mut rpg.state, &db, ActorKey(BODY), NPC_KIND, &RecordId::new("test_fighter"));
+    store.loadout.remove(&RecordId::new(STICK), 1).unwrap();
+    let empty = died_with(&mut app, STICK);
+    assert_eq!((equipped(&app), hand(&app, empty)), (Vec::new(), Some(EquippedHeld::default())), "its store has none left");
 }
 
 /// Deaths saved: a body searched before it last spawned (its cell loaded again, a save loaded: the overlay's

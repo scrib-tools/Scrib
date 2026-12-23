@@ -1,4 +1,4 @@
-> **Status, 2026-12-23** (plan, read only at the merge of `main` 7b09edd9e; nothing compiled or run; the spec `superfargoth/docs/specs/combat-delivery.md` wins). Decided by the agents, owner to confirm.
+> **Status, 2026-12-23** (plan, read only at the merge of `main` 7b09edd9e; the plan itself: nothing compiled or run; S1 to S5 are built; the spec `superfargoth/docs/specs/combat-delivery.md` wins). Decided by the agents, owner to confirm.
 
 # Plan: what a fighter carries, alive and dead (review of 06f6db2ab, points 1 to 4)
 `P` = bevyrrowind/crates/mw_player_bevy/src, `R` = .../mw_rpg_bevy/src, `A` = .../mw_actors/src, `AB` = .../mw_actors_bevy/src, `W` = .../mw_walkers_bevy/src, `SF` = superfargoth/crates/sf_character_bevy/src.
@@ -19,7 +19,7 @@
   `a_creatures_weapon_leaves_its_hand_when_taken` ("zorp" with "flat_stick").
 - **S3 (needed by S4, S5), built 2026-12-23** (the flag is the count's sign, as in the record): one seeder. `npc_store` seeds through `seed_body`, `seed_store` goes; `body_inventory` carries a restock flag per stack, stripped as a stack enters the player's pack. Visible: merchants offer
   rolled levelled goods. Test `a_store_is_the_same_whoever_opens_it_first`; the merchant tests stay green.
-- **S4 (3)**: `settle_dead` (R/body_loot.rs, after `searched_again`, before `request_loots`): `Added<Dead>`, `Without<Searched>`, `&EquippedHeld`: the store's hands become what `held::equipped` picks, and the body counts as
+- **S4 (3), built 2026-12-23**: `settle_dead` (R/body_loot.rs, after `searched_again`, before `request_loots`): `Added<Dead>`, `Without<Searched>`, `&EquippedHeld`: the store's hands become what `held::equipped` picks, and the body counts as
   wearing its store. Test `a_body_holds_what_it_died_with`.
 - **S5 (4), built 2026-12-23**: the store is the truth, `Quiver.left` its cached count: `loose` takes 1 from `body_store` of a placed person; `sync_quivers` before `ready` sets `left` from the store when it exists. Bodies without a placement
   keep the plain count. OpenMW takes the piece from the actor's own store (`apps/openmw/mwrender/weaponanimation.cpp:144`, `:170`, openmw-0.48.0). Tests in R/archer_people_tests.rs: `what_it_shot_is_gone_from_its_store`,

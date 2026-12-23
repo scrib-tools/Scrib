@@ -58,7 +58,8 @@ pub fn body_inventory(db: &RecordDb, kind: &str, id: &RecordId) -> Option<BodyIn
 }
 
 /// The record ids a held loadout shows: the weapon, then the shield or light.
-fn held_ids(loadout: &Loadout<'_>) -> Vec<RecordId> {
+#[must_use]
+pub fn held_ids(loadout: &Loadout<'_>) -> Vec<RecordId> {
     let left = loadout.shield().map(|s| s.id.as_str()).or_else(|| loadout.light().map(|l| l.id.as_str()));
     loadout.weapon.map(|w| w.id.as_str()).into_iter().chain(left).map(RecordId::new).collect()
 }

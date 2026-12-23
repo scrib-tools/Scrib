@@ -124,6 +124,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   **Dead bodies (2026-12-20):** a dead NPC or creature offers Search: the container window on its store, seeded from its
   record as its look (`mw_actors::body`, `mw_rpg_bevy/src/body_loot.rs`), takes free of crime, worn gear leaves the body
   and a weapon or shield taken leaves its hand, a creature's too (`EquippedHeld`, `MwActors::held_equipped` by kind).
+  One that died with another weapon than its record's (an archer out of arrows) has that one in its store's hand and shows it, also
+  after a reload (`settle_dead`).
   Deaths are saved: [saves](saves.md) "Dead actors".
 - **Down, no verbs** (BG-344). A player whose body is down (`sf_action_bevy::ActionRules::down`: its current move
   is an `Owner::Physics` one, a knockdown or death) is offered nothing: `focus.rs` treats its candidates as empty, and
