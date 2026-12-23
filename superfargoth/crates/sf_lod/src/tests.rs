@@ -316,6 +316,7 @@ fn octahedral_reexport_round_trips() {
 
 #[cfg(feature = "bake")]
 mod bake;
+mod policy;
 
 #[test]
 #[allow(clippy::many_single_char_names)]

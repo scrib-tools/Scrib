@@ -28,7 +28,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -71,6 +71,46 @@ struct Shared {
 impl fmt::Debug for Store {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Store").field("root", &self.root).finish_non_exhaustive()
+    }
+}
+
+/// The end of a stored object ([`Store::tail`]).
+#[derive(Debug)]
+pub struct ObjectTail(Tail);
+
+#[derive(Debug)]
+enum Tail {
+    /// Where the object's bytes start in the file, and how many there are.
+    Raw { file: File, start: u64, len: u64 },
+    Whole(Vec<u8>),
+}
+
+impl ObjectTail {
+    /// The whole object's length in bytes.
+    #[must_use]
+    pub fn object_len(&self) -> u64 {
+        match &self.0 {
+            Tail::Raw { len, .. } => *len,
+            Tail::Whole(bytes) => bytes.len() as u64,
+        }
+    }
+
+    /// The object's last `n` bytes; an error when it has fewer.
+    pub fn last(&mut self, n: u64) -> io::Result<Vec<u8>> {
+        let total = self.object_len();
+        let from = total
+            .checked_sub(n)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, format!("the last {n} bytes of an object of {total}")))?;
+        let size = usize::try_from(n).map_err(io::Error::other)?;
+        match &mut self.0 {
+            Tail::Raw { file, start, .. } => {
+                file.seek(SeekFrom::Start(*start + from))?;
+                let mut out = vec![0; size];
+                file.read_exact(&mut out)?;
+                Ok(out)
+            }
+            Tail::Whole(bytes) => Ok(bytes[bytes.len() - size..].to_vec()),
+        }
     }
 }
 
@@ -142,14 +182,17 @@ impl Store {
         present
     }
 
+    /// Drops object `d` from the index when opening it failed because its file is gone.
+    fn forget_lost(&self, d: &Digest, e: &io::Error) {
+        if e.kind() == io::ErrorKind::NotFound {
+            self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+        }
+    }
+
     /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`]. An object whose file is gone is
     /// forgotten, so that the next bake of it stores it again ([`Self::put`]).
     pub fn get(&self, d: &Digest) -> io::Result<Vec<u8>> {
-        let encoded = fs::read(self.object_path(d)).inspect_err(|e| {
-            if e.kind() == io::ErrorKind::NotFound {
-                self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
-            }
-        })?;
+        let encoded = fs::read(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         match encoded.split_first() {
             Some((&TAG_RAW, rest)) => Ok(rest.to_vec()),
             Some((&TAG_LZ4, rest)) => {
@@ -163,7 +206,7 @@ impl Store {
     /// in it and how many there are. `None` for an LZ4 object (it decompresses as a whole: use
     /// [`Store::get`]). Lets a reader take only a prefix of a large product (BG-117).
     pub fn open_raw(&self, d: &Digest) -> io::Result<Option<(File, u64, u64)>> {
-        let mut file = File::open(self.object_path(d))?;
+        let mut file = File::open(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         let len = file.metadata()?.len();
         let mut tag = [0u8; 1];
         file.read_exact(&mut tag)?;
@@ -172,6 +215,14 @@ impl Store {
             TAG_LZ4 => Ok(None),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, format!("object {d} has an unknown encoding"))),
         }
+    }
+
+    /// Opens an object to read its end only; an LZ4 one is read whole ([`Store::open_raw`]).
+    pub fn tail(&self, d: &Digest) -> io::Result<ObjectTail> {
+        Ok(match self.open_raw(d)? {
+            Some((file, start, len)) => ObjectTail(Tail::Raw { file, start, len }),
+            None => ObjectTail(Tail::Whole(self.get(d)?)),
+        })
     }
 
     /// Reads an object and checks it still hashes to its name.
