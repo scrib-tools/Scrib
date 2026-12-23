@@ -170,6 +170,9 @@ generic `sf_ui_screens::compose_screen`. The open effect's values stand under it
 adding an effect opens them, Back or Done closes them. The world goes on, as in the conversation under it (OpenMW pauses).
 Buying closes the screen, back to the conversation.
 
+**As built (A3 test scene, 2026-12-23).** `level-spellmaking` (check SPM-1): a spellmaker 3 m ahead, 5,000 gold, three known spells
+(`player_known`). It switches `magic.bolt.enabled` on too: without flying spells one at target does nothing and is refused.
+
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).
 
@@ -260,6 +263,47 @@ is depleted. (decided by the agents, owner to confirm)
 - What is a gem is a `mw.soul_gems` record (`base/records/soul_gems.ron`), by the start of the id.
 - Not built: particles and sound, the filled gem's price (value x soul).
 
+### Repair by the player (`mw_rpg::self_repair`)
+
+Use on a repair tool (`REPA`: hammer, prongs) in the bag opens the player's damaged weapons and armour; choosing one is a
+try. OpenMW `ca5e2576`: `mwmechanics/repair.cpp` 20-113, `mwworld/actionrepair.cpp`, `mwclass/repair.cpp` 93-98, the list
+`mwgui/sortfilteritemmodel.cpp` 295-299 (weapons and armour with a condition below their best, the same as at a smith).
+
+```text
+x = (0.1 Strength + 0.1 Luck + Armorer) * fatigueTerm;  roll = roll0to99
+roll <= x: points = max(1, int(fRepairAmountMult * quality * roll)), up to the best condition    # the SAME roll
+every try: one use of one tool (split off its stack); at 0 it is gone and the next of the same record is taken up
+success: skill use Armorer.Repair (0), sound Repair, sRepairSuccess, script variable onpcrepair = 1
+failure: sound Repair Fail, sRepairFailed;  tool gone: sNotifyMessage51 with its name, sound Item Repair Up for the next
+in a fight: sInventoryMessage2, no window
+```
+
+**As built (RP1, rules, 2026-12-23).** `mw_rpg/src/self_repair.rs` (`attempt`, `mended`, `tool`); the list is
+`mw_rpg::damaged`, which the smith's rows are made from too. Whole again means no condition attribute, as the smith
+leaves it, so the piece stacks with whole ones. A damaged stack is mended as one, as at the smith and in OpenMW.
+
+**As built (RP2, host, 2026-12-23; decided by the agents, owner to confirm).** `mw_rpg_bevy/src/self_repair.rs`, off
+(`self_repair.enabled`): Use on a tool opens a session (`RepairOpen`), `RepairRequest::Mend(stack)` is one try,
+`RepairEvent` its answer and the session's note, `bench` what a screen shows. The bag's "Repair" verb needs the switch.
+
+- A fight refuses every try as well as the opening (OpenMW: the opening only).
+- Nothing to choose the tool with, only the next of the same record is taken up (OpenMW: also a click on the tool).
+- With no tool left the session stays open and refuses (as OpenMW's window does).
+- The roll counts the tries as well as the tick, as for a brew: an open screen stops the tick.
+- `onpcrepair` is set on the script of the stack that holds the piece (`Rpg::set_carried_local`).
+- The sounds are `ui.feel` rows in `records/self_repair.ron`. Invisibility is not broken, as by no use of an item yet.
+
+**As built (RP3, screen, 2026-12-23; decided by the agents, owner to confirm).** `mw_rpg_bevy/src/self_repair_screen.rs` over
+`sf_ui_screens::sheet_screen`, the window of rows of the magic menu, unchanged: left the damaged pieces with condition as
+number and line, right the tool in use (uses, quality) and Close, at the bottom what came of the last try and what stops the
+next. Choosing a piece is one try; the window stays open and the world waits. A piece that is whole leaves the list: the
+focus goes to the next one, at the end to the one before, with none left to Close. The smith's list was not reused: it is
+built on a provider, prices and gold. Scene `level-self-repair` (SR-1). Proof: `self_repair_screen_tests`,
+`level/self_repair_lab_tests.rs`.
+
+- A smith's repair sounds too (BG-413): `list_events` sends the feel action `service.bought` with the service's name, and the
+  row `service.bought.mw.repair` in `records/self_repair.ron` names the sound; another service needs a row.
+
 ### Recharge (`mw.recharge`)
 
 Self only; pick an enchanted item with a soul gem staged (`mwgui/recharge.cpp` 107-141). Rule `mw.recharge.result`
@@ -295,6 +339,7 @@ confirm)
 | `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
 | `fWortChanceValue` | reveal step | 15 (`defaultgmsts.cpp`, ca5e2576) |
 | `fEffectCostMult` | effect cost (in `MwEffectGmst`) | 0.5 |
+| `fRepairAmountMult` | points of a player's own repair | 3 (`defaultgmsts.cpp` 1794, ca5e2576) |
 | `fSpellMakingValueMult` | spellmaking price | 7 (`defaultgmsts.cpp` 1812, ca5e2576) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |

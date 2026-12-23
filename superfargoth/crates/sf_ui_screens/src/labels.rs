@@ -11,6 +11,8 @@ pub struct ScreenLabels {
     pub journal_updated: String,
     /// `dialogue-interjection`: a skill's passive line, `{skill} - {text}` (`sf_rpg_ui::interjection_line`).
     pub interjection: String,
+    /// `dialogue-standing`: how much the speaker likes the player, `{value}/{highest}`.
+    pub standing: String,
     /// `journal-tab-journal`, `-quests`, `-topics`
     pub journal: String,
     pub quests: String,
@@ -162,6 +164,7 @@ impl Default for ScreenLabels {
             goodbye: s("Goodbye"),
             journal_updated: s("Your journal has been updated."),
             interjection: s("{skill} - {text}"),
+            standing: s("{value}/{highest}"),
             journal: s("Journal"),
             quests: s("Quests"),
             topics: s("Topics"),

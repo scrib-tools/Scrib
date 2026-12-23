@@ -31,11 +31,11 @@ use std::collections::BTreeSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_actors::body::{body_inventory, held_ids};
+use mw_actors::body::{BodyInventory, body_inventory, held_ids};
 use mw_actors::held::equipped;
 use mw_actors_bevy::held::EquippedHeld;
 use mw_interaction::{DefaultAction, runs_default};
-use mw_rpg::{MwEquipRules, MwSlot, gold_as_001, record_entry_stack, worn_items};
+use mw_rpg::{MwEquipRules, MwSlot, gold_as_001, is_restocking, record_entry_stack, worn_items};
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
@@ -167,7 +167,7 @@ pub fn settle_dead(
         let ids: Vec<&str> = held.0.iter().map(String::as_str).collect();
         let rules = MwEquipRules::from_records(db);
         for item in held_ids(&equipped(db, &ids)) {
-            take_up(store, &rules, &item);
+            take_up(&mut store.loadout, &rules, &item, id);
         }
         // As its body shows it: what its store does not have leaves the hand.
         let shown = ids.into_iter().map(RecordId::new).collect();
@@ -226,21 +226,26 @@ pub fn seed_body(db: &RecordDb, kind: &str, id: &RecordId) -> CharacterRpg {
         let (count, attrs) = record_entry_stack(*count);
         let _ = store.loadout.add(gold_as_001(item), count, attrs);
     }
-    let rules = MwEquipRules::from_records(db);
-    for item in body.worn.iter().chain(&body.held) {
-        take_up(&mut store, &rules, item);
-    }
+    wear_look(&MwEquipRules::from_records(db), &mut store.loadout, &body, id);
     store
 }
 
-/// Equips a piece of `item` that `store` has and does not wear or hold yet, if any.
-fn take_up(store: &mut CharacterRpg, rules: &MwEquipRules, item: &RecordId) {
-    let loadout = &mut store.loadout;
-    let free = loadout.inventory().stacks().iter().find(|s| s.item == *item && !loadout.is_equipped(s.id)).map(|s| s.id);
+/// Equips in `loadout` what the look of `id` wears and holds (`body`). A piece it has both to keep and restocking is the one to
+/// keep: a shop's endless stack stays whole.
+pub(crate) fn wear_look(rules: &MwEquipRules, loadout: &mut Loadout, body: &BodyInventory, id: &RecordId) {
+    for item in body.worn.iter().chain(&body.held) {
+        take_up(loadout, rules, item, id);
+    }
+}
+
+/// Equips a piece of `item` that `loadout` (of `id`) has and does not wear or hold yet, if any: one to keep before a restocking one.
+fn take_up(loadout: &mut Loadout, rules: &MwEquipRules, item: &RecordId, id: &RecordId) {
+    let stacks = loadout.inventory().stacks().iter();
+    let free = stacks.filter(|s| s.item == *item && !loadout.is_equipped(s.id)).min_by_key(|s| is_restocking(&s.attrs)).map(|s| s.id);
     if let Some(stack) = free
         && let Err(e) = rules.equip(loadout, stack)
     {
-        debug!("{item} not equipped ({e:?})");
+        debug!("{id}: {item} not equipped ({e:?})");
     }
 }
 

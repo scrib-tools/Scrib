@@ -132,10 +132,13 @@ mod script_uses_tests;
 mod script_fights_tests;
 mod services;
 pub mod service_list_screen;
+mod shop_stock;
 pub mod spellmaking;
 pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
+#[cfg(test)]
+mod standing_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -417,6 +420,8 @@ pub struct Rpg {
     /// The Persuasion submenu shows each attempt's exact odds (Modern, DQ-43a; Classic shows
     /// none): tunable `mw.persuasion.show_odds`, bound live by [`add`].
     pub show_persuasion_odds: bool,
+    /// The window shows how much the speaker likes the player ([`Rpg::standing`]): tunable `ui.dialogue.standing`, bound live.
+    pub show_standing: bool,
     /// The words the host writes for the player (Fluent, [`words`]).
     pub words: words::DialogueWords,
     /// The stats the showcase checks file tests (`checks::tested_stats`): what the talk lab's
@@ -855,6 +860,7 @@ impl Rpg {
             lists_rolled: 0,
             show_quest_notices: notices::NOTICES.default_value(),
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
+            show_standing: sf_rpg_ui::SHOW_STANDING.default_value(),
             words: words::DialogueWords::default(),
             lab_skills,
             stolen_vet: None,
@@ -1304,7 +1310,7 @@ impl Rpg {
             let store = crate::inventory::container_store(&mut self.state, &self.content.records, key, record, crate::inventory::player_level(sheets));
             return Some((Holder::Actor(key), store));
         }
-        Some((Holder::Actor(key), self.npc_store(key)?))
+        Some((Holder::Actor(key), self.npc_store(key, crate::inventory::player_level(sheets))?))
     }
 
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/
@@ -1551,6 +1557,7 @@ pub(crate) fn register_tunables(app: &mut App) {
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
     let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
+    let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
 }
 
 /// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's

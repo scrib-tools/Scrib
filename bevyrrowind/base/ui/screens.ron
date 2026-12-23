@@ -1,11 +1,12 @@
 // The game's own screens (`ui.screen` records): their layer and whether the world waits while they are open. Read by
-// `mw_rpg_bevy` `magic_window.rs`, `alchemy_screen.rs` and `dialogue/spellmaking_screen.rs`; the older screens still stand in their hosts.
+// `mw_rpg_bevy` `magic_window.rs`, `alchemy_screen.rs`, `self_repair_screen.rs` and `dialogue/spellmaking_screen.rs`; the older screens still stand in their hosts.
 [
   define(kind: "ui.screen", id: "magic", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
   // The HUD's edit mode, over the HUD itself (`mw_player_bevy` `hud.rs` keeps it in view under this one).
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "recharge", value: (layer: Menu, pause: WhileOpen, implementation: Template("magic"))),
   define(kind: "ui.screen", id: "alchemy", value: (layer: Menu, pause: WhileOpen, implementation: Template("alchemy"))),
+  define(kind: "ui.screen", id: "self_repair", value: (layer: Menu, pause: WhileOpen, implementation: Template("self_repair"))),
   // Over a conversation, which does not stop the world.
   define(kind: "ui.screen", id: "spellmaking", value: (layer: Menu, implementation: Template("spellmaking"))),
 ]

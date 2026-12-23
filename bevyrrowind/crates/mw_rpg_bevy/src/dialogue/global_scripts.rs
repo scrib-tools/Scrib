@@ -203,6 +203,14 @@ impl ScriptLocals {
     }
 }
 
+impl Rpg {
+    /// Sets the script variable `name` of a stack the player carries, as the engine does when something happens to it
+    /// (`OnPCRepair`); `false`: it has no script, or one without that variable.
+    pub fn set_carried_local(&mut self, stack: sf_rpg::StackId, name: &RecordId, value: f32) -> bool {
+        self.script_locals.set_object_local(LocalKey::Stack { holder: PLAYER_HOLDER, stack: u64::from(stack.0) }, name, value)
+    }
+}
+
 /// The `mw/scripts` save section's value (v2, DQ-5c; v1 held [`Self::globals`] only): the
 /// global instances, the local instances inside the script-active region, and the local
 /// instances parked outside it, each by name and type, in start and key order.

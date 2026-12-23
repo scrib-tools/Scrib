@@ -95,6 +95,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   rumors" (talk lab, check DJ-11). Persuasion (DQ-43a): the Persuasion submenu prefixes each attempt with its exact
   odds, `[62%] Admire` (`mw_rpg::persuasion_odds`: the passing rolls of the same `persuasion_change` that resolves it,
   via `MwPersuasionRules: CheckRules`); `Rpg::show_persuasion_odds` is the Classic switch (on until a rules preset).
+  `Rpg::standing` is what the window shows of an NPC's disposition (none for a creature), set by `refresh_actions` too.
   Look (DQ-43b): `player.look.attire` (0-100) = mean over body zones of the outermost worn item's look value
   (`sf_rpg::look`, adapter `LookRules`); Morrowind's `MwLookRules` maps armour/clothing records to head, torso, legs,
   feet, hands (robe over armour over clothing; log of gold value, `mw.look.attire_full_gold`); `View::look` reads the
@@ -121,10 +122,16 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
   List services (training, travel, spells, repair) share `dialogue/service_list_screen.rs`: `MwServiceRules::entries` lists, a
   press re-checks the row (`buy_entry`; gone or changed = refused, no gold) and `apply_service_effects` applies it at once.
-  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. Spells (`mw_rpg/src/spell_sale.rs`): the
+  Repair: damaged weapons and armour of the player, whole = no `mw.health` attribute. A purchase sends the feel action
+  `service.bought` with the service's name (`mw.repair`, ...); a `ui.feel` row `service.bought.<name>` gives it a sound. Spells (`mw_rpg/src/spell_sale.rs`): the
   castable ones of the seller's book and record the player lacks, no race powers; an autocalc seller's are computed
   (`mw_effects::auto_npc_spells`, learned in `attach_actor_stats`). A bought one waits in `Rpg::paid_spells`, known to the
   lists, until the fixed tick puts it in the book (`services::teach_spells`).
+  Merchant stock (`dialogue/shop_stock.rs` `seed_store`, by `Rpg::npc_store`): an actor's store is filled once, at the first
+  service opened or script item change, then saved and never refilled; a negative count is a restocking stack (`mw.restock`,
+  sold without running out, the mark never leaves the shop: `inventory::move_stack`). Levelled lists roll by the actor's
+  key and the player's level then, except one the look took something worn or held from: that gives the look's own pick
+  (`LevelledSeed::BY_RECORD`). Worn and held pieces are equipped, so not for sale; a search of the body opens the same store.
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Magic as files, not in the game yet** (`superfargoth/docs/specs/magic.md` M1 steps 1 to 3; `sf_effects/src/data.rs`): records
@@ -221,12 +228,17 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
 
+**Repairing one's own gear** (`mw_rpg_bevy/src/self_repair.rs`; off, `self_repair.enabled`, on in scene `level-self-repair`; screen
+`self_repair_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a hammer in the bag opens a `RepairSession`; `RepairRequest` in, `RepairEvent` out, `bench` tells the tool and the damaged pieces. Rules:
+`mw_rpg/src/self_repair.rs`; sounds: `base/records/self_repair.ron`. A tool's uses and a piece's condition are the same attribute,
+`mw_rpg::ATTR_HEALTH`; none means whole. `Rpg::set_carried_local` tells a carried item's script what happened to it.
+
 **Brewing** (`mw_rpg_bevy/src/alchemy.rs`; off, `alchemy.enabled`, on in scene `level-alchemy`; screen `alchemy_screen.rs`, [ui-and-menus](ui-and-menus.md)): Use on a tool in the bag (`item_use.rs`, `AlchemyDoor`)
 opens an `AlchemySession`; `AlchemyRequest` in, `AlchemyEvent` out, `Brewer::plan` tells what the staged stacks would make. Rules:
 `mw_crafting/src/alchemy.rs`; looks and sounds: `mw.brewing` in `base/records/brewing.ron`. An open screen stops the fixed tick, so a
 roll must not be seeded by the tick alone. Skill gain lands when the tick runs again.
 
-**Spellmaking** (`mw_rpg_bevy/src/dialogue/spellmaking.rs`; off, `spellmaking.enabled`; screen `dialogue/spellmaking_screen.rs`, ui-and-menus.md): the service's button (`Rpg::service_offers` hides it while off, enchanting's always) opens a session in `Rpg` (`Rpg::making`), dropped wherever the service lists are and in a fight. `SpellmakingRequest` in, `SpellmakingEvent` out; `model` and `asks` are the two ends for a screen (`sf_ui_screens::compose_screen`). Buying: refusals, record, known already, gold, then `PaidSpell` as a bought spell. Rules: `mw_crafting/src/spellmaking.rs`.
+**Spellmaking** (`mw_rpg_bevy/src/dialogue/spellmaking.rs`; off, `spellmaking.enabled`, on in scene `level-spellmaking`; screen `dialogue/spellmaking_screen.rs`, ui-and-menus.md): the service's button (`Rpg::service_offers` hides it while off, enchanting's always) opens a session in `Rpg` (`Rpg::making`), dropped wherever the service lists are and in a fight. `SpellmakingRequest` in, `SpellmakingEvent` out; `model` and `asks` are the two ends for a screen (`sf_ui_screens::compose_screen`). Buying: refusals, record, known already, gold, then `PaidSpell` as a bought spell. Rules: `mw_crafting/src/spellmaking.rs`.
 
 **Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), a fighter's weapon and armour (`set_item_records`; whoever wears an id that is another armour after a load is dressed anew), what is held and worn on the body (`mw_actors_bevy/src/held.rs` `set_items`: `MwActors::items` is replaced, its tables stay the content's and a made item's look is built from its record when asked; whoever wears or holds an id that is another item after a load is rebuilt), `LiveRecords`. A record's own `id` field is empty in the save and filled in the layer. the physics' weights (`mw_walkers_bevy` `physics::set_item_records`) too. The footsteps do not see them yet. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
 

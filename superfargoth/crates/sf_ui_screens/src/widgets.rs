@@ -515,6 +515,18 @@ pub fn spawn_bar(
     bar: StatBar,
     colors: &ScreenColors,
 ) -> Entity {
+    spawn_bar_in(commands, parent, name, bar, colors.bar_fill, colors)
+}
+
+/// [`spawn_bar`] with another fill than the default.
+pub fn spawn_bar_in(
+    commands: &mut Commands,
+    parent: Entity,
+    name: &'static str,
+    bar: StatBar,
+    fill: Color,
+    colors: &ScreenColors,
+) -> Entity {
     commands
         .spawn((
             part(name),
@@ -534,7 +546,7 @@ pub fn spawn_bar(
                     height: Val::Percent(100.0),
                     ..Node::default()
                 },
-                BackgroundColor(colors.bar_fill),
+                BackgroundColor(fill),
             )],
         ))
         .id()

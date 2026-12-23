@@ -36,6 +36,34 @@ fn name<'a>(records: &'a RecordDb, item: &RecordId) -> &'a str {
         .unwrap_or_default()
 }
 
+/// A stack of damaged pieces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Damaged<'a> {
+    pub stack: StackId,
+    pub item: &'a RecordId,
+    pub condition: i32,
+    pub max: i32,
+}
+
+/// The damaged weapons and armour in `loadout`, by name: what a smith and a repair tool can work on.
+pub fn damaged<'a>(records: &RecordDb, loadout: &'a Loadout) -> Vec<Damaged<'a>> {
+    let mut rows: Vec<(String, Damaged<'a>)> = loadout
+        .inventory()
+        .stacks()
+        .iter()
+        .filter_map(|s| {
+            let item = trade_item(records, &s.item)?;
+            let max = item.max_health.filter(|_| matches!(item.class, MwItemClass::Weapon | MwItemClass::Armor))?;
+            let condition = item_health(&s.attrs, max);
+            (max > 0 && condition < max)
+                .then(|| (name(records, &s.item).to_lowercase(), Damaged { stack: s.id, item: &s.item, condition, max }))
+        })
+        .collect();
+    // Stable, as `std::stable_sort`.
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows.into_iter().map(|(_, d)| d).collect()
+}
+
 /// `player`'s damaged weapons and armour, by name, priced with `terms` (the base price without). Affordability is the
 /// screen's.
 pub fn repair_entries(
@@ -46,30 +74,17 @@ pub fn repair_entries(
     g: &MwGmst,
 ) -> Vec<ServiceEntry> {
     let terms = BarterTerms::or_base(terms);
-    let mut rows: Vec<(String, ServiceEntry)> = loadout
-        .inventory()
-        .stacks()
-        .iter()
-        .filter_map(|s| {
-            let item = trade_item(records, &s.item)?;
-            let max = item.max_health.filter(|_| matches!(item.class, MwItemClass::Weapon | MwItemClass::Armor))?;
-            let condition = item_health(&s.attrs, max);
-            if max == 0 || condition >= max {
-                return None;
-            }
-            let entry = ServiceEntry {
-                id: repair_entry(player, s.id),
-                label: LabelRef(s.item.clone()),
-                detail: EntryDetail::Item { holder: Holder::Player(player), stack: s.id, condition, max },
-                price: i64::from(repair_price(&RepairPriceIn::new(terms, item.value, condition, max, g))),
-                state: EntryState::Available,
-            };
-            Some((name(records, &s.item).to_lowercase(), entry))
+    let value = |item: &RecordId| trade_item(records, item).map_or(0, |i| i.value);
+    damaged(records, loadout)
+        .into_iter()
+        .map(|d| ServiceEntry {
+            id: repair_entry(player, d.stack),
+            label: LabelRef(d.item.clone()),
+            detail: EntryDetail::Item { holder: Holder::Player(player), stack: d.stack, condition: d.condition, max: d.max },
+            price: i64::from(repair_price(&RepairPriceIn::new(terms, value(d.item), d.condition, d.max, g))),
+            state: EntryState::Available,
         })
-        .collect();
-    // Stable, as `std::stable_sort`.
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
-    rows.into_iter().map(|(_, e)| e).collect()
+        .collect()
 }
 
 /// Buying row `entry` now: `Pay`, then `SetAttr` clearing the condition. `Unknown` when the stack is gone or whole.

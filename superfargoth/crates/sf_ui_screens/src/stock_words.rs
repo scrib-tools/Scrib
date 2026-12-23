@@ -39,6 +39,7 @@ stock_words!(ScreenLabels {
     goodbye: "dialogue-goodbye",
     journal_updated: "dialogue-journal-updated",
     interjection: "dialogue-interjection",
+    standing: "dialogue-standing",
     journal: "journal-tab-journal",
     quests: "journal-tab-quests",
     topics: "journal-tab-topics",

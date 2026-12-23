@@ -501,9 +501,10 @@ pub fn can_store(state: &RpgState, db: &RecordDb, key: ActorKey, record: &Record
 }
 
 /// Moves `count` pieces of `stack` from `from` to `to` (the container window's Move): they
-/// leave the stack (`Loadout::take`, attributes kept but the restocking mark, which is the pile's) and join an
-/// identical stack of `to` or start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
-/// add (count overflow) gives the pieces back to `from`. Returns the item and count that moved.
+/// leave the stack (`Loadout::take`, attributes kept) and join an identical stack of `to` or
+/// start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
+/// add (count overflow) gives the pieces back to `from`. A shop's restock mark is the pile's and stays behind: a dead
+/// merchant's things are ordinary ones (sold on, they would be endless there). Returns the item and count that moved.
 pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId, count: u32) -> Option<(RecordId, u32)> {
     if from == to || holder_mut(state, to).is_none() {
         return None;

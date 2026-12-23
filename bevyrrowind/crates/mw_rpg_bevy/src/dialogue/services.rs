@@ -30,9 +30,9 @@
 //!   (here: the session), a failed haggle keeps it open; `haggle` 99-111: a won haggle's
 //!   Mercantile use goes on the player's sheet ([`mw_rpg::mercantile_use`], slice A2b).
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
-//!   negative counts restock): a merchant's stock is seeded from its record on first access, the
-//!   very store a search of its body opens ([`crate::body_loot::seed_body`]). What it wears and the best weapon in
-//!   its hand are not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
+//!   negative counts restock): a merchant's stock is seeded from its record on first access
+//!   ([`super::shop_stock`]), the very store a search of its body opens. What it wears and the best weapon in
+//!   its hand are equipped and not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
 //!   `autoEquipWeapon`, `mwgui/tradeitemmodel.cpp` 182-188, openmw-0.48.0).
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
 //!   [`mw_rpg::training_purchase`]): the skill rises as a trainer level-up
@@ -49,7 +49,6 @@ use std::borrow::Cow;
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_actors::NPC_KIND;
 use mw_rpg::{
     BarterTerms, Calendar, MwRuleDialogue, MwService, MwServiceRules,
     MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, SpellSale, TrainingSheets,
@@ -76,9 +75,9 @@ use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick};
 
 use super::persuasion::gmst_text;
+use super::shop_stock::seed_store;
 use super::{DialogueSheets, Rpg, Talk, View, id, player_key};
-use crate::body_loot::body_store;
-use crate::inventory::GOLD;
+use crate::inventory::{GOLD, player_level};
 
 /// Morrowind's trade settings: gold (`gold_001`) is the money, and the player may haggle.
 pub fn trade_config() -> TradeConfig {
@@ -275,11 +274,13 @@ impl Rpg {
         GameTime { day, minute }
     }
 
-    /// The provider's store, seeded from its record on first access ([`crate::body_loot::seed_body`]); `None`: no NPC known here and
-    /// without a store so far. None is made for it: a search of that body would find it empty.
-    pub(super) fn npc_store(&mut self, key: ActorKey) -> Option<&mut CharacterRpg> {
+    /// The provider's store, seeded from its record on first access, its levelled lists at the player's `level` then
+    /// ([`seed_store`]). One that exists is left as it is, a loaded one too. `None`: no NPC known here and without a store so
+    /// far. None is made for it: a search of that body would find it empty.
+    pub(super) fn npc_store(&mut self, key: ActorKey, level: u16) -> Option<&mut CharacterRpg> {
         let Some(actor) = self.content.actors.get(&key) else { return self.state.inventories.get_mut(&key) };
-        Some(body_store(&mut self.state, &self.content.records, key, NPC_KIND, &actor.facts.id))
+        let records = &self.content.records;
+        Some(self.state.inventories.entry(key).or_insert_with(|| seed_store(records, &actor.facts.id, key, level)))
     }
 
     /// The service context of `talk`'s player with its speaker, now.
@@ -627,7 +628,7 @@ impl Rpg {
             return;
         }
         // The merchant's stock exists before the session reads it.
-        self.npc_store(ctx.provider);
+        self.npc_store(ctx.provider, player_level(sheets));
         // TODO(co-op): the host's claim table (rpg.md "Co-op"); one conversation for now.
         let mut claims = Conversations::default();
         let _ = claims.claim(ctx.provider, ctx.player);
@@ -850,7 +851,7 @@ impl Rpg {
         sheets: &dyn MwSheets,
     ) {
         for command in settlement.commands {
-            if let Err(e) = self.apply_item_command(command.clone()) {
+            if let Err(e) = self.apply_item_command(command.clone(), sheets) {
                 warn!("services: settling {command:?}: {e}");
             }
         }
@@ -963,12 +964,13 @@ impl Rpg {
             .map_or(0, |g| g.as_f32() as i32)
     }
 
-    /// An item command on the host's inventories (`MoveStack` between two of them).
-    fn apply_item_command(&mut self, command: RpgCommand) -> Result<Vec<RpgEvent>, String> {
+    /// An item command on the host's inventories (`MoveStack` between two of them); an actor's store it is the first to
+    /// need is seeded at the player's level ([`Rpg::npc_store`]).
+    fn apply_item_command(&mut self, command: RpgCommand, sheets: &dyn MwSheets) -> Result<Vec<RpgEvent>, String> {
         let holder = command.holder().ok_or("no holder")?;
         if let Some(to) = command.target() {
             if let Holder::Actor(key) = to {
-                self.npc_store(key);
+                self.npc_store(key, player_level(sheets));
             }
             // Take the source out so both sides can be borrowed; put it back whatever happens.
             let mut source = self.take_character(holder).ok_or("no source")?;
@@ -983,7 +985,7 @@ impl Rpg {
             return result;
         }
         if let Holder::Actor(key) = holder {
-            self.npc_store(key);
+            self.npc_store(key, player_level(sheets));
         }
         self.character_mut(holder)
             .ok_or("no holder")?
@@ -1017,10 +1019,10 @@ impl Rpg {
     }
 
     /// `amount` of the currency leaves the player ([`payment_command`]) into the provider's pool; nothing moves when the
-    /// player does not have it. Whether it was paid.
+    /// player does not have it. Whether it was paid. The command is on the player's own purse: it seeds no store.
     pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) -> bool {
         let pay = payment_command(ctx.player, &trade_config().currency, amount);
-        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
+        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c, &NoSheets)) {
             warn!("services: paying {amount}: {e}");
             return false;
         }
@@ -1118,7 +1120,7 @@ impl Rpg {
                     self.pass_time(hours);
                 }
                 ServiceEffect::SetAttr { holder, stack, key, value } => {
-                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }) {
+                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }, sheets) {
                         warn!("services: {stack:?} of {holder:?}: {e}");
                     }
                 }
@@ -1352,6 +1354,8 @@ pub(super) mod tests {
 
     use super::super::PERSUASION_ACTION;
     use super::*;
+    use crate::body_loot::body_store;
+    use mw_actors::NPC_KIND;
 
     /// The ESM skill index of Mercantile.
     const MERCANTILE: usize = 24;
@@ -1478,7 +1482,7 @@ pub(super) mod tests {
     }
 
     /// Presses Barter and returns the session it opened.
-    fn open_barter(
+    pub(crate) fn open_barter(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1493,7 +1497,7 @@ pub(super) mod tests {
         opened.unwrap_or_else(|| panic!("no session: {events:?}"))
     }
 
-    fn request(
+    pub(crate) fn request(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1905,7 +1909,7 @@ pub(super) mod tests {
     }
 
     /// The host player's and the merchant's sheets: Personality 50 for both.
-    struct TestSheets {
+    pub(crate) struct TestSheets {
         table: MwTable,
         player: Sheet,
         npc: Sheet,
@@ -1925,7 +1929,7 @@ pub(super) mod tests {
         }
     }
 
-    fn test_sheets() -> TestSheets {
+    pub(crate) fn test_sheets() -> TestSheets {
         test_sheets_with(0.0)
     }
 
