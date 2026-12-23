@@ -1,0 +1,180 @@
+/* The theme `quiet` (records/ui_themes.ron): the base sheet ui/morrowind/theme.css with its enlarged pictures and ornamental
+   frames taken off, in the style the Carry view and the modern main menu already have: near-black plates, thin lines, one accent
+   for the focus and only for it. It is composed after the base in the same layer, so a rule here needs at least the base rule's
+   weight. `-bevy-image: initial` takes a picture off (`background-image: none` sets nothing in bevy_flair 0.9). Thin lines are
+   outlines drawn inwards: they take no room, so every window keeps the base's layout. Text sizes and fonts are the base's. */
+
+:root {
+    /* The game's colours, retuned for a neutral dark plate (4.5:1 over a white world, tested in ui_theme_quiet_tests.rs). */
+    --mw-panel: rgba(8, 8, 12, 0.9);
+    --mw-normal: rgb(214, 216, 222);
+    --mw-normal-over: rgb(255, 250, 238);
+    --mw-normal-pressed: rgb(255, 250, 238);
+    --mw-disabled: rgb(150, 152, 160);
+    --mw-dead: rgb(116, 118, 126);
+    --mw-link: rgb(150, 186, 240);
+    --mw-link-over: rgb(196, 216, 250);
+    --mw-answer: rgb(170, 214, 196);
+    --mw-answer-over: rgb(214, 240, 228);
+    --mw-answer-pressed: rgb(255, 250, 238);
+    --mw-header: rgb(255, 250, 238);
+    --mw-notify: rgb(206, 196, 174);
+    --mw-negative: rgb(255, 147, 132);
+    --mw-frame-thin: rgba(238, 240, 244, 0.25);
+
+    --quiet-line: rgba(238, 240, 244, 0.22);
+    --quiet-cell: rgb(27, 27, 33);
+
+    /* A drawn page: paper, its darker fold and edge, and inks that read on the darkest of them. */
+    --page-paper: rgb(233, 227, 213);
+    --page-shade: rgb(207, 200, 184);
+    --page-edge: rgb(120, 110, 92);
+    --mw-journal-topic: rgb(28, 26, 24);
+    --mw-journal-link: rgb(30, 60, 118);
+    --mw-journal-link-over: rgb(14, 34, 82);
+    --mw-journal-link-pressed: rgb(28, 26, 24);
+    --page-heading: rgb(116, 40, 20);
+    --page-focus: rgb(120, 60, 0);
+}
+
+/* ---------------------------------------------------------------- windows, boxes, framed buttons */
+
+.sf-window,
+#sf-message-box-panel {
+    -bevy-image: initial;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+.sf-box {
+    -bevy-image: initial;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+.sf-framed,
+#sf-message-box-button {
+    -bevy-image: initial;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+/* ---------------------------------------------------------------- what is picked, what has the focus
+   Picked: a light underline, as the Carry view's tabs. Focus: the accent's colour and a bar at the left edge, drawn as a gradient with
+   hard stops, so nothing moves. These come after every colour rule of the base of the same weight. */
+
+.sf-options-tab.selected,
+.sf-chargen-tab.selected,
+.sf-chargen-option.picked,
+.sf-journal-tab.selected,
+.sf-journal-filter.selected {
+    background-image: linear-gradient(to top, var(--quiet-text) 0px, var(--quiet-text) 2px, transparent 2px, transparent 100%);
+}
+
+.sf-button:focus-visible,
+.sf-sheet-row.muted:focus-visible {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
+}
+
+.sf-framed:focus-visible,
+#sf-message-box-button:focus-visible {
+    outline-color: var(--quiet-accent);
+}
+
+/* These draw their own mark: the Carry view's square, the worn slots' bar, the modern main menu's bar. */
+.sf-carry-cell:focus-visible,
+.sf-wear-slot:focus-visible,
+.modern .sf-main-menu-entry:focus-visible {
+    -bevy-background-gradient: initial;
+}
+
+/* ---------------------------------------------------------------- item cells
+   The plate is a gradient of one colour: the screen writes the cell's plain background itself. Worn or held: a light strip along the
+   bottom. Focus: an edge all round, over either. */
+
+.sf-inventory-cell {
+    background-image: linear-gradient(var(--quiet-cell), var(--quiet-cell));
+}
+
+.sf-inventory-cell.equipped {
+    -bevy-image: initial;
+    background-image: linear-gradient(to top, var(--quiet-text) 0px, var(--quiet-text) 3px, var(--quiet-cell) 3px, var(--quiet-cell) 100%);
+}
+
+.sf-inventory-cell:focus-visible {
+    background-image: linear-gradient(var(--quiet-cell), var(--quiet-cell));
+    outline-width: 2px;
+    outline-offset: -2px;
+    outline-color: var(--quiet-accent);
+}
+
+.sf-inventory-cell.equipped:focus-visible {
+    background-image: linear-gradient(to top, var(--quiet-text) 0px, var(--quiet-text) 3px, var(--quiet-cell) 3px, var(--quiet-cell) 100%);
+}
+
+/* ---------------------------------------------------------------- pages
+   The base's art hangs 105 px over the text on both sides; the drawn book is as wide as its two pages. The text boxes keep the
+   base's sizes to the pixel, else every book would break its pages elsewhere. */
+
+.sf-journal-book,
+.sf-reading-book {
+    -bevy-image: initial;
+    width: 847.5px;
+    margin: 0px;
+    padding: 33px 45px 12px 45px;
+    background-color: var(--page-paper);
+    background-image: linear-gradient(to right, var(--page-shade) 0%, var(--page-paper) 4%, var(--page-paper) 46%, var(--page-shade) 50%, var(--page-paper) 54%, var(--page-paper) 96%, var(--page-shade) 100%);
+    outline-width: 1px;
+    outline-offset: 0px;
+    outline-color: var(--page-edge);
+}
+
+.sf-reading-scroll {
+    -bevy-image: initial;
+    background-color: var(--page-paper);
+    background-image: linear-gradient(to bottom, var(--page-shade) 0%, var(--page-paper) 8%, var(--page-paper) 92%, var(--page-shade) 100%);
+    outline-width: 1px;
+    outline-offset: 0px;
+    outline-color: var(--page-edge);
+}
+
+.sf-journal-block.heading {
+    color: var(--page-heading);
+}
+
+/* The accent is too light for paper: a darker one of the same hue. */
+.sf-reader-prev:focus-visible,
+.sf-reader-next:focus-visible,
+.sf-reader-take:focus-visible,
+.sf-reader-close:focus-visible {
+    color: var(--page-focus);
+    background-image: linear-gradient(to right, var(--page-focus) 0px, var(--page-focus) 3px, transparent 3px, transparent 100%);
+}
+
+/* ---------------------------------------------------------------- loading screen (`styles_loading` in the record)
+   The splash is left out: a drawn background in the modern main menu's colours. */
+
+.sf-loading {
+    background-image: linear-gradient(to top, var(--menu-back-low), var(--menu-back-high));
+}
+
+.sf-loading-backdrop {
+    display: none;
+}
+
+.sf-loading-footer {
+    background-color: transparent;
+    outline-width: 0px;
+}
+
+.sf-loading-hint {
+    color: var(--mw-normal);
+}
+
+.sf-loading-bar-fill {
+    background-color: var(--quiet-text);
+}

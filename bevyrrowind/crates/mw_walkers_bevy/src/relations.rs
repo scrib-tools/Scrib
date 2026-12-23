@@ -11,7 +11,7 @@
 //!   the loaded concern rules' temperaments (`sf_ai_bevy::AiConcernRules`; the rows `sf.ai.temperament_of` of
 //!   `bevyrrowind/base/records/temperaments.ron`: its record's row, else its class's); off (Classic) picks none, so
 //!   Morrowind's own Fight/Flee stays the only temperament. The rules reloading or the switch changing re-ties every
-//!   actor (temperament ids are table indices).
+//!   actor (temperament ids are table indices). An actor that carries [`GivenTemperament`] (a test level's word) has that one.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -53,6 +53,10 @@ pub fn add(app: &mut App) {
     app.add_systems(FixedUpdate, record_ties.before(AiDiscoverySystems));
 }
 
+/// A temperament given to this one body by name, before its record's and its class's (a test level's actor that must not hit back).
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct GivenTemperament(pub String);
+
 /// The tie an NPC character's record gives (module docs), with its temperament from `temperaments` when given;
 /// `None`: not an NPC record.
 #[must_use]
@@ -66,8 +70,9 @@ pub fn tie_of(db: &RecordDb, character: &Character, temperaments: Option<&Temper
     })
 }
 
-/// Newly spawned AI actors, or ones whose character changed.
-type Spawned = Or<(Added<AiActor>, Changed<Character>)>;
+/// Newly spawned AI actors, or ones whose character or given temperament changed.
+type Spawned = Or<(Added<AiActor>, Changed<Character>, Changed<GivenTemperament>)>;
+type Tied = (&'static AiActor, &'static Character, Option<&'static GivenTemperament>);
 
 /// `FixedUpdate`: each newly spawned AI actor's tie into the hook, every actor's when the rules or the switch
 /// changed (module docs).
@@ -77,8 +82,8 @@ pub(crate) fn record_ties(
     rules: Option<Res<AiConcernRules>>,
     rule: Res<TemperamentRule>,
     mut relations: ResMut<AiRelations>,
-    spawned: Query<(&AiActor, &Character), Spawned>,
-    all: Query<(&AiActor, &Character)>,
+    spawned: Query<Tied, Spawned>,
+    all: Query<Tied>,
 ) {
     let Some(content) = content else { return };
     let refresh = rule.is_changed() || rules.as_ref().is_some_and(DetectChanges::is_changed);
@@ -87,9 +92,12 @@ pub(crate) fn record_ties(
     }
     let temperaments = rules.as_ref().filter(|_| rule.0).map(|r| r.0.temperaments());
     let Some(hook) = relations.hook_mut::<MwRelations>() else { return };
-    let actors: Box<dyn Iterator<Item = (&AiActor, &Character)>> = if refresh { Box::new(all.iter()) } else { Box::new(spawned.iter()) };
-    for (actor, character) in actors {
-        if let Some(tie) = tie_of(&content.db, character, temperaments) {
+    let actors: Box<dyn Iterator<Item = (&AiActor, &Character, Option<&GivenTemperament>)>> = if refresh { Box::new(all.iter()) } else { Box::new(spawned.iter()) };
+    for (actor, character, given) in actors {
+        if let Some(mut tie) = tie_of(&content.db, character, temperaments) {
+            if let Some(id) = given.zip(temperaments).and_then(|(g, t)| t.id(&g.0)) {
+                tie.temperament = Some(id);
+            }
             hook.set(actor.0, tie);
         }
     }

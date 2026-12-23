@@ -112,6 +112,7 @@ impl Fight {
             push: 0.0,
             raw,
             absorbed,
+            note: None,
         });
         for _ in 0..3 {
             self.app.update();
@@ -290,4 +291,27 @@ fn the_switch_off_changes_nothing() {
     f.switch(true);
     f.strike(35.0);
     assert_eq!(f.worn(MwSlot::CarriedRight), Some(47), "live, and the hits before it are not counted");
+}
+
+#[test]
+fn gear_made_in_play_wears_as_the_contents_does() {
+    let mut f = Fight::new(&[]);
+    let world = f.app.world_mut();
+    let content = world.resource::<ItemRecords>().0.clone();
+    world.insert_resource(crate::created::CreatedRecords::new(content.clone()));
+    let named = |name: &str| format!("{name} of the maker");
+    let mut blade = content.get::<Weapon>(&RecordId::new(SWORD)).expect("the sword").clone();
+    blade.name = named("Moss Blade");
+    let mut guard = content.get::<Armor>(&RecordId::new(SHIELD)).expect("the shield").clone();
+    guard.name = named("Shield");
+    let blade = crate::created::get_or_create(world, "WEAP", "blade", &blade).expect("made");
+    let guard = crate::created::get_or_create(world, "ARMO", "shield", &guard).expect("made");
+    for item in [&blade, &guard] {
+        put_on(&mut world.resource_mut::<Rpg>(), item.as_str(), Some(50)).expect("worn");
+    }
+    world.entity_mut(f.player).insert(Wielded { weapon: Some(blade), class: 0 });
+    f.strike(35.0);
+    assert_eq!(f.worn(MwSlot::CarriedRight), Some(47), "35 x 0.1, cut to whole points");
+    f.hit(f.foe, f.player, GuardResult::Held, (12.0, 0.0, 0.0));
+    assert_eq!(f.worn(MwSlot::CarriedLeft), Some(38), "the blow's whole 12");
 }

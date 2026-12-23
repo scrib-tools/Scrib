@@ -195,6 +195,8 @@ impl World {
                 items: &self.land,
                 sheet: Some(sheet),
                 time: self.time,
+                tags: &[],
+                others: &nobody,
             };
             let mut ctx = EffectCtx { target: ME, tick: self.tick, dt: DT, ids: &mut self.ids };
             apply_book(&env, &mut self.set, &mut self.book, ops, &mut ctx, &mut out);

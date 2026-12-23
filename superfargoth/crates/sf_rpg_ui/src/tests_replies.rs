@@ -19,6 +19,7 @@ fn option(value: i32, slot: &str) -> ReplyOption {
         slot: id(slot),
         rule: id(&format!("reply.guard.{slot}")),
         label: Some(LineRef { topic: id("reply"), response: id(&format!("reply.guard.{slot}")) }),
+        too_far: false,
     }
 }
 
@@ -107,6 +108,23 @@ fn a_press_sends_the_pick_highlights_the_row_then_closes() {
     assert!(!p.is_closed());
     p.update(0.25);
     assert!(p.is_closed());
+}
+
+#[test]
+fn a_row_out_of_reach_takes_no_press_until_the_offer_allows_it() {
+    let mut p = panel();
+    let mut far = offer();
+    far.options[2].too_far = true;
+    assert!(p.refresh(&far));
+    assert!(!p.refresh(&far), "nothing new");
+    assert_eq!(p.rows().iter().map(|r| r.too_far).collect::<Vec<_>>(), [false, false, true]);
+    assert_eq!(p.press(2), None);
+    assert_eq!(p.state(), ReplyPanelState::Open);
+    let mut other = offer();
+    other.id = 10;
+    assert!(!p.refresh(&other), "another offer's reach");
+    assert!(p.refresh(&offer()));
+    assert!(p.press(2).is_some());
 }
 
 #[test]

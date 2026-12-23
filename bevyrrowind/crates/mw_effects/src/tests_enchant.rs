@@ -41,3 +41,24 @@ fn a_use_costs_less_with_the_enchant_skill_never_below_one() {
         assert_eq!(cast_charge(cost, skill), want, "{cost} at {skill}");
     }
 }
+
+/// crafting-adapter.md "Recharge": the chance, the share of the soul, and the limits of luck and intelligence.
+#[test]
+fn a_soul_gives_back_the_share_the_draw_took_of_the_chance() {
+    let at = RechargeIn { enchant: 40.0, intelligence: 50.0, luck: 50.0, fatigue_term: 1.0, soul: 110, roll: 10 };
+    // `fails`: the first draw that is not under the chance.
+    let is = |input: RechargeIn, chance: f32, fails: u32| {
+        let got = recharged(&input).expect("under the chance");
+        assert!((got - 1100.0 / chance).abs() < 1e-3, "{got} at {chance}");
+        assert_eq!(recharged(&RechargeIn { roll: fails, ..input }), None, "{chance}");
+        assert!(recharged(&RechargeIn { roll: fails - 1, ..input }).is_some(), "{chance}");
+    };
+    is(at, 55.0, 55);
+    is(RechargeIn { luck: 100.0, ..at }, 60.0, 60);
+    is(RechargeIn { luck: 120.0, ..at }, 51.0, 51);
+    is(RechargeIn { luck: 5.0, ..at }, 51.0, 51);
+    is(RechargeIn { intelligence: 200.0, ..at }, 65.0, 65);
+    is(RechargeIn { intelligence: 0.0, ..at }, 46.0, 46);
+    is(RechargeIn { fatigue_term: 0.5, ..at }, 27.5, 28);
+    assert_eq!(recharged(&RechargeIn { fatigue_term: 0.0, roll: 0, ..at }), None);
+}

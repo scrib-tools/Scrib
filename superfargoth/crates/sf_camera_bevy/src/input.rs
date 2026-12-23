@@ -67,6 +67,18 @@ pub(crate) fn apply_look_input(
 #[action_output(f32)]
 pub struct CameraZoom;
 
+/// The zoom button of a pad: a tap switches first and third person when it is let go, held longer the
+/// [`CameraZoomStick`] zooms and the look holds still ([`crate::ZoomParams`]).
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct CameraZoomHold;
+
+/// What zooms while [`CameraZoomHold`] is held, -1 (out) to 1 (in): the look stick's vertical axis. It never takes the
+/// stick from the look.
+#[derive(InputAction)]
+#[action_output(f32)]
+pub struct CameraZoomStick;
+
 /// First/third-person switch (on press).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -82,12 +94,15 @@ pub struct CameraSwapShoulder;
 pub enum CameraAction {
     Look,
     Zoom,
+    ZoomHold,
+    ZoomStick,
     ToggleView,
     SwapShoulder,
 }
 
 impl CameraAction {
-    pub const ALL: [Self; 4] = [Self::Look, Self::Zoom, Self::ToggleView, Self::SwapShoulder];
+    /// In the order they are read: [`Self::ZoomStick`] before [`Self::Look`], which takes the stick for itself.
+    pub const ALL: [Self; 6] = [Self::ZoomStick, Self::Look, Self::Zoom, Self::ZoomHold, Self::ToggleView, Self::SwapShoulder];
 }
 
 /// Spawns the camera's action entities on `context` (the player's entity with
@@ -100,6 +115,10 @@ pub fn spawn_camera_actions(commands: &mut Commands, context: Entity) -> Vec<(Ca
             match tag {
                 CameraAction::Look => e.insert((Action::<CameraLook>::new(), Negate::none())),
                 CameraAction::Zoom => e.insert(Action::<CameraZoom>::new()),
+                CameraAction::ZoomHold => e.insert(Action::<CameraZoomHold>::new()),
+                CameraAction::ZoomStick => {
+                    e.insert((Action::<CameraZoomStick>::new(), ActionSettings { consume_input: false, ..Default::default() }))
+                }
                 CameraAction::ToggleView => e.insert(Action::<CameraToggleView>::new()),
                 CameraAction::SwapShoulder => e.insert(Action::<CameraSwapShoulder>::new()),
             };
@@ -113,6 +132,8 @@ pub fn spawn_camera_actions(commands: &mut Commands, context: Entity) -> Vec<(Ca
 pub(crate) struct CameraInput {
     pub look: Vec2,
     pub zoom: f32,
+    pub zoom_hold: bool,
+    pub zoom_stick: f32,
     pub toggle_view: bool,
     pub swap_shoulder: bool,
 }
@@ -122,6 +143,8 @@ impl CameraInput {
         match tag {
             CameraAction::Look => self.look += value.as_axis2d(),
             CameraAction::Zoom => self.zoom += value.as_axis1d(),
+            CameraAction::ZoomHold => self.zoom_hold |= value.as_bool(),
+            CameraAction::ZoomStick => self.zoom_stick += value.as_axis1d(),
             CameraAction::ToggleView => self.toggle_view |= events.contains(ActionEvents::START),
             CameraAction::SwapShoulder => self.swap_shoulder |= events.contains(ActionEvents::START),
         }

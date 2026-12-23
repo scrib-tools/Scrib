@@ -45,7 +45,7 @@ use bevy_math::IVec3;
 use bevy_time::prelude::*;
 use bevy_transform::components::Transform;
 use sf_action_bevy::ActionBody;
-use sf_ai_bevy::link_cross::LentBody;
+use sf_ai_bevy::link_cross::{Crossing as LinkCrossing, LentBody};
 use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::{Held, Mover};
 use sf_coords::WorldPos;
@@ -110,7 +110,7 @@ type CrossingBody = (
     Entity,
     Option<&'static Mover>,
     Option<&'static ActionBody>,
-    Option<&'static LentBody>,
+    (Option<&'static LentBody>, Option<&'static LinkCrossing>),
     Option<&'static CharacterBody>,
     Has<Held>,
     Has<Dead>,

@@ -88,7 +88,7 @@ use sf_anim::{SocketTrack, sample_socket_track};
 use sf_anim::Trs;
 use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands, ObjectUse, ObjectUseTable, PropMotion};
 use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline, contact_mark};
-use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
+use sf_interaction_bevy::{HandPoseMiss, HolderBody, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
 use crate::stand_in::StandIn;
 
@@ -161,6 +161,7 @@ pub fn sample_bones(animator: &Animator, hands: &HandFrame, frame: CharacterFram
         let Some(w) = skeleton.find(name).and_then(|j| joint_world(animator, j, &frame, scale)) else { continue };
         out.0.insert(name.clone(), space.from_world(&w));
     }
+    out.1 = Some(HolderBody { rotation: frame.rotation(), scale });
     space.sampled = Some((frame, scale));
     true
 }
@@ -173,6 +174,10 @@ pub fn prop_pose(prop: &UseProp, animator: &Animator, hands: &HandFrame, frame: 
         && let Some(pose) = in_hand_pose((side, offset), animator, hands, frame, scale)
     {
         return pose;
+    }
+    // Where it was on the body its bones were sampled on, on the body drawn now: with the hands that reach for it.
+    if let (PropPlacement::OnBody, Some((at, turn))) = (prop.placement, space.to_character(&prop.world)) {
+        return WorldTransform { pos: frame.to_world(at), rotation: (frame.rotation() * turn).normalize(), scale: Vec3::ONE };
     }
     space.to_world(&prop.world)
 }
@@ -361,6 +366,13 @@ impl HeldHost {
         if std::mem::take(&mut self.following) {
             self.clip = None;
         }
+    }
+
+    /// Whether the last use still has something of the body: the prop, a clip, or fingers that open. The component stays on
+    /// the body after a use, so its presence says nothing.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.attached || self.following || self.playing.is_some() || !self.overrides.is_empty()
     }
 
     /// Whether the prop rides the hand pose.
@@ -621,12 +633,15 @@ pub fn place(
     }
 }
 
+/// The bodies this host draws from their mover: an NPC of the game's AI, and one whose moves a script plays.
+type OnMover = Or<(With<crate::walkers::Walker>, With<crate::walkers::Scripted>)>;
+
 /// The walkers' host: an NPC's drawn body (its mover's drawn root and body scale) for [`HeldDrawn`], on every
 /// walker the link gave a [`HeldHost`] (IN9).
 #[allow(clippy::type_complexity)]
 pub(crate) fn walker_drawn(
     mut commands: Commands,
-    mut bodies: Query<(Entity, &sf_controller_bevy::Mover, Option<&mut HeldDrawn>), (With<crate::walkers::Walker>, With<HeldHost>)>,
+    mut bodies: Query<(Entity, &sf_controller_bevy::Mover, Option<&mut HeldDrawn>), (OnMover, With<HeldHost>)>,
 ) {
     for (e, mover, drawn) in &mut bodies {
         let Some(animator) = mover.animator else { continue };
@@ -683,7 +698,7 @@ pub(crate) fn walker_hands(
     (settings, data, time): (Res<InteractionSettings>, Option<Res<ObjectUseData>>, Res<Time>),
     bodies: Query<
         (Entity, &sf_controller_bevy::Mover, Option<&UseHands>, Option<&UseSpace>, Option<&ActiveUse>, &HeldHost),
-        With<crate::walkers::Walker>,
+        OnMover,
     >,
     props: Query<&UseProp>,
     mut animators: Query<&mut Animator>,

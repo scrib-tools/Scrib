@@ -2,14 +2,15 @@
 //! marked by hand (no install). The player stands at the origin; a guard 4 m off looks at it.
 
 use mw_walkers_bevy::physics::Dead;
+use mw_walkers_bevy::walkers::ActorSpace;
 use sf_ai::{DirectiveKind, DirectiveStack, GameTime, HostileReason, PerceptTarget};
 use sf_ai_bevy::{
     AiActor, AiCombatConfig, AiConcernPlugin, AiConcerning, AiDamaged, AiDirectives, AiHostilities, AiObserver, AiPerceptClock, AiSightPlugin,
     Perceivable,
 };
-use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
+use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery, SurfaceId};
 use sf_controller_bevy::Mover;
-use sf_crime::CrimeEffect;
+use sf_crime::{CrimeEffect, JurisdictionId};
 use sf_ids::PlayerKey;
 use sf_crime_bevy::{ArrestRequest, CrimeArrests, CrimePursuits, LawEffect, LawEnforcer, OffenceCommitted};
 use sf_tunables_bevy::{SetBy, SetTunable};
@@ -29,13 +30,28 @@ impl GroundProbe for Open {
     }
 }
 
+/// A railing's post at the player's back, between it and the guard: a ray that ends within 5 cm of the middle of the
+/// body is blocked.
+#[derive(Resource, Default)]
+struct Post;
+
+impl GroundProbe for Post {
+    fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+        for (q, o) in queries.iter().zip(out) {
+            let end = q.origin.offset(q.dir * q.max);
+            let blocked = WorldPos::ORIGIN.delta_f32(end).x.abs() < 0.05;
+            *o = blocked.then(|| GroundHit::new(end, -q.dir, q.max, SurfaceId::DEFAULT));
+        }
+    }
+}
+
 /// What came out: offences filed, crimes that reached the law, confrontations.
 #[derive(Resource, Default)]
 struct Seen {
     filed: Vec<String>,
     committed: Vec<(String, i32)>,
     confronts: Vec<ActorKey>,
-    bounty: Option<(PlayerId, sf_crime::JurisdictionId, i32)>,
+    bounty: Option<(PlayerId, JurisdictionId, i32)>,
 }
 
 fn gather(
@@ -62,7 +78,7 @@ fn bounty_stat(seen: Res<Seen>, mut view: ResMut<CrimeView>) {
     }
 }
 
-fn law() -> sf_crime::JurisdictionId {
+fn law() -> JurisdictionId {
     mw_crime::jurisdiction_id(mw_crime::DEFAULT_JURISDICTION)
 }
 
@@ -80,18 +96,23 @@ fn person(app: &mut App, key: ActorKey, z: f32, guard: bool) -> Entity {
 
 /// The game's crime wiring, the player's body and the AI's sight and combat.
 fn field() -> (App, Entity) {
+    field_with::<Open>()
+}
+
+/// [`field`] with `G` in the way of sight.
+fn field_with<G: GroundProbe + Resource + Default>() -> (App, Entity) {
     let mut app = tests::app(Arc::new(RecordDb::default()));
     app.insert_resource(ActiveWorldspace(Some(mw_world::ids::exterior())))
-        .init_resource::<Open>()
+        .init_resource::<G>()
         .init_resource::<Seen>()
         .init_resource::<AiDirectives>()
-        .add_plugins((AiSightPlugin::<Open>::default(), AiConcernPlugin::<Open>::default()))
-        .add_systems(FixedUpdate, assess_offences::<Open>.in_set(CrimeHostSystems::Assess).run_if(sf_crime_bevy::witnesses_on))
+        .add_plugins((AiSightPlugin::<G>::default(), AiConcernPlugin::<G>::default()))
+        .add_systems(FixedUpdate, assess_offences::<G>.in_set(CrimeHostSystems::Assess).run_if(sf_crime_bevy::witnesses_on))
         .add_systems(FixedUpdate, bounty_stat.after(bounty::sync_bounties).before(CrimeHostSystems::Reports))
         .add_systems(FixedUpdate, gather.after(CrimeHostSystems::Tags));
     let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
     let target = PerceptTarget::Player(PlayerKey(1));
-    let me = app.world_mut().spawn((PlayerBody, Perceivable { target, chest_m: 1.2, head_m: 1.6 }, mover)).id();
+    let me = app.world_mut().spawn((PlayerBody, Perceivable { target, chest_m: 1.2, head_m: 1.6 }, mw_walkers_bevy::sight::sight_points(1.75), mover)).id();
     (app, me)
 }
 
@@ -102,13 +123,17 @@ fn run(app: &mut App, n: usize) {
 }
 
 fn steal(app: &mut App) {
+    steal_worth(app, 150);
+}
+
+fn steal_worth(app: &mut App, value: i32) {
     let attempt = sf_crime::OffenceAttempt {
         offender: PlayerId::HOST,
         kind: RecordId::new(MwOffence::Theft.id()),
         victim: None,
         subject: None,
         item: None,
-        arg: 150,
+        arg: value,
         faction: None,
         victim_aware: false,
         place: PlaceView { worldspace: Some(mw_world::ids::exterior()), pos: WorldPos::ORIGIN },
@@ -310,6 +335,73 @@ fn a_guard_who_saw_it_walks_up_and_confronts_in_reach_and_fights_when_resisted()
     assert!(app.world().resource::<AiHostilities>().hostile(GUARD, PerceptTarget::Player(PlayerKey(1))), "resisted: it fights");
 }
 
+/// Walks a guard, who starts 8 m off, up to a player with a bounty; seconds until the chase starts and whether it
+/// confronted the player. The guard is put in reach once it chases.
+fn a_guard_finds_the_wanted_player<G: GroundProbe + Resource + Default>(set: Option<(&'static str, &'static str)>, light: Option<f32>) -> Option<f32> {
+    let (mut app, _) = field_with::<G>();
+    if let Some((name, value)) = set {
+        app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    }
+    if let Some(sky) = light {
+        app.insert_resource(sf_ai_bevy::AiLightInputs { sky, interior: true, sources: Vec::new() });
+    }
+    app.update();
+    app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, law(), 60));
+    let guard = person(&mut app, GUARD, -8.0, true);
+    let ticks = (1..1200u16).find(|_| {
+        run(&mut app, 1);
+        app.world().resource::<CrimePursuits>().chasing(GUARD).is_some()
+    })?;
+    assert!(app.world().resource::<Seen>().confronts.is_empty(), "8 m is out of reach");
+    let near = WorldPos::ORIGIN.offset(glam::Vec3::new(0.0, 0.0, -1.5));
+    app.world_mut().get_mut::<Mover>(guard).expect("its mover").loco.position = near;
+    run(&mut app, 10);
+    assert_eq!(app.world().resource::<Seen>().confronts, [GUARD], "in reach it arrests");
+    Some(f32::from(ticks) / 60.0)
+}
+
+/// BG-378: a guard looked at a wanted player at a railing and never came.
+#[test]
+fn a_guard_sees_a_wanted_player_behind_a_post_and_comes_to_arrest() {
+    let after = a_guard_finds_the_wanted_player::<Post>(None, None).expect("a shoulder shows");
+    let open = a_guard_finds_the_wanted_player::<Open>(None, None).expect("nothing in the way");
+    println!("wanted, 8 m, lit: chased after {open:.2} s in the open, {after:.2} s behind a post");
+    assert!(open < after);
+    assert_eq!(a_guard_finds_the_wanted_player::<Post>(Some(("ai.perception.partial_m", "0")), None), None, "before");
+}
+
+/// BG-378: in the dark a wanted player 8 m off was noticed only after seconds: the guard now looks for it.
+#[test]
+fn a_guard_finds_whom_its_law_wants_in_half_the_time() {
+    let one = Some(("ai.awareness.sought_alertness", "1"));
+    for sky in [0.15, 0.4, 1.0] {
+        let before = a_guard_finds_the_wanted_player::<Open>(one, Some(sky)).expect("seen");
+        let after = a_guard_finds_the_wanted_player::<Open>(None, Some(sky)).expect("seen");
+        println!("wanted, 8 m, light {sky}: chased after {before:.2} s before, {after:.2} s now");
+        assert!(after < 0.7 * before, "{after} against {before}");
+    }
+}
+
+/// A guard whose own law wants the player, who stands where another law holds: a bounty elsewhere concerns no one there.
+#[test]
+fn a_bounty_of_another_law_leaves_its_guard_calm_while_the_sharper_looking_is_off() {
+    let chases = |sought: &'static str, wanted_by: JurisdictionId| {
+        let (mut app, _) = field();
+        app.world_mut().write_message(SetTunable::new("ai.awareness.sought_alertness", sought, SetBy::Console));
+        app.update();
+        app.world_mut().resource_mut::<Seen>().bounty = Some((PlayerId::HOST, wanted_by.clone(), 60));
+        let guard = person(&mut app, GUARD, -8.0, true);
+        run(&mut app, 1);
+        app.world_mut().entity_mut(guard).insert(LawEnforcer(wanted_by));
+        run(&mut app, 600);
+        app.world().resource::<CrimePursuits>().chasing(GUARD).is_some()
+    };
+    let far = || JurisdictionId(RecordId::new("zorp hollow"));
+    assert!(!chases("1", far()), "calm, as without the feature");
+    assert!(chases("1", law()), "the law of the place still comes");
+    assert!(chases("2", far()), "switched on, it looks for whom its own law wants");
+}
+
 /// BG-383: the victim went on hitting the player behind the arrest talk, to the death.
 #[test]
 fn an_arrest_calms_the_victim_and_a_refusal_wakes_only_the_guard() {
@@ -350,6 +442,156 @@ fn a_theft_in_the_dark_is_charged_once_the_guard_who_saw_it_is_close() {
     assert!(app.world().resource::<Seen>().bounty.as_ref().is_some_and(|b| b.2 > 0), "face to face it knows the thief");
 }
 
+/// Whom the citizen of [`field`], 3 m off, tells of a theft, with a sleeping guard and one of another cell nearer than the
+/// one awake here (`near` metres off).
+fn told(near: Option<f32>) -> sf_crime::ReportTarget {
+    let (mut app, _) = field();
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    app.world_mut().entity_mut(citizen).insert(MwPerson { alarm: 100, guard: false });
+    let asleep = person(&mut app, ActorKey(11), -4.0, true);
+    app.world_mut().entity_mut(asleep).insert(sf_controller_bevy::Dormant);
+    let elsewhere = person(&mut app, ActorKey(12), -5.0, true);
+    app.world_mut().entity_mut(elsewhere).insert(ActorSpace(mw_world::ids::interior("a cellar")));
+    run(&mut app, 2);
+    if let Some(z) = near {
+        let guard = person(&mut app, GUARD, z, true);
+        app.world_mut().entity_mut(guard).insert(ActorSpace(mw_world::ids::exterior()));
+    }
+    steal(&mut app);
+    run(&mut app, 1);
+    let law = app.world().resource::<sf_crime_bevy::CrimeLaw>();
+    law.reports().find(|r| r.reporter == CITIZEN).expect("the citizen saw it").target.clone()
+}
+
+#[test]
+fn a_witness_tells_a_guard_who_is_awake_in_the_same_place() {
+    assert_eq!(told(Some(-40.0)), sf_crime::ReportTarget::Guard(GUARD), "not the nearer two");
+    assert!(matches!(told(None), sf_crime::ReportTarget::Post(_)), "nobody to walk to");
+}
+
+/// Switches the walk of a report.
+fn walk(app: &mut App, on: &'static str) {
+    app.world_mut().write_message(SetTunable::new("crime.report.walk", on, SetBy::Console));
+    app.update();
+}
+
+/// A thief watched by one citizen, 3 m off, in a shop whose door is 9 m off; a sleeping guard stands outside.
+fn shop() -> (App, Entity) {
+    let (mut app, _) = field();
+    walk(&mut app, "true");
+    let shop = mw_world::ids::interior("a shop");
+    app.insert_resource(ActiveWorldspace(Some(shop.clone())));
+    let end = |ws: &sf_world::WorldspaceId, x: f32| {
+        let frame = sf_coords::WorldTransform::from_pos(WorldPos::ORIGIN.offset(glam::Vec3::X * x));
+        sf_world::LinkEnd { worldspace: ws.clone(), frame, arrival: frame, door: None, extent: glam::Vec2::ZERO }
+    };
+    let door = sf_world::DoorLink { a: end(&mw_world::ids::exterior(), 500.0), b: end(&shop, 9.0), two_way: true };
+    let front = |e: &sf_world::LinkEnd| Some(sf_world::Location::new(e.worldspace.clone(), e.frame.pos));
+    app.insert_resource(sf_nav_bevy::NavWorldGraph(sf_nav::WorldGraph::build(&[door], front, |_| sf_nav::LinkFlags::empty())));
+    let outside = person(&mut app, ActorKey(11), -4.0, true);
+    app.world_mut().entity_mut(outside).insert((sf_controller_bevy::Dormant, sf_ai_bevy::AiCannotReport, ActorSpace(mw_world::ids::exterior())));
+    let citizen = person(&mut app, CITIZEN, -3.0, false);
+    app.world_mut().entity_mut(citizen).insert((MwPerson { alarm: 100, guard: false }, ActorSpace(shop)));
+    run(&mut app, 2);
+    // For something dear he would go for the thief himself (`MwReactionRules`).
+    steal_worth(&mut app, 1);
+    run(&mut app, 3);
+    (app, citizen)
+}
+
+fn walks(app: &App) -> bool {
+    let stack = app.world().resource::<AiDirectives>().get(CITIZEN).expect("a stack");
+    stack.iter().any(|d| matches!(d.spec.kind, DirectiveKind::Investigate(_)))
+}
+
+fn put(app: &mut App, who: Entity, to: glam::Vec3) {
+    app.world_mut().get_mut::<Mover>(who).expect("its mover").loco.position = WorldPos::ORIGIN.offset(to);
+}
+
+/// BG-381: the report of a witness who is no guard arrived after 20 s with nobody moving.
+#[test]
+fn a_shopkeeper_without_a_guard_brings_the_word_to_the_door() {
+    let (mut app, citizen) = shop();
+    run(&mut app, 60 * 40);
+    assert!(app.world().resource::<Seen>().committed.is_empty(), "never got there");
+    put(&mut app, citizen, glam::Vec3::X * 8.0);
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "at the door");
+    assert!(!walks(&app));
+}
+
+#[test]
+fn a_witness_killed_or_knocked_down_on_the_way_tells_nobody() {
+    for kill in [true, false] {
+        let (mut app, citizen) = shop();
+        assert!(walks(&app));
+        if kill {
+            app.world_mut().entity_mut(citizen).insert(Dead);
+        } else {
+            app.world_mut().entity_mut(citizen).insert(mw_walkers_bevy::physics::KnockedDown::default());
+        }
+        run(&mut app, 3);
+        assert_eq!(app.world().resource::<sf_crime_bevy::CrimeLaw>().reports().count(), 0, "killed: {kill}");
+        put(&mut app, citizen, glam::Vec3::X * 8.0);
+        run(&mut app, 3);
+        assert!(app.world().resource::<Seen>().committed.is_empty() && !walks(&app), "killed: {kill}");
+    }
+}
+
+/// As before the walk: the word gets out after `crime.report.arrive_s`, though the witness was knocked down on the way.
+#[test]
+fn with_the_walk_switched_off_the_clock_brings_the_word_also_from_one_knocked_down() {
+    let (mut app, citizen) = shop();
+    walk(&mut app, "false");
+    app.world_mut().entity_mut(citizen).insert(mw_walkers_bevy::physics::KnockedDown::default());
+    run(&mut app, 60 * 15);
+    assert!(app.world().resource::<Seen>().committed.is_empty() && !walks(&app), "not yet, and nobody walks");
+    run(&mut app, 60 * 6);
+    assert_eq!(app.world().resource::<Seen>().committed.len(), 1, "20 s after the theft");
+}
+
+/// Applies the base mod's values (`records/tunables.ron`), as the game's start does. Returns the refused ones: the names
+/// of plugins this app lacks.
+pub(crate) fn start_with_the_shipped_values(app: &mut App) -> Vec<String> {
+    use sf_tunables_bevy::sf_tunables::presets;
+    let mut db = RecordDb::default();
+    db.register_serde::<presets::TunableRecord>(presets::TUNABLE_KIND).expect("the kind");
+    let src = db.add_source("mw", &[]);
+    let read = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/tunables.ron"), sf_records::RecordFormat::Ron);
+    assert!(read.expect("tunables.ron parses").errors.is_empty());
+    let values = sf_tunables_bevy::presets::mod_values(&db);
+    let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+    app.update();
+    refused
+}
+
+/// The base mod's values (`records/tunables.ron`): what the owner has not looked at yet starts neutral in the game.
+#[test]
+fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
+    let (mut app, _) = field();
+    let refused = start_with_the_shipped_values(&mut app);
+    assert!(!refused.iter().any(|r| r.contains(" ai.") || r.contains(" crime.")), "{refused:?}");
+    let sight = app.world().resource::<sf_ai_bevy::AiPerceptionSettings>();
+    assert!((sight.awareness.sought_alertness - 1.0).abs() < 1e-6, "a wanted player is noticed like anybody");
+    assert!(sight.sight.partial_gain.abs() < 1e-6 && !sight.sight.tries_partial(true, 1.0), "a covered body stays unseen");
+    assert!(!app.world().resource::<sf_crime_bevy::CrimeWalkSettings>().walk);
+}
+
+/// A guard in the same shop is told instead of the street.
+#[test]
+fn a_guard_who_is_told_charges_the_thief() {
+    let (mut app, citizen) = shop();
+    let guard = person(&mut app, GUARD, -30.0, true);
+    app.world_mut().entity_mut(guard).insert(ActorSpace(mw_world::ids::interior("a shop")));
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<sf_crime_bevy::CrimeReportWalks>().guard_of(CITIZEN), Some(GUARD), "not the door");
+    put(&mut app, citizen, glam::Vec3::NEG_Z * 29.0);
+    run(&mut app, 3);
+    let seen = app.world().resource::<Seen>();
+    assert!(seen.committed.len() == 1 && seen.bounty.as_ref().is_some_and(|b| b.2 > 0), "{:?}", seen.committed);
+}
+
 /// The chain's two ends on the real records: a town guard enforces the law, a smith does not, and shop goods are owned.
 #[test]
 fn a_real_guard_enforces_the_law_and_real_shop_goods_are_owned() {
@@ -359,7 +601,7 @@ fn a_real_guard_enforces_the_law_and_real_shop_goods_are_owned() {
     let mut spawn = |key: ActorKey, id: &str| {
         let who = sf_character_bevy::Character::record("npc", RecordId::new(id));
         let mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
-        app.world_mut().spawn((AiActor(key), who, mover, mw_walkers_bevy::walkers::ActorSpace(mw_world::ids::exterior()))).id()
+        app.world_mut().spawn((AiActor(key), who, mover, ActorSpace(mw_world::ids::exterior()))).id()
     };
     let (guard, smith) = (spawn(GUARD, "hlaalu guard"), spawn(CITIZEN, "meldor"));
     app.world_mut().run_system_cached(mark_people).expect("people are marked");

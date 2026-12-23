@@ -10,10 +10,20 @@ doctest = false
 
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
+# What shows and what does not.
+bevy_camera.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 # `ContextActivity`: while the player's controls are off, so are the test player's hands.
 bevy_enhanced_input.workspace = true
+# Keys go in as the devices' messages; the highlight is the input focus.
+bevy_input = { workspace = true, features = ["std"] }
+bevy_input_focus.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
+bevy_text.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std"] }
+bevy_ui.workspace = true
+glam.workspace = true
 log.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
@@ -24,8 +34,10 @@ sf_combat_bevy.workspace = true
 # The ground probe: nobody sees through a wall.
 sf_controller.workspace = true
 sf_playtest.workspace = true
-# The screen stack, for the log.
+# The screen stack, the keymap and the player's language; the HUD's prompt.
+sf_ui.workspace = true
 sf_ui_bevy.workspace = true
+sf_ui_screens.workspace = true
 workspace-hack.workspace = true
 
 [lints]

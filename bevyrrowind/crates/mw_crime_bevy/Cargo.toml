@@ -17,6 +17,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 # `Vec3`, `Quat`: the jail travel's arrival (LW15b).
 bevy_math = { workspace = true, features = ["std"] }
+# `RecordsChanged`, `LiveRecords`: the fence rows reload in dev builds (already in the tree through `mw_rpg_bevy`).
+mw_boot_bevy.workspace = true
 # The player's character key and body (`PlayerCharacter`, `PlayerBody`).
 mw_game_core.workspace = true
 # `RefLaw`, `MwOffence`, `merchant_view`, `is_gold`, `STOLEN_GOODS`: the adapter's data and rules.
@@ -50,6 +52,8 @@ sf_death_bevy.workspace = true
 # The host this crate configures and feeds.
 sf_crime_bevy.workspace = true
 sf_ids.workspace = true
+# `NavWorldGraph`: the doors a witness leaves by to find a guard (`witness.rs`).
+sf_nav_bevy.workspace = true
 # `VERB_OPEN`.
 sf_interaction.workspace = true
 sf_interaction_bevy.workspace = true
@@ -69,6 +73,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The door graph of a made-up shop (`tests_witness.rs`).
+sf_nav.workspace = true
 # The reach test (`tests_lock_reach.rs`): the prompt and the E key over real locks, as the game wires them.
 bevy_asset.workspace = true
 # Where a speaker and the player stand (`tests_witness.rs`: a theft to its spoken line).

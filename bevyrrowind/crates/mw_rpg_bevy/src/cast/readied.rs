@@ -119,7 +119,7 @@ impl Readied {
     }
 
     /// The pieces of `stack` are in `now` (merged back).
-    pub(super) fn item_moved(&mut self, stack: StackId, now: StackId) {
+    pub(crate) fn item_moved(&mut self, stack: StackId, now: StackId) {
         if stack == now {
             return;
         }
@@ -230,6 +230,7 @@ impl Plans<'_, '_> {
             class: def.class,
             entries: &def.effects,
             cost: def.cost,
+            pool: def.cost_of.as_ref().and_then(|k| table.0.idx(k)),
             always_succeeds: def.flags.always_succeeds,
             cooldown: def.cooldown,
             ready_at: fx.book.ready_at(&def.id),

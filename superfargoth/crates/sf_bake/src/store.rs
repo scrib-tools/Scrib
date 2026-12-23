@@ -141,9 +141,14 @@ impl Store {
         present
     }
 
-    /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`].
+    /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`]. An object whose file is gone is
+    /// forgotten, so that the next bake of it stores it again ([`Self::put`]).
     pub fn get(&self, d: &Digest) -> io::Result<Vec<u8>> {
-        let encoded = fs::read(self.object_path(d))?;
+        let encoded = fs::read(self.object_path(d)).inspect_err(|e| {
+            if e.kind() == io::ErrorKind::NotFound {
+                self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+            }
+        })?;
         match encoded.split_first() {
             Some((&TAG_RAW, rest)) => Ok(rest.to_vec()),
             Some((&TAG_LZ4, rest)) => {

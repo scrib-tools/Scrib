@@ -11,6 +11,7 @@ use sf_stats::StatKey;
 use smallvec::SmallVec;
 
 use crate::active::SourceClass;
+use crate::facts::Conditions;
 
 /// An effect's save and wire key: a case-folded (ASCII) string, as [`StatKey`].
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -58,8 +59,9 @@ impl<'de> Deserialize<'de> for EffectKey {
     }
 }
 
-/// A content tag: a source's cure group (`disease`, `curse`), a [`Archetype::Request`] kind
-/// (`open`, `teleport`). Case-folded (ASCII), serialized as its string, like [`EffectKey`].
+/// A content tag: what an effect is (`element.fire`), what a body carries (`state.wet`), a source's cure group
+/// (`disease`, `curse`), a [`Archetype::Request`] kind (`open`, `teleport`). Dots go from the wide to the narrow
+/// ([`Tag::covers`]). Case-folded (ASCII), serialized as its string, like [`EffectKey`].
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Tag(Box<str>);
 
@@ -198,6 +200,8 @@ pub enum Archetype {
     /// game's handler (open, teleport, summon, levitate), which may answer
     /// `EffectOp::Invalidate` (E3).
     Request { kind: Tag },
+    /// Does nothing itself: carries the def's tags and its source's triggers while it runs.
+    Mark,
 }
 
 /// What a cure ends (effects.md `CureFilter`).
@@ -227,13 +231,13 @@ impl Archetype {
         }
     }
 
-    /// The stat the innermost archetype writes. `Cure` and `Request` write none and return
+    /// The stat the innermost archetype writes. `Cure`, `Request` and `Mark` write none and return
     /// `StatTarget::Arg`; [`Archetype::stat_target`] tells them apart.
     pub fn stat(&self) -> &StatTarget {
         self.stat_target().unwrap_or(&NO_STAT)
     }
 
-    /// The stat the innermost archetype writes; `None` for `Cure` and `Request`.
+    /// The stat the innermost archetype writes; `None` for `Cure`, `Request` and `Mark`.
     pub fn stat_target(&self) -> Option<&StatTarget> {
         match self.innermost() {
             Self::Modify { stat, .. }
@@ -242,7 +246,7 @@ impl Archetype {
             | Self::Restore { stat }
             | Self::Drain { stat }
             | Self::Pool { pool: stat, .. } => Some(stat),
-            Self::Cure { .. } | Self::Request { .. } => None,
+            Self::Cure { .. } | Self::Request { .. } | Self::Mark => None,
             Self::Absorb { .. } => unreachable!("innermost is never an absorb"),
         }
     }
@@ -259,6 +263,7 @@ impl Archetype {
 /// Per-def switches (effects.md "Effect definitions").
 #[allow(clippy::struct_excessive_bools, reason = "independent content flags")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct EffectFlags {
     pub no_magnitude: bool,
     /// Instant in a timed source.
@@ -303,6 +308,16 @@ pub struct EffectDef {
     pub stack: Option<StackPolicy>,
     /// Localisation key for the display name.
     pub label: String,
+    /// What it is.
+    #[serde(default)]
+    pub tags: SmallVec<[Tag; 2]>,
+    /// What its target carries while it runs ([`crate::ActiveSet::has_tag`]).
+    #[serde(default)]
+    pub grants: SmallVec<[Tag; 2]>,
+    /// What must hold at the landing (`caster`, `target`; `self` is the target, who will carry it), else it is
+    /// [`crate::Rejection::Needs`].
+    #[serde(default)]
+    pub needs: Conditions,
 }
 
 impl EffectDef {
@@ -318,6 +333,9 @@ impl EffectDef {
             weakened_by: SmallVec::new(),
             stack: None,
             label: format!("effect.{}", key.to_ascii_lowercase()),
+            tags: SmallVec::new(),
+            grants: SmallVec::new(),
+            needs: Conditions::default(),
         }
     }
 

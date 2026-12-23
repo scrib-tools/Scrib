@@ -30,6 +30,8 @@ pub enum UiAction {
     NavRight,
     /// Analog navigation (left stick), 2D with a dead zone.
     NavStick,
+    /// Analog scrolling of the open screen's list, text or map ([`crate::UiScrollEvent`]).
+    ScrollStick,
     Confirm,
     Back,
     TabPrev,
@@ -45,12 +47,13 @@ pub enum UiAction {
 }
 
 impl UiAction {
-    pub const ALL: [UiAction; 16] = [
+    pub const ALL: [UiAction; 17] = [
         UiAction::NavUp,
         UiAction::NavDown,
         UiAction::NavLeft,
         UiAction::NavRight,
         UiAction::NavStick,
+        UiAction::ScrollStick,
         UiAction::Confirm,
         UiAction::Back,
         UiAction::TabPrev,
@@ -76,6 +79,7 @@ impl UiAction {
             UiAction::NavLeft => "nav_left",
             UiAction::NavRight => "nav_right",
             UiAction::NavStick => "nav_stick",
+            UiAction::ScrollStick => "scroll_stick",
             UiAction::Confirm => "confirm",
             UiAction::Back => "back",
             UiAction::TabPrev => "tab_prev",
@@ -114,6 +118,7 @@ impl UiAction {
             UiAction::NavLeft => button(&["key:ArrowLeft", "pad:DPadLeft"]).required(),
             UiAction::NavRight => button(&["key:ArrowRight", "pad:DPadRight"]).required(),
             UiAction::NavStick => ActionDef::stick(BINDINGS_CONTEXT, name, ["stick:Left"]),
+            UiAction::ScrollStick => ActionDef::stick(BINDINGS_CONTEXT, name, ["stick:Right"]),
             UiAction::Confirm => button(&["key:Enter", "pad:South"]).required(),
             UiAction::Back => button(&["key:Escape", "key:Backspace", "pad:East"]).required(),
             UiAction::TabPrev => button(&["key:KeyQ", "pad:LeftTrigger"]),
@@ -222,6 +227,7 @@ ui_actions! {
     UiNavLeft: bool;
     UiNavRight: bool;
     UiNavStick: Vec2;
+    UiScrollStick: Vec2;
     UiConfirm: bool;
     UiBack: bool;
     UiTabPrev: bool;
@@ -310,6 +316,7 @@ pub(crate) fn spawn_actions(
             UiAction::NavLeft => entity.insert(Action::<UiNavLeft>::new()),
             UiAction::NavRight => entity.insert(Action::<UiNavRight>::new()),
             UiAction::NavStick => entity.insert((Action::<UiNavStick>::new(), DeadZone::default())),
+            UiAction::ScrollStick => entity.insert((Action::<UiScrollStick>::new(), DeadZone::default())),
             UiAction::Confirm => entity.insert(Action::<UiConfirm>::new()),
             UiAction::Back => entity.insert(Action::<UiBack>::new()),
             UiAction::TabPrev => entity.insert(Action::<UiTabPrev>::new()),

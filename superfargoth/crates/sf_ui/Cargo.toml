@@ -13,6 +13,8 @@ fluent-bundle.workspace = true
 # A picture's size from its header (`backdrop.rs`).
 imagesize.workspace = true
 indexmap.workspace = true
+# The player's HUD layout on disk (`hud_file.rs`).
+ron.workspace = true
 serde.workspace = true
 sf_mods.workspace = true
 sf_records.workspace = true

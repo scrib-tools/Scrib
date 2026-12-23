@@ -19,6 +19,7 @@ bevy_light.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_fx_bevy.workspace = true
 sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_tunables.workspace = true
 sf_water = { path = "../sf_water", version = "0.1.0" }
