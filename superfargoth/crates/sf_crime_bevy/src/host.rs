@@ -335,23 +335,33 @@ impl ObjectLaws {
         self.pending.clear();
         for entry in overlay {
             let object = entry.object;
-            match self.base.get(&object) {
-                Some(base) => {
-                    let now = entry.apply(base);
-                    if now != *base {
-                        self.changed.insert(object, now);
-                    }
-                    self.dirty.insert(object);
-                }
-                None => {
-                    self.pending.insert(object, entry);
-                }
+            let base = self.base.get(&object).cloned();
+            let waits = base.is_none();
+            // What was made in play never gets a base: its entry stands on its own until one comes.
+            let base = base.unwrap_or_default();
+            let now = entry.apply(&base);
+            if now != base {
+                self.changed.insert(object, now);
             }
+            if waits {
+                self.pending.insert(object, entry);
+            }
+            self.dirty.insert(object);
+        }
+    }
+
+    /// What came out of the container `from` lies on its own as `piece` (it broke): still its owner's, neither locked nor trapped.
+    /// Saved as a change, for an object made in play has no content base.
+    pub fn pass_on(&mut self, from: PlacementId, piece: PlacementId) {
+        let Some(ownership) = self.get(from).map(|l| Ownership::contents_of(&l.ownership)) else { return };
+        if ownership != Ownership::default() {
+            self.set(piece, ObjectLaw { ownership, ..ObjectLaw::default() });
         }
     }
 
     /// Host only: `object`'s law becomes `law`; equal to its base, the change goes.
     pub(crate) fn set(&mut self, object: PlacementId, law: ObjectLaw) {
+        self.pending.remove(&object);
         if self.base.get(&object) == Some(&law) {
             self.changed.remove(&object);
         } else {

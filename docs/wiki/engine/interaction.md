@@ -99,6 +99,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
   `audio.impact.blow_ns`, `audio.impact.enabled`, off by default). The same whether it breaks or stands. A fixed crate is a wall to the swing too: a
   `SwingMetWorld` on the body of an object struck in the last 30 ticks shows nothing. One more material: a record in each file.
+- **Whose the loot is (C14).** `breakable.rs` tells every spilled piece (`CameOut`; not what a player put in, by item as `PutIn` knows it) and what stays
+  of a broken stack; `mw_crime_bevy` `pass_on` gives each the container's ownership as its own `ObjectLaw` (`ObjectLaws::pass_on`), saved in `sf/crime`,
+  so taking it is a theft. `LooseItem::owned` still has no reader.
 - **Breaking out.** `mw_rpg_bevy/src/breakable.rs` (IN38b2) on each removing `Destroyed` after `Release`:
   `remove_broken` -> `ActivePlacements::remove_live` (`mw_scripts_bevy/src/lib.rs`: hooks, overlay removal, the
   container's `LiveRoot` visuals; containers are live there since IN38b2) plus an item's `ItemPivot`, or overlay

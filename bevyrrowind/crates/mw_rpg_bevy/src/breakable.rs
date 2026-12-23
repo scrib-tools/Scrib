@@ -44,6 +44,9 @@
 //! - **Told** ([`Broke`]): a break that took its object out, with its culprit, says what was destroyed for good, once: the crime
 //!   host makes it an offence when the object was someone's (`mw_crime_bevy`).
 //!
+//! - **Whose** ([`CameOut`]): what spills belongs to whom the container belonged, and what stays of a broken stack to whom the stack
+//!   did; what a player put in stays theirs.
+//!
 //! Not yet (own rows): loot, salvage and the stage effect; a model swap stage (no adapter def has
 //! one: `IN38a` gives one removing stage), debris (`IN1c`), urns kept out of the precombine (`IN38c3`).
 //! Classic rules: no destructible defs, no `Destroyed`, nothing runs.
@@ -111,11 +114,20 @@ pub struct Broke {
     pub lost: Vec<(RecordId, u32)>,
 }
 
+/// A piece of what was `from` or in it lies in the world by itself now, and belongs to whom that belonged (the crime host's to say).
+/// Not told of what a player put in: that stays theirs.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CameOut {
+    pub from: PlacementId,
+    pub piece: PlacementId,
+}
+
 /// Registers the hook (host; the app calls it with the inventory).
 pub fn add(app: &mut App, host: SpillHost) {
     app.insert_resource(host)
         .add_message::<Destroyed>()
         .add_message::<Broke>()
+        .add_message::<CameOut>()
         .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release).after(DebrisSystems::Spawn));
 }
 
@@ -207,8 +219,16 @@ fn leave_rest(world: &mut World, how: Removal, spot: &Spot, rest: Rest) {
         }
         placement
     };
+    tell(world, spot.placement.id, &[placement.id]);
     if how == Removal::Live {
         spawn_live(world, &spot.worldspace, vec![placement]);
+    }
+}
+
+/// Says that `pieces` came out of `from`.
+fn tell(world: &mut World, from: PlacementId, pieces: &[PlacementId]) {
+    if let Some(mut told) = world.get_resource_mut::<Messages<CameOut>>() {
+        told.write_batch(pieces.iter().map(|&piece| CameOut { from, piece }));
     }
 }
 
@@ -287,6 +307,7 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
     let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, host, s);
     let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, kept, &params);
     let mut placed = Vec::with_capacity(loose.len());
+    let mut theirs = Vec::new();
     let reset = world.get_resource::<OverlayReset>();
     if let Some(overlay) = world.get_resource::<WorldOverlay>() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
@@ -301,9 +322,13 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
             if let Some(reset) = reset.filter(|_| !kept) {
                 reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
             }
+            if !put_in.contains(item) {
+                theirs.push(placement.id);
+            }
             placed.push(placement);
         }
     }
+    tell(world, b.placement, &theirs);
     info!("spill {:032x}: {} of {} stacks", b.placement.0, placed.len(), stacks.len());
     if how == Removal::Live {
         spawn_live(world, &spot.worldspace, placed);

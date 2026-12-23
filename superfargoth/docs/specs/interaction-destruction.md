@@ -124,6 +124,9 @@ adapter fills: `(kind, material) -> factor`, default 1; the framework never name
 amounts. Dropped: unknown placement, `gone`, factor <= 0, and every kind but `DAMAGE_SCRIPT` (`TagId::of("script")`)
 on an `ignore_external` def (Bethesda's flag: only a quest breaks it).
 
+**Whose the spill is (C14), as built.** A spilled piece belongs to whom the container belonged: the host tells the pieces, crime gives each the
+container's ownership (`ObjectLaws::pass_on`, saved as a change without a base). What a player put in is not told.
+
 **Blows (C14), as built.** `sf_interaction_bevy` `blow.rs` (`physics`): a `Blow { id, amount, kind, culprit, rays, radius, way }` on
 every tick a weapon can hit; each ray is a sphere cast, the first body stops it; one `PropDamage` per `BlowId` and object, and a
 `BlowLanded` (point, normal, material) for its look and sound (the host's: a record per material name in `sf.fx.surface` and

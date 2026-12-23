@@ -20,6 +20,8 @@
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
 //! - **Breaks** ([`forward_breaks`]): `mw_rpg_bevy`'s [`Broke`] becomes the host's `ObjectBroken`, worth the object and the
 //!   pieces lost in it (valued as a take): vandalism when it was someone's. A record without a value (a crate) counts nothing.
+//! - **Spilled things** ([`pass_on`]): what came out of a broken container ([`CameOut`]) gets its owner as its own object law, saved
+//!   in the host's overlay, so taking it is a theft as from the container.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
 //!   into `Rpg::stolen_vet` whenever a ledger changes; the trade path asks it at Accept.
 //! - **Confiscation** ([`confiscate_vetoed`], LW-WIRE2): a deal the trade host vetoed with the
@@ -64,7 +66,7 @@ use mw_rpg_bevy::item_drop::LooseMark;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_rpg::StolenVet;
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
-use mw_rpg_bevy::breakable::Broke;
+use mw_rpg_bevy::breakable::{Broke, CameOut};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use mw_rpg_bevy::inventory_ui::OpenContainer;
 use sf_action_bevy::ActionBody;
@@ -245,11 +247,12 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .init_resource::<MwStolenMode>()
         .add_message::<ItemsTaken>()
         .add_message::<Broke>()
+        .add_message::<CameOut>()
         .add_message::<SaleVetoed>()
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
         .add_systems(
             FixedUpdate,
-            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, forward_breaks, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, pass_on, forward_takes, forward_breaks, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
         .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
         .add_systems(
@@ -425,6 +428,13 @@ pub fn forward_breaks(mut broken: MessageReader<Broke>, records: Res<MwCrimeReco
         let worth = |(item, n): &(RecordId, u32)| piece_value(&records.0, item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
         let value = b.lost.iter().map(worth).fold(0, i32::saturating_add);
         out.write(ObjectBroken { object: b.placement, culprit: b.culprit, value });
+    }
+}
+
+/// [`CameOut`] into the pieces' object laws (module docs).
+pub fn pass_on(mut out: MessageReader<CameOut>, mut laws: ResMut<ObjectLaws>) {
+    for c in out.read() {
+        laws.pass_on(c.from, c.piece);
     }
 }
 

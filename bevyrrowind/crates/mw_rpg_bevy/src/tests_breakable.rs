@@ -555,3 +555,21 @@ fn a_smash_stamps_the_removal_broken_and_the_spill_ephemeral() {
     assert!(overlay.is_removed(CRATE));
     assert!(overlay.apply(&ws(), Partition::Single, Default::default(), &[placed(CRATE)]).is_empty());
 }
+
+/// Told of every piece that came out of the box but what the player put in.
+#[test]
+fn what_comes_out_is_told_but_not_what_the_player_put_in() {
+    use crate::breakable::CameOut;
+    let told = |app: &mut App| app.world_mut().resource_mut::<Messages<CameOut>>().drain().collect::<Vec<_>>();
+    let mut app = spill_app();
+    let id = RecordId::new;
+    app.world_mut().resource_mut::<Rpg>().state.put_in.note(ActorKey(CRATE.0), id("misc_bottle"));
+    break_with(&mut app, CRATE, 0.0);
+    let lies = spilled(&app);
+    assert!(lies.len() > 1 && lies.iter().any(|(item, ..)| item == "misc_bottle"), "{lies:?}");
+    let mut want: Vec<_> = lies.iter().filter(|(item, ..)| item != "misc_bottle").map(|(.., p)| CameOut { from: CRATE, piece: p.id }).collect();
+    let mut got = told(&mut app);
+    want.sort_by_key(|c| c.piece);
+    got.sort_by_key(|c| c.piece);
+    assert_eq!(got, want);
+}

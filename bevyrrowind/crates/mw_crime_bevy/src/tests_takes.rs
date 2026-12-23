@@ -125,3 +125,35 @@ fn an_unowned_evidence_chest_is_still_theft() {
     assert_eq!(filed.len(), 1, "{filed:?}");
     assert_eq!((filed[0].victim, filed[0].subject), (None, Some(CHEST)));
 }
+
+/// One take of what lies in the world by itself, `piece`: what is filed.
+fn take_piece(app: &mut App, piece: PlacementId) -> Vec<sf_crime::OffenceAttempt> {
+    app.world_mut().resource_mut::<Filed>().0.clear();
+    let from = TakenSource::Placement(piece);
+    app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from, item: RecordId::new("cup"), count: 1 });
+    app.world_mut().run_schedule(FixedUpdate);
+    app.world_mut().run_schedule(FixedUpdate);
+    app.world().resource::<Filed>().0.clone()
+}
+
+/// Breaking the chest is no way round stealing from it: its loot is still its owner's, also after a load; what nobody said came out
+/// of it (the player's own) is free, and so is the loot of a chest that is nobody's.
+#[test]
+fn what_spilled_from_an_owned_chest_is_stolen_when_taken() {
+    let (loot, own) = (PlacementId(901), PlacementId(902));
+    for owned in [true, false] {
+        let (mut app, _) = chest_app();
+        if owned {
+            let ownership = Ownership { owner: Owner::Actor(OWNER), lifted_by: None };
+            app.world_mut().resource_mut::<ObjectLaws>().insert_base(CHEST, ObjectLaw { ownership, ..ObjectLaw::default() });
+        }
+        app.world_mut().write_message(CameOut { from: CHEST, piece: loot });
+        let filed = take_piece(&mut app, loot);
+        assert_eq!(filed.len(), usize::from(owned), "{filed:?}");
+        assert!(filed.iter().all(|o| o.kind.as_str() == MwOffence::Theft.id() && o.victim == Some(OWNER)), "{filed:?}");
+        assert!(take_piece(&mut app, own).is_empty());
+        let saved = app.world().resource::<ObjectLaws>().overlay();
+        app.world_mut().resource_mut::<ObjectLaws>().restore(saved);
+        assert_eq!(take_piece(&mut app, loot).len(), usize::from(owned), "after a load");
+    }
+}
