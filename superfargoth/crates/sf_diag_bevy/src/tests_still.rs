@@ -93,6 +93,8 @@ fn a_system_that_marks_nothing_is_told_from_one_that_does() {
     let missed = seen(&report, "misses_a_resource");
     assert_eq!((missed.ran, missed.failed), (0, 10), "a failed system did not run");
     assert!(report.0.iter().filter(|s| s.schedule == "Update").all(|s| s.krate() == "sf_diag_bevy"), "{report:?}");
+    assert!(report.details(10, "sf_diag_bevy").contains("failed every time it was started (schedule, times, system):\n  Update 10 "), "a failed system is named");
+    assert_eq!(Seen { system: "Pipe(Pipe(a_crate::one, b::two), c::three)".into(), ..Seen::default() }.krate(), "a_crate");
     let table = report.table(10);
     assert!(table.contains("| Update | sf_diag_bevy | 10 | 7.0 | 3 | 4 | 1 |"), "{table}");
 }

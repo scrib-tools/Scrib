@@ -561,7 +561,7 @@ pub(crate) fn start_with_the_shipped_values(app: &mut App) -> Vec<String> {
     assert!(read.expect("tunables.ron parses").errors.is_empty());
     let values = sf_tunables_bevy::presets::mod_values(&db);
     let mut store = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
-    let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())));
+    let refused = presets::apply_mod_values(&mut store, values.iter().map(|(n, r, m)| (n.as_str(), r, m.clone())));
     app.update();
     refused
 }

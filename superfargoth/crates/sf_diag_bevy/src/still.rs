@@ -5,7 +5,7 @@
 //!   it marked as changed: components and resources by their change ticks, entities by the archetypes' sizes.
 //! - A system "changed nothing" when it marked nothing, spawned nothing and removed nothing. A system that writes an equal
 //!   value through a mutable borrow *did* mark something: it is in [`Report::writers`], with what it marked.
-//! - Not seen: a system's own `Local`s, interior mutability (atomics, mutexes, the GPU's queues), work given to a task,
+//! - Not seen: writes through `bypass_change_detection` (a clock often sets its time so), a system's own `Local`s, interior mutability (atomics, mutexes, the GPU's queues), work given to a task,
 //!   non-send data, hooks' and observers' effects apart from the system that set them off (they count as its own).
 //! - Not watched: the systems straight in `RunFixedMainLoop` (camera look, input for the fixed step, interpolation), `SpawnScene`,
 //!   state transitions, and the render world. The fixed step's own schedules are.
@@ -45,9 +45,13 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// The crate the system is from: the start of its path, for a generic or a closure too.
+    /// The crate the system is from: the start of its path, for a generic, a closure or a pipe (its first system) too.
     pub fn krate(&self) -> &str {
-        let path = self.system.trim_start_matches(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let mut path = self.system.as_str();
+        while let Some(inner) = path.strip_prefix("Pipe(") {
+            path = inner;
+        }
+        let path = path.trim_start_matches(|c: char| !(c.is_alphanumeric() || c == '_'));
         path.split("::").next().unwrap_or(path)
     }
 }
@@ -246,6 +250,10 @@ impl Report {
         let _ = writeln!(out, "ran and changed nothing (schedule, times, system):");
         for s in self.idle().filter(of) {
             let _ = writeln!(out, "  {} {} {}{}", s.schedule, s.ran, s.system, if s.failed > 0 { " (failed)" } else { "" });
+        }
+        let _ = writeln!(out, "failed every time it was started (schedule, times, system):");
+        for s in self.0.iter().filter(|s| s.failed > 0 && s.ran == 0).filter(of) {
+            let _ = writeln!(out, "  {} {} {}", s.schedule, s.failed, s.system);
         }
         let _ = writeln!(out, "marked something in half the frames or more (schedule, times, system: what):");
         for s in self.writers(frames).filter(of) {
