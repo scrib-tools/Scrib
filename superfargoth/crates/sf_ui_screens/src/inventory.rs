@@ -247,6 +247,12 @@ impl InventoryScreen {
         self.answers.push((stack, self.feel_variant(stack), outcome));
     }
 
+    /// The stack whose last verb was refused and why (a Fluent key or the words), while it is told.
+    #[must_use]
+    pub fn refusal(&self) -> Option<(StackId, &str)> {
+        self.refused.as_ref().map(|(stack, why)| (*stack, why.as_str()))
+    }
+
     pub(crate) fn take_answers(&mut self) -> Vec<(StackId, Option<String>, InventoryOutcome)> {
         std::mem::take(&mut self.answers)
     }

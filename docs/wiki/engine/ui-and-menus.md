@@ -26,8 +26,17 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
-- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit; art buttons when VFS has
-  `menu_*.dds`; backdrop = first of video/texture candidates via `sf_ui::resolve_backdrop`, looped `VideoPlayer`.
+- **Main menu**: `main_menu.rs`: Continue (newest save that loads, checked first, [saves](saves.md)), New game, Load, Options, Quit. Two looks, option
+  `ui.main_menu.look` (`sf_ui::MainMenuLook`, a class on the root, live: `follow_look` makes a new root). **`classic` (default)**: `menu_*.dds` buttons
+  (text without all three files), centred at the bottom, lit by hover or visible focus. **`modern`**: text at the lower left, sizes and colours are the `--menu-*`
+  tokens (vh); one focus for keys, pad and a moving mouse (class `focused`, marker, scrim); `MainMenuEntry::detail` is a second line, `picture`
+  shows only while the entry is lit. Until the player moves or chooses, a new model focuses its first enabled entry (`touched`).
+- **What Continue opens**: `mw_exterior_bevy/src/menu_saves.rs`: classic: Continue and Load by the folder's file names (`any_save`). Modern: `VerifyRequest(Newest)` at open and when the save list closes; its answer gives
+  the entries, the line (`mw_saves_bevy::menu::continue_line`) and the picture (`PictureRead`, `save.thumbnail.on`). No answer yet: no
+  entries for at most `ui.main_menu.wait_s`, then the others, and Continue joins. No file is read on the frame.
+- **Menu background**: `ui.backdrop` records (`base/records/backdrops.ron`, mods add theirs) chosen by `sf_ui::pick_backdrop` under the option
+  `ui.backdrop.mode` (Automatic, Drawn, Original) and the files' real sizes; the classic look takes the first `first_found` one, cover fit, no size test; host `mw_exterior_bevy/src/menu_backdrop.rs` (header reads on
+  the IO pool, looped `VideoPlayer`, fall-through, fit). Nothing chosen: the gradient of the theme's `.sf-main-menu`. Limits: `ui.backdrop.*`.
 - **Pause menu**: `pause_menu.rs`: Esc opens (HUD screen is the input target of play); Resume, Level up (only while a level is ready and `level.offer.menu`), Save, Load, Options,
   Main menu, Quit (a release run saves first for both, `leave.rs`, [saves](saves.md)); `pause = "WhileOpen"` pauses `Time<Virtual>`. The inventory, container and journal records pause too
   (U-P4, as OpenMW and Skyrim); dialogue, trade and message boxes keep the world running. Options from `ui.setting` records, stored in
@@ -65,7 +74,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`
   switches, any other line runs as MWScript.
 - **Reading** (`mw_rpg_bevy/src/reading.rs`): `ReadOpen` (a book's use in the world, Use in the bag) opens the `reading` screen: `RichReader` with the
-  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. Skill books teach nothing yet; no page sounds.
+  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. A text whose record has a skill
+  raises it by one at the first opening (`teach`: `StatOp::RaiseSkill`, source `Book`), once per record and character (`BooksUsed`,
+  saved; emptied by `apply_identity`); at 100 it is used up for nothing. The open page pauses the world, so the raise and its toast may
+  come when it closes. No page sounds, no refusal in a fight.
 - **Book text and messages**: `mw_ui` (Bevy-free): BOOK markup to `RichDoc`, MessageBox formatting (ported from OpenMW).
 - **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
@@ -73,6 +85,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).
+
+- **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
+  `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
 
 ## Bevy features used
 `bevy_ui`, `bevy_enhanced_input` (contexts), `bevy_flair` (CSS), `bevy_text`, `DirectionalNavigationPlugin`
@@ -83,7 +98,7 @@ Console variables (`help`, `vars`); settings `sf.intro_videos` (`first_launch`/`
 touch UI. `ui_frames` (`mw_boot_bevy/src/ui_frames.rs`) holds the Morrowind frame art.
 
 ## Known limits
-No Credits screen. Options changes apply only where a consumer reads the store (audio and graphics pages do); the
+No Credits screen. Options changes apply only where a consumer reads the store (audio, graphics and the rows of `options.ron` do); the
 rest are stored. No console in screenshot or benchmark runs. Visual state of menus is owner-judged (`visual-checks`, MM-1).
 
 ## Death screen (2026-12-18)
@@ -103,14 +118,18 @@ Fluent `death-*`. Spec `player-death.md`.
 quiet cells (`GridPane::spawn_quiet`: icon, count above 1, one marker, no name) and one focus frame moved to the focused cell.
 Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`InventoryGridStyle::quiet`).
 
-- **Data** (`sf_ui_inventory/src/records.rs`): `inv.tab`, `inv.sort`, `inv.category` (rank, verbs, headline stat), `inv.stat` ->
+- **Data** (`sf_ui_inventory/src/records.rs`): `inv.tab`, `inv.sort`, `inv.category` (rank, verbs, headline stat; a verb with `needs` shows only while that on/off tunable is on), `inv.stat` ->
   `InventoryData`. Defaults `base/framework/records/inventory.ron`, Morrowind's rows `bevyrrowind/base/records/inventory.ron`
   (tab labels are GMST ids). A saved file reaches an open screen (`reload_data`).
 - **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
   through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
   The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
+- **Container window** (`sf_ui_screens/src/container.rs`): `ContainerScreen::owned` puts "(owned)" in the heading, "Steal all" on the button and
+  the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
+  `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
-  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words.
+  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
+  (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
   `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
 - **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a
@@ -183,3 +202,7 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 **Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic (columns of sections of rows, a progress line, one detail line); the host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`). Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
 
 **Magic window** (U-P6): the same `sheet_screen`, with rows that can be chosen: a `SheetRow` with a `key` sends `SheetRowChosen { screen, key }` on click or confirm; `chosen` draws the mark at its start (`sf-sheet-mark`, class `chosen`), `muted` makes it quiet (class `muted`, colour in the theme sheet). The mouse focuses the row it comes over, not one that scrolls under it at rest. Host `mw_rpg_bevy::magic_window`, opened by the pause menu's Magic entry, no key; the world pauses. Groups are `sf.effects.book_section` records (`sf_effects::page::arrange`, `bevyrrowind/base/records/magic_window.ron`), the screen's record is `bevyrrowind/base/ui/screens.ron`. A pick is `PickSpell` (`mw_rpg_bevy::cast::readied`): `Readied` shows it at once, the book's selection follows on the next fixed tick (after closing). A quiet row's first line says why: it only flies (`magic-not-yet`, cannot be picked), no effect of it is built (`magic-no-effect`), or the caster is refused now (`spell-*`); the last two can be picked. Items cast by hand (`CastItems::iter`, none while `magic.items.enabled` is off) are listed by the sections that name what a cast costs (`items: [Charge]` or `[Piece]`), a row per stack with the charge left of the full one or the count; the pick is `PickItem`, which wears the item in the paused world too. Their row key is `ITEM <stack>`: ids are lower case, so no spell has it. Several `SheetScreen`s can exist: each host filters on its `UiScreenRoot` id.
+
+**Composing screen** (spellmaking, off with `spellmaking.enabled`): `sf_ui_screens::compose_screen` is generic: options with a mark on the left (a question takes their place), entries on the right with the open one's values and Done/Remove under it, totals, a name field, Make, Close; the app fills `ComposeScreenModel`, the screen sends `ComposeIntent`. `ComposeScreen::settle` moves the focus when parts appear or go (a question's first answer, an entry's first value, back to where it came from). It takes Back itself (`UiHandlesBack`): question, values, then `Close`. A held left or right repeats one step at a time (`NavRepeat`). The host is `mw_rpg_bevy::dialogue::spellmaking_screen` over `spellmaking`'s session; both end together (`follow`), and the world goes on as in the conversation under it. Shared by several screens (`widgets.rs`): `text_field`, `spawn_slider`, `column`, `line`, `scroll_box`.
+
+**Making screen** (alchemy, off with `alchemy.enabled`): `sf_ui_screens::craft_screen` is generic (a list of items, places, result lines, a name field, an amount, Make, Close; the app fills `CraftScreenModel`, the screen sends `CraftIntent`); the host is `mw_rpg_bevy::alchemy_screen` over `crate::alchemy`'s session. The screen and the session end together: a session without its screen on the stack is closed (`follow`), so Back needs no handling. A name field reads its typing only once the model has reached it (`CraftScreenParts::seen`), or the empty new field would count as an emptied name. A press focuses its part (`on_craft_press`): a text field sends no `Activate` on a click.

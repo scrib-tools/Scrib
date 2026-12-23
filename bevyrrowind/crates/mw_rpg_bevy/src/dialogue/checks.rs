@@ -144,6 +144,8 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
             }
         }
         DialogueEffect::Learn(topic) => Some(ResultEffect::AddTopic(topic.clone())),
+        // The journal table has the entry and says which stage finishes; it only raises.
+        DialogueEffect::Stage { quest, stage, finish: _ } => Some(ResultEffect::Journal { quest: quest.clone(), index: *stage }),
     }
 }
 
@@ -153,7 +155,7 @@ impl Rpg {
         for e in effects {
             if let Some(op) = effect_op(e, sheets) {
                 let events = self.apply(None, ctx, op, sheets);
-                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. } | DialogueEffect::Learn(_)), "{e:?}");
+                debug_assert!(events.is_empty() || matches!(e, DialogueEffect::Fact { .. } | DialogueEffect::Learn(_) | DialogueEffect::Stage { .. }), "{e:?}");
             }
         }
     }

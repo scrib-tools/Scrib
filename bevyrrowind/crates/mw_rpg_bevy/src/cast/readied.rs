@@ -112,6 +112,12 @@ impl Readied {
         }
     }
 
+    /// The switch that waited for the last game's fixed tick went with it (a load drops the commands under way): the
+    /// loaded book's own selection counts.
+    pub(super) fn forget_switch(&mut self) {
+        self.pending = None;
+    }
+
     /// The pieces of `stack` are in `now` (merged back).
     pub(crate) fn item_moved(&mut self, stack: StackId, now: StackId) {
         if stack == now {
@@ -494,7 +500,8 @@ fn name_mark(
     } else if let Some(item) = readied.item.and_then(|s| items.get(s)) {
         Some(items.name(&item.stack.item))
     } else {
-        let name = |id: &RecordId| stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map_or_else(|| id.to_string(), |s| s.name.clone());
+        let content = |id: &RecordId| stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map(|s| s.name.clone());
+        let name = |id: &RecordId| items.spell_name(id).or_else(|| content(id)).unwrap_or_else(|| id.to_string());
         readied.source.as_ref().map(name)
     };
     let text = name.map(|name| say(localizer.as_deref(), "spell-readied", Some(&name)));

@@ -15,7 +15,12 @@ use crate::effects::test_records::{AUTO_SPELL, CASTER, CASTER_CLASS, HEAL_SPELL,
 /// The seller (100 gold, autocalc, of a race with a power; its record lists [`NPC_SPELL`] and gives it [`AUTO_SPELL`]) and the
 /// player with `gold`. The seller's book holds `book`, the player's nothing.
 fn seller(gold: u32, book: &[&str]) -> (App, Entity) {
-    let (mut app, dialogue) = app_with(gold, ServiceFlags::OFFERS_SPELLS, |db, src| {
+    seller_of(ServiceFlags::OFFERS_SPELLS, gold, book, |_| ())
+}
+
+/// [`seller`] of `services`, with more records over the made-up ones.
+pub(super) fn seller_of(services: ServiceFlags, gold: u32, book: &[&str], more: impl FnOnce(&mut RecordDb)) -> (App, Entity) {
+    let (mut app, dialogue) = app_with(gold, services, |db, src| {
         add_caster(db, src);
         let caster = db.get::<Npc>(&id(CASTER)).unwrap().clone();
         assert!(caster.npc_flags.contains(NpcFlags::AUTO_CALCULATE));
@@ -24,9 +29,10 @@ fn seller(gold: u32, book: &[&str]) -> (App, Entity) {
         let later = db.add_source("seller", &[]);
         // An autocalc NPC's services are its class's.
         let mut class = db.get::<Class>(&id(CASTER_CLASS)).unwrap().clone();
-        class.data.services = ServiceFlags::OFFERS_SPELLS;
+        class.data.services = services;
         db.define(later, id(CASTER_CLASS), class).unwrap();
         db.define(later, id("trainer"), trainer).unwrap();
+        more(db);
     });
     let owners: Vec<_> = app.world_mut().query::<(Entity, &Stats)>().iter(app.world()).map(|(e, s)| (e, s.owner)).collect();
     for (e, owner) in owners {
@@ -37,20 +43,20 @@ fn seller(gold: u32, book: &[&str]) -> (App, Entity) {
     (app, dialogue)
 }
 
-fn learn(app: &mut App, owner: StatOwner, spells: &[&str]) {
+pub(super) fn learn(app: &mut App, owner: StatOwner, spells: &[&str]) {
     let ops = spells.iter().map(|s| EffectOp::Learn { source: id(s) }).collect();
     app.world_mut().write_message(EffectCommand::new(owner, ops));
     stat_tick(app);
 }
 
-fn knows(app: &mut App, spell: &str) -> usize {
+pub(super) fn knows(app: &mut App, spell: &str) -> usize {
     let mut q = app.world_mut().query::<(&Stats, &Effects)>();
     let (_, fx) = q.iter(app.world()).find(|(s, _)| s.owner == StatOwner::Player(HOST_KEY)).unwrap();
     fx.book.known().iter().filter(|s| **s == id(spell)).count()
 }
 
 /// Whether the player, with magicka, casts `spell` by the game's own request.
-fn casts(app: &mut App, spell: &str) -> bool {
+pub(super) fn casts(app: &mut App, spell: &str) -> bool {
     // The made-up sheet has no health (the dead don't cast) and no magicka; the pools take their points once they have room.
     let idx = app.world().resource::<MwStats>().table.idx.clone();
     let full = |pool| StatOp::PoolSetCurrent { pool, value: 50.0 };
@@ -140,6 +146,7 @@ fn a_second_click_does_not_pay_twice() {
 }
 
 /// A load between the payment and the tick: the book never gets the spell, which is for sale again.
+/// The real reset is `mw_saves_bevy`'s `forget_commands` (tested there through a load); this clears the queue by hand.
 #[test]
 fn a_spell_lost_on_its_way_is_for_sale_again() {
     let (mut app, dialogue) = seller(1000, &[HEAL_SPELL]);

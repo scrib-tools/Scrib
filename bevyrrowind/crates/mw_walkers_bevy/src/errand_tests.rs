@@ -330,3 +330,40 @@ fn a_busy_recipient_makes_the_giver_wait_then_put_it_down() {
     let (secs, ..) = give_to_busy(None);
     assert!(secs.is_some_and(|s| s > 60.0), "the default waits a minute: {secs:?}");
 }
+
+/// A bucket stays in the hand of a walker whose body is lent for a navmesh link, up a ledge and all, and gets where it was
+/// going; a fight that keeps the lent body drops it.
+#[test]
+fn an_errand_survives_a_loan_and_its_prop_falls_when_a_fight_keeps_the_body() {
+    use super::activity_tests::{give_back, lend};
+    for fight in [false, true] {
+        let (mut app, walker, bucket) = setup("misc_com_bucket_01", Vec3::new(3.0, 0.0, 0.0), None);
+        app.world_mut().write_message(place_errand(walker, bucket, Vec3::new(-4.0, 0.0, 3.0)));
+        let carries = |app: &App| app.world().get::<WalkerErrand>(walker).is_some_and(|e| e.errand().stage() == sf_ai::errand::ErrandStage::Carry);
+        assert!((0..30 * HZ).any(|_| {
+            step(&mut app, 1);
+            carries(&app)
+        }));
+        step(&mut app, HZ / 2);
+        lend(&mut app, walker);
+        for _ in 0..HZ {
+            let mut body = app.world_mut().get_mut::<sf_action_bevy::ActionBody>(walker).unwrap();
+            let to = body.loco.position.offset(Vec3::new(-2.0, 1.0, 0.0) / 60.0);
+            let yaw = body.loco.motion.yaw;
+            body.teleport(to, yaw);
+            step(&mut app, 1);
+        }
+        assert!(holds(&app, walker) && carries(&app), "fight {fight}: still carried on the lent body");
+        let hand = app.world().get::<sf_action_bevy::ActionBody>(walker).unwrap().loco.position;
+        let off = item_at(&app, bucket).unwrap().delta_f32(hand);
+        assert!(off.with_y(0.0).length() < 1.2 && off.y < -1.4, "the bucket came along, up too: {off:?}");
+        if fight {
+            app.world_mut().entity_mut(walker).remove::<sf_ai_bevy::link_cross::LentBody>();
+            step(&mut app, HZ);
+            assert!(!holds(&app, walker), "dropped");
+        } else {
+            give_back(&mut app, walker);
+            assert_eq!(run(&mut app, walker, bucket, 40).0, Some(ErrandResult::Delivered));
+        }
+    }
+}

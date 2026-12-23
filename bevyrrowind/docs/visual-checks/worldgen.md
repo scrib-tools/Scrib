@@ -328,6 +328,18 @@ toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, 
    wind-cut stones), not one shape everywhere?
 5. Do the source game's rock models and the generated rocks sit together without one kind looking out of place?
 
+### WG-G1: a world from one recipe, on foot (built 2026-12-22; specs `worldgen.md` WG-G1, `worldgen-scatter.md` "As built")
+Status: **awaiting owner.** Nobody has seen it run. Rocks need `bevyrrowind bake`'s rock libraries, the viewer the Morrowind install.
+Bake: `cargo run --release -p sf_worldgen --bin scrib-worldgen -- world superfargoth/base/framework/worldgen/worlds/skerry_sound.world.toml --out target/worldgen/skerry_sound`
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (10:00, clear, on foot; Insert: density, one switch per layer; F11 flies).
+The dry one: the same with `redstep_tableland`, then `... view "world:target/worldgen/redstep_tableland" --hour 10`.
+Stand-ins: every plant (trunk and crown, `look` in the species file). Log: `worldgen scatter: seed ..., start ...`, no shader errors.
+Reachable: `world_walk.rs` `a_baked_folder_streams_its_scatter_and_starts_on_the_ground`, `tests_world_scatter.rs` (start, walkable patch, counts).
+1. Do the trees stand together as woods with edges and clearings, not spread evenly?
+2. Do rocks lie where they belong (more under cliffs), in clearly different sizes?
+3. Is everything on the ground: nothing floating, buried or in the water?
+4. Would you walk on to see what is behind the next ridge?
+
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)
 Not built yet: nothing to launch. Launch then: `bash bevyrrowind/tools/owner_launch.sh view "world:target/worldgen/x10s"`
 with the site mod enabled (exact mod flag at P3b); camera at three sites from the `reach` census: a crag ruin, an

@@ -278,6 +278,30 @@ fn every_a1_stat_is_in_the_table() {
 }
 
 #[test]
+fn a_player_spell_costs_by_its_own_method() {
+    use crate::{EffectCostMethod as M, effect_cost, effect_cost_by};
+    let fx = MwEffects::from_records(&[
+        mgef(EffectId::FireDamage, EffectSchool::Destruction, 10.0, 0),
+        mgef(EffectId::Invisibility, EffectSchool::Illusion, 10.0, 0),
+    ]);
+    let g = MwEffectGmst::vanilla();
+    let cost = |m, e: &Effect| effect_cost_by(m, fx.info(e.magic_effect as usize).unwrap(), e, &g);
+    // 0.5·10 · 0.1·10 · 20 = 100, ×0.5 = 50; a player's: 21 seconds and one foot, 105.5 × 0.5.
+    let fire = entry(EffectId2::FireDamage, EffectRange::OnTouch, (5, 5), 20, 0);
+    assert_eq!(cost(M::GameSpell, &fire), 50.0);
+    assert_eq!(cost(M::PlayerSpell, &fire), 52.75);
+    assert_eq!(effect_cost(fx.info(fire.magic_effect as usize).unwrap(), &fire, &g), 50.0);
+    // An area of its own counts as it is: 105 + 0.05·10·10 = 110.
+    assert_eq!(cost(M::PlayerSpell, &Effect { area: 10, ..fire.clone() }), 55.0);
+    // A magnitude of 0 costs as 1, but in an enchantment nothing.
+    let none = Effect { min_magnitude: 0, max_magnitude: 0, ..fire };
+    assert_eq!(cost(M::GameSpell, &none), 10.0);
+    assert_eq!(cost(M::GameEnchantment, &none), 0.0);
+    // No magnitude: as 1. 0.1·10 · 11 + 0.5 = 11.5.
+    assert_eq!(cost(M::PlayerSpell, &entry(EffectId2::Invisibility, EffectRange::OnSelf, (0, 0), 10, 0)), 5.75);
+}
+
+#[test]
 fn spell_maps_with_autocalc_cost() {
     let fx = effects();
     let mut fortify = entry(EffectId2::FortifyAttribute, EffectRange::OnSelf, (5, 5), 30, 0);

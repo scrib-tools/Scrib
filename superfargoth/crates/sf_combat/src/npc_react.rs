@@ -18,7 +18,7 @@
 //!   a token with the `w_counter` placement bonus.
 //! - **Aim error** ([`aim_error`]): `min(base × (1 - skill) + per_mps × target speed, max)`, signed
 //!   by a roll; sampled at the press, applied to the command's view (Doom: accuracy falls as the
-//!   player moves faster).
+//!   player moves faster). A shot's ([`shot_error`]) is anywhere within that magnitude, both ways and up and down.
 //!
 //! Every roll is [`crate::roll`] over the world's net seed with its own salt, keyed on the swing's
 //! start tick (not the tick it is seen), so every peer and every replay gets the same reaction.
@@ -26,7 +26,9 @@
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
+use glam::Vec3;
 use sf_action::{CharacterId, TICK_HZ, Tick};
+use sf_coords::WorldPos;
 use sf_tunables::{Def, Net, Source, Unit, def};
 
 use crate::npc::{Answer, NpcState, TargetView};
@@ -86,6 +88,9 @@ pub const SALT_PARRY: u64 = 0x7061_7272_0000_0003;
 pub const SALT_COUNTER: u64 = 0x636f_756e_0000_0004;
 /// Salt of the aim error stream.
 pub const SALT_AIM: u64 = 0x6169_6d00_0000_0005;
+/// Salts of a shot's error, sideways and up.
+pub const SALT_SHOT_YAW: u64 = 0x7368_6f74_0000_0006;
+pub const SALT_SHOT_PITCH: u64 = 0x7368_6f74_0000_0007;
 
 /// Snapshots a trace keeps (a capacity: 32 ticks hold `delay_max_s`'s 0.5 s range at 60 Hz).
 // tunables: const (ring capacity; the delay itself is combat.npc.react.*)
@@ -171,6 +176,10 @@ pub struct Seen {
     pub view: TargetView,
     /// The swing the target is making, if any.
     pub swing: Option<Swing>,
+    /// The middle of its body: what a shot is aimed at.
+    pub middle: WorldPos,
+    /// Over the ground, m/s.
+    pub vel: Vec3,
 }
 
 /// The last [`TRACE_CAP`] snapshots of one target (host state, beside the fighter's `NpcState`).
@@ -398,8 +407,24 @@ pub fn counter(input: &CounterInput, odds: &ReactOdds, tokens: &TokenTuning) -> 
 /// per_mps × speed, max)`, signed by a roll.
 #[must_use]
 pub fn aim_error(skill: f32, target_speed_mps: f32, seed: u64, who: CharacterId, tick: Tick, tuning: &ReactTuning) -> f32 {
-    let mag = (tuning.aim_base_deg * (1.0 - unit(skill)) + tuning.aim_per_mps_deg * target_speed_mps.max(0.0)).min(tuning.aim_max_deg).max(0.0);
+    let mag = error_deg(skill, target_speed_mps, tuning);
     if crate::roll(seed ^ SALT_AIM, who, tick) < 1 << 31 { mag } else { -mag }
+}
+
+/// The largest aim error, degrees.
+fn error_deg(skill: f32, target_speed_mps: f32, tuning: &ReactTuning) -> f32 {
+    (tuning.aim_base_deg * (1.0 - unit(skill)) + tuning.aim_per_mps_deg * target_speed_mps.max(0.0)).min(tuning.aim_max_deg).max(0.0)
+}
+
+/// How far a shot goes wide, degrees `(to the left, up)`: each uniform within [`aim_error`]'s magnitude, so a poor shot misses often,
+/// not always, and hits a near target. `drawn`: the tick its draw began, so the error of one shot keeps its place from the
+/// draw to the loose and only its size follows the target's speed.
+#[must_use]
+pub fn shot_error(skill: f32, target_speed_mps: f32, seed: u64, who: CharacterId, drawn: Tick, tuning: &ReactTuning) -> (f32, f32) {
+    let mag = error_deg(skill, target_speed_mps, tuning);
+    #[allow(clippy::cast_possible_truncation)] // a share of -1..1
+    let share = |salt: u64| (unit_roll(seed ^ salt, who, drawn) * 2.0 - 1.0) as f32;
+    (mag * share(SALT_SHOT_YAW), mag * share(SALT_SHOT_PITCH))
 }
 
 #[cfg(test)]

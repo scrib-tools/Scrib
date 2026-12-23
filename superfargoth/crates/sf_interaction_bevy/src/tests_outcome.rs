@@ -208,8 +208,26 @@ fn a_verb_with_its_own_default_keeps_it_and_the_outcome_adds() {
     assert!(tags.contains(&tag("smoking")) && !tags.contains(&LIT), "{tags:?}");
 }
 
+/// A script's `Activate` names no verb: the needs of what the default would do still count.
 #[test]
-fn a_patch_changes_one_field_and_a_typo_costs_only_its_entry() {
+fn a_use_without_a_verb_meets_the_needs_of_the_default_it_runs() {
+    let guard = r#"[define(kind: "sf.interact.outcome", id: "wick_guard", value: (
+        verb: "snuff", match: (record: "wick"), needs: [(tags: (all: ["holding.chalk"]), say: "wick-guarded")], say: "wick-out",
+    ))]"#;
+    let mut app = app(&[BASE, guard]);
+    let script = |app: &mut App, target: PlacementId| {
+        app.world_mut().write_message(ScriptActivate { target: Handle(target.0), actor: Handle(5), verb: None });
+        tick(app);
+        std::mem::take(&mut *app.world_mut().resource_mut::<Seen>())
+    };
+    let seen = script(&mut app, LAMP);
+    assert_eq!((seen.refused.len(), seen.asked.len()), (1, 0));
+    assert!(app.world().resource::<Lights>().get(LAMP).expect("a light").state.lit, "refused: it stays lit");
+    assert_eq!(script(&mut app, GONG).asked.iter().map(|a| a.verb).collect::<Vec<_>>(), [tag("hum")], "its best verb");
+}
+
+#[test]
+fn a_patch_changes_one_field_and_a_typo_costs_only_its_record() {
     let patch = r#"[
         patch(kind: "sf.interact.outcome", id: "gong_hum", set: { "gives.flake": 3 }),
         define(kind: "sf.interact.outcome", id: "typo", value: (verb: "still", say: "x", removes: ["rnging"])),

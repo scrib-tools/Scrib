@@ -75,6 +75,27 @@ fn a_shot_splits_at_its_full_draw() {
     assert_eq!(["chop.draw", "chop.hold", "chop.loose"].map(part), [None; 3]);
 }
 
+/// A launcher whose least and full draw are one key: the empty window at the very end of its draw clip is still there once the
+/// clip is cut and cooked, wherever the group lies in its file.
+#[test]
+fn a_draw_of_one_length_keeps_its_window_in_the_cut_clip() {
+    use mw_anim::events::{ATTACK_CHARGE, ATTACK_RELEASE};
+    for at in [0.0_f32, 7.3, 236.067, 1234.567] {
+        let keys = [("Equip Start", 0.0), ("Equip Stop", 0.4), ("Shoot Start", 1.0), ("Shoot Min Attack", 1.2), ("Shoot Max Attack", 1.2), ("Shoot Release", 1.333), ("Shoot Follow Start", 1.4), ("Shoot Follow Stop", 2.0)];
+        let animation = mw_anim::Animation { text_keys: keys.iter().map(|(k, t)| (at + t, format!("Twanger: {k}"))).collect(), ..Default::default() };
+        let root = sf_anim::SourceJoint { name: "Root".into(), parent: None, rest: sf_anim::Trs::IDENTITY };
+        let mut set = crate::AnimSet::new("made_up", sf_anim::Skeleton::new(&[root]).unwrap().0, vec![("twanger".into(), animation)]);
+        let draw = set.cooked("Twanger@shoot.draw").unwrap();
+        let charge = draw.events.iter().find(|e| e.name == ATTACK_CHARGE).unwrap_or_else(|| panic!("at {at}: {:?}", draw.events));
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        assert!(near(draw.duration, 0.2) && near(charge.time, 0.2) && charge.end.is_some_and(|e| near(e, 0.2) && e >= charge.time), "at {at}: {charge:?}");
+        assert!(set.cooked("Twanger@shoot.hold").is_ok());
+        let loose = set.cooked("Twanger@shoot.loose").unwrap();
+        let release = loose.events.iter().find(|e| e.name == ATTACK_RELEASE).expect("it lets go");
+        assert!(near(release.time, 0.133) && near(loose.duration, 0.8), "at {at}: {release:?}");
+    }
+}
+
 #[test]
 fn the_codes_names_are_the_files() {
     for t in [Template::Humanoid, Template::FirstPerson] {

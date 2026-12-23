@@ -6,7 +6,8 @@ use sf_controller::MoverParams;
 use sf_controller_bevy::{MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
-use sf_nav::{CorridorLink, LinkRules, TileKey, TraverseEnvelope, TraverseKind};
+use sf_nav::{CorridorLink, DEFAULT_EXTENT, LinkRules, TileKey, TraverseEnvelope, TraverseKind};
+use sf_world::Location;
 
 use super::corridor_tests::{GROUND, H, build_app, filter, loc, ws, xyz};
 use super::*;
@@ -156,6 +157,32 @@ fn a_dear_link_loses_to_a_walk_and_no_opt_in_means_no_link() {
 }
 
 #[test]
+fn a_ledge_above_a_walkers_reach_is_walked_around() {
+    for (mantle_m, climbs) in [(0.95, false), (1.05, true)] {
+        let (mut app, e, _) = shelf(true);
+        let limits = sf_nav::LinkLimits { mantle_m, ..sf_nav::LinkLimits::NONE };
+        nav_mut(&mut app, e).filter.links.limits = Some(limits);
+        let (far, link) = arrive(&mut app, e);
+        assert_eq!((link, far > 14.0), (climbs, !climbs), "reach {mantle_m}: z {far}");
+    }
+}
+
+/// Links allowed while a path is asked for, or walked, without them.
+#[test]
+fn a_new_filter_drops_the_path_asked_for_under_the_old_one() {
+    for walked in [false, true] {
+        let (mut app, e, _) = shelf(false);
+        let ready = |n: &NavCorridor| if walked { n.corridor().is_some() } else { n.pending.is_some() };
+        assert!((0..60).any(|_| {
+            app.update();
+            ready(nav(&app, e))
+        }));
+        nav_mut(&mut app, e).set_filter(filter().with_links());
+        assert!(arrive(&mut app, e).1, "walked {walked}: it takes the link");
+    }
+}
+
+#[test]
 fn a_new_goal_waits_for_the_crossing_and_a_dropped_tile_is_told() {
     let (mut app, e, tiles) = shelf(true);
     let link = reach(&mut app, e);
@@ -177,4 +204,46 @@ fn a_new_goal_waits_for_the_crossing_and_a_dropped_tile_is_told() {
     let (_, link) = arrive(&mut app, e);
     assert!(!link);
     assert!((at(&app, e) - Vec3::new(12.0, 1.0, 5.0)).length() < 0.6);
+}
+
+/// The walker becomes a body without a mover, as a fighter that follows somebody is.
+fn make_body(app: &mut App, e: Entity) {
+    let m = app.world_mut().entity_mut(e).take::<Mover>().unwrap();
+    app.world_mut().entity_mut(e).insert(NavBody { position: m.loco.position, params: m.params });
+}
+
+/// Walks such a body as its intent says, on the ground, until it is at its goal; the furthest `z` on the way.
+fn walk_body(app: &mut App, e: Entity) -> f32 {
+    let mut far = 0.0_f32;
+    for _ in 0..1800 {
+        app.update();
+        assert!(nav(app, e).at_link().is_none(), "it stands at a link nobody takes it over");
+        let v = app.world().get::<MoveIntent>(e).unwrap().0.desired_velocity;
+        let to = app.world().get::<NavBody>(e).unwrap().position.offset(v.with_y(0.0) / 60.0);
+        let ground = app.world().resource::<NavMeshes>().0.nearest(&Location::new(ws(), to), H, DEFAULT_EXTENT, &filter());
+        let y = ground.map_or(0.0, |g| to.delta_f32(g.loc.pos).y);
+        app.world_mut().get_mut::<NavBody>(e).unwrap().position = to.offset(Vec3::new(0.0, y, 0.0));
+        far = far.max(xyz(to).z);
+        if nav(app, e).is_arrived() {
+            return far;
+        }
+    }
+    panic!("never arrived; at {:?}", xyz(app.world().get::<NavBody>(e).unwrap().position));
+}
+
+#[test]
+fn a_body_nobody_takes_over_links_goes_around_them() {
+    // From the start; with the path over the link asked for, and walked; and waiting at the link.
+    for ticks in [0, 1, 30] {
+        let (mut app, e, _) = shelf(true);
+        for _ in 0..ticks {
+            app.update();
+        }
+        make_body(&mut app, e);
+        assert!(walk_body(&mut app, e) > 14.0, "by the stairs, after {ticks} ticks");
+    }
+    let (mut app, e, _) = shelf(true);
+    reach(&mut app, e);
+    make_body(&mut app, e);
+    assert!(walk_body(&mut app, e) > 14.0, "by the stairs, from the link");
 }

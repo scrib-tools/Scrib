@@ -3,8 +3,8 @@
 //! (`sf_interaction_bevy::outcome`) runs it.
 //!
 //! - [`Outcomes::from_db`] turns names into tags once per rebuild. A bad entry is skipped with one issue, the rest
-//!   of the record applies. A bad `verb`, `match`, `def` or need skips the whole record instead: an outcome without
-//!   its condition would give for nothing what the condition guards.
+//!   of the record applies. A bad `verb`, `match`, `def`, need, price or change of state skips the whole record
+//!   instead: without what bounds it, an outcome would give for nothing, or without end.
 //! - [`Outcomes::resolve`]: the most specific outcome of the verb wins: the object's record, then a def layer it
 //!   has, then model, prefix and class as bindings match, then the outcome that matches everything.
 //! - States ([`Outcome::adds`]) are declared by being added: `Vocabulary::add_records` makes each a known tag.
@@ -35,7 +35,7 @@ pub const NOISE_USE: TagId = TagId::of("noise.use");
 pub struct OutcomeData {
     /// The verb it answers.
     pub verb: String,
-    /// Which objects: at most one key; none = every object that offers the verb.
+    /// Which objects: at most one key; none = every object whose def has the verb (one without a def has no verbs).
     #[serde(rename = "match")]
     pub matcher: MatchData,
     /// Instead of `match`: the objects an `sf.interact.def` layer applies to.
@@ -162,21 +162,22 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
     for (name, ttl) in &data.adds {
         let field = format!("adds.{name}");
         if !c.key(&field, name) || !settable(c, &field, name) {
-            continue;
+            return None;
         }
         if let Ttl::Secs(s) = *ttl
             && !(s.is_finite() && s > 0.0)
         {
             c.issue(Problem::BadValue, &field, format!("not a time: {s} s"));
-            continue;
+            return None;
         }
         adds.push((TagId::of(name), *ttl));
     }
     let mut removes = Vec::new();
     for (i, name) in data.removes.iter().enumerate() {
-        if settable(c, &format!("removes.{i}"), name) {
-            removes.push(TagId::of(name));
+        if !settable(c, &format!("removes.{i}"), name) {
+            return None;
         }
+        removes.push(TagId::of(name));
     }
     let noise = data.noise.as_ref().and_then(|n| {
         if !(n.reach_m.is_finite() && n.reach_m > 0.0) {
@@ -186,6 +187,10 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         let kind = n.kind.as_deref().map_or(NOISE_USE, TagId::of);
         Some(NoiseMade { reach_m: n.reach_m, kind, reveals_maker: n.reveals_maker })
     });
+    let takes = amounts(c, "takes", &data.takes, |n| n > 0);
+    if takes.len() < data.takes.len() {
+        return None;
+    }
     let host = HostEffects {
         say: named(c, "say", data.say.as_ref()),
         sound: named(c, "sound", data.sound.as_ref()),
@@ -193,7 +198,7 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         effect: named(c, "effect", data.effect.as_ref()),
         opens: named(c, "opens", data.opens.as_ref()),
         gives: amounts(c, "gives", &data.gives, |n| n > 0),
-        takes: amounts(c, "takes", &data.takes, |n| n > 0),
+        takes,
         stats: amounts(c, "stats", &data.stats, f32::is_finite),
     };
     Some(Outcome { id: c.record.clone(), needs, adds, removes, noise, host: Arc::new(host) })

@@ -25,7 +25,7 @@
   define(kind: "inv.category", id: "lockpick", value: (rank: 7, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "probe", value: (rank: 8, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "repair", value: (rank: 9, more: [(verb: Drop, label: "inventory-verb-drop")])),
-  define(kind: "inv.category", id: "apparatus", value: (rank: 10, more: [(verb: Drop, label: "inventory-verb-drop")])),
+  define(kind: "inv.category", id: "apparatus", value: (rank: 10, verbs: [(verb: Use, label: "inventory-verb-mix", needs: Some("alchemy.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "misc", value: (rank: 11, more: [(verb: Drop, label: "inventory-verb-drop")])),
   // The miscellaneous items that hold souls (`records/soul_gems.ron`).
   define(kind: "inv.category", id: "soul_gem", value: (rank: 12, verbs: [(verb: Use, label: "inventory-verb-recharge", needs: Some("magic.souls.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
@@ -64,6 +64,8 @@
   define(kind: "ui.feel", id: "inventory.use.ingredient", value: (sound: Some("Swallow"))),
   // Opens a list; what becomes of the gem has its own sounds (`records/soul_gems.ron`).
   define(kind: "ui.feel", id: "inventory.use.soul_gem", value: (sound: Some("Item Misc Up"))),
+  // A tool of the alchemist, taken out to brew with (OpenMW ca5e2576 apps/openmw/mwclass/apparatus.cpp 68-72).
+  define(kind: "ui.feel", id: "inventory.use.apparatus", value: (sound: Some("Item Apparatus Up"))),
   patch(kind: "ui.feel", id: "inventory.drop", set: { "sound": "Item Misc Down" }),
   patch(kind: "ui.feel", id: "inventory.refuse", set: { "sound": "Repair Fail", "volume": 0.6 }),
   define(kind: "ui.feel", id: "inventory.equip.armor.light", value: (sound: Some("Item Armor Light Up"))),

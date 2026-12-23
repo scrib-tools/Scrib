@@ -92,11 +92,11 @@ mod tests {
 
     /// The perception lab (AI47) on the real records: its six guards resolve as NPC actors and
     /// its six street lights as lit `LIGH` placements with a mesh, so each one is a lamp the NPCs'
-    /// light inputs (MA16 `LightHook`) see. Skips (passes) without a Morrowind install.
+    /// light inputs (MA16 `LightHook`) see; its three things to throw (IN36) as items. Skips (passes) without a Morrowind install.
     #[test]
     fn perception_lab_resolves_on_the_install() {
         let (_, level) = find("perception-lab").expect("level parses and validates");
-        assert_eq!((level.actors.len(), level.placed.len()), (6, 6));
+        assert_eq!((level.actors.len(), level.placed.len()), (6, 9), "six guards; six lamps and three things to throw");
         assert!(level.cameras.iter().any(|c| c.name == "hearing"));
         let Ok((install, _)) = MorrowindInstall::detect(None) else {
             eprintln!("no Morrowind install detected; skipping");
@@ -108,8 +108,11 @@ mod tests {
         assert_eq!(guards.len(), 6, "every guard id resolves");
         assert!(guards.iter().all(|g| g.kind == "NPC_" && db.get::<Npc>(&RecordId::new(&g.def.id)).is_some()));
         let placed = actors::resolve_placed(&level, db);
-        assert_eq!(placed.len(), 6, "every placed id resolves");
-        for p in &placed {
+        assert_eq!(placed.len(), 9, "every placed id resolves");
+        let (lamps, things): (Vec<_>, Vec<_>) = placed.iter().partition(|p| &*p.base.kind == "LIGH");
+        assert_eq!((lamps.len(), things.len()), (6, 3));
+        assert!(things.iter().all(|p| &*p.base.kind == "MISC" && p.model.is_some()), "IN36: items with a mesh");
+        for p in lamps {
             assert_eq!((p.class, &*p.base.kind), (PlacementClass::Light, "LIGH"), "{}", p.base.id.as_str());
             assert!(p.model.is_some(), "{}: a lamp with a mesh", p.base.id.as_str());
             let light = db.get::<tes3::esp::Light>(&RecordId::new(p.base.id.as_str())).expect("LIGH record");
@@ -121,7 +124,7 @@ mod tests {
             eprintln!("{}: reach {reach:.1} m at {:?}", p.base.id.as_str(), p.transform.pos);
         }
         let ids: std::collections::HashSet<_> = placed.iter().map(|p| p.id).collect();
-        assert_eq!(ids.len(), 6, "placement ids are distinct");
+        assert_eq!(ids.len(), 9, "placement ids are distinct");
     }
     /// BG-79: where a placed lamp's light ends up in its model. The game moves the light to the
     /// model's `AttachLight` node (`mw_assets::lights::attach_lights`); without one it stays at the

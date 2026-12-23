@@ -72,6 +72,21 @@ pub fn always_hold(p: &Placement) -> bool {
     p.class == PlacementClass::Light
 }
 
+macro_rules! weighed_kinds {
+    ($do:ident) => {
+        $do!(MiscItem, Weapon, Armor, Clothing, Book, Ingredient, Alchemy, Apparatus, Lockpick, Probe, RepairItem, Light)
+    };
+}
+
+/// The weight of the item record `id` in `db`; `None` when it is no item. For one item; the table of all is
+/// [`ItemRecords`].
+pub fn record_weight(db: &RecordDb, id: &RecordId) -> Option<f32> {
+    macro_rules! find {
+        ($($ty:ty),* $(,)?) => { None$(.or_else(|| db.get::<$ty>(id).map(|r| r.data.weight)))* };
+    }
+    weighed_kinds!(find)
+}
+
 /// Item records' weights and the carryable lights: what the runtime needs to
 /// give an item placement its body.
 #[derive(Clone, Debug, Default)]
@@ -90,7 +105,7 @@ impl ItemRecords {
                 }
             )*};
         }
-        collect!(MiscItem, Weapon, Armor, Clothing, Book, Ingredient, Alchemy, Apparatus, Lockpick, Probe, RepairItem, Light);
+        weighed_kinds!(collect);
         Self { weights, carryable: carryable_lights(db).into_iter().collect() }
     }
 
@@ -107,8 +122,13 @@ impl ItemRecords {
     /// `volume` (m³): the placement's scale applies to the volume, not the
     /// record weight.
     pub fn mass(&self, p: &Placement, volume: f32) -> f32 {
+        self.mass_or(p, volume, |_| None)
+    }
+
+    /// [`Self::mass`], where `other` knows the weight of a record that is not in the table (made in play).
+    pub fn mass_or(&self, p: &Placement, volume: f32, other: impl Fn(&RecordId) -> Option<f32>) -> f32 {
         let s = p.transform.scale.abs();
-        item_mass(self.weight(&p.base.id).unwrap_or(0.0), volume * s.x * s.y * s.z)
+        item_mass(self.weight(&p.base.id).or_else(|| other(&p.base.id)).unwrap_or(0.0), volume * s.x * s.y * s.z)
     }
 }
 

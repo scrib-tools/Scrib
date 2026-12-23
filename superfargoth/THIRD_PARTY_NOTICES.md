@@ -122,11 +122,34 @@ SOFTWARE.
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`
   (`Ingredient::use`), `apps/openmw/mwmechanics/spellutil.cpp` (`rollIngredientEffect`) and
-  `apps/openmw/mwmechanics/spellcasting.cpp` (`CastSpell::cast(const ESM::Ingredient*)`).
+  `apps/openmw/mwmechanics/spellcasting.cpp` (`CastSpell::cast(const ESM::Ingredient*)`);
+  gear wear (`mw_rpg_bevy` `wear.rs`): `apps/openmw/mwmechanics/combat.cpp` (`reduceWeaponCondition`, the shield in
+  `blockMeleeAttack`), `files/data-mw/scripts/omw/combat/local.lua` (`applyArmor`) and
+  `files/data/scripts/omw/mechanics/globalcontroller.lua` (`onModifyItemCondition`).
 - Licence: GPL-3.0 (OpenMW: "GNU General Public License version 3"; the full text is the repository's `LICENSE`,
   identical to the GNU GPL v3 at https://www.gnu.org/licenses/gpl-3.0.txt). Holder: the OpenMW contributors.
 - Ported into: `bevyrrowind/crates/mw_effects/src/source.rs` (`map_ingredient`, `ingredient_chance`; the game; behaviour
   and f32 arithmetic in OpenMW's order, one difference in the docs: a 0/0 in `y` is 0).
+
+## OpenMW (alchemy)
+
+- Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
+  `apps/openmw/mwmechanics/alchemy.cpp` (`toKey`, `listEffects`, `applyTools`, `updateEffects`, `addPotion`,
+  `getAlchemyFactor`, `countPotionsToBrew`, `addIngredient`, `knownEffect`, `createSingle`) and
+  `components/esm3/loadingr.cpp` (arguments an effect does not take are cleared).
+- Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_crafting/src/alchemy.rs` (the game; Rust, f32 arithmetic in OpenMW's order, the
+  differences in the file's header).
+
+## OpenMW (spellmaking)
+
+- Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
+  `apps/openmw/mwgui/spellcreationdialog.cpp` (the known effects, a new entry and its limits, the cost and the price,
+  `onBuyButtonClicked`'s refusals) and `apps/openmw/mwmechanics/spellutil.cpp` (`calcEffectCost`, `PlayerSpell`).
+- Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_crafting/src/spellmaking.rs`, `bevyrrowind/crates/mw_effects/src/source.rs` and, the
+  purchase, `bevyrrowind/crates/mw_rpg_bevy/src/dialogue/spellmaking.rs` (the game; Rust, f32 arithmetic in OpenMW's
+  order, the differences in the first file's header).
 
 ## OpenMW (weather ambient by time of day)
 

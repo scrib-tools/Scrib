@@ -41,12 +41,14 @@ mod contacts;
 pub mod physics;
 #[cfg(feature = "settings")]
 pub mod settings;
+mod mood;
 pub mod sound;
 pub mod surf;
 #[cfg(feature = "weather")]
 pub mod weather;
 
 pub use contacts::{ContactAudio, ContactSound, PlaySoundScaled, SlideVoice};
+pub use mood::{Moods, MusicFacts};
 pub use sound::Sound;
 
 /// One-shot voices allowed at once; plays over the budget are dropped (audio.md "Voice budget").
@@ -243,6 +245,7 @@ struct Due;
 
 impl Plugin for SfAudioPlugin {
     fn build(&self, app: &mut App) {
+        mood::add(app);
         app.init_resource::<AudioMixer>()
             .init_resource::<ListenerOutdoors>()
             .init_resource::<AudioVolumes>()
@@ -272,7 +275,7 @@ impl Plugin for SfAudioPlugin {
                     contacts::play_contacts,
                     play_cues,
                     start_emitters,
-                    drive_music,
+                    (mood::choose, drive_music).chain(),
                     duck_buses,
                     fade_voices,
                     log_events,

@@ -290,6 +290,13 @@ pub enum DialogueEffect {
     Learn(RecordId),
     /// Pieces of an item to the context player (negative: taken).
     Item { item: RecordId, count: i64 },
+    /// Brings a quest to a stage, up or down; `finish` ends it. The words that go into the journal are the host's.
+    Stage {
+        quest: RecordId,
+        stage: i32,
+        #[serde(default)]
+        finish: bool,
+    },
 }
 
 impl Rule {

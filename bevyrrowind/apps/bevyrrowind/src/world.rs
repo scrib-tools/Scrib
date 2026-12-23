@@ -3,8 +3,8 @@
 //! generated on demand (`sf_worldgen::tiles::GuideTiles`: the guide's Catmull-Rom surface plus the runtime erosion
 //! filter, band-limited per level, down to 0.5 m), nothing of the content streams in
 //! (`mw_exterior_bevy::worldgen`), the sky, clouds (raised), weather and water are the exterior's. The camera
-//! starts south-east of the guide's summit looking at it; `--camera ex,ey,ez,tx,ty,tz` (heights `+h` above the
-//! generated ground) overrides it.
+//! starts where the folder says a walk starts (`world_walk`), at eye height, else south-east of the guide's summit;
+//! both look at the summit. `--camera ex,ey,ez,tx,ty,tz` (heights `+h` above the generated ground) overrides it.
 //!
 //! Slice G2: the clipmaps fill on the GPU from the provider's field and its CPU tiles only answer height queries
 //! (generated on a small pool of their own, `twin_threads`); `--off gputerrain` is the G1 path (every tile on the
@@ -13,6 +13,9 @@
 //! WG-X4: a guide with `anchors.json` (the same map at 10×, `worldgen-x10`) streams the content's settlements at
 //! their new places: anchor members and what lies inside stamped footprints, moved through the anchor transform
 //! (`world_content`); the rest of the content's exterior references stay out.
+//!
+//! A folder without anchors that carries its own rocks and plants (`scatter/`, `scrib-worldgen world`) streams those
+//! (`world_walk::own_scatter`).
 //!
 //! S3b: a guide carries its own mods (`<guide>/mods/<name>/`, native mod folders such as `worldgen-town`'s): a
 //! town's placements only fit the terrain they were planned and graded on, so they load with that guide only, never
@@ -66,28 +69,22 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         eprintln!("warning: world:{dir}: guide sea level {} m, the game's sea is at 0 m", g.sea_level_m);
     }
     let [sx, sh, sz] = tiles.summit();
-    let [x0, z0, x1, z1] = tiles.extent_m();
     let prm = *tiles.params();
     let lift = CLOUD_BASE_LIFT_M.default_value();
-    let label = format!(
-        "worldgen world: {dir}, {}x{} @ {} m, x {x0:.0}..{x1:.0} m, z {z0:.0}..{z1:.0} m, sea {} m, summit {sh:.0} m at \
-         ({sx:.0}, {sz:.0}); runtime filter {} octaves {}..{} m, max {} m, band {:?} samples/wavelength; clouds +{lift:.0} m; \
-         terrain fill {}",
-        g.w,
-        g.h,
-        g.spacing_m,
-        g.sea_level_m,
-        prm.octaves,
-        prm.wavelength_m,
-        prm.wavelength_m / prm.lacunarity.powi(i32::try_from(prm.octaves).unwrap_or(1) - 1),
-        prm.max_amplitude_m,
-        tiles.settings().band_samples,
-        if gpu { format!("GPU (CPU twin on {} threads)", tiles.settings().twin_threads) } else { "CPU tiles (G1 arm)".into() },
-    );
+    let label = world_label(&tiles, dir, lift, gpu);
     println!("{label}");
     let mut ground = |x: f64, z: f64| f64::from(tiles.height(x, z, 0));
+    // The filter the world is shown with: see `base` below.
+    let shown = tiles.params().with_sharp_scale(WORLDGEN_SHARP.default_value());
+    let anchors = AnchorTransform::read(path).map_err(|e| format!("world:{dir}: {e}"))?;
+    let walk = match anchors {
+        Some(_) => None,
+        None => sf_worldgen::world::scatter::start_m(path).map_err(|e| format!("world:{dir}: world.json: {e}"))?,
+    };
     let (eye, target) = if let Some(raw) = flags.camera.take() {
         crate::parse_exterior_camera(&raw, &mut ground)?
+    } else if let Some([x, y, _]) = walk {
+        crate::world_walk::start_view(&tiles.with_params(shown), [x, y])
     } else {
         let (ex, ez) = (sx + EYE_OFFSET_M[0], sz + EYE_OFFSET_M[1]);
         let eye = glam::DVec3::new(ex, ground(ex, ez).max(0.0) + EYE_HEIGHT_M, ez);
@@ -111,16 +108,18 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let base = with_exterior_layers(tiles, &options.store, &options.manifest, &mw_world::ids::exterior(), dir)?;
     // The shown world starts at the console's `worldgen.sharp` default (0 = sharp operators off, owner 2026-11-22);
     // `base` keeps the full sharp profile, so the live rebuild reaches `worldgen.sharp 1` / `2` as before.
-    let tiles = Arc::new(base.with_params(base.params().with_sharp_scale(WORLDGEN_SHARP.default_value())));
+    let tiles = Arc::new(base.with_params(shown));
     let towns = guide_towns(&mut content.db, path).map_err(|e| format!("world:{dir}: {e}"))?;
     for t in &towns {
         println!("worldgen town: {}: {} placements, {} unresolved bases", t.name, t.placements.len(), t.unresolved);
     }
-    let anchors = AnchorTransform::read(path).map_err(|e| format!("world:{dir}: {e}"))?;
     // RG-P5a: the scatter's library rocks draw from the bake's rock variant libraries, unless `--off rocklibrary`.
     let store = (&options.store, &options.manifest);
     let libs = rock_libraries(&options.perf.off, &options.store, &options.manifest);
-    let mut world_content = anchors.map(|a| moved_content(&content.db, &a, path, &tiles, &towns, store, flora, libs.clone()));
+    let mut world_content = match anchors {
+        Some(a) => Some(moved_content(&content.db, &a, path, &tiles, &towns, store, flora, libs)),
+        None => crate::world_walk::own_scatter(path, tiles.params(), walk.map(|[x, y, _]| [x, y]), &flora, libs),
+    };
     if !towns.is_empty() {
         let c = world_content.get_or_insert_with(Default::default);
         c.extra.extend(towns.into_iter().map(|t| (t.name, t.placements)));
@@ -159,6 +158,28 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         roads,
     });
     mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
+}
+
+/// The start line of [`WorldgenSetup::label`].
+fn world_label(tiles: &GuideTiles, dir: &str, lift: f32, gpu: bool) -> String {
+    let (g, prm) = (tiles.guide(), tiles.params());
+    let [sx, sh, sz] = tiles.summit();
+    let [x0, z0, x1, z1] = tiles.extent_m();
+    format!(
+        "worldgen world: {dir}, {}x{} @ {} m, x {x0:.0}..{x1:.0} m, z {z0:.0}..{z1:.0} m, sea {} m, summit {sh:.0} m at \
+         ({sx:.0}, {sz:.0}); runtime filter {} octaves {}..{} m, max {} m, band {:?} samples/wavelength; clouds +{lift:.0} m; \
+         terrain fill {}",
+        g.w,
+        g.h,
+        g.spacing_m,
+        g.sea_level_m,
+        prm.octaves,
+        prm.wavelength_m,
+        prm.wavelength_m / prm.lacunarity.powi(i32::try_from(prm.octaves).unwrap_or(1) - 1),
+        prm.max_amplitude_m,
+        tiles.settings().band_samples,
+        if gpu { format!("GPU (CPU twin on {} threads)", tiles.settings().twin_threads) } else { "CPU tiles (G1 arm)".into() },
+    )
 }
 
 /// GR-1b: the road ribbons' textures, from the content's road `LTEX` records (`worldgen-site.toml` `[roads]`,
@@ -237,8 +258,8 @@ fn with_exterior_layers(
 }
 
 /// The flora pass's load values, read before the app because the pass runs before it: `--set scatter.budget=<count>`
-/// (WG-X5), `--set scatter.full_radius_m=<m>` (WG-E2p) and `--set scatter.canopy_stems_per_ha_max=<1/ha>` (WG-E2q),
-/// each checked against its declared range and taken out of `set` (load-time values, not app tunables: the app's
+/// (WG-X5), `--set scatter.full_radius_m=<m>` (WG-E2p), `--set scatter.canopy_stems_per_ha_max=<1/ha>` (WG-E2q) and
+/// `--set scatter.start_clear_m=<m>`, each checked against its declared range and taken out of `set` (load-time values, not app tunables: the app's
 /// `--set` check would reject the names); the focus is the start position `eye` in the scatter plane (x east, y north:
 /// `(eye.x, -eye.z)`, the inverse of `flora::placements`).
 fn flora_load_params(set: &mut Vec<String>, eye: glam::DVec3) -> Result<sf_worldgen::scatter::Params, String> {
@@ -247,6 +268,7 @@ fn flora_load_params(set: &mut Vec<String>, eye: glam::DVec3) -> Result<sf_world
         ("scatter.budget", &mut flora.budget),
         ("scatter.full_radius_m", &mut flora.full_radius_m),
         ("scatter.canopy_stems_per_ha_max", &mut flora.canopy_stems_per_ha_max),
+        ("scatter.start_clear_m", &mut flora.start_clear_m),
     ];
     for (name, slot) in slots {
         let prefix = format!("{name}=");
@@ -314,7 +336,7 @@ fn moved_content(
     println!("worldgen anchors: {}", census.line());
     let town_sets: Vec<&[Placement]> = towns.iter().map(|t| t.placements.as_slice()).collect();
     let extra = mw_worldgen::flora::extra(db, &source, &bounds, guide, tiles, &town_sets, flora, libs.as_deref());
-    mw_exterior_bevy::worldgen::WorldgenContent { placements, extra: extra.lists, models: extra.models, rock_libraries: libs }
+    mw_exterior_bevy::worldgen::WorldgenContent { placements, extra: extra.lists, models: extra.models, rock_libraries: libs, ..Default::default() }
 }
 
 /// The bake's rock variant libraries of every built-in class (`rockgen.library`, product subject = class name), logged;

@@ -122,7 +122,7 @@ fn settle(app: &mut App) {
 
 fn travel(app: &mut App, traveler: Entity, to: &WorldspaceId) {
     let to = Location::new(to.clone(), WorldPos::from_f64(DVec3::new(0.0, 1.0, 0.0)));
-    app.world_mut().write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false });
+    app.world_mut().write_message(StartTravel { traveler, to: to.clone(), rotation: Quat::IDENTITY, reload: false, party: false });
     for _ in 0..2000 {
         app.update();
         if app.world_mut().resource_mut::<Messages<TravelArrived>>().drain().any(|a| a.to == to) {

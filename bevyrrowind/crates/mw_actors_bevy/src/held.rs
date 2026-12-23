@@ -17,7 +17,8 @@
 //! - **Equipped by hand.** A character with [`EquippedHeld`] (the player:
 //!   the original never auto-equips it) holds those items
 //!   (`mw_actors::held::equipped`) instead of the record's auto-equip and
-//!   the dark rule; the host draws them with `CharacterReadiness`.
+//!   the dark rule; the host draws them with `CharacterReadiness`. Taken
+//!   off again, the record's own rules are back.
 
 use std::sync::Arc;
 
@@ -276,15 +277,17 @@ fn carry_lights_when_dark(
     cycle: Res<HeldDayCycle>,
     time: Option<Res<sf_sky_bevy::GameClock>>,
     config: Option<Res<sf_sky_bevy::SkyConfig>>,
-    mut characters: Query<(&mut Character, Option<Ref<EquippedHeld>>)>,
+    mut characters: Query<(Entity, &mut Character, Option<Ref<EquippedHeld>>)>,
+    mut let_go: RemovedComponents<EquippedHeld>,
 ) {
     let dark = darkness.forced.unwrap_or_else(|| clock_dark(time.as_deref(), config.as_deref(), cycle.0));
     let changed = darkness.applied != Some(dark);
     if changed {
         darkness.applied = Some(dark);
     }
-    for (mut character, equipped) in &mut characters {
-        if !changed && !character.is_added() && !equipped.as_ref().is_some_and(Ref::is_changed) {
+    let let_go: Vec<Entity> = let_go.read().collect();
+    for (body, mut character, equipped) in &mut characters {
+        if !changed && !character.is_added() && !let_go.contains(&body) && !equipped.as_ref().is_some_and(Ref::is_changed) {
             continue;
         }
         let Character::Record { kind, id, state } = &*character else { continue };
@@ -549,6 +552,31 @@ mod tests {
         assert_eq!(applied(None), Some(true), "vanilla: dark from 19:00");
         // `Sunset Time=21`, `Sunset Duration=2`: night at 23, dark from 22.
         assert_eq!(applied(Some(DayCycle { sunrise: 6.0, night_start: 23.0 })), Some(false), "a later night: no torch at 21:30");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Taken off again, what was equipped by hand leaves the hands, and the record's own look is back.
+    #[test]
+    fn equipped_by_hand_and_taken_off_again() {
+        let dir = std::env::temp_dir().join(format!("mw_actors_bevy_held_off_{}", std::process::id()));
+        let mut db = RecordDb::new();
+        db.register::<tes3::esp::Npc>("NPC_").unwrap();
+        let src = db.add_source("people", &[]);
+        let id = sf_records::RecordId::new("somebody");
+        db.define(src, id.clone(), tes3::esp::Npc { id: "somebody".into(), ..Default::default() }).unwrap();
+        let vfs = Arc::new(sf_vfs::Vfs::builder().build());
+        let content = MwCharacters::new(Arc::new(db), vfs, sf_bake::Store::open(&dir).unwrap(), sf_bake::Manifest::default(), mw_physics::ClothMode::default());
+        let mut app = App::new();
+        app.insert_resource(HeldRules(Arc::new(content))).init_resource::<HeldDarkness>().init_resource::<HeldDayCycle>().add_systems(Update, carry_lights_when_dark);
+        let who = app.world_mut().spawn((Character::record("NPC_", id), EquippedHeld::default())).id();
+        let held = |app: &mut App| {
+            app.update();
+            let Character::Record { state, .. } = app.world().get(who).unwrap() else { unreachable!() };
+            state.held.as_ref().map(Vec::len)
+        };
+        assert_eq!(held(&mut app), Some(0), "nothing in its hands");
+        app.world_mut().entity_mut(who).remove::<EquippedHeld>();
+        assert_eq!(held(&mut app), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

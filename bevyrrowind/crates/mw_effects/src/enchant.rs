@@ -16,7 +16,7 @@ use sf_records::{RecordDb, RecordId};
 use tes3::esp::{Armor, Book, Clothing, EffectRange, EnchantType, Enchanting, EnchantingFlags, GameSetting, GameSettingValue, Weapon};
 
 use crate::mgef::MwEffects;
-use crate::source::{MapNote, MwEffectGmst, MwSource, SourceFlags, cost_from, info_of, map_effects};
+use crate::source::{EffectCostMethod, MapNote, MwEffectGmst, MwSource, SourceFlags, effect_cost_by, info_of, map_effects};
 
 /// When an enchantment acts (`ESM::Enchantment::Type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,7 +107,7 @@ pub fn map_enchantment(fx: &MwEffects, g: &MwEffectGmst, charge: &EnchantGmst, e
             .effects
             .iter()
             .filter_map(|e| Some((info_of(fx, e).ok()?, e)))
-            .map(|(info, e)| cost_from(info, e, *g, 0).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
+            .map(|(info, e)| effect_cost_by(EffectCostMethod::GameEnchantment, info, e, g).max(0.0) * if e.range == EffectRange::OnTarget { 1.5 } else { 1.0 })
             .sum();
         (total, total.round() * charge.of(trigger) as f32)
     } else {

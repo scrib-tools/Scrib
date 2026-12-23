@@ -102,7 +102,7 @@ pub fn request_loots(mut approved: MessageReader<UseApproved>, bodies: Query<&Ch
 }
 
 /// Host side of [`LootRequest`]: a body still dead gets its store (seeded on first search) and opens
-/// ([`ContainerOpened`], never owned: a corpse's things are free).
+/// ([`ContainerOpened`]; a corpse's things are free by the crime rule).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn apply_loots(
     mut commands: Commands,
@@ -134,7 +134,7 @@ pub fn apply_loots(
             }
         }
         info!("search {id}: {stacks} stacks");
-        opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone(), owned: false });
+        opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone() });
     }
 }
 

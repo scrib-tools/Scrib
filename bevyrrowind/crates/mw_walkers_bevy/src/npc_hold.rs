@@ -90,6 +90,8 @@ use sf_coords::WorldTransform;
 use sf_records::RecordId;
 use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
 use sf_ai_bevy::AiErrandSettings;
+use sf_action_bevy::ActionBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
@@ -525,9 +527,13 @@ pub(crate) struct PendingHold {
 #[must_use]
 pub fn walker_view(mover: &Mover) -> WorldTransform {
     let pose = mover.poses().1;
+    eye(pose.position, pose.rotation, &mover.params)
+}
+
+fn eye(feet: sf_coords::WorldPos, facing: bevy_math::Quat, body: &MoverParams) -> WorldTransform {
     WorldTransform {
-        pos: pose.position.offset(bevy_math::Vec3::Y * (crate::sight::EYE_RATIO * mover.params.height)),
-        rotation: pose.rotation * bevy_math::Quat::from_rotation_y(std::f32::consts::PI),
+        pos: feet.offset(bevy_math::Vec3::Y * (crate::sight::EYE_RATIO * body.height)),
+        rotation: facing * bevy_math::Quat::from_rotation_y(std::f32::consts::PI),
         scale: bevy_math::Vec3::ONE,
     }
 }
@@ -539,9 +545,18 @@ fn walker_holder(mover: Option<&Mover>) -> (Holder, TickView, KeepsHome) {
 }
 
 /// Every fixed tick, after the movers: each walker carrier's eye, for the next step's hands (module docs, "Ask").
-pub(crate) fn walker_tick_view(mut walkers: Query<(&Mover, &mut TickView), With<Walker>>) {
+/// One on a lent body ([`LentBody`]) carries on with that.
+#[allow(clippy::type_complexity)]
+pub(crate) fn walker_tick_view(
+    mut walkers: Query<(&Mover, &mut TickView), With<Walker>>,
+    mut lent: Query<(&ActionBody, &mut TickView), (With<Walker>, With<LentBody>, Without<Mover>)>,
+) {
     for (mover, mut view) in &mut walkers {
         view.0 = Some(walker_view(mover));
+    }
+    for (body, mut view) in &mut lent {
+        let pose = body.poses().1;
+        view.0 = Some(eye(pose.position, pose.rotation, &body.params));
     }
 }
 

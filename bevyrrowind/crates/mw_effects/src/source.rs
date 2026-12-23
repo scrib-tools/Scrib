@@ -234,20 +234,37 @@ pub fn map_effects(fx: &MwEffects, effects: &[Effect], self_only: bool, notes: &
     list
 }
 
-/// One entry's cost by `calcEffectCost` with `EffectCostMethod::GameSpell`: magnitudes and
-/// duration at least 1 (1 when the effect has none; an applied-once effect keeps duration 0),
-/// `0.5 (min + max) · 0.1 base · duration + 0.05 area · base`, times `fEffectCostMult`.
-#[must_use]
-pub fn effect_cost(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst) -> f32 {
-    cost_from(info, e, *g, 1)
+/// How [`effect_cost_by`] counts: the methods of `EffectCostMethod` in use so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectCostMethod {
+    /// The content's own spells.
+    GameSpell,
+    /// Spells a player has made: one second more, and an area of at least one foot.
+    PlayerSpell,
+    /// Enchantments: a magnitude of 0 stays 0.
+    GameEnchantment,
 }
 
-/// [`effect_cost`] with magnitudes of at least `floor` (enchantments: 0, [`crate::enchant`]).
+/// [`effect_cost_by`] for the content's own spells.
+#[must_use]
+pub fn effect_cost(info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst) -> f32 {
+    effect_cost_by(EffectCostMethod::GameSpell, info, e, g)
+}
+
+/// One entry's cost by `calcEffectCost`: magnitudes (but an enchantment's) and duration at least 1 (1 when the effect
+/// has none; an applied-once effect keeps duration 0), `0.5 (min + max) · 0.1 base · duration + 0.05 area · base`,
+/// times `fEffectCostMult`.
 #[allow(clippy::cast_precision_loss, reason = "ESM magnitudes, durations and areas are far below 2^24")]
-pub(crate) fn cost_from(info: &MwEffectInfo, e: &Effect, g: MwEffectGmst, floor: u32) -> f32 {
+#[must_use]
+pub fn effect_cost_by(method: EffectCostMethod, info: &MwEffectInfo, e: &Effect, g: &MwEffectGmst) -> f32 {
     let has_magnitude = !info.has(flag::NO_MAGNITUDE);
     let has_duration = !info.has(flag::NO_DURATION);
     let applied_once = info.has(flag::APPLIED_ONCE);
+    let (floor, more_seconds, min_area) = match method {
+        EffectCostMethod::GameSpell => (1, 0, 0),
+        EffectCostMethod::PlayerSpell => (1, 1, 1),
+        EffectCostMethod::GameEnchantment => (0, 0, 0),
+    };
     let (min, max) = if has_magnitude { (e.min_magnitude.max(floor), e.max_magnitude.max(floor)) } else { (1, 1) };
     let mut duration = if has_duration { e.duration } else { 1 };
     if !applied_once {
@@ -256,8 +273,8 @@ pub(crate) fn cost_from(info: &MwEffectInfo, e: &Effect, g: MwEffectGmst, floor:
     let base = info.base_cost;
     let mut x = 0.5 * (u64::from(min) + u64::from(max)) as f32;
     x *= 0.1 * base;
-    x *= duration as f32;
-    x += 0.05 * e.area as f32 * base;
+    x *= (u64::from(duration) + more_seconds) as f32;
+    x += 0.05 * e.area.max(min_area) as f32 * base;
     x * g.effect_cost_mult
 }
 

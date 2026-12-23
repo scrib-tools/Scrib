@@ -245,6 +245,13 @@ fn learn_effect_is_add_topic() {
     assert_eq!(op, Some(mw_rpg::ResultEffect::AddTopic(id("ashlanders"))));
 }
 
+/// A `Stage` effect is the journal's own operation, which knows the entry and what finishes.
+#[test]
+fn stage_effect_is_journal() {
+    let op = super::effect_op(&sf_rpg::rules::DialogueEffect::Stage { quest: id("lost_kettle"), stage: 40, finish: false }, &mw_rpg::NoSheets);
+    assert_eq!(op, Some(mw_rpg::ResultEffect::Journal { quest: id("lost_kettle"), index: 40 }));
+}
+
 /// An `Item` effect gives with a positive count and takes with a negative one.
 #[test]
 fn item_effect_gives_and_takes() {

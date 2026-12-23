@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_app::{App, FixedFirst, FixedUpdate, Plugin};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_time::Time;
@@ -92,6 +93,13 @@ impl StatCommand {
     pub fn new(owner: StatOwner, cause: CauseKind, ops: Vec<StatOp>) -> Self {
         Self { owner, cause, source: None, ops }
     }
+
+    /// The commands no fixed tick has applied yet, in write order (it stands while a screen is open): a save keeps them.
+    #[must_use]
+    pub fn waiting(world: &World) -> Vec<Self> {
+        let (Some(read), Some(all)) = (world.get_resource::<StatCommandsRead>(), world.get_resource::<Messages<Self>>()) else { return Vec::new() };
+        read.0.clone().read(all).cloned().collect()
+    }
 }
 
 /// A sheet change, published in [`StatSystems::Events`].
@@ -122,6 +130,10 @@ impl StatIndex {
     }
 }
 
+/// How far the fixed tick has read the [`StatCommand`]s.
+#[derive(Resource, Default)]
+struct StatCommandsRead(MessageCursor<StatCommand>);
+
 /// The stat sets in `FixedUpdate` (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatSystems {
@@ -143,6 +155,7 @@ impl Plugin for SfStatsPlugin {
         app.init_resource::<StatTick>()
             .init_resource::<StatIndex>()
             .init_resource::<PendingStatEvents>()
+            .init_resource::<StatCommandsRead>()
             .add_message::<StatCommand>()
             .add_message::<StatMessage>()
             .add_observer(index_insert)
@@ -175,23 +188,24 @@ fn advance_tick(mut tick: ResMut<StatTick>) {
     tick.0 = tick.0.wrapping_add(1);
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn apply_commands(
     table: Option<Res<StatTableRes>>,
     rules: Option<Res<StatRules>>,
     tick: Res<StatTick>,
     index: Res<StatIndex>,
-    mut commands: MessageReader<StatCommand>,
+    commands: Res<Messages<StatCommand>>,
+    mut read: ResMut<StatCommandsRead>,
     mut stats: Query<&mut Stats>,
     mut pending: ResMut<PendingStatEvents>,
 ) {
     let (Some(table), Some(rules)) = (table, rules) else {
-        commands.clear();
+        read.0.clear(&commands);
         return;
     };
     let mut lives: HashMap<StatOwner, Life> = HashMap::new();
     let first = pending.0.len();
-    for c in commands.read() {
+    for c in read.0.read(&commands) {
         let Some(mut s) = index.get(c.owner).and_then(|e| stats.get_mut(e).ok()) else {
             warn!("stats: command for {:?}, which has no sheet; dropped", c.owner);
             continue;

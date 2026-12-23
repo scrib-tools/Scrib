@@ -276,18 +276,47 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Reach: `mw_exterior_bevy` `level/known_tests.rs` with a made-up spell and target; the level's own ids (`fireball`, `vodunius nuccius`)
   only on an install (`real_install_the_ranges_spell_flies_and_its_target_lives`). Status: awaiting owner.
 
-### CB-26: The bow (C8b)
+### WR-1: Gear that breaks in a fight (BG-395)
 
-- First `bevyrrowind bake` (the bow's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
-  `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped;
-  townspeople stand 5, 15 and 40 m ahead, a wall 5 m ahead on the right.
+- `bevyrrowind scene level-gear-wear` (10:00, clear, camera `behind`; the scene turns `mw.rules.item_wear` on, it stays off in the game).
+- Built: hits wear your sword, blocked blows your shield, blows you take the piece of armour they meet. At 0 the piece comes off, a message
+  says so, it stays in the bag and cannot be put on again. You start in nearly worn-out iron: sword, tower shield, cuirass, helmet, boots.
+- Do: draw (F), hit the partner until the sword breaks; hold right mouse until the shield breaks; then let it hit you. Open the bag and try to
+  put a broken piece back on. Insert: the wear on / off. Gear that broke stays broken until the next launch.
+- Expect: the sword goes after about 5 hits, the shield after about 3 blocks. A blow meets one of eight places and only three wear armour, so
+  the armour takes longer. Nearly worn-out gear hits and protects like new. There is no smith: the repair is not in this scene.
+- Ask (yes/no): (1) Do you notice at once that a piece broke, and which one? (2) Does it leave your hand or body cleanly, and does the fight go
+  on without a hitch? (3) In the bag, is it clear why it cannot be put on? (4) With the wear off on the panel, does nothing break any more?
+- Reachable (headless, made-up records under the level's ids): `mw_exterior_bevy` `gear_wear_lab_tests` (level, panel, the scene's switch, the
+  gear on and in the hands, ordinary blows break all five, none goes on again); `mw_rpg_bevy` `wear_tests` (the message, the bag's refusal, the
+  switch off). `real_install_the_gear_goes_on_worn_out` needs an install and has not run yet.
+- Not seen by the builder: no window and no Morrowind data on that machine. Status: awaiting owner.
+
+### CB-26: Bow, crossbow and throwing knives (C8b)
+
+- First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
+  `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
+  200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, a wall 5 m ahead on the right.
 - Do: F draws the bow; hold LMB about a second, let go; Tab for first person; shoot at each target and at the wall. Hold RMB to aim, with and without
-  LMB; lock a target (middle mouse) and aim past it with RMB. X casts. Insert: bow on/off, the aiming camera (beside the body, distances, blend, first-person narrowing), arrow drop, launch height, wait of a peaceful target, "Drink" (no key drinks yet), "Fill" (health of the living, magicka).
-- Questions: (1) Does the arrow fly tip first, and does the pose hold still while the button is held? (2) Does the arrow end where the middle of
-  the screen was, near and at 15 m, in both views? (3) Is a full draw clear from the ring in the middle, and do the camera's ways over the shoulder,
-  closer with RMB, and back feel right? (4) Do the drink and the spell cast still look right to their end?
+  LMB; lock a target (middle mouse) and aim past it with RMB. Then Insert, first row ("In hand"): the crossbow (its bolts come with
+  it), click once, hold and let go; the knives, click quickly, hold and let go, also at 15 m. X casts. Insert: shooting on/off, the aiming camera (beside the body, distances, blend, first-person narrowing), drop, launch height, wait of a peaceful target, "Drink" (no key drinks yet), "Fill" (health of the living, magicka).
+- Questions: (1) Bow, crossbow and knives: does what flies end where the middle of the screen was, near and at 15 m, in both views, and does the
+  bow's pose hold still while the button is held? (2) Crossbow: do a click and a held aim both feel right, and is the reload (2.5 s, the ring closing
+  in) the right length? (3) Knives: is the hand empty until the next one is ready, and does a quick click (half strength) against a held throw feel
+  right? (4) Do the camera's ways over the shoulder, closer with RMB, and back feel right, and do the drink and the spell cast still look right?
 - Log: `level: the pack holds ..`; a hit is `shot: <arrow> flies at <n> m/s, drawn to <s>, <d> damage`, then `shot: <arrow> ends: Character(..)`; the
   wall is `ends: World`. `flight: .. flies as a stick` or `.. does not load` = no model. `shot: nothing flies: ..` says why.
-- Not there yet: arrow on the string, an arrow that sticks, sounds. A struck townsperson may fight back; the dead stay dead.
+- Not there yet: arrow on the string, an arrow that sticks, sounds; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
+
+### CB-28: An enemy who shoots (C8e)
+
+- First `bevyrrowind bake` (as CB-26). Then `bevyrrowind scene level-archer` (12:00, clear, camera `start`; the scene turns `mw.combat.ranged.enabled` and
+  `mw.combat.ranged.npc.enabled` on, both stay off in the game). A sparring partner with a bow and 60 arrows stands 15 m ahead, a wall 2 m ahead on the right.
+- Do: stand still for a few arrows; walk and sprint across; step behind the wall; run up to it. F draws your sword. Insert: it shoots on/off, skill,
+  how long it aims at full draw, drop. Nobody dies here, both fill up again.
+- Questions: (1) Do you see in time that it draws, and is there time to dodge? (2) Does its aim feel fair standing and running, and which skill is right?
+  (3) Does the body draw, hold, let go and turn to you believably? (4) Close by it backs off and shoots on: is that the enemy you want for now?
+- Known: it shoots into the wall (no look first), its draw has no sound, no arrow lies on the string. Out of arrows it runs up and swings the bow.
+- Log: `shot: <arrow> flies at <n> m/s`, then `ends: Character(CharacterId(1))`. Reach: `archer_tests.rs` over the real level file.

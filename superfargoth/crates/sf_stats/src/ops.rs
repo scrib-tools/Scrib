@@ -67,6 +67,44 @@ pub enum StatOp {
     RemoveSourceShift(SourceId),
 }
 
+impl StatOp {
+    /// The op with every stat it names put through `to` (a saved op's stats, found again in the table of today). `None`: one
+    /// of them has no counterpart.
+    #[must_use]
+    pub fn map_stats(mut self, to: impl Fn(StatIdx) -> Option<StatIdx>) -> Option<Self> {
+        match &mut self {
+            Self::SetBase { stat, .. }
+            | Self::ModBase { stat, .. }
+            | Self::Damage { stat, .. }
+            | Self::Restore { stat, .. }
+            | Self::CounterSet { stat, .. }
+            | Self::CounterAdd { stat, .. }
+            | Self::PoolAdjust { pool: stat, .. }
+            | Self::PoolSetCurrent { pool: stat, .. }
+            | Self::PoolModMax { pool: stat, .. }
+            | Self::UseSkill { skill: stat, .. }
+            | Self::RaiseSkill { skill: stat, .. }
+            | Self::AddModifier(Modifier { stat, .. })
+            | Self::AddModifierShift(Modifier { stat, .. }) => *stat = to(*stat)?,
+            Self::LevelUp { picks } => {
+                for pick in picks {
+                    *pick = to(*pick)?;
+                }
+            }
+            Self::RemoveSource(_)
+            | Self::RemoveSourceShift(_)
+            | Self::Join { .. }
+            | Self::SetRank { .. }
+            | Self::Expel { .. }
+            | Self::ClearExpelled { .. }
+            | Self::GroupRep { .. }
+            | Self::Rest { .. }
+            | Self::Leave { .. } => {}
+        }
+        Some(self)
+    }
+}
+
 /// Whose sheet (net rule 6: never a singleton, never an `Entity`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum StatOwner {

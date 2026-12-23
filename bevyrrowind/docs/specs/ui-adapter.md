@@ -91,7 +91,7 @@ From `Morrowind.bsa` (checked by listing the archive):
 Framework: `superfargoth/docs/specs/menus.md` and `video.md`; research
 `docs/research/menus-video-art-2026-11-11.md`. The adapter fills the framework hooks:
 
-- **Backdrop** (`MenuBackdropCandidates`, first that exists): `video/menu_background.bik` (OpenMW's name, what menu
+- **Backdrop** (`base/records/backdrops.ron`; the first that is sharp, else drawn, menus.md section 2): `video/menu_background.bik` (OpenMW's name, what menu
   mods ship), then the `[Movies] Options Menu=` file from `Morrowind.ini` (vanilla `mw_menu.bik`, 885 frames,
   640×480, silent: vanilla's own animated menu), then `textures/menu_morrowind.dds` (OpenMW's static fallback),
   then the plain theme background. Videos probe by header, so a mod's other container plugs in once a decoder

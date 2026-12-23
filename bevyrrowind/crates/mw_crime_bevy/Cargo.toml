@@ -71,8 +71,12 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # The reach test (`tests_lock_reach.rs`): the prompt and the E key over real locks, as the game wires them.
 bevy_asset.workspace = true
+# Where a speaker and the player stand (`tests_witness.rs`: a theft to its spoken line).
+bevy_transform.workspace = true
 mw_base.workspace = true
 mw_interaction_bevy.workspace = true
+# `InventoryView`: the open container window (`tests_takes.rs`).
+sf_ui_inventory.workspace = true
 mw_player_bevy.workspace = true
 # Real guards and owned goods (`tests_witness.rs`).
 mw_testkit.workspace = true

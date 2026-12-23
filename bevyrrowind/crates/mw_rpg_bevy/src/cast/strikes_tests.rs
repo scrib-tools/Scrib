@@ -161,6 +161,8 @@ impl Rig {
 
     pub(super) fn hit(&mut self, attacker: Entity, defender: Entity, guard: GuardResult) {
         self.app.world_mut().write_message(HitLanded {
+            raw: 0.0,
+            absorbed: 0.0,
             attacker,
             defender,
             hit: 0,

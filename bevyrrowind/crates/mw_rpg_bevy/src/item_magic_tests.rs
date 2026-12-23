@@ -254,7 +254,7 @@ fn a_container_says_what_its_ring_does() {
     let mut store = CharacterRpg::default();
     let ring = store.loadout.add(RecordId::new(RING), 1, Attrs::new()).unwrap();
     app.world_mut().resource_mut::<Rpg>().state.inventories.insert(CHEST, store);
-    let opened = ContainerOpened { player: PlayerId::HOST, target: PlacementId(CHEST.0), record: RecordId::new("chest"), owned: false };
+    let opened = ContainerOpened { player: PlayerId::HOST, target: PlacementId(CHEST.0), record: RecordId::new("chest") };
     app.world_mut().write_message(opened);
     frames(&mut app);
     let screen = app.world_mut().query_filtered::<Entity, With<ContainerScreen>>().single(app.world()).unwrap();
