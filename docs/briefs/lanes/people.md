@@ -1,2 +1,27 @@
 # Lane `claude/lane-people`
-Your order: `docs/briefs/lane-people/ORDER.md` on the branch `claude/lane-people`. If that file is gone, the lane is done: end at once.
+Your order: `docs/briefs/lane-people/ORDER.md` on the branch `claude/lane-people`, with the rows below BEFORE what is left of it. If that file is gone and the rows below are done, end at once.
+
+# New rows (2026-12-23, 14:35), first: the preparation of the game's data, made fast
+Your six rows are built; the four small repairs left in #24 come after these. A player's first start takes 1156 s on the owner's laptop (`bevyrrowind bake`, 16 threads). The owner: "20 minutes is absolutely bonkers,
+even 10 is wayyy too much. None of that has ever been optimized." Aim: about 2 minutes before one can play, 3 at the very most. It counts for version 1: each row READY for itself, by 2026-12-24 20:00.
+`claude/lane-climb` has the other half (ground, textures, far field, scenes, the order of the steps in `mw_boot_bevy/src/bake.rs`): do not touch those. Read first `docs/wiki/engine/content-pipeline.md`, the wiki pages of
+navigation, physics and water (`docs/wiki/index.md`), and grep `docs/ledger/` for each step.
+
+The causes come from reading the code and one measured log, not from trials: check each in the code first; a wrong one goes into the pull request with what is true. Each row prints its seconds before and after on made-up
+content of a realistic size (`#[ignore = "measurement: ..."]`); the laptop measures the real ones, so never claim a real number. Where products change, the step's `VERSION` goes up and the pull request says what a player would see.
+
+1. **Shapes of falling things, `body.cook` (63 s), with a fault in it.** `sf_physics/src/cook.rs` :43-60 and :268-276: V-HACD at resolution 64 with at most 8 pieces; the library splits four levels deep, up to 16 pieces, and
+   `.take(8)` seems to drop the rest, so some things may lack a part of their collision. Prove it with a made-up concave mesh first. Then: nothing dropped, at most 8 pieces by three levels, resolution 32 if the shape stays within
+   a stated distance of the mesh. Tests: the pieces cover the mesh; a cup, a stool, an arch.
+2. **Walking tiles nobody uses (about 55 s):** the `large` agent (the game keeps only `HUMANOID`, `mw_walkers_bevy/src/nav.rs` about :75) and `nav.coarse` (no reader outside `sf_nav`, `sf_nav_bake`; `nav.md` already plans its deletion).
+   Which agents are prepared becomes data of the game; the kind stays possible.
+3. **Missing walking tiles are built during play** (NV10c in `superfargoth/docs/specs/nav.md`, "Runtime rebuild"): on a worker off the frame, nearest first, saved to disk, never a stall, within a budget of threads and
+   milliseconds (tunables; the budgets in the spec are about six times too low: a tile takes about 23 ms of one thread, not 3.75). Until a tile is there, people use what they use today without it. Then only the start area has to be
+   ready before playing. Tests: the same bytes as the offline bake; a walk into an area without tiles; stopped and gone on.
+4. **The river (359 s):** `sf_water` `flow.rs` `step`, `lu.rs` `finish`, `solve`: about 1000 time steps, a new sparse LU about four times in each, at 0.5 m cells from the first step on. Solve at 2 m, then 1 m, then 0.5 m, and carry levels and speeds
+   over (the spec names it, untried; older numbers: 0.6 s at 2 m, 5.8 s at 1 m). Same equations, same test for being at rest. Reusing the factors as the solve was tried and failed (ledger). Also find out why nearly the same solve took 93 s on 17 December
+   (`docs/ledger/water.md` about :184): suspects are a buffer zeroed at each split of the parallel loop (`for_each_init`) and too many threads for small work.
+5. **The cost of one walking tile (185 s for the whole world):** first time the stages (rasterise, regions, contours, detail mesh) on made-up terrain with buildings. Suspect: the detail mesh, a sample every 0.9 m with 0.1 m error (`build.rs` :31-32). Then:
+   no seabed far below swimming depth (about a third of the tiles), buffers used again, the detail loosened within what feet can hide.
+6. **`items.check` (20 s):** each lying thing is simulated in a world that holds its whole page. A small world of what is near it, and none at all where a cast downwards settles it. The verdict of every thing stays the same on made-up pages.
+Then the four small repairs of #24.
