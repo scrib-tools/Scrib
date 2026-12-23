@@ -1,0 +1,12 @@
+// The sounds of repairs, one's own and a smith's (`ui.feel`; `mw_rpg_bevy/src/self_repair.rs`), SOUN ids of the game's data. From
+// OpenMW ca5e2576 apps/openmw/mwmechanics/repair.cpp 75-107 and apps/openmw/mwgui/repair.cpp 66.
+[
+  define(kind: "ui.feel", id: "self_repair.mended", value: (sound: Some("Repair"))),
+  define(kind: "ui.feel", id: "self_repair.failed", value: (sound: Some("Repair Fail"))),
+  // A smith mended a piece (`service.bought.<service>`, `dialogue/service_list_screen.rs`).
+  define(kind: "ui.feel", id: "service.bought.mw.repair", value: (sound: Some("Repair"))),
+  // A tool is used up and the next one is taken up.
+  define(kind: "ui.feel", id: "self_repair.next_tool", value: (sound: Some("Item Repair Up"))),
+  // Use on a tool in the bag.
+  define(kind: "ui.feel", id: "inventory.use.repair", value: (sound: Some("Item Repair Up"))),
+]

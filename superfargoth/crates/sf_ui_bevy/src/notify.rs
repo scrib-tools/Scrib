@@ -15,6 +15,7 @@
 //! Parts carry `Name`s and [`UiPart`]s for theme sheets; text uses the
 //! [`RichTextTheme`] body face at the player's text scale.
 
+use bevy_picking::Pickable;
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
 use bevy_text::{TextColor, TextLayout, TextSpan};
@@ -26,6 +27,7 @@ use sf_ui::{
     ToastId, ToastQueue,
 };
 
+use crate::hud_layout::{HudPart, HudShaped};
 use crate::nav::{UiDefaultFocus, UiFocusable};
 use crate::reader::UiPart;
 use crate::router::{UiActionEvent, UiHandlesBack, UiScreenRoot};
@@ -109,8 +111,9 @@ fn part(name: &'static str) -> (Name, UiPart) {
     (Name::new(name), UiPart(name))
 }
 
-fn text_font(theme: &RichTextTheme, settings: Option<&UiSettings>) -> bevy_text::TextFont {
-    theme.text_font(&RunStyle::default(), settings.map_or(1.0, |s| s.text_scale))
+/// At its own size: the player's text size comes on top (`text_size.rs`).
+fn text_font(theme: &RichTextTheme) -> bevy_text::TextFont {
+    theme.text_font(&RunStyle::default(), 1.0)
 }
 
 /// Draws the front message box when it changes and keeps its screen open.
@@ -121,7 +124,6 @@ pub(crate) fn sync_message_box(
     config: Res<MessageBoxConfig>,
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
-    settings: Option<Res<UiSettings>>,
     registry: Option<Res<UiRegistryRes>>,
     mut stack: Option<ResMut<ScreenStackRes>>,
     views: Query<(Entity, &MessageBoxView)>,
@@ -156,7 +158,7 @@ pub(crate) fn sync_message_box(
     if views.iter().any(|(_, v)| v.0 == shown.id) {
         return;
     }
-    let font = text_font(&theme, settings.as_deref());
+    let font = text_font(&theme);
     spawn_message_box(&mut commands, shown, &config, &colors, &font);
 }
 
@@ -194,7 +196,7 @@ fn spawn_message_box(
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(16.0),
                 padding: UiRect::all(Val::Px(24.0)),
-                max_width: Val::Px(560.0),
+                max_width: Val::Rem(560.0 / bevy_text::DEFAULT_REM_SIZE_PX),
                 ..Node::default()
             },
             BackgroundColor(colors.toast_background),
@@ -357,23 +359,25 @@ const TOAST_BOTTOM_PERCENT: f32 = 12.0;
 const TOAST_GAP: f32 = 6.0;
 
 /// Raises the toast column above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
-/// down only once no toast is up, so a line being read never drops.
+/// down only once no toast is up, so a line being read never drops. A column the player moved stays there, and a node the
+/// player moved lifts nothing.
 #[allow(clippy::type_complexity)]
 pub(crate) fn lift_toasts(
     toasts: Res<Toasts>,
-    under: Query<(&ComputedNode, &UiGlobalTransform), (With<UnderToasts>, Without<ToastStack>)>,
-    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo), With<ToastStack>>,
+    under: Query<(&ComputedNode, &UiGlobalTransform, Option<&HudShaped>), (With<UnderToasts>, Without<ToastStack>)>,
+    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<ToastStack>>,
 ) {
-    for (mut node, target) in &mut stacks {
+    let moved = |shaped: Option<&HudShaped>| shaped.is_some_and(HudShaped::moved);
+    for (mut node, target, shaped) in &mut stacks {
         let height = target.physical_size().as_vec2().y;
         let scale = target.scale_factor();
-        if height <= 0.0 || scale <= 0.0 {
+        if height <= 0.0 || scale <= 0.0 || moved(shaped) {
             continue;
         }
         let top = under
             .iter()
-            .filter(|(n, _)| n.size().x > 0.0 && n.size().y > 0.0)
-            .map(|(n, at)| (height - (at.translation.y - n.size().y / 2.0)) / scale + TOAST_GAP)
+            .filter(|(n, _, shaped)| n.size().x > 0.0 && n.size().y > 0.0 && !moved(*shaped))
+            .map(|(n, at, _)| (height - (at.translation.y - n.size().y * at.matrix2.y_axis.length() / 2.0)) / scale + TOAST_GAP)
             .fold(0.0_f32, f32::max);
         let base = height / scale * TOAST_BOTTOM_PERCENT / 100.0;
         let lifted = match node.bottom {
@@ -395,7 +399,6 @@ pub(crate) fn sync_toasts(
     toasts: Res<Toasts>,
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
-    settings: Option<Res<UiSettings>>,
     stacks: Query<Entity, With<ToastStack>>,
     mut views: Query<(Entity, &ToastView, &mut BackgroundColor, &Children)>,
     mut texts: Query<(&mut Text, &mut TextColor), Without<TextSpan>>,
@@ -411,6 +414,7 @@ pub(crate) fn sync_toasts(
                 .spawn((
                     part("sf-toasts"),
                     ToastStack,
+                    HudPart::new("hud.toasts"),
                     Node {
                         position_type: PositionType::Absolute,
                         width: Val::Percent(100.0),
@@ -421,6 +425,8 @@ pub(crate) fn sync_toasts(
                         ..Node::default()
                     },
                     GlobalZIndex(TOAST_Z),
+                    // Over every menu, and nothing to press: the menu under it gets the pointer.
+                    Pickable::IGNORE,
                 ))
                 .id()
         });
@@ -438,7 +444,7 @@ pub(crate) fn sync_toasts(
                 }
             }
         }
-        let font = text_font(&theme, settings.as_deref());
+        let font = text_font(&theme);
         for toast in queue.visible() {
             if views.iter().any(|(_, v, ..)| v.0 == toast.id) {
                 continue;
@@ -446,9 +452,11 @@ pub(crate) fn sync_toasts(
             let opacity = toast.opacity(&config);
             commands.spawn((
                 part("sf-toast"),
+                Pickable::IGNORE,
                 ToastView(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
+                    max_width: Val::Vw(92.0),
                     ..Node::default()
                 },
                 BackgroundColor(
@@ -461,6 +469,7 @@ pub(crate) fn sync_toasts(
                     Text::new(toast.label()),
                     font.clone(),
                     TextColor(colors.text.with_alpha(colors.text.alpha() * opacity)),
+                    Pickable::IGNORE,
                 )],
             ));
         }

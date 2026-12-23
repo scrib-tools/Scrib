@@ -86,7 +86,7 @@ struct Onlookers<'w, 's> {
     hostilities: Option<Res<'w, AiHostilities>>,
     directives: Option<Res<'w, AiDirectives>>,
     #[allow(clippy::type_complexity)]
-    people: Query<'w, 's, (&'static AiActor, &'static AiAwareness, Has<perception::AiWatchful>), (Without<Dormant>, Without<Dead>)>,
+    people: Query<'w, 's, (&'static AiActor, &'static AiAwareness, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
 }
 
 impl Onlookers<'_, '_> {
@@ -101,12 +101,12 @@ impl Onlookers<'_, '_> {
     /// however plainly they see: for them, seeing is noticing.
     fn noticed(&self, concerning: bool) -> f32 {
         let window = self.clock.as_ref().zip(self.settings.as_ref()).map(|(c, s)| (c.tick, s.budget.sight_period_ticks(c.tick_s)));
-        self.people.iter().fold(0.0, |most: f32, (actor, meter, watchful)| {
+        self.people.iter().fold(0.0, |most: f32, (actor, meter, watchful, sought)| {
             let hostile = self.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST));
             if !hostile && self.companion(actor.0) {
                 return most;
             }
-            let level = if perception::concerned(watchful, concerning, hostile) {
+            let level = if perception::concerned(watchful, concerning, hostile || perception::seeks(sought, HOST)) {
                 player_detection([&meter.0], HOST_KEY).level
             } else if window.is_some_and(|(tick, period)| seen_recently(&meter.0, HOST, tick, period)) {
                 1.0

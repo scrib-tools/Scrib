@@ -44,7 +44,7 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
   one the sound uses (`StruckMaterial`, `superfargoth/crates/sf_combat_bevy/src/feel.rs`).
 - **Creatures**: the record's blood type, 0 = `flesh`, n = `blood_<n>` (`blood_material`): 1 bone, 2 metal, 3-7 bleed. It changes only
   the effect. A levelled list counts as the creature drawn for it.
-- **Guarded**: the type of the defender's held weapon (`long_blade_1h`, `bow`); bare hands: the body's.
+- **Guarded**: the type of the weapon the defender's body carries, given or its record's own (`defense::weapon_in_hand`; `long_blade_1h`, `bow`); bare hands: the body's.
 
 ### Swings at the world
 
@@ -80,7 +80,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
 - Spells: only the player casts so far. In first person `cast` plays at the body's hand, not the drawn arms'. `hit` ignores the body's size.
-- Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`. An NPC that holds its record's own weapon guards as with bare hands.
+- Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`.
 - World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a
   re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).

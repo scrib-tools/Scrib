@@ -21,7 +21,7 @@ use smallvec::SmallVec;
 use super::*;
 
 const LOFT: PlacementId = PlacementId(43);
-const ME: UserKey = UserKey::Player(PlayerKey(1));
+pub(super) const ME: UserKey = UserKey::Player(PlayerKey(1));
 const TOP: f32 = 3.0;
 
 const RECORDS: &str = r#"[
@@ -52,7 +52,7 @@ impl GroundProbe for Loft {
 
 /// The player's stick and presses, for every tick until changed (a press: one).
 #[derive(Resource, Default)]
-struct Keys(Vec2, Option<ActionClass>);
+pub(super) struct Keys(pub Vec2, pub Option<ActionClass>);
 
 fn keys(mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>) {
     for mut c in &mut bodies {
@@ -70,6 +70,11 @@ fn keys(mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>) {
 struct Told(Vec<LadderStep>);
 
 fn app(z: f32) -> (App, Entity) {
+    rig(RECORDS, "loft_steps", LOFT, z)
+}
+
+/// The object `id` of `records` at the origin and a walking player `z` m from it.
+pub(super) fn rig(records: &str, id: &str, placement: PlacementId, z: f32) -> (App, Entity) {
     let mut app = App::new();
     let slots = SlotTable::new()
         .with("loco.move", SlotInfo::looping())
@@ -80,7 +85,10 @@ fn app(z: f32) -> (App, Entity) {
         .with("air.land.hard", SlotInfo::once(0.5));
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
-    rules.add_ron(&Origin::Mod("test".into()), r#"[(id: "hurt", kind: Forced, category: Forced, slots: ["hurt"])]"#);
+    rules.add_ron(&Origin::Mod("test".into()), r#"[
+        (id: "hurt", kind: Forced, category: Forced, slots: ["hurt"]),
+        (id: "down", kind: Forced, category: Forced, slots: ["hurt"], owner: Physics, exits: [(on: HandBack, to: Rule("loco"))]),
+    ]"#);
     app.add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin, InteractionPlugin, SfActionPlugin::<Loft>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
@@ -92,12 +100,12 @@ fn app(z: f32) -> (App, Entity) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let source = db.add_source("mod", &[]);
-    assert!(apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses").errors.is_empty());
+    assert!(apply_record_file(&mut db, source, records, RecordFormat::Ron).expect("parses").errors.is_empty());
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
-    let facts = ObjectFacts { record: RecordId::new("loft_steps"), model: None, class: TagId::default() };
+    let facts = ObjectFacts { record: RecordId::new(id), model: None, class: TagId::default() };
     let Resolved::Data(def) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else { panic!("a def") };
     let (def, owner) = (Arc::new(def.def.clone()), app.world_mut().spawn_empty().id());
-    app.world_mut().write_message(IndexChange::Insert { placement: LOFT, def, object: Frame::default(), owner, disabled: SmallVec::new() });
+    app.world_mut().write_message(IndexChange::Insert { placement, def, object: Frame::default(), owner, disabled: SmallVec::new() });
     let feet = WorldPos::from_f64(Vec3::new(0.2, if z < 0.0 { TOP } else { 0.0 }, z).as_dvec3());
     let body = ActionBody::new(Locomotion::new(feet, 0.0), MoverParams::default(), WorldPos::ORIGIN);
     let user = InteractionUser { user: ME, actor: PLAYER, priority: 200, tags: SmallVec::new() };
@@ -107,7 +115,7 @@ fn app(z: f32) -> (App, Entity) {
     (app, e)
 }
 
-fn frames(app: &mut App, n: usize) {
+pub(super) fn frames(app: &mut App, n: usize) {
     (0..n).for_each(|_| app.update());
 }
 
@@ -115,7 +123,7 @@ fn use_ladder(app: &mut App, actor: Handle) {
     app.world_mut().write_message(ActivateCommand { user: ME, actor, target: LOFT, verb: Some(TagId::of("scale")), slot: Some(0), priority: 200, tags: SmallVec::new() });
 }
 
-fn feet(app: &App, e: Entity) -> Vec3 {
+pub(super) fn feet(app: &App, e: Entity) -> Vec3 {
     seat::feet_of(app.world().get::<ActionBody>(e).expect("a body"))
 }
 

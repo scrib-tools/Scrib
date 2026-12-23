@@ -1,21 +1,43 @@
 //! What a person at the screen sees in one tick, and what their hands do.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use sf_action::{CharacterId, ClassSet, LockRequest, Tick, ViewDir};
+
+use crate::Screen;
 
 /// What the test player knows this tick. Whoever fills it puts in only what a person could see.
 #[derive(Clone, Debug, Default)]
 pub struct Sight {
+    /// The player's own clock, 60 a second: it goes on while a screen pauses the game.
     pub tick: Tick,
     pub me: Me,
     /// The characters in view, the dead ones too, by id.
     pub seen: Vec<Seen>,
+    pub screen: Screen,
+    /// A key the hands pressed is not up yet, or [`Self::screen`] was read before it was: what stands there is old.
+    pub typing: bool,
+}
+
+/// What a walker looks for: asked only by the verbs that walk, since it costs more than a glance.
+pub trait Eyes {
+    /// From the player's feet to the nearest thing of this name in view (somebody, or something that lies or stands there), world
+    /// axes, m.
+    fn find(&self, name: &str) -> Option<Vec3>;
+    /// How far the player's body could go that way (x, z; a unit vector) before something solid too high to step on, up to `most`, m.
+    fn room(&self, way: Vec2, most: f32) -> f32;
+    /// The corners of the way to a place (from the player's feet, world axes, m), where the game has a map of its ground; `None`: none, or
+    /// no way it knows.
+    fn way(&self, _to: Vec3) -> Option<Vec<Vec3>> {
+        None
+    }
 }
 
 /// The player's own character.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Me {
     pub alive: bool,
+    /// Their feet in the world, m.
+    pub at: DVec3,
     /// Where the view points.
     pub view: ViewDir,
     /// The game has a lock-on.
@@ -44,6 +66,8 @@ pub enum Doing {
     Nothing,
     /// An attack began and has not come yet.
     WindingUp,
+    /// A spell (or another thing that leaves the hand) is being cast and is not out yet.
+    Casting,
     /// The blow can land.
     Striking,
     /// The blow is over, the body not yet free.
@@ -56,7 +80,7 @@ pub enum Doing {
 }
 
 /// What the hands do in one tick: all an input device can do to a character.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hands {
     /// World axes (x, z), length up to 1.
     pub stick: Vec2,
@@ -65,4 +89,26 @@ pub struct Hands {
     /// The buttons that are down.
     pub held: ClassSet,
     pub lock: LockRequest,
+    /// The key that is down, for screens and whatever else hears the devices themselves.
+    pub key: Option<Key>,
+}
+
+/// A key, by what the player's keymap calls it: which one it is on the keyboard is the player's setting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// `<context>.<action>` of the keymap.
+    Action(String),
+    /// The highlight goes that way.
+    To(Way),
+    /// Chooses what is highlighted.
+    Confirm,
+}
+
+/// A direction on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Way {
+    Up,
+    Down,
+    Left,
+    Right,
 }

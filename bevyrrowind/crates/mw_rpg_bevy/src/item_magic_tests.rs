@@ -16,12 +16,16 @@ use tes3::esp::{
 };
 
 use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, open, open_containers, remember, screens, sync_open};
+use crate::cast::bolts::BoltSettings;
+use crate::cast::items::ItemSettings;
 use crate::cast::items_tests::{RING, SCROLL};
+use crate::cast::strikes::StrikeSettings;
 use crate::created::get_or_create;
 use crate::dialogue::Rpg;
 use crate::inventory::ContainerOpened;
 use crate::item_magic::ItemMagic;
 use crate::magic_window::tests::with_a_bag_of;
+use crate::worn::WornSettings;
 
 const SWORD: &str = "made_up_sword";
 const HELM: &str = "made_up_helm";
@@ -61,13 +65,27 @@ fn define(d: &mut RecordDb) {
 
 /// The game's own systems of the screens, over a bag; none of the made-up items in it yet.
 fn playing() -> App {
+    playing_with(define)
+}
+
+/// As [`playing`], over the records of `define`.
+pub(crate) fn playing_with(define: impl FnOnce(&mut RecordDb)) -> App {
     let (mut app, _) = with_a_bag_of(define);
     app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&screens());
     app.add_message::<ContainerOpened>().init_resource::<PcSlots>().init_resource::<CarryMemory>().add_systems(
         bevy_app::Update,
         (open_containers.before(sf_ui_screens::ScreenSystems::Spawn), (sync_open, compare_focus, remember).chain().before(sf_ui_screens::ScreenSystems::Sync)),
     );
+    switch(&mut app, [true; 3]);
     app
+}
+
+/// `magic.items.enabled`, `magic.strikes.enabled`, `magic.worn.enabled`.
+fn switch(app: &mut App, [items, strikes, worn]: [bool; 3]) {
+    let world = app.world_mut();
+    world.get_resource_or_insert_with(ItemSettings::default).enabled = items;
+    world.get_resource_or_insert_with(StrikeSettings::default).enabled = strikes;
+    world.get_resource_or_insert_with(WornSettings::default).enabled = worn;
 }
 
 fn frames(app: &mut App) {
@@ -83,11 +101,11 @@ fn give(app: &mut App, item: &RecordId, charge: Option<f32>) -> StackId {
 }
 
 /// As the inventory action opens it.
-fn open_bag(app: &mut App) -> Entity {
+pub(crate) fn open_bag(app: &mut App) -> Entity {
     app.world_mut()
         .run_system_once(
             |mut commands: Commands, mut stack: ResMut<ScreenStackRes>, registry: Res<UiRegistryRes>, records: CarryRecords, slots: Res<PcSlots>, rpg: Res<Rpg>, memory: Res<CarryMemory>, magic: ItemMagic| {
-                open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic));
+                open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic)));
             },
         )
         .unwrap();
@@ -109,7 +127,8 @@ fn read(app: &mut App, screen: Entity, stack: StackId) -> String {
     now(app)
 }
 
-fn now(app: &mut App) -> String {
+/// What stands under the focused item's name.
+pub(crate) fn now(app: &mut App) -> String {
     let line = app.world_mut().query::<(Entity, &UiPart)>().iter(app.world()).find(|(_, p)| p.0 == "sf-carry-line").expect("the Carry view").0;
     shown(app, line)
 }
@@ -132,6 +151,62 @@ fn every_kind_of_magic_item_says_how_it_is_cast_and_what_it_does() {
     assert!(!plain.is_empty() && !plain.contains('\n'), "no magic, as before: {plain}");
     is(read(&mut app, bag, blade), &plain, &format!("Cast when it strikes, charge 80 / 80\n{STRIKES}"));
     is(read(&mut app, bag, helm), "Light", WORN);
+}
+
+/// Each kind has its own switch, and the open screen follows it, the player on the item.
+#[test]
+fn magic_that_is_switched_off_says_first_that_it_does_nothing_yet() {
+    let mut app = playing();
+    let [ring, scroll, blade, helm, club] = [RING, SCROLL, SWORD, HELM, CLUB].map(|i| give(&mut app, &RecordId::new(i), None));
+    let bag = open_bag(&mut app);
+    let idle = "This does nothing yet.\n";
+    for (stack, how, kind) in [(ring, "Cast when used", 0), (scroll, "Cast once", 0), (blade, "Cast when it strikes", 1), (helm, "Works while worn", 2)] {
+        switch(&mut app, [true; 3]);
+        let on = read(&mut app, bag, stack);
+        assert!(on.contains(how) && !on.contains("nothing yet"), "{on}");
+        let mut only_it_off = [true; 3];
+        only_it_off[kind] = false;
+        switch(&mut app, only_it_off);
+        frames(&mut app);
+        assert_eq!(now(&mut app), on.replace(how, &format!("{idle}{how}")));
+        let mut only_it_on = [false; 3];
+        only_it_on[kind] = true;
+        switch(&mut app, only_it_on);
+        frames(&mut app);
+        assert_eq!(now(&mut app), on);
+    }
+    switch(&mut app, [false; 3]);
+    let plain = read(&mut app, bag, club);
+    assert!(!plain.contains("nothing yet"), "no magic to speak of: {plain}");
+}
+
+/// What only flies at a target does nothing while no bolts fly, cast by hand; a blade's lands on whom it strikes all the same.
+/// An enchanted arrow does nothing: no shot casts what it carries. The open screen follows the switch.
+#[test]
+fn magic_that_nothing_carries_to_its_target_says_that_it_does_nothing_yet() {
+    let mut app = playing();
+    let world = app.world_mut();
+    let flies = |kind| enchanting("", kind, effect(EffectId2::DrainAttribute, EffectRange::OnTarget, (2, 6), 30));
+    let [used, struck] = [EnchantType::CastWhenUsed, EnchantType::CastOnStrike].map(|k| get_or_create(world, "ENCH", "enchantment", &flies(k)).unwrap());
+    let mut arrow = sword("", "strike_e");
+    arrow.data.weapon_type = tes3::esp::WeaponType::Arrow;
+    let ring = ClothingData { clothing_type: ClothingType::Ring, ..ClothingData::default() };
+    let ring = get_or_create(world, "CLOT", "ring", &Clothing { enchanting: used.to_string(), data: ring, ..Clothing::default() }).unwrap();
+    let blade = get_or_create(world, "WEAP", "sword", &sword("", struck.as_str())).unwrap();
+    let arrow = get_or_create(world, "WEAP", "arrow", &arrow).unwrap();
+    let [ring, blade, arrow] = [ring, blade, arrow].map(|i| give(&mut app, &i, None));
+    let bag = open_bag(&mut app);
+    for bolts in [false, true, false] {
+        app.world_mut().get_resource_or_insert_with(BoltSettings::default).enabled = bolts;
+        for (stack, how, idle) in [(ring, "Cast when used", !bolts), (blade, "Cast when it strikes", false), (arrow, "Cast when it strikes", true)] {
+            let text = read(&mut app, bag, stack);
+            assert_eq!((text.contains(how), text.contains("This does nothing yet.\nCast")), (true, idle), "bolts {bolts}: {text}");
+        }
+        read(&mut app, bag, ring);
+        app.world_mut().resource_mut::<BoltSettings>().enabled = !bolts;
+        frames(&mut app);
+        assert_eq!(now(&mut app).contains("nothing yet"), bolts, "the open screen follows");
+    }
 }
 
 /// Two pieces of one record are not alike, and the open screen follows what one gains and loses, the player on it.
@@ -185,8 +260,12 @@ fn a_container_says_what_its_ring_does() {
     let screen = app.world_mut().query_filtered::<Entity, With<ContainerScreen>>().single(app.world()).unwrap();
     app.world_mut().get_mut::<ContainerScreen>(screen).unwrap().view_mut(ContainerSide::Container).set_focus(Some(ring));
     frames(&mut app);
-    let tip = shown(&app, app.world().get::<ContainerParts>(screen).unwrap().tooltip());
-    assert!(tip.contains("Cast when used, charge 50 / 50\n") && tip.contains("7 points"), "{tip}");
+    let tip = |app: &App| shown(app, app.world().get::<ContainerParts>(screen).unwrap().tooltip());
+    let on = tip(&app);
+    assert!(on.contains("Cast when used, charge 50 / 50\n") && on.contains("7 points") && !on.contains("nothing yet"), "{on}");
+    switch(&mut app, [false, true, true]);
+    frames(&mut app);
+    assert!(tip(&app).contains("This does nothing yet.\nCast when used"), "{}", tip(&app));
 }
 
 /// A thing is drawn from the same side in a chest as in the bag: the picture rules see the same item.

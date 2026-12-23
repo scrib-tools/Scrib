@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, PostUpdate, Startup, Update};
 use bevy_asset::io::memory::{Dir, MemoryAssetReader};
 use bevy_asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy_asset::{
@@ -14,13 +14,13 @@ use bevy_ecs::prelude::*;
 use bevy_flair::FlairPlugin;
 use bevy_flair::parser::{CssStyleLoaderErrorMode, CssStyleLoaderSetting};
 use bevy_flair::style::components::{AttributeList, ClassList, Styled};
-use bevy_flair::style::{FlairStylePlugin, StyleSheet};
+use bevy_flair::style::{FlairStylePlugin, StyleSheet, StyleSystems};
 use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
 use sf_ui_bevy::{
-    Device, FallbackFontPlugin, FallbackFonts, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
-    UiStyleRoot,
+    Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
+    UiStyleRoot, UiTextSizeSystems,
 };
 
 use crate::compose::{ComposedSheet, Composition, LayerKind, asset_url};
@@ -110,6 +110,8 @@ impl Plugin for UiCssPlugin {
         }
         app.add_systems(Startup, load_fallback_fonts)
             .add_systems(Update, take_fallback_fonts);
+        // A part the player moved keeps its place whatever a sheet writes.
+        app.configure_sets(PostUpdate, (HudPlaceSystems, UiTextSizeSystems).after(StyleSystems::ApplyComputedProperties));
         app.init_resource::<UiCssSheets>()
             .init_resource::<UiCssReport>()
             .init_resource::<UiCssState>()
@@ -118,7 +120,7 @@ impl Plugin for UiCssPlugin {
             .init_resource::<UiRegistryRes>()
             .add_systems(
                 Update,
-                (compose_root, (attribute_errors, style_roots, apply_classes))
+                (compose_root, attribute_errors, (style_roots, apply_classes))
                     .chain()
                     .in_set(UiCssSystems),
             );
@@ -205,6 +207,9 @@ pub struct UiCssState {
     root_classes: Vec<String>,
     /// Root classes changed since `apply_classes` last ran.
     roots_dirty: bool,
+    /// Root classes changed with the sheet: they go on once it is reloaded. A rule that stops matching before that leaves its
+    /// values on the nodes (flair resets them on a reload, from what still matches).
+    roots_wait: bool,
     input: &'static str,
 }
 
@@ -242,12 +247,16 @@ fn composition(
     } else {
         classes.push(format!("preset-{}", settings.preset.as_str()));
     }
-    if let Some(theme) = registry.0.theme(settings.theme.as_str()) {
+    // The themes it is based on first, then itself; the high contrast sheets after all of them.
+    let chain = registry.0.theme_chain(settings.theme.as_str());
+    for theme in &chain {
         c.theme(Some(theme.owner.as_str()), theme.def.stylesheet.clone());
-        if settings.high_contrast
-            && let Some(path) = theme.def.variants.get(HIGH_CONTRAST_VARIANT)
-        {
-            c.theme(Some(theme.owner.as_str()), path.clone());
+    }
+    if settings.high_contrast {
+        for theme in &chain {
+            if let Some(path) = theme.def.variants.get(HIGH_CONTRAST_VARIANT) {
+                c.theme(Some(theme.owner.as_str()), path.clone());
+            }
         }
     }
     classes.push(format!("theme-{}", settings.theme.as_str()));
@@ -292,15 +301,16 @@ fn compose_root(
     }
     let (composition, classes) = composition(&sheets, &settings, &registry);
     let composed = composition.compose(CONTENT_SOURCE);
+    let same = state.composed.as_ref().is_some_and(|c| c.css == composed.css);
     if state.root_classes != classes {
         state.root_classes = classes;
-        state.roots_dirty = true;
+        if first || same && !state.roots_wait {
+            state.roots_dirty = true;
+        } else {
+            state.roots_wait = true;
+        }
     }
-    if state
-        .composed
-        .as_ref()
-        .is_some_and(|c| c.css == composed.css)
-    {
+    if same {
         return;
     }
     dir.0
@@ -366,9 +376,10 @@ fn take_fallback_fonts(
 fn attribute_errors(
     mut failed: MessageReader<AssetLoadFailedEvent<StyleSheet>>,
     mut events: MessageReader<AssetEvent<StyleSheet>>,
-    state: Res<UiCssState>,
+    mut state: ResMut<UiCssState>,
     mut report: ResMut<UiCssReport>,
 ) {
+    let state = &mut *state;
     let Some(composed) = &state.composed else {
         failed.clear();
         events.clear();
@@ -381,6 +392,13 @@ fn attribute_errors(
         else {
             continue;
         };
+        // Not `LoadedWithDependencies`: flair resets the nodes on `Modified` alone, and the former may still come from the reload
+        // before this one, which would swap the classes too early and leave the old theme's values.
+        let applied = matches!(event, AssetEvent::Added { .. } | AssetEvent::Modified { .. });
+        if applied && state.roots_wait && state.root.as_ref().is_some_and(|h| h.id() == *id) {
+            state.roots_wait = false;
+            state.roots_dirty = true;
+        }
         if let Some((path, _)) = state.probes.iter().find(|(_, h)| h.id() == *id) {
             let before = report.issues.len();
             report.issues.retain(|i| i.path != *path);

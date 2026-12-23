@@ -1,6 +1,6 @@
 # Playtest: a test player inside the game
 
-Status: **PT-1 built, 2026-12-23: `fight` runs headless in the sample and repeats; the other verbs are next.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
+Status: **PT-1 and PT-5 built, PT-3 and PT-4 begun (never run with an install), 2026-12-23: the sample plays its job from the main menu to the medal, headless, and repeats.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
 (the test player on the fixed tick), an adapter in `bevyrrowind/`. Replaces `bevyrrowind/tools/play/*.py` once PT-4 stands.
 
 ## Why
@@ -44,8 +44,8 @@ So the player and its step format are ours; everything under them exists.
 
 ## Design
 
-- **On the fixed tick.** The test player reads the world and writes what a player's input layer writes: `PlayerInput`'s sampler (stick, view,
-  buttons, lock request) for the body, screen requests for the UI. Nothing sleeps. It never writes game state: no teleport, no console,
+- **On the fixed tick**, and on real time while a screen pauses the game. The test player reads the world and writes what a player's input layer
+  writes: `PlayerInput`'s sampler (stick, view, buttons, lock request) for the body, key messages for the screens. Nothing sleeps. It never writes game state: no teleport, no console,
   no health. A step that needs that is marked `setup` and printed as such.
 - **It knows what a person could see:** screens and their words, the focus prompt, characters in view and what they do. A script
   that needs hidden state for a decision is a fault of the script.
@@ -94,18 +94,86 @@ to 2 taken. So the sample's brute is no test of skill: swinging without pause ke
 - `InputTaken` (`sf_action_bevy`) keeps the devices off the player's sampler, else an idle mouse lets go every button each frame. While the player's
   controls are off (dead, a talk), the hands do nothing.
 - Defences: `StepBack` and `Guard`. The sample's player has no guard, so `Guard` is only unit-tested, as is the lock-on. No dodge yet (PT-2).
+- Who casts is seen to cast (`Doing::Casting`) until the spell leaves the hand, and the defence answers it as a blow. `phase_of` (`sf_combat_bevy`) has no word for it and
+  reads it as idle, so foes do not react to a cast.
 - Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
-- The fixed tick stands still under a screen that pauses the game, and so does the runner: `choose` (PT-3, PT-5) needs a second place to run.
+
+## As built (PT-5)
+
+`playtests/job.ron`: new game, the job taken, the brute beaten, the medal paid and seen in the list, a quicksave and its load, the main menu and Continue, Quit and
+Continue in a second app on the same folder. Two runs in about 20 s alone (4-core Linux, headless), the same event for event.
+
+- **A load is proven by what changed after the save:** the stone is picked up, then the quickload takes it off the list and it lies there again; Continue brings
+  the later state. `a_load_that_brings_nothing_back_is_found_out`: with a load that only says "Loaded", the file goes red at that step.
+- One bug of the sample came up, by two runs that parted: the prompt read "Pick up" without a name for one frame, or not, after a thing was taken (`usable.rs`
+  `prompt` and `items.rs` `lay` had no order). Fixed.
+
+- **The player has a clock of their own** (`PlayerTick`, a schedule). The fixed loop stands still while `Time<Virtual>` is paused, the person before it does
+  not. One tick per fixed tick in `FixedPreUpdate`; paused, one per timestep of `Time<Real>` in `PreUpdate`. With `FixedTimesteps(1)` that is one per
+  update either way, so it repeats. Limits, reactions and the log count these ticks, not `ActionTick`.
+- **Keys go in as `KeyboardInput` and `MouseButtonInput` messages**, before Bevy reads the devices: keymap, contexts, router and highlight have their say, and
+  an unbound action is refused before the first tick. `press` takes `Key("<context>.<action>")`, or `Button(Jump)` for what the body does: the body does
+  not hear the first kind (`InputTaken`).
+- **Nothing is decided on an old picture** (`Sight::typing`): after a key, `choose`, `press`, `use` and the game's hours wait until it is up and the screens have been read since.
+  Else, at six ticks a frame, the same key was pressed for a picture that had not changed yet (`the_menus_are_played_at_a_low_frame_rate`).
+- At the end, passed or failed, `InputTaken` goes and no button stays down: the devices are the player's again.
+- `wait_for: Died(..)` counts from the step's beginning, so a death in the very tick the step before ended is not missed.
+- **Screens are read once a frame** (`screen.rs`): the nodes that show, their texts, the buttons of the screen that hears the keys, the highlight. A row scrolled out of
+  its list still counts as seen. `choose` goes where the layout says the row is, and tries the other ways if the highlight does not move.
+- `Says("<key or words>")` holds when a line on the screen contains the words, in upper and lower case as given. `Not(...)` turns any `Expect` round.
+- `save` and `load` are a key and the game's notice; one that still stands from before does not count. Runs whose logs
+  are compared write their saves in the foreground (`SaveConfig.background = false`): a background write, the game's default, ends when the disk is done, not at a
+  tick. `save_load_and_continue_work_with_the_games_own_settings` plays the save, the load and both Continues with the default.
+- `go_to` has no navmesh: straight on, around what a sweep of the body meets within `looks_ahead_m` (skill), by the places the file names (`by`). A dead
+  end is not solved; the limit ends it. A step up is walked, a ramp is gone round.
+- `use` needs `says`: with any prompt it would take whatever lies beside the person.
+- The log also has the words that come up and the steps done. A line with the clock's time in it (the list of saves: "saved 0 min ago") would part two runs;
+  the job does not open that list.
+- Things without an entity in the headless sample (lamp, door) have no name to look for: `At(x, z)`.
+
+## As built (the report and the second run)
+
+- `Play::run(host)` (`sf_playtest_bevy::play`) is the one way to play a file without a window. The host is a closure that builds the app, or a `Host` that
+  can also say that it waits for the disk (`loads`): the player's clock stands still meanwhile, the game's goes on.
+- Outcomes: `Passed`; `Fails` (red twice with one seed: same step, tick and reason); `NotRepeatable` (red, then anything else, a pass too), with the
+  place where the two logs part. A run can hang on nothing: past the sum of its limits it fails with "the player's clock stands still".
+- `<reports>/<name>-<seed>.txt` holds the step as in the file, the reason, tick, position, who is in view and what they do, the screens with their words and
+  rows, the prompt, and the last 10 s of the event log. The other run gets a page of its own (`-again`) only if it failed elsewhere. A page of an older run is removed first.
+- **The game's own log lines are not in it.** Bevy's task pools belong to the process, not to an `App`: a line written in a worker thread does not
+  say whose it is, and tests run side by side. A program that plays one file alone can add its log itself.
+- `start_again` waits until the game has ended itself (Quit writes `AppExit`), then the host builds it anew on the same folders and the steps go on.
+
+## As built (the game's side)
+
+**Nothing here has run in the real game: no install on the building machine.** Proven: the three files parse, every verb takes its arguments, keys are in
+the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
+not been played against any screen.
+
+- A game's verb is a chain of the engine's (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
+  menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.
+- `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
+  walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
+- `HeardAsKeys`: the game reads Use from the keymap's action, not from the player's sampler, so the test player presses its key as well.
+- `dismiss: ["Ok"]` closes message boxes whenever they come up; the step waits meanwhile. A picture in a button in place of its label says the label.
+- `bevyrrowind playtest <name>`: while the world first streams in, the player's clock stands still. Its saves and settings are its own, in
+  `target/playtest/user/<name>/`, emptied before each run; so a name is letters, digits, `_` and `-` only (`plain_name`). Without a window it saves in the foreground, with one
+  as the game does.
+- `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
+  can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
+
+**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m1 does not read the journal (its key
+is not in the keymap). m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+`Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices
 
 - **PT-1** (built) The test player and `fight` in a synthetic level, headless: one fight, the same seed twice, events compared; then 20 seeds, win rate
   printed. Proves the approach or kills it cheaply.
 - **PT-2** The cave duel of `m3.py` on PT-1, and with it the cause of BG-456.
-- **PT-3** `go_to`, `use`, `choose`, `wait_for`; milestone 1 (new game, save, quit, continue) as a file.
+- **PT-3** (its verbs are built with PT-5) Milestone 1 (new game, save, quit, continue) as a file.
 - **PT-4** `talk`, `buy`; milestone 2 (first job) and the rest of milestone 3. The Python scripts go; the BRP smoke test stays.
-- **PT-5** The sample (`sf_sample`) plays its own file without Morrowind: the one that can run on CI. Files that need the install run on the
-  owner's machine.
+- **PT-5** (built) The sample (`sf_sample`) plays its own file without Morrowind: the one
+  that can run on CI. Files that need the install run on the owner's machine.
 - **PT-6** Trial of `bevy_playtest` as a crash hunter on the sample.
 
 ## Co-op

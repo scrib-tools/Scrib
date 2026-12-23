@@ -12,7 +12,7 @@ doctest = false
 [features]
 # Debug draw (nav.md "Debug draw"): tile polygons and recorded paths as immediate-mode gizmos,
 # off until `nav.draw` turns a layer on. Needs the app's gizmo plugin; dev builds only.
-debug = ["dep:bevy_color", "dep:bevy_gizmos"]
+debug = ["dep:bevy_color", "dep:bevy_gizmos", "dep:bevy_math"]
 
 # Minimal Bevy (build-perf.md rules 1, 2 and 6: a thin shell over the Bevy-free sf_nav; the
 # backend is a `dyn NavBackend`, so no navmesh code compiles here).
@@ -23,7 +23,8 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 # The ring's read failures (one warning per tile).
 bevy_log.workspace = true
-# The query service's parallel slices (`ComputeTaskPool::scope`, opt-in); tile reads on the IO pool.
+# The query service's parallel slices (`ComputeTaskPool::scope`, opt-in); tile reads on the IO pool;
+# the link view's reports on the async pool.
 bevy_tasks.workspace = true
 # Fixed timestep delta for the corridor driver (NV8).
 bevy_time = { workspace = true, features = ["std"] }
@@ -56,6 +57,8 @@ sf_world_bevy.workspace = true
 # retained).
 bevy_color = { workspace = true, features = ["std"], optional = true }
 bevy_gizmos = { workspace = true, optional = true }
+# Isometry3d: where a label stands and what it faces.
+bevy_math = { workspace = true, features = ["std"], optional = true }
 workspace-hack.workspace = true
 
 [dev-dependencies]

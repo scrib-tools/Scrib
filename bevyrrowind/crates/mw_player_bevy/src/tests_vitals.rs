@@ -457,6 +457,51 @@ fn changing_armour_changes_the_load_the_poise_and_the_rating_at_once() {
     assert_eq!(plates(&app), 0, "nothing worn, all flesh");
 }
 
+/// Items made in play (here even with their own `id` empty) are in the fight as content is; records replaced under the same id, or gone,
+/// leave nothing of the old ones.
+#[test]
+fn made_items_fight_and_replaced_ones_leave_nothing() {
+    use crate::defense::{DefenseRecords, WornArmour};
+    use sf_character_bevy::Character;
+    use tes3::esp::{Armor, ArmorData, ArmorType, Weapon, WeaponData, WeaponType};
+    let (mut app, player, _) = armed_with_stats();
+    let mut db = RecordDb::new();
+    db.register::<Armor>("ARMO").unwrap();
+    db.register::<Weapon>("WEAP").unwrap();
+    let (base, rules) = (Arc::new(db), mw_actors::equip::EquipRules::from_db(&RecordDb::new()));
+    poise::add(&mut app, Some(base.clone()));
+    hit_feel::add(&mut app, Some(base.clone()));
+    defense::systems(&mut app, DefenseRecords::new(base.clone(), rules, 1.0));
+    let made = |weight: f32, chop_max: u8| {
+        let mut db = RecordDb::over(base.clone());
+        let src = db.add_source("play", &[]);
+        let armour = ArmorData { armor_type: ArmorType::Cuirass, weight, ..Default::default() };
+        db.define(src, RecordId::new("save:armor.0"), Armor { data: armour, ..Default::default() }).unwrap();
+        let blade = WeaponData { weapon_type: WeaponType::LongBladeOneHand, chop_max, ..Default::default() };
+        db.define(src, RecordId::new("save:sword.0"), Weapon { data: blade, ..Default::default() }).unwrap();
+        Arc::new(db)
+    };
+    let mut character = Character::record("NPC_", RecordId::new("player"));
+    let Character::Record { state, .. } = &mut character else { unreachable!() };
+    state.worn = Some(vec![RecordId::new("save:armor.0")]);
+    let model = sf_vfs::VfsPath::new("a.nif").unwrap();
+    state.held = Some(vec![sf_character::HeldItem { item: RecordId::new("save:sword.0"), model, hand: sf_character::Hand::Main, drawn: None, sheathed: None, light: None }]);
+    app.world_mut().spawn((character, ChildOf(player)));
+    let mut with = |records: Arc<RecordDb>| {
+        set_item_records(app.world_mut(), records);
+        frames(&mut app, 3);
+        let w = app.world();
+        let plates = w.get::<sf_combat_bevy::HitMaterial>(player).unwrap().body.iter().filter(|m| **m != sf_combat::feel::FLESH).count();
+        let blade = w.get::<combat::Wielded>(player).unwrap().weapon.clone();
+        let chop = blade.as_ref().map(|id| w.resource::<DefenseRecords>().db().get::<Weapon>(id).unwrap().data.chop_max);
+        (w.get::<poise::WornWeight>(player).unwrap().0, w.get::<WornArmour>(player).unwrap().0.len(), plates, blade.map(|b| b.as_str().to_owned()), chop)
+    };
+    let sword = || Some("save:sword.0".to_owned());
+    assert_eq!(with(made(18.0, 12)), (18.0, 1, 1, sword(), Some(12)));
+    assert_eq!(with(made(9.0, 30)), (9.0, 1, 1, sword(), Some(30)), "another item under the same id");
+    assert_eq!(with(base.clone()), (0.0, 0, 0, None, None), "gone");
+}
+
 /// The rolls' root travel from the last bake, m, at the sheet's root scales.
 #[test]
 #[ignore = "measurement: distance of the rolls and backsteps by load"]

@@ -42,7 +42,7 @@ use crate::inventory::{
 };
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button,
+    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -64,7 +64,7 @@ impl ContainerSide {
         }
     }
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         match self {
             Self::Container => 0,
             Self::Player => 1,
@@ -109,8 +109,8 @@ pub struct ContainerScreen {
     pub owned: bool,
     /// Display names of stats (the catalog's `StatDef` labels, localized).
     pub stat_labels: Vec<(RecordId, String)>,
-    active: ContainerSide,
-    count: Option<(ContainerSide, StackId, QuantityPicker)>,
+    pub(crate) active: ContainerSide,
+    pub(crate) count: Option<(ContainerSide, StackId, QuantityPicker)>,
     held: Option<(ContainerSide, StackId)>,
 }
 
@@ -331,9 +331,9 @@ pub(crate) fn spawn_container(
             padding: UiRect::all(Val::Px(12.0)),
             row_gap: Val::Px(8.0),
             width: Val::Vh(85.0),
-            min_width: Val::Px(920.0),
+            min_width: text_px(920.0),
             height: Val::Vh(50.0),
-            min_height: Val::Px(540.0),
+            min_height: text_px(540.0),
             ..Node::default()
         });
         commands.entity(root).insert((panel_as("sf-container", role::WINDOW, node, &colors), centred));

@@ -31,7 +31,7 @@ use sf_ids::ActorKey;
 use sf_world::{Location, WorldspaceId};
 
 use crate::concern::{Concern, ConcernBoard, ConcernId};
-use crate::sight::{RayKind, RayRequest, RayResult, RaySubject};
+use crate::sight::{PARTIAL_POINTS, RayKind, RayRequest, RayResult, RaySubject};
 
 /// Discovery tunables (`ai.discover.*`, bound in `sf_ai_bevy`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +82,7 @@ pub fn concern_ray(observer: ActorKey, concern: &Concern, eye: WorldPos, cfg: &D
         from: eye,
         to: concern.at.offset(Vec3::Y * cfg.ray_low_m),
         fallback: Some(concern.at.offset(Vec3::Y * cfg.ray_high_m)),
+        partial: [None; PARTIAL_POINTS],
     }
 }
 

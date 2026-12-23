@@ -1,0 +1,30 @@
+// Synthetic test level (docs/specs/test-levels.md, "Map hold"; superfargoth map-in-hand.md H2b, owner check IN-MAP-hold): a plain
+// sheet of a map's size for the player and one for an NPC, each on a small table beside its holder until the kit's switch
+// (`map-hold.kit.ron`) puts both into their hands (use `map.read`, `bevyrrowind/base/records/object_use.ron`: save it and the
+// hold moves). Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint center at the bottom.
+// Open with `bevyrrowind scene level-map-hold`.
+(
+    name: "map-hold",
+    description: "Map hold: the player and an NPC each hold a plain sheet in both hands, up before the body; a switch puts it back on the table",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "both", eye: (0.8, 1.7, 2.6), target: (0.8, 1.1, -1.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+        // In front of the player and to the right, turned back to them: face, hands and the sheet's back show.
+        (name: "reader", at: (1.5, 0.0, -1.8), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+        (name: "player-table", shape: Box(size: (0.7, 0.8, 0.5)), at: (-1.1, 0.0, -0.4), material: Orange),
+        (name: "reader-table", shape: Box(size: (0.7, 0.8, 0.5)), at: (2.6, 0.0, -1.8), material: Orange),
+        (name: "player-sheet", shape: Box(size: (0.60, 0.004, 0.42)), at: (-1.1, 0.8, -0.4), material: White, collide: false, held: Some((use_id: "map.read"))),
+        (name: "reader-sheet", shape: Box(size: (0.60, 0.004, 0.42)), at: (2.6, 0.8, -1.8), material: White, collide: false, held: Some((use_id: "map.read", by: Some("reader")))),
+    ],
+    actors: [
+        // Stands where it is put: no path, no AI.
+        (id: "fargoth", spawn: "reader"),
+    ],
+)

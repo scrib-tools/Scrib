@@ -27,6 +27,7 @@
 //!   lacks it (a dev shortcut; vanilla's console has `AddSpell` for that).
 //!
 //! - **Items** ([`items`]): an item whose enchantment is cast by hand is readied and cast the same way, on its charge.
+//! - **Souls** ([`souls`]): a creature that dies under Soul Trap fills a gem of the caster.
 //! - **Strikes** ([`strikes`]): a landed blow casts what its weapon carries.
 //!
 //! Not yet: breaking Invisibility on a cast (A7), NPC casts (AI).
@@ -43,7 +44,7 @@ use sf_effects_bevy::{
 };
 use sf_records::RecordId;
 use sf_rpg::PlayerId;
-use sf_effects_bevy::sf_effects::{CastQuery, SourceClass};
+use sf_effects_bevy::sf_effects::{CastQuery, EffectKey, SourceClass};
 use sf_effects_bevy::EffectTableRes;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
@@ -56,6 +57,7 @@ pub mod fx;
 pub mod harm;
 pub mod items;
 pub mod readied;
+pub mod souls;
 pub mod strikes;
 
 /// `Spellcast_Success`, the SKIL use kind of a school skill (`components/esm3/loadskil.hpp`).
@@ -74,6 +76,25 @@ pub struct CastRequest {
     pub target: Option<StatOwner>,
 }
 
+/// Effects that are built but switched off in this run. Whoever offers magic says of them what it says of one not built
+/// ([`crate::magic_window`]). The switch of an effect keeps its entry.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct EffectsOff(std::collections::BTreeSet<EffectKey>);
+
+impl EffectsOff {
+    pub(crate) fn has(&self, effect: &EffectKey) -> bool {
+        self.0.contains(effect)
+    }
+
+    pub(crate) fn set(&mut self, effect: EffectKey, off: bool) {
+        if off {
+            self.0.insert(effect);
+        } else {
+            self.0.remove(&effect);
+        }
+    }
+}
+
 /// The request, delivery and reports (on the effects layer: [`crate::effects::add`] calls it).
 pub fn add(app: &mut App) {
     app.add_message::<CastRequest>()
@@ -86,6 +107,7 @@ pub fn add(app: &mut App) {
     harm::add(app);
     items::add(app);
     strikes::add(app);
+    souls::add(app);
     readied::add(app);
 }
 
@@ -131,6 +153,7 @@ pub fn spell_skill_uses(
             class: def.class,
             entries: &def.effects,
             cost: def.cost,
+            pool: None,
             always_succeeds: false,
             cooldown: def.cooldown,
             ready_at: None,
@@ -285,5 +308,7 @@ pub(crate) mod bolt_look_tests;
 mod fx_tests;
 #[cfg(test)]
 mod strikes_tests;
+#[cfg(test)]
+mod souls_tests;
 #[cfg(test)]
 pub(crate) mod items_tests;

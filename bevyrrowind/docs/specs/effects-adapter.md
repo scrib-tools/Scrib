@@ -208,8 +208,8 @@ Cancelled }`. The host latches what it casts at `Start`, casts at `Release`.
 **(c)** C8a projectiles for target spells (now dropped by `deliver_casts`; until then not offered). **(d)** The magic window: built (ui-adapter.md U-P6; `PickSpell`).
 - **Later, on top**: spells as words (`docs/reviews/magic-brainstorm-2026-12-20.html`, ways A then B).
 
-Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Soultrap (with soul
-gems), Corprus, Vampirism, disease transmission on creature hits (`fDiseaseXferChance`; source location to find).
+Later: bolts and area (with projectiles), summons, bound items, Mark/Recall/Interventions, Corprus, Vampirism, disease transmission on creature hits (`fDiseaseXferChance`; source location to find).
+Soultrap: built, off by default (crafting-adapter.md "Soul capture").
 
 ## As built (A1, A2)
 
@@ -318,11 +318,12 @@ player's `DefenseRecords` do not follow records made in play, so such a weapon s
 
 ## As built (A6, what an item says of its magic)
 
-2026-12-22, headless tests through the real screens (`mw_rpg_bevy` `inventory_ui::item_magic_tests`), not run in game. No switch: it only
+2026-12-22, headless tests through the real screens (`mw_rpg_bevy` `inventory_ui::item_magic_tests`), not run in game. No switch of its own: it only
 informs. `mw_rpg_bevy/src/item_magic.rs`: `ItemMagic::over` wraps a window's own catalog, so the bag (Carry and Wear), containers
 and trade say the same: how it is cast, the charge left of full when it keeps one (`charge_of`: on strike, on use), a line per
 effect in the magic window's words (`Page::item`). For every enchanted record, made in play too. A constant one names no time and
-no target (OpenMW `ca5e2576` `mwgui/widgets.cpp` 443). It says what the item is, also while the switch that lets it act is off.
+no target (OpenMW `ca5e2576` `mwgui/widgets.cpp` 443). While the switch of its kind is off (`magic.items.enabled`,
+`magic.strikes.enabled`, `magic.worn.enabled`) the first line says that it does nothing yet, and follows the switch live.
 
 Decided by the agents, owner to confirm: the charge stands with the text as "charge 12 / 80", not as an `inv.stat` number, which
 would be one number without its full; containers and trade show it in their tooltip (`ItemInfo::line`, which it left out before).

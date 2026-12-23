@@ -65,6 +65,7 @@ pub mod held;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
+mod menu_cursor;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod fighter_arms;
@@ -441,6 +442,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     }
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
+    hud::add_layout(app, db.as_deref());
     surface_fx::add::<Physics>(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
@@ -480,6 +482,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 obstacle,
                 controls_active,
                 grab_cursor,
+                menu_cursor::hide_menu_cursor,
             )
                 .chain(),
         )
@@ -511,7 +514,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
 fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
     app.add_systems(
         Update,
-        (guard_fall, await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
+        (fall_guard(), await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
     );
 }
 
@@ -684,6 +687,16 @@ pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Ent
             }),
             CameraAction::Zoom => bind(commands, keymap, Control::Zoom, action, |_, e| {
                 e.insert(SwizzleAxis::YXZ);
+            }),
+            CameraAction::ZoomHold => bind(commands, keymap, Control::ZoomHold, action, plain),
+            // The look stick's vertical axis; the sideways one goes to Y, which a single number drops.
+            CameraAction::ZoomStick => bind(commands, keymap, Control::Look, action, |b, e| {
+                e.insert(DeadZone::default());
+                if matches!(b, Binding::MouseMotion { .. }) {
+                    e.insert(Scale::splat(0.0));
+                } else if !sf_ui_bevy::is_vertical_axis(b) {
+                    e.insert(SwizzleAxis::YXZ);
+                }
             }),
             CameraAction::ToggleView => bind(commands, keymap, Control::ToggleView, action, plain),
             CameraAction::SwapShoulder => {}
@@ -1215,6 +1228,12 @@ fn guard_fall(
     commands.entity(entity).insert(AwaitingGround);
 }
 
+/// [`guard_fall`] in its place: before the fade makes the next worldspace the active one, while the body still stands in
+/// the old one.
+fn fall_guard() -> bevy_ecs::schedule::ScheduleConfigs<bevy_ecs::system::ScheduleSystem> {
+    guard_fall.before(StreamingSystems::Transition)
+}
+
 /// NPCs steer around the player (ORCA obstacle, `walkers.rs`).
 fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody>>) {
     for (body, mut o) in &mut bodies {
@@ -1288,6 +1307,20 @@ struct Activation {
     db: Option<Arc<RecordDb>>,
     /// `iMaxActivateDist`, meters.
     reach_m: f32,
+}
+
+/// The records a fighter's weapon and armour are read from, replaced (items made in play). Not a change to who builds
+/// tables from them: the content is the same.
+pub fn set_item_records(world: &mut World, records: Arc<RecordDb>) {
+    if let Some(mut defense) = world.get_resource_mut::<defense::DefenseRecords>() {
+        defense.bypass_change_detection().db = records.clone();
+    }
+    if let Some(mut feel) = world.get_resource_mut::<hit_feel::HitFeelRecords>() {
+        feel.bypass_change_detection().db = records.clone();
+    }
+    let Some(mut poise) = world.get_resource_mut::<poise::PoiseRecords>() else { return };
+    let old = std::mem::replace(&mut poise.bypass_change_detection().db, records.clone());
+    poise::redress_replaced(world, &old, &records);
 }
 
 /// The records the focus prompt names things from, replaced (records made in play); nothing in a run without records.
@@ -1661,6 +1694,12 @@ pub(crate) fn floor_below(world: &PhysicsWorld, eye: WorldPos, head_room: f32) -
 mod tests;
 #[cfg(test)]
 mod tests_avatar;
+#[cfg(test)]
+mod tests_held;
+#[cfg(test)]
+mod tests_zoom;
+#[cfg(test)]
+mod tests_menu_cursor;
 #[cfg(test)]
 mod tests_body_lab;
 #[cfg(test)]

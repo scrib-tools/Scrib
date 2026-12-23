@@ -41,6 +41,9 @@ dlss = ["bevy/dlss", "sf_sky_bevy/dlss", "mw_environment_bevy/dlss", "mw_devtool
 # CPU time per system: Chrome trace (`TRACE_CHROME=<file>`; `perf trace`), or Tracy.
 # Build into its own profile so the plain profiling exe stays: docs/perf.md.
 trace = ["bevy/trace_chrome"]
+# The same spans without the trace file: `BEVYRROWIND_SYSTEM_TIMES=<file>` sums them per system
+# (`sf_diag_bevy::system_times`, docs/perf.md).
+system-times = ["bevy/trace"]
 tracy = ["bevy/trace_tracy"]
 
 [dependencies]
@@ -87,6 +90,12 @@ mw_world.workspace = true
 mw_worldgen.workspace = true
 # Only for its `debug` feature under `dev` (AI plan + perception gizmos, AI3/AI26); the walkers pull it in.
 sf_ai_bevy.workspace = true
+# `playtest <name>` (playtest.md): the test player, its game verbs, and when the world has streamed in.
+mw_playtest_bevy.workspace = true
+sf_app_bevy.workspace = true
+sf_playtest.workspace = true
+sf_playtest_bevy.workspace = true
+sf_world_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_bake.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
@@ -125,7 +134,6 @@ sf_rpg_ui.workspace = true
 sf_travel_bevy.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_screens.workspace = true
-sf_world_bevy.workspace = true
 tempfile.workspace = true
 # WA-11/WA-12's reachability tests (`src/waterline_reach_tests.rs`): the waterline drive and the lens over the real
 # coast; all four already in the graph through mw_environment_bevy (same entries, no new features).

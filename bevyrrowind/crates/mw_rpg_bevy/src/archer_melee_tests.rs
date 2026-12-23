@@ -25,7 +25,7 @@ impl Rig {
         let mut models = sf_vfs::MemSource::new("models");
         models.insert(&mw_world::model_path(MODEL).unwrap(), b"no model".to_vec()).unwrap();
         let vfs = std::sync::Arc::new(sf_vfs::Vfs::builder().mount(models).build());
-        let db = rig.app.world().resource::<crate::inventory::ItemRecords>().0.clone();
+        let db = rig.app.world().resource::<ItemRecords>().0.clone();
         let store = sf_bake::Store::open(dir.path()).unwrap();
         let content = MwCharacters::new(db, vfs, store, sf_bake::Manifest::default(), mw_physics::ClothMode::default());
         rig.app.init_resource::<bevy_asset::Assets<bevy_pbr::StandardMaterial>>();

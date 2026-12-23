@@ -412,9 +412,9 @@ impl ReplyOffers {
 
     /// One host tick: ends offers that ran out or were walked away from (`Ignored`, with the
     /// `reply.<set>.ignored` cue), and those whose speaker is gone, cannot speak or
-    /// fights the player, or whose player opened a dialogue session (`Cancelled`, no cue). Call it before the tick's
-    /// [`Self::pick`]s: an offer that ends on a tick takes no answer on it.
-    /// The offers left know which options are too far away to pick ([`ReplyOption::too_far`]).
+    /// fights the player, or whose player opened a dialogue session (`Cancelled`, no cue). The offers left know which
+    /// options are too far away to pick ([`ReplyOption::too_far`]). Call it before the tick's [`Self::pick`]s: an offer
+    /// that ends on a tick takes no answer on it.
     pub fn tick(&mut self, now: DialogueTick, host: &dyn ReplyHost, db: &RuleDb, facts: &dyn Facts) -> Vec<ReplyStep> {
         let ReplyParams { leave_m, talk_m, .. } = self.params;
         let mut out = Vec::new();

@@ -6,8 +6,8 @@ use bevy_math::Vec3;
 use sf_action::{ActionClass, CharacterId, Command};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
 use sf_combat::HurtShape;
-use sf_combat::projectile::{End, Launch, MAX_LIVE, ProjectileSpec};
-use sf_controller::{GroundHit, GroundProbe, ProbeQuery, SurfaceId};
+use sf_combat::projectile::{End, Impacts, Launch, MAX_LIVE, ProjectileSpec};
+use sf_controller::{GroundBody, GroundHit, GroundProbe, ProbeQuery, SurfaceId};
 use sf_coords::WorldPos;
 
 use crate::projectile::*;
@@ -20,15 +20,15 @@ const BYSTANDER: CharacterId = CharacterId(3);
 /// 20 m/s along +Z at chest height: a third of a metre a tick.
 const SPEED: f32 = 20.0;
 
-/// The world: a wall across `z`, if any.
+/// The world: a wall across `z`, if any, of a surface, and a body that can move or none.
 #[derive(Resource, Default)]
-struct Wall(Option<f32>);
+struct Wall(Option<f32>, SurfaceId, Option<GroundBody>);
 
 impl GroundProbe for Wall {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
         for (q, o) in queries.iter().zip(out) {
             let from = WorldPos::ORIGIN.delta_f32(q.origin).z;
-            *o = self.0.map(|z| z - from).filter(|d| (0.0..=q.max).contains(d)).map(|d| GroundHit::new(q.origin.offset(q.dir * d), Vec3::NEG_Z, d, SurfaceId::default()));
+            *o = self.0.map(|z| z - from).filter(|d| (0.0..=q.max).contains(d)).map(|d| GroundHit { body: self.2, ..GroundHit::new(q.origin.offset(q.dir * d), Vec3::NEG_Z, d, self.1) });
         }
     }
 }
@@ -63,7 +63,7 @@ fn app() -> App {
 }
 
 fn launch(app: &mut App, token: u64) {
-    let spec = ProjectileSpec { radius: 0.1, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2 };
+    let spec = ProjectileSpec { radius: 0.1, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2, impact: Impacts::default() };
     let from = WorldPos::ORIGIN.offset(Vec3::Y * 1.2);
     app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CASTER, spec, from, vel: Vec3::Z * SPEED, burst_m: 0.0 }));
 }
@@ -134,11 +134,24 @@ fn the_dead_and_the_skipped_are_flown_through() {
 fn a_wall_in_front_of_a_body_stops_it() {
     let mut app = app();
     spawn(&mut app, BYSTANDER, Vec3::Z * 5.0, 0.0);
-    app.insert_resource(Wall(Some(4.0)));
+    app.insert_resource(Wall(Some(4.0), SurfaceId::DEFAULT, None));
     launch(&mut app, 1);
     assert_eq!(fly(&mut app), [(1, End::World, None)]);
     let at = WorldPos::ORIGIN.delta_f32(app.world().resource::<Seen>().ended[0].ended.at);
     assert!((at - Vec3::new(0.0, 1.2, 4.0)).length() < 1e-3, "at the wall: {at}");
+}
+
+/// What stopped it is told on: its surface, and whether it can move.
+#[test]
+fn a_flight_says_what_surface_stopped_it_and_whether_that_moves() {
+    for body in [None, Some(GroundBody(7))] {
+        let mut app = app();
+        app.insert_resource(Wall(Some(4.0), SurfaceId(3), body));
+        launch(&mut app, 1);
+        assert_eq!(fly(&mut app), [(1, End::World, None)]);
+        let ended = app.world().resource::<Seen>().ended[0].ended;
+        assert_eq!((ended.surface, ended.on_mover), (3, body.is_some()));
+    }
 }
 
 #[test]

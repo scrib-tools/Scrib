@@ -165,10 +165,13 @@ pub fn add(app: &mut App, open_at_start: bool) {
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
     crate::rest::add(app);
+    crate::self_repair::add(app);
+    crate::self_repair_screen::add(app);
     crate::reading::add(app);
     crate::level_up::add(app);
     crate::character_sheet::add(app);
     crate::magic_window::add(app);
+    crate::recharge::add(app);
     crate::chargen_screen::add(app);
     crate::place::add(app);
 }
@@ -203,15 +206,18 @@ pub(crate) fn bind_camera_settings(app: &mut App) {
 /// `wear_camera::BodyBones`). `None` when no row is left (the caller keeps its last shot).
 #[must_use]
 pub fn framing_shot(db: &RecordDb, slot: Option<&RecordId>, bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
-    sf_ui_inventory::framings(db, slot).iter().find_map(|f| {
-        let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
-        // The body itself, not the point beside it that puts it on the left.
-        let (from, shown) = match &f.bone {
-            Some(name) => bone(name).map(|at| (at, at))?,
-            None => (Vec3::ZERO, Vec3::Y * aim.y),
-        };
-        Some(StageShot { eye: from + offset, shown, aim: from + aim, fov_deg: f.fov_deg })
-    })
+    sf_ui_inventory::framings(db, slot).iter().find_map(|f| shot_of(f, &bone))
+}
+
+/// The shot of one row; `None` without its bone.
+pub(crate) fn shot_of(f: &sf_ui_inventory::FramingDef, bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
+    let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
+    // The body itself, not the point beside it that puts it on the left.
+    let (from, shown) = match &f.bone {
+        Some(name) => bone(name).map(|at| (at, at))?,
+        None => (Vec3::ZERO, Vec3::Y * aim.y),
+    };
+    Some(StageShot { eye: from + offset, shown, aim: from + aim, fov_deg: f.fov_deg })
 }
 
 /// The player's gold, the footer's money.
@@ -230,12 +236,25 @@ pub(crate) fn screens() -> UiRegistry {
 
 // ============================================================ the catalog
 
+/// `name` of an item whose pieces hold `attrs`: a filled soul gem says whose soul it holds (`OpenMW` `mwclass/misc.cpp`
+/// `getToolTipInfo`).
+pub(crate) fn with_soul(db: &RecordDb, attrs: &Attrs, name: String) -> String {
+    let Some(soul) = mw_rpg::soul_of(attrs) else { return name };
+    let whose = db.get::<tes3::esp::Creature>(soul).map(|c| c.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(soul.as_str());
+    format!("{name} ({whose})")
+}
+
+fn name_soul(db: &RecordDb, stack: &ItemStack, info: ItemInfo) -> ItemInfo {
+    ItemInfo { name: with_soul(db, &stack.attrs, info.name), ..info }
+}
+
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
         // The bag's model and keywords: a chest's cells show the same rendered picture from the same side. Without the
         // numbers and the line, which these windows have no words for.
-        ItemInfo { stats: Vec::new(), line: None, ..carry_info(&self.0, &InventoryData::default(), &stack.item) }
+        let info = ItemInfo { stats: Vec::new(), line: None, ..carry_info(&self.0, &InventoryData::default(), &stack.item) };
+        name_soul(&self.0, stack, info)
     }
 
     fn stats(&self) -> &[StatDef] {
@@ -247,15 +266,16 @@ impl ItemCatalog for ItemRecords {
 /// [`tabs`]), weight, value and icon.
 pub fn item_info(db: &RecordDb, item: &RecordId) -> ItemInfo {
     macro_rules! find {
-        ($($ty:ty => $category:literal),* $(,)?) => {
+        ($($ty:ty => $category:expr),* $(,)?) => {
             $(if let Some(r) = db.get::<$ty>(item) {
                 return info(item, &r.name, &r.icon, $category, r.data.weight, i64::from(r.data.value));
             })*
         };
     }
+    let misc = if mw_rpg::gem_capacity(db, item).is_some() { "soul_gem" } else { "misc" };
     find!(
         Weapon => "weapon", Armor => "armor", Clothing => "clothing", Alchemy => "potion", Ingredient => "ingredient",
-        Book => "book", MiscItem => "misc", Apparatus => "apparatus", Lockpick => "lockpick", Probe => "probe",
+        Book => "book", MiscItem => misc, Apparatus => "apparatus", Lockpick => "lockpick", Probe => "probe",
         RepairItem => "repair", Light => "light",
     );
     info(item, "", "", "misc", 0.0, 0)
@@ -321,7 +341,7 @@ pub struct CarryCatalog<'a> {
 
 impl ItemCatalog for CarryCatalog<'_> {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        let mut info = carry_info(self.db, self.data, &stack.item);
+        let mut info = name_soul(self.db, stack, carry_info(self.db, self.data, &stack.item));
         info.fits = self.equip.map(|e| e.slots_of(&stack.item)).unwrap_or_default();
         if let Some(max) = condition_max(self.db, &stack.item) {
             // The condition as a share of its best, so a dagger and a cuirass read alike.
@@ -626,7 +646,7 @@ fn open_at_start_once(
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
-/// inventory and both container panes; unchanged stacks keep their rows.
+/// inventory and both container panes; unchanged stacks keep their rows until a switch changes what their magic does.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn sync_open(
     rpg: Res<Rpg>,
@@ -638,21 +658,23 @@ pub fn sync_open(
     mut screens: Query<&mut InventoryScreen>,
     mut containers: Query<(&mut ContainerScreen, &OpenContainer)>,
 ) {
-    if !rpg.is_changed() {
+    let switched = magic.switched();
+    if !rpg.is_changed() && !switched {
         return;
     }
+    let sync = if switched { InventoryView::refresh } else { InventoryView::sync };
     let db = live.as_ref().map_or(&*records.0, |l| &*l.0);
     for mut screen in &mut screens {
         let screen = &mut *screen;
         let catalog = CarryCatalog { db, data: &screen.data, equip: equip.as_ref().map(|e| &e.0) };
-        screen.view.sync(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
+        sync(&mut screen.view, &rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.money = gold(&rpg.state.pc);
     }
     let items = magic.over(&*records);
     for (mut screen, open) in &mut containers {
-        screen.player.sync(&rpg.state.pc.loadout, &slots.0, &items);
+        sync(&mut screen.player, &rpg.state.pc.loadout, &slots.0, &items);
         if let Some(store) = rpg.state.inventories.get(&open.key) {
-            screen.container.sync(&store.loadout, &slots.0, &items);
+            sync(&mut screen.container, &store.loadout, &slots.0, &items);
         }
     }
 }
@@ -796,7 +818,7 @@ pub fn host_containers(
 
 #[cfg(test)]
 #[path = "item_magic_tests.rs"]
-mod item_magic_tests;
+pub(crate) mod item_magic_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -905,7 +927,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         shipped_rows(&mut db);
         let data = inventory_data(&db);
         for category in [
-            "weapon", "armor", "clothing", "potion", "ingredient", "book", "misc", "apparatus", "lockpick", "probe", "repair", "light",
+            "weapon", "armor", "clothing", "potion", "ingredient", "book", "misc", "apparatus", "lockpick", "probe", "repair", "light", "soul_gem",
         ] {
             let id = RecordId::new(category);
             assert!(data.category(&id).is_some(), "{category} has a row");
