@@ -436,6 +436,7 @@ fn a_crime_report_is_walked_in_a_hurry_and_then_the_wander_goes_on() {
         }
     }
     let ticks = arrived.expect("the witness never got to the guard");
+    #[allow(clippy::cast_precision_loss)] // a few hundred ticks
     let walked = SPEED * ticks as f32 / HZ as f32;
     assert!(walked < planar(from, guard) - 2.0, "no faster than its walk: {ticks} ticks");
 
