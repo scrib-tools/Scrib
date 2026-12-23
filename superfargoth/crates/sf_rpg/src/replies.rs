@@ -113,6 +113,9 @@ pub struct ReplyOption {
     pub rule: RecordId,
     /// The rule's `line`: the label, resolved by the adapter's text hook.
     pub label: Option<LineRef>,
+    /// A pick is refused now: it opens the dialogue window and the speaker is past `talk_m`
+    /// ([`ReplyOffers::tick`] keeps it).
+    pub too_far: bool,
 }
 
 /// An open offer: data, replicated to its player only.
@@ -334,6 +337,7 @@ impl ReplyOffers {
                 slot: rule.slot.clone().unwrap_or_else(|| rule.id.clone()),
                 rule: rule.id.clone(),
                 label: pick.response.line,
+                too_far: opens_talk(db, pick.rule) && d > p.talk_m,
             });
             rules.push(pick.rule);
         }
@@ -367,8 +371,7 @@ impl ReplyOffers {
             return Err(PickRejected::StaleOffer);
         }
         let i = usize::try_from(value).ok().filter(|&i| i < open.rules.len()).ok_or(PickRejected::NotOffered)?;
-        let talks = db.rule(open.rules[i]).response.then.as_ref().is_some_and(|t| t.concept.as_str() == TALK_OPEN);
-        if talks && host.distance(open.offer.speaker, player).is_none_or(|d| d > self.params.talk_m) {
+        if opens_talk(db, open.rules[i]) && host.distance(open.offer.speaker, player).is_none_or(|d| d > self.params.talk_m) {
             return Err(PickRejected::TooFar);
         }
         let Some(open) = self.open.remove(&player) else { return Err(PickRejected::NoOffer) };
@@ -402,20 +405,27 @@ impl ReplyOffers {
 
     /// One host tick: ends offers that ran out or were walked away from (`Ignored`, with the
     /// `reply.<set>.ignored` cue), and those whose speaker is gone or cannot speak, or whose
-    /// player opened a dialogue session (`Cancelled`, no cue).
+    /// player opened a dialogue session (`Cancelled`, no cue). The offers left know which options
+    /// are too far away to pick ([`ReplyOption::too_far`]).
     pub fn tick(&mut self, now: DialogueTick, host: &dyn ReplyHost, db: &RuleDb, facts: &dyn Facts) -> Vec<ReplyStep> {
-        let leave_m = self.params.leave_m;
+        let ReplyParams { leave_m, talk_m, .. } = self.params;
         let mut out = Vec::new();
         self.open.retain(|_, o| {
             let speaker = o.offer.speaker;
             let player = o.offer.player;
-            let end = match (host.speaker_base(speaker), host.distance(speaker, player)) {
+            let distance = host.distance(speaker, player);
+            let end = match (host.speaker_base(speaker), distance) {
                 (Some(_), Some(_)) if host.session_open(player) || muted(&o.ctx, db, facts) => Some(ReplyEnd::Cancelled),
                 (Some(_), Some(d)) if o.offer.deadline.due(now) || d > leave_m => Some(ReplyEnd::Ignored),
                 (Some(_), Some(_)) => None,
                 _ => Some(ReplyEnd::Cancelled),
             };
-            let Some(end) = end else { return true };
+            let Some(end) = end else {
+                for (option, rule) in o.offer.options.iter_mut().zip(&o.rules) {
+                    option.too_far = opens_talk(db, *rule) && distance.is_none_or(|d| d > talk_m);
+                }
+                return true;
+            };
             let cue = (end == ReplyEnd::Ignored).then(|| {
                 BarkCue::new(speaker, ignored_concept(&o.offer.set), BarkUrgency::Reaction, now)
                     .with(event::REASON, FactValue::Id(o.offer.set.clone()))
@@ -446,6 +456,11 @@ impl ReplyOffers {
     pub fn cancel_player(&mut self, player: PlayerId, now: DialogueTick) -> Option<ReplyResolved> {
         self.open.remove(&player).map(|o| resolved(&o, None, ReplyEnd::Cancelled, now))
     }
+}
+
+/// Picking the rule opens the dialogue window.
+fn opens_talk(db: &RuleDb, rule: RuleIdx) -> bool {
+    db.rule(rule).response.then.as_ref().is_some_and(|t| t.concept.as_str() == TALK_OPEN)
 }
 
 /// `speaker.can_speak` is 0 for the offer's speaker.

@@ -859,7 +859,7 @@ fn a_load_arriving_on_the_body_respawns_a_fresh_one() {
     app.world_mut().entity_mut(dead).insert(sf_death_bevy::Dead);
     app.world_mut().resource_mut::<PlayerMode>().body = Some(dead);
     let camera = app.world_mut().spawn(PlayerCamera::new(dead)).id();
-    let location = sf_world::Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
+    let location = Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
     // A door travel arriving on the corpse (the player died during its fade-out) is no load: no respawn.
     app.world_mut().write_message(TravelArrived { traveler: camera, to: location.clone(), rotation: Quat::IDENTITY, reload: false });
     app.update();
