@@ -1724,7 +1724,7 @@ pub(super) mod tests {
         let mut rpg = Rpg::new(Arc::new(db)).unwrap();
         assert!(rpg.add_actor(PEDDLER, &id("peddler"), "Balmora"));
 
-        rpg.apply_item_command(RpgCommand::AddItem { holder: Holder::Actor(PEDDLER), item: id("misc_bottle"), count: 1, attrs: Attrs::new() }).unwrap();
+        rpg.apply_item_command(RpgCommand::AddItem { holder: Holder::Actor(PEDDLER), item: id("misc_bottle"), count: 1, attrs: Attrs::new() }, &NoSheets).unwrap();
         let bartered = rpg.state.inventories.remove(&PEDDLER).expect("its store");
         let records = rpg.content.records.clone();
         let searched = body_store(&mut rpg.state, &records, PEDDLER, NPC_KIND, &id("peddler"));

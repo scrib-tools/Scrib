@@ -590,7 +590,7 @@ mod tests {
         db.register::<LeveledCreature>("LEVC").unwrap();
         db.register::<Weapon>("WEAP").unwrap();
         let src = db.add_source("creatures", &[]);
-        let id = sf_records::RecordId::new;
+        let id = RecordId::new;
         let zorp = Creature { id: "zorp".into(), creature_flags: CreatureFlags::WEAPON_AND_SHIELD, inventory: vec![(1, tes3::esp::FixedString("flat_stick".into()))], ..Default::default() };
         db.define(src, id("zorp"), zorp).unwrap();
         db.define(src, id("zorps"), LeveledCreature { id: "zorps".into(), creatures: vec![("zorp".into(), 1)], ..Default::default() }).unwrap();

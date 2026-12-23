@@ -489,9 +489,7 @@ fn spawn(
         // to match); `PhysicsBody` writes its pose back to the entity.
         if let (Some(mass), Shape::Box { size }, Some(physics)) = (object.dynamic, &object.shape, physics.as_deref_mut()) {
             let center = at.offset(Vec3::Y * 0.5 * size.y);
-            for p in &mut data.positions {
-                p[1] -= 0.5 * size.y;
-            }
+            data.positions.iter_mut().for_each(|p| p[1] -= 0.5 * size.y);
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
