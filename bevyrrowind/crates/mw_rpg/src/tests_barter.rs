@@ -271,7 +271,7 @@ fn stock_sources_merchant_first_then_owned() {
 
 fn quote(rules: &MwServiceRules<'_, Host>, base: &str, side: Side, item: &str, attrs: &Attrs, count: u32) -> i64 {
     let item = id(item);
-    let line = QuoteLine { side, source: Holder::Actor(MERCHANT), item: &item, attrs, count };
+    let line = QuoteLine { side, source: Holder::Actor(MERCHANT), item: &item, attrs, count, before: 0 };
     rules.quote(&ctx(base), &line)
 }
 

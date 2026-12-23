@@ -13,7 +13,7 @@ use tes3::esp::{
 };
 
 use crate::equip::{self, EquipRules, EquipSlot};
-use crate::{MwActors, PartModel, part_id, wearable_id};
+use crate::{MwActors, PartModel, part_id, person, wearable_id};
 
 fn body(db: &mut RecordDb, src: sf_records::SourceId, id: &str, race: &str, part: M, female: bool, kind: BodypartType) {
     let flags = if female { BodypartFlags::FEMALE } else { BodypartFlags::empty() };
@@ -338,4 +338,27 @@ fn part_slots_map_onto_first_person_roles() {
     assert_eq!(a.view_role(slot("body")), Body);
     assert_eq!(a.view_role(slot("face")), Head, "no part slot fills `face`: the region default");
     assert_eq!(view_role(prt::L_PAULDRON), Arms);
+}
+
+/// A person made in a creation screen: the picked head on the body, the hair gone under a helmet as for anyone.
+#[test]
+fn a_picked_head_and_hair_are_worn_and_a_helmet_hides_them() {
+    let mut db = content();
+    let src = db.add_source("more", &[]);
+    body(&mut db, src, "z_other_head", "Dark Elf", M::Head, false, BodypartType::Skin);
+    body(&mut db, src, "z_other_hair", "Dark Elf", M::Hair, false, BodypartType::Skin);
+    let id = |s: &str| RecordId::new(s);
+    let person = person(&db, &id("Dark Elf"), false, Some(&id("z_other_head")), Some(&id("z_other_hair")));
+    let a = MwActors::with_probe(Arc::new(db), Arc::new(Vfs::builder().build()), Box::new(|_| Some(PartModel::new(true))));
+    let parts = |worn: &[&str]| {
+        let state = CharacterState { worn: Some(worn.iter().map(|w| id(w)).collect()), held: None, person: Some(person.clone()) };
+        let outfit = resolve_recipe(&a, a.slots(), &a.recipe("NPC_", &id("guard"), &state).unwrap(), View::ThirdPerson).unwrap();
+        outfit.parts.iter().map(|(_, p)| p.as_str().to_owned()).collect::<Vec<_>>()
+    };
+    let count = |parts: &[String], what: &str| parts.iter().filter(|p| p.contains(what)).count();
+    let bare = parts(&[]);
+    assert_eq!((count(&bare, "z_other_head"), count(&bare, "z_other_hair")), (1, 1), "{bare:?}");
+    assert_eq!(count(&bare, "b_dark elf_h"), 0, "{bare:?}");
+    let helmed = parts(&["helm"]);
+    assert_eq!((count(&helmed, "z_other_hair"), count(&helmed, "a_helm")), (0, 1), "{helmed:?}");
 }

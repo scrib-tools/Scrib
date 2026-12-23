@@ -213,6 +213,13 @@ holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues
 furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
 over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
 
+## Map hold (built, map-in-hand.md H2b, 2026-12-22)
+
+`levels/map-hold.ron`, scene `level-map-hold`, visual check IN-MAP-hold. The player at `start` and Fargoth (no AI, he stands) facing
+them, a white 0.60 x 0.004 x 0.42 m sheet on a small table beside each. A sheet is a level box with `held: Some((use_id: "map.read", by: ..))`,
+no collider and no body. Kit `map-hold.kit.ron` (`level/held.rs`): the switch `hold` starts each sheet's use on its holder and stops it;
+two sliders for the hands' reach and let-go times. Reachable: `level/held_tests.rs`.
+
 ## Pose lab (built, pose slots, 2026-12-07)
 
 `levels/pose-lab.ron`, scene `level-pose-lab` (noon, clear, camera `row`, player at `start` facing the row), visual

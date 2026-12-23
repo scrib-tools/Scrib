@@ -512,12 +512,13 @@ impl Rpg {
             g: &self.script_locals,
             sheets,
         };
-        let rules = MwServiceRules::new(
+        let mut rules = MwServiceRules::new(
             &self.content.records,
             &self.content.gmst,
             &self.content.bound,
             &v,
         );
+        rules.stolen = self.stolen_vet.as_deref();
         let env = TradeEnv {
             ctx: &ctx,
             rules: &rules,
@@ -751,7 +752,7 @@ impl Rpg {
                 &self.content.bound,
                 &v,
             );
-            // Crime LW-WIRE: the stolen-goods veto at Accept.
+            // Crime LW-WIRE: the stolen-goods veto at Accept, a fence's price at every quote.
             rules.stolen = self.stolen_vet.as_deref();
             let env = TradeEnv {
                 ctx,
@@ -817,15 +818,14 @@ impl Rpg {
             }
             Err(TradeRefusal::Vetoed(veto)) => {
                 self.note_vetoed(id, &veto, sheets);
-                self.sessions.close(id);
                 self.apply_service_effects(talk, ctx, veto.effects, sheets);
             }
             Err(e) => debug!("services: {request:?} refused: {e}"),
         }
     }
 
-    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), before its
-    /// session closes.
+    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), then the end of
+    /// its session if the veto ends the trade.
     fn note_vetoed(&mut self, id: SessionId, veto: &DealVeto, sheets: &dyn MwSheets) {
         let v = View {
             c: &self.content,
@@ -835,6 +835,9 @@ impl Rpg {
         };
         if let Some(session) = self.sessions.get(id) {
             self.vetoed_sales.push(SaleVetoed::of(session, &v, veto));
+        }
+        if veto.closes {
+            self.sessions.close(id);
         }
     }
 
@@ -1745,16 +1748,10 @@ pub(super) mod tests {
     struct VetoAll;
 
     impl mw_rpg::StolenVet for VetoAll {
-        fn vet(
-            &self,
-            _: PlayerId,
-            _: ActorKey,
-            _: Option<&RecordId>,
-            _: &[TradeLine],
-            _: &dyn Fn(&RecordId) -> u32,
-        ) -> Result<(), DealVeto> {
+        fn vet(&self, _: &mw_rpg::StolenSale<'_>, _: &[TradeLine]) -> Result<(), DealVeto> {
             Err(DealVeto {
                 reason: LabelRef(id("crime.stolen.confiscate")),
+                closes: true,
                 effects: Vec::new(),
             })
         }

@@ -12,6 +12,8 @@
 //! - **Events out** ([`trade_events`]): `TradeQuoted`, `TradeRefused`, `TradeDone` and
 //!   `PurseRestocked` feed the view (`TradeView::apply_event`); both panes re-sync and are
 //!   re-priced when the RPG state changes (staging, a settled deal, a script).
+//! - **Vetoes** ([`tell_vetoes`]): the reason's Fluent text (its label with `-` for `.`) shows on the deal bar, and the
+//!   offer stays; a veto that ends the trade (stolen goods back at their owner) shows it as a toast, the bar being gone.
 //! - **Close**: an accepted deal closes the session (`OpenMW` `TradeWindow::onOfferButtonClicked`
 //!   closes the barter window, `apps/openmw/mwgui/tradewindow.cpp`, commit
 //!   `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`), so `TradeDone` closes the screen back to the
@@ -25,15 +27,15 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use sf_rpg::service::{ServiceEventKind, ServiceShape, SessionId};
+use sf_rpg::service::{ServiceEventKind, ServiceShape, SessionId, TradeRefusal};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::{TradePane, TradeView};
 use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::ItemCatalog;
-use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{
-    DialogueScreen, ScreenSystems, ServiceIntent, ServiceScreenEvent, TradeScreen,
+    DialogueScreen, ScreenSystems, ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeScreen,
 };
 
 use super::services::{ServiceEventMessage, TradeQuotes, send_service_events, trade_config};
@@ -62,7 +64,7 @@ pub fn add(app: &mut App) {
                 .after(ScreenSystems::Input)
                 .after(host_dialogue)
                 .before(send_service_events),
-            (trade_events, close_trade)
+            (tell_vetoes, trade_events, close_trade)
                 .chain()
                 .after(send_service_events),
         ),
@@ -238,6 +240,28 @@ fn trade_events(
     if changed {
         for (mut screen, open) in &mut screens {
             refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick);
+        }
+    }
+}
+
+/// Why the provider vetoed the host player's deal, in the player's language (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn tell_vetoes(
+    mut events: MessageReader<ServiceEventMessage>,
+    localizer: Option<Res<UiLocalizer>>,
+    mut labels: Option<ResMut<ServiceLabels>>,
+    mut toasts: Option<ResMut<Toasts>>,
+) {
+    for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
+        let ServiceEventKind::TradeRefused { reason: TradeRefusal::Vetoed(veto), .. } = &event.kind else { continue };
+        let key = veto.reason.0.as_str().replace('.', "-");
+        let text = localizer.as_ref().map_or_else(|| key.clone(), |l| l.0.format(&key, None).into_owned());
+        info!("trade: {:?} refuses the deal ({})", event.provider, veto.reason.0.as_str());
+        if let Some(toasts) = toasts.as_mut().filter(|_| veto.closes) {
+            toasts.push(text.clone());
+        }
+        if let Some(labels) = labels.as_mut() {
+            labels.texts.insert(veto.reason.0.clone(), text);
         }
     }
 }
@@ -423,6 +447,58 @@ mod tests {
                 .iter()
                 .all(|r| r.blocked.is_none())
         );
+    }
+
+    /// A crime host stand-in: the spoon is stolen, from this merchant when `.0`.
+    struct SpoonIsStolen(bool);
+
+    impl mw_rpg::StolenVet for SpoonIsStolen {
+        fn vet(&self, _: &mw_rpg::StolenSale<'_>, lines: &[sf_rpg::service::TradeLine]) -> Result<(), sf_rpg::service::DealVeto> {
+            if !lines.iter().any(|l| l.item.as_str() == "misc_spoon") {
+                return Ok(());
+            }
+            let reason = if self.0 { "crime.stolen.confiscate" } else { "crime.stolen.refuse" };
+            let reason = sf_rpg::service::LabelRef(RecordId::new(reason));
+            Err(sf_rpg::service::DealVeto { reason, closes: self.0, effects: Vec::new() })
+        }
+    }
+
+    /// BG-144: a refused stolen piece keeps the window, the offer and says why in the shipped words; with the piece
+    /// taken out the rest of the deal goes through. Its owner's veto ends the trade and says why over the dialogue.
+    #[test]
+    fn a_stolen_piece_is_refused_with_its_reason_and_the_deal_goes_on_without_it() {
+        for confiscate in [false, true] {
+            let (mut app, dialogue) = app();
+            let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+            let path = "l10n/en/bevyrrowind.ftl";
+            let source = sf_ui::L10nSource { mod_id: "game".into(), locale: en.clone(), path: path.into(), text: mw_base::GAME.text(path) };
+            let (l, _) = sf_ui::Localizer::build(&[en], &[source], false);
+            app.insert_resource(UiLocalizer(l)).init_resource::<ServiceLabels>().init_resource::<Toasts>();
+            app.world_mut().resource_mut::<Rpg>().stolen_vet = Some(Arc::new(SpoonIsStolen(confiscate)));
+            let (screen, OpenTrade { session, .. }) = open_trade(&mut app, dialogue);
+            let (bottle, spoon) = (stack(&app, SELLER, "misc_bottle"), stack(&app, PLAYER, "misc_spoon"));
+            for (side, source, stack) in [(Side::Buy, SELLER, bottle), (Side::Sell, PLAYER, spoon)] {
+                request(&mut app, screen, ServiceRequest::Stage { session, side, source, stack, count: 1 });
+            }
+            request(&mut app, screen, ServiceRequest::Accept { session });
+            let key = RecordId::new(if confiscate { "crime.stolen.confiscate" } else { "crime.stolen.refuse" });
+            let text = app.world().resource::<ServiceLabels>().text(&key);
+            assert!(text.contains("stolen") && text.contains(' '), "the shipped words, not a key: {text}");
+            let toasts = app.world().resource::<Toasts>().queue().visible().iter().filter(|t| t.text == text).count();
+            assert_eq!(toasts, usize::from(confiscate));
+            let have = |app: &App| [GOLD, "misc_bottle", "misc_spoon"].map(|i| count(app.world().resource::<Rpg>(), PLAYER, i));
+            assert_eq!(have(&app), [100, 0, 1], "nothing moved");
+            if confiscate {
+                app.update();
+                assert!(!is_open(&app, TRADE_SCREEN) && is_open(&app, "dialogue"));
+                continue;
+            }
+            assert!(is_open(&app, TRADE_SCREEN));
+            assert_eq!(view(&mut app, screen).lines().len(), 2, "the offer stands");
+            request(&mut app, screen, ServiceRequest::Unstage { session, line: 1, count: 1 });
+            request(&mut app, screen, ServiceRequest::Accept { session });
+            assert_eq!(have(&app), [90, 1, 1], "the bottle bought, the spoon kept");
+        }
     }
 
     #[test]
