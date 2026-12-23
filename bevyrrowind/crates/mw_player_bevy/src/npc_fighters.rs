@@ -11,6 +11,7 @@
 //!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
+//!   Who follows or leads somebody walks on as a fighter while it has no fight (`sf_ai_bevy::fighter`, `AiWalks`).
 //! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
@@ -50,6 +51,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use crate::avatar::PlayerFeed;
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::dummy::KnockdownPrimed;
+use crate::fighter_arms::Arms;
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
@@ -149,7 +151,7 @@ type Walkers = (
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
-fn promote(
+pub(crate) fn promote(
     mut commands: Commands,
     (combat, tuning, table): (Option<Res<PlayerCombat>>, Option<Res<CombatTuning>>, Option<Res<StatTableRes>>),
     mut ids: ResMut<NpcFighterIds>,
@@ -254,7 +256,7 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable)>();
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms)>();
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -272,7 +274,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

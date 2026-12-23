@@ -886,6 +886,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
+    // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
+    mw_rpg_bevy::wear::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
@@ -901,6 +903,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });
+    if !options.menu_graphics || bench {
+        app.insert_resource(mw_rpg_bevy::player_options::IgnoreKeptOptions);
+    }
     // Video players (video.md): the intro videos and the main menu's backdrop video.
     app.add_plugins(sf_video_bevy::VideoPlugin);
     // The release start's main menu (`main_menu.rs`; after the pause menu, whose clock it shares),
@@ -919,10 +924,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
     // The sword sheet, sparring schedule and move rules, through the VFS (a mod's layer wins; base content slice 4).
-    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs).unwrap_or_else(|e| {
-        error!("player files: {e}; the shipped base files are used");
-        mw_player_bevy::PlayerFiles::from_base()
-    }));
+    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs));
     let clips = player_clips(&options.store, &manifest, options.actors.as_deref(), &files);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
     // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).
@@ -1226,6 +1228,7 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     view_quality: sf_sky_bevy::ViewQualityParam,
     terrain_world: Option<Res<TerrainWorld>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
 ) {
     let entry = registry.ensure(&mut commands, &start.worldspace);
     let (cell, mut transform) = to_grid(WorldPos::from_f64(start.eye));
@@ -1249,7 +1252,8 @@ fn setup(
         // those meshes drew depth only (walls missing for seconds, SH-17).
         bevy::camera::Hdr,
         Projection::Perspective(PerspectiveProjection {
-            fov: 70f32.to_radians(),
+            // The player's setting from the first frame; `PlayerCamera` follows it live.
+            fov: mw_player_bevy::player_view::fov_deg(tunables.as_deref()).to_radians(),
             near: 0.1,
             far: 60_000.0,
             ..PerspectiveProjection::default()

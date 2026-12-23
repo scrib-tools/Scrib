@@ -278,6 +278,10 @@ Carry's grid twice: the other holder's on the left, the player's on the right, o
 owner line. Barter adds the price column and the balance line from the existing trade view. One list model, three
 sources (OpenMW's `ItemModel`, Daggerfall Unity's trade-extends-inventory).
 
+**As built (2026-12-22), today's container window:** its pane shows contents / limit (`InventoryView::set_capacity`; no limit, no line).
+The host refuses what does not fit: the whole stack asked for, never a part, with a toast over the paused window; taking out is never
+limited. An owned container reads "(owned)" and its button "Steal all", in the theme's owned colour.
+
 ### Later, in the world (own lanes, not here)
 
 A held map (Firewatch), a held journal, a wrist readout (Metro): each its own lane on the owner's go, rendered to a

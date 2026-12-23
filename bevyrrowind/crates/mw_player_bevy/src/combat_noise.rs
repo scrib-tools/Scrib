@@ -121,6 +121,8 @@ mod tests {
             damage: Dealt::default(),
             buildup: Dealt::default(),
             push: 0.0,
+            raw: 0.0,
+            absorbed: 0.0,
         }
     }
 

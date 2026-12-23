@@ -588,6 +588,9 @@ AIFollowCell player \"Balmora\" 0 4 5 6
          AIWander 512 5 0
 AIWander 128 0 6 99 40 300 -3
          AIWander 64 1 2 0 10 20 30 40 50 60 70 80 0 77
+         StartCombat Player
+\"fargoth\"->StopCombat
+StopCombat player
          set state to GetAIPackageDone
 set state to state + GetCurrentAIPackage",
         SourceKind::DialogueResult,
@@ -607,6 +610,9 @@ set state to state + GetCurrentAIPackage",
             ai("self Wander { range: 512, hours: 5, hour: 0, idles: [], repeat: false }"),
             ai("self Wander { range: 128, hours: 0, hour: 6, idles: [40, 255, 0], repeat: true }"),
             ai("self Wander { range: 64, hours: 1, hour: 2, idles: [10, 20, 30, 40, 50, 60, 70, 80], repeat: false }"),
+            ai(r#"self StartCombat { target: Ident { key: "player", text: "Player" } }"#),
+            ai("fargoth StopCombat"),
+            ai("self StopCombat"),
             ai("self PackageDone"),
             ai("self CurrentPackage"),
         ]

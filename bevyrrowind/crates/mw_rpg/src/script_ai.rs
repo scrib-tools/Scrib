@@ -9,6 +9,8 @@
 //!   (an inventory item) push nothing. Whether another target is an actor is the host's to check.
 //! - `AIEscortCell` with an empty cell id is a no-op (:167-168); a cell no record names (:170-171)
 //!   is the host's to check, it owns the cell records.
+//! - `StartCombat` / `StopCombat` (at `4e718b50`, :499-526) become [`crate::GameOp::Fight`]; on the player or an
+//!   inventory item nothing. A dead actor or target is the host's to check.
 //! - Pushes stack on top of the actor's AI (`AiSequence::stack`); the reads see what ran last
 //!   (`getLastRunTypeId`, `isPackageDone`), not this run's pushes, so a run's reads never look at
 //!   its own ops.
@@ -45,7 +47,7 @@ pub enum AiPush {
 }
 
 impl AiPush {
-    /// The push a call makes; `None` for the reads.
+    /// The push a call makes; `None` for the reads and the fight orders.
     pub fn from_call(call: &AiCall) -> Option<AiPush> {
         let rid = |id: &mw_script::ast::Ident| RecordId::new(&id.key);
         Some(match call {
@@ -71,7 +73,7 @@ impl AiPush {
                 to: *to,
                 repeat: *repeat,
             },
-            AiCall::PackageDone | AiCall::CurrentPackage => return None,
+            AiCall::PackageDone | AiCall::CurrentPackage | AiCall::StartCombat { .. } | AiCall::StopCombat => return None,
         })
     }
 
@@ -161,10 +163,12 @@ impl MwAi for NoAi {
     }
 }
 
+/// Whether a fight order on `target` reaches an actor's AI (the player fights by hand).
+pub(crate) fn fights(target: &Target) -> bool {
+    !matches!(target, Target::Player | Target::Stack { .. })
+}
+
 /// Whether a push on `target` reaches an actor's AI (`OpenMW`'s player and non-actor guards).
 pub(crate) fn pushes_to(target: &Target, push: &AiPush) -> bool {
-    if matches!(target, Target::Player | Target::Stack { .. }) {
-        return false;
-    }
-    !matches!(push, AiPush::Escort { cell: Some(c), .. } if c.as_str().is_empty())
+    fights(target) && !matches!(push, AiPush::Escort { cell: Some(c), .. } if c.as_str().is_empty())
 }

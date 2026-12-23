@@ -464,7 +464,8 @@ pub struct AiWatchful;
 pub struct AiConcerning;
 
 /// Whether an observer has a concern about a target (`MA4g`): it is [`AiWatchful`], the target is
-/// [`AiConcerning`], or the observer is hostile to that target (`AI15a2`, [`crate::AiHostilities`]).
+/// [`AiConcerning`], or the observer is hostile to that target (`AI15a2`, [`crate::AiHostilities`])
+/// or running from it ([`crate::AiFlight`]).
 #[must_use]
 pub fn concerned(watchful: bool, target_concerning: bool, hostile: bool) -> bool {
     watchful || target_concerning || hostile

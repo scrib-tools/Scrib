@@ -56,7 +56,7 @@ use tes3::esp::{
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg, gmst_text};
 use crate::stage_idle::StageIdleSettings;
-use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is_organic, move_stack, player_level, take_all};
+use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, can_store, is_organic, move_stack, player_level, store_limit, take_all};
 
 /// The inventory's tunables (`ui.inventory.*`), for the game catalog (`mw_devtools_bevy` `CATALOG`).
 pub use sf_ui_inventory::TUNABLES as INVENTORY_TUNABLES;
@@ -105,8 +105,8 @@ pub struct OpenContainer {
     pub key: ActorKey,
     /// Its CONT record.
     pub record: RecordId,
-    /// Organic containers (plants) refuse items put in (`inventory.rs` module docs).
-    pub organic: bool,
+    /// Where a take from it comes from, for the crime rule: what the window says and what a take files are one source.
+    pub source: TakenSource,
 }
 
 /// The player's equipment slots: Morrowind's (`mw_rpg::slot_table`), so the inventory marks what
@@ -159,6 +159,8 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::wear_camera::add(app);
     crate::dialogue::trade_screen::add(app);
     crate::item_use::add(app);
+    crate::alchemy::add(app);
+    crate::alchemy_screen::add(app);
     crate::feel::add(app);
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
@@ -464,9 +466,18 @@ pub struct CarryRecords<'w> {
     records: Res<'w, ItemRecords>,
     live: Option<Res<'w, LiveRecords>>,
     equip: Option<Res<'w, crate::item_use::PcEquip>>,
+    tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
 }
 
 impl CarryRecords<'_> {
+    /// `screen` without the verbs whose switch is off.
+    fn offered(&self, mut screen: InventoryScreen) -> InventoryScreen {
+        let mut data = inventory_data(self.db());
+        offer_switched(&mut data, self.tunables.as_deref());
+        screen.set_data(data);
+        screen
+    }
+
     fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
         self.equip.as_ref().map(|e| &e.0)
     }
@@ -474,6 +485,11 @@ impl CarryRecords<'_> {
     pub(crate) fn db(&self) -> &RecordDb {
         self.live.as_ref().map_or(&*self.records.0, |l| &*l.0)
     }
+}
+
+/// Takes out the verbs whose switch is off ([`sf_ui_inventory::VerbRow::needs`]); an unknown switch is off.
+fn offer_switched(data: &mut InventoryData, tunables: Option<&sf_tunables_bevy::Tunables>) {
+    data.offer(|name| tunables.is_some_and(|t| t.id(name).is_some_and(|id| matches!(t.get(id), sf_tunables_bevy::Value::Bool(true)))));
 }
 
 fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, screen: InventoryScreen) {
@@ -544,11 +560,13 @@ fn reload_data(
     rpg: Res<Rpg>,
     slots: Res<PcSlots>,
     equip: Option<Res<crate::item_use::PcEquip>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
     mut screens: Query<&mut InventoryScreen>,
 ) {
     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
     for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
-        let data = inventory_data(&live.0);
+        let mut data = inventory_data(&live.0);
+        offer_switched(&mut data, tunables.as_deref());
         screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) });
         screen.set_data(data);
     }
@@ -563,6 +581,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
         (&mut labels.weight, "inventory-weight"),
+        (&mut labels.take_all_owned, "container-take-all-owned"),
         (&mut labels.value, "inventory-value"),
         (&mut labels.owner, "inventory-owner"),
         (&mut labels.verb_see_all, "inventory-verb-see-all"),
@@ -576,6 +595,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         if localizer.0.has(key) {
             *field = localizer.0.format(key, None).into_owned();
         }
+    }
+    if let Some(t) = localizer.0.template("container-owned", &["name"]) {
+        labels.container_owned = t;
     }
 }
 
@@ -597,7 +619,7 @@ fn toggle_inventory(
     if stack.0.is_open(SCREEN) {
         stack.0.close(SCREEN);
     } else if stack.0.top(Layer::Menu).is_none() {
-        open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
+        open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
     }
 }
 
@@ -621,7 +643,7 @@ fn open_at_start_once(
         let holder = Holder::Player(PlayerId::HOST);
         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
     }
-    open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
+    open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
@@ -723,10 +745,13 @@ pub(crate) fn open_containers(
             warn!("open {}: no store {:032x}", o.record, key.0);
             continue;
         };
-        let screen = ContainerScreen::new(container_view(&records, &slots.0, key, store), player_view(&records, &slots.0, &rpg.state.pc))
-            .with_title(container_title(&records.0, &o.record))
-            .with_owned(o.owned);
-        let open = OpenContainer { key, record: o.record.clone(), organic: is_organic(&records.0, &o.record) };
+        let mut contents = container_view(&records, &slots.0, key, store);
+        // Contents / limit where the player can put something in.
+        contents.set_capacity(store_limit(&records.0, &o.record).filter(|_| !is_organic(&records.0, &o.record)).map(f64::from));
+        let screen = ContainerScreen::new(contents, player_view(&records, &slots.0, &rpg.state.pc))
+            .with_title(container_title(&records.0, &o.record));
+        let source = TakenSource::of_store(&records.0, key, &o.record);
+        let open = OpenContainer { key, record: o.record.clone(), source };
         commands.spawn((UiScreenRoot(CONTAINER_SCREEN.into()), screen, open));
         if let Err(e) = stack.0.push(&registry.0, CONTAINER_SCREEN) {
             warn!("container: {e:?}");
@@ -737,7 +762,7 @@ pub(crate) fn open_containers(
 /// Host side of the container window: applies its Move / Take all intents to the RPG state
 /// (holders checked against the window's container and the player); [`sync_open`] re-syncs
 /// both panes. Take all closes the window (`OpenMW` `ContainerWindow::onTakeAllButtonClicked`).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn host_containers(
     mut events: MessageReader<ContainerEvent>,
     windows: Query<&OpenContainer>,
@@ -746,21 +771,27 @@ pub fn host_containers(
     mut screens: ResMut<ScreenStackRes>,
     sheets: DialogueSheets,
     mut taken: MessageWriter<ItemsTaken>,
+    mut toasts: Option<ResMut<sf_ui_bevy::Toasts>>,
 ) {
     for event in events.read() {
         let Ok(open) = windows.get(event.screen) else { continue };
         let (store, pc) = (Holder::Actor(open.key), Holder::Player(PlayerId::HOST));
+        let source = open.source;
         match event.intent {
             ContainerIntent::Move { from, to, stack, count } => {
                 if (from, to) != (store, pc) && (from, to) != (pc, store) {
                     warn!("container {}: move between {from:?} and {to:?} refused", open.record);
-                } else if to == store && open.organic {
-                    // `sContentsMessage2` (a message box: with notifications).
-                    info!("container {}: organic, refuses items", open.record);
+                } else if to == store
+                    && let Err(why) = can_store(&rpg.state, &records.0, open.key, &open.record, stack, count)
+                {
+                    info!("container {}: refuses {count} of {stack:?} ({why:?})", open.record);
+                    if let Some(toasts) = &mut toasts {
+                        toasts.push(why.text(&records.0));
+                    }
                 } else if let Some((item, n)) = move_stack(&mut rpg.state, from, to, stack, count) {
                     info!("container {}: moved {n} {item} to {to:?}", open.record);
                     if to == pc {
-                        taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count: n });
+                        taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count: n });
                     }
                 }
             }
@@ -772,7 +803,7 @@ pub fn host_containers(
                 let all = take_all(&mut rpg.state, &records.0, PlayerId::HOST, open.key, &open.record, player_level(&sheets));
                 info!("container {}: took all {all:?}", open.record);
                 for (item, count) in all {
-                    taken.write(ItemsTaken { player: PlayerId::HOST, from: TakenSource::Holder(store), item, count });
+                    taken.write(ItemsTaken { player: PlayerId::HOST, from: source, item, count });
                 }
                 screens.0.close(CONTAINER_SCREEN);
             }

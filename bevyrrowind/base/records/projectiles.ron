@@ -4,15 +4,20 @@
 // A spell's bolt takes the record named after its first target effect (its key in lower case: `firedamage`, `soultrap`,
 // `drainattribute`), else `spell_bolt`. One effect of its own: `define(kind: "sf.combat.projectile", id: "firedamage", value: (...))`.
 //
-// A shot (`mw.combat.ranged.enabled`) takes the record named after its ammunition's own record, else after its type (`arrow`):
+// A shot (`mw.combat.ranged.enabled`) takes the record named after its ammunition's own record, else after its type (`arrow`, `bolt`,
+// `thrown`: a throwing weapon is its own ammunition):
 // one arrow of its own is `define(kind: "sf.combat.projectile", id: "<the arrow's record id in lower case>", value: (...))`.
 //
 // Fields: `radius` m; `speed` (at strength 0, at 1) m/s, a spell always at 1, a shot by how far it was
 // drawn, left out: Morrowind's own rule (a spell `fTargetSpellMaxSpeed` x the mean speed of its effects, a shot
-// `fProjectileMinSpeed` to `fProjectileMaxSpeed`); `gravity_scale` 1 = falls like a stone, left out: flies
+// `fProjectileMinSpeed` to `fProjectileMaxSpeed`,
+// a throwing weapon `fThrownWeaponMinSpeed` to `fThrownWeaponMaxSpeed`); `gravity_scale` 1 = falls like a stone, left out: flies
 // straight; `drag` 1/m; `life_s` in the air before it is gone; `owner_grace_s` during which it passes through its caster.
 // Every value here is a Guess until the owner has looked.
 [
   define(kind: "sf.combat.projectile", id: "spell_bolt", value: (radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)),
   define(kind: "sf.combat.projectile", id: "arrow", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25)),
+  define(kind: "sf.combat.projectile", id: "bolt", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25)),
+  // A thrown piece is slower than an arrow, so it is given less weight to reach what it is aimed at.
+  define(kind: "sf.combat.projectile", id: "thrown", value: (radius: 0.05, gravity_scale: 0.2, life_s: 10.0, owner_grace_s: 0.25)),
 ]

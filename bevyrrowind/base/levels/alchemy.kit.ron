@@ -1,0 +1,17 @@
+// The brewing room's panel (scene `level-alchemy`; test-scene-kit.md). Open it with Insert (pad L3+R3).
+Kit(
+  title: "Brewing",
+  sections: [
+    ( name: "Brewing", rows: [
+      Toggle( id: "alchemy", label: "Brewing", tunable: "alchemy.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "AL-1", look_for: "Open your bag, go to Misc and pick the mortar: Mix. Put two ingredients with something in common in the places, press Brew. Then try Vampire Dust with any other, change the amount, type a name, and brew with several of each. A weak alchemist sees ? for effects they cannot tell, and many brews fail: the chance is on the screen", questions: [
+      "Is it clear what to do, from the bag to the finished potion?",
+      "Is it clear what the potion will do, how likely it is to work, and what ? means?",
+      "When something is missing or nothing is in common, does the screen say what?",
+      "Does brewing several at once feel right, with mouse and with a gamepad?",
+    ]),
+  ],
+)

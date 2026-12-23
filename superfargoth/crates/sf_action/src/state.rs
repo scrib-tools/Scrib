@@ -136,6 +136,10 @@ pub struct ActionState {
     /// loads with none and the approach ends at once as lost (the shell re-offers the claim).
     #[serde(skip)]
     pub approach: Option<crate::approach::ApproachState>,
+    /// Classes whose button the player let go since its last press ([`crate::MoveRule::commit`] reads it: a click over
+    /// before its move may exit). Not serialized: a load drops a draw, let go or not.
+    #[serde(skip)]
+    pub let_go: ClassSet,
 }
 
 /// The slot a character sits in ([`ActionState::seat`]).
@@ -210,6 +214,7 @@ impl ActionState {
             seat: None,
             seat_sensed: None,
             approach: None,
+            let_go: ClassSet::EMPTY,
         }
     }
 }

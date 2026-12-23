@@ -17,7 +17,8 @@
 //! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
 //!   save would keep the last playthrough's character over an empty world, and two quicksaves would
 //!   rotate its good ones out. The teardown itself refuses them first (the frame's `PreUpdate` still saw the game) and
-//!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way ends too.
+//!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way and a rest still
+//!   waiting for the dark end too.
 //! - **Not here** (F2b): the RPG state (stats, inventory, journal), the clock, script globals and
 //!   a fresh save identity. The app-lifetime framework entities (sky lights and atmosphere,
 //!   precipitation views, the HUD root, input contexts) stay, as in the first front end.
@@ -78,6 +79,7 @@ fn tear_down(world: &mut World) {
         gate.refuse(NO_GAME);
     }
     abandon_session(world);
+    mw_saves_bevy::forget_rest(world);
     if let Some(mut trips) = world.get_resource_mut::<sf_travel_bevy::ActiveTrips>() {
         trips.clear();
     }

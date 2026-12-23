@@ -34,8 +34,11 @@ conflicts from disjoint-field merges (`report.rs`).
   folders, `superfargoth/base/` then `bevyrrowind/base/` (`base_folders`, found by `sf_base`: `base/<name>` beside the
   exe, else the checkout it was built from), and applies every record file in `RECORD_FOLDERS`. Nothing of them is
   compiled in; dev builds watch them, so an edited or a new file shows in the running game.
-- `mw_nif`: `parse` (`lib.rs:159`) and `convert` (`:164`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
+- `mw_nif`: `parse` (`lib.rs:163`) and `convert` (`:171`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.
+- Damaged models: `mw_nif/src/damage.rs` refuses loops of nodes, controllers or extra data, graphs too deep or repeated too
+  often, and an object count the file has no bytes for (`ModelError::Damaged`). Keys and controller times that are no numbers
+  are dropped (`anim.rs`). The player's combat and rule files fall back to the shipped one each (`PlayerFiles::from_vfs`).
 - NIF controllers play in `mw_assets/src/animation.rs`: node keyframes and visibility per instance (`animate_nodes` `:296`);
   material controllers (UV scroll, alpha, diffuse/emissive colour) once per model on the global clock, stepped at 30 Hz
   (`MATERIAL_ANIM_HZ` `:42`), a pure function of step time, writing a `StandardMaterial` only when the value differs

@@ -109,6 +109,8 @@ mod ground_texture_probe_tests;
 #[cfg(test)]
 mod swash_lab_tests;
 #[cfg(test)]
+mod archer_tests;
+#[cfg(test)]
 mod archery_tests;
 #[cfg(test)]
 mod open_sea_tests;
@@ -321,6 +323,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == sparring_lab::LEVEL {
         sparring_lab::add(app);
     }
+    pack::add(app, &setup.level);
     if setup.level.name == inventory_lab::LEVEL {
         inventory_lab::add(app, &setup.level);
     }
@@ -338,7 +341,6 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     sf_level_bevy::points::add(app, &setup.level);
     known::add(app, &setup.level);
-    pack::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
@@ -379,8 +381,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(Startup, stand_ins_on)
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
-        .add_systems(Update, (orbit_lights, equip_player))
+        .add_systems(Update, orbit_lights)
         .add_systems(Last, report_ready);
+    hold(app);
 }
 
 /// Labels a level primitive (BRP `world_find_entities_by_name` finds it by its name).
@@ -493,7 +496,11 @@ fn spawn(
     for (s, kind) in level.spawns.iter().filter_map(|s| Some((s, mw_player_bevy::dummy::DummyKind::of_spawn(&s.name)?))) {
         // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.
         let yaw = s.yaw.to_radians() + std::f32::consts::PI;
-        mw_player_bevy::dummy::spawn_kind(&mut commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), entry.root);
+        let body = mw_player_bevy::dummy::spawn_kind(&mut commands, dummies, kind, (WorldPos::from_f64(s.at.as_dvec3()), yaw), entry.root);
+        if let (Some((weapon, _)), Some((ammo, left))) = (s.carries.first(), s.carries.last()) {
+            let quiver = mw_player_bevy::fighter_arms::Quiver { ammo: sf_records::RecordId::new(ammo), left: *left };
+            commands.entity(body).insert((InHand(weapon.clone()), quiver));
+        }
         dummies += 1;
     }
     if dummies > 0 {
@@ -508,20 +515,31 @@ fn spawn(
     );
 }
 
+/// What a dummy holds instead of the level's `player_held`: the first item its spawn point `carries`.
+#[derive(Component)]
+struct InHand(String);
+
+/// [`equip_player`], then the player's own gear: what they have on (`player_worn`) takes its place in their hands.
+fn hold(app: &mut App) {
+    app.add_systems(Update, equip_player.before(mw_rpg_bevy::item_use::hold_equipped));
+}
+
 /// The level's `player_held` items are the player's equipment (each new avatar; CB-3): its
-/// weapon shows while drawn (F). A sparring dummy (C2a) holds the same, always drawn.
+/// weapon shows while drawn (F). A sparring dummy (C2a) holds the same, or its own ([`InHand`]), always drawn.
 #[allow(clippy::type_complexity)] // system parameters
 fn equip_player(
     mut commands: Commands,
     level: Res<ActiveLevel>,
-    avatars: Query<Entity, Or<(Added<mw_game_core::player::PlayerAvatar>, Added<mw_player_bevy::dummy::SparringAvatar>)>>,
+    avatars: Query<(Entity, Option<&ChildOf>), Or<(Added<mw_game_core::player::PlayerAvatar>, Added<mw_player_bevy::dummy::SparringAvatar>)>>,
+    own: Query<&InHand>,
 ) {
-    let held = &level.0.level.player_held;
-    if held.is_empty() {
-        return;
-    }
-    for avatar in &avatars {
-        commands.entity(avatar).insert(mw_actors_bevy::held::EquippedHeld(held.clone()));
+    for (avatar, body) in &avatars {
+        let own = body.and_then(|b| own.get(b.parent()).ok());
+        let held = own.map_or_else(|| level.0.level.player_held.clone(), |own| vec![own.0.clone()]);
+        if held.is_empty() {
+            continue;
+        }
+        commands.entity(avatar).insert(mw_actors_bevy::held::EquippedHeld(held));
     }
 }
 

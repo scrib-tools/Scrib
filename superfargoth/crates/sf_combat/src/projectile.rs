@@ -27,7 +27,7 @@ use crate::shape::{HurtShape, closest_points};
 
 /// Gravity on a projectile of `gravity_scale` 1, m/s².
 // tunables: const (physical constant)
-const GRAVITY: f32 = 9.81;
+pub(crate) const GRAVITY: f32 = 9.81;
 /// Halvings of the interval an entry point lies in.
 // tunables: const (numerical method: 24 halvings are finer than f32 along a tick's segment)
 const BISECTIONS: usize = 24;
@@ -196,7 +196,7 @@ impl ProjectileSet {
     /// and the unit normal there, `None` when it doesn't within `len`.
     pub fn step(&mut self, dt: f32, targets: &[Target], mut world: impl FnMut(WorldPos, Vec3, f32, f32) -> Option<(f32, Vec3)>, out: &mut Vec<Ended>) {
         self.live.retain(|id, p| {
-            p.vel += (Vec3::NEG_Y * GRAVITY * p.spec.gravity_scale - p.vel * p.spec.drag * p.vel.length()) * dt;
+            p.vel = pull(p.vel, GRAVITY * p.spec.gravity_scale, p.spec.drag, dt);
             let step = p.vel * dt;
             let len = step.length();
             let mut first: Option<(f32, CharacterId)> = None;
@@ -228,6 +228,11 @@ impl ProjectileSet {
             end.is_none()
         });
     }
+}
+
+/// The velocity after one tick: `gravity` m/s² down and quadratic `drag`, then the flight moves by it ([`crate::lead`] aims with this).
+pub(crate) fn pull(vel: Vec3, gravity: f32, drag: f32, dt: f32) -> Vec3 {
+    vel + (Vec3::NEG_Y * gravity - vel * drag * vel.length()) * dt
 }
 
 fn ended(id: ProjectileId, p: &Projectile, end: End, surface: Option<Vec3>) -> Ended {

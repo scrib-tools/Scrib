@@ -83,7 +83,7 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (150)
+### Awaiting owner (152)
 
 GF-4 | run 3 2026-12-15: dots gone, blue near and far, no jump; FAILED on fog; fix built (same fog as the land, Fog glow slider), awaiting owner run 4 | [rendering](visual-checks/rendering.md) | The Ghostfence glows blue on its own, near and far; no dots without a source (BG-292, BG-294): `scene ghostfence-far`, panel (Insert) emitter switch, Forcefield nits, floor and tint sliders, fog switch (2026-12-15)
 EM-1 | works, values later (owner 2026-12-14: classes = classic at start values, sliders drive flames to white, nothing wrongly blown out) | [rendering](visual-checks/rendering.md) | Emitter classes: `scene emitters-census-fire` first (fire, sparks, candles), then `emitters-balmora-night`; Alt+5 classic/classes, flame and glow sliders; do flames glow hot, smoke stay as before, lanterns stay lit by day
@@ -140,6 +140,7 @@ RG-9b | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab typolo
 TN-1 | awaiting owner | [worldgen](visual-checks/worldgen.md) | Balmora 2.0 medina: Hlaalu buildings, walls and arches from the settlement tool on the 10x terrain (`x10s-b2`), no grading yet (2026-11-24)
 TN-3 | works (tweaks later) | [worldgen](visual-checks/worldgen.md) | Balmora 2.0 on `x10hs-b2w`: low shores (height curve), Hlaalu culture pack, kit house per MU building, town streets, temporary garden trees (2026-11-24)
 TN-4 | pass (owner 2026-11-26) | [worldgen](visual-checks/worldgen.md) | Regional roads meet Balmora 2.0's streets on `x10hs-b2w`: cut at the first town street and snapped onto it, no doubled ribbon, no gap; the 4 m road meeting a ~2 m lane accepted for now (2026-11-26)
+WG-G1 | awaiting owner | [worldgen](visual-checks/worldgen.md) | a world from one text recipe and a seed, on foot: its own rocks and stand-in plants, density and layer switches on the panel (`world-walk`) (2026-12-22)
 WG-E2 | partial (owner 2026-11-27: 1-2 yes, 3-4 unclear, 5 unseen; floating trunk mushrooms) | [worldgen](visual-checks/worldgen.md) | scatter v2 forest structure on `x10hs-b2w-e2` (after `wt/ecosystems` merges): stands, clearings at roads and towns, size spread, understorey layers (built 2026-11-27, `worldgen-scatter.md`)
 WG-E3 | awaiting owner | [worldgen](visual-checks/worldgen.md) | scatter v2 rocks on `x10hs-b2w-e2` (after `wt/ecosystems` merges + a bake): size spread, talus fans and outcrop debris, rocks seated, 18 rock classes by place and regime, pack models beside generated library rocks (built 2026-11-27, `worldgen-scatter.md` Rocks, `rockgen.md` (e), (f))
 WG-P-look | planned (after WG-P3b) | [worldgen](visual-checks/worldgen.md) | generated wilderness sites: fitting ground, nothing floating or buried, enough to find between towns, natural clearings; contents next? (specced 2026-11-26, `sites.md`)
@@ -303,8 +304,12 @@ NS-3 | confirmed with follow-up (owner 2026-11-17: moonrise, per-moon glows; ope
 SW-8 | confirmed with follow-up (owner 2026-11-17: trail fixed after the viewport fix; crouch/NPC/1P not reported; small creatures leave no trace) | [weather-sky](visual-checks/weather-sky.md) | Legs and bodies carve deep snow (depth view from below): Skaal Village `surface set snow 1`, wade, crouch, NPC passing, first person
 RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far handoff band: no gaps or doubles with GPU-culled statics, A/B `--off cpuculltag` (perf-push P3, 2026-11-12)
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
+MAP-P1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pins on the map: right click, or A in the ring at the middle; again to remove (view "Seyda Neen", M, needs a baked map, 2026-12-22)
+AL-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Brewing a potion from the bag: ingredients, places, what it does, chance, name, amount (scene level-alchemy, 2026-12-22)
+WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
-CB-26 | awaiting owner | [combat](visual-checks/combat.md) | The bow: arrow along its flight, held pose, where it lands, drink and casts beside it (scene level-archery, 2026-12-22)
+CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)
+CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)

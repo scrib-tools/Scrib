@@ -12,6 +12,7 @@ mod scenes;
 mod sweep;
 mod world;
 mod world_content;
+mod world_walk;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

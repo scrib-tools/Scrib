@@ -110,10 +110,12 @@ pub(super) fn add(app: &mut App) {
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut ItemSettings, v| s.enabled = v);
 }
 
-/// Another character's bag is in place (a load): its stacks are not the ones chosen, and its clock is another.
+/// Another character's bag is in place (a load): its stacks are not the ones chosen, its clock is another, and
+/// a spell switch still on its way was not for its book.
 pub(crate) fn forget(world: &mut World) {
     if let Some(mut readied) = world.get_resource_mut::<Readied>() {
         readied.forget_item();
+        readied.forget_switch();
     }
     if let Some(mut refill) = world.get_resource_mut::<Refill>() {
         refill.since = None;
@@ -171,6 +173,11 @@ impl CastItems<'_> {
     /// `stack` itself or one just like it that can be cast as it is.
     fn at_hand(&self, stack: &ItemStack) -> Option<CastItem<'_>> {
         self.get(stack.id).filter(|i| i.at_hand).or_else(|| self.iter().find(|i| i.at_hand && i.stack.is_same_kind(&stack.item, &stack.attrs)))
+    }
+
+    /// The spell `id` for the player, one made in play too; `None` without a record.
+    pub fn spell_name(&self, id: &RecordId) -> Option<String> {
+        self.records.as_ref()?.0.get::<tes3::esp::Spell>(id).map(|s| s.name.clone())
     }
 
     /// Its name for the player.

@@ -1,21 +1,30 @@
-//! Bows and arrows by Morrowind's records (superfargoth combat-delivery.md "Ranged sheet"): what a shot is worth and how
+//! Bows, arrows and throwing weapons by Morrowind's records (superfargoth combat-delivery.md "Ranged sheet"): what a shot is worth and how
 //! fast it leaves, from the launcher's and the ammunition's numbers. Bevy-free; the game launches with them.
 //!
 //! - **Damage** ([`power`]): the chop ranges of both, each `min + (max - min) x strength`, summed, then the launcher's
 //!   condition, Strength and skill terms, as `OpenMW` `apps/openmw/mwmechanics/combat.cpp:236-263` `projectileHit` (ca5e2576).
+//!   A throwing weapon is launcher and ammunition in one, so its range counts twice, as there.
 //!   No hit roll: the modern rules have none.
 //! - **Traits**: the ammunition's. What strikes is the arrow: a silver one shot from a plain bow is silver.
 //! - **Speed** ([`speed_units`]): `fProjectileMinSpeed` to `fProjectileMaxSpeed` by strength, as `OpenMW`
-//!   `apps/openmw/mwrender/weaponanimation.cpp` `releaseArrow`; a projectile record with a speed of its own goes first.
+//!   `apps/openmw/mwrender/weaponanimation.cpp` `releaseArrow`; what is thrown has a pair of its own there ([`speed_gmsts`]); a projectile record with a speed of its own goes first.
 
 use sf_combat::ShotPower;
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::modern::{AttackStats, ModernParams, SwingType, WeaponStats};
 
-/// `mw.combat.ranged.enabled`: launchers (a weapon class with `ammo`) play their own sheet and shoot.
+/// `mw.combat.ranged.enabled`: launchers (a weapon class with `ammo` or `own_ammo`) play their own sheet and shoot.
 pub const ENABLED: Def<bool> = def!(bool "mw.combat.ranged.enabled" = false)
-    .help("Bows are drawn and shoot arrows; off: a bow swings like a sword")
+    .help("Bows and crossbows shoot, throwing weapons are thrown; off: they swing like a sword")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs [`ENABLED`] too.
+pub const NPC_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.npc.enabled" = false)
+    .help("Enemies who hold a bow or crossbow and ammunition shoot it (needs mw.combat.ranged.enabled); off: they swing it like a sword")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -52,6 +61,17 @@ pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 
 // tunables: const (fallbacks of content values, combat-adapter.md)
 // content: code (the record format's names of the settings)
 pub const SPEED_GMSTS: [(&str, f32); 2] = [("fProjectileMinSpeed", 400.0), ("fProjectileMaxSpeed", 3000.0)];
+
+/// [`SPEED_GMSTS`] of a weapon that is thrown.
+// tunables: const (fallbacks of content values, combat-adapter.md)
+// content: code (the record format's names of the settings)
+pub const THROWN_SPEED_GMSTS: [(&str, f32); 2] = [("fThrownWeaponMinSpeed", 300.0), ("fThrownWeaponMaxSpeed", 1000.0)];
+
+/// The launch speed's settings of a class that shoots its ammunition, or with `own_ammo` itself.
+#[must_use]
+pub fn speed_gmsts(own_ammo: bool) -> [(&'static str, f32); 2] {
+    if own_ammo { THROWN_SPEED_GMSTS } else { SPEED_GMSTS }
+}
 
 /// Launch speed drawn to `strength`, in the content's units a second, `gmst` as [`SPEED_GMSTS`].
 #[must_use]

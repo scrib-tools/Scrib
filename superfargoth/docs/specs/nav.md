@@ -517,6 +517,8 @@ have no action body on a link and their queries do not opt in.
   is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
   towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
+- **Bodies nobody takes over** (`CorridorBody::crosses_links` false; `NavBody`, a fighter walked by its routine): their paths
+  keep to the ground whatever the filter says; one that becomes such a body at a link, or on a way over one, asks a new path.
 - **Not done**: the walker borrowing an action body and the switch that opts walkers in.
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between

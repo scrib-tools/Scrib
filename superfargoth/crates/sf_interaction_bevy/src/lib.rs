@@ -219,7 +219,7 @@ pub use furniture::{
 };
 #[cfg(feature = "physics")]
 pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
-pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
+pub use focus::{FocusCandidates, FocusOwnedSystems, FocusState, InteractInput, InteractionCommits, PlayerFocus, TakeOffences};
 #[cfg(feature = "physics")]
 pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
@@ -944,7 +944,8 @@ impl Plugin for InteractionPlugin {
             )
             .add_systems(FixedUpdate, door::plan.in_set(DoorSystems::Plan))
             .add_systems(FixedUpdate, door::commit.in_set(DoorSystems::Commit))
-            .add_systems(FixedUpdate, focus::focus.in_set(InteractionSystems::Focus))
+            .configure_sets(FixedUpdate, FocusOwnedSystems.in_set(InteractionSystems::Focus))
+            .add_systems(FixedUpdate, focus::focus.in_set(InteractionSystems::Focus).after(FocusOwnedSystems))
             .add_systems(FixedUpdate, activate::activate.in_set(InteractionSystems::Activate))
             .add_systems(Update, activate::collect.in_set(ActivationSystems::Collect))
             .add_systems(Update, activate::finish.in_set(ActivationSystems::Default))
