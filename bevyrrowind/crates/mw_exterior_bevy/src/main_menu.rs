@@ -934,7 +934,9 @@ pub(crate) mod tests {
                 // The cascade reads the windows' messages.
                 app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
                 mw_boot_bevy::ui_theme::add(app, &db);
-                crate::quality_presets::reapply_mod_records(app, Some(db));
+                app.add_systems(PreStartup, move |mut tunables: ResMut<sf_tunables_bevy::Tunables>| {
+                    let _ = sf_tunables_bevy::presets::reload_mod_values(&mut tunables, &db, &[]);
+                });
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
                 if look != "classic" {
