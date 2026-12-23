@@ -144,7 +144,7 @@ fn face(app: &mut App, name: &str) {
         Shape::Cylinder { height, .. } => height,
         _ => panic!("{name}: a box or a cylinder"),
     };
-    look(app, object.at + Vec3::new(0.0, 1.7, 1.5), object.at + Vec3::Y * (height - 0.1));
+    look(app, Vec3::new(object.at.x, 1.7, object.at.z + 1.5), object.at + Vec3::Y * (height - 0.1));
     frames(app, 4);
 }
 
@@ -428,6 +428,82 @@ fn a_load_in_a_running_game_brings_the_saves_objects() {
         face(&mut app, "lever");
         assert_eq!(prompt(&app), offers("Push back", "Lever", None));
     }
+}
+
+/// How far the drawn lever, button or bell is from its rest: degrees about x and z, metres up.
+fn off(app: &mut App, name: &str) -> [f32; 3] {
+    let level = shipped();
+    let object = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).expect("in the level");
+    let mut drawn = app.world_mut().query_filtered::<(&Name, &CellCoord, &Transform), With<LevelObject>>();
+    let (_, cell, t) = drawn.iter(app.world()).find(|(n, ..)| n.as_str() == name).expect("drawn");
+    let turned = t.rotation.to_scaled_axis();
+    let up = WorldPos::from_f64(object.at.as_dvec3()).delta_f32(sf_world_bevy::from_grid(cell, t)).y;
+    [turned.x.to_degrees(), turned.z.to_degrees(), up]
+}
+
+/// Whether `off` of `name` is about this.
+fn stands(app: &mut App, name: &str, want: [f32; 3]) {
+    let is = off(app, name);
+    assert!(is.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01), "{name}: {is:?}, not {want:?}");
+}
+
+#[test]
+fn the_lever_tilts_stays_and_stands_so_after_a_load() {
+    let mut app = lab();
+    face(&mut app, "lever");
+    stands(&mut app, "lever", [0.0; 3]);
+    tap(&mut app, false);
+    let [mid, ..] = off(&mut app, "lever");
+    assert!(mid < -0.1 && mid > -39.0, "on its way: {mid}");
+    frames(&mut app, 30);
+    stands(&mut app, "lever", [-40.0, 0.0, 0.0]);
+    let saved = copy(&app);
+    // From the side its hit body is where it is seen.
+    let top = shipped().objects.iter().find(|o| o.name.as_deref() == Some("lever")).expect("in the level").at + Vec3::new(0.0, 0.69, -0.58);
+    look(&mut app, Vec3::new(top.x - 1.5, 1.7, top.z), top);
+    frames(&mut app, 4);
+    assert_eq!(prompt(&app), offers("Push back", "Lever", None));
+    tap(&mut app, false);
+    frames(&mut app, 30);
+    stands(&mut app, "lever", [0.0; 3]);
+
+    let mut app = lab_with(saved);
+    stands(&mut app, "lever", [-40.0, 0.0, 0.0]);
+}
+
+#[test]
+fn the_button_sinks_and_the_bell_swings_out() {
+    let mut app = lab();
+    face(&mut app, "button");
+    tap(&mut app, false);
+    frames(&mut app, 6);
+    stands(&mut app, "button", [0.0, 0.0, -0.09]);
+    let mut widest = 0.0_f32;
+    for _ in 0..90 {
+        app.update();
+        widest = widest.max(off(&mut app, "bell")[1].abs());
+    }
+    assert!((10.0..25.0).contains(&widest), "{widest}");
+    stands(&mut app, "button", [0.0; 3]);
+    frames(&mut app, 5 * 60);
+    stands(&mut app, "bell", [0.0; 3]);
+}
+
+#[test]
+fn a_gate_moved_by_hand_takes_its_lever_along() {
+    let mut app = lab();
+    for (verb, open, tilt) in [("Open", true, -40.0), ("Close", false, 0.0)] {
+        // The leaf stands open along the gateway's west side, away from the row.
+        let at = if open { Vec3::new(8.0, 1.0, 0.0) } else { Vec3::new(7.0, 1.0, -1.0) };
+        look(&mut app, at + Vec3::new(1.0, 0.7, if open { 1.5 } else { 0.0 }), at);
+        frames(&mut app, 4);
+        assert_eq!(prompt(&app).map(|p| p.0), Some(verb.to_owned()));
+        tap(&mut app, false);
+        frames(&mut app, 3 * 60);
+        assert_eq!(gate_open(&app), open);
+        stands(&mut app, "lever", [tilt, 0.0, 0.0]);
+    }
+    assert!(app.world().resource::<Messages<LinkReport>>().is_empty());
 }
 
 #[test]

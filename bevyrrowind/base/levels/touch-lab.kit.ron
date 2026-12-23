@@ -8,15 +8,17 @@ Kit(
       Slider( id: "rise", label: "Hand on its way there", tunable: "mw.use_gesture.rise_s", min: 0.02, max: 1, step: 0.02, unit: "s" ),
       Slider( id: "hold", label: "Hand stays there", tunable: "mw.use_gesture.hold_s", min: 0, max: 2, step: 0.02, unit: "s" ),
       Slider( id: "fall", label: "Hand on its way back", tunable: "mw.use_gesture.fall_s", min: 0.02, max: 2, step: 0.02, unit: "s" ),
+      Toggle( id: "motion", label: "Lever, button and bell move", tunable: "interact.motion.enabled" ),
+      Slider( id: "motion_s", label: "Lever's way over and back", tunable: "interact.motion.move_s", min: 0, max: 2, step: 0.05, unit: "s" ),
       Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
     ]),
   ],
   checks: [
-    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key; pull the lever and push it back while you watch the gate, and press the button while the bell is still", questions: [
+    ( id: "IN-TOUCH", look_for: "walk along the row and use each object with the key its prompt shows; the basin has a second action on the second key; pull the lever and push it back while you watch the gate, and press the button while the bell is still; open the gate by hand as well and look at the lever", questions: [
       "Does each object show its name and what you can do with it when you aim at it?",
       "Is it clear after each use what happened (the message, the sound, the items in your bag)?",
       "Is it clear why a use was refused (filling without a bottle, cooking without ingredients, praying twice, the stuck lever)?",
-      "Do the lever and the button do what you expect: the gate opens and closes, the bell rings?",
+      "Do the lever, the button and the bell move as you expect, and does the gate follow its lever and the lever its gate?",
     ]),
     ( id: "IN-GESTURE", look_for: "use the objects again and watch your hand, in both views, with the weapon away and drawn; the switch and the times are on this panel", questions: [
       "Does your hand go to what you use?",

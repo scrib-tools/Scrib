@@ -51,6 +51,8 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
+How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).
+
 ## How it works
 
 - **Records.** A file holds `define`, `patch` and `delete` entries; a mod's file uses the same words, so the base game
