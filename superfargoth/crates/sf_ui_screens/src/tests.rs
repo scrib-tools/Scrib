@@ -1529,10 +1529,15 @@ fn container_each_pane_scrolls_alone_and_hover_never_does() {
 fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
     let (mut ui, root) = open_container_full(1000);
     ui.tap(GamepadButton::RightTrigger);
-    let first = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().player.visible()[0];
     // Rows scrolled past, and whether the first one is still seen.
     for (rows, seen) in [(0.0, true), (0.3, true), (0.8, false), (1.0, false), (2.0, false), (5.0, false)] {
-        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().player.set_focus(Some(first));
+        // The first stack now: one that was seen went to the other side.
+        let first = {
+            let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+            let first = screen.player.visible()[0];
+            screen.player.set_focus(Some(first));
+            first
+        };
         ui.frames(3);
         {
             let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
@@ -1552,9 +1557,10 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         if !seen {
             ui.tap(GamepadButton::South);
             assert!(take_container(&mut ui).is_empty(), "{rows} rows: Confirm");
+            let bound = container(&ui, root).1.cell_of(ContainerSide::Player, first).is_some();
+            assert_eq!(bound, rows < 3.0, "{rows} rows: two stay bound past the edge, a released row's cells are nobody's");
         }
     }
-    assert!(container(&ui, root).1.cell_of(ContainerSide::Player, first).is_none(), "a released row's cells are nobody's");
 }
 
 /// What taking would steal is said in words and marked for the theme, and only while it holds.

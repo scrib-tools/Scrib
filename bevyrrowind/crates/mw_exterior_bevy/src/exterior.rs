@@ -975,7 +975,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     app.add_systems(Update, reload_interaction_data.run_if(resource_exists_and_changed::<mw_boot_bevy::hot_reload::LiveRecords>));
     // `--use-door` and the `BEVYRROWIND_AUTO` dev hook (physics.rs) wait for it.
-    app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive).and(not(resource_exists::<Settled>))));
+    app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive).and_then(not(resource_exists::<Settled>))));
     mw_devtools_bevy::live_ab::add(&mut app, !bench && options.screenshot.is_none());
     if bench {
         // Only a bench flies a path.
@@ -1473,6 +1473,7 @@ fn sync_origin(
 }
 
 type SkyLights = Or<(With<SunLight>, With<MoonLight>)>;
+
 /// Systems of `Update` that need a world, under one condition.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct InWorld;
@@ -2246,6 +2247,8 @@ pub(crate) fn run_setup_once(world: &mut World) {
 mod follow_player_tests {
     use super::*;
 
+    type MovedAnchor = (With<Player>, Or<(Changed<Transform>, Changed<CellCoord>)>);
+
     /// The streaming anchor's place is written when the camera moved, not in the hundred frames it stood still.
     #[test]
     fn an_anchor_at_rest_is_not_written() {
@@ -2254,7 +2257,7 @@ mod follow_player_tests {
         let mut app = App::new();
         app.init_resource::<Written>().add_systems(
             Update,
-            (follow_player, |moved: Query<(), (With<Player>, Or<(Changed<Transform>, Changed<CellCoord>)>)>, mut n: ResMut<Written>| n.0 += moved.iter().count()).chain(),
+            (follow_player, |moved: Query<(), MovedAnchor>, mut n: ResMut<Written>| n.0 += moved.iter().count()).chain(),
         );
         let root = app.world_mut().spawn_empty().id();
         let place = (CellCoord::default(), Transform::default(), ChildOf(root));
