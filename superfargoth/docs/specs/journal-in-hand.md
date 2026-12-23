@@ -43,5 +43,5 @@ Page surface, pointer, camera, light and interruptions: from the map slices. Pag
 
 ## For the owner
 
-- The journal has no gamepad button today, only J. Which one, or an entry in the pause menu?
+- The journal becomes an entry of the pause menu, reachable with a gamepad (being merged from another branch). Is a button of its own wanted as well?
 - Should world books also stop pausing? A long book in a dangerous place becomes a risk.
