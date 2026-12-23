@@ -456,7 +456,7 @@ impl ItemCatalog for DemoCatalog {
             name: format!("{}{condition}", item.replace('_', " ")),
             category: id(category),
             rank: 0,
-            line: None,
+            line: (category == "weapon").then(|| "one-handed".into()),
             feel: None,
             fits: match category {
                 "weapon" => vec![id("hand")],

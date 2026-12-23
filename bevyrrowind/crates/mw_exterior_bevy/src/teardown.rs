@@ -14,6 +14,8 @@
 //!   `ActiveWorldspace` and the player's start (as the app built them), `WorldOverlay`,
 //!   `FadeTransition` (a fade under way ends, with its black node), the player's mode (no body), `RestoreBody`, `ArrivalSpot`, `Focus`; and
 //!   `Settled` is removed, so the next world settles again.
+//! - **Sound.** The track and the player's line a script plays end ([`mw_audio_bevy::end_script_sounds`]).
+//! - **Objects in use** (`mw_interaction_bevy::forget_world`): doors, lights, states, breakage, claims and waiting uses.
 //! - **Saving** ([`save_only_in_game`]) is refused outside [`AppPhase::InGame`]: with the world gone, a
 //!   save would keep the last playthrough's character over an empty world, and two quicksaves would
 //!   rotate its good ones out. The teardown itself refuses them first (the frame's `PreUpdate` still saw the game) and
@@ -90,11 +92,14 @@ fn tear_down(world: &mut World) {
         world.despawn(root);
     }
     mw_environment_bevy::water::despawn_world(world);
+    mw_audio_bevy::end_script_sounds(world);
 
     let config = world.resource::<Streaming>().config().clone();
     world.insert_resource(Streaming::new(config));
     // With `Streaming` replaced, no cell streams out through the scene hook: reset the scene too.
     sf_scene_bevy::reset_scene(world);
+    // Nor does anything leave the interaction index: what the objects became must not meet the next world's save.
+    mw_interaction_bevy::forget_world(world);
     world.insert_resource(WorldspaceRegistry::default());
     world.insert_resource(WorldOverlay::default());
     FadeTransition::reset(world);

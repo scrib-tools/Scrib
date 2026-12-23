@@ -46,6 +46,7 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use bevy_transform::components::Transform;
 use sf_action_bevy::ActionBody;
+use sf_ai_bevy::link_cross::LentBody;
 use sf_character_bevy::{CharacterBody, CharacterPlacement, Characters};
 use sf_controller_bevy::Mover;
 use sf_coords::WorldTransform;
@@ -239,15 +240,17 @@ pub(crate) fn content_turn(characters: Option<&Characters>) -> Quat {
 /// Where a body stands and the yaw it faces (module docs): a living walker's or fighter's feet (its
 /// [`Mover`]'s, else its [`ActionBody`]'s locomotion); a dead body's, or one with neither (a fighter's
 /// corpse), is where its rig lies (`rig`: the world frame of the rig a ragdoll or a physics layer
-/// carries), so a body that fell off a ledge is kept where it came to rest, not where it fell.
+/// carries), so a body that fell off a ledge is kept where it came to rest, not where it fell. A body
+/// lent for a link that is on its way over the edge stands at the link's start ([`LentBody::place`]).
 pub(crate) fn standing_pose(
     space: &ActorSpace,
     mover: Option<&Mover>,
     action: Option<&ActionBody>,
+    lent: Option<&LentBody>,
     dead: bool,
     rig: impl FnOnce() -> Option<WorldTransform>,
 ) -> Option<(Location, f32)> {
-    let loco = if dead { None } else { mover.map(|m| &m.loco).or(action.map(|a| &a.loco)) };
+    let loco = if dead { None } else { mover.map(|m| &m.loco).or(action.map(|a| lent.map_or(&a.loco, |l| l.place(a)))) };
     match loco {
         Some(l) => Some((Location::new(space.0.clone(), l.position), l.motion.yaw)),
         None => rig().map(|f| (Location::new(space.0.clone(), f.pos), Mover::yaw_of(f.rotation))),
@@ -263,7 +266,7 @@ pub(crate) fn rig_of(root: Entity, body: Option<&CharacterBody>) -> Entity {
 fn pose_in(world: &World, root: Entity) -> Option<(Location, f32)> {
     let e = world.get_entity(root).ok()?;
     let rig = rig_of(root, e.get::<CharacterBody>());
-    standing_pose(e.get::<ActorSpace>()?, e.get::<Mover>(), e.get::<ActionBody>(), e.contains::<Dead>(), || frame_in(world, rig))
+    standing_pose(e.get::<ActorSpace>()?, e.get::<Mover>(), e.get::<ActionBody>(), e.get::<LentBody>(), e.contains::<Dead>(), || frame_in(world, rig))
 }
 
 /// `entity`'s frame in its worldspace, composed up to its nearest high-precision (`CellCoord`)

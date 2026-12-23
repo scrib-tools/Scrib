@@ -43,7 +43,7 @@ use sf_save_bevy::sf_save::{SaveFile, SaveReason, SectionKey, decode};
 use sf_save_bevy::{LeaveRequest, LeaveTo, SaveAppExt, SaveRequest, SaveSection, SaveSections, SaveSession, sections};
 use sf_sky_bevy::{GameClock, GameInstant};
 use sf_stats_bevy::sf_stats::{Cause, CauseKind, StatOp, StatOwner};
-use sf_stats_bevy::{StatRules, StatTableRes, Stats};
+use sf_stats_bevy::{StatCommand, StatRules, StatTableRes, Stats};
 use sf_weather_bevy::sf_surface::CellSurface;
 use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
 use sf_world::{Location, Placement, PlacementId, WorldspaceId};
@@ -306,6 +306,10 @@ pub(crate) fn play(app: &mut App) {
         }],
     ));
     w.run_schedule(FixedUpdate);
+
+    // `mw/waiting`: a skill used and a spell learned on an open screen, after the last tick.
+    w.write_message(StatCommand::new(hero, CauseKind::Rules, vec![StatOp::UseSkill { skill: index.skills[5], use_kind: 0, scale: 1.0 }]));
+    w.write_message(EffectCommand::new(hero, vec![EffectOp::Learn { source: id(test_records::HEAL_SPELL) }]));
 }
 
 fn enter_game(app: &mut App) {

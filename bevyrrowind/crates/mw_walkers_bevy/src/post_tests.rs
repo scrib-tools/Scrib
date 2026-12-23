@@ -37,7 +37,7 @@ use super::held_real_tests::{SKELETON, baked_humanoid};
 use super::mannerism_tests::{dress, gesture, give_torch, light, replaced, run, set};
 use super::performer_tests::meet;
 use super::search_tests::planar;
-use super::slot_use_tests::{asset, chair, chairs_app};
+use super::slot_use_tests::{asset, asset_of, chair, chairs_app};
 use super::{Scripted, Walker, WalkerContent, attach};
 use crate::directive_drive::DirectiveDrive;
 use crate::greeting::Greeting;
@@ -650,4 +650,41 @@ fn post_crowd_tick_cost() {
         (with - without) / 60.0,
         (dormant - dormant_without) / 60.0
     );
+}
+
+/// `attach` gives a spawned person the moves of its record's row, less the mantle and the vault its body has no root-motion
+/// clip for.
+#[test]
+fn a_spawned_walker_has_the_link_moves_its_body_can_play() {
+    use sf_action::{BASE_RULES, ObstacleClass, Origin, ProbeNeed, RuleSetBuilder, SlotTable, TRAVERSAL_RULES};
+    use sf_action_bevy::ActionRules;
+    let mut b = RuleSetBuilder::new();
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES);
+    let rules = b.build().expect("the rules load");
+    let slots_of = |class: ObstacleClass| -> Vec<String> {
+        let over = rules.iter().filter(|r| matches!(&r.rule.entry.probe, Some(ProbeNeed::Obstacle { classes, .. }) if classes.contains(&class)));
+        over.flat_map(|r| r.rule.slots.clone()).collect()
+    };
+    let (mantle, vault) = (slots_of(ObstacleClass::Mantle), slots_of(ObstacleClass::Vault));
+    let mut db = RecordDb::new();
+    sf_ai::register_move_kinds(&mut db).unwrap();
+    let src = db.add_source("moves", &[]);
+    let out = apply_record_file(&mut db, src, &mw_base::GAME.text("records/moves.ron"), RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let mut app = app(records());
+    crate::moves::load(app.world_mut(), &db);
+    app.insert_resource(ActionRules { rules, slots: Box::new(SlotTable::new()) });
+    let both: Vec<&str> = mantle.iter().chain(&vault).map(String::as_str).collect();
+    let mantles: Vec<&str> = mantle.iter().map(String::as_str).collect();
+    let still = |c: &mut sf_anim::Clip| c.root_motion = None;
+    let moves = |c: &mut sf_anim::Clip| c.root_motion = Some(sf_anim::RootMotionTrack { frames: vec![[0.0; 4]; 256], attitude: Vec::new() });
+    let bodies = [asset_of(&both, moves), asset_of(&mantles, moves), asset_of(&both, still), asset("other")];
+    let got: Vec<_> = (90..).zip(bodies).map(|(key, body)| {
+        let e = place(&mut app, KEEPER, key, body);
+        let limits = app.world().get::<sf_nav_bevy::NavCorridor>(e).expect("a corridor").filter.links.limits.expect("limits");
+        app.world_mut().despawn(e);
+        assert!(limits.drop_m > 0.0, "a drop needs no clip");
+        (limits.mantle_m > 2.25, limits.mantle_m > 0.0, limits.vault)
+    }).collect();
+    assert_eq!(got, [(true, true, true), (true, true, false), (false, false, false), (false, false, false)]);
 }

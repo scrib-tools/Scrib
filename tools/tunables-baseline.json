@@ -77,11 +77,10 @@
       ]
     },
     "mw_audio": {
-      "T": 7,
+      "T": 6,
       "?": 1,
       "C": 0,
       "tunables": [
-        "src/lib.rs MusicMood.battle_hold_s",
         "src/lib.rs RangeScale.default_max",
         "src/lib.rs RangeScale.default_min",
         "src/lib.rs RangeScale.max_mult",
@@ -274,7 +273,7 @@
     "mw_game_core": {
       "T": 5,
       "?": 3,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/doors.rs ARRIVAL_EYE_M",
         "src/exterior.rs CAPTURE_STABLE_FRAMES",
@@ -735,7 +734,7 @@
       ]
     },
     "sf_audio": {
-      "T": 21,
+      "T": 20,
       "?": 61,
       "C": 85,
       "tunables": [
@@ -757,7 +756,6 @@
         "src/lib.rs COUNT",
         "src/lib.rs FADE_S",
         "src/lib.rs OUTDOOR_FADE_S",
-        "src/music.rs MUSIC_FADE_S",
         "src/volume.rs VOLUME_RANGE_DB",
         "src/volume.rs VOLUME_TAPER"
       ]
@@ -1005,7 +1003,7 @@
     "sf_diag": {
       "T": 14,
       "?": 3,
-      "C": 4,
+      "C": 7,
       "tunables": [
         "src/ab.rs EXACT_MAX",
         "src/ab.rs HITCH_RATIO",

@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 A potion drunk in the bag and saved there keeps its effect after loading, as do the skill from a book or a brew and a spell just paid for; before, both the bottle and the effect were gone.
+- 2026-12-23 Standing on a crate is no safe spot: a fighter strikes at who stands as high as its weapon goes (`combat.npc.pick.height_reach_m` is the least height it tries).
 - 2026-12-23 Sample: a post to practise on and a creature that sees, hunts and strikes; dying and coming back, all in text files. A weapon's path can come from a text file (`sf_combat`).
 - 2026-12-23 Your own swings do the same: with a dagger or a short sword the step toward the foe goes on to where that blade lands, before it stopped at a longsword's distance (BG-455).
 - 2026-12-23 People fight at the distance of the weapon they hold: someone with a dagger steps in close, before they swung at the air from where a longsword would reach (BG-454).

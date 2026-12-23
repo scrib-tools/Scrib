@@ -18,6 +18,8 @@ pub struct Launcher {
     pub flight: Ballistics,
     /// Where the shot leaves: this far over the shooter's feet, m.
     pub muzzle_m: f32,
+    /// How thick the shot is, m.
+    pub radius: f32,
 }
 
 impl Launcher {
@@ -59,6 +61,8 @@ pub struct ShotRun {
     /// Ticks the button is down.
     held: u16,
     pub(crate) aim: Option<ShotAim>,
+    /// Something is in its way since then.
+    blocked: Option<Tick>,
 }
 
 /// When `spec`'s first shot leaves.
@@ -70,7 +74,7 @@ impl ShotRun {
     /// The draw of `class` is pressed now, in `state`'s move.
     pub(crate) fn ask(class: ActionClass, state: &ActionState, cmd: &mut Command) -> Self {
         cmd.buttons.pressed.insert(class);
-        let mut run = Self { class, stage: Stage::Asked((state.mov, state.started)), held: 0, aim: None };
+        let mut run = Self { class, stage: Stage::Asked((state.mov, state.started)), held: 0, aim: None, blocked: None };
         run.hold(cmd);
         run
     }
@@ -81,13 +85,19 @@ impl ShotRun {
         if let Some(draw) = spec.draw {
             let class = spec.classes.iter().next()?;
             let drawn = Stage::Drawn { since: state.started, loose: draw.loose };
-            return Some(Self { stage: drawn, ..run.unwrap_or(Self { class, stage: drawn, held: 0, aim: None }) });
+            return Some(Self { stage: drawn, ..run.unwrap_or(Self { class, stage: drawn, held: 0, aim: None, blocked: None }) });
         }
         run.filter(|r| match r.stage {
             // Only a running attack keeps a press for later.
             Stage::Asked(within) => within == (state.mov, state.started) && spec.category == Category::Attack,
             Stage::Drawn { loose, .. } => state.mov == loose && shot_at(spec).is_some_and(|at| played(state) < at),
         })
+    }
+
+    /// Notes whether something is in its way `now`; for how long, in ticks.
+    pub(crate) fn watch(&mut self, blocked: bool, now: Tick) -> u32 {
+        self.blocked = blocked.then(|| self.blocked.unwrap_or(now));
+        self.blocked.map_or(0, |since| now.0.saturating_sub(since.0))
     }
 
     /// The tick its draw began on: what its aim error is rolled by.

@@ -33,6 +33,7 @@ pub mod wear;
 pub mod wear_camera;
 pub mod item_drop;
 pub mod item_pictures;
+pub mod item_magic;
 pub mod item_use;
 pub mod level_up;
 pub mod place;
@@ -46,6 +47,8 @@ pub mod shot;
 pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
+pub mod struck;
+pub mod use_outcome;
 pub mod worn;
 
 #[cfg(test)]

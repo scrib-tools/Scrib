@@ -34,6 +34,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
+    ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
     ("sf_app_bevy::executors", sf_app_bevy::executors::TUNABLES),
@@ -78,6 +79,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky::cascade_hold", sf_sky_bevy::sf_sky::cascade_hold::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
+    ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
     ("mw_devtools_bevy::perf_panel", crate::perf_panel::TUNABLES),
     ("mw_devtools_bevy::switch_probe", crate::switch_probe::TUNABLES),
     ("mw_devtools_bevy::perf::flip_ab", crate::perf::flip_ab::TUNABLES),
@@ -155,11 +157,15 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::cast", mw_rpg_bevy::cast::readied::TUNABLES),
     ("mw_rpg_bevy::cast::items", mw_rpg_bevy::cast::items::TUNABLES),
     ("mw_rpg_bevy::wear", mw_rpg_bevy::wear::TUNABLES),
+    ("mw_rpg_bevy::cast::strikes", mw_rpg_bevy::cast::strikes::TUNABLES),
     ("mw_rpg_bevy::worn", mw_rpg_bevy::worn::TUNABLES),
     ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
     ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),
     ("sf_rpg::level_up", mw_rpg_bevy::level_up::TUNABLES),
     ("mw_player_bevy::sneak_use", mw_player_bevy::sneak_use::TUNABLES),
+    ("sf_ui::backdrop", mw_rpg_bevy::player_options::BACKDROP_TUNABLES),
+    ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
+    ("mw_player_bevy::use_gesture", mw_player_bevy::use_gesture::TUNABLES),
     ("sf_ui::motion", mw_rpg_bevy::feel::MOTION_TUNABLES),
     ("sf_ui_inventory", mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES),
     ("sf_combat", sf_combat::ALL_TUNABLES),
@@ -336,7 +342,7 @@ impl Plugin for FailOnRefusals {
             eprintln!("error: tunable override refused: {r}");
         }
         eprintln!("error: {} tunable override(s) refused; fix the name or value (`bevyrrowind tunables --md` lists them)", refused.0.len());
-        std::process::exit(2);
+        sf_diag_bevy::sf_diag::crash::exit(2);
     }
 }
 

@@ -73,6 +73,11 @@ pub enum HostSystems {
 pub struct WalkerBody(Performer<Part>);
 
 impl WalkerBody {
+    /// Whether a greeting has the body: it is not lent away meanwhile.
+    pub fn greets(&self) -> bool {
+        self.driver(Channel::Pose) == Some(Part::Greeting)
+    }
+
     /// Sets what `part` asks for; without one it lets go.
     pub fn set(&mut self, part: Part, ask: Option<Ask>) {
         self.0.set(part, ask);

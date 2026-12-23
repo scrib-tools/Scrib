@@ -22,7 +22,7 @@ const ARCHER: CharacterId = CharacterId(3);
 const MUZZLE_M: f32 = 1.4;
 
 /// Full after 60 ticks; the shot leaves in the loose's sixth.
-const DRAW: &str = r#"moves: {
+pub(crate) const DRAW: &str = r#"moves: {
         "draw": (
             category: Attack, classes: [Heavy], from: [Any], rank: 50,
             slots: ["shoot.app.draw", "shoot.app.hold"], draw: (min: 0.5, full: 1.0, loose: "loose"), move_scale: 0.5, layer: Upper,
@@ -34,7 +34,7 @@ const DRAW: &str = r#"moves: {
             hits: [(source: Shot, window: (0.1, End), mv: 1.0, stamina: 7.0, kind: "twang", tier: Small, stop: 0.05)],
         ),"#;
 
-const TABLE: &str = r#"(
+pub(crate) const TABLE: &str = r#"(
     sheet: "app_sword", skill: 1.0,
     geometry: (sweep_m: 0.0, arc_deg: 20.0),
     rows: [(move: "draw", token: Some(Ranged), band: Some((6.0, 30.0)))],
@@ -81,7 +81,7 @@ fn host(tick: Res<ActionTick>, mut released: MessageReader<ShotReleased>, bodies
 #[derive(Resource)]
 struct Runs;
 
-fn range_with(moves: &str, table: &str) -> App {
+pub(crate) fn range_with(moves: &str, table: &str) -> App {
     let mut app = app_with(&SHEET.replace("moves: {", moves));
     app.add_plugins(NpcFightPlugin).init_resource::<Range>();
     app.add_systems(FixedUpdate, host.in_set(CombatSystems::Apply));
@@ -101,14 +101,14 @@ fn range_with(moves: &str, table: &str) -> App {
     app
 }
 
-fn archer(app: &mut App, id: u64, at: Vec3) -> Entity {
+pub(crate) fn archer(app: &mut App, id: u64, at: Vec3) -> Entity {
     let e = spawn(app, CharacterId(id), at, std::f32::consts::PI);
-    let launcher = Launcher { flight: Ballistics::of(&arrow(), 42.0), muzzle_m: MUZZLE_M };
+    let launcher = Launcher { flight: Ballistics::of(&arrow(), 42.0), muzzle_m: MUZZLE_M, radius: arrow().radius };
     app.world_mut().entity_mut(e).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer, launcher));
     e
 }
 
-fn playing(app: &App, e: Entity, mov: &str) -> bool {
+pub(crate) fn playing(app: &App, e: Entity, mov: &str) -> bool {
     app.world().get::<ActionCharacter>(e).unwrap().state.mov == app.world().resource::<Sheet>().0.rule_key(mov)
 }
 
@@ -116,11 +116,11 @@ fn holds(app: &App, id: CharacterId) -> bool {
     app.world().resource::<TokenLedger>().book.holds(id, DUMMY, TokenKind::Ranged)
 }
 
-fn off(app: &App, e: Entity) -> f32 {
+pub(crate) fn off(app: &App, e: Entity) -> f32 {
     WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(e).unwrap().loco.position).with_y(0.0).length()
 }
 
-fn shots(app: &App) -> &[(u32, Entity, f32)] {
+pub(crate) fn shots(app: &App) -> &[(u32, Entity, f32)] {
     &app.world().resource::<Range>().shots
 }
 

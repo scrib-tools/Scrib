@@ -12,13 +12,13 @@ use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_controller::{CollisionMesh, GroundProbe, ProbeQuery, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::sf_interaction::data::ObjectFacts;
+use sf_interaction_bevy::sf_interaction::data::{DefData, ObjectFacts};
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractionSystems, InteractionUser, PlayerFocus, Resolved, UseApproved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::Physics;
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
@@ -127,8 +127,13 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 }
 
 /// # Errors
-/// The level places something no record defines.
-pub(crate) fn check(level: &Level, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>) -> Result<(), String> {
+/// The level places something no record defines, or a thing is of a usable kind no record defines.
+pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>) -> Result<(), String> {
+    let things = items.0.iter().map(|(id, i)| (id.to_string(), &i.interact)).chain(people.0.iter().map(|(id, p)| (id.to_string(), &p.interact)));
+    let objects = level.objects.iter().filter_map(|o| Some((format!("level {}: {}", level.name, o.name.as_deref().unwrap_or("an object")), o.interact.as_ref()?)));
+    if let Some((who, kind)) = things.chain(objects).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
+        return Err(format!("{who}: `interact` names no kind of usable object: `{kind}`"));
+    }
     let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id);
     let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
     unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, person or creature `{}`", level.name, p.id)))
@@ -136,9 +141,13 @@ pub(crate) fn check(level: &Level, items: &Items, people: &People, creatures: &B
 
 /// What the level places: the record, its stable id and where.
 pub(crate) fn placed(level: &Level) -> impl Iterator<Item = (RecordId, PlacementId, WorldTransform)> {
-    level.placed.iter().enumerate().map(|(i, p)| {
+    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
+    level.placed.iter().map(move |p| {
+        // The how-manieth of its kind, not its line: another kind's line may come or go without moving a save's changes.
+        let n = seen.entry(p.id.as_str()).or_default();
+        *n += 1;
         let transform = WorldTransform { pos: WorldPos::from_f64(p.at.as_dvec3()), rotation: Quat::from_rotation_y(p.yaw.to_radians()), scale: Vec3::ONE };
-        let id = PlacementId::from_key("level", format!("{}/placed/{i}", level.name).as_bytes());
+        let id = PlacementId::from_key("level", format!("{}/placed/{}/{n}", level.name, p.id).as_bytes());
         (RecordId::new(&p.id), id, transform)
     })
 }

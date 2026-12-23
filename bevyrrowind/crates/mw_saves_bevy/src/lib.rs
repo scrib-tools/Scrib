@@ -92,7 +92,7 @@ use sf_records::RecordId;
 use sf_rpg::service::WorldServices;
 use sf_rpg::{ActorKey, CharacterRpg};
 use mw_boot_bevy::mods::ProfileIdentity;
-use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds};
+use sf_save_bevy::sf_save::{ModRef, SaveReason, SectionKey, list_worlds, parse_file_name};
 use sf_save_bevy::{
     LoadDone, LoadRequest, LoadSource, LoadTransition, SaveAppExt, SaveConfig, SaveDone, SaveGate, SaveIdentity, SaveRequest, SaveSection, SaveSession,
     SaveStorage, SfSavePlugin, sections,
@@ -118,7 +118,9 @@ pub mod death;
 pub mod menu;
 mod pictures;
 mod quests;
+mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
+pub use pictures::PictureRead;
 
 /// The adapter's section owner.
 pub const OWNER: &str = "mw";
@@ -485,6 +487,8 @@ pub fn register(app: &mut App) {
     ))
     // Where the follow orders scripts gave end, by the directive ids of the stacks above.
     .add_save_section(follow_ends_section())
+    // What the players' sheets and effects were asked for and no fixed tick carried out.
+    .add_save_section(waiting::section())
     // Who died, for the kill counts of quests and the scripts' `OnDeath` (an older save counts from now on).
     .add_save_section(deaths_section())
     .add_save_section(sections::characters(host_character, restore_characters))
@@ -533,10 +537,14 @@ fn load_global_scripts(world: &mut World, saved: Option<ScriptsSave>) {
 
 /// A copy of the live overlay with the resident items physics moved and the resident actors that
 /// moved written in, as their deactivation would (save.md "One path for unload and save"): a crate
-/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest.
+/// knocked over and still resident saves where it lies, a corpse where its ragdoll came to rest, a chair in someone's hands
+/// on the floor below. Object states too: a use
+/// is in the items at once and in the overlay a tick later.
 fn snapshot_overlay(world: &World) -> Option<sf_world::PlacementOverlay> {
     let mut copy = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner).clone();
     sf_physics_bevy::stream::persist_moved_items(world, &mut copy);
+    sf_interaction_bevy::furniture::persist_moved_furniture(world, &mut copy);
+    mw_interaction_bevy::object_states::persist_object_states(world, &mut copy);
     mw_walkers_bevy::poses::persist_actor_poses(world, &mut copy);
     mw_rpg_bevy::stats::persist_actor_stats(world, &mut copy);
     Some(copy)
@@ -562,9 +570,9 @@ fn close_menus(world: &mut World) {
 
 /// The player's gameplay body: the action state and the mover state.
 fn player_body(world: &World) -> Option<sections::CharacterBody> {
-    let mut q = world.try_query_filtered::<(&sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
-    let (character, body) = q.iter(world).next()?;
-    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.loco.clone() })
+    let mut q = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionCharacter, &sf_action_bevy::ActionBody), With<PlayerBody>>()?;
+    let (entity, character, body) = q.iter(world).next()?;
+    Some(sections::CharacterBody { action: character.state.clone(), locomotion: body.resting(world.get(entity)) })
 }
 
 /// Where the player stands: the body's feet and facing, else the free camera's eye lowered to
@@ -572,7 +580,9 @@ fn player_body(world: &World) -> Option<sections::CharacterBody> {
 fn player_pose(world: &World) -> Option<(Location, f32, ViewChoice)> {
     let worldspace = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
     let view = world.try_query::<&PlayerCamera>().and_then(|mut q| q.iter(world).next().map(PlayerCamera::view)).unwrap_or_default();
-    if let Some(body) = world.try_query_filtered::<&sf_action_bevy::ActionBody, With<PlayerBody>>().and_then(|mut q| q.iter(world).next().map(|b| (b.loco.render_position(), b.loco.motion.yaw)))
+    if let Some(body) = world.try_query_filtered::<(Entity, &sf_action_bevy::ActionBody), With<PlayerBody>>()
+        .and_then(|mut q| q.iter(world).next().map(|(e, b)| b.resting(world.get(e))))
+        .map(|loco| (loco.render_position(), loco.motion.yaw))
     {
         // Body yaw is `Look`'s (0 = +z).
         return Some((Location::new(worldspace, body.0), wrap(body.1 + std::f32::consts::PI), view));
@@ -723,7 +733,8 @@ fn autosave_on_rest(
 }
 
 /// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
-/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too.
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too; the save's
+/// own come back from it ([`waiting`]).
 /// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
 /// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
 fn forget_commands(world: &mut World) {
@@ -809,10 +820,15 @@ fn keys(
     loads.write(LoadRequest(if session.world_id == 0 { LoadSource::Newest(quick) } else { LoadSource::Latest(quick) }));
 }
 
-/// There is a save file of any world, readable or not: Continue and Load are offered.
+/// There is a save of any world, readable or not, or the backup of one: by the files' names, none is opened.
 pub fn any_save(storage: &SaveStorage, config: &SaveConfig) -> bool {
     let fs = &*storage.0;
-    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| !dir.list(fs).is_empty())
+    let is_save = |file: &PathBuf| {
+        let backup = file.extension().is_some_and(|e| e == "bak");
+        let save = if backup { file.with_extension("") } else { file.clone() };
+        parse_file_name(&save).is_some()
+    };
+    list_worlds(fs, &config.root, config.mode).iter().any(|(_, dir)| fs.list(dir.dir()).unwrap_or_default().iter().any(is_save))
 }
 
 /// `A` started this frame.
@@ -1813,6 +1829,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A ring made and enchanted in play, saved while worn and loaded in a new process: it acts there, once.
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact values: saves are logic")]
+    fn a_worn_ring_enchanted_in_play_acts_once_after_a_load() {
+        use std::time::Duration;
+
+        use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+        use mw_rpg_bevy::created::get_or_create;
+        use mw_rpg_bevy::worn::WornSettings;
+        use sf_effects_bevy::Effects;
+        use sf_stats_bevy::sf_stats::StatOwner;
+        use sf_stats_bevy::{StatTableRes, Stats};
+        use tes3::esp::{AttributeId2, Clothing, ClothingType, Effect, EffectId2, EffectRange, EnchantType, Enchanting, SkillId2};
+
+        let root = temp_root("worn-created");
+        let db = mw_rpg_bevy::effects::test_records::spell_db(&[]);
+        let start = || {
+            let mut app = drop_app(root.clone(), &db);
+            app.add_plugins(TimePlugin)
+                .insert_resource(Time::<Fixed>::from_hz(60.0))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+            mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            mw_rpg_bevy::item_use::add(&mut app);
+            // The first frame writes the tunables' defaults.
+            app.update();
+            app.world_mut().resource_mut::<WornSettings>().enabled = true;
+            app
+        };
+        // Strength and the number of running sources, some ticks on.
+        let read = |app: &mut App| {
+            for _ in 0..4 {
+                app.update();
+            }
+            let table = app.world().resource::<StatTableRes>().0.clone();
+            let mut q = app.world_mut().query::<(&Stats, &Effects)>();
+            let (s, fx) = q.iter(app.world()).find(|(s, _)| s.owner == StatOwner::Player(HOST_KEY)).expect("the player");
+            (s.view(&table).modified(table.find("strength").unwrap()), fx.active.sources().len())
+        };
+        let mut app = start();
+        let (base, innate) = read(&mut app);
+        let might = Effect {
+            magic_effect: EffectId2::FortifyAttribute,
+            skill: SkillId2::None,
+            attribute: AttributeId2::Strength,
+            range: EffectRange::OnSelf,
+            area: 0,
+            duration: 1,
+            min_magnitude: 11,
+            max_magnitude: 11,
+        };
+        let mut ench = Enchanting { effects: vec![might], ..Default::default() };
+        ench.data.enchant_type = EnchantType::ConstantEffect;
+        let ench = get_or_create(app.world_mut(), "ENCH", "enchantment", &ench).unwrap();
+        let mut ring = Clothing { enchanting: ench.as_str().into(), ..Default::default() };
+        ring.data.clothing_type = ClothingType::Ring;
+        let ring = get_or_create(app.world_mut(), "CLOT", "ring", &ring).unwrap();
+        let stack = app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(ring, 1, sf_rpg::Attrs::new()).unwrap();
+        app.world_mut().write_message(mw_rpg_bevy::item_use::UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let file = save_file(&mut app);
+
+        let mut app = start();
+        assert_eq!(read(&mut app), (base, innate));
+        load_file(&mut app, file);
+        assert_eq!(read(&mut app), (base + 11.0, innate + 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {
@@ -2046,6 +2130,49 @@ mod tests {
         };
         assert_eq!(sf_save_bevy::sf_save::encode(&save), v1);
         assert_eq!(sf_save_bevy::sf_save::decode::<FollowEndsSave>(v1).expect("v1 reads"), save);
+    }
+
+    /// A piece of furniture held in the air when the game is saved stands on the floor below after the load.
+    #[test]
+    fn furniture_in_the_hands_is_on_the_floor_after_a_load() {
+        use bevy_app::FixedUpdate;
+        use sf_interaction_bevy::{Furniture, InteractionPlugin, LoosenFurniture};
+        use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
+        use sf_physics_bevy::{Physics, PhysicsStreaming};
+        use sf_world::{Placement, PlacementClass, PlacementFlags, RecordRef};
+
+        const STOOL: PlacementId = PlacementId(80);
+        let root = temp_root("furniture");
+        let mut app = bare_app(root.clone());
+        app.add_plugins(InteractionPlugin).init_resource::<WorldOverlay>().init_resource::<Physics>().init_resource::<PhysicsStreaming>();
+        let ws = WorldspaceId::from("made_up");
+        let at = |x: f32, y: f32| WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(x, y, 0.0)), ..WorldTransform::IDENTITY };
+        let placement = Placement {
+            id: STOOL,
+            base: RecordRef::new("stat", "made_up_stool"),
+            model: None,
+            transform: at(0.0, 0.3),
+            class: PlacementClass::Static,
+            flags: PlacementFlags::empty(),
+        };
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        physics.insert(&ws, &BodyDesc::fixed(at(0.0, -0.5), ShapeRef::Box(Vec3::new(20.0, 0.5, 20.0)), Layer::STATIC));
+        let body = physics.insert(&ws, &BodyDesc::fixed(placement.transform, ShapeRef::Box(Vec3::splat(0.3)), Layer::STATIC));
+        app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, STOOL, body);
+        app.world_mut().resource_mut::<Furniture>().list(&ws, IVec3::ZERO, placement, RecordId::new("stool"));
+        app.world_mut().write_message(LoosenFurniture { placement: STOOL });
+        app.world_mut().run_schedule(FixedUpdate);
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&ws).unwrap();
+        assert!(w.set_layer(body, Layer::HELD) && w.set_pose(body, at(4.0, 1.7)));
+        w.refresh_queries();
+
+        save(&mut app);
+        assert!(app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).is_none(), "the live overlay is as it was");
+        load(&mut app);
+        let to = app.world().resource::<WorldOverlay>().0.read().unwrap().placed(STOOL).expect("saved").1.transform.pos;
+        assert!(at(4.0, 0.3).pos.delta_f32(to).length() < 0.01, "{to:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

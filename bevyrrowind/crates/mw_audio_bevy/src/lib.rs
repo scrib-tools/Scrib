@@ -10,8 +10,9 @@
 //!   get a `LoopEmitter` child when their cell's near level spawns (a placement-spawner hook,
 //!   like `scripts.rs`'s); they unload with the cell. `emitter_census` logs how many are loaded
 //!   and audible.
-//! - Music: explore by default; battle while [`CombatMusic`] says a hostile fights the player,
-//!   held 5 s after (`mw_audio::MusicMood`). Nothing sets the flag before Phase 3 combat.
+//! - Music ([`music`]): the moods of the `sf.audio.music` records, by whether somebody fights the player and whether the
+//!   player is dead.
+//! - Scripts ([`script_sound`]): the voice lines and tracks a script plays (`Say`, `StreamMusic`).
 //! - Footsteps: animated movers near the listener step on their clips' `SoundGen` text keys (the
 //!   graph's `footstep` events); movers without an animator fall back to a `StrideTimer`. The
 //!   sound follows the vanilla boots weight rule (`Footwear`).
@@ -27,6 +28,11 @@
 //!   straight to Done).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
+mod music;
+mod script_sound;
+
+pub use script_sound::end_script_sounds;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -38,10 +44,10 @@ use bevy_log::{debug, info};
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
-use mw_audio::{Footwear, MusicMood};
+use mw_audio::Footwear;
 use mw_interaction::{DefaultAction, runs_default};
 use sf_audio::{FootstepMap, Foot, StrideTimer};
-use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, Music, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
+use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
 use sf_action_bevy::ActionBody;
 use sf_anim_bevy::AnimEvent;
 use sf_character_bevy::ViewArms;
@@ -56,22 +62,12 @@ const STEP_RANGE_M: f32 = 15.0;
 /// Per-frame travel above this is a teleport or an origin shift, not a step.
 const STEP_JUMP_M: f32 = 3.0;
 
-/// The hook for the battle music rule: combat sets it while any hostile is in combat with the
-/// player (Phase 3). Until then it stays false and the music explores.
-#[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct CombatMusic {
-    pub hostile_in_combat: bool,
-}
-
 /// What the glue systems need from `mw_audio`.
 #[derive(Resource)]
 struct MwAudio {
     doors: HashMap<RecordId, mw_audio::DoorSounds>,
     footsteps: FootstepMap,
 }
-
-#[derive(Resource, Default)]
-struct Mood(MusicMood);
 
 /// A walking body's footsteps: a mover's or an action body's (the player, fighters). The distance ones are a mover's
 /// without an animator.
@@ -93,28 +89,19 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
         sounds.doors.len(),
         sounds.emitters.len()
     );
-    let mut music = Music::default();
-    for (tag, tracks) in mw_audio::vfs_playlists(vfs) {
-        info!("audio: playlist {tag}: {} tracks", tracks.len());
-        music.0.set_playlist(tag, tracks);
-    }
     let emitters = Arc::new(sounds.emitters);
     // The volume sliders of the options screen (`sf_ui` audio page) feed the mixer live.
     let files = Some(sf_vfs::SharedVfs::new(Arc::clone(vfs)));
     app.add_plugins((SfAudioPlugin { bank: sounds.bank, playback: true, vfs: files }, sf_audio_bevy::settings::SettingsAudioPlugin))
         .insert_resource(AudioCues(sounds.cues))
-        .insert_resource(music)
         .insert_resource(MwAudio { doors: sounds.doors, footsteps: sounds.footsteps })
         .add_message::<sf_interaction_bevy::UseApproved>()
         .add_message::<sf_interaction_bevy::DoorChanged>()
-        .init_resource::<CombatMusic>()
-        .init_resource::<Mood>()
         .add_systems(PostStartup, move |spawners: Option<ResMut<PlacementSpawners>>| hook_emitters(spawners, &emitters))
         .add_systems(
             Update,
             (
                 attach_listener,
-                music_mood,
                 door_sounds.after(sf_interaction_bevy::ActivationSystems::Default),
                 swing_door_sounds.after(sf_interaction_bevy::DoorSystems::Default),
                 add_footsteps,
@@ -124,6 +111,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
             )
                 .before(sf_audio_bevy::AudioSystems),
         );
+    if let Some(db) = &db {
+        music::add(app, db, vfs);
+        script_sound::add(app, db, vfs);
+    }
     #[cfg(feature = "dev")]
     if let Some(db) = db {
         app.insert_resource(Boots { rules: mw_actors::equip::EquipRules::from_db(&db), db: Arc::clone(&db) })
@@ -146,13 +137,6 @@ pub fn merge_bank(app: &mut App, bank: &sf_audio::SoundBank) {
 fn attach_listener(mut commands: Commands, cams: Query<Entity, (With<mw_doors_bevy::DoorUser>, Without<SpatialListener>)>) {
     for cam in &cams {
         commands.entity(cam).insert(SpatialListener::new(0.2));
-    }
-}
-
-fn music_mood(time: Res<Time<Real>>, combat: Res<CombatMusic>, mut mood: ResMut<Mood>, mut music: ResMut<Music>) {
-    let tag = mood.0.update(time.delta_secs(), combat.hostile_in_combat);
-    if music.0.playing() != Some(tag) {
-        music.0.request(Some(tag));
     }
 }
 
@@ -453,10 +437,10 @@ pub mod voices {
     use bevy_tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
     use bevy_time::Time;
     use bevy_transform::components::GlobalTransform;
-    use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, ducking, voice_cue};
+    use mw_audio::voice::{ENVELOPE_HZ, Envelope, VoiceDirector, VoiceRules, VoiceSense, VoiceTopic, voice_cue};
     use mw_rpg::{MwDialogue, voice_concept};
     use mw_walkers_bevy::greeting::Greeting;
-    use sf_audio_bevy::{AudioBank, AudioDucking, AudioSystems, CueInstance, PlaySound, Sound, SoundAt};
+    use sf_audio_bevy::{AudioBank, AudioSystems, CueInstance, PlaySound, Sound, SoundAt};
     use sf_character_bevy::{Character, CharacterPlacement};
     use sf_records::{RecordDb, RecordId};
     use sf_rpg::ActorKey;
@@ -535,7 +519,7 @@ pub mod voices {
         decoding: Vec<(String, Task<Envelope>)>,
     }
 
-    /// Needs `SfAudioPlugin` (the bank with `mw_audio`'s voice cues, the ducker) first.
+    /// Needs `SfAudioPlugin` (the bank with `mw_audio`'s voice cues) first.
     pub struct VoicePlugin {
         pub db: Arc<RecordDb>,
     }
@@ -551,11 +535,6 @@ pub mod voices {
             };
             let rules = VoiceRules::from_db(&self.db);
             info!("audio: NPC voices on ({rules:?})");
-            if let Some(mut ducker) = app.world_mut().get_resource_mut::<AudioDucking>() {
-                for rule in ducking() {
-                    ducker.0.add_rule(rule);
-                }
-            }
             app.insert_resource(VoiceContent { db: Arc::clone(&self.db), dialogue })
                 .insert_resource(Director(VoiceDirector::new(rules, 0x5eed)))
                 .insert_resource(BarkPresenter)
@@ -576,6 +555,18 @@ pub mod voices {
     /// (`mw_rpg_bevy::dialogue::key`).
     pub fn key(e: Entity, placement: Option<&CharacterPlacement>) -> ActorKey {
         placement.map_or(ActorKey(u128::from(e.to_bits())), |p| ActorKey(p.0.0))
+    }
+
+    /// The line a script makes `e` speak is its line like any other: its mouth moves with it, and no other one starts over it.
+    pub(crate) fn script_line(commands: &mut Commands, e: Entity, actor: ActorKey, cue: RecordId, path: String) {
+        commands.queue(move |world: &mut World| {
+            let Some(mut director) = world.get_resource_mut::<Director>() else { return };
+            director.0.begin(actor);
+            world.resource_mut::<Saying>().0.insert(e, actor);
+            if let Ok(mut speaker) = world.get_entity_mut(e) {
+                speaker.insert((Speaking { cue, path, elapsed: 0.0, heard: false }, LipSync::default()));
+            }
+        });
     }
 
     #[allow(clippy::needless_pass_by_value)]
@@ -780,6 +771,10 @@ pub mod voices {
 }
 
 #[cfg(test)]
+mod music_tests;
+#[cfg(test)]
+mod script_sound_tests;
+#[cfg(test)]
 mod door_tests;
 
 #[cfg(all(test, feature = "dev"))]
@@ -875,6 +870,7 @@ mod tests {
             .add_plugins(VoicePlugin { db: Arc::clone(db) })
             .init_resource::<Cues>()
             .add_systems(Update, hear.after(sf_audio_bevy::AudioSystems));
+        script_sound::duck_music(&mut app);
         // An eye 1.6 m above the floor the NPCs stand on.
         let eye = Transform::from_xyz(0.0, 1.6, 0.0);
         app.world_mut().spawn((SpatialListener::new(0.2), eye, GlobalTransform::from(eye)));

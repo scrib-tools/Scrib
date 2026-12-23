@@ -22,6 +22,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 use crate::dialogue::Rpg;
+use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::inventory::ItemRecords;
 
 pub const ENABLED: Def<bool> = def!(bool "magic.worn.enabled" = false)
@@ -46,7 +47,7 @@ impl Default for WornSettings {
     }
 }
 
-/// Every ENCH record, mapped (all four types; only constant ones act yet).
+/// Every ENCH record, mapped, those made in play too (`follow_records`).
 #[derive(Resource, Clone, Debug)]
 pub struct Enchantments(pub Arc<BTreeMap<RecordId, MwEnchantment>>);
 
@@ -58,6 +59,16 @@ pub(crate) fn add(app: &mut App, db: &RecordDb, fx: &MwEffects, gmst: MwEffectGm
         .register_tunables(TUNABLES)
         .add_systems(FixedUpdate, feed_worn.before(EffectSystems::Commands));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut WornSettings, v| s.enabled = v);
+}
+
+/// [`Enchantments`] of `db`: records were made in play, loaded, or saved in a file (`crate::created` calls it). Written
+/// only on a difference, so a brewed potion changes nothing here.
+pub(crate) fn follow_records(world: &mut World, db: &RecordDb) {
+    let (Some(fx), Some(gmst)) = (world.get_resource::<MwEffectsRes>(), world.get_resource::<MwEffectGmstRes>()) else { return };
+    let (table, _) = mw_effects::enchantments(&fx.0, &gmst.0, &EnchantGmst::from_db(db).0, db);
+    if world.get_resource::<Enchantments>().is_some_and(|now| *now.0 != table) {
+        world.insert_resource(Enchantments(Arc::new(table)));
+    }
 }
 
 /// The constant sources of what `loadout` wears, one per worn stack.
@@ -87,7 +98,7 @@ pub fn feed_worn(
 ) {
     let (Some(rpg), Some(records)) = (rpg, records) else { return };
     for (entity, player, worn) in &mut players {
-        if player.key != HOST_KEY || !(rpg.is_changed() || settings.is_changed() || worn.is_none()) {
+        if player.key != HOST_KEY || !(rpg.is_changed() || settings.is_changed() || table.is_changed() || worn.is_none()) {
             continue;
         }
         let now = if settings.enabled { worn_sources(&records.0, &table.0, &rpg.state.pc.loadout) } else { Vec::new() };

@@ -18,9 +18,11 @@
 //! - **Entries**, in Morrowind's order (`OpenMW` `apps/openmw/mwgui/mainmenu.cpp`, commit
 //!   675146bd: return/new game/save/load/options/credits/exit): Continue, New game, Load,
 //!   Options, Quit. Continue and Load are listed only while a single-player save of any world
-//!   exists (`OpenMW` hides `loadgame` rather than disabling it; checked at open and again when the
-//!   save/load screen closes, a delete may have emptied it). No Credits (no credits screen yet).
-//! - **Art** (look pass L2, `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
+//!   exists (`OpenMW` hides `loadgame` rather than disabling it), and Continue says which one it opens
+//!   (`menu_saves.rs`, off the frame). No Credits (no credits screen yet).
+//! - **Look** (`ui.main_menu.look`, the option "Main menu style"): classic or modern, one menu, two presentations
+//!   (`sf_ui_screens` `MainMenuLook`, `theme.css` `.classic` / `.modern`). A change applies at once ([`follow_look`]).
+//! - **Art**, in the classic look only (in the modern one every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
 //!   Continue (ours, no art) stays text. The version text (`Bevyrrowind <version>`) sits
@@ -32,17 +34,7 @@
 //!   menu and play begins; Options opens the options screen on top as the pause menu does
 //!   ([`crate::pause_menu::open_options`]); Quit asks (the screen), then exits.
 //!   Labels come from the builtin mod's Fluent file (`main-menu-<id>`).
-//! - **Backdrop** (menus.md "Backdrop and title", ui-adapter.md "Menus and front end"): the
-//!   first of [`MenuBackdropCandidates`] in the VFS, resolved by `sf_ui::resolve_backdrop`: a mod's
-//!   `video/menu_background.bik`, vanilla's `[Movies] Options Menu=` video (`mw_menu.bik`), then
-//!   `textures/menu_morrowind.dds`, else the plain theme background. A video plays looped and
-//!   silent through `sf_video_bevy::VideoPlayer`; one that fails to read or decode falls through to
-//!   the next candidate. Fit `cover` (`sf_ui::cover_size`): a clipping layer behind the menu's
-//!   parts (`ZIndex(-1)`, a child of the menu's root) holds the media node, sized in percent
-//!   of the layer and centred, so the 4:3 art fills a 16:9 window, cropped, never stretched. It
-//!   despawns with the menu's root (and on leaving the front end), which stops the decode
-//!   thread. No title image: `menu_morrowind` is the backdrop itself (`OpenMW` shows it as the
-//!   menu background, `mainmenu.cpp` @ 97722d48), and the video carries the title art.
+//! - **Backdrop**: `menu_backdrop.rs`.
 
 use bevy::prelude::*;
 use mw_game_core::player::HOST_KEY;
@@ -52,16 +44,17 @@ use mw_rpg_bevy::stats::MwStats;
 use mw_saves_bevy::menu::{DeferLoads, LoadChosen};
 use mw_saves_bevy::{OpenSaveLoad, SAVELOAD};
 use sf_app_bevy::AppPhase;
-use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, NextState, OnEnter, OnExit, in_state};
+use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
 use sf_records::RecordDb;
 use sf_save_bevy::{LoadSource, SaveConfig, SaveStorage, VerifyDone, VerifyRequest};
 
+use crate::menu_saves::{MenuSaves, Offer, follow_saves};
 use crate::phase::LoadingSave;
-use sf_ui::{BackdropCandidate, BackdropKind, UiRegistry, cover_size, resolve_backdrop};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_ui::{MainMenuLook, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore};
 use sf_ui_screens::{MainMenuEntry, MainMenuEvent, MainMenuImages, MainMenuModel, MainMenuScreen, SaveLoadMode, ScreenSystems};
 use sf_vfs::{Vfs, VfsPath};
-use sf_video_bevy::{VideoFinished, VideoPlayer, VideoSystems};
 
 /// The main menu's screen id.
 pub const MAIN_MENU: &str = "main_menu";
@@ -82,6 +75,10 @@ id = "main_menu"
 value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "main_menu" } }
 "#;
 
+/// The player's look of the menu, bound to `ui.main_menu.look`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Look(pub MainMenuLook);
+
 /// After `pause_menu::add` and the app phases (`phase.rs`). `open`: the release start, whose
 /// front end shows the menu.
 pub fn add(app: &mut App, open: bool) {
@@ -94,11 +91,10 @@ pub fn add(app: &mut App, open: bool) {
     app.add_message::<OpenSaveLoad>().add_message::<LoadChosen>();
     app.add_message::<VerifyRequest>().add_message::<VerifyDone>().init_resource::<ContinuePending>();
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>();
-    // The backdrop: candidates (the app may insert its own first), a failed video's fall-through
-    // after the players run (`VideoPlugin`, added by the app), and the cover fit before UI layout.
-    app.init_resource::<MenuBackdropCandidates>().add_message::<VideoFinished>();
-    app.add_systems(Update, backdrop_fallthrough.after(VideoSystems))
-        .add_systems(PostUpdate, fit_backdrop.before(bevy::ui::UiSystems::Prepare));
+    app.init_resource::<Look>();
+    let _ = app.add_tunable(&sf_ui::MAIN_MENU_LOOK).bind_resource(|l: &mut Look, v| l.0 = MainMenuLook::from_id(v));
+    crate::menu_backdrop::add(app);
+    crate::menu_saves::add(app);
     // The new-game baseline: the content's pristine state, before any world exists (New game).
     // The save/load screen over the front end hands its Load choices back (`load_chosen`).
     app.add_systems(OnEnter(AppPhase::Frontend), (sf_save_bevy::capture_baseline, open_main_menu, defer_loads).chain())
@@ -106,7 +102,7 @@ pub fn add(app: &mut App, open: bool) {
         .add_systems(
             Update,
             (
-                (host_main_menu, start_confirmed, load_chosen, continue_checked, refresh_saves).chain().run_if(in_state(AppPhase::Frontend)),
+                (host_main_menu, start_confirmed, load_chosen, continue_checked, follow_look, follow_saves).chain().run_if(in_state(AppPhase::Frontend)),
                 leave_without_menu.run_if(in_state(AppPhase::Frontend)),
             )
                 .chain()
@@ -115,13 +111,8 @@ pub fn add(app: &mut App, open: bool) {
         );
 }
 
-/// A save file exists, readable or not (Continue and Load are listed); none without the save plugin.
-fn any_save(storage: Option<&SaveStorage>, config: Option<&SaveConfig>) -> bool {
-    storage.zip(config).is_some_and(|(s, c)| mw_saves_bevy::any_save(s, c))
-}
-
 /// Continue's search: the newest save that loads.
-const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
+pub(crate) const CONTINUE_FROM: LoadSource = LoadSource::Newest(None);
 
 /// Continue was the player's last choice and its check has not answered yet: any other choice takes it back.
 #[derive(Resource, Default)]
@@ -183,9 +174,17 @@ fn art_id(id: &str) -> Option<&'static str> {
 /// On the menu's root: the entries' art, each entry's three images loaded only when all three
 /// files are in the VFS (a missing one leaves the entry its label).
 #[derive(Component, Clone, Debug, Default)]
-struct MenuArt(Vec<(&'static str, MainMenuImages)>);
+pub(crate) struct MenuArt(Vec<(&'static str, MainMenuImages)>);
 
 impl MenuArt {
+    /// What `look` shows: the classic one pictures, the modern one text.
+    fn of(look: MainMenuLook, vfs: Option<&mw_assets::SharedVfs>, assets: Option<&AssetServer>) -> Self {
+        match (look, vfs, assets) {
+            (MainMenuLook::Classic, Some(vfs), Some(assets)) => Self::find(&vfs.0, assets),
+            _ => Self::default(),
+        }
+    }
+
     fn find(vfs: &Vfs, assets: &AssetServer) -> Self {
         let entries = [NEW_GAME, LOAD, OPTIONS, QUIT].into_iter().filter_map(|id| {
             let art = art_id(id)?;
@@ -206,8 +205,8 @@ impl MenuArt {
 }
 
 /// The menu's model: the entries in `OpenMW`'s title order, labels localized (English
-/// fallbacks), Continue and Load listed when `saves` exist, art where `art` has it; the version.
-fn model(localizer: Option<&UiLocalizer>, saves: bool, art: &MenuArt) -> MainMenuModel {
+/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the version.
+pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
     let label = |id: &str, fallback: &str| {
         let key = format!("main-menu-{id}");
         match localizer {
@@ -217,14 +216,16 @@ fn model(localizer: Option<&UiLocalizer>, saves: bool, art: &MenuArt) -> MainMen
     };
     let entry = |id: &str, fallback: &str| MainMenuEntry::new(id, label(id, fallback)).images(art.get(id));
     let mut entries = Vec::with_capacity(5);
-    if saves {
-        entries.push(entry(CONTINUE, "Continue"));
+    if let Offer::Saves { line, picture } = saves {
+        entries.push(entry(CONTINUE, "Continue").detail(line).picture(picture.clone()));
     }
-    entries.push(entry(NEW_GAME, "New Game"));
-    if saves {
-        entries.push(entry(LOAD, "Load Game"));
+    if *saves != Offer::Waiting {
+        entries.push(entry(NEW_GAME, "New Game"));
+        if matches!(saves, Offer::Saves { .. }) {
+            entries.push(entry(LOAD, "Load Game"));
+        }
+        entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     }
-    entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     let mut model = MainMenuModel::new(entries).with_quit(QUIT);
     model.version = format!("Bevyrrowind {}", env!("CARGO_PKG_VERSION"));
     model
@@ -236,34 +237,47 @@ fn open_main_menu(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     localizer: Option<Res<UiLocalizer>>,
-    storage: Option<Res<SaveStorage>>,
-    config: Option<Res<SaveConfig>>,
-    backdrop: (Res<MenuBackdropCandidates>, Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    (storage, config): (Option<Res<SaveStorage>>, Option<Res<SaveConfig>>),
+    (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    look: Res<Look>,
 ) {
-    let saves = any_save(storage.as_deref(), config.as_deref());
-    let (candidates, vfs, assets) = backdrop;
-    let art = match (vfs.as_deref(), assets.as_deref()) {
-        (Some(vfs), Some(assets)) => MenuArt::find(&vfs.0, assets),
-        _ => MenuArt::default(),
-    };
-    let screen = MainMenuScreen::new(model(localizer.as_deref(), saves, &art));
-    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art)).id();
+    let saves = MenuSaves::new(look.0, storage.as_deref(), config.as_deref());
+    let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
+    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
+    spawn_menu(&mut commands, screen, art, saves);
     if let Err(e) = stack.0.push(&registry.0, MAIN_MENU) {
         warn!("main menu: {e:?}");
     }
-    if let Some(vfs) = vfs {
-        spawn_backdrop(&mut commands, root, &candidates.0, &vfs.0, assets.as_deref());
-    }
 }
 
-/// Adapter hook (menus.md "Backdrop and title"): the menu backdrop's candidates in order, the
-/// first whose file is in the VFS wins. `Default`: [`backdrop_candidates`] without an ini.
-#[derive(Resource, Clone, Debug, PartialEq, Eq)]
-pub struct MenuBackdropCandidates(pub Vec<BackdropCandidate>);
+/// The menu's root and its background.
+fn spawn_menu(commands: &mut Commands, screen: MainMenuScreen, art: MenuArt, saves: MenuSaves) {
+    let root = commands.spawn((UiScreenRoot(MAIN_MENU.into()), screen, art, saves)).id();
+    crate::menu_backdrop::spawn(commands, root);
+}
 
-impl Default for MenuBackdropCandidates {
-    fn default() -> Self {
-        Self(backdrop_candidates(None))
+/// Another look chosen while the menu is open (in the options over it): a new root with the same screen, saves and focus, so
+/// nothing of the old look's styling is left on a part.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn follow_look(
+    mut commands: Commands,
+    look: Res<Look>,
+    (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
+    mut menus: Query<(Entity, &MainMenuScreen, &mut MenuSaves)>,
+) {
+    for (root, screen, mut saves) in &mut menus {
+        if screen.look() == look.0 {
+            continue;
+        }
+        info!("main menu: the {} look", look.0.id());
+        let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
+        let mut screen = screen.clone().with_look(look.0);
+        for entry in &mut screen.model.entries {
+            entry.images = art.get(&entry.id);
+        }
+        let saves = std::mem::take(&mut *saves);
+        commands.entity(root).despawn();
+        spawn_menu(&mut commands, screen, art, saves);
     }
 }
 
@@ -294,154 +308,8 @@ impl MenuMovies {
     }
 }
 
-/// Vanilla's menu video when `Morrowind.ini` names none.
-const MENU_VIDEO: &str = "mw_menu.bik";
-
-/// ui-adapter.md "Menus and front end" order. `options_menu`: `Morrowind.ini`'s
-/// `[Movies] Options Menu=` value (none or blank: vanilla's [`MENU_VIDEO`]).
-pub fn backdrop_candidates(options_menu: Option<&str>) -> Vec<BackdropCandidate> {
-    let menu = options_menu.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(MENU_VIDEO);
-    vec![
-        BackdropCandidate::video("video/menu_background.bik"),
-        BackdropCandidate::video(format!("video/{menu}")),
-        BackdropCandidate::image("textures/menu_morrowind.dds"),
-    ]
-}
-
-/// The backdrop's clipping layer behind the menu's parts; `next`: the candidate after the one
-/// shown (where a failed video resumes), `candidates`: the list it resolved from.
-#[derive(Component, Debug)]
-struct MenuBackdrop {
-    candidates: Vec<BackdropCandidate>,
-    next: usize,
-}
-
-/// The video or image inside the backdrop layer, sized by [`fit_backdrop`].
-#[derive(Component, Debug)]
-struct BackdropMedia;
-
 fn exists(vfs: &Vfs, path: &str) -> bool {
     VfsPath::new(path).is_ok_and(|p| vfs.contains(&p))
-}
-
-/// The layer and its media node under the menu's `root`, then the first candidate that loads.
-fn spawn_backdrop(commands: &mut Commands, root: Entity, candidates: &[BackdropCandidate], vfs: &Vfs, assets: Option<&AssetServer>) {
-    if resolve_backdrop(candidates, 0, |p| exists(vfs, p)).is_none() {
-        return; // the plain theme background
-    }
-    let layer = commands
-        .spawn((
-            Name::new("main menu backdrop"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                top: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            // Behind the framework's parts (siblings), whatever their spawn order.
-            ZIndex(-1),
-            DespawnOnExit(AppPhase::Frontend),
-            ChildOf(root),
-        ))
-        .id();
-    let media = commands
-        .spawn((
-            BackdropMedia,
-            Node { position_type: PositionType::Absolute, ..default() },
-            ImageNode::default(),
-            // Until the media's size is known (no white placeholder flash).
-            Visibility::Hidden,
-            ChildOf(layer),
-        ))
-        .id();
-    let next = show_candidate(commands, media, candidates, 0, vfs, assets);
-    commands.entity(layer).insert(MenuBackdrop { candidates: candidates.to_vec(), next });
-}
-
-/// Puts the first candidate at or after `from` that loads on `media`: a looped silent
-/// [`VideoPlayer`] or an [`ImageNode`]. Returns the index after it (`len`: none left; the layer
-/// stays empty, the theme background shows).
-fn show_candidate(commands: &mut Commands, media: Entity, candidates: &[BackdropCandidate], mut from: usize, vfs: &Vfs, assets: Option<&AssetServer>) -> usize {
-    while let Some(i) = resolve_backdrop(candidates, from, |p| exists(vfs, p)) {
-        let candidate = &candidates[i];
-        from = i + 1;
-        match candidate.kind {
-            BackdropKind::Video => match VfsPath::new(&candidate.path).map_err(|e| e.to_string()).and_then(|p| vfs.read(&p).map_err(|e| e.to_string())) {
-                Ok(bytes) => {
-                    info!("main menu: backdrop video {}", candidate.path);
-                    commands.entity(media).insert(VideoPlayer::new(bytes, true));
-                    return from;
-                }
-                Err(e) => warn!("main menu: backdrop video {}: {e}; trying the next", candidate.path),
-            },
-            BackdropKind::Image => {
-                let Some(assets) = assets else {
-                    warn!("main menu: no asset server for backdrop image {}", candidate.path);
-                    continue;
-                };
-                info!("main menu: backdrop image {}", candidate.path);
-                commands.entity(media).insert(ImageNode::new(assets.load(candidate.path.clone())));
-                return from;
-            }
-        }
-    }
-    candidates.len()
-}
-
-/// A backdrop video that failed to open or decode (a looped player finishes only on an error):
-/// drop its player and show the next candidate.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn backdrop_fallthrough(
-    mut commands: Commands,
-    mut finished: MessageReader<VideoFinished>,
-    media: Query<&ChildOf, With<BackdropMedia>>,
-    mut layers: Query<&mut MenuBackdrop>,
-    vfs: Option<Res<mw_assets::SharedVfs>>,
-    assets: Option<Res<AssetServer>>,
-) {
-    for done in finished.read() {
-        let Ok(parent) = media.get(done.entity) else { continue };
-        let Ok(mut layer) = layers.get_mut(parent.parent()) else { continue };
-        warn!("main menu: backdrop video {} failed; trying the next", layer.candidates.get(layer.next.wrapping_sub(1)).map_or("?", |c| c.path.as_str()));
-        commands.entity(done.entity).remove::<VideoPlayer>().insert((ImageNode::default(), Visibility::Hidden));
-        let Some(vfs) = vfs.as_deref() else { continue };
-        let candidates = layer.candidates.clone();
-        layer.next = show_candidate(&mut commands, done.entity, &candidates, layer.next, &vfs.0, assets.as_deref());
-    }
-}
-
-/// The backdrop media node's parts the fit reads and writes.
-type MediaParts = (&'static ChildOf, &'static mut Node, &'static mut Visibility, &'static ImageNode, Option<&'static VideoPlayer>);
-
-/// The `cover` fit: the media node in percent of its layer, centred (the layer clips the rest).
-/// Hidden until the media's size is known (a video once open, an image once loaded).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn fit_backdrop(
-    images: Res<Assets<Image>>,
-    layers: Query<&ComputedNode, With<MenuBackdrop>>,
-    mut media: Query<MediaParts, With<BackdropMedia>>,
-) {
-    for (parent, mut node, mut visibility, image, video) in &mut media {
-        let open = video.is_none_or(|v| v.image().is_some());
-        let size = open.then(|| images.get(&image.image)).flatten().map(Image::size_f32);
-        let container = layers.get(parent.parent()).map(ComputedNode::size).unwrap_or_default();
-        let shown = match size {
-            Some(size) if container.x > 0.0 && container.y > 0.0 && size.x > 0.0 && size.y > 0.0 => {
-                let (w, h) = cover_size((container.x, container.y), (size.x, size.y));
-                let (w, h) = (w / container.x * 100.0, h / container.y * 100.0);
-                let fit = (Val::Percent(w), Val::Percent(h), Val::Percent((100.0 - w) / 2.0), Val::Percent((100.0 - h) / 2.0));
-                if (node.width, node.height, node.left, node.top) != fit {
-                    (node.width, node.height, node.left, node.top) = fit;
-                }
-                Visibility::Inherited
-            }
-            _ => Visibility::Hidden,
-        };
-        visibility.set_if_neq(shown);
-    }
 }
 
 /// The menu's choices (the screen never closes itself). Quit has asked already.
@@ -514,32 +382,6 @@ fn start_confirmed(mut commands: Commands, mut confirmed: MessageReader<ChargenC
     }
 }
 
-/// Continue and Load follow the save folder when the save/load screen closes (a delete may
-/// have emptied it).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn refresh_saves(
-    stack: Res<ScreenStackRes>,
-    storage: Option<Res<SaveStorage>>,
-    config: Option<Res<SaveConfig>>,
-    localizer: Option<Res<UiLocalizer>>,
-    mut menus: Query<(&mut MainMenuScreen, &MenuArt)>,
-    mut was_open: Local<bool>,
-) {
-    let open = stack.0.is_open(SAVELOAD);
-    let closed = *was_open && !open;
-    *was_open = open;
-    if !closed || menus.is_empty() {
-        return;
-    }
-    let saves = any_save(storage.as_deref(), config.as_deref());
-    for (mut menu, art) in &mut menus {
-        let next = model(localizer.as_deref(), saves, art);
-        if menu.model != next {
-            menu.model = next;
-        }
-    }
-}
-
 /// The front end never stands without its menu: closed some other way (a screen clearing the
 /// Menu layer), the world loads as for New game.
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -590,10 +432,10 @@ pub(crate) mod tests {
     use sf_app_bevy::bevy_state::prelude::State;
     use sf_save_bevy::sf_save::SaveReason;
     use sf_save_bevy::{LoadDone, SaveDone, SaveRequest, SfSavePlugin};
-    use sf_ui_screens::SaveLoadScreen;
+    use sf_ui_screens::{MainMenuParts, SaveLoadScreen};
 
     use super::*;
-    use crate::pause_menu::tests::{app_with, frames, open, paused, roots, tap};
+    use crate::pause_menu::tests::{app_with, app_with_first, frames, open, paused, roots, tap};
     use crate::pause_menu::{HUD, OPTIONS as OPTIONS_SCREEN, PAUSE};
 
     /// The files of the finished loads.
@@ -615,7 +457,7 @@ pub(crate) mod tests {
         *app.world().resource::<State<AppPhase>>().get()
     }
 
-    fn menu(app: &mut App) -> MainMenuScreen {
+    pub(crate) fn menu(app: &mut App) -> MainMenuScreen {
         let mut q = app.world_mut().query::<&MainMenuScreen>();
         q.single(app.world()).expect("one main menu").clone()
     }
@@ -726,7 +568,7 @@ pub(crate) mod tests {
 
     /// A quicksave, then a manual save (the newest: Continue takes any reason, quickload only
     /// quicksaves), written by an earlier run into `root`. Returns (quick, manual) files.
-    fn earlier_run(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    pub(crate) fn earlier_run(root: &std::path::Path) -> (PathBuf, PathBuf) {
         let mut app = App::new();
         app.add_plugins(SfSavePlugin { config: SaveConfig { root: root.to_path_buf(), background: false, ..default() } })
             .insert_resource(sf_world_bevy::WorldOverlay::default())
@@ -743,7 +585,7 @@ pub(crate) mod tests {
         (quick, manual)
     }
 
-    fn temp_root(name: &str) -> PathBuf {
+    pub(crate) fn temp_root(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("bw-main-menu-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         root
@@ -873,6 +715,8 @@ pub(crate) mod tests {
                     .add_systems(First, |mut done: MessageReader<VerifyDone>, mut answers: ResMut<Answers>| answers.0 += done.read().count());
             });
             app.world_mut().resource_mut::<SaveConfig>().background = true;
+            // The menu asked for its own line when it opened.
+            app.world_mut().resource_mut::<Answers>().0 = 0;
             // Continue's read starts at the end of this frame; the other choice comes before its answer.
             choose(&mut app, CONTINUE);
             frames(&mut app, 1);
@@ -1044,42 +888,22 @@ pub(crate) mod tests {
         assert!(app.world().resource::<sf_world_bevy::Streaming>().in_burst(), "the start burst is armed");
     }
 
-    /// A release start over an in-memory VFS of `files`; `video`: with the video players.
-    fn release_with_vfs(files: &[(&str, &[u8])], video: bool) -> App {
+    fn set_look(app: &mut App, look: &str) {
+        use sf_tunables_bevy::{SetBy, Tunables, Value};
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id("ui.main_menu.look").expect("registered");
+        tunables.set_noted(id, Value::Str(look.to_owned()), SetBy::User, None).expect("a look");
+    }
+
+    /// A release start over an in-memory VFS of `files`.
+    fn release_with_vfs(files: &[(&str, &[u8])]) -> App {
         let source = files.iter().fold(sf_vfs::MemSource::new("test"), |s, (path, bytes)| s.with(path, bytes.to_vec()));
         let vfs = std::sync::Arc::new(Vfs::builder().mount(source).build());
         app_with(|app| {
             app.insert_resource(mw_assets::SharedVfs(vfs));
-            if video {
-                app.add_plugins(sf_video_bevy::VideoPlugin);
-            }
             app.add_plugins(AppPhasePlugin::default());
             add(app, true);
         })
-    }
-
-    /// The backdrop media node: whether it holds a video player, and its image's asset path.
-    fn backdrop(app: &mut App) -> Option<(Entity, bool, Option<String>)> {
-        let mut q = app.world_mut().query_filtered::<(Entity, Has<VideoPlayer>, &ImageNode), With<BackdropMedia>>();
-        let found: Vec<_> = q.iter(app.world()).map(|(e, video, image)| (e, video, image.image.path().map(|p| p.path().to_string_lossy().replace('\\', "/")))).collect();
-        assert!(found.len() <= 1, "one backdrop at most");
-        found.into_iter().next()
-    }
-
-    const DDS: &str = "textures/menu_morrowind.dds";
-
-    #[test]
-    fn backdrop_candidates_follow_the_ini() {
-        let paths = |c: Vec<BackdropCandidate>| c.into_iter().map(|c| (c.path, c.kind)).collect::<Vec<_>>();
-        let vanilla = [
-            ("video/menu_background.bik".to_owned(), BackdropKind::Video),
-            ("video/mw_menu.bik".to_owned(), BackdropKind::Video),
-            (DDS.to_owned(), BackdropKind::Image),
-        ];
-        assert_eq!(paths(backdrop_candidates(None)), vanilla);
-        assert_eq!(paths(backdrop_candidates(Some("  "))), vanilla, "blank: vanilla's video");
-        assert_eq!(paths(backdrop_candidates(Some(" my_menu.bik ")))[1].0, "video/my_menu.bik");
-        assert_eq!(MenuBackdropCandidates::default().0, backdrop_candidates(None));
     }
 
     #[test]
@@ -1098,63 +922,192 @@ pub(crate) mod tests {
         assert_eq!(MenuMovies::from_ini(|_| None), MenuMovies::default());
     }
 
-    #[test]
-    fn the_menu_video_plays_behind_the_menu_and_stops_with_it() {
-        // No players: the video stays pending (no decode in a headless test).
-        let mut app = release_with_vfs(&[("video/mw_menu.bik", b"BIKi"), (DDS, b"dds")], false);
-        let (_, video, _) = backdrop(&mut app).expect("a backdrop");
-        assert!(video, "vanilla's menu video wins over the image");
-        let screen = menu(&mut app);
-        assert!(screen.model.title_image.is_none() && screen.model.background.is_none(), "the art is in the video");
-
-        choose(&mut app, NEW_GAME);
-        frames(&mut app, 3);
-        assert!(backdrop(&mut app).is_none(), "the player despawns with the menu");
+    /// The menu under the shipped sheet as the game serves it, through the real cascade, with the shipped fonts. The window is
+    /// 1600x1000.
+    fn release_with_sheet(look: &str) -> App {
+        let framework = sf_vfs::DirSource::scan("framework", concat!(env!("CARGO_MANIFEST_DIR"), "/../../../superfargoth/base")).expect("the framework's files");
+        let vfs = std::sync::Arc::new(Vfs::builder().mount(framework).mount(mw_boot_bevy::ui_theme::source(None)).build());
+        app_with_first(
+            |app| mw_boot_bevy::ui_theme::add_source(app, vfs),
+            |app| {
+                let mut db = RecordDb::new();
+                sf_ui::register_kinds(&mut db).expect("UI kinds");
+                let base = db.add_source("base", &[]);
+                sf_records::apply_record_file(&mut db, base, mw_boot_bevy::ui_theme::THEME_RECORD, sf_records::RecordFormat::Toml).expect("theme");
+                app.world_mut().resource_mut::<UiRegistryRes>().0.extend_themes(&UiRegistry::build(&db).0);
+                // The cascade reads the windows' messages.
+                app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
+                mw_boot_bevy::ui_theme::add(app);
+                app.add_plugins(AppPhasePlugin::default());
+                add(app, true);
+                if look != "classic" {
+                    set_look(app, look);
+                }
+            },
+        )
     }
 
-    #[test]
-    fn without_a_video_the_title_image_covers_the_window() {
-        let mut app = release_with_vfs(&[(DDS, b"dds")], false);
-        let (media, video, path) = backdrop(&mut app).expect("a backdrop");
-        assert!(!video);
-        assert_eq!(path.as_deref(), Some(DDS));
+    fn rect(app: &App, e: Entity) -> Rect {
+        let (node, at) = (app.world().get::<ComputedNode>(e).expect("laid out"), app.world().get::<UiGlobalTransform>(e).expect("placed"));
+        Rect::from_center_size(at.translation, node.size())
+    }
 
-        // A loaded 640x480 image in the test window (1600x1000): full width, cropped top and bottom.
-        let image = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_fill(
-            bevy::render::render_resource::Extent3d { width: 640, height: 480, depth_or_array_layers: 1 },
-            bevy::render::render_resource::TextureDimension::D2,
-            &[0, 0, 0, 255],
-            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-            bevy::asset::RenderAssetUsages::default(),
-        ));
-        app.world_mut().entity_mut(media).insert(ImageNode::new(image));
-        frames(&mut app, 3);
-        let node = app.world().get::<Node>(media).expect("media node");
-        let percent = |v: Val| match v {
-            Val::Percent(p) => p,
-            other => panic!("not a percentage: {other:?}"),
-        };
-        let fit = [node.width, node.height, node.left, node.top].map(percent);
-        for (got, want) in fit.into_iter().zip([100.0, 120.0, 0.0, -10.0]) {
-            assert!((got - want).abs() < 1e-3, "cover fit {fit:?}");
+    /// The classic look is laid out as before the modern one came: button pictures of 128x64 with a step of 48 px, centred and
+    /// 24 px off the bottom, text entries in the same column, the version in its box at the bottom right; no gradient.
+    /// Switched to it from the modern look, nothing of that one stays.
+    #[test]
+    fn the_shipped_sheet_lays_the_classic_menu_out() {
+        for from in ["classic", "modern"] {
+            let mut app = release_with_sheet(from);
+            set_look(&mut app, "classic");
+            frames(&mut app, 2);
+            let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+            let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+            {
+                let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
+                let art = MainMenuImages::new(picture.clone(), picture.clone(), picture);
+                for id in [OPTIONS, QUIT] {
+                    let entry = screen.model.entries.iter_mut().find(|e| e.id == id).expect("listed");
+                    entry.images = Some(art.clone());
+                }
+            }
+            let of = |app: &App, id: &str| rect(app, app.world().get::<MainMenuParts>(root).expect("drawn").entry(id).expect("listed"));
+            let quit = Rect::new(736.0, 912.0, 864.0, 976.0);
+            for _ in 0..1000 {
+                app.update();
+                if of(&app, QUIT) == quit {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            frames(&mut app, 3);
+            assert_eq!(of(&app, QUIT), quit, "{from}");
+            assert_eq!(of(&app, OPTIONS), Rect::new(736.0, 864.0, 864.0, 928.0), "{from}: 16 px over the next");
+            let new = of(&app, NEW_GAME);
+            assert!((new.min.x, new.max.x) == (736.0, 864.0) && (new.max.y - 880.0).abs() < 1.0, "{from}: {new:?}");
+            let version = rect(&app, app.world().get::<MainMenuParts>(root).expect("drawn").version());
+            assert_eq!(version, Rect::new(1320.0, 950.0, 1600.0, 1000.0), "{from}");
+            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).count(), 0, "{from}");
         }
-        assert_eq!(app.world().get::<Visibility>(media), Some(&Visibility::Inherited));
     }
 
+    /// Every sign of Continue's second line, its middle dots too, comes from the theme's font or the framework's fallback in
+    /// the menu itself: no glyph is number 0, the font's box.
     #[test]
-    fn a_video_that_fails_to_decode_falls_through_to_the_image() {
-        let mut app = release_with_vfs(&[("video/menu_background.bik", b"not a video"), (DDS, b"dds")], true);
+    fn continues_line_has_no_missing_sign() {
+        use bevy::text::{ComputedTextBlock, FontSource};
+        let mut app = release_with_sheet("modern");
+        let meta = sf_save_bevy::sf_save::SaveMeta { location_label: "Grey Harbour".into(), play_time_ms: 120_000, ..Default::default() };
+        let line = mw_saves_bevy::menu::continue_line(None, None, std::path::Path::new("x"), &meta);
+        assert!(line.contains('\u{b7}'), "{line}");
+        let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+        app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu").model.entries[0].detail = line;
+        frames(&mut app, 2);
+        let entry = app.world().get::<MainMenuParts>(root).expect("drawn").entry(NEW_GAME).expect("listed");
+        let text = app.world().get::<sf_ui_screens::MainMenuEntryArt>(entry).expect("its parts").detail();
+        // (in the theme's font, signs, boxes)
+        let drawn = |app: &App| {
+            let themed = app.world().get::<TextFont>(text).expect("text").font != FontSource::default();
+            let block = app.world().get::<ComputedTextBlock>(text).expect("text").buffer();
+            let runs = block.lines().flat_map(|l| l.runs().collect::<Vec<_>>());
+            let ids: Vec<u32> = runs.flat_map(|r| r.clusters().flat_map(|c| c.glyphs().map(|g| g.id).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+            (themed, ids.len(), ids.iter().filter(|id| **id == 0).count())
+        };
+        for _ in 0..1000 {
+            app.update();
+            if matches!(drawn(&app), (true, 1.., 0)) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("(themed, signs, boxes) = {:?}", drawn(&app));
+    }
+
+    /// Keys and the pointer reach every entry in both looks, and each does the same.
+    #[test]
+    fn every_entry_is_chosen_by_keys_and_pointer_in_both_looks() {
+        for look in ["classic", "modern"] {
+            let mut app = release();
+            set_look(&mut app, look);
+            frames(&mut app, 3);
+            assert_eq!(menu(&mut app).look().id(), look);
+            tap(&mut app, KeyCode::ArrowDown);
+            tap(&mut app, KeyCode::Enter);
+            frames(&mut app, 2);
+            assert!(open(&app, OPTIONS_SCREEN), "{look}: options by keys");
+            tap(&mut app, KeyCode::Escape);
+            frames(&mut app, 2);
+            tap(&mut app, KeyCode::ArrowDown);
+            tap(&mut app, KeyCode::Enter);
+            assert!(menu(&mut app).asking_quit(), "{look}: quit by keys");
+            tap(&mut app, KeyCode::Escape);
+            let parts = app.world_mut().query::<&MainMenuParts>().single(app.world()).expect("drawn");
+            let (new, options) = (parts.entry(NEW_GAME).expect("listed"), parts.entry(OPTIONS).expect("listed"));
+            app.world_mut().trigger(bevy::ui_widgets::Activate { entity: options });
+            frames(&mut app, 2);
+            assert!(open(&app, OPTIONS_SCREEN), "{look}: options by a click");
+            tap(&mut app, KeyCode::Escape);
+            frames(&mut app, 2);
+            app.world_mut().trigger(bevy::ui_widgets::Activate { entity: new });
+            frames(&mut app, 3);
+            assert!(!open(&app, MAIN_MENU), "{look}: new game by a click");
+        }
+    }
+
+    /// The modern look under the shipped sheet: no rule is refused, and the menu's `--menu-*` tokens (shares of the screen's
+    /// height) reach the text, the padding and the scrim.
+    #[test]
+    fn the_shipped_sheet_sizes_the_entries_and_draws_the_scrim() {
+        use bevy::text::RemSize;
+        use bevy::ui::{BackgroundGradient, Gradient};
+
+        let mut app = release_with_sheet("modern");
+        let root = app.world_mut().query_filtered::<Entity, With<MainMenuScreen>>().single(app.world()).expect("one main menu");
+        let entry = app.world().get::<MainMenuParts>(root).expect("the menu is drawn").entry(NEW_GAME).expect("New game");
+        let label = app.world().get::<Children>(entry).expect("its label")[0];
+        let font_px = |app: &App| app.world().get::<TextFont>(label).expect("text").font_size.eval(Vec2::new(1600.0, 1000.0), RemSize::default());
+        // The sheet loads on the IO pool.
+        for _ in 0..1000 {
+            app.update();
+            if (font_px(&app) - 37.0).abs() < 1e-3 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!((font_px(&app) - 37.0).abs() < 1e-3, "3.7vh, not {}", font_px(&app));
         frames(&mut app, 3);
-        let (_, video, path) = backdrop(&mut app).expect("a backdrop");
-        assert!(!video, "the failed player is dropped");
-        assert_eq!(path.as_deref(), Some(DDS));
-    }
 
-    #[test]
-    fn no_candidate_leaves_the_theme_background() {
-        let mut app = release_with_vfs(&[], false);
-        assert!(backdrop(&mut app).is_none());
-        assert!(open(&app, MAIN_MENU));
+        let node = |e: Entity| app.world().get::<ComputedNode>(e).expect("laid out");
+        assert!((node(entry).size().y - 55.6).abs() < 1.0, "an entry is 5.56vh high: {}", node(entry).size());
+        let inset = node(root).padding;
+        assert!((inset.min_inset.x - 89.0).abs() < 0.01 && (inset.max_inset.y - 50.0).abs() < 0.01, "var() in the padding: {inset:?}");
+
+        // A long second line wraps in the column; the picture is 42vh of 16:9, clear of the column and of the version text.
+        let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        let line = "A Town With A Long Name, The House Behind The Old Mill \u{b7} Day 24 - 16 Last Seed 7 p.m. \u{b7} Played 12 h 34 min 56 s";
+        {
+            let mut screen = app.world_mut().get_mut::<MainMenuScreen>(root).expect("the menu");
+            let new = screen.model.entries[0].clone().detail(line).picture(Some(picture));
+            screen.model.entries[0] = new;
+        }
+        frames(&mut app, 5);
+        let parts = app.world().get::<MainMenuParts>(root).expect("the menu is drawn");
+        let detail = app.world().get::<sf_ui_screens::MainMenuEntryArt>(entry).expect("its parts").detail();
+        let rect = |e: Entity| rect(&app, e);
+        let (shot, column, version, detail) = (rect(parts.picture()), rect(entry), rect(parts.version()), rect(detail));
+        assert!((shot.size() - Vec2::new(420.0, 236.25)).abs().max_element() < 1.0, "{shot:?}");
+        assert!((shot.max.x - 1511.0).abs() < 1.0 && shot.max.y < version.min.y, "above the version: {shot:?} {version:?}");
+        assert!(shot.min.x > column.max.x && detail.max.x <= column.max.x, "beside the column: {shot:?} {column:?} {detail:?}");
+        assert!(detail.height() > 40.0 && column.height() > detail.height(), "two lines, inside the entry: {detail:?} {column:?}");
+
+        let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
+        let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
+        let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
+        assert_eq!(scrim.stops.iter().map(|s| s.point).collect::<Vec<_>>(), [Val::Vh(0.0), Val::Vh(69.0), Val::Vh(110.0)]);
+        let alpha: Vec<f32> = scrim.stops.iter().map(|s| s.color.alpha()).collect();
+        assert!((alpha[0] - 0.84).abs() < 0.01 && (alpha[1] - 0.84).abs() < 0.01 && alpha[2].abs() < 0.01, "{alpha:?}");
+        let issues = &app.world().resource::<sf_ui_css::UiCssReport>().issues;
+        assert!(issues.is_empty(), "{issues:?}");
     }
 
     #[test]
@@ -1184,7 +1137,13 @@ pub(crate) mod tests {
             ("textures/menu_exitgame_over.dds", b"dds"),
             ("textures/menu_exitgame_pressed.dds", b"dds"),
         ];
-        let mut app = release_with_vfs(files, false);
+        let mut app = release_with_vfs(files);
+        // The modern look is text, whatever art there is; back in the classic one the art is.
+        set_look(&mut app, "modern");
+        frames(&mut app, 2);
+        assert!(menu(&mut app).model.entries.iter().all(|e| e.images.is_none()));
+        set_look(&mut app, "classic");
+        frames(&mut app, 2);
         let screen = menu(&mut app);
         assert_eq!(screen.model.ids(), [NEW_GAME, OPTIONS, QUIT]);
         let images = |id: &str| screen.model.entry(id).and_then(|e| e.images.clone());
@@ -1207,10 +1166,10 @@ pub(crate) mod tests {
     /// Without a VFS (or art) every entry shows its label.
     #[test]
     fn without_art_every_entry_is_text() {
-        let mut app = release_with_vfs(&[], false);
+        let mut app = release_with_vfs(&[]);
         let screen = menu(&mut app);
         assert!(screen.model.entries.iter().all(|e| e.images.is_none()));
-        let saves = model(None, true, &MenuArt::default());
+        let saves = model(None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
         assert_eq!(saves.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT]);
         assert!(saves.entries.iter().all(|e| e.enabled && e.images.is_none()));
     }

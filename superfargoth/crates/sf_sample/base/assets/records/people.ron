@@ -15,6 +15,10 @@
   define(kind: "sample.person", id: "sample/ann", value: (
     name: "person-ann", interact: "sample/person", height: 1.7, radius: 0.3, material: Grey,
   )),
+  // The one with a job; every line of it is in jobs.ron.
+  define(kind: "sample.person", id: "sample/ben", value: (
+    name: "person-ben", interact: "sample/person", height: 1.8, radius: 0.3, material: Dark,
+  )),
 
   define(kind: "sf.dialogue.rule", id: "ann/hello", value: (
     concept: Greeting, criteria: ["speaker.id is sample/ann"], priority: 1, once: Some(Speaker),

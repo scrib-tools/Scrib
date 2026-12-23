@@ -263,7 +263,7 @@ pub(crate) fn fighters_make_way(
     doors: Res<Doors>,
     fighters: Query<
         (Entity, &ActionBody, Has<NpcEngage>, Has<MakingWay>, (Has<AiWary>, Has<AiEngaged>, Has<AiWalking>)),
-        (With<AiActor>, With<ActionCharacter>, Without<crate::physics::Dead>),
+        (With<AiActor>, With<ActionCharacter>, Without<crate::physics::Dead>, Without<sf_ai_bevy::link_cross::LentBody>),
     >,
     mut commands: Commands,
 ) {

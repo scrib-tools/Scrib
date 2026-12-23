@@ -369,6 +369,12 @@ impl<'a> SheetRead<'a> {
         self.pool(idx).map_or(0.0, |p| if p.max > 0.0 { p.current / p.max } else { 0.0 })
     }
 
+    /// A pool below its `depleted_below` (health: dead); false for anything else.
+    pub fn is_depleted(&self, idx: StatIdx) -> bool {
+        let StatKind::Pool { depleted_below, .. } = self.table.def(idx).kind else { return false };
+        self.pool(idx).is_some_and(|p| p.current < depleted_below)
+    }
+
     pub fn role(&self, role: Role) -> Option<StatIdx> {
         self.table.role(role)
     }

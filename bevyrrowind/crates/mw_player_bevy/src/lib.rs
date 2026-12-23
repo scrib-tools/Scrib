@@ -51,9 +51,11 @@ pub mod combat_noise;
 pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
+pub mod use_gesture;
 mod dodge_sprint;
 pub mod dummy;
 pub mod feel;
+pub mod focus_bodies;
 pub mod fp_arms;
 mod fp_eye;
 pub mod fp_feel;
@@ -65,6 +67,7 @@ pub mod hud;
 pub mod move_preview;
 pub mod creature_fighters;
 pub mod fighter_arms;
+mod link_bodies;
 pub mod npc_fighters;
 pub mod player_view;
 pub mod poise;
@@ -124,6 +127,7 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
 
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
+pub use focus_bodies::{FocusBodies, FocusBody};
 pub use mw_game_core::player::{FocusUpdate, PlayerBody, PlayerMode};
 
 /// Switches between the player and the free camera.
@@ -409,12 +413,21 @@ pub struct PlayerClips {
     pub rest: Option<Arc<Clip>>,
 }
 
+/// The focus ray over the records `db` (part of [`add`]; alone for a headless test of what the player can aim at).
+pub fn add_focus(app: &mut App, db: Option<Arc<RecordDb>>) {
+    let reach_m = activate_reach_m(db.as_deref());
+    app.insert_resource(Activation { db, reach_m })
+        .init_resource::<Focus>()
+        .init_resource::<FocusBodies>()
+        .init_resource::<UsePresses>()
+        .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update));
+}
+
 /// `clips`: the player's baked slot clips ([`PlayerClips`]).
 pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: PlayerStart, clips: PlayerClips) {
     if !app.is_plugin_added::<EnhancedInputPlugin>() {
         app.add_plugins(EnhancedInputPlugin);
     }
-    let reach_m = activate_reach_m(db.as_deref());
     let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
     surface_fx::add::<Physics>(app, db.clone());
@@ -424,6 +437,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     defense::add(app, db.clone());
     skill_use::add(app);
     sneak_use::add(app);
+    use_gesture::add(app);
     let sheet = combat::load_sheet(&clips);
     let class_sheets = combat::PlayerCombat::new(sheet.clone(), &clips, &mw_combat::windows::WindowParams::default()).class_sheets();
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
@@ -439,10 +453,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .insert_resource(PlayerMode { on: start_on, paused: false, body: None, last_ground: None })
         .init_resource::<RestoreBody>()
         .init_resource::<ArrivalSpot>()
-        .insert_resource(Activation { db, reach_m })
         .insert_resource(start)
-        .init_resource::<Focus>()
-        .init_resource::<UsePresses>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -463,10 +474,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         )
         .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
-        .add_systems(Update, update_focus.in_set(FocusUpdate).in_set(FocusRay).before(ScriptSlot::Update))
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     held::add(app);
+    add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
     if !app.is_plugin_added::<sf_character_bevy::ViewModelPlugin>() {
         app.add_plugins(sf_character_bevy::ViewModelPlugin);
@@ -1185,6 +1196,8 @@ pub struct Focus {
     /// The ray's first hit within reach, activatable or not (a nameless static such as a chair):
     /// the player's focus candidate for the interaction shell (`mw_interaction_bevy`).
     pub hit: Option<FocusHit>,
+    /// Where the ray met [`Self::hit`].
+    pub at: Option<WorldPos>,
     /// The player holds something in its hands (`mw_interaction_bevy::carry`, IN-CARRY-KEYS): no
     /// target nor hit, and the HUD prompts the carried keys (attack throws, interact puts down).
     pub carrying: bool,
@@ -1341,9 +1354,11 @@ fn update_focus(
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
+    (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
 ) {
     focus.target = None;
     focus.hit = None;
+    focus.at = None;
     let Some(db) = activation.db.as_deref() else { return };
     if activation.is_changed() {
         names.clear(); // other records: the same id may name another thing now (a load)
@@ -1376,8 +1391,12 @@ fn update_focus(
             shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
         }
     }
-    // The hit body's placement (statics, doors, items: `PhysicsStreaming` keeps placement -> body).
+    // The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
+    // keeps placement -> body).
     let owner = |body: BodyId| {
+        if let Some(b) = listed.get(&here.worldspace, body) {
+            return Some(ScriptHandle(b.placement.0));
+        }
         let s = streaming.as_deref()?;
         placements
             .loaded
@@ -1389,6 +1408,13 @@ fn update_focus(
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
+    focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
+    // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
+    if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
+        let name = focus_bodies::name(b, localizer.as_deref());
+        focus.target = Some(FocusTarget { handle, record: b.record.clone(), name, verb: None, distance, extras: PromptExtras::default() });
+        return;
+    }
     let Some(placed) = placements.loaded.get(&handle) else { return };
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };

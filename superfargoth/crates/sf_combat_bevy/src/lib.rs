@@ -55,6 +55,7 @@ pub mod npc;
 pub mod npc_shot;
 pub mod projectile;
 pub mod settings;
+pub mod shot_line;
 mod standard;
 pub mod strike;
 pub mod swing_world;
@@ -76,6 +77,8 @@ mod tests_npc;
 mod tests_npc_shot;
 #[cfg(test)]
 mod tests_projectile;
+#[cfg(test)]
+mod tests_shot_line;
 #[cfg(test)]
 mod tests_settings;
 
@@ -101,7 +104,8 @@ pub enum CombatSystems {
     Step,
     /// After [`Self::Step`]: this tick's launches and clears ([`projectile`], with [`projectile::SfProjectilePlugin`]).
     Launch,
-    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies.
+    /// The host's targets for the flights ([`projectile::ProjectileTargets`]); runs only while something flies or a shooter looks
+    /// along its line ([`shot_line`]).
     Targets,
     /// Projectiles in flight against bodies and the world.
     Delivery,
@@ -439,12 +443,7 @@ fn step<R: CombatRules + Resource>(
     let swings: HashMap<_, _> = units.iter().filter_map(|u| u.fight.swing.as_ref().map(|s| (u.fighter.id, s.start))).collect();
     let begun: Vec<_> = units.iter().filter(|u| u.fight.swing.as_ref().is_some_and(|s| s.start == tick.0)).filter_map(|u| Begun::of(u, &units)).collect();
     drop(units);
-    if data.trace {
-        let swings = out.trails.drain(..).filter_map(|trail| Some(TrailRecord { attacker: *ids.get(&trail.attacker)?, swing: *swings.get(&trail.attacker)?, anchor, trail }));
-        keep_trails(&mut data.trails, swings);
-    } else {
-        data.trails.clear();
-    }
+    keep_trails(data, &mut out, &ids, &swings, anchor);
     let name = |e: Entity| names.get(e).map_or_else(|_| format!("{e}"), |n| n.as_str().to_owned());
     let movesets = &data.movesets;
     let move_name = |key: sf_action::RuleKey| movesets.sheets.values().find_map(|s| s.moves.moves.get(&key)).map_or_else(|| format!("{key:?}"), |m| m.id.clone());
@@ -503,11 +502,16 @@ fn step<R: CombatRules + Resource>(
     data.events = out.events;
 }
 
-/// Adds this tick's trails; an attacker's new swing drops the trails of their last one.
-fn keep_trails(kept: &mut Vec<TrailRecord>, new: impl Iterator<Item = TrailRecord>) {
-    for t in new {
-        kept.retain(|r| r.attacker != t.attacker || r.swing == t.swing);
-        kept.push(t);
+/// Keeps the blade trails of the running swings for the debug view while it asks for them (`CombatData::trace`).
+fn keep_trails(data: &mut CombatData, out: &mut CombatOutput, ids: &HashMap<CharacterId, Entity>, swings: &HashMap<CharacterId, sf_action::Tick>, anchor: WorldPos) {
+    if !data.trace {
+        data.trails.clear();
+        return;
+    }
+    for t in out.trails.drain(..) {
+        let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
+        data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
+        data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
     }
 }
 

@@ -380,7 +380,7 @@ fn yaw_of(rotation: Quat) -> f32 {
 }
 
 /// An angle wrapped to [-pi, pi).
-fn wrap_angle(a: f32) -> f32 {
+pub(crate) fn wrap_angle(a: f32) -> f32 {
     (a + PI).rem_euclid(TAU) - PI
 }
 

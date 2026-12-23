@@ -4,6 +4,7 @@
 //!   [`MorrowindAmbientRules`].
 //! - [`fast_forward`]: `OpenMW`'s wander fast-forward (`MA7a`): [`allowed_positions`] and
 //!   [`MorrowindFastForward`], where a wanderer stands after a skipped span.
+//! - [`moves`]: the keys a record's link moves are looked up by.
 //! - [`nav`]: door approach points (`MA21`), shared by the game and the route bake.
 //! - [`pathgrid`]: PGRD records as per-cell directed graphs in engine space
 //!   (meters, Y up), with nearest/within/A* queries.
@@ -24,6 +25,7 @@ pub mod fast_forward;
 pub mod lab;
 pub mod lamp_rounds;
 pub mod methods;
+pub mod moves;
 pub mod nav;
 pub mod night_locks;
 pub mod packages;

@@ -55,6 +55,7 @@ use tes3::esp::{
 
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg, gmst_text};
+use crate::item_magic::ItemMagic;
 use crate::stage_idle::StageIdleSettings;
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, can_store, is_organic, move_stack, player_level, store_limit, take_all};
 
@@ -308,7 +309,8 @@ pub fn tabs(db: &RecordDb) -> Vec<InventoryTab> {
 }
 
 /// The Carry view's catalog: [`item_info`] with the category's rank, the one line of text and the numbers the
-/// `inv.stat` rows name. The container and trade windows keep the plain one.
+/// `inv.stat` rows name. The container and trade windows keep the plain one; what an item's magic does is added to both
+/// ([`ItemMagic::over`]).
 pub struct CarryCatalog<'a> {
     pub db: &'a RecordDb,
     pub data: &'a InventoryData,
@@ -399,10 +401,11 @@ fn carry_screen(
     pc: &CharacterRpg,
     memory: &CarryMemory,
     equip: Option<&mw_rpg::MwEquipRules>,
+    magic: &ItemMagic,
 ) -> InventoryScreen {
     let data = inventory_data(db);
     let mut view = InventoryView::new(Holder::Player(PlayerId::HOST), data.tabs.clone(), 1.0, 1.0);
-    view.sync(&pc.loadout, slots, &CarryCatalog { db, data: &data, equip });
+    view.sync(&pc.loadout, slots, &magic.over(&CarryCatalog { db, data: &data, equip }));
     view.set_new(memory.new.clone());
     if let Some(tab) = view.tabs().iter().position(|t| Some(&t.id) == memory.tab.as_ref()) {
         view.set_tab(tab);
@@ -418,17 +421,17 @@ fn carry_screen(
     screen
 }
 
-/// The player's inventory view, synced with `pc`'s loadout.
-pub fn player_view(records: &ItemRecords, slots: &SlotTable, pc: &CharacterRpg) -> InventoryView {
-    let mut view = InventoryView::new(Holder::Player(PlayerId::HOST), tabs(&records.0), 1.0, 1.0);
-    view.sync(&pc.loadout, slots, records);
+/// The player's inventory view, synced with `pc`'s loadout, whose stacks `items` describes.
+pub fn player_view(db: &RecordDb, items: &dyn ItemCatalog, slots: &SlotTable, pc: &CharacterRpg) -> InventoryView {
+    let mut view = InventoryView::new(Holder::Player(PlayerId::HOST), tabs(db), 1.0, 1.0);
+    view.sync(&pc.loadout, slots, items);
     view
 }
 
-/// A container's view (the same tabs, no carry limit), synced with its `store`.
-pub fn container_view(records: &ItemRecords, slots: &SlotTable, key: ActorKey, store: &CharacterRpg) -> InventoryView {
-    let mut view = InventoryView::new(Holder::Actor(key), tabs(&records.0), 1.0, 1.0);
-    view.sync(&store.loadout, slots, records);
+/// A container's view (the same tabs, no carry limit), synced with its `store`, whose stacks `items` describes.
+pub fn container_view(db: &RecordDb, items: &dyn ItemCatalog, slots: &SlotTable, key: ActorKey, store: &CharacterRpg) -> InventoryView {
+    let mut view = InventoryView::new(Holder::Actor(key), tabs(db), 1.0, 1.0);
+    view.sync(&store.loadout, slots, items);
     view
 }
 
@@ -561,13 +564,15 @@ fn reload_data(
     slots: Res<PcSlots>,
     equip: Option<Res<crate::item_use::PcEquip>>,
     tunables: Option<Res<sf_tunables_bevy::Tunables>>,
+    magic: ItemMagic,
     mut screens: Query<&mut InventoryScreen>,
 ) {
     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
     for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
         let mut data = inventory_data(&live.0);
         offer_switched(&mut data, tunables.as_deref());
-        screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) });
+        let catalog = CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) };
+        screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.set_data(data);
     }
 }
@@ -612,6 +617,7 @@ fn toggle_inventory(
     slots: Res<PcSlots>,
     rpg: Res<Rpg>,
     memory: Res<CarryMemory>,
+    magic: ItemMagic,
 ) {
     if !inventory_pressed(&actions) {
         return;
@@ -619,7 +625,7 @@ fn toggle_inventory(
     if stack.0.is_open(SCREEN) {
         stack.0.close(SCREEN);
     } else if stack.0.top(Layer::Menu).is_none() {
-        open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
+        open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic)));
     }
 }
 
@@ -633,6 +639,7 @@ fn open_at_start_once(
     records: CarryRecords,
     slots: Res<PcSlots>,
     memory: Res<CarryMemory>,
+    magic: ItemMagic,
     mut rpg: ResMut<Rpg>,
 ) {
     if flag.is_none() {
@@ -643,18 +650,19 @@ fn open_at_start_once(
         let holder = Holder::Player(PlayerId::HOST);
         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
     }
-    open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
+    open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip(), &magic)));
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
 /// inventory and both container panes; unchanged stacks keep their rows.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn sync_open(
     rpg: Res<Rpg>,
     records: Res<ItemRecords>,
     live: Option<Res<LiveRecords>>,
     slots: Res<PcSlots>,
     equip: Option<Res<crate::item_use::PcEquip>>,
+    magic: ItemMagic,
     mut screens: Query<&mut InventoryScreen>,
     mut containers: Query<(&mut ContainerScreen, &OpenContainer)>,
 ) {
@@ -665,13 +673,14 @@ pub fn sync_open(
     for mut screen in &mut screens {
         let screen = &mut *screen;
         let catalog = CarryCatalog { db, data: &screen.data, equip: equip.as_ref().map(|e| &e.0) };
-        screen.view.sync(&rpg.state.pc.loadout, &slots.0, &catalog);
+        screen.view.sync(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.money = gold(&rpg.state.pc);
     }
+    let items = magic.over(&*records);
     for (mut screen, open) in &mut containers {
-        screen.player.sync(&rpg.state.pc.loadout, &slots.0, &*records);
+        screen.player.sync(&rpg.state.pc.loadout, &slots.0, &items);
         if let Some(store) = rpg.state.inventories.get(&open.key) {
-            screen.container.sync(&store.loadout, &slots.0, &*records);
+            screen.container.sync(&store.loadout, &slots.0, &items);
         }
     }
 }
@@ -725,7 +734,7 @@ fn centre_inventory(mut roots: Query<&mut Node, (CentredWindow, Changed<Node>)>)
 
 /// The host opened a container for this player ([`ContainerOpened`]): the container window
 /// over its store and the player's loadout, when no other menu is open.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn open_containers(
     mut commands: Commands,
     mut opened: MessageReader<ContainerOpened>,
@@ -734,6 +743,7 @@ pub(crate) fn open_containers(
     records: Res<ItemRecords>,
     slots: Res<PcSlots>,
     rpg: Res<Rpg>,
+    magic: ItemMagic,
 ) {
     for o in opened.read().filter(|o| o.player == PlayerId::HOST) {
         if stack.0.top(Layer::Menu).is_some() {
@@ -745,10 +755,11 @@ pub(crate) fn open_containers(
             warn!("open {}: no store {:032x}", o.record, key.0);
             continue;
         };
-        let mut contents = container_view(&records, &slots.0, key, store);
+        let catalog = magic.over(&*records);
+        let mut contents = container_view(&records.0, &catalog, &slots.0, key, store);
         // Contents / limit where the player can put something in.
         contents.set_capacity(store_limit(&records.0, &o.record).filter(|_| !is_organic(&records.0, &o.record)).map(f64::from));
-        let screen = ContainerScreen::new(contents, player_view(&records, &slots.0, &rpg.state.pc))
+        let screen = ContainerScreen::new(contents, player_view(&records.0, &catalog, &slots.0, &rpg.state.pc))
             .with_title(container_title(&records.0, &o.record));
         let source = TakenSource::of_store(&records.0, key, &o.record);
         let open = OpenContainer { key, record: o.record.clone(), source };
@@ -810,6 +821,10 @@ pub fn host_containers(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "item_magic_tests.rs"]
+mod item_magic_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -974,6 +989,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
 
     #[test]
     fn the_carry_view_marks_compares_and_remembers() {
+        use bevy_ecs::system::RunSystemOnce;
         use sf_rpg::StackId;
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
@@ -1009,8 +1025,12 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         app.world_mut().write_message(ItemsTaken { player: PlayerId::HOST, from, item: RecordId::new("axe"), count: 1 });
         app.update();
 
-        let world = app.world();
-        let screen = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None);
+        let open = |app: &mut App| {
+            let db = db.clone();
+            let carry = move |rpg: Res<Rpg>, memory: Res<CarryMemory>, magic: ItemMagic| carry_screen(&db, &PcSlots::default().0, &rpg.state.pc, &memory, None, &magic);
+            app.world_mut().run_system_once(carry).unwrap()
+        };
+        let screen = open(&mut app);
         assert!(screen.view.is_new(axe) && !screen.view.is_new(club));
         let row = screen.view.row(axe).unwrap();
         assert_eq!(row.info.stat("damage"), Some(9.0));
@@ -1028,17 +1048,12 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         let damage = compare.stats.iter().find(|d| d.stat.as_str() == "damage").unwrap();
         assert!((damage.delta - 4.0).abs() < 1e-6, "{damage:?}");
 
-        let world = app.world();
-        let again = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None);
+        let again = open(&mut app);
         assert_eq!(again.view.tab(), 1, "the last tab");
         assert!(!again.view.is_new(axe), "already looked at");
         assert_eq!(again.layout, InventoryLayout::Carry);
 
         // Closed while dressing the shield's slot: it opens there, and on Carry again once that was the last view.
-        let reopened = |app: &App| {
-            let world = app.world();
-            carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None)
-        };
         let shield = RecordId::new("carried_left");
         {
             let mut screen = app.world_mut().get_mut::<InventoryScreen>(id).unwrap();
@@ -1046,11 +1061,11 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
             screen.focus_wear_slot(&shield);
         }
         app.update();
-        let again = reopened(&app);
+        let again = open(&mut app);
         assert_eq!((again.layout, again.wear_slot()), (InventoryLayout::Wear, Some(&shield)));
         app.world_mut().get_mut::<InventoryScreen>(id).unwrap().switch_view();
         app.update();
-        let again = reopened(&app);
+        let again = open(&mut app);
         assert_eq!((again.layout, again.wear_slot(), again.view.tab()), (InventoryLayout::Carry, Some(&shield), 1));
     }
 
@@ -1101,11 +1116,11 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         let records = ItemRecords(db.clone());
         let slots = PcSlots::default();
         let mut rpg = Rpg::new(db.clone()).unwrap();
-        assert!(player_view(&records, &slots.0, &rpg.state.pc).rows().is_empty(), "nothing taken yet");
+        assert!(player_view(&records.0, &records, &slots.0, &rpg.state.pc).rows().is_empty(), "nothing taken yet");
 
         let barrel = RecordId::new("chargen barrel fatigue");
         take_all(&mut rpg.state, &db, PlayerId::HOST, ActorKey(7), &barrel, 1);
-        let mut view = player_view(&records, &slots.0, &rpg.state.pc);
+        let mut view = player_view(&records.0, &records, &slots.0, &rpg.state.pc);
         let visible = view.visible().to_vec();
         let ring = visible.iter().filter_map(|id| view.rows().get(id)).find(|r| r.stack.item.as_str() == "ring_keley");
         let ring = ring.expect("Fargoth's ring is listed in the All tab");

@@ -77,7 +77,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
   Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
   `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
-  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes) follow its line as `DialogueOutput::Effect` for the host
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes, quest stage) follow its line as `DialogueOutput::Effect` for the host
   to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
   (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
   Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,
@@ -125,12 +125,17 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
-  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`); strikes
-  and living NPCs' worn items do nothing yet.
+  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
+  in play too (`worn::follow_records`, called by `created.rs`); living NPCs' worn items do nothing yet.
+- **The dead stay dead**: an op with cause `Effect` never raises a health pool depleted before the tick's commands, or by another cause
+  (`sf_stats/src/ops.rs` `apply_within`, `Life`). Death by effects is the health after all of them (`sf_stats_bevy` `apply_commands`): a fortify that ends and starts again in one tick kills nobody.
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
-  window does not list them yet.
+  window lists them ([ui-and-menus](ui-and-menus.md)).
+- **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
+  `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
+  arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).
@@ -146,7 +151,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
-  (`dialogue/script_audio.rs`); nothing plays those two yet (BG-146).
+  (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).
+  `SayDone` (`dialogue/script_lines.rs`): 0 while a line of the speaker waits to be sent or audio's `ScriptLines` holds the
+  speaker, else 1. OpenMW does not count a line whose file still loads; we do, or a speech would cut its own line.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.

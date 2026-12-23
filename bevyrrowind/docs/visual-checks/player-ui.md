@@ -261,21 +261,26 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 
 ### MM-1: Release start: main menu with no world behind it, New game (`bevyrrowind` with no arguments)
 - Build `cargo build -p bevyrrowind --features dev`, run `target/debug/bevyrrowind.exe` (no subcommand).
-- Front end (F1 + B1, 2026-11-11): the main menu over Morrowind's looping menu video (`mw_menu.bik`, silent; log
-  `main menu: backdrop video video/mw_menu.bik`), filling the window without stretching (cover: at 16:9 the
-  4:3 video is cropped top and bottom, nothing squashed), **no world**: no terrain, sky, NPCs or HUD behind it, window title stays "Bevyrrowind" (no fps/cells line). Esc does nothing. Options, Quit as before.
+- **Switch the new menu on first:** Options > Interface > Main menu style > Modern (applies at once; Classic, the menu as it was, is the default).
+- Front end (menu lane, 2026-12-22): text entries at the lower left over a drawn dark background, **no world** behind it: no terrain, sky,
+  NPCs or HUD, window title stays "Bevyrrowind". Vanilla's small menu video shows only with "Main menu background" (the row under it) on Original
+  (Automatic takes it only if it is sharp). One entry is lit, by keys, pad or a moving mouse. Esc does nothing.
+- With a save, Continue comes first, already lit, and names the save it opens: place, date and hour, time played. With
+  `save.thumbnail.on = true` in `<user data>/tunables.toml` (off by default) and a save made since, its picture is at the lower right while Continue is lit.
+- Questions: 1. Is the menu readable and calm at your screen size? 2. Is the line under Continue the save you expected, and what it opens?
+  3. Does the picture sit well at the lower right, clear of the version text? 4. Does the menu come up at once, without a visible jump?
 - New Game: the menu closes, Seyda Neen streams in outside the Census and Excise Office, the player can walk; Esc opens
   the pause menu. Log: `main menu: new game`, then `app phase: start area resident, in game`.
 - Continue / Load Game (F3): arrive at the save's place with no glimpse of Seyda Neen; Load shows the save list over
   the menu (Back returns to it). Log: `app phase: loading`, `app phase: save loaded`, then `start area resident, in game`.
-- Pause menu (F2c): "Main menu" between Options and Quit asks Yes/No (No focused); Yes returns to the menu over the
-  video with no world left; New game from there starts fresh (log `main menu: new game from baseline`).
+- Pause menu (F2c): "Main menu" between Options and Quit asks Yes/No (No focused); Yes returns to the menu
+  with no world left; New game from there starts fresh (log `main menu: new game from baseline`).
 - Loading screen (F4): New game, Continue and Load show a random Morrowind splash (`splash/`, a new one each time)
   with a progress bar that only moves forward (a sweep until the first loads), gone the moment the world shows.
 - Dev runs (`view`, `scene`) unchanged: no menu, no loading screen, the world at once.
 - Intro (I1): first launch plays the Bethesda then Morrowind logo with sound, letterboxed; Esc, Enter or a click skips
   one. Next launch none (`intro: already seen`; delete `<user data>/intro_seen` to replay). Options > Interface.
-- Owner 2026-10-30: rejected the menu over the live world (wants title art/video). Owner 2026-11-11: flow confirmed (intro, menu, New game, Continue/Load, Main menu); look crude ("text over a gray box", "a bad html webpage"), nothing like OpenMW or Morrowind. Status: confirmed with follow-up.
+- Owner 2026-10-30: rejected the menu over the live world (wants title art/video). Owner 2026-11-11: flow confirmed (intro, menu, New game, Continue/Load, Main menu); look crude ("text over a gray box", "a bad html webpage"), nothing like OpenMW or Morrowind. Status: flow confirmed; the new look (2026-12-22) awaiting owner.
 
 ### OP-1: Options screen rows on stock widgets (S2a, PM-1 follow-up)
 - Same run, Options from the main or pause menu. Audio page: drag a volume thumb, it follows the mouse in 5 % steps,
@@ -459,6 +464,15 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Proof: `sf_ui_screens` `tests_quests` (5), `mw_rpg_bevy` `quest_track` (5), synthetic quests. Not proven headless: the theme's
   font and look, and this walk through real data.
 - Status: awaiting owner. Source: quests.md "Tracked quest".
+
+### CR-1: After a crash the main menu says where the report is (`cargo dev`, the release start; superfargoth diag.md "Crash report")
+- Kind: the game itself, dev build. New game or Continue, then backquote console `crash.test`: the game ends at once, unsaved.
+  Start it again the same way; quit it; start it a third time.
+- Look for: the second start shows one line over the main menu, long enough to read and whole on screen, with the path of the
+  report; the third start shows nothing. Open the file: your name, your folders and your computer's name are nowhere in it, and
+  the graphics card is.
+- Reached by: `crash_report::tests::the_next_start_tells_where_the_report_is_once`. Log line: `crash report: the last run did not end by itself`.
+- Status: awaiting owner (built 2026-12-22, not run here: no display).
 
 ## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
 

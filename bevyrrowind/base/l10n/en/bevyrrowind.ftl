@@ -351,6 +351,12 @@ hud-use-throw = Throw
 hud-use-put-down = Put down
 hud-use-pick = Pick lock
 hud-use-probe = Disarm trap
+hud-use-ring = Ring
+hud-use-unpack = Unpack
+hud-use-drink = Drink
+hud-use-fill-a-bottle = Fill a bottle
+hud-use-cook = Cook
+hud-use-pray = Pray
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).
@@ -371,10 +377,44 @@ pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
 pause-confirm-quit = Quit the game? Unsaved progress will be lost.
 pause-confirm-quit-saves = Quit the game? Your game is saved first.
+## Why a use was refused (mw_rpg_bevy use_outcome.rs).
+use-refused-locked = It is locked.
+use-refused-trap = A trap went off.
+use-refused-unpaid = You do not have what this needs.
+use-refused-move-seated = Stand up first.
+use-refused-climb-carrying = You need both hands to climb. Put it down first.
+use-refused-climb-in-use = Someone is on it already.
+use-refused-climb-climbing = Not while you are climbing.
+use-refused-move-in-use = Someone is using it.
+use-refused-move-heavy = It is too heavy to move.
+use-refused-move-stuck = It does not move.
+## The touch lab's objects (records/touch.ron): a name is `object-` and the def's id.
+object-touch-bell = Bell
+object-touch-ladder = Ladder
+object-touch-supplies = Supply crate
+object-touch-basin = Basin
+object-touch-cookpot = Cookpot
+object-touch-shrine = Shrine
+object-touch-lever = Lever
+object-touch-gate = Gate
+object-touch-button = Button
+object-touch-stuck-lever = Rusty lever
+touch-bell-rung = The bell rings out.
+touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
+touch-basin-drunk = Cool water. You feel less tired.
+touch-basin-filled = You fill the bottle.
+touch-cookpot-cooked = The brew thickens into a potion.
+touch-shrine-prayed = You feel blessed.
+touch-shrine-blessed = You are still blessed. Come back later.
+touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
+
 ## Notices while leaving (mw_exterior_bevy leave.rs).
 leave-saving = Saving...
 leave-not-saved = Your game could not be saved. Leave again to go without saving.
 leave-went-unsaved = Your game was not saved when you left.
+
+## After a crash (mw_exterior_bevy crash_report.rs)
+crash-report-found = The game stopped unexpectedly last time. A report is at { $path }
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
 death-title = You have died
@@ -444,6 +484,15 @@ inventory-refuse-broken = It is broken and has to be repaired first
 inventory-refuse-drop = You can't drop this
 inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again
+set-menu-look = Main menu style
+set-menu-look-classic = Classic
+set-menu-look-modern = Modern
+set-menu-look-desc = Classic shows Morrowind's button pictures over its menu video or picture. Modern shows large text, the save Continue opens, and a background of its own.
+set-menu-background = Main menu background
+set-menu-background-automatic = Automatic
+set-menu-background-drawn = Drawn
+set-menu-background-original = Original
+set-menu-background-desc = Automatic shows a picture or video that is sharp enough, else a plain drawn background. Original shows the game's own, however small.
 set-reduce-motion = Reduced motion
 set-reduce-motion-desc = Menus fade briefly instead of moving
 set-edges-sprint = Sprint blur
@@ -578,6 +627,10 @@ character-detail-changed = { $value } now, { $base } without effects
 magic-title = Magic
 magic-powers = Powers
 magic-other = Other spells
+magic-items = Magic items
+magic-scrolls = Scrolls
+magic-charge = { $left } / { $full }
+magic-pieces = { $count }
 magic-cost = { $cost }
 magic-cost-chance = { $cost } · { $chance }%
 magic-not-yet = Spells that fly at a target cannot be cast yet.
@@ -594,6 +647,13 @@ magic-effect-area = within { $metres } m
 magic-on-self = on yourself
 magic-on-touch = on touch
 magic-on-target = on a target
+
+# An item's magic in its description: how it is cast, then the effects (magic-effect-*)
+item-magic-once = Cast once, then used up
+item-magic-strike = Cast when it strikes
+item-magic-use = Cast when used
+item-magic-constant = Works while worn
+item-magic-charge = { $how }, charge { $charge }
 
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
 service-repair-empty = You have nothing that needs repair.

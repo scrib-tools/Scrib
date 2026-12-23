@@ -197,7 +197,7 @@ fn write_launchers(
     for (body, wielded, readied, stands, written) in &mut bodies {
         let next = launcher(combat.as_deref(), wielded).filter(|_| on).and_then(|class| {
             let (spec, speed) = flights.of(&class.row, readied?.ammo.as_ref()?, 1.0).ok()?;
-            Some(Launcher { flight: Ballistics::of(&spec, speed), muzzle_m: aim.muzzle_m(stands) })
+            Some(Launcher { flight: Ballistics::of(&spec, speed), muzzle_m: aim.muzzle_m(stands), radius: spec.radius })
         });
         match (next, written) {
             (Some(next), Some(mut l)) => _ = l.set_if_neq(next),

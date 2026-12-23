@@ -162,7 +162,10 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 - **Chased and cornered** (as built; decided by the agents, owner to confirm): `give_up_s` never ends a flight while the
   threat is known within `rally_m` and there is somewhere to run; whoever stood for `rally_s` with the threat that near is
   cornered and the clock ends it. A way that passes the threat nearer than `clear_m` is not taken (a dead end with the
-  attacker in the door): the actor stands and faces them until they move.
+  attacker in the door): the actor stands and faces them until they move. The same in the farthest corner already.
+- **Struck from afar** (as built): from `flee_m` or farther off, the place asked for is `flee_m` plus that distance from the
+  threat, so the actor runs at least `flee_m`; `flee_m` alone would be met where they stand. From nearer it stays `flee_m`: two
+  metres more broke flights in closed yards (the only place that far lay behind the threat, which is no way).
 - **Yield**: Breaking or Fleeing, the temperament allows it (`can_yield`, shipped true except `fight`; data), and
   cornered: a flee path shorter than `ai.morale.cornered_m`, or a hostile within `ai.morale.yield_r_m` for
   `ai.morale.yield_s` while fleeing. The actor drops `NpcEngage`, plays the host's yield pose (content hook), says
@@ -215,7 +218,7 @@ band and line of sight once C8e ships ranged rows (declared, not built).
 | ai.morale.state_mod | 0.1 | 0-0.5 | per morale step below Steady |
 | ai.morale.outnumbered | 0.1 | 0-0.5 | when hostiles outnumber allies nearby |
 | ai.morale.breaking_flee | 0.4 | 0-1 | flee drive input at Breaking |
-| ai.morale.flee_m | 30 | 5-100 m | flee goal distance |
+| ai.morale.flee_m | 30 | 5-100 m | flee goal distance; struck from farther off: that much farther still |
 | ai.morale.rally_m | 20 | 5-100 m | no hostile within: may rally |
 | ai.morale.rally_s | 5 | 1-60 s | calm time before rally checks |
 | ai.morale.rally_period_s | 2 | 0.5-10 s | rally check period |

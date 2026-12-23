@@ -162,6 +162,7 @@ pub(crate) fn vocabulary(world: &World) -> Vocabulary {
 pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
     let base = world.get_resource::<PackVocabulary>().map(|v| v.0.clone()).unwrap_or_default();
     let changed = rebuild_interaction_data(world, db, &base);
+    crate::links::check_refs(world, db);
     if changed {
         let data = world.resource::<InteractionData>();
         log_issues(data.issues());

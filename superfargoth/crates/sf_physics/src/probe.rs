@@ -84,6 +84,11 @@ impl PhysicsWorld {
     /// cast. A body already touching what is below stays where it is. `None` for an unknown
     /// body or nothing below within `max`. Reads the broad-phase BVH, as [`Self::probe`].
     pub fn rest_below(&self, id: BodyId, max: f32, layers: Layer) -> Option<WorldTransform> {
+        self.rest_below_from(id, self.pose(id)?, max, layers)
+    }
+
+    /// [`Self::rest_below`] with the body dropped from `from` instead of from where it is.
+    pub fn rest_below_from(&self, id: BodyId, from: WorldTransform, max: f32, layers: Layer) -> Option<WorldTransform> {
         let handle = self.live(id)?.handle;
         let rb = self.engine.bodies.get(handle)?;
         let filter = QueryFilter {
@@ -95,20 +100,23 @@ impl PhysicsWorld {
         let options = ShapeCastOptions {
             max_time_of_impact: max.max(0.0),
             target_distance: 0.0,
-            stop_at_penetration: true,
+            // Pressed into a wall it slides down it; one in the floor it moves toward stops there.
+            stop_at_penetration: false,
             compute_impact_geometry_on_penetration: false,
         };
+        let body_pose = Pose::from_parts(self.to_local(from.pos), from.rotation);
         let drop = rb
             .colliders()
             .iter()
             .filter_map(|&h| self.engine.colliders.get(h))
             .filter(|co| co.is_enabled() && !co.is_sensor())
-            .filter_map(|co| self.engine.cast_shape(co.position(), Vec3::NEG_Y, co.shape(), options, filter))
+            .filter_map(|co| {
+                let at = co.position_wrt_parent().map_or(body_pose, |rel| body_pose * *rel);
+                self.engine.cast_shape(&at, Vec3::NEG_Y, co.shape(), options, filter)
+            })
             .map(|(_, hit)| hit.time_of_impact)
             .min_by(f32::total_cmp)?;
-        let mut pose = self.pose(id)?;
-        pose.pos = pose.pos.offset(Vec3::NEG_Y * drop);
-        Some(pose)
+        Some(WorldTransform { pos: from.pos.offset(Vec3::NEG_Y * drop), ..from })
     }
 
     /// Whether bodies `a` and `b` overlap now: any two of their enabled colliders intersect at

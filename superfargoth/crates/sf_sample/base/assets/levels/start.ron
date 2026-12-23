@@ -2,7 +2,7 @@
 // `at` is the middle of an object's bottom, `yaw` in degrees (0 faces -z). One more box is one more line in `objects`.
 (
     name: "start",
-    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall, two items, someone to talk to, something to hit, something that hits back",
+    description: "Ground, boxes to walk around and jump on, a ramp and stairs, a lamp, a door in a wall, two items, someone to talk to, someone with a job, something to hit, something that hits back",
     hour: Some(10.0),
     cameras: [(name: "overview", eye: (12.0, 8.0, 14.0), target: (0.0, 1.0, 0.0))],
     // The character starts at `start`.
@@ -13,6 +13,7 @@
         (id: "sample/stone", at: (-1.5, 0.0, 8.0)),
         (id: "sample/plank", at: (-5.0, 0.6, 2.8), yaw: 90.0),
         (id: "sample/ann", at: (5.0, 0.0, 8.0), yaw: 90.0),
+        (id: "sample/ben", at: (-4.0, 0.0, 5.0), yaw: 230.0),
         (id: "sample/post", at: (-2.5, 0.0, -1.0), yaw: 180.0),
         // Beyond the ramp and the stairs, where it does not see who starts.
         (id: "sample/brute", at: (0.0, 0.0, -22.0), yaw: 180.0),

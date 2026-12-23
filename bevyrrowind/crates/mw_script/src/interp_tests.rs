@@ -20,6 +20,8 @@ struct Recorder {
     items: HashMap<(String, String), i32>,
     /// Answers stat functions (logged, value 7); off: they fall through to `unhandled`.
     stats: bool,
+    /// Whose script line is not over (`SayDone`).
+    speaking: Option<&'static str>,
 }
 
 fn who(target: &Target) -> String {
@@ -118,6 +120,9 @@ impl Host for Recorder {
             self.log.push(format!("say {} {file:?} {text:?}", who(target)));
         }
         self.stats
+    }
+    fn say_done(&mut self, target: &Target) -> bool {
+        self.speaking != Some(who(target).as_str())
     }
     fn stream_music(&mut self, file: &str) -> bool {
         if self.stats {
@@ -482,6 +487,16 @@ fn say_and_stream_music_reach_the_host() {
     );
     let host = result("Say \"vo\\x.wav\" \"Hi\"\nStreamMusic \"a.mp3\"");
     assert_eq!(host.log, ["unhandled Say", "unhandled StreamMusic"]);
+}
+
+/// `SayDone` asks the host about its target; a host that plays no lines says done, so nothing waits for ever.
+#[test]
+fn say_done_asks_the_host() {
+    let text = "if ( SayDone == 1 )\nMessageBox \"self\"\nendif\nif ( fargoth->SayDone == 1 )\nMessageBox \"fargoth\"\nendif";
+    let mut host = Recorder { speaking: Some("fargoth"), ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(host.log, [r#"message_box "self" []"#]);
+    assert_eq!(result(text).log, [r#"message_box "self" []"#, r#"message_box "fargoth" []"#]);
 }
 
 #[test]
