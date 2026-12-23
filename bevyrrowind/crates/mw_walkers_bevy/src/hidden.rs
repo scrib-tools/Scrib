@@ -1,5 +1,5 @@
-//! Live hide and show: who a script takes out of the world (`Disable`) leaves the loaded place at once, and who it brings
-//! back (`Enable`) stands there again (DQ-7; `docs/wiki/engine/rpg-and-scripting.md`).
+//! Live hide and show: who or what a script takes out of the world (`Disable`) leaves the loaded place at once, and who or
+//! what it brings back (`Enable`) is there again (DQ-7; `docs/wiki/engine/rpg-and-scripting.md`).
 //!
 //! The world overlay says who is hidden (`PlacementOverlay::set_disabled`), set by whoever runs the scripts, who also
 //! puts the id in [`Toggled`]. [`settle_toggled`] then makes the bodies agree at the end of the fixed tick, and keeps an
@@ -14,8 +14,8 @@
 //!   `Streaming::spawn_when_ready`. A cell that is not loaded brings them at its next load.
 //! - **A load** replaces the overlay and reloads every cell: nothing is left to settle ([`forget_on_load`]).
 //!
-//! **One more class**: an entry in [`HiddenClasses`], how to find an entity of a placement. No entry: it goes and comes
-//! with the next load of its cell. No tunables: no distance, budget or cadence.
+//! **One more class**: an entry in [`HiddenClasses`], how to find an entity of a placement (things: `mw_rpg_bevy`
+//! `hidden.rs`). No entry: it goes and comes with the next load of its cell. No tunables: no distance, budget or cadence.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
@@ -164,6 +164,11 @@ fn hide(world: &mut World, streaming: &mut Streaming, spawners: &PlacementSpawne
             .map(|placement| IndexedPlacement { placement, radius: 0.0 });
         world.entity_mut(at.as_ref().map_or(entity, |(.., root)| *root)).despawn();
     }
+    // What a thing carried into another cell left behind: a marker nothing hangs under would pass for its body.
+    while let Some(left) = find(world, id) {
+        let top = place_of(world, left).map_or(left, |(.., root)| root);
+        world.entity_mut(top).despawn();
+    }
     if let (Some(placement), Some((ws, ..)), Some(kept)) = (listed, at, world.get_resource::<HiddenPlacements>()) {
         kept.0.write().unwrap_or_else(PoisonError::into_inner).insert(id, (ws, placement));
     }
@@ -218,8 +223,8 @@ fn person(world: &mut World, id: PlacementId) -> Option<Entity> {
 }
 
 /// The streaming cell `entity` is in, and the root of its placement there. The path down is cell, near group, batch,
-/// root; a re-homed body hangs directly under the near group, and is its own root. Never the batch: its other
-/// placements would go with it.
+/// root; a re-homed body, or a thing carried into another cell, hangs directly under the near group and is its own root
+/// (its marker is on the entity that moved, never below it). Never the batch: its other placements would go with it.
 fn place_of(world: &World, entity: Entity) -> Option<(WorldspaceId, IVec3, Entity)> {
     let mut path = vec![entity];
     loop {

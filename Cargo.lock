@@ -6160,6 +6160,7 @@ dependencies = [
  "mw_graphs",
  "mw_install",
  "mw_interaction",
+ "mw_interaction_bevy",
  "mw_physics",
  "mw_player_bevy",
  "mw_records",

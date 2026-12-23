@@ -155,14 +155,19 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
   runs on. A name nothing answers to is logged once: only scripted references, people, creatures and containers have one
   (`ObjectLocals::resolve`).
-  - **Live, people only:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
+  - **Live, people and things:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
     `settle_toggled` (`FixedLast`) makes the body agree with the overlay and keeps the id until it does. Out: fights end
     once (`ScriptFight::Stop`), `Streaming::despawn_from`, `forget_hidden` (tier 0). In: `spawn_when_ready` at the overlay's
     pose. Both wait while the cell is `in_flight`; a speaker stays until the talk is over (`HideWaits`). A forced greeting of
     a hidden person is dropped (`talk_requests.rs`). A load clears `Toggled`.
-  - **Limits:** someone in a cell that is only Near stays in sight until it is Active (or unloads). Items, containers,
-    doors, lights and activators go and come with the next load of their cell: one more class is one entry in
-    `HiddenClasses`. Statics hidden by `hide_covered` return only when their cell reloads.
+  - **Things** (`THINGS` in `mw_rpg_bevy/src/hidden.rs`, found by): items `ItemPivot`; containers and listed breakables
+    `LiveRoot`; doors, lights and activators a `PlacementRoot` at identity from `RootHook` (a carried light its `ItemPivot`
+    first: carried into another cell, it leaves the root behind). An open container window reads the store and stays open;
+    a carried item ends the carry (`Lost`), one in flight keeps its motion in the overlay; a door returns open or shut as
+    last toggled.
+  - **Limits:** what is in a cell that is only Near stays in sight until it is Active (or unloads). A static the scene draws
+    (a listed breakable too) goes and comes with the next load of its cell. One more class is one entry in `HiddenClasses`.
+    Tests: `mw_walkers_bevy` and `mw_rpg_bevy` `src/hidden_tests.rs`.
 - **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
   refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
   `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.
