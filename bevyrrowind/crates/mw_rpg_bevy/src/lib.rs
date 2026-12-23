@@ -24,6 +24,7 @@ mod created_tests;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
+mod fight_gate;
 pub mod flight_look;
 mod hidden;
 pub mod inventory;
@@ -44,12 +45,22 @@ pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;
+pub mod recharge;
+#[cfg(test)]
+mod recharge_tests;
 pub mod rest;
+pub mod self_repair;
+pub mod self_repair_screen;
+#[cfg(test)]
+mod self_repair_screen_tests;
+#[cfg(test)]
+mod self_repair_tests;
 pub mod shot;
 pub mod shot_look;
 pub mod stage_idle;
 pub mod stats;
 pub mod struck;
+pub mod use_loop;
 pub mod use_outcome;
 pub mod worn;
 
@@ -71,3 +82,5 @@ mod shot_tests;
 mod shot_look_tests;
 #[cfg(test)]
 mod stock_words_tests;
+#[cfg(test)]
+mod created_look_tests;

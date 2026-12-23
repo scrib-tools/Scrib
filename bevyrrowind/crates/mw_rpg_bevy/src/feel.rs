@@ -11,16 +11,20 @@ use sf_audio_bevy::{AudioCues, AudioSystems, PlaySound, PlaySoundScaled, SoundAt
 use sf_records::RecordId;
 use sf_tunables_bevy::{Tunables, TunablesAppExt, Value};
 use sf_ui::motion::{self, FeelTable};
-use sf_ui_bevy::UiSettings;
+use sf_ui_bevy::{UiScrollSpeed, UiSettings};
 use sf_ui_bevy::motion::{UiCue, UiFeel, UiMotionSystems};
 
 use crate::inventory::ItemRecords;
 
 /// The motion verbs' tunables, for the game catalog.
 pub use sf_ui::motion::MOTION_TUNABLES;
+/// How menus scroll by stick, for the game catalog.
+pub use sf_ui::scroll::SCROLL_TUNABLES;
 
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(MOTION_TUNABLES);
+    app.register_tunables(SCROLL_TUNABLES).init_resource::<UiScrollSpeed>();
+    let _ = app.add_tunable(&sf_ui::scroll::STICK_SPEED).bind_resource(|s: &mut UiScrollSpeed, v| s.0 = v);
     app.init_resource::<UiFeel>().init_resource::<UiSettings>().add_message::<UiCue>().add_message::<PlaySoundScaled>();
     let _ = app.add_tunable(&motion::OVERSHOOT).bind_resource(|f: &mut UiFeel, v| f.style.overshoot = v);
     let _ = app.add_tunable(&motion::POP).bind_resource(|f: &mut UiFeel, v| f.style.pop = v);
@@ -115,5 +119,20 @@ mod tests {
         assert!((defaults.times["ui.inventory.view_switch_s"] - 0.2).abs() < 1e-6);
         assert!((feel.times["ui.inventory.view_switch_s"] - 0.7).abs() < 1e-6, "the switch's row plays in the new time");
         assert!((app.world().resource::<InventoryGridStyle>().slot_hover - 0.3).abs() < 1e-6);
+    }
+
+    /// `ui.scroll.stick_speed` is the speed the menus scroll at.
+    #[test]
+    fn a_changed_stick_speed_reaches_the_menus() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        add(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<UiScrollSpeed>(), UiScrollSpeed::default());
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id("ui.scroll.stick_speed").unwrap();
+        tunables.set_noted(id, Value::Float(3.0), SetBy::Console, None).unwrap();
+        app.update();
+        assert!((app.world().resource::<UiScrollSpeed>().0 - 3.0).abs() < 1e-6);
     }
 }

@@ -20,12 +20,13 @@
 //!   burst mode. A fetch that found nothing to attach (`attach = false`) holds the
 //!   tile with no main-thread work at either end. A held tile whose content turns up later (it was
 //!   being made: [`crate::Scheduler::product_late`]) joins the attach queue from there.
-//! - **Planning** runs when an anchor entered another tile of any grid (now or lookahead), the
-//!   anchors changed (a door prefetch, a ghost, a worldspace), or the config changed; between
+//! - **Planning** runs per worldspace, when an anchor in it entered another tile of any of its grids
+//!   (now or lookahead), its anchors changed (a door prefetch, a ghost), or the config changed: a
+//!   step in the street never plans the houses behind the doors near it again (BG-497). Between
 //!   plans a tick only starts fetches. Loads go by (class, distance, tile), unloads oldest first.
 //!   Deterministic: `BTreeMap`s and explicit tie-breaks, no clocks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::DVec3;
 use sf_coords::WorldPos;
@@ -126,6 +127,28 @@ impl ProductCounts {
     pub fn pending(&self) -> usize {
         self.queued + self.fetching + self.attaching
     }
+
+    fn of(&self, phase: TilePhase) -> usize {
+        match phase {
+            TilePhase::Queued => self.queued,
+            TilePhase::Fetching => self.fetching,
+            TilePhase::Attaching => self.attaching,
+            TilePhase::Attached => self.attached,
+            TilePhase::Held => self.held,
+            TilePhase::Detaching => self.detaching,
+        }
+    }
+
+    fn of_mut(&mut self, phase: TilePhase) -> &mut usize {
+        match phase {
+            TilePhase::Queued => &mut self.queued,
+            TilePhase::Fetching => &mut self.fetching,
+            TilePhase::Attaching => &mut self.attaching,
+            TilePhase::Attached => &mut self.attached,
+            TilePhase::Held => &mut self.held,
+            TilePhase::Detaching => &mut self.detaching,
+        }
+    }
 }
 
 /// An effective anchor as products see it.
@@ -148,6 +171,14 @@ struct Slot {
     seq: u64,
 }
 
+impl Slot {
+    fn enter(&mut self, to: TilePhase, counts: &mut ProductCounts) {
+        *counts.of_mut(self.phase) -= 1;
+        *counts.of_mut(to) += 1;
+        self.phase = to;
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Want {
     load: bool,
@@ -160,40 +191,55 @@ impl Want {
     const NONE: Self = Self { load: false, keep: false, class: u8::MAX, priority: f32::INFINITY };
 }
 
-/// One anchor's part of a [`Stamp`]: its worldspace, class, keep-only flag and, per grid, the tile
-/// it and its lookahead stand in.
-type AnchorStamp = (WorldspaceId, u8, bool, Vec<(i32, i32, i32, i32)>);
+/// A tile of one worldspace: (grid, x, z), so its order is [`ProductTile`]'s.
+type TileKey = (u32, i32, i32);
 
-/// What a plan was made for: every anchor's [`AnchorStamp`] and the radii.
-#[derive(Clone, Debug, PartialEq)]
-struct Stamp {
-    anchors: Vec<AnchorStamp>,
-    radii: (u32, u32),
+fn product_tile(ws: &WorldspaceId, (grid, x, z): TileKey) -> ProductTile {
+    ProductTile { ws: ws.clone(), grid, x, z }
+}
+
+/// One anchor's part of a worldspace's [`Stamp`]: its class, keep-only flag and, per grid, the tile
+/// it and its lookahead stand in.
+type AnchorStamp = (u8, bool, Vec<(i32, i32, i32, i32)>);
+
+/// What a worldspace's plan was made for: the anchors in it.
+type Stamp = Vec<AnchorStamp>;
+
+/// A product's part of one worldspace.
+#[derive(Default)]
+struct WorldTiles {
+    /// `None`: never planned, or the config changed.
+    stamp: Option<Stamp>,
+    tiles: BTreeMap<TileKey, Slot>,
 }
 
 /// One registered product.
 pub(crate) struct GridProduct {
     config: ProductConfig,
     grids: ProductGrids,
-    tiles: BTreeMap<ProductTile, Slot>,
+    /// Worldspaces with an anchor or a tile.
+    worlds: BTreeMap<WorldspaceId, WorldTiles>,
+    /// Tiles per phase, kept with every change: what a frame asks for without a walk over the tiles.
+    counts: ProductCounts,
     /// Queued loads, best last.
     queue: Vec<ProductTile>,
-    stamp: Option<Stamp>,
     events: ProductEvents,
     seq: u64,
-    /// Plans made ([`crate::Scheduler::product_plans`]).
+    /// Tiles looked at by plans since the start (diagnostics, tests).
+    visited: u64,
+    /// Ticks that planned any worldspace again ([`crate::Scheduler::product_plans`]).
     plans: u64,
 }
 
 impl GridProduct {
     pub fn new(config: ProductConfig, grids: ProductGrids) -> Self {
-        Self { config, grids, tiles: BTreeMap::new(), queue: Vec::new(), stamp: None, events: ProductEvents::default(), seq: 0, plans: 0 }
+        Self { config, grids, worlds: BTreeMap::new(), counts: ProductCounts::default(), queue: Vec::new(), events: ProductEvents::default(), seq: 0, visited: 0, plans: 0 }
     }
 
     pub fn set_config(&mut self, config: ProductConfig) {
         if self.config != config {
             self.config = config;
-            self.stamp = None;
+            self.worlds.values_mut().for_each(|w| w.stamp = None);
         }
     }
 
@@ -201,54 +247,80 @@ impl GridProduct {
         std::mem::take(&mut self.events)
     }
 
-    pub fn phase(&self, tile: &ProductTile) -> Option<TilePhase> {
-        self.tiles.get(tile).map(|s| s.phase)
+    pub fn visited(&self) -> u64 {
+        self.visited
     }
 
-    /// How urgent the tile was in the last plan: (anchor class, meters), the smaller the sooner.
+    pub fn phase(&self, tile: &ProductTile) -> Option<TilePhase> {
+        self.worlds.get(&tile.ws)?.tiles.get(&(tile.grid, tile.x, tile.z)).map(|s| s.phase)
+    }
+
+    /// How urgent the tile was in its worldspace's last plan: (anchor class, meters), the smaller the
+    /// sooner.
     pub fn rank(&self, tile: &ProductTile) -> Option<(u8, f32)> {
-        self.tiles.get(tile).map(|s| (s.class, s.priority))
+        self.worlds.get(&tile.ws)?.tiles.get(&(tile.grid, tile.x, tile.z)).map(|s| (s.class, s.priority))
     }
 
     pub fn plans(&self) -> u64 {
         self.plans
     }
 
-    pub fn tiles(&self) -> impl Iterator<Item = (&ProductTile, TilePhase)> {
-        self.tiles.iter().map(|(t, s)| (t, s.phase))
+    pub fn tiles(&self) -> impl Iterator<Item = (ProductTile, TilePhase)> {
+        self.worlds.iter().flat_map(|(ws, w)| w.tiles.iter().map(|(&k, s)| (product_tile(ws, k), s.phase)))
     }
 
     pub fn counts(&self) -> ProductCounts {
-        let mut c = ProductCounts::default();
-        for s in self.tiles.values() {
-            match s.phase {
-                TilePhase::Queued => c.queued += 1,
-                TilePhase::Fetching => c.fetching += 1,
-                TilePhase::Attaching => c.attaching += 1,
-                TilePhase::Attached => c.attached += 1,
-                TilePhase::Held => c.held += 1,
-                TilePhase::Detaching => c.detaching += 1,
-            }
-        }
-        c
+        self.counts
     }
 
-    /// One tick: re-plan when the stamp changed, then start fetches under the cap.
+    /// One tick: re-plan the worldspaces whose anchors' stamp changed, then start fetches under the
+    /// cap.
     pub fn tick(&mut self, anchors: &[ProductAnchor]) {
-        let stamp = self.stamp_of(anchors);
-        if self.stamp.as_ref() != Some(&stamp) {
-            self.stamp = Some(stamp);
-            self.plan(anchors);
+        let with_anchors: BTreeSet<&WorldspaceId> = anchors.iter().map(|a| &a.ws).collect();
+        for ws in with_anchors {
+            if !self.worlds.contains_key(ws) {
+                self.worlds.insert(ws.clone(), WorldTiles::default());
+            }
         }
+        let mut planned = false;
+        for (ws, w) in &mut self.worlds {
+            let stamp = stamp_of(self.grids.of(ws), ws, anchors);
+            if w.stamp.as_ref() == Some(&stamp) {
+                continue;
+            }
+            w.stamp = Some(stamp);
+            planned = true;
+            let mut plan = Plan {
+                counts: &mut self.counts,
+                events: &mut self.events,
+                seq: &mut self.seq,
+                visited: &mut self.visited,
+                radii: self.config.radii,
+            };
+            plan.world(ws, &mut w.tiles, self.grids.of(ws), anchors);
+        }
+        if planned {
+            self.plans += 1;
+            self.rebuild_queue();
+        }
+        // Left for good: no anchor, and its last tile is gone.
+        self.worlds.retain(|_, w| !w.tiles.is_empty() || w.stamp.as_ref().is_some_and(|s| !s.is_empty()));
         self.start_fetches();
     }
 
     /// The fetch of `tile` finished; `attach` says whether it found anything to attach. False for
     /// a tile that isn't fetching (cancelled meanwhile).
     pub fn fetched(&mut self, tile: &ProductTile, attach: bool) -> bool {
-        match self.tiles.get_mut(tile) {
-            Some(s) if s.phase == TilePhase::Fetching => {
-                s.phase = if attach { TilePhase::Attaching } else { TilePhase::Held };
+        let to = if attach { TilePhase::Attaching } else { TilePhase::Held };
+        self.enter(tile, TilePhase::Fetching, to)
+    }
+
+    /// Moves `tile` from phase `from` to `to`; false when it isn't in `from`.
+    fn enter(&mut self, tile: &ProductTile, from: TilePhase, to: TilePhase) -> bool {
+        let slot = self.worlds.get_mut(&tile.ws).and_then(|w| w.tiles.get_mut(&(tile.grid, tile.x, tile.z)));
+        match slot {
+            Some(s) if s.phase == from => {
+                s.enter(to, &mut self.counts);
                 true
             }
             _ => false,
@@ -257,13 +329,7 @@ impl GridProduct {
 
     /// A held tile has something to attach after all. False for one that isn't held (dropped meanwhile).
     pub fn late(&mut self, tile: &ProductTile) -> bool {
-        match self.tiles.get_mut(tile) {
-            Some(s) if s.phase == TilePhase::Held => {
-                s.phase = TilePhase::Attaching;
-                true
-            }
-            _ => false,
-        }
+        self.enter(tile, TilePhase::Held, TilePhase::Attaching)
     }
 
     /// Runs `work` on the attach ([`Stage::Activate`]) or detach ([`Stage::Deactivate`]) queue while
@@ -275,18 +341,17 @@ impl GridProduct {
             Stage::Deactivate => TilePhase::Detaching,
             _ => return (0, 0.0),
         };
-        let mut queue: Vec<(&ProductTile, &Slot)> = self.tiles.iter().filter(|(_, s)| s.phase == phase).collect();
-        if queue.is_empty() {
+        if self.counts.of(phase) == 0 {
             return (0, 0.0);
         }
+        let mut queue = self.in_phase(phase);
         if phase == TilePhase::Attaching {
-            queue.sort_by(|a, b| a.1.class.cmp(&b.1.class).then(a.1.priority.total_cmp(&b.1.priority)).then(a.0.cmp(b.0)));
+            queue.sort_by(|a, b| a.1.class.cmp(&b.1.class).then(a.1.priority.total_cmp(&b.1.priority)).then_with(|| a.0.cmp(&b.0)));
         } else {
-            queue.sort_by(|a, b| a.1.seq.cmp(&b.1.seq).then(a.0.cmp(b.0)));
+            queue.sort_by(|a, b| a.1.seq.cmp(&b.1.seq).then_with(|| a.0.cmp(&b.0)));
         }
-        let queue: Vec<ProductTile> = queue.into_iter().map(|(t, _)| t.clone()).collect();
         let (mut items, mut cost) = (0, 0.0);
-        for tile in queue {
+        for (tile, _) in queue {
             if items > 0 && used + cost >= limit {
                 break;
             }
@@ -295,47 +360,87 @@ impl GridProduct {
             items += 1;
             if step.done {
                 if phase == TilePhase::Attaching {
-                    if let Some(s) = self.tiles.get_mut(&tile) {
-                        s.phase = TilePhase::Attached;
-                    }
-                } else {
-                    self.tiles.remove(&tile);
+                    self.enter(&tile, phase, TilePhase::Attached);
+                } else if let Some(w) = self.worlds.get_mut(&tile.ws)
+                    && w.tiles.remove(&(tile.grid, tile.x, tile.z)).is_some()
+                {
+                    *self.counts.of_mut(phase) -= 1;
                 }
             }
         }
         (items, cost)
     }
 
-    #[allow(clippy::cast_possible_truncation)] // tile indices of a grid are small
-    fn stamp_of(&self, anchors: &[ProductAnchor]) -> Stamp {
-        let anchors = anchors
+    /// Every tile in `phase`, in tile order.
+    fn in_phase(&self, phase: TilePhase) -> Vec<(ProductTile, Slot)> {
+        self.worlds
             .iter()
-            .map(|a| {
-                let tiles = self
-                    .grids
-                    .of(&a.ws)
-                    .iter()
-                    .map(|g| {
-                        let s = f64::from(g.tile_size).max(f64::MIN_POSITIVE);
-                        let (p, q) = (local(g, a.pos), local(g, a.pred));
-                        ((p.0 / s).floor() as i32, (p.1 / s).floor() as i32, (q.0 / s).floor() as i32, (q.1 / s).floor() as i32)
-                    })
-                    .collect();
-                (a.ws.clone(), a.class, a.keep_only, tiles)
-            })
-            .collect();
-        Stamp { anchors, radii: (self.config.radii.load.to_bits(), self.config.radii.unload.to_bits()) }
+            .flat_map(|(ws, w)| w.tiles.iter().filter(|(_, s)| s.phase == phase).map(|(&k, &s)| (product_tile(ws, k), s)))
+            .collect()
     }
 
-    /// What every anchor wants, then each tile's move (see the module docs).
+    fn rebuild_queue(&mut self) {
+        self.queue.clear();
+        if self.counts.queued == 0 {
+            return;
+        }
+        let mut queue = self.in_phase(TilePhase::Queued);
+        // Best last.
+        queue.sort_by(|a, b| b.1.class.cmp(&a.1.class).then(b.1.priority.total_cmp(&a.1.priority)).then_with(|| b.0.cmp(&a.0)));
+        self.queue.extend(queue.into_iter().map(|(t, _)| t));
+    }
+
+    /// Starts the best queued fetches while fewer than the cap are running (never scaled in burst
+    /// mode: the fetches share the host's I/O pool with the cells', which a burst must not slow).
+    fn start_fetches(&mut self) {
+        let cap = usize::try_from(self.config.fetches_in_flight).unwrap_or(usize::MAX);
+        while self.counts.fetching < cap {
+            let Some(tile) = self.queue.pop() else { break };
+            if self.enter(&tile, TilePhase::Queued, TilePhase::Fetching) {
+                self.events.start.push(tile);
+            }
+        }
+    }
+}
+
+/// The anchors of `ws` as its [`Stamp`].
+#[allow(clippy::cast_possible_truncation)] // tile indices of a grid are small
+fn stamp_of(grids: &[ProductGrid], ws: &WorldspaceId, anchors: &[ProductAnchor]) -> Stamp {
+    anchors
+        .iter()
+        .filter(|a| a.ws == *ws)
+        .map(|a| {
+            let tiles = grids
+                .iter()
+                .map(|g| {
+                    let s = f64::from(g.tile_size).max(f64::MIN_POSITIVE);
+                    let (p, q) = (local(g, a.pos), local(g, a.pred));
+                    ((p.0 / s).floor() as i32, (p.1 / s).floor() as i32, (q.0 / s).floor() as i32, (q.1 / s).floor() as i32)
+                })
+                .collect();
+            (a.class, a.keep_only, tiles)
+        })
+        .collect()
+}
+
+/// One worldspace's re-plan: what it writes besides the tiles.
+struct Plan<'a> {
+    counts: &'a mut ProductCounts,
+    events: &'a mut ProductEvents,
+    seq: &'a mut u64,
+    visited: &'a mut u64,
+    radii: RingRadii,
+}
+
+impl Plan<'_> {
+    /// What every anchor in `ws` wants, then each tile's move (see the module docs).
     #[allow(clippy::cast_possible_truncation)] // tile indices of a grid are small; distances narrowed for priority
-    fn plan(&mut self, anchors: &[ProductAnchor]) {
-        self.plans += 1;
-        let load = f64::from(self.config.radii.load);
-        let unload = f64::from(self.config.radii.unload).max(load);
-        let mut wants: BTreeMap<ProductTile, Want> = BTreeMap::new();
-        for a in anchors {
-            for (gi, g) in self.grids.of(&a.ws).iter().enumerate() {
+    fn world(&mut self, ws: &WorldspaceId, tiles: &mut BTreeMap<TileKey, Slot>, grids: &[ProductGrid], anchors: &[ProductAnchor]) {
+        let load = f64::from(self.radii.load);
+        let unload = f64::from(self.radii.unload).max(load);
+        let mut wants: BTreeMap<TileKey, Want> = BTreeMap::new();
+        for a in anchors.iter().filter(|a| a.ws == *ws) {
+            for (gi, g) in grids.iter().enumerate() {
                 let size = f64::from(g.tile_size);
                 if size <= 0.0 {
                     continue;
@@ -348,12 +453,12 @@ impl GridProduct {
                     let (x0, x1) = (((c.0 - unload) / size).floor() as i32, ((c.0 + unload) / size).floor() as i32);
                     let (z0, z1) = (((c.1 - unload) / size).floor() as i32, ((c.1 + unload) / size).floor() as i32);
                     for (x, z) in (x0..=x1).flat_map(|x| (z0..=z1).map(move |z| (x, z))) {
+                        *self.visited += 1;
                         let d = tile_distance(p, x, z, size).min(tile_distance(q, x, z, size));
                         if d > unload {
                             continue;
                         }
-                        let tile = ProductTile { ws: a.ws.clone(), grid: u32::try_from(gi).unwrap_or(u32::MAX), x, z };
-                        let w = wants.entry(tile).or_insert(Want::NONE);
+                        let w = wants.entry((u32::try_from(gi).unwrap_or(u32::MAX), x, z)).or_insert(Want::NONE);
                         w.load |= d <= load && !a.keep_only;
                         w.keep = true;
                         let class = if a.keep_only { LINGER_CLASS } else { a.class };
@@ -367,84 +472,48 @@ impl GridProduct {
             }
         }
         // Tiles nobody wants any more.
-        let gone: Vec<ProductTile> = self.tiles.keys().filter(|t| !wants.contains_key(*t)).cloned().collect();
-        for tile in gone {
-            self.decide(tile, Want::NONE);
+        tiles.retain(|&k, slot| wants.contains_key(&k) || self.unwanted(ws, k, slot));
+        for (k, want) in wants {
+            match tiles.get_mut(&k) {
+                Some(slot) => self.wanted(slot, want),
+                None if want.load => {
+                    self.counts.queued += 1;
+                    tiles.insert(k, Slot { phase: TilePhase::Queued, class: want.class, priority: want.priority, seq: 0 });
+                }
+                None => {}
+            }
         }
-        for (tile, want) in wants {
-            self.decide(tile, want);
-        }
-        let mut queue: Vec<(&ProductTile, &Slot)> = self.tiles.iter().filter(|(_, s)| s.phase == TilePhase::Queued).collect();
-        // Best last.
-        queue.sort_by(|a, b| b.1.class.cmp(&a.1.class).then(b.1.priority.total_cmp(&a.1.priority)).then(b.0.cmp(a.0)));
-        self.queue = queue.into_iter().map(|(t, _)| t.clone()).collect();
     }
 
-    fn decide(&mut self, tile: ProductTile, want: Want) {
-        let Some(slot) = self.tiles.get_mut(&tile) else {
-            if want.load {
-                self.tiles.insert(tile, Slot { phase: TilePhase::Queued, class: want.class, priority: want.priority, seq: 0 });
-            }
-            return;
-        };
+    /// A tile past every anchor's unload radius. False when it goes at once.
+    fn unwanted(&mut self, ws: &WorldspaceId, k: TileKey, slot: &mut Slot) -> bool {
         match slot.phase {
-            TilePhase::Queued | TilePhase::Fetching | TilePhase::Attaching => {
-                if want.keep {
-                    slot.class = want.class;
-                    slot.priority = want.priority;
-                } else {
-                    let phase = slot.phase;
-                    self.tiles.remove(&tile);
-                    if phase != TilePhase::Queued {
-                        self.events.cancelled.push(tile);
-                    }
-                }
-            }
+            TilePhase::Queued => {}
+            TilePhase::Fetching | TilePhase::Attaching => self.events.cancelled.push(product_tile(ws, k)),
+            TilePhase::Held => self.events.dropped.push(product_tile(ws, k)),
             TilePhase::Attached => {
-                if !want.keep {
-                    self.seq += 1;
-                    slot.phase = TilePhase::Detaching;
-                    slot.seq = self.seq;
-                }
+                *self.seq += 1;
+                slot.enter(TilePhase::Detaching, self.counts);
+                slot.seq = *self.seq;
+                return true;
             }
-            TilePhase::Held => {
-                if want.keep {
-                    slot.class = want.class;
-                    slot.priority = want.priority;
-                } else {
-                    self.tiles.remove(&tile);
-                    self.events.dropped.push(tile);
-                }
-            }
-            // Not detached yet: back in the band, it simply stays.
-            TilePhase::Detaching => {
-                if want.keep {
-                    slot.phase = TilePhase::Attached;
-                    slot.class = want.class;
-                    slot.priority = want.priority;
-                }
-            }
+            TilePhase::Detaching => return true,
         }
+        *self.counts.of_mut(slot.phase) -= 1;
+        false
     }
 
-    /// Starts the best queued fetches while fewer than the cap are running (never scaled in burst
-    /// mode: the fetches share the host's I/O pool with the cells', which a burst must not slow).
-    fn start_fetches(&mut self) {
-        if self.queue.is_empty() {
-            return;
+    /// A tile some anchor keeps.
+    fn wanted(&mut self, slot: &mut Slot, want: Want) {
+        match slot.phase {
+            // A held one too: what makes its content goes by the rank.
+            TilePhase::Queued | TilePhase::Fetching | TilePhase::Attaching | TilePhase::Held => {}
+            // Not detached yet: back in the band, it simply stays.
+            TilePhase::Detaching => slot.enter(TilePhase::Attached, self.counts),
+            TilePhase::Attached => return,
         }
-        let cap = usize::try_from(self.config.fetches_in_flight).unwrap_or(usize::MAX);
-        let mut running = self.tiles.values().filter(|s| s.phase == TilePhase::Fetching).count();
-        while running < cap {
-            let Some(tile) = self.queue.pop() else { break };
-            if let Some(s) = self.tiles.get_mut(&tile)
-                && s.phase == TilePhase::Queued
-            {
-                s.phase = TilePhase::Fetching;
-                self.events.start.push(tile);
-                running += 1;
-            }
-        }
+        slot.class = want.class;
+        slot.priority = want.priority;
     }
 }
 

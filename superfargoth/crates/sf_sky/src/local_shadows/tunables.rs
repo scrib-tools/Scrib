@@ -19,6 +19,16 @@ pub const DRAWS_PER_FRAME: Def<u32> = def!(count "shadow.lamp.draws_per_frame" =
     .source(Source::Guess)
     .group(Group::Shadows);
 
+/// `shadow.lamp.static_faces_per_frame`: faces whose static layer is drawn per frame at most, beside
+/// the caster budget above. Until its turn a face keeps showing what it last drew. The top of the range
+/// is no limit, and the default until 4 is measured against it (BG-356). About 0.5 ms of the render thread a face (`docs/ledger/shadows.md` 2026-12-23).
+pub const STATIC_FACES_PER_FRAME: Def<u32> = def!(count "shadow.lamp.static_faces_per_frame" = 384)
+    .range(1, 384)
+    .unit(Unit::Count)
+    .help("Lamp shadow faces whose static part is redrawn per frame before the others wait (they keep their last picture); 384 = no limit. Each costs about half a millisecond of the render thread")
+    .source(Source::Guess)
+    .group(Group::Shadows);
+
 /// `shadow.lamp.atlas.fit_fill`: share of each lamp atlas the granted tile sides may fill (§3.5);
 /// the rest is room for a resized tile's new rect while its old one is still shown, and for the
 /// buddy allocator's fragmentation.
@@ -48,4 +58,4 @@ pub const QUEUE_FLOOR: Def<f32> = def!(float "shadow.lamp.queue_floor" = 0.02)
     .group(Group::Shadows);
 
 /// Every def above, for registration.
-pub const TUNABLES: &[&dyn AnyDef] = &[&V2, &DRAWS_PER_FRAME, &FIT_FILL, &FIT_HYSTERESIS, &QUEUE_FLOOR];
+pub const TUNABLES: &[&dyn AnyDef] = &[&V2, &DRAWS_PER_FRAME, &STATIC_FACES_PER_FRAME, &FIT_FILL, &FIT_HYSTERESIS, &QUEUE_FLOOR];

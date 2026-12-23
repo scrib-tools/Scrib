@@ -76,6 +76,20 @@ pub struct NavTileBounds {
 }
 
 impl NavTileBounds {
+    /// The rectangle of tile `key` built with `cfg`, with the margin its input must reach.
+    pub fn of(key: &TileKey, cfg: &BuildConfig) -> Self {
+        let (size, border) = (cfg.tile_size(), cfg.input_margin());
+        #[allow(clippy::cast_precision_loss, reason = "tile indices are small")]
+        let lo = Vec2::new(key.x as f32 * size, key.z as f32 * size);
+        Self {
+            region: key.region,
+            tile_x: key.x,
+            tile_z: key.z,
+            min: lo - border,
+            max: lo + size + border,
+        }
+    }
+
     pub fn overlaps(&self, min: Vec2, max: Vec2) -> bool {
         self.min.cmple(max).all() && min.cmple(self.max).all()
     }
@@ -339,16 +353,7 @@ impl Step for TilesStep {
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let (key, cfg) = self.cfg(subject)?;
-        let (size, border) = (cfg.tile_size(), cfg.input_margin());
-        #[allow(clippy::cast_precision_loss, reason = "tile indices are small")]
-        let lo = Vec2::new(key.x as f32 * size, key.z as f32 * size);
-        let bounds = NavTileBounds {
-            region: key.region,
-            tile_x: key.x,
-            tile_z: key.z,
-            min: lo - border,
-            max: lo + size + border,
-        };
+        let bounds = NavTileBounds::of(&key, cfg);
         let NavTileSource {
             mut input,
             mut doors,

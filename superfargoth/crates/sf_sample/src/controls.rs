@@ -92,7 +92,7 @@ pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, feel: &Feel, bo
         let name = match tag {
             CameraAction::Look => "look",
             CameraAction::Zoom => "zoom",
-            CameraAction::ToggleView | CameraAction::SwapShoulder => continue,
+            CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => continue,
         };
         for binding in inputs(name) {
             let mut e = commands.spawn((BindingOf(action), binding));

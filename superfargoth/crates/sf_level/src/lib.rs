@@ -195,6 +195,7 @@ impl LevelShore {
 /// the host's (record ids, item ids, animation-graph parameters): this crate
 /// only checks they are not empty.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // independent words of the level file
 #[serde(deny_unknown_fields)]
 pub struct Actor {
     /// The host's character record id.
@@ -220,6 +221,12 @@ pub struct Actor {
     /// concerns").
     #[serde(default)]
     pub watchful: bool,
+    /// It attacks the player on sight, whatever its record says.
+    #[serde(default)]
+    pub hostile: bool,
+    /// How it bends what it answers (the host's temperament name, `freeze`: struck, it does not hit back); none: its record's.
+    #[serde(default)]
+    pub temperament: Option<String>,
     /// A step list (see [`Step`]): run in order, back to back, then again from the first. No
     /// `path`, `action` or `ai` with it.
     #[serde(default)]

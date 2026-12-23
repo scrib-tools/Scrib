@@ -13,7 +13,7 @@
   define(kind: "inv.tab", id: "weapon", value: (label: "sWeaponTab", icon: "sf_ui_content://framework/ui/icons/weapons.png", order: 10, shows: Categories(["weapon"]))),
   define(kind: "inv.tab", id: "apparel", value: (label: "sApparelTab", icon: "sf_ui_content://framework/ui/icons/apparel.png", order: 20, shows: Categories(["armor", "clothing"]))),
   define(kind: "inv.tab", id: "magic", value: (label: "sMagicTab", icon: "sf_ui_content://framework/ui/icons/consumables.png", order: 30, shows: Categories(["potion"]))),
-  define(kind: "inv.tab", id: "misc", value: (label: "sMiscTab", icon: "sf_ui_content://framework/ui/icons/misc.png", order: 40, shows: Categories(["ingredient", "book", "misc", "apparatus", "lockpick", "probe", "repair", "light"]))),
+  define(kind: "inv.tab", id: "misc", value: (label: "sMiscTab", icon: "sf_ui_content://framework/ui/icons/misc.png", order: 40, shows: Categories(["ingredient", "book", "misc", "soul_gem", "apparatus", "lockpick", "probe", "repair", "light"]))),
 
   define(kind: "inv.category", id: "weapon", value: (rank: 0, verbs: [(verb: Equip, label: "inventory-verb-equip")], headline: Some("damage"), more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "armor", value: (rank: 1, verbs: [(verb: Equip, label: "inventory-verb-wear")], headline: Some("armor"), more: [(verb: Drop, label: "inventory-verb-drop")])),
@@ -24,9 +24,11 @@
   define(kind: "inv.category", id: "light", value: (rank: 6, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "lockpick", value: (rank: 7, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "probe", value: (rank: 8, verbs: [(verb: Equip, label: "inventory-verb-hold")], more: [(verb: Drop, label: "inventory-verb-drop")])),
-  define(kind: "inv.category", id: "repair", value: (rank: 9, more: [(verb: Drop, label: "inventory-verb-drop")])),
+  define(kind: "inv.category", id: "repair", value: (rank: 9, verbs: [(verb: Use, label: "inventory-verb-repair", needs: Some("self_repair.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "apparatus", value: (rank: 10, verbs: [(verb: Use, label: "inventory-verb-mix", needs: Some("alchemy.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
   define(kind: "inv.category", id: "misc", value: (rank: 11, more: [(verb: Drop, label: "inventory-verb-drop")])),
+  // The miscellaneous items that hold souls (`records/soul_gems.ron`).
+  define(kind: "inv.category", id: "soul_gem", value: (rank: 12, verbs: [(verb: Use, label: "inventory-verb-recharge", needs: Some("magic.souls.enabled"))], more: [(verb: Drop, label: "inventory-verb-drop")])),
 
   define(kind: "inv.stat", id: "damage", value: (label: "inventory-stat-damage", better: Higher, order: 0)),
   define(kind: "inv.stat", id: "armor", value: (label: "inventory-stat-armor", better: Higher, order: 1)),
@@ -60,6 +62,8 @@
   patch(kind: "ui.feel", id: "inventory.take_off", set: { "sound": "Item Misc Down" }),
   patch(kind: "ui.feel", id: "inventory.use", set: { "sound": "Drink" }),
   define(kind: "ui.feel", id: "inventory.use.ingredient", value: (sound: Some("Swallow"))),
+  // Opens a list; what becomes of the gem has its own sounds (`records/soul_gems.ron`).
+  define(kind: "ui.feel", id: "inventory.use.soul_gem", value: (sound: Some("Item Misc Up"))),
   // A tool of the alchemist, taken out to brew with (OpenMW ca5e2576 apps/openmw/mwclass/apparatus.cpp 68-72).
   define(kind: "ui.feel", id: "inventory.use.apparatus", value: (sound: Some("Item Apparatus Up"))),
   patch(kind: "ui.feel", id: "inventory.drop", set: { "sound": "Item Misc Down" }),

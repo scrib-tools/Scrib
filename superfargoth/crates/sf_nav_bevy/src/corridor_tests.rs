@@ -503,3 +503,74 @@ fn failed_replan_requests_once_per_rearm_and_clears_on_success() {
     let dist = Vec2::new(final_pos.x - goal_pos.x, final_pos.z - goal_pos.z).length();
     assert!(dist < 1.0, "stopped {dist:.3} m from the goal");
 }
+
+/// Who went away from a place, and how far off it ended up.
+fn gone(min_dist: f32) -> (App, Entity, f32) {
+    let mut app = build_room_app();
+    let threat = wpos(2.0, 0.0, 8.0);
+    let mut nav = NavCorridor::new(ActorKey(4), H, ws(), 2.2).with_filter(filter());
+    nav.set_away(loc(2.0, 0.0, 8.0), min_dist);
+    let who = (Mover::new(wpos(3.0, 0.0, 8.0), 0.0, MoverParams::default(), WorldPos::ORIGIN), MoveIntent::default(), nav);
+    let e = app.world_mut().spawn(who).id();
+    for _ in 0..900 {
+        app.update();
+    }
+    let at = app.world().get::<Mover>(e).unwrap().loco.position;
+    assert!(app.world().get::<Mover>(e).unwrap().loco.motion.velocity.length() < 0.02, "it stands");
+    (app, e, threat.delta_f32(at).length())
+}
+
+/// It ends where it was told to, or as far as the room goes; the goal is that end, so a new goal is one like any other.
+#[test]
+fn away_leads_to_a_place_far_enough_or_the_farthest_there_is() {
+    let (mut app, e, off) = gone(5.0);
+    assert!((4.5..13.0).contains(&off), "{off}");
+    let nav = app.world().get::<NavCorridor>(e).unwrap();
+    let end = nav.goal.clone().expect("the end of its way");
+    assert!(nav.is_arrived() && end.pos.delta_f32(wpos(2.0, 0.0, 8.0)).length() >= 5.0, "{end:?}");
+
+    let (_, _, farthest) = gone(100.0);
+    assert!(farthest > 10.0 && farthest > off, "{farthest}, {off}");
+
+    let back = loc(3.0, 0.0, 8.0);
+    app.world_mut().get_mut::<NavCorridor>(e).unwrap().set_goal(back.clone());
+    for _ in 0..900 {
+        app.update();
+    }
+    let at = app.world().get::<Mover>(e).unwrap().loco.position;
+    assert!(at.delta_f32(back.pos).with_y(0.0).length() < 0.5, "{:?}", xyz(at));
+}
+
+/// A body whose owner steps its corridor (no [`Mover`]) tries a failed way once more when the mesh changed, too.
+#[test]
+fn a_mesh_change_rearms_the_corridor_of_another_owners_body() {
+    let (mut app, tiles) = build_room_app_with_tiles();
+    let (far, _): (Vec<_>, Vec<_>) = tiles.into_iter().partition(|(k, _)| k.x == 1);
+    for (k, _) in &far {
+        assert!(app.world_mut().resource_mut::<NavMeshes>().0.remove_tile(k));
+    }
+    let step = |time: Res<Time>, settings: Res<NavCorridorSettings>, meshes: Res<NavMeshes>, mut queries: ResMut<NavQueries>, mut bodies: Query<&mut NavCorridor>| {
+        for mut nav in &mut bodies {
+            let body = CorridorBody { position: wpos(3.0, 0.0, 8.0), params: &MoverParams::default(), inactive: false, crosses_links: true };
+            let _ = step_corridor(&body, &mut nav, time.delta_secs(), &settings, &*meshes.0, &mut queries, None);
+        }
+    };
+    app.add_systems(bevy_app::FixedUpdate, step.in_set(NavSystems::Corridor));
+    let mut nav = NavCorridor::new(ActorKey(5), H, ws(), 2.2).with_filter(filter());
+    nav.set_goal(loc(13.5, 0.0, 8.0));
+    let e = app.world_mut().spawn(nav).id();
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        app.update();
+        let _ = observe(&app, e, &mut seen);
+    }
+    assert_eq!((observe(&app, e, &mut seen).0, seen.len()), (Some(NavError::GoalOffMesh), 1));
+    for (k, blob) in &far {
+        app.world_mut().resource_mut::<NavMeshes>().0.add_tile(k.clone(), blob).unwrap();
+    }
+    for _ in 0..60 {
+        app.update();
+        let _ = observe(&app, e, &mut seen);
+    }
+    assert_eq!((observe(&app, e, &mut seen).0, seen.len()), (None, 2), "one more try, and it leads there");
+}

@@ -1150,7 +1150,7 @@
             hour: 12.0,
             description: "Greybox range for bow, crossbow and throwing knives at noon: the player with a bow and arrows equipped, the others in the pack, townspeople 5, 15 and 40 m ahead, a wall right of the line of fire (cameras: range, side; F draws the weapon, hold and let go LMB shoots, hold RMB aims, X cast, Tab view, Insert kit panel: weapon and settings)",
             look_for: "F, then hold LMB about a second and let go: an arrow flies to what the middle of the screen covers, points along its way and is gone where it hits; the pose holds while the button is held. Then the crossbow with its bolts and the knives, from the panel: a click shoots too",
-            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true"],
+            flags: ["--weather", "clear", "--set", "mw.combat.ranged.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ai.flight.enabled=true"],
             checks: ["CB-26"],
         ),
         (
@@ -1205,6 +1205,24 @@
             look_for: "the mortar in the bag offers Mix; the brewing screen lists the ingredients, four places, what the potion does, the chance, a name and an amount; Brew makes the potion or says what is missing",
             flags: ["--set", "alchemy.enabled=true"],
             checks: ["AL-1"],
+        ),
+        (
+            name: "level-spellmaking",
+            level: "spellmaking",
+            hour: 12.0,
+            description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
+            look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            checks: ["SPM-1"],
+        ),
+        (
+            name: "level-self-repair",
+            level: "self-repair",
+            hour: 12.0,
+            description: "Greybox room for repairing one's own gear: the player in damaged iron (sword, cuirass, helmet, boots) with two repair hammers in the bag, repairing switched on (camera: room; open the bag, the hammer's Repair; Insert kit panel: Repair with a hammer on / off)",
+            look_for: "the hammer's Repair opens a screen with the damaged pieces, their condition as number and line, and the hammer's uses and quality; each try says what came of it and takes one use; a whole piece leaves the list; a used-up hammer is replaced by the second",
+            flags: ["--set", "self_repair.enabled=true"],
+            checks: ["SR-1"],
         ),
         (
             name: "level-gear-wear",
@@ -1529,8 +1547,8 @@
             hour: 12.0,
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
-            flags: ["--weather", "clear"],
-            checks: ["DJ-15"],
+            flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
+            checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (
@@ -1581,7 +1599,7 @@
             description: "Touch lab (IN49b, IN34): a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that opens and closes a gate and one that is stuck; the player uses each through its prompt, and each does what its record says; noon, clear",
             look_for: "each object shows its name and its action when aimed at; after a use a message, a sound or the thing it works says what happened; a refused use says why; the gate swings away from the row and stays as the lever left it",
             flags: ["--weather", "clear", "--set", "fx.enabled=true"],
-            checks: ["IN-TOUCH", "IN-GESTURE"],
+            checks: ["IN-TOUCH", "IN-GESTURE", "IN-SCREEN", "IN-HELD"],
         ),
         // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
         (
@@ -1725,6 +1743,17 @@
             look_for: "every NPC's label says what it does, where to and why; they keep their hours, sit, use the doors, shelter in a storm and light the lamps at dusk",
             flags: ["--weather", "clear", "--set", "ai.labels=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["AI-21", "AI-18", "AI-20"],
+        ),
+        // ---- Climb lab (levels/climb-lab.ron, NV9; controls levels/climb-lab.kit.ron) ----
+        (
+            name: "level-climb",
+            level: "climb-lab",
+            camera: "overview",
+            hour: 10.0,
+            description: "Climb lab (NV9): tops at 1 m (green), 2 m (yellow) and 3 m (orange), ramps behind the high two, a 5 m pillar (red); a climber on rounds, a creature that cannot climb, a hostile fighter; morning, clear. Opens on the free camera, F11 puts the player under it",
+            look_for: "people climb and drop, the creature takes the ramp or gives up below",
+            flags: ["--weather", "clear"],
+            checks: ["AI-CLIMB"],
         ),
         (
             name: "level-water-fog",

@@ -546,12 +546,22 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   keep to the ground whatever the filter says; one that becomes such a body at a link, or on a way over one, asks a new path.
 - **A walker's loan** (`LentBody`; the game's `link_bodies.rs`): a walker at a link gets an action body for that link; its own
   mover waits in the component, its corridor, goal and routine stay on it, and it is given back when it stands or swims again. The AI
-  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's, its goal then lost).
+  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's).
 - **A loan that ends early**: the walkers' processing range puts a lent body to sleep like a mover (its space is no longer
   the active one, its cells unload), and one that finds no place to stand for `ai.nav.link.loan_s` counts as a failed link. In
   the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
+  A fighter crossing in its own body is kept there too (`Crossing::place`), also one whose loan a fight ended in mid-climb.
 - **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
-- **Not done**: a fighter crosses no link, and one whose space is no longer the active one is not put to sleep.
+- **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: off, on in synthetic levels): every
+  `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending on another
+  level than the target's: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
+  last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
+  at the fighter's running speed, so it brakes for a link's start. The fight over, it keeps its body and a wait at a ledge ends.
+- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends neither on the target's level within the ring nor where an opener hits (`Standing::hits`, the picker's height rule).
+  The fighter backs off (`NavCorridor::set_away`: `Goal::Away`, whose end becomes the goal, so the walk arrives) and stands
+  there. One that stands where it shoots from asks no way. `Goal::Away` stands `min_dist` off inside a large polygon, not at its middle. From off the mesh it goes straight.
+- **Not done**: a fighter whose space is no longer the active one is not put to sleep. A walker rocks to and fro at the end
+  of a partial path (the corridor brakes for a whole one only).
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
@@ -582,6 +592,16 @@ the approach points, from the cooked defs the adapter places (`links()`); its `W
 Bevy gizmos, off by default: `nav.draw tiles|links|doors|obstacles|paths <actor>|boundary <actor>|coarse|graph`.
 `nav.stats` prints tiles resident per class, MiB, queue depth, ms per tick, rebuilds; BRP serves the same as JSON.
 Automated checks use log lines only (no visual judgement by agents). Layers whose slice is not built print it.
+
+**`links`** (`link_view.rs`): the generated links near the camera as arrows (mantle green, vault cyan, drop orange, jump
+magenta), and a red post where the generator looked and made none, with the reason on it within 8 m ("too high", "too deep",
+"no landing"...). A tile stores no reasons, so they come from running its link generation again (`NavBackend::link_report`),
+which needs the tile's geometry: a host that still has it gives `NavLinkReports`. Levels do; the open world does not, and the
+layer says so there. Reports run on the async pool, 2 at a time, nearest first, once per tile until its geometry or the tile
+goes, only while the layer is on. The switch is the variable `nav.draw.links` (a panel can bind it; the command flips it), the
+range `nav.draw.links_range_m` (30 m). One log line per finished batch: `nav.draw links: 7 tiles, 84 links (mantle 40, drop
+44), refused: too high 24, too deep 12; ...`; `nav.stats` ends with the same counts. A reason is per sample and way: a 3 m wall
+is "too high" from below and may carry a drop from above.
 
 ## Co-op and saves (net-ready rules)
 

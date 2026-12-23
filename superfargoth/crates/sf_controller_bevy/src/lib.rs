@@ -94,6 +94,21 @@ pub enum ControllerSystems {
     Feed,
 }
 
+/// Standing or walking bodies another system moves (action-driven ones: the player, fighters): a [`Mover`] that walks into
+/// one stops there or slides round, however narrow the way ([`sf_controller::block_by`]); avoidance only steers it round
+/// where there is room. The host fills the list each tick before [`ControllerSystems::Step`], with the bodies of the space
+/// the awake movers are in. Nobody in it is ever moved.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct BlockingBodies(pub Vec<BlockingBody>);
+
+/// One of the [`BlockingBodies`].
+#[derive(Clone, Copy, Debug)]
+pub struct BlockingBody {
+    /// The feet.
+    pub position: WorldPos,
+    pub radius: f32,
+}
+
 /// Registers the stage over the ground resource `G`. Gizmos: feature `debug`.
 pub struct SfControllerPlugin<G> {
     ground: PhantomData<fn() -> G>,
@@ -111,6 +126,7 @@ impl<G: GroundProbe + Resource> Plugin for SfControllerPlugin<G> {
     fn build(&self, app: &mut App) {
         app.init_resource::<ControllerSettings>()
             .init_resource::<ControllerStats>()
+            .init_resource::<BlockingBodies>()
             .configure_sets(
                 FixedUpdate,
                 (ControllerSystems::Drive, ControllerSystems::Step).chain(),
@@ -507,6 +523,7 @@ fn step<G: GroundProbe + Resource>(
     mut movers: Query<(&mut Mover, &MoveIntent, Option<&Avoider>), Without<Dormant>>,
     mut sleeping: Query<&mut Mover, (With<Dormant>, Added<Dormant>)>,
     obstacles: Query<&AvoidObstacle>,
+    blocking: Res<BlockingBodies>,
 ) {
     // Newly dormant movers stop where they stand.
     for mut m in &mut sleeping {
@@ -618,6 +635,9 @@ fn step<G: GroundProbe + Resource>(
             .collect();
         mover.step_batch(&mut inputs, &*ground, dt);
     }
+    for (m, _, _) in &mut items {
+        block(m, &blocking.0);
+    }
     let move_us = micros(t1);
 
     // Measured motion: what the step actually did, in the new frame.
@@ -660,6 +680,23 @@ fn step<G: GroundProbe + Resource>(
             sf_diag_bevy::sf_diag::unit::COUNT,
             items.len() as f64,
         );
+    }
+}
+
+/// Takes a mover's step back out of the bodies it walked into, and its velocity into them. Feet and measured speed follow.
+fn block(m: &mut Mover, bodies: &[BlockingBody]) {
+    let before = m.prev;
+    for other in bodies {
+        let moved = before.position.delta_f32(m.loco.position);
+        let fix = sf_controller::block_by(m.loco.position, m.params.radius, moved, other.position, other.radius);
+        let len = fix.length();
+        if len < 1e-6 {
+            continue;
+        }
+        let n = fix / len;
+        m.loco.position = m.loco.position.offset(fix);
+        m.loco.motion.velocity -= n * m.loco.motion.velocity.dot(n).min(0.0);
+        m.loco.moved.translation += before.rotation.inverse() * fix;
     }
 }
 

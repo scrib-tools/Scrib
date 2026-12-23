@@ -187,7 +187,7 @@ from the chair, the walks on the level navmesh); the round on a drawn body is `m
 
 `levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH.
 Greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`, west to east:
-stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate. What each does is its `sf.interact.outcome`
+stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate; behind the row a mat and a brewing table that each open a screen (IN-SCREEN) a drumble that is played until stopped (IN-HELD), a board to knock on and a wash stand. What each does is its `sf.interact.outcome`
 record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
 only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
 object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
@@ -261,6 +261,15 @@ are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, 
 - `level/day.rs`: the kit's `day.*` actions. An hour's jump also puts every thing of the level back home, fresh.
 - A level's navmesh has its `placed` solids cut out, as a town's bake does, chairs too (`level::nav::solids`, BG-249).
 - Test: `level::village_tests::the_village_loads_and_its_people_choose`.
+
+## Climb lab (NV9, 2026-12-23; awaiting owner, AI-CLIMB)
+
+Scene `level-climb` (`levels/climb-lab.ron` + `.kit.ron`, no keys): tops of 1 m (green, no ramp), 2 m (yellow, ramp) and 3 m (orange,
+ramp), a 5 m pillar (red), 72 x 56 m of floor. Links are on in every level (nav.md "Links"). A climber goes round the three tops, a new one
+every half hour (a minute at the game's own speed): `ai/labs/climb-lab.ron` names it, `records/climb_lab.ron` has the stops, fixed places
+(`At((worldspace: "level/climb-lab", pos: [x, y, z]))`). Two actors are `hostile`: a creature, which has no moves (`records/moves.ron`) and
+takes the ramp or gives up, and a fighter, who stands where its shortest way is a climb. One more top is an object and a line in the hours.
+Proof: `level/climb_lab_tests.rs`, on the level's own tiles; the cast's records need an install (`#[ignore]`d there).
 
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 
@@ -505,7 +514,8 @@ lab key `0` (`LabCommand::Chat`) starts their next chat from `bevyrrowind/base/d
 teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
-reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
+reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. How much a person likes the player (DJ-19): on in this
+scene, switched on the panel (`ui.dialogue.standing`). Later dialogue checks add their NPCs and keys here.
 
 ## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
 
@@ -675,6 +685,18 @@ player's hands the worn gear takes the place of `player_held`; a sparring partne
 Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's room without its corner and floor items; the bag holds a mortar,
 a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
 and on the panel. Proof: `level/alchemy_lab_tests.rs`.
+
+## Spellmaker's room (2.7 A3, 2026-12-23; awaiting owner, SPM-1)
+
+Scene `level-spellmaking` (`levels/spellmaking.ron` + `.kit.ron`): the brewing room with a spellmaker 3 m in front of the player, who has
+5,000 gold and knows a Fire Damage, a Fortify Attribute and a Restore Health spell (`player_known`). `spellmaking.enabled` is on in the
+scene and on the panel, `magic.bolt.enabled` in the scene. Proof: `level/spellmaking_lab_tests.rs`.
+
+## Repair room (2.7 RP3, 2026-12-23; awaiting owner, SR-1)
+
+Scene `level-self-repair` (`levels/self-repair.ron` + `.kit.ron`): the brewing room with the player in damaged iron (`player_worn`: sword 40,
+cuirass 30, helmet 20, boots 10; guesses) and two hammers in the bag. `self_repair.enabled` is on in the scene and on the panel.
+A bag item has no condition in a level, so the damaged pieces are worn. Proof: `level/self_repair_lab_tests.rs`.
 
 ## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
 

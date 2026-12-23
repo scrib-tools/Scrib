@@ -251,7 +251,7 @@ the robe census: [archive](archive/physics-history.md#cloth-lattice).
   per frame); a worldspace's items go in only once its statics are in. Deactivation writes moved items
   (> 1 mm or 1 mrad) as `move_to` + `physics` blob v1 (`ItemMotion`); an awake blob reinserts awake with its velocities, never held
   (IN38b3b), the rest asleep. A save is written at rest instead (IN15c2, world-reactions.md "Saved at rest"): a moving
-  item lands on what is below it (`PhysicsWorld::rest_below`) and every awake blob loses its velocities.
+  item lands on what is below it (`PhysicsWorld::rest_below`) and every awake blob loses its velocities. The blob `physics.small` (any content) puts an item on `DEBRIS` whatever its size.
 - **Crossing cells** (IN15c3): at the coverage check's 4 Hz, a moved item whose body is in another loaded cell than the
   one listing it (carried, thrown, rolled) is re-homed there (`Streaming::rehome`, streaming.md "Re-homing a
   placement"): overlay written, pivot reparented, its new cell's unload deactivates it.

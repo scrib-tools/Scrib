@@ -23,13 +23,13 @@ use sf_controller::CollisionMesh;
 use sf_controller::steps::COLLISION_COOK;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, Shape};
-use sf_nav::{AgentClass, BakedTile, BuildConfig, NavLinks, TileInput, TileKey};
+use sf_nav::{AgentClass, BakedTile, BuildConfig, NavBackend, NavLinks, TileInput, TileKey};
 use sf_nav_bake::{NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource};
-use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
+use sf_nav_bevy::{NavCorridorPlugin, NavLinkReports, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_world::{Placement, PlacementClass, WorldspaceId};
 
-use mw_bake::nav::{GROUND, LinkMoves, REGION, REGION_ORIGIN, agents, areas, base_classes, build_configs};
+use mw_bake::nav::{GROUND, HUMANOID, LinkMoves, REGION, REGION_ORIGIN, agents, areas, base_classes, build_configs};
 use sf_records::RecordDb;
 use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
@@ -124,7 +124,7 @@ impl LevelGeometry {
     }
 
     /// The triangles over `b`, as `mw_bake::nav`'s `push_mesh` cuts a model (whole triangles).
-    fn tile_input(&self, b: &NavTileBounds) -> TileInput {
+    pub(crate) fn tile_input(&self, b: &NavTileBounds) -> TileInput {
         let mut input = TileInput::default();
         let mut remap = vec![u32::MAX; self.verts.len()];
         for t in &self.tris {
@@ -266,6 +266,22 @@ pub fn build_with(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Sto
     Ok(LevelNav { tiles, planned: products.len(), built, ms: started.elapsed().as_secs_f64() * 1e3 })
 }
 
+/// The level's geometry kept for `nav.draw links`: a tile's link generation run again, with the reasons where
+/// there is none. `None` without humanoid tiles in `built_with`, or for a tile that isn't this level's.
+pub fn link_reports(geometry: LevelGeometry, ws: &WorldspaceId, built_with: Vec<BuildConfig>) -> Option<NavLinkReports> {
+    let cfg = built_with.iter().find(|c| c.class.id == HUMANOID)?.clone();
+    let backend = RecastBackend::new(RecastConfig::new(built_with)).ok()?;
+    let ws = ws.clone();
+    Some(NavLinkReports(Arc::new(move |key| {
+        if key.ws != ws || key.class != HUMANOID || key.region != REGION {
+            return None;
+        }
+        let mut input = geometry.tile_input(&NavTileBounds::of(key, &cfg));
+        (input.tile_x, input.tile_z) = (key.x, key.z);
+        Some(backend.link_report(&input, &cfg, &areas()))
+    })))
+}
+
 /// Builds the level's tiles at load and makes them resident. Without a navmesh in the app (a bake
 /// with no tiles), adds the nav plugins and a Recast backend as `mw_walkers_bevy::nav` does.
 pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, store: &Store) {
@@ -283,7 +299,7 @@ pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, st
         }
     };
     if !app.world().contains_resource::<NavMeshes>() {
-        let backend = match RecastBackend::new(RecastConfig::new(built_with)) {
+        let backend = match RecastBackend::new(RecastConfig::new(built_with.clone())) {
             Ok(b) => b,
             Err(e) => {
                 warn!("nav: level {}: no navmesh backend: {e}", level.name);
@@ -291,6 +307,9 @@ pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, st
             }
         };
         app.add_plugins((NavPlugin, NavQueryPlugin, NavCorridorPlugin)).insert_resource(NavMeshes(Box::new(backend)));
+    }
+    if let Some(reports) = link_reports(LevelGeometry::of(level, solids), ws, built_with) {
+        app.insert_resource(reports);
     }
     let failed = insert(&mut *app.world_mut().resource_mut::<NavMeshes>().0, &nav);
     info!(
@@ -306,7 +325,7 @@ pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, st
 }
 
 /// Makes `nav`'s tiles resident; returns how many failed.
-pub fn insert(backend: &mut dyn sf_nav::NavBackend, nav: &LevelNav) -> usize {
+pub fn insert(backend: &mut dyn NavBackend, nav: &LevelNav) -> usize {
     let mut failed = 0;
     for (key, tile) in &nav.tiles {
         match backend.add_tile(key.clone(), &tile.blob) {
@@ -390,11 +409,43 @@ mod tests {
         assert!(!crosses(6, 5.0), "too wide for the gap");
     }
 
-    use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
+    /// the reports of `nav.draw links` are the baked tiles' own links, and say why there is none elsewhere.
+    #[test]
+    fn a_levels_link_reports_match_its_tiles() {
+        let level = Level::parse(
+            r#"(name: "links", cameras: [(name: "overview", eye: (0.0, 45.0, 60.0), target: (0.0, 0.0, 0.0))], objects: [
+                (name: "floor", shape: Box(size: (50.0, 1.0, 30.0)), at: (0.0, -1.0, 0.0), material: White),
+                (name: "block", shape: Box(size: (6.0, 1.0, 6.0)), at: (0.0, 0.0, 0.0), material: White),
+                (name: "tower", shape: Box(size: (4.0, 5.0, 4.0)), at: (12.0, 0.0, 0.0), material: White),
+            ])"#,
+        )
+        .unwrap();
+        let rules = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
+        let vfs = sf_vfs::Vfs::builder().mount(rules.with(sf_action::TRAVERSAL_RULES_PATH, sf_action::TRAVERSAL_RULES.as_str())).build();
+        let mut app = App::new();
+        with_links(&mut app, &vfs, &[], None);
+        let built_with = app.world().resource::<LevelNavClasses>().0.clone();
+        let ws = WorldspaceId::new("level/links");
+        let dir = tempfile::tempdir().unwrap();
+        let nav = build_with(&level, &[], &ws, Store::open(dir.path()).unwrap(), built_with.clone()).unwrap();
+        let reports = link_reports(LevelGeometry::of(&level, &[]), &ws, built_with).unwrap().0;
+        let b = RecastBackend::new(RecastConfig::new(base_classes())).unwrap();
+        let mut refused = Vec::new();
+        for (key, tile) in &nav.tiles {
+            let r = reports(key).expect("the level's own tile").unwrap();
+            assert_eq!(r.links.len(), b.read_tile_blob(&tile.blob).unwrap().links.len(), "{key:?}");
+            refused.extend(r.refused);
+        }
+        let near_tower = |why, y: f32| refused.iter().any(|(p, w)| *w == why && (p.x - 12.0).abs() < 4.0 && p.z.abs() < 4.0 && (p.y - y).abs() < 0.3);
+        assert!(near_tower(sf_nav::LinkRefusal::TooHigh, 0.0) && near_tower(sf_nav::LinkRefusal::TooDeep, 5.0));
+        let elsewhere = TileKey { ws: WorldspaceId::new("elsewhere"), ..nav.tiles[0].0.clone() };
+        assert!(reports(&elsewhere).is_none());
+    }
+
+    use sf_nav::{Goal, PathQuery, PathStatus, QueryFilter};
     use sf_world::Location;
 
     use super::*;
-    use mw_bake::nav::HUMANOID;
 
     fn perception_lab() -> Level {
         crate::level::find("perception-lab").expect("built-in level").1

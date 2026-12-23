@@ -13,6 +13,9 @@
 //! Trace of `balmora_walk` (2026-12-06, traced build): `Update` ran ~420 systems per frame with no
 //! system running for 46 % of its wall time and two or more for 16 %; `PostUpdate` ~460 systems,
 //! none running 19 %, two or more 22 %. Each schedule's switch below is live, so one launch A/Bs it.
+//!
+//! `FixedUpdate` and `Update` are on (2026-12-23, `docs/ledger/perf.md`: 0.5 and 0.45 ms less per frame, both runs):
+//! hundreds of tiny systems. `PostUpdate` is off: its few large parallel loops lost 0.5 ms.
 
 use bevy_app::{App, First, FixedUpdate, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::intern::Interned;
@@ -30,7 +33,7 @@ pub const PRE_UPDATE: Def<bool> = def!(bool "app.executor.single.pre_update" = f
     .help("Run PreUpdate's systems one after another on the main thread (less scheduling overhead, no overlap)")
     .source(SOURCE);
 /// `app.executor.single.update`: `Update` on the single-threaded executor.
-pub const UPDATE: Def<bool> = def!(bool "app.executor.single.update" = false)
+pub const UPDATE: Def<bool> = def!(bool "app.executor.single.update" = true)
     .help("Run Update's systems one after another on the main thread (less scheduling overhead, no overlap)")
     .source(SOURCE);
 /// `app.executor.single.post_update`: `PostUpdate` on the single-threaded executor.
@@ -38,7 +41,7 @@ pub const POST_UPDATE: Def<bool> = def!(bool "app.executor.single.post_update" =
     .help("Run PostUpdate's systems one after another on the main thread (less scheduling overhead, no overlap)")
     .source(SOURCE);
 /// `app.executor.single.fixed_update`: `FixedUpdate` on the single-threaded executor.
-pub const FIXED_UPDATE: Def<bool> = def!(bool "app.executor.single.fixed_update" = false)
+pub const FIXED_UPDATE: Def<bool> = def!(bool "app.executor.single.fixed_update" = true)
     .help("Run FixedUpdate's systems one after another on the main thread (less scheduling overhead, no overlap)")
     .source(SOURCE);
 

@@ -289,9 +289,11 @@ detach in `Stage::Deactivate`'s; a fetch with nothing to attach holds the tile. 
 and per frame (`update` to `update`), shared by cells and products in run order (products run after the streaming
 drive, so cells keep theirs; a product still runs one item a frame, so it never starves). A product's scan covers
 the square around the anchor and the one around its lookahead separately (a teleport's velocity never scans the way
-between). The host drains `product_events` (fetches to start, loads cancelled, held tiles
-dropped), reports `product_fetched` (and `product_late` when a held tile's content turns up after all: a navmesh tile
-built meanwhile), and runs `run_product_stage`. Burst end still waits only for cells.
+ between). Planning is per worldspace: only one whose own anchors entered another tile, came or went is planned again, so
+ a step in a street costs one scan whatever the number of doors near (BG-497, 2026-12-23), and tiles are counted per
+ phase as they change, so a frame with nothing to do walks no tiles. The host drains `product_events` (fetches to start,
+ loads cancelled, held tiles dropped), reports `product_fetched` (and `product_late` when a held tile's content turns up
+ after all: a navmesh tile built meanwhile), and runs `run_product_stage`. Burst end still waits only for cells.
 Code: `sf_world/src/products.rs`, tests `sf_world/src/tests/products.rs`.
 
 ## Worldspaces at runtime
@@ -788,9 +790,10 @@ changes owner: `Streaming::rehome(ws, id, from, to)` moves its entry from A's Ac
 (bookkeeping only) and returns B's `Level::Near` group and origin; the caller swaps `ChildOf` and
 the local transform in the same system, so B's unload deactivates and despawns it. Refused
 (nothing changed, retried next frame) while either cell has a stage in flight, while B has no
-revealed near group, or for a scene-covered static. Generic: actors (`AI10c3b2`) and physics items
-(`sf_physics_bevy` `ItemPivot`, `IN15c3`: the coverage scan re-homes a moved item whose body left its cell) use the
-same call.
+revealed near group, or for a static the scene draws (one promoted to an entity moves once that
+entity is there). Generic: actors (`AI10c3b2`), physics items
+(`sf_physics_bevy` `ItemPivot`, `IN15c3`: the coverage scan re-homes a moved item whose body left its cell) and moved
+furniture (`sf_interaction_bevy` `furniture.rs` `hand_over`, IN6) use the same call.
 
 **Reuse check.** Bevy: a `ChildOf` swap is the native reparent; it has no notion of a streaming
 owner. Crates: `big_space` moves entities between grid cells (coordinates), not between streaming

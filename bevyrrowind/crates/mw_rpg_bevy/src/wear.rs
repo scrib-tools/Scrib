@@ -180,13 +180,13 @@ fn player_wear(
     }
     for hit in hits.read() {
         let worn = if let Ok(wielded) = players.get(hit.attacker) {
-            weapon_wear(&rpg.state.pc, &stats.db, &stats.gmst, wielded, hit.raw)
+            weapon_wear(&rpg.state.pc, rpg.records(), &stats.gmst, wielded, hit.raw)
         } else if let Ok(wielded) = players.get(hit.defender) {
             if hit.guard == GuardResult::Held {
-                shield_wear(&rpg.state.pc, &stats.db, wielded, hit.raw)
+                shield_wear(&rpg.state.pc, rpg.records(), wielded, hit.raw)
             } else if hit.damage.total() > 0.0 && !dressed.of(hit.attacker).is_some_and(|(_, c)| bites(c)) {
                 let slot = struck.place(hit).and_then(|n| slot_of(*ARMOUR_SLOTS.get(n)?));
-                slot.and_then(|slot| Piece::at(&rpg.state.pc, &stats.db, slot)).map(|p| (p, points(hit.absorbed.ceil())))
+                slot.and_then(|slot| Piece::at(&rpg.state.pc, rpg.records(), slot)).map(|p| (p, points(hit.absorbed.ceil())))
             } else {
                 None
             }

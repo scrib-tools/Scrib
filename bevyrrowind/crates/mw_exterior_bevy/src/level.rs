@@ -78,6 +78,8 @@ mod turns_tests;
 #[cfg(test)]
 mod village_tests;
 #[cfg(test)]
+mod climb_lab_tests;
+#[cfg(test)]
 mod ridge_patch_tests;
 pub mod storm_light;
 pub mod lightning;
@@ -220,10 +222,11 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
 }
 
 /// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`),
-/// and its walkers cross navmesh links (`ai.nav.link.walkers`): on at the preset layer, so a command line or the console still turns it off.
+/// and its walkers and fighters cross navmesh links (`ai.nav.link.walkers`, `.fighters`): on at the preset layer, so a command line or the console still turns it off.
 fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
+    use sf_ai_bevy::link_cross::{LINK_FIGHTERS, LINK_WALKERS};
     let Some(mut t) = tunables else { return };
-    for switch in [&mw_walkers_bevy::stand_in::PERFORM_STAND_INS, &sf_ai_bevy::link_cross::LINK_WALKERS] {
+    for switch in [&mw_walkers_bevy::stand_in::PERFORM_STAND_INS, &LINK_WALKERS, &LINK_FIGHTERS] {
         if let Ok(id) = t.0.id_of(switch) {
             let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
         }
@@ -458,6 +461,13 @@ fn mark(spawned: &mut EntityCommands, object: &sf_level::Object) {
     }
 }
 
+/// Moves a mesh's points down, so it sits about its body's center.
+fn lower(positions: &mut [[f32; 3]], by_m: f32) {
+    for p in positions {
+        p[1] -= by_m;
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -497,9 +507,7 @@ fn spawn(
         // to match); `PhysicsBody` writes its pose back to the entity.
         if let (Some(mass), Shape::Box { size }, Some(physics)) = (object.dynamic, &object.shape, physics.as_deref_mut()) {
             let center = at.offset(Vec3::Y * 0.5 * size.y);
-            for p in &mut data.positions {
-                p[1] -= 0.5 * size.y;
-            }
+            lower(&mut data.positions, 0.5 * size.y);
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));

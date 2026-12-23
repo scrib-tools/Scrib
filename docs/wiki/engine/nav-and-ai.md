@@ -29,7 +29,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   in X ms` (perception lab 60 tiles, ~80 ms cold in debug). The level's `placed` Morrowind records are not in it.
 - **Nav runtime shell** (`sf_nav_bevy`): `NavMeshes` resource, `nav.stats`, `nav.path <from> <to>` (the walk between two points, read only; the play scripts steer by it), `nav.draw tiles|paths` debug layers, and
   `NavRingPlugin` (`sf_nav_bevy/src/residency.rs`): nav tiles are the world streaming scheduler's `nav.tiles` grid
-  product (`sf_world/src/products.rs`, streaming.md "Grid products"): wanted within `ai.nav.ring.load_m` (256 m) of
+  product (`sf_world/src/products.rs`, streaming.md "Grid products"; planned per worldspace, only when its own anchors changed): wanted within `ai.nav.ring.load_m` (256 m) of
   every gameplay anchor and of each door prefetch's arrival point, kept to `unload_m` (320 m), kept 5 s after leaving a
   worldspace; read + decoded on the IO pool (`ai.nav.ring.reads_in_flight` 8), `add_tile`/`remove_tile` on the main
   thread in the scheduler's activate/deactivate budgets (shared with cells, cells first, at least one tile a frame; x20 in burst, the read cap not). `sf_nav::NavRing`
@@ -189,7 +189,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
 - **Flight** (AI37's first piece, `sf_ai_bevy/src/flight.rs`; switch `ai.flight.enabled`, off in the game until the owner has seen it, on in scene `level-ai`; off = as before: a struck timid person stands, every `Fight` witness fights. Death, despawn or `Dormant` ends or parks it cleanly: `release`, `sleep`, `end_flights_of_the_dead`): an `AiFleeRequest` with a known threat puts `AiFlight` on the
   actor and cues one `bark.flee`. It is no hostility (rest, sneak and screen edges never call the person an enemy); the combat drive cannot win while it runs, and the threat
   counts as a concern for sight and hearing. `run_flights` asks `NavQueries` for a `Goal::Away` (`ai.morale.flee_m` from the last known place, that much farther still when struck from beyond it, on the actor's own
-  `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`) is dropped: cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
+  `NavCorridor` class and filter), again when the threat moved `ai.morale.replan_m`; a way that leads past the threat (`ai.morale.clear_m`), or comes more than `ai.morale.nearer_m` nearer to it than they stand, is dropped (struck from afar: asked again for half as much farther, down to `replan_m`, so they run to the end of a street): cornered, as is one already in the farthest corner (the way ends where they stand). Over = standing farther than `rally_m` and unseen for `rally_s`, or `give_up_s` after the
   last blow unless the threat is still at its heels (known within `rally_m`) and it has somewhere to run: the meter forgets the threat and the host walks it home. Walkers: `Phase::Flee` in `mw_walkers_bevy/src/reaction.rs` (runs at `ai.morale.hurry` x walk to `AiFlight::refuge`, stands facing the threat, then
   Return). A promoted fighter (anyone near a drawn weapon): `engage_fighters` (`sf_ai_bevy/src/fighter.rs`) engages it with nobody and steers it (`NpcSteer`) from point to point
   of `AiFlight::way`, `NpcLook` at the threat once it stands; far from the weapon it is demoted and the walker finishes the flight and goes to `AiFlight::home`. Not saved.
@@ -312,7 +312,9 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 
 ## Switches and counters
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, waiting, building, built, failed, loaded, dropped, last ms),
-`nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
+`nav.draw tiles|paths|links|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`; `links` = variable `nav.draw.links`,
+the generated links and why there is none elsewhere, `sf_nav_bevy/src/link_view.rs`, levels only: the host gives `NavLinkReports`,
+`mw_exterior_bevy/src/level/nav.rs` `link_reports`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
 per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats`, `ai.gizmos` and `ai.near [metres]` (what each actor nearby has noticed, whom and how it fights) work in game on `AiActor` entities.
 `ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why
@@ -334,7 +336,11 @@ bed or door, interior name, exterior grid; tunables `ai.labels.*`, `mw.ai.labels
   `ai.nav.link.loan_s` with no place to stand, it is back at the link's start (`LentBody`,
   `bevyrrowind/crates/mw_player_bevy/src/link_bodies.rs`). A body nobody takes over links (`CorridorBody::crosses_links` false:
   every `NavBody`, a fighter that follows or leads) gets paths on the ground only, whatever its filter says, and leaves a link it
-  waits at (nav.md "Links").
+  waits at (nav.md "Links"). A fighter in a fight follows its corridor in its own body when a mesh ray to its target is not clear
+  (`sf_ai_bevy/src/chase.rs`, `ai.nav.link.fighters`: off in the game, on in levels). A way counts when it ends on the target's
+  level, or where one of its openers hits by the picker's own height rule (`Standing::hits`, `MoveReach::goes_to`). With none it
+  backs off `ai.combat.unreachable_back_m`, waits and asks again, or takes a target it can reach; one that shoots stays where it shoots from.
+  All of it on one floor: level `climb-lab` (scene `level-climb`), proven by `bevyrrowind/crates/mw_exterior_bevy/src/level/climb_lab_tests.rs`.
 One anchor (the player), every actor on the `humanoid` agent, synchronous store reads: portals and which body takes which
 agent wait for NV5 ([ledger](../../ledger/nav.md)). Only `AI_W` wander and search run on `sf_ai` so far; packages (`MA2`), drives
 (`MA4`), Classic awareness (`MA5`) are next. No game noise emitters yet (AI8c2); pitch dark hides fully from sight

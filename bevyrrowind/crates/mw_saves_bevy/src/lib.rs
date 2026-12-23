@@ -922,6 +922,7 @@ mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
     mod commands;
+    mod repairs;
     mod spells;
 
     use bevy_ecs::message::Messages;
@@ -3047,7 +3048,8 @@ End
         use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
         use mw_walkers_bevy::walkers::ActorSpace;
         use sf_character_bevy::death::{CharacterDied, DeathFact, DiedBefore, death_of, mark_died_before};
-        use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
+        use sf_character::Readiness;
+        use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness, OutfitCacheKey, SmoothBodies};
         use sf_coords::{WorldPos, WorldTransform};
         use sf_rpg::{Attrs, CharacterRpg};
         use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, RecordRef, WorldspaceId};
@@ -3122,7 +3124,7 @@ End
         let mut looted = CharacterRpg::default();
         let _ = looted.loadout.add(RecordId::new("gold_001"), 7, Attrs::new());
         app.world_mut().resource_mut::<Rpg>().state.inventories.insert(ActorKey(dead_at.0), looted.clone());
-        app.world_mut().entity_mut(killed).insert(Dead);
+        app.world_mut().entity_mut(killed).insert((Dead, CharacterReadiness(Readiness::Drawn)));
         app.update();
         let died = Some(DeathFact { died_ms: 7_000 });
         assert_eq!((death(&app, dead_at), death(&app, living_at)), (died, None));
@@ -3146,6 +3148,7 @@ End
         app.update();
         app.update();
         assert!(app.world().get::<Dead>(again).is_some(), "laid out dead");
+        assert_eq!(app.world().get::<CharacterReadiness>(again), Some(&CharacterReadiness(Readiness::Drawn)), "its weapon out, as it died");
 
         // A save with no death in it.
         fresh(&mut app);

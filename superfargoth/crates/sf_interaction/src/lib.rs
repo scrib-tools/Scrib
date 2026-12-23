@@ -109,7 +109,7 @@ pub use light::{
 pub use link::{Link, LinkData, Links, PENDING_LINKS_OWNER, PendingLink, PendingLinks};
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use motion::{Motion, MotionState};
-pub use outcome::{HostEffects, Need, NoiseMade, Outcome, Outcomes};
+pub use outcome::{HeldData, HoldEnd, HostEffects, Need, NoiseMade, Outcome, Outcomes};
 pub use params::InteractParams;
 pub use prompt::{Commit, CommitRules, PromptSlots, distinct_verbs, list_rows, list_too_long, prompt_slots};
 pub use rest::{VERB_LIE, VERB_SLEEP};

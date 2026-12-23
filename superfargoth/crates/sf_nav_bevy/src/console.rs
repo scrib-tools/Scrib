@@ -12,6 +12,7 @@ use sf_coords::WorldPos;
 use sf_nav::{Goal, PathQuery, PathStatus, QueryFilter};
 use sf_world::Location;
 
+use crate::link_view;
 use crate::{NavDebugPaths, NavDraw, NavDrawFrame, NavMeshes, NavStats, NavWorldGraphStats, PathLayer};
 
 /// Every `nav.draw` layer, then `off`.
@@ -29,7 +30,6 @@ const LAYERS: [&str; 8] = [
 /// The layers whose data a later slice builds, and that slice.
 fn not_built(layer: &str) -> Option<&'static str> {
     Some(match layer {
-        "links" => "NV9",
         "doors" => "NV4",
         "obstacles" => "NV10",
         "boundary" => "NV7b",
@@ -39,7 +39,7 @@ fn not_built(layer: &str) -> Option<&'static str> {
 }
 
 /// Appended to state lines when the gizmos aren't compiled in.
-const NO_GIZMOS: &str = if cfg!(feature = "debug") {
+pub(crate) const NO_GIZMOS: &str = if cfg!(feature = "debug") {
     ""
 } else {
     " (no gizmos: sf_nav_bevy is built without feature `debug`)"
@@ -108,7 +108,7 @@ pub(crate) fn register(app: &mut App) {
         CommandSpec::new("nav.draw")
             .help(
                 "Toggle a navmesh debug layer: tiles, paths [actor] (all recorded paths without one), \
-                 links, doors, obstacles, boundary <actor>, graph; `off` clears every layer",
+                 links (and why there is none), doors, obstacles, boundary <actor>, graph; `off` clears every layer",
             )
             .param(Param::new("layer", ArgKind::choice(&LAYERS)))
             .param(Param::new("actor", ArgKind::Str).optional()),
@@ -124,8 +124,12 @@ pub(crate) fn register(app: &mut App) {
                 inv.log.warn(&format!("nav.draw {layer}: not built yet ({slice})"));
                 return Ok(());
             }
+            // The link view is a variable, so a panel's switch and this command are one.
+            link_view::command(&layer, inv.vars)?;
             let world = &mut *inv.ctx;
             let line = match layer.as_str() {
+                // The view says what it counts, once it has.
+                "links" => return Ok(()),
                 "off" => {
                     *world.resource_mut::<NavDraw>() = NavDraw::default();
                     "nav.draw: every layer off".to_owned()

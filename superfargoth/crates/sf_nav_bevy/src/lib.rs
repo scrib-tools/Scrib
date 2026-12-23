@@ -32,6 +32,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use glam::{Quat, Vec3};
 use serde::Serialize;
 use serde_json::Value;
 use sf_coords::WorldPos;
@@ -42,6 +43,7 @@ mod console;
 pub mod corridor;
 #[cfg(feature = "debug")]
 mod gizmos;
+pub mod link_view;
 pub mod queries;
 pub mod rebuild;
 pub mod residency;
@@ -51,6 +53,8 @@ pub mod world_graph;
 mod corridor_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod link_view_tests;
 #[cfg(test)]
 mod queries_tests;
 #[cfg(test)]
@@ -69,6 +73,7 @@ pub use corridor::{
     LINK_FAIL_DECAY_S, LINK_MAX_FAILS, LINK_REACH_M, LinkAnswer, LinkFailure, NavBody, NavCorridor,
     NavCorridorPlugin, NavCorridorSettings, step_corridor,
 };
+pub use link_view::{NavLinkReports, NavLinkView};
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
 pub use rebuild::{LiveTiles, MadeTile, NavBuildSettings, NoTile, make_tile};
 pub use residency::{
@@ -110,6 +115,7 @@ impl Plugin for NavPlugin {
             .init_resource::<NavDrawFrame>()
             .init_resource::<NavDrawn>();
         console::register(app);
+        link_view::add(app);
         #[cfg(feature = "debug")]
         gizmos::add(app);
     }
@@ -169,6 +175,16 @@ pub enum PathLayer {
 pub struct NavDrawFrame {
     pub worldspace: Option<WorldspaceId>,
     pub origin: WorldPos,
+    /// The camera, in the same frame: what a layer with a range is near to and labels face
+    /// (`None`: no range, no labels).
+    pub eye: Option<DrawEye>,
+}
+
+/// The camera of a [`NavDrawFrame`]: meters from its origin, and how it is turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawEye {
+    pub at: Vec3,
+    pub facing: Quat,
 }
 
 impl Default for NavDrawFrame {
@@ -176,6 +192,7 @@ impl Default for NavDrawFrame {
         Self {
             worldspace: None,
             origin: WorldPos::ORIGIN,
+            eye: None,
         }
     }
 }
@@ -186,6 +203,9 @@ pub struct NavDrawn {
     pub tiles: usize,
     pub polys: usize,
     pub path_points: usize,
+    /// `nav.draw links`: links drawn, and posts where there is none.
+    pub links: usize,
+    pub refused: usize,
 }
 
 /// One agent class's resident tiles.
@@ -217,6 +237,8 @@ pub struct NavStats {
     pub results: Option<u32>,
     /// The baked ring's counts, with [`NavRingPlugin`].
     pub ring: Option<RingStats>,
+    /// What the link view counted so far ([`NavLinkView`]).
+    pub links: Option<String>,
 }
 
 impl NavStats {
@@ -262,6 +284,7 @@ impl NavStats {
             ring: world
                 .get_resource::<BakedNavRing>()
                 .map(BakedNavRing::stats),
+            links: world.get_resource::<NavLinkView>().and_then(NavLinkView::counts),
         }
     }
 
@@ -296,8 +319,9 @@ impl NavStats {
             (Some(j), Some(n), Some(r)) => format!(" ({j} jobs, {n} nodes, {r} results)"),
             _ => String::new(),
         };
+        let links = self.links.as_ref().map_or_else(String::new, |l| format!("; {l}"));
         format!(
-            "nav: {} tiles{per_class}, {} polys, {:.2} MiB, queue {}{running}, tick {} ms{run}, rebuilds {}{ring}",
+            "nav: {} tiles{per_class}, {} polys, {:.2} MiB, queue {}{running}, tick {} ms{run}, rebuilds {}{ring}{links}",
             self.tiles,
             self.polys,
             self.mib,

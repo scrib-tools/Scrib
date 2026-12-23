@@ -183,7 +183,10 @@ fn a_held_tile_whose_content_comes_late_is_attached_and_ranked_by_the_last_plan(
     assert!(s.product_plans(P) > plans);
     assert_eq!((s.product_rank(P, &near), s.product_rank(P, &far)), (Some((0, 4.0)), Some((0, 4.0))));
 
+    let held = s.product_counts(P).held;
     assert!(s.product_late(P, &far) && !s.product_late(P, &far), "once");
+    let c = s.product_counts(P);
+    assert_eq!((c.held, c.attaching, c.attached), (held - 1, 1, 0), "counted as they change");
     let mut attached = Vec::new();
     s.run_product_stage(P, Stage::Activate, &mut |t| {
         attached.push(t.clone());
@@ -191,6 +194,8 @@ fn a_held_tile_whose_content_comes_late_is_attached_and_ranked_by_the_last_plan(
     });
     assert_eq!(attached, std::slice::from_ref(&far));
     assert_eq!(phase_of(&s, 3, 0), Some(TilePhase::Attached));
+    let c = s.product_counts(P);
+    assert_eq!((c.held, c.attaching, c.attached), (held - 1, 0, 1));
     // Late for a tile nobody wants any more, or an attached one: nothing.
     assert!(!s.product_late(P, &far) && !s.product_late(P, &tile("w", 90, 0)));
 }
@@ -310,4 +315,73 @@ fn a_worldspace_change_drops_the_old_tiles_after_the_linger() {
     let e = tick(&mut s, 7.0, &inside);
     settle(&mut s, 7.0, &inside, e);
     assert!(attached_row(&s).is_empty());
+}
+
+/// A door at `x` in the street to a worldspace of its own.
+fn house(i: usize, x: f64) -> DoorLink {
+    let mut l = link();
+    l.a.frame = WorldTransform::from_pos(WorldPos::from_f64(DVec3::new(x, 0.0, 4.0)));
+    l.b.worldspace = ws(&format!("house {i}"));
+    l
+}
+
+/// A street with `doors` doors within prefetch range of x = 0, each to a worldspace of its own, on
+/// a 19.2 m grid with the navmesh ring's radii (256 / 320 m). Settled at x = 1.
+fn street(doors: usize) -> Scheduler {
+    let mut s = Scheduler::new(SchedulerConfig { linger_secs: 0.0, ..SchedulerConfig::default() });
+    let street = ProductConfig { radii: RingRadii::new(256.0, 320.0), fetches_in_flight: 100_000 };
+    s.ensure_product(P, street, || ProductGrids { default: vec![ProductGrid { origin: WorldPos::ORIGIN, tile_size: 19.2 }], ..ProductGrids::default() });
+    s.set_links((0..doors).map(|i| house(i, 12.0)).collect());
+    let e = tick(&mut s, 0.0, &[at("w", 1.0, 4.0, AnchorRole::Gameplay)]);
+    for t in &e.start {
+        s.product_fetched(P, t, false);
+    }
+    s
+}
+
+/// The tiles one tick's plans look at when the player walks into the next tile.
+fn crossing(s: &mut Scheduler) -> u64 {
+    let before = s.product_visited(P);
+    tick(s, 1.0, &[at("w", 20.0, 4.0, AnchorRole::Gameplay)]);
+    s.product_visited(P) - before
+}
+
+#[test]
+fn a_step_in_the_street_never_plans_the_houses_near_it_again() {
+    let mut alone = street(0);
+    let mut among = street(8);
+    let one = crossing(&mut alone);
+    assert!(one > 0, "a new tile plans the street");
+    assert_eq!(crossing(&mut among), one, "eight doors near cost nothing more (BG-497)");
+    // A house that comes near plans itself only: its anchor stands still, one square.
+    let mut links: Vec<DoorLink> = (0..8).map(|i| house(i, 12.0)).collect();
+    links.push(house(8, 60.0));
+    among.set_links(links);
+    let before = among.product_visited(P);
+    tick(&mut among, 2.0, &[at("w", 37.0, 4.0, AnchorRole::Gameplay)]);
+    assert!(among.product_tiles(P).any(|(t, _)| t.ws == ws("house 8")));
+    let work = among.product_visited(P) - before;
+    assert!(work > 0 && work < 2 * one, "the new house, not the street (same tile) nor the other houses: {work}");
+}
+
+#[test]
+#[ignore = "measurement: ms of a tick that crosses into the next tile, 0 to 16 doors near"]
+fn crossing_a_tile_ms() {
+    for doors in [0, 1, 4, 8, 16] {
+        let mut s = street(doors);
+        let mut worst = f64::MAX;
+        let mut visited = 0;
+        for i in 0..20 {
+            let x = if i % 2 == 0 { 20.0 } else { 1.0 };
+            let before = s.product_visited(P);
+            let t = std::time::Instant::now();
+            let e = tick(&mut s, 1.0, &[at("w", x, 4.0, AnchorRole::Gameplay)]);
+            worst = worst.min(t.elapsed().as_secs_f64() * 1000.0);
+            visited = s.product_visited(P) - before;
+            for t in &e.start {
+                s.product_fetched(P, t, false);
+            }
+        }
+        println!("{doors} doors: {visited} tiles, best {worst:.3} ms");
+    }
 }

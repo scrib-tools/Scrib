@@ -51,7 +51,7 @@ pub(crate) fn add(app: &mut App) {
         return;
     }
     app.add_systems(OnEnter(AppPhase::Frontend), front_end)
-        .add_systems(OnEnter(AppPhase::InGame), |mut gate: ResMut<SaveGate>| gate.allow(NO_GAME))
+        .add_systems(OnEnter(AppPhase::InGame), |mut gate: ResMut<SaveGate>| gate.start_game(NO_GAME))
         .add_systems(Update, (chosen, offer, begin).before(ScreenSystems::Spawn).run_if(in_state(AppPhase::Frontend)))
         .add_systems(Update, (picked, leave).before(ScreenSystems::Spawn))
         .add_systems(Update, questions.before(ScreenSystems::Spawn).run_if(any_with_component::<PauseMenuScreen>));
@@ -150,7 +150,7 @@ impl Folder<'_> {
 
 /// The game is over: its window gives way to the menu, whose entries come once the saves were looked at.
 fn front_end(mut screens: Screens, mut gate: ResMut<SaveGate>, mut verify: MessageWriter<VerifyRequest>) {
-    gate.refuse(NO_GAME);
+    gate.end_game(NO_GAME);
     screens.commands.queue(abandon_session);
     screens.stack.0.close(HUD);
     screens.stack.0.clear(Layer::Menu);

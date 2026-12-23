@@ -1116,13 +1116,13 @@ impl Scheduler {
         self.products.get_mut(&id).is_some_and(|p| p.late(tile))
     }
 
-    /// How urgent `tile` was in the last plan: the class of the anchor nearest to it (0 gameplay, 1 door
+    /// How urgent `tile` was in its worldspace's last plan: the class of the anchor nearest to it (0 gameplay, 1 door
     /// prefetch, 3 a worldspace just left) and its distance in meters. Order by it, the smallest first.
     pub fn product_rank(&self, id: ProductId, tile: &ProductTile) -> Option<(u8, f32)> {
         self.products.get(&id).and_then(|p| p.rank(tile))
     }
 
-    /// Changes whenever product `id` was planned again (an anchor in another tile), so only then can a
+    /// Changes whenever product `id` was planned again in any worldspace (an anchor in another tile), so only then can a
     /// [`Self::product_rank`] have changed.
     pub fn product_plans(&self, id: ProductId) -> u64 {
         self.products.get(&id).map_or(0, GridProduct::plans)
@@ -1150,7 +1150,7 @@ impl Scheduler {
     }
 
     /// Product `id`'s tiles and their phases, in tile order.
-    pub fn product_tiles(&self, id: ProductId) -> impl Iterator<Item = (&ProductTile, TilePhase)> {
+    pub fn product_tiles(&self, id: ProductId) -> impl Iterator<Item = (ProductTile, TilePhase)> {
         self.products.get(&id).into_iter().flat_map(GridProduct::tiles)
     }
 
@@ -1160,6 +1160,12 @@ impl Scheduler {
 
     pub fn product_counts(&self, id: ProductId) -> ProductCounts {
         self.products.get(&id).map(GridProduct::counts).unwrap_or_default()
+    }
+
+    /// Tiles product `id`'s plans have looked at since it was registered (diagnostics: the work of
+    /// a tick is the difference over it).
+    pub fn product_visited(&self, id: ProductId) -> u64 {
+        self.products.get(&id).map_or(0, GridProduct::visited)
     }
 
     /// Plans every product from this tick's gameplay, door prefetch and ghost anchors.

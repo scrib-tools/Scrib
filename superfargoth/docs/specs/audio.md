@@ -121,6 +121,8 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   stops the speaker's old line and a missing file does not. It fades the old track out before the new one starts; ours crossfades.
   Decided by the agents, owner to confirm: a script's track plays on through a fight and the player's death (the death track comes
   after it); one switch for lines and tracks; the crossfade.
+  A line whose end a script waits for is a `PlayLine` (2026-12-23): no distance and no cap culls it, so out of earshot it plays silent
+  for its length; a voice that never ends counts for its file's length and `audio.script.overtime_s`, or `audio.script.line_max_s`.
 - **Footsteps** (`sf_audio::FootstepMap`, `StrideTimer`): (animation event, surface tag) -> cue,
   falling back to the event's any-surface entry; event names come from animation text keys /
   notifies, surface tags from the host's ground query; both are content strings. `StrideTimer` is

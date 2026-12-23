@@ -16,17 +16,26 @@
 //! `Learn` / `Forget` / `Select`, cures, powers recharging on [`GameMinutes`], cooldowns, and the
 //! `Request` archetype ([`EffectRequest`]). Slice E4 (saves): [`EffectsSave`] with tick rebasing and
 //! drift reports, and [`reregister`] for loaded sheets; the Bevy shell is `sf_effects_bevy`.
+//! Magic as files (magic.md): tags ([`Tagged`]), `needs` ([`Conditions`]), and spells as sentences of words ([`MagicTables`],
+//! [`compile`]); the runs of [`Trigger`]s and of [`Casting`] are not built yet.
 //! Worn items: [`worn_ops`]; casting an item and its charge come later.
 
 mod active;
 mod book;
+mod casting;
+mod data;
 mod def;
+mod facts;
 mod op;
 pub mod page;
 mod rules;
 mod save;
+mod settings;
 mod standard;
 mod step;
+mod tags;
+mod trigger;
+mod words;
 mod worn;
 
 pub use active::{
@@ -39,6 +48,12 @@ pub use def::{
     PoolMode, StackPolicy, StatTarget, Tag,
 };
 pub use book::{BookRejection, GameMinutes, SourceDef, SourceFlags, SourceTable, SourceTableError, SpellBook};
+pub use facts::{Body, Conditions, MagicFacts, MagicNamespaces, Party, nobody};
+pub use casting::{Breaks, Casting};
+pub use data::{
+    Change, EFFECT_RECORD, EffectData, Learn, MagicIssue, MagicTables, Quantity, SPELL_RECORD, Shape, SpellData, WORD_RECORD, Word,
+    WordData, register_kinds,
+};
 pub use op::{
     Delivery, EffectCtx, EffectEntry, EffectEvent, EffectList, EffectOp, EffectOut, EffectRequest, EndReason, Range,
     Rejection, RequestPhase, RollSeed,
@@ -53,6 +68,10 @@ pub use standard::{
 };
 pub use save::{EffectsLoadReport, EffectsSave, reregister};
 pub use step::{EffectEnv, apply, apply_book, tick};
+pub use settings::{Limits, TUNABLES, WORDS_MAX, WORDS_MAX_THEN, WORDS_MIN_COST_SHARE, WORDS_REPEAT_SHARE, count};
+pub use tags::{Carried, SILENCED, Tagged};
+pub use trigger::{Toward, Trigger, When};
+pub use words::{Words, compile};
 pub use worn::{WornSource, worn_ops};
 
 #[cfg(test)]
@@ -65,3 +84,9 @@ mod tests_book;
 mod tests_save;
 #[cfg(test)]
 mod tests_worn;
+#[cfg(test)]
+mod tests_lab;
+#[cfg(test)]
+mod tests_tags;
+#[cfg(test)]
+mod tests_words;
