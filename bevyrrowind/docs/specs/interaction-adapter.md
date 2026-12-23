@@ -580,8 +580,8 @@ Rows (one deliverable + test each, in order):
 - Every working vanilla lever, button or pull chain is an `ACTI` whose script does the work (`OnActivate` then
   `Lock`/`Unlock`, `SetAngle`, `PlayGroup`, `Enable`): **scripts win** (DQ-6), no `Lever` def. An unscripted
   lever-like `ACTI` is decoration (nothing to link): none either.
-- Plain levers are data: an `sf.interact.def` `Lever` keyed by base id or placement with its links (target, signal:
-  open a door, toggle a light), for mods and worldgen. IN32 prints `ACTI` counts (scripted / lever-like unscripted).
+- Plain levers are data: a def and outcomes for the lever, an `sf.interact.link` for its targets (superfargoth
+  `interaction-outcomes.md`, IN34), for mods and worldgen. IN32 prints `ACTI` counts (scripted / lever-like unscripted).
 
 ## Beds and resting
 

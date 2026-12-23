@@ -108,13 +108,8 @@ fn judged(text: &str) -> (Vec<(Problem, String)>, bool) {
 }
 
 #[test]
-fn a_bad_entry_is_one_issue_and_only_a_bad_condition_takes_the_record_with_it() {
+fn a_bad_entry_is_one_issue_and_only_what_bounds_a_use_takes_the_record_with_it() {
     let kept = [
-        (r#"verb: "hum", say: "a", removes: ["wram"]"#, Problem::UnknownTag, "removes.0"),
-        (r#"verb: "hum", adds: { "warm": Secs(-1.0) }"#, Problem::BadValue, "adds.warm"),
-        (r#"verb: "hum", adds: { "too.warm": UntilRemoved }"#, Problem::DottedKey, "adds.too.warm"),
-        (r#"verb: "hum", adds: { "lit": UntilRemoved }"#, Problem::BadValue, "adds.lit"),
-        (r#"verb: "hum", say: "a", removes: ["bolted"]"#, Problem::BadValue, "removes.0"),
         (r#"verb: "hum", say: "a", noise: (reach_m: 0.0)"#, Problem::BadValue, "noise.reach_m"),
         (r#"verb: "hum", say: "a", gives: { "flake": 0 }"#, Problem::BadValue, "gives.flake"),
         (r#"verb: "hum", say: """#, Problem::BadValue, "say"),
@@ -130,6 +125,15 @@ fn a_bad_entry_is_one_issue_and_only_a_bad_condition_takes_the_record_with_it() 
         (r#"verb: "hum", say: "a", match: (class: "brass"), def: "gongs""#, Problem::MatchKeys, "match"),
         (r#"verb: "hum", say: "a", def: "gnogs""#, Problem::MissingDef, "def"),
         (r#"verb: "hum", gives: { "flake": 1 }"#, Problem::Unnoticed, ""),
+        // What bounds a use: without it the rest would give for nothing or without end.
+        (r#"verb: "hum", say: "a", takes: { "flake": 0 }, gives: { "gem": 1 }"#, Problem::BadValue, "takes.flake"),
+        (r#"verb: "hum", adds: { "warm": Secs(0.0) }, gives: { "gem": 1 }"#, Problem::BadValue, "adds.warm"),
+        (r#"verb: "hum", adds: { "too.warm": UntilRemoved }"#, Problem::DottedKey, "adds.too.warm"),
+        (r#"verb: "hum", adds: { "lit": UntilRemoved }"#, Problem::BadValue, "adds.lit"),
+        (r#"verb: "hum", adds: { "burning": Secs(5.0) }"#, Problem::BadValue, "adds.burning"),
+        (r#"verb: "hum", adds: { "charred": UntilRemoved }"#, Problem::BadValue, "adds.charred"),
+        (r#"verb: "hum", say: "a", removes: ["wram"]"#, Problem::UnknownTag, "removes.0"),
+        (r#"verb: "hum", say: "a", removes: ["bolted"]"#, Problem::BadValue, "removes.0"),
     ];
     for (text, kind, field) in dropped {
         assert_eq!(judged(text), (vec![(kind, field.to_owned())], false), "{text}");

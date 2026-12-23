@@ -104,7 +104,7 @@ impl Life {
         let player = app.world_mut().spawn((cell, at, Camera3d::default(), StreamingAnchor::gameplay(), FloatingOrigin, ChildOf(root))).id();
         app.world_mut().resource_mut::<FadeCutHooks>().add(move |world: &mut World| {
             world.insert_resource(WorldOverlay::default());
-            world.write_message(StartTravel { traveler: player, to: place(ws(), 30.0), rotation: Quat::IDENTITY, reload: true });
+            world.write_message(StartTravel { traveler: player, to: place(ws(), 30.0), rotation: Quat::IDENTITY, reload: true, party: false });
         });
         Self { app, player }
     }
@@ -129,7 +129,7 @@ impl Life {
     }
 
     fn door(&mut self, space: WorldspaceId, x: f64) {
-        let travel = StartTravel { traveler: self.player, to: place(space, x), rotation: Quat::IDENTITY, reload: false };
+        let travel = StartTravel { traveler: self.player, to: place(space, x), rotation: Quat::IDENTITY, reload: false, party: false };
         self.app.world_mut().write_message(travel);
         self.arrive();
     }

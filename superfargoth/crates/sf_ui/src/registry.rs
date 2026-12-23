@@ -441,6 +441,13 @@ impl UiRegistry {
         }
     }
 
+    /// Adds `other`'s themes as a later source, as [`Self::extend_screens`].
+    pub fn extend_themes(&mut self, other: &UiRegistry) {
+        for (id, def) in &other.themes {
+            self.themes.insert(id.clone(), def.clone());
+        }
+    }
+
     /// Adds `other`'s record settings and setting presets as a later source (same key:
     /// `other` wins; a new key goes after the current ones, so its page is listed after
     /// theirs). `other`'s built-ins are skipped: `self` has its own (possibly replaced by a

@@ -239,3 +239,27 @@ fn inventory_lists_roll_per_actor_like_a_container() {
     assert_eq!(worn("guard_none"), Vec::<RecordId>::new());
     assert_eq!(worn("guard_axe").len(), 1);
 }
+
+/// Whoever cannot shoot takes the best of the rest, by the same skills, and a shield if a hand is free.
+#[test]
+fn the_other_weapon_is_nothing_that_shoots() {
+    let mut db = db();
+    db.register::<Npc>("NPC_").unwrap();
+    let src = db.add_source("people", &[]);
+    let armed = [("archer", &["bow", "arrow_a", "axe", "longsword", "tower"][..]), ("heavy", &["bow", "arrow_a", "big_axe", "tower"]), ("poor", &["stars", "bow", "arrow_a"])];
+    let mut skills = [5; 27];
+    for (skill, to) in [(SkillId::Marksman, 90), (SkillId::Axe, 50), (SkillId::LongBlade, 60)] {
+        skills[skill as usize] = to;
+    }
+    for (id, items) in armed {
+        npc(&mut db, src, id, "Dark Elf", false, items, skills);
+    }
+    let of = |id: &str| {
+        let l = held::npc_melee_loadout(&db, db.get::<Npc>(&RecordId::new(id)).unwrap(), LevelledSeed::BY_RECORD);
+        (l.weapon.map(|w| w.id.clone()), l.shield().map(|s| s.id.clone()))
+    };
+    let some = |id: &str| Some(id.to_owned());
+    assert_eq!(of("archer"), (some("longsword"), some("tower")));
+    assert_eq!(of("heavy"), (some("big_axe"), None));
+    assert_eq!(of("poor"), (None, None));
+}

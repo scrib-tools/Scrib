@@ -8,10 +8,10 @@ use sf_controller::ProbeQuery;
 use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
-use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, UserKey};
+use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, UserKey};
 use sf_interaction_bevy::{
-    ActivateCommand, ActivationSystems, Door, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
-    InteractionUser, PlayerFocus, rebuild_interaction_data,
+    ActivateCommand, ActivationSystems, Door, DoorRest, Doors, FocusCandidates, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
+    InteractionUser, LightRest, Lights, PlayerFocus, rebuild_interaction_data,
 };
 use sf_level::{Level, Shape};
 use sf_physics::{BodyId, Layer};
@@ -88,6 +88,12 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, press.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, prompt.after(ActivationSystems::Default).before(ScreenSystems::Sync));
+}
+
+/// Lights and doors as their records have them at the start.
+pub(crate) fn rest(lights: Res<Lights>, doors: Res<Doors>, mut lit: MessageWriter<LightRest>, mut shut: MessageWriter<DoorRest>) {
+    lit.write_batch(lights.iter().map(|(placement, l)| LightRest { placement, lit: LightState::initial(&l.light).lit }));
+    shut.write_batch(doors.iter().map(|(placement, _)| DoorRest { placement, open: false, sign: 1 }));
 }
 
 /// How well `u`, now at `place`, can be used from here, and its nearest point; `None` out of reach or not in front.

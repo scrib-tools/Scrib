@@ -6,6 +6,15 @@
     label: "set-inventory-cell", description: "set-inventory-cell-desc", page: "interface", group: "inventory",
     kind: Int(default: 84, min: 56, max: 120, step: 4),
   )),
+  define(kind: "ui.setting", id: "ui.main_menu.look", value: (
+    label: "set-menu-look", description: "set-menu-look-desc", page: "interface", group: "menu",
+    kind: Choice(default: "classic", options: ["classic", "modern"]),
+  )),
+  define(kind: "ui.setting", id: "ui.backdrop.mode", value: (
+    label: "set-menu-background", description: "set-menu-background-desc", page: "interface", group: "menu",
+    kind: Choice(default: "automatic", options: ["automatic", "drawn", "original"]),
+    visible_if: [(setting: "ui.main_menu.look", is: "modern")],
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),
@@ -25,6 +34,22 @@
   define(kind: "ui.setting", id: "camera.edges.hidden", value: (
     label: "set-edges-hidden", description: "set-edges-hidden-desc", page: "interface", group: "edges",
     kind: Float(default: 1.0, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
+  )),
+  define(kind: "ui.setting", id: "camera.look.mouse_sensitivity", value: (
+    label: "set-mouse-sensitivity", description: "set-mouse-sensitivity-desc", page: "gameplay", group: "view",
+    kind: Float(default: 1.0, min: 0.1, max: 5.0, step: Some(0.1)), format: x,
+  )),
+  define(kind: "ui.setting", id: "camera.look.stick_sensitivity", value: (
+    label: "set-stick-sensitivity", description: "set-stick-sensitivity-desc", page: "gameplay", group: "view",
+    kind: Float(default: 1.0, min: 0.1, max: 5.0, step: Some(0.1)), format: x,
+  )),
+  define(kind: "ui.setting", id: "camera.look.invert_y", value: (
+    label: "set-invert-y", description: "set-invert-y-desc", page: "gameplay", group: "view",
+    kind: Bool(default: false),
+  )),
+  define(kind: "ui.setting", id: "camera.fov_deg", value: (
+    label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
+    kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
   )),
   define(kind: "ui.setting", id: "save.autosave.interval_min", value: (
     label: "set-autosave-interval", description: "set-autosave-interval-desc", page: "gameplay", group: "saves",

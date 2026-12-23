@@ -4,8 +4,45 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    AgentClass, AgentClassId, AreaId, AreaTable, MAX_AREAS, NavLinkId, PolyFlags, TraverseKind,
+    AgentClass, AgentClassId, AreaId, AreaTable, BakedLink, MAX_AREAS, NavLinkId, PolyFlags, TraverseKind,
 };
+
+/// What one mover can do at a link, meters; what is left out it cannot. Kinds that are no move of a
+/// body's own (a walk, a door, a ladder) are not limited here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LinkLimits {
+    /// Highest rise it climbs onto.
+    pub mantle_m: f32,
+    /// Deepest fall it takes.
+    pub drop_m: f32,
+    /// Longest jump from a link's start to its landing, seen from above: the gap and about a body's
+    /// width more.
+    pub jump_m: f32,
+    /// Whether it vaults: how high the wall is, the link does not say.
+    pub vault: bool,
+}
+
+impl LinkLimits {
+    /// No move at all.
+    pub const NONE: Self = Self { mantle_m: 0.0, drop_m: 0.0, jump_m: 0.0, vault: false };
+
+    pub fn allows(&self, link: &BakedLink) -> bool {
+        let d = link.b - link.a;
+        match link.kind {
+            TraverseKind::Mantle => d.y <= self.mantle_m,
+            TraverseKind::Drop => -d.y <= self.drop_m,
+            TraverseKind::Jump => d.x.hypot(d.z) <= self.jump_m,
+            TraverseKind::Vault => self.vault,
+            _ => true,
+        }
+    }
+
+    /// Whether every number is a length.
+    pub fn is_valid(&self) -> bool {
+        [self.mantle_m, self.drop_m, self.jump_m].iter().all(|m| m.is_finite() && *m >= 0.0)
+    }
+}
 
 /// What crossing an off-mesh link costs one query, on top of the link's own length: a move takes
 /// longer than walking as far, and an actor that failed at a link tries it later.
@@ -16,12 +53,15 @@ pub struct LinkCosts {
     /// Extra walk meters of single links ([`f32::INFINITY`] bars one). Few: the links one actor
     /// failed at lately.
     pub links: Vec<(NavLinkId, f32)>,
+    /// What this mover can do at a link; the rest is barred. `None`: whatever the bake found.
+    #[serde(default)]
+    pub limits: Option<LinkLimits>,
 }
 
 impl Default for LinkCosts {
     /// A link costs its length.
     fn default() -> Self {
-        Self { by_kind: [0.0; TraverseKind::ALL.len()], links: Vec::new() }
+        Self { by_kind: [0.0; TraverseKind::ALL.len()], links: Vec::new(), limits: None }
     }
 }
 
@@ -42,19 +82,19 @@ impl LinkCosts {
         self.by_kind[usize::from(kind.code())]
     }
 
-    /// The extra meters of one link; `id` is asked only when single links have a cost.
-    pub fn cost(&self, kind: TraverseKind, id: impl FnOnce() -> NavLinkId) -> f32 {
-        let base = self.of_kind(kind);
-        if self.links.is_empty() || base.is_infinite() {
-            return base;
+    /// The extra meters of one link; [`f32::INFINITY`] when this mover cannot cross it.
+    pub fn cost(&self, link: &BakedLink) -> f32 {
+        if self.limits.is_some_and(|l| !l.allows(link)) {
+            return f32::INFINITY;
         }
-        let id = id();
-        base + self.links.iter().filter(|l| l.0 == id).map(|l| l.1).sum::<f32>()
+        let single = self.links.iter().filter(|l| l.0 == link.id).map(|l| l.1);
+        self.of_kind(link.kind) + single.sum::<f32>()
     }
 
     /// Whether every link passes and costs its length.
     pub fn is_free(&self) -> bool {
-        self.links.is_empty() && self.by_kind.iter().all(|&m| m == 0.0)
+        self.limits.is_none()
+            && self.links.is_empty() && self.by_kind.iter().all(|&m| m == 0.0)
     }
 }
 

@@ -101,6 +101,13 @@ fn held_items_are_in_the_arms_hands_without_a_second_light() {
     app.update();
     assert_eq!(app.world().get::<MeshMaterial3d<StandardMaterial>>(meshes[0]).map(|m| &m.0), Some(&lit));
 
+    // What is hidden in the character's hand is in the arms' too, and back with it.
+    for shown in [Visibility::Hidden, Visibility::Inherited] {
+        app.world_mut().entity_mut(prop).insert(shown);
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(copy.entity), Some(&shown));
+    }
+
     *app.world_mut().get_mut::<Character>(of).unwrap() = player(&[], vec![held("sword", "hand_l", false)]);
     run_until(&mut app, |w| w.get::<HeldProps>(of).unwrap().props[0].entity != prop && w.get::<ArmsBody>(arms).unwrap().props.first().is_some_and(|p| p.source != prop));
     assert!(app.world().get_entity(copy.entity).is_err());

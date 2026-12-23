@@ -20,7 +20,8 @@
 //!   out of the merge. Decorative breakable statics (urns and pots,
 //!   `mw_interaction::breakable::classify`, interaction-destruction.md
 //!   "Static removal", `IN38c3`) stay out too, whatever the runtime rule
-//!   switch: a break removes one placement, which a merged mesh cannot drop.
+//!   switch: a break removes one placement, which a merged mesh cannot drop. So does movable furniture (a record
+//!   the interaction records bind to a prop class: chairs, stools; BG-208): its body moves, a merged mesh does not.
 //! - **Emitter classes** (emitters.md E1c). A blended surface with a NIF emissive colour takes the emitter class
 //!   the near materials give it (`mw_assets::emitters`: [`SOURCE_EMISSIVE`], its base texture, the
 //!   `sf.render.emitter_class` records), so its far proxy follows the class's live terms. Glow-mapped surfaces stay
@@ -31,6 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mw_world::convert::UNIT_METERS_F64;
+use mw_world::model_path;
 use mw_world::source::collect_script_tokens;
 pub(crate) use mw_world::source::script_tokens;
 use sf_bake::{Baker, BakeReport, Digest};
@@ -40,7 +42,7 @@ use sf_records::RecordDb;
 use sf_world::{Placement, WorldspaceId};
 use mw_interaction::breakable::Source;
 use mw_interaction::{BreakFacts, Eligibility};
-use tes3::esp::{Light, LightFlags, Static};
+use tes3::esp::{Activator, Light, LightFlags, Static};
 
 use crate::textures::decode_rgba;
 
@@ -59,7 +61,8 @@ pub const SOURCE_FLAME: &str = "nif.flame";
 /// Bumped when the rules below change (part of every far bake key).
 /// 5: emitter classes of blended surfaces (E1c).
 /// 6: a light record without a model gets no distant sprite (`FarLight::visible_source`).
-const RULES_VERSION: u32 = 6;
+/// 7: movable furniture stays out of the near precombine (BG-208).
+const RULES_VERSION: u32 = 7;
 
 /// [`FarSource`] for Morrowind content.
 pub struct MwFarSource {
@@ -69,6 +72,8 @@ pub struct MwFarSource {
     script_tokens: BTreeSet<String>,
     /// Every breakable `STAT` record id (lowercase, [`breakable_statics`]).
     breakable_statics: BTreeSet<String>,
+    /// Every record id bound to a prop class (lowercase, [`movable_furniture`]).
+    movable_furniture: BTreeSet<String>,
     /// The content's emitter classes (`sf.render.emitter_class`).
     emitters: sf_emitters::Classes,
     fingerprint: [u8; 32],
@@ -82,6 +87,7 @@ impl MwFarSource {
         }
         let script_tokens_set = collect_script_tokens(db);
         let breakable_statics = breakable_statics(db);
+        let movable_furniture = movable_furniture(db);
         let mut bytes = RULES_VERSION.to_le_bytes().to_vec();
         for t in &script_tokens_set {
             bytes.extend(t.as_bytes());
@@ -89,6 +95,11 @@ impl MwFarSource {
         }
         bytes.push(0xff);
         for id in &breakable_statics {
+            bytes.extend(id.as_bytes());
+            bytes.push(0);
+        }
+        bytes.push(0xfc);
+        for id in &movable_furniture {
             bytes.extend(id.as_bytes());
             bytes.push(0);
         }
@@ -110,7 +121,7 @@ impl MwFarSource {
             }
             bytes.push(0xfd);
         }
-        Self { lights, script_tokens: script_tokens_set, breakable_statics, emitters, fingerprint: Digest::of(&bytes).0 }
+        Self { lights, script_tokens: script_tokens_set, breakable_statics, movable_furniture, emitters, fingerprint: Digest::of(&bytes).0 }
     }
 
     /// What the far bake makes of the light record `id` (any case): an unknown id is dark.
@@ -136,6 +147,15 @@ fn breakable_statics(db: &RecordDb) -> BTreeSet<String> {
         .collect()
 }
 
+/// The `STAT` and `ACTI` records of `db` whose def layer names a prop class (lowercase ids): what the game lists as
+/// movable furniture (`mw_interaction_bevy` `index.rs` `movable`; items never merge).
+fn movable_furniture(db: &RecordDb) -> BTreeSet<String> {
+    let statics = db.iter::<Static>().map(|(id, r)| (id, "stat", r.mesh.as_str()));
+    let activators = db.iter::<Activator>().map(|(id, r)| (id, "acti", r.mesh.as_str()));
+    let records = statics.chain(activators).map(|(id, class, mesh)| (id, class, model_path(mesh)));
+    mw_interaction::data::with_prop_class(db, records)
+}
+
 /// A `LIGH` record seen from afar.
 fn far_light(light: &Light) -> FarLight {
     let d = &light.data;
@@ -153,7 +173,7 @@ fn far_light(light: &Light) -> FarLight {
     #[allow(clippy::cast_possible_truncation)]
     let radius = (f64::from(d.radius) * UNIT_METERS_F64) as f32;
     // A dot stands for a source one could fly to: a record with no model (an invisible fill light) has none.
-    let visible_source = mw_world::model_path(&light.mesh).is_some();
+    let visible_source = model_path(&light.mesh).is_some();
     FarLight { color, intensity: if off { 0.0 } else { (radius / 4.0).clamp(0.3, 2.0) }, radius: radius.clamp(1.0, 12.0), offset: [0.0; 3], visible_source }
 }
 
@@ -178,7 +198,7 @@ impl FarSource for MwFarSource {
 
     fn precombine_exclude(&self, placement: &Placement) -> bool {
         let id = placement.base.id.as_str().to_ascii_lowercase();
-        self.script_tokens.contains(&id) || self.breakable_statics.contains(&id)
+        self.script_tokens.contains(&id) || self.breakable_statics.contains(&id) || self.movable_furniture.contains(&id)
     }
 
     fn emitter_class(&self, _model: &str, material: &sf_model::Material) -> Option<String> {
@@ -401,5 +421,31 @@ mod breakable_tests {
         let wall = MwFarSource::build(&db(&[WALL])).fingerprint();
         assert_ne!(MwFarSource::build(&db(&[WALL, URN])).fingerprint(), wall, "a breakable static re-bakes");
         assert_eq!(MwFarSource::build(&db(&[WALL, "in_hlaalu_wall_02"])).fingerprint(), wall, "a plain static does not");
+    }
+
+    /// BG-208: a chair the interaction records bind to a prop class moves, so it stays out of the merge; the bound set is
+    /// part of the bake key.
+    #[test]
+    fn movable_furniture_stays_out_of_the_precombine() {
+        const CHAIR: &str = "furn_made_up_chair_01";
+        let bound = |statics: &[&str]| {
+            let mut db = RecordDb::new();
+            mw_records::register_kinds(&mut db).unwrap();
+            mw_interaction::data::register_kinds(&mut db).unwrap();
+            let source = db.add_source("test", &[]);
+            for id in statics {
+                db.define(source, RecordId::new(id), Static { id: (*id).into(), mesh: format!("x/{id}.nif"), ..Default::default() }).unwrap();
+            }
+            let ron = r#"[
+                define(kind: "sf.interact.def", id: "t/chair", value: (prop_class: Some("chair"))),
+                define(kind: "sf.interact.bind", id: "t/chairs", value: (match: (prefix: "furn_made_up_chair"), def: "t/chair")),
+            ]"#;
+            sf_records::apply_record_file(&mut db, source, ron, sf_records::RecordFormat::Ron).unwrap();
+            MwFarSource::build(&db)
+        };
+        let source = bound(&[CHAIR, WALL]);
+        assert!(source.precombine_exclude(&placement(0, CHAIR, DVec3::ZERO).placement));
+        assert!(!source.precombine_exclude(&placement(1, WALL, DVec3::ZERO).placement));
+        assert_ne!(source.fingerprint(), bound(&[WALL]).fingerprint());
     }
 }

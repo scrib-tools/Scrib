@@ -1,6 +1,6 @@
 //! Talking: what people say is the engine's dialogue rules (`sf.dialogue.rule` in `records/people.ron`), run by its session and
 //! shown in its window. The sample answers what a line may depend on ([`Says`]) and carries out what it does ([`Host::settle`]).
-//! What was said and which facts are set is [`Story`], plain data keyed by stable ids once saved ([`StorySave`]).
+//! What was said, which facts are set and how far each job is (`jobs.rs`) is [`Story`], plain data keyed by stable ids once saved ([`StorySave`]).
 
 use std::collections::BTreeMap;
 
@@ -8,6 +8,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::TICK_HZ;
+use sf_combat_bevy::Combatant;
 use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
@@ -15,11 +16,12 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::options::{OptionEnv, line_set};
 use sf_rpg::rules::{
     Concept, DialogueEffect, DialogueMemory, DialogueMemorySave, DialogueTick, FactKey, FactSpec, FactValue, Facts, LineRef, MemoryParams, NoResolver, Query as RuleQuery,
-    QueryCtx, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleFired, RuleIdx, Selection, Test, sym,
+    QueryCtx, QuestField, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleFired, RuleIdx, Selection, Test, quest_fact, sym,
 };
+use sf_rpg::tracked::PlayerQuests;
 use sf_rpg::{
     ActorKey, Attrs, ConversationCtx, DialogueDb, DialogueOutput, DialogueRules, DialogueSession, HeardLine, Holder, PlayerId, PlayerKey, RpgCommand, TopicEntry,
-    TopicKind, Topics,
+    TopicKind, WorldRpg,
 };
 use sf_rpg_ui::{DialogueRequest, DialogueView, OddsEdges, OptionLabels, option_row};
 use sf_ui::Localizer;
@@ -28,8 +30,10 @@ use sf_ui_screens::{DialogueRequestEvent, DialogueScreen, ScreenLabels, ScreenSy
 
 use crate::Player;
 use crate::death::alive;
+use crate::fight::{Creature, Placed};
 use crate::items::{Belongings, Items};
-use crate::people::Standing;
+use crate::jobs::{self, Jobs};
+use crate::people::{People, Standing};
 
 /// The verb that starts a conversation; its key and words are records.
 const TALK: &str = "talk"; // content: code (the verb this module runs)
@@ -44,10 +48,19 @@ pub struct Lines {
     by_id: BTreeMap<RecordId, (RuleIdx, String)>,
 }
 
+/// What the lines may name.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    pub items: &'a Items,
+    pub people: &'a People,
+    pub creatures: &'a BTreeMap<RecordId, Creature>,
+    pub jobs: &'a Jobs,
+}
+
 impl Lines {
     /// # Errors
     /// A rule does not read, or asks for something the sample does not do; the message names it.
-    pub fn read(records: &RecordDb, items: &Items, strings: &Localizer) -> Result<Self, String> {
+    pub fn read(records: &RecordDb, known: &Known, strings: &Localizer) -> Result<Self, String> {
         let (mut builder, mut db, mut words) = (RuleDbBuilder::new(), DialogueDb::new(), BTreeMap::new());
         for (id, def) in records.iter::<RuleDef>() {
             let mut def = def.clone();
@@ -64,10 +77,11 @@ impl Lines {
             builder.insert_def(&def, &NoResolver, TICK_HZ as f32).map_err(|e| format!("{id}: {e}"))?;
         }
         let rules = builder.build();
+        let set: Vec<FactKey> = (0u32..).map(RuleIdx).take(rules.len()).flat_map(|idx| rules.rule(idx).writes.iter().map(|w| w.key)).collect();
         let mut by_id = BTreeMap::new();
         for idx in (0u32..).map(RuleIdx).take(rules.len()) {
             let rule = rules.rule(idx);
-            if let Some(why) = refuse(rule, &rules, items) {
+            if let Some(why) = refuse(rule, &rules, known, &set) {
                 return Err(format!("{}: {why}", rule.id));
             }
             by_id.insert(rule.id.clone(), (idx, words.remove(&rule.id).unwrap_or_default()));
@@ -77,16 +91,25 @@ impl Lines {
 }
 
 /// Why the sample cannot run `rule`: better said at the start than ignored in play.
-fn refuse(rule: &Rule, rules: &RuleDb, items: &Items) -> Option<String> {
-    let known = |key: FactKey| match rules.table().spec(key) {
-        Some(FactSpec::Event(_) | FactSpec::Memory { .. }) => true,
+/// `set`: every fact some rule writes.
+fn refuse(rule: &Rule, rules: &RuleDb, known: &Known, set: &[FactKey]) -> Option<String> {
+    let items = &known.items.0;
+    let answered = |key: FactKey| match rules.table().spec(key) {
+        Some(FactSpec::Event(_)) => true,
+        Some(FactSpec::Memory { .. }) => set.contains(&key),
+        Some(FactSpec::Quest(q)) => known.jobs.has(&q.quest) && !matches!(q.field, QuestField::Other(_)),
+        Some(FactSpec::World(p)) => p.head == sym::DEAD && p.tail.is_none() && p.arg.as_ref().is_some_and(|c| known.creatures.contains_key(c)),
         Some(FactSpec::Speaker(p)) => p.head == sym::ID && p.arg.is_none(),
-        Some(FactSpec::Player(p)) => p.head == sym::ITEM && p.tail.is_none() && p.arg.as_ref().is_some_and(|i| items.0.contains_key(i)),
+        Some(FactSpec::Player(p)) => p.head == sym::ITEM && p.tail.is_none() && p.arg.as_ref().is_some_and(|i| items.contains_key(i)),
         _ => false,
     };
     let keys = rule.criteria.iter().chain(&rule.requires).flat_map(|c| [Some(c.key), if let Test::CmpFact(_, other) = c.test { Some(other) } else { None }]);
-    if let Some(key) = keys.flatten().find(|k| !known(*k)) {
+    if let Some(key) = keys.flatten().find(|k| !answered(*k)) {
         return Some(format!("nothing answers `{}`", rules.table().text(key)));
+    }
+    let nobody = |id: &RecordId| !known.people.0.contains_key(id);
+    if let Some(who) = rule.criteria.iter().find_map(|c| if let Test::Is(id) | Test::IsNot(id) = &c.test { Some(id) } else { None }).filter(|id| nobody(id)) {
+        return Some(format!("nobody is `{who}`"));
     }
     if rule.check.is_some() {
         return Some("the sample rolls no checks".to_owned());
@@ -94,35 +117,46 @@ fn refuse(rule: &Rule, rules: &RuleDb, items: &Items) -> Option<String> {
     if !rule.effects.is_empty() && matches!(&rule.concept, Concept::Named(n) if n.as_str().starts_with("option.")) {
         return Some("a choice's effects go on its answer".to_owned());
     }
-    let effect = rule.effects.iter().find(|e| !matches!(e, DialogueEffect::Item { item, .. } if items.0.contains_key(item)))?;
-    Some(format!("no such effect or item: {effect:?}"))
+    if let Some(why) = jobs::refuse(rule, rules.table()) {
+        return Some(why);
+    }
+    let done = |e: &DialogueEffect| match e {
+        DialogueEffect::Item { item, .. } => items.contains_key(item),
+        DialogueEffect::Stage { quest, stage, finish } => known.jobs.has(quest) && (*finish || known.jobs.step(quest, *stage).is_some()),
+        _ => false,
+    };
+    let effect = rule.effects.iter().find(|e| !done(e))?;
+    Some(format!("no such effect, item, job or step of a job: {effect:?}"))
 }
 
-/// What was said, and the facts the lines set.
+/// What was said, the facts the lines set, and the jobs.
 #[derive(Resource)]
 pub struct Story {
-    /// The lines heard under each topic.
-    pub topics: Topics,
+    /// The lines heard under each topic, how far each job is, and what was written about it.
+    pub world: WorldRpg,
     pub memory: DialogueMemory,
+    /// The job the player is told about.
+    pub followed: PlayerQuests,
 }
 
 /// [`Story`] as a save holds it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StorySave {
-    pub topics: Topics,
+    pub world: WorldRpg,
     pub memory: DialogueMemorySave,
+    pub followed: PlayerQuests,
 }
 
 impl Default for Story {
     fn default() -> Self {
-        Self::load(StorySave { topics: Topics::default(), memory: DialogueMemorySave::default() }, DialogueTick(0))
+        Self::load(StorySave::default(), DialogueTick(0))
     }
 }
 
 impl Story {
     #[must_use]
     pub fn save(&self, now: DialogueTick) -> StorySave {
-        StorySave { topics: self.topics.clone(), memory: self.memory.to_save(now) }
+        StorySave { world: self.world.clone(), memory: self.memory.to_save(now), followed: self.followed.clone() }
     }
 
     #[must_use]
@@ -130,7 +164,7 @@ impl Story {
         #[allow(clippy::cast_precision_loss)] // a tick rate
         let mut memory = DialogueMemory::restore(&save.memory, now, MemoryParams::defaults(TICK_HZ as f32));
         memory.bind_player(PlayerId::HOST, PlayerKey(1));
-        Self { topics: save.topics, memory }
+        Self { world: save.world, memory, followed: save.followed }
     }
 }
 
@@ -138,20 +172,22 @@ impl Story {
 struct Says<'a> {
     lines: &'a Lines,
     has: &'a Belongings,
-    memory: &'a DialogueMemory,
+    story: &'a Story,
+    /// How many of each creature lie dead.
+    dead: BTreeMap<&'a RecordId, i64>,
     now: DialogueTick,
 }
 
 impl Says<'_> {
     fn pick(&self, ctx: &ConversationCtx, concept: Concept) -> Option<LineRef> {
-        match self.lines.rules.select(&RuleQuery::new(concept, QueryCtx::from(ctx), self.now), self, self.memory) {
+        match self.lines.rules.select(&RuleQuery::new(concept, QueryCtx::from(ctx), self.now), self, &self.story.memory) {
             Selection::Picked(picks) => picks.into_iter().next()?.response.line,
             Selection::None { .. } => None,
         }
     }
 
     fn env(&self) -> OptionEnv<'_> {
-        OptionEnv::new(&self.lines.rules, self, self.memory, self.now)
+        OptionEnv::new(&self.lines.rules, self, &self.story.memory, self.now)
     }
 }
 
@@ -163,6 +199,8 @@ impl Facts for Says<'_> {
                 let count = p.arg.as_ref().map_or(0, |i| self.has.0.loadout.inventory().count(i));
                 FactValue::Int(i64::try_from(count).unwrap_or(i64::MAX))
             }
+            FactSpec::World(p) if p.head == sym::DEAD => FactValue::Int(p.arg.as_ref().and_then(|c| self.dead.get(c)).copied().unwrap_or(0)),
+            FactSpec::Quest(q) => quest_fact(&self.story.world.quests, q),
             _ => FactValue::Missing,
         }
     }
@@ -187,7 +225,7 @@ impl DialogueRules for Says<'_> {
 
     fn option_set(&self, ctx: &ConversationCtx, _: &RecordId, response: &RecordId) -> Option<RecordId> {
         let idx = self.lines.by_id.get(response)?.0;
-        line_set(&self.lines.rules, Some(idx), &self.lines.rules.rule(idx).concept, QueryCtx::from(ctx), self, self.memory, self.now)
+        line_set(&self.lines.rules, Some(idx), &self.lines.rules.rule(idx).concept, QueryCtx::from(ctx), self, &self.story.memory, self.now)
     }
 }
 
@@ -195,19 +233,77 @@ impl DialogueRules for Says<'_> {
 #[derive(Component)]
 struct Talk(DialogueSession);
 
+/// What the lines ask, and what they change.
 #[derive(SystemParam)]
-struct Host<'w> {
+pub(crate) struct Host<'w, 's> {
     lines: Res<'w, Lines>,
     items: Res<'w, Items>,
     strings: Res<'w, UiLocalizer>,
     tick: Res<'w, InteractionTick>,
+    jobs: Res<'w, Jobs>,
+    creatures: Query<'w, 's, (&'static Placed, &'static Combatant)>,
     has: ResMut<'w, Belongings>,
     story: ResMut<'w, Story>,
 }
 
-impl Host<'_> {
+impl Host<'_, '_> {
     fn says(&self) -> Says<'_> {
-        Says { lines: &self.lines, has: &self.has, memory: &self.story.memory, now: DialogueTick(self.tick.0.0) }
+        let mut dead = BTreeMap::new();
+        for (Placed(_, creature), _) in self.creatures.iter().filter(|(_, c)| c.fighter.dead()) {
+            *dead.entry(creature).or_default() += 1;
+        }
+        Says { lines: &self.lines, has: &self.has, story: &self.story, dead, now: DialogueTick(self.tick.0.0) }
+    }
+
+    /// Whether anything but time and deaths may have changed what the lines answer, since the asking system ran last.
+    pub(crate) fn changed(&self) -> bool {
+        self.story.is_changed() || self.has.is_changed()
+    }
+
+    /// Runs the rules that wait for something ([`jobs::NEXT`]) until none has anything left to do.
+    pub(crate) fn go_on(&mut self) {
+        // Rules that send a job in a circle stop here.
+        for _ in 0..self.lines.rules.len() {
+            let ctx = QueryCtx { player: PlayerId::HOST, speaker: None, speaker_base: None, listener: None };
+            let says = self.says();
+            let query = RuleQuery::new(Concept::Named(RecordId::new(jobs::NEXT)), ctx.clone(), says.now);
+            let picked = self.lines.rules.select(&query, &says, &self.story.memory);
+            let Selection::Picked(picks) = picked else { return };
+            let Some(rule) = picks.first().map(|p| p.rule) else { return };
+            let effects = self.lines.rules.rule(rule).effects.clone();
+            self.remember(rule, ctx);
+            self.carry_out(effects);
+        }
+    }
+
+    fn remember(&mut self, rule: RuleIdx, ctx: QueryCtx) {
+        let fired = RuleFired { rule, ctx, tick: DialogueTick(self.tick.0.0), fact: None };
+        self.story.memory.fire(&self.lines.rules, &fired);
+    }
+
+    fn carry_out(&mut self, effects: Vec<DialogueEffect>) {
+        for effect in effects {
+            let done = match effect {
+                DialogueEffect::Item { item, count } => {
+                    let (holder, pieces) = (Holder::Player(PlayerId::HOST), u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX));
+                    self.has.0.apply(if count < 0 {
+                        RpgCommand::RemoveItem { holder, item, count: pieces }
+                    } else {
+                        RpgCommand::AddItem { holder, item, count: pieces, attrs: Attrs::new() }
+                    })
+                }
+                DialogueEffect::Stage { quest, stage, finish } => {
+                    let words = self.jobs.step(&quest, stage).map(|key| self.words(key));
+                    let change = jobs::stage(&self.story.world.journal, quest, stage, finish, words);
+                    self.story.world.apply(change)
+                }
+                // Refused at the start.
+                _ => continue,
+            };
+            if let Err(e) = done {
+                warn!("dialogue: {e}");
+            }
+        }
     }
 
     fn words(&self, key: &str) -> String {
@@ -245,7 +341,7 @@ impl Host<'_> {
                 DialogueOutput::Line { topic, response, text } => {
                     if self.lines.db.topic(topic).is_some() {
                         let line = HeardLine { source: response.clone(), speaker: view.speaker().to_owned(), text: text.clone() };
-                        self.story.topics.hear(topic.clone(), line);
+                        self.story.world.topics.hear(topic.clone(), line);
                     }
                     if let Some((idx, _)) = self.lines.by_id.get(response).filter(|_| !chosen) {
                         fired.push(*idx);
@@ -257,20 +353,12 @@ impl Host<'_> {
             }
         }
         for rule in fired {
-            let fired = RuleFired { rule, ctx: QueryCtx::from(session.ctx()), tick: DialogueTick(self.tick.0.0), fact: None };
-            self.story.memory.fire(&self.lines.rules, &fired);
+            self.remember(rule, QueryCtx::from(session.ctx()));
         }
-        for effect in effects {
-            let DialogueEffect::Item { item, count } = effect else { continue };
-            let (holder, pieces) = (Holder::Player(PlayerId::HOST), u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX));
-            let change = if count < 0 { RpgCommand::RemoveItem { holder, item, count: pieces } } else { RpgCommand::AddItem { holder, item, count: pieces, attrs: Attrs::new() } };
-            if let Err(e) = self.has.0.apply(change) {
-                warn!("dialogue: {e}");
-            }
-        }
+        self.carry_out(effects);
         let says = self.says();
         let topics: Vec<RecordId> = self.lines.db.topics().map(|(id, _)| id).filter(|t| says.select(&self.lines.db, session.ctx(), t).is_some()).cloned().collect();
-        view.refresh(&self.lines.db, session.state(), &topics, &self.story.topics);
+        view.refresh(&self.lines.db, session.state(), &topics, &self.story.world.topics);
         let labels = OptionLabels::localized(&self.strings.0);
         let needs = |key: FactKey| match self.lines.rules.table().spec(key) {
             Some(FactSpec::Player(p)) => p.arg.as_ref().and_then(|i| self.items.0.get(i)).map(|i| self.words(&i.name)),

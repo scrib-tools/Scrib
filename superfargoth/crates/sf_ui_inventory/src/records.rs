@@ -202,6 +202,9 @@ pub struct VerbRow<V = Verb> {
     pub verb: V,
     /// Fluent key of its word in the legend ("Equip", "Drink").
     pub label: String,
+    /// The on/off tunable that must be on for it to be offered ([`InventoryData::offer`]); none: always.
+    #[serde(default)]
+    pub needs: Option<String>,
 }
 
 /// `inv.category`: a kind of item ([`ItemInfo::category`](crate::ItemInfo::category) names it).
@@ -306,6 +309,14 @@ pub struct InventoryData {
 }
 
 impl InventoryData {
+    /// Takes out the verbs whose switch ([`VerbRow::needs`]) is off.
+    pub fn offer(&mut self, on: impl Fn(&str) -> bool) {
+        for (_, category) in &mut self.categories {
+            category.verbs.retain(|v| v.needs.as_deref().is_none_or(&on));
+            category.more.retain(|v| v.needs.as_deref().is_none_or(&on));
+        }
+    }
+
     /// The rows of `db`, each kind in its order (ties in record-id order).
     #[must_use]
     pub fn from_db(db: &RecordDb) -> Self {

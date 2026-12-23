@@ -1,0 +1,12 @@
+// Which music plays when (`sf.audio.music`, superfargoth/docs/specs/audio.md "Moods"): one record per mood. Of the moods that apply and
+// have a track to play, the one with the highest `priority` plays, in shuffled order. One more mood is one more record; a dev build takes
+// a saved file at once.
+//
+// `folders`: every track in them, a mod's too. `tracks`: single files. `when`: Always, Fighting (somebody fights the player, and
+// `audio.music.battle_hold_s` after) or Dead (the player is). `once`: one track, then the next mood that applies.
+// Fighting and Dead apply while `audio.music.battle` is on.
+[
+  define(kind: "sf.audio.music", id: "explore", value: (folders: ["music/explore"])),
+  define(kind: "sf.audio.music", id: "battle", value: (folders: ["music/battle"], when: Fighting, priority: 10)),
+  define(kind: "sf.audio.music", id: "death", value: (tracks: ["music/special/mw_death.mp3"], when: Dead, priority: 20, once: true)),
+]

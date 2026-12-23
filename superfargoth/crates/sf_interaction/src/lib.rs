@@ -23,7 +23,7 @@
 //!   (first match in record order, budgeted, oldest first, the same result whatever the arrival order).
 //! - [`fire`]: the fire heat core: `step_fire` (heat from burning neighbours with falloff, wind and seeded
 //!   jitter, ignition at the material's `ignite_heat`, fuel then `Charred`, `Wet` takes no heat, rain douses).
-//! - [`impact`]: `impact_damage`, the raw damage of one gated physics contact.
+//! - [`impact`]: `impact_damage`, the raw damage of one gated physics contact; `body_damage`, that of a body on a person.
 //! - [`noise`]: `loudness_m` (material reach x clamped impact speed) and `NoiseMerge` (an object's noise
 //!   within its window heard only when louder, the per-tick cap, loudest first, any arrival order alike).
 //! - [`world_change`]: `WorldChange`, the lasting changes reactions read (kinds as `TagId` rows, pure
@@ -32,6 +32,8 @@
 //!   weapon wear, contents risk), the `Bashed` event and its `bash_seed`.
 //! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
 //!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
+//! - [`link`]: a use of one object that runs a verb on another, as data (`sf.interact.link`), and what waits for a
+//!   target that is not loaded ([`PendingLinks`]).
 //! - [`outcome`]: what a use does, as data (`sf.interact.outcome`): `Outcome` (needs, states, noise, the names the
 //!   host carries out), `Outcomes::resolve` over the bindings' matching.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
@@ -54,11 +56,13 @@ pub mod gesture;
 pub mod impact;
 pub mod index;
 pub mod life;
+pub mod ladder;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
 pub mod npc;
 pub mod object_use;
+pub mod link;
 pub mod outcome;
 pub mod params;
 pub mod performer;
@@ -93,12 +97,14 @@ pub use fire::{
 };
 pub use entrance::{pick_entrance, pick_exit, to_local};
 pub use gesture::{Button, CommitMode, Gesture, GestureInput, GestureMachine, GestureModes, ListMode, POINT_PER_ROW};
-pub use impact::impact_damage;
+pub use impact::{body_damage, impact_damage};
 pub use index::{IndexedSlot, KindTag, PointIndex, SlotUser, compose};
+pub use ladder::{LadderAt, LadderRide};
 pub use light::{
     LIGHT_REST_LIT, LIGHT_REST_UNLIT, LIGHT_STATE_OWNER, LIT, LightChanged, LightDef, LightRefusal, LightState,
     VERB_RELIGHT, VERB_SNUFF,
 };
+pub use link::{Link, LinkData, Links, PENDING_LINKS_OWNER, PendingLink, PendingLinks};
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use outcome::{HostEffects, Need, NoiseMade, Outcome, Outcomes};
 pub use params::InteractParams;
@@ -139,7 +145,11 @@ mod tests_impact;
 #[cfg(test)]
 mod tests_life;
 #[cfg(test)]
+mod tests_ladder;
+#[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_link;
 #[cfg(test)]
 mod tests_measure;
 #[cfg(test)]

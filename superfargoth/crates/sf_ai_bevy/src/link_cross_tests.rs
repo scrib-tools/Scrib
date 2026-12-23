@@ -18,7 +18,7 @@ use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vit
 use sf_combat_bevy::Combatant;
 use sf_anim::{Contact, ContactKind, RootPose, Side};
 use sf_console_bevy::ConsolePlugin;
-use sf_controller::{CollisionBuilder, GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, StaticShape, StaticWorld, SurfaceId};
+use sf_controller::{CollisionBuilder, GroundHit, GroundProbe, Locomotion, MoverMode, MoverParams, ProbeQuery, StaticShape, StaticWorld, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::ActorKey;
 use sf_nav::{AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, BuildConfig, LinkRules, MAX_CLASSES, NavBackend, PolyFlags, QueryFilter, TileInput, TileKey, TraverseEnvelope, TraverseKind};
@@ -182,7 +182,7 @@ fn follow(
     mut bodies: Query<(&mut NavCorridor, &mut ActionCharacter, &ActionBody, Has<Operated>)>,
 ) {
     for (mut nav, mut c, body, operated) in &mut bodies {
-        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false };
+        let b = CorridorBody { position: body.loco.position, params: &body.params, inactive: false, crosses_links: true };
         let out = step_corridor(&b, &mut nav, time.delta_secs(), &settings, &*meshes.0, &mut queries, None);
         if !operated {
             let v = out.map_or(Vec3::ZERO, |i| i.desired_velocity);
@@ -469,4 +469,31 @@ fn a_body_taken_on_a_jump_ends_clear_and_the_edge_is_free() {
     // Who falls into the pit climbs out of it.
     let gap = [block(0.0, 0.0, 8.0, 8.0, 1.0), block(8.0, 0.0, 10.5, 8.0, 0.0), block(10.5, 0.0, 24.0, 8.0, 1.0)];
     taken_everywhere(&gap, &[TraverseKind::Jump, TraverseKind::Mantle], (Vec3::new(4.0, 1.0, 4.0), Vec3::new(14.0, 1.0, 4.0)));
+}
+
+/// A pool under the edge that the navmesh does not know of: a body that swims never stands, and its crossing ends all the same.
+#[test]
+fn a_body_that_drops_into_deep_water_ends_its_crossing_and_frees_the_edge() {
+    let mut app = yard(&ledge(2.5), TraverseKind::Drop);
+    app.add_systems(
+        FixedUpdate,
+        (|mut bodies: Query<&mut ActionBody>| {
+            for mut b in &mut bodies {
+                let depth = 2.0 - WorldPos::ORIGIN.delta_f32(b.loco.position).y;
+                b.loco.mode = if depth > 1.0 { MoverMode::Swim { surface: depth } } else { MoverMode::Ground };
+            }
+        })
+        .before(ActionSystems::Step),
+    );
+    let e = walker(&mut app, 1, Vec3::new(10.0, 2.5, 4.0), Vec3::new(3.0, 0.0, 4.0));
+    let under = |app: &App| app.world().get::<Crossing>(e).is_some_and(Crossing::under_way);
+    assert!((0..600).any(|_| {
+        app.update();
+        under(&app)
+    }));
+    for _ in 0..180 {
+        app.update();
+    }
+    assert!(app.world().get::<ActionBody>(e).unwrap().loco.grounded.is_none(), "it swims");
+    assert!(!app.world().entity(e).contains::<Crossing>() && app.world().resource::<LinkQueue>().0.is_empty(), "at {}", feet(&app, e));
 }

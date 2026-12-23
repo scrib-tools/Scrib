@@ -94,6 +94,22 @@ From XAG 117 and DL/ME practice (R7 §2.2, R8 §1.4):
 - assisted/manual parkour (lives in action.md, listed here with the other comfort options);
 - view choice: first or third person, switchable any time.
 
+### Player view settings (built 2026-12-22)
+
+`sf_camera::player`: tunables `camera.look.mouse_sensitivity`, `.stick_sensitivity` (factors on `camera.look.mouse_rad_per_count` and
+`.stick_rad_per_s`), `camera.look.invert_y`, `camera.fov_deg`. An options row named after one sets it; the host writes them to
+`LookInput` and `ComfortSettings::fov_world`. Mouse counts carry no frame time, a stick does; the sign of up is on the look action, so
+one switch covers every device. (decided by the agents, owner to confirm; source `OpenMW` 5ce1fd46: `openmw_settings_window.layout`,
+`mwinput/mousemanager.cpp`, `controllermanager.cpp`):
+- **Vertical degrees**, 30 to 110, step 1, default 70 (what the game drew before): `OpenMW`'s row and range; a wider screen shows more
+  at the sides, the height stays.
+- **Sensitivity** 0.1x to 5x, step 0.1, default 1x (`OpenMW`'s config comment; its slider starts at 0.2). Mouse and stick apart: `OpenMW` has one.
+- **One invert** for mouse and stick, as `OpenMW`. No horizontal invert.
+- `fov_body` is 59 (was 50 against a `fov_world` of 60 that never reached the lens): the arms keep the size they had at the real 70, at any setting.
+
+One writer of the lens: `CameraSystems::Fov` (`Update`, feature `projection`, on in the workspace) = setting x speed layer
+(`feel::widened`). A zoom or an aim joins there, never on the `Projection`.
+
 ## Verification
 
 - Unit (`sf_camera`): collision push-in never puts the eye inside a static; look limits hold and
@@ -176,7 +192,7 @@ world, dither fade, CAM-1 check); `sf_action` gains the lock target + `LockTimer
 
 `crates/sf_camera_bevy` (deps: `bevy_app/ecs/math/time/transform`, `bevy_enhanced_input`,
 `big_space`, `sf_camera`, `sf_action(_bevy)`, `sf_controller`, `sf_coords`; feature `projection`
-adds `bevy_camera` to write the comfort FOV). Tests: `src/tests.rs` (13, headless, `MinimalPlugins`
+adds `bevy_camera` to write the field of view; on in the workspace). Tests: `src/tests.rs` (13, headless, `MinimalPlugins`
 parts + the action shell on the camera level's statics).
 - **Entities.** A camera entity carries `PlayerCamera { follow, params: CameraParams, settings:
   ComfortSettings, frame_origin, look_limits, limits_entry_yaw, ignore_look }`; `follow` is an

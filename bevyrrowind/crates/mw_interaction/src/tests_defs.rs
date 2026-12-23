@@ -314,6 +314,8 @@ fn params_default_to_the_declarations() {
         [
             "mw.rules.interaction.sit",
             "mw.rules.interaction.snuff",
+            "mw.rules.interaction.move_furniture",
+            "mw.interact.move_wait_s",
             "mw.rules.interaction.break",
             "mw.rules.interaction.break_crate_hp",
             "mw.rules.interaction.break_barrel_hp",

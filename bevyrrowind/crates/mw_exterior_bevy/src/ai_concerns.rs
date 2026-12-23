@@ -1,7 +1,7 @@
 //! Live reload of the concern data (`AI21b`, AIX-3 for world reactions): when records reload in a dev build
 //! (`mw_boot_bevy::RecordsChanged` without errors), the concern kinds, feeds and rules
 //! (`mw_walkers_bevy::reactions::load`: none while `mw.rules.ai.reactions` is off) and the notice drives (`sf_ai_bevy::load_drives`) are rebuilt from
-//! [`LiveRecords`], so a mod row edited on disk changes what NPCs notice and do without a restart. A reload
+//! [`LiveRecords`], as is who may make which move on a navmesh link (`mw_walkers_bevy::moves`), so a mod row edited on disk changes what NPCs notice and do without a restart. A reload
 //! with record errors keeps the tables from before (as the schedules do, [`crate::ai_schedules`]). Concerns
 //! already on the board keep their kind ids (a reload that renames kinds lets them expire).
 
@@ -22,6 +22,7 @@ pub fn reload_concerns(mut commands: Commands, mut changed: MessageReader<Record
     commands.queue(move |world: &mut World| {
         let refused = mw_walkers_bevy::reactions::load(world, db.clone());
         let drives = sf_ai_bevy::load_drives(world, &db);
+        mw_walkers_bevy::moves::load(world, &db);
         info!("ai concerns: rebuilt after {files} ({refused} rows refused, drives {})", if drives { "reloaded" } else { "kept" });
     });
 }

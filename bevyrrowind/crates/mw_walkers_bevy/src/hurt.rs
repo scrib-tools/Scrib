@@ -67,6 +67,8 @@ mod tests {
             damage: Dealt::from_packet(damage),
             buildup: Dealt::default(),
             push: 0.0,
+            raw: 0.0,
+            absorbed: 0.0,
         }
     }
 

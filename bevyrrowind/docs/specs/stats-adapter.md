@@ -87,6 +87,11 @@ Roles: `Health` = health, `Mana` = magicka, `Stamina` = fatigue, `Level`, `Carry
   (misc 0); `levelup.attr.<governing>` += `iLevelUpMajorMultAttribute` / `iLevelUpMinorMultAttribute` /
   `iLevelupMiscMultAttriubte` (sic); `levelup.spec.<spec>` += `iLevelupSpecialization`; usage resets progress to 0
   (trainer and book keep it); jail: -1 except Security and Sneak, no tallies.
+- **Skill books** (`mwworld/actionread.cpp` `executeImp`, `mwmechanics/npcstats.cpp` `hasBeenUsed` / `flagAsUsed`, at
+  `4e718b5`): a book or scroll with a skill raises it by one (source `book`) the first time its page opens, per record id,
+  not per copy; at 100 it is flagged and nothing rises. As built: `mw_rpg_bevy::reading` `teach`; `BooksUsed` is saved
+  in the player's `mw` blob. OpenMW drops ids unknown to the mod list on load; we keep them, so a mod switched off and on
+  again does not teach twice.
 - **Level up** (`mwgui/levelupdialog.cpp` 240-262, `npcstats.cpp` `levelUp` 224-249, `getLevelupAttributeMultiplier`
   258-272): ready at `level.progress` ≥ `iLevelUpTotal`; 3 distinct attribute picks, each + `iLevelUpNNMult` with NN =
   clamp(tally, 0, 10) (1 when the tally is 0 or the GMST is missing), cap 100; then progress -= `iLevelUpTotal` (≥ 0),

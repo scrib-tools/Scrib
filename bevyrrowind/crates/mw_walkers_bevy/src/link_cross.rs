@@ -148,4 +148,4 @@ pub(crate) fn report_links(time: Res<Time>, stats: Option<Res<AiLinkStats>>, mut
 
 #[cfg(test)]
 #[path = "link_cross_tests.rs"]
-mod tests;
+pub(crate) mod tests;

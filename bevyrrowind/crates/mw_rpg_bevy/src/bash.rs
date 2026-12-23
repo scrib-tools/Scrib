@@ -29,7 +29,7 @@ use bevy_log::debug;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerCharacter};
 use mw_interaction::breakable::draw;
 use mw_interaction::{BashParams, BlowFacts, HeldWeapon, RecordClass, bash_rules, blow, fragile, kept_count, spill_draw, wear_points};
-use mw_rpg::{ATTR_HEALTH, MwSlot, item_health};
+use mw_rpg::{MwSlot, item_health};
 use mw_scripts_bevy::ActivePlacements;
 use mw_stats::{MwGmst, attr};
 use sf_character::Readiness;
@@ -37,7 +37,7 @@ use sf_character_bevy::CharacterReadiness;
 use sf_interaction_bevy::sf_interaction::{self, Blow, UserKey};
 use sf_interaction_bevy::{BashBlows, BashSystems, Bashed, InteractionBashRules};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{ActorKey, AttrValue, CharacterRpg, Holder, PlayerId, RpgCommand};
+use sf_rpg::{ActorKey, CharacterRpg, Holder, RpgCommand};
 use sf_stats_bevy::sf_stats::{Cause, CauseKind, StatOp};
 use sf_stats_bevy::{PendingStatEvents, StatRules, StatTick, Stats};
 use tes3::esp::{Alchemy, Container, MiscItem, Weapon};
@@ -45,6 +45,7 @@ use tes3::esp::{Alchemy, Container, MiscItem, Weapon};
 use crate::dialogue::{Rpg, WorldSheets};
 use crate::inventory::{container_store, player_level};
 use crate::stats::MwStats;
+use crate::wear::{ItemBroke, Piece};
 
 /// The host player's claim key (the shell's `PLAYER_USER`).
 pub const PLAYER_USER: UserKey = UserKey::Player(HOST_KEY);
@@ -64,7 +65,7 @@ pub fn add(app: &mut App) {
         Update,
         (sync_rules.run_if(resource_changed::<BashSettings>), refresh_blow).chain().before(BashSystems::Press),
     );
-    app.add_message::<Bashed>().add_systems(FixedUpdate, apply_bashed.after(BashSystems::Land));
+    app.add_message::<Bashed>().add_message::<ItemBroke>().add_systems(FixedUpdate, apply_bashed.after(BashSystems::Land));
 }
 
 /// Binds every `mw.rules.interaction.bash*` tunable to [`BashSettings`].
@@ -224,26 +225,17 @@ fn hurt_player(world: &mut World, b: &sf_interaction::Bashed) -> f32 {
     loss
 }
 
-/// The `CarriedRight` weapon loses [`wear_points`] of `wear`; at 0 it is unequipped. Returns the points.
+/// The `CarriedRight` weapon loses [`wear_points`] of `wear` ([`Piece::wear`]: at 0 it is unequipped). Returns the points.
 fn wear_weapon(world: &mut World, wear: f32) -> i32 {
     let Some(db) = world.get_resource::<MwStats>().map(|s| s.db.clone()) else { return 0 };
     let Some(mut rpg) = world.get_resource_mut::<Rpg>() else { return 0 };
-    let pc = &mut rpg.state.pc;
-    let slot = MwSlot::CarriedRight.id();
-    let (Some(stack), Some(held)) = (pc.loadout.slot(slot), held_weapon(pc, &db)) else { return 0 };
-    let points = wear_points(wear, held.condition);
+    let Some(piece) = Piece::at(&rpg.state.pc, &db, MwSlot::CarriedRight) else { return 0 };
+    let points = wear_points(wear, piece.condition);
     if points == 0 {
         return 0;
     }
-    let left = held.condition - points;
-    let set = RpgCommand::SetStackAttr {
-        holder: Holder::Player(PlayerId::HOST),
-        stack,
-        key: RecordId::new(ATTR_HEALTH),
-        value: Some(AttrValue::Int(i64::from(left))),
-    };
-    if pc.apply(set).is_ok() && left == 0 {
-        let _ = pc.loadout.unequip(slot);
+    if let Some(broke) = piece.wear(&mut rpg.state.pc, points) {
+        world.write_message(broke);
     }
     points
 }

@@ -4,13 +4,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::task::Poll;
 
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_tasks::futures_lite::future;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
-use sf_save_bevy::{Picture, read_picture};
+use sf_save_bevy::{Picture, SaveConfig, SaveStorage, read_picture};
 use sf_ui_screens::{SaveLoadModel, SaveLoadRow, SaveLoadScreen};
 use wgpu_types::{Extent3d, TextureDimension, TextureFormat};
 
@@ -24,8 +25,26 @@ pub(crate) struct SavePicture {
     pub save: u128,
 }
 
+/// One save's picture on its way: read and decoded on the IO pool.
+pub struct PictureRead(Task<Option<Picture>>);
+
+impl PictureRead {
+    pub fn start(storage: &SaveStorage, config: &SaveConfig, path: PathBuf) -> Self {
+        let (fs, limits) = (storage.0.clone(), config.limits);
+        Self(IoTaskPool::get_or_init(TaskPool::new).spawn(async move { read_picture(&*fs, &path, &limits) }))
+    }
+
+    /// The picture once it is read, `None` for a save without one. Not to be asked again after that.
+    pub fn poll(&mut self, images: &mut Assets<Image>) -> Poll<Option<Handle<Image>>> {
+        if !self.0.is_finished() {
+            return Poll::Pending;
+        }
+        Poll::Ready(future::block_on(future::poll_once(&mut self.0)).flatten().map(|p| images.add(image(p))))
+    }
+}
+
 enum Shot {
-    Coming(Task<Option<Picture>>),
+    Coming(PictureRead),
     /// `None`: that save has none.
     Here(Option<Handle<Image>>),
 }
@@ -50,10 +69,7 @@ impl Shots {
         for row in model.rows() {
             let SaveLoadRow::Entry(id) = row else { continue };
             let Some(picture) = listed.get(&id) else { continue };
-            let shot = self.read.entry(picture.clone()).or_insert_with(|| {
-                let (fs, limits, path) = (folder.storage.0.clone(), folder.config.limits, picture.path.clone());
-                Shot::Coming(IoTaskPool::get_or_init(TaskPool::new).spawn(async move { read_picture(&*fs, &path, &limits) }))
-            });
+            let shot = self.read.entry(picture.clone()).or_insert_with(|| Shot::Coming(PictureRead::start(&folder.storage, &folder.config, picture.path.clone())));
             if let (Shot::Here(Some(image)), Some(entry)) = (shot, model.entries.iter_mut().find(|e| e.id == id)) {
                 entry.thumbnail = Some(image.clone());
             }
@@ -78,11 +94,8 @@ pub(crate) fn arrive(mut shots: ResMut<Shots>, images: Option<ResMut<Assets<Imag
     let Shots { listed, read, .. } = &mut *shots;
     for (id, picture) in listed {
         let Some(shot) = read.get_mut(picture) else { continue };
-        let Shot::Coming(task) = shot else { continue };
-        if !task.is_finished() {
-            continue;
-        }
-        let handle = future::block_on(future::poll_once(task)).flatten().map(|p| images.add(image(p)));
+        let Shot::Coming(coming) = shot else { continue };
+        let Poll::Ready(handle) = coming.poll(&mut images) else { continue };
         *shot = Shot::Here(handle.clone());
         if handle.is_none() {
             continue;
