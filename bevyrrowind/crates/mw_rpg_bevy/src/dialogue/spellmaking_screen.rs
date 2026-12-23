@@ -78,3 +78,29 @@ fn refresh(maker: Maker, mut screens: Query<(&UiScreenRoot, &mut ComposeScreen)>
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::{AssetPlugin, MinimalPlugins};
+    use bevy_ecs::schedule::Schedules;
+
+    use super::*;
+
+    /// The game registers every dialogue system, whatever is switched off: an order that closes a circle would stop it at
+    /// launch. The other tests here run a few of them only.
+    #[test]
+    fn the_whole_dialogue_registers_without_a_circle() {
+        let db = crate::effects::test_records::spell_db(&[]);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy_input::InputPlugin));
+        crate::dialogue::add(&mut app, Some(db.clone()), None, None);
+        crate::stats::add(&mut app, Some(db));
+        assert!(app.world().contains_resource::<Rpg>(), "the dialogue is on");
+        app.finish();
+        let mut update = app.world_mut().resource_mut::<Schedules>().remove(Update).expect("the game's frame");
+        update.initialize(app.world_mut()).expect("no circle");
+        // The check sees one: the screen's systems the other way round.
+        update.add_systems((|| {}).after(ScreenSystems::Sync).before(open));
+        assert!(update.initialize(app.world_mut()).is_err());
+    }
+}
