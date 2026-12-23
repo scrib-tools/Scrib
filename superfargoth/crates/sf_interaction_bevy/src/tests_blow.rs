@@ -129,6 +129,31 @@ fn what_stands_behind_beside_or_under_a_lid_is_not_met_low() {
     assert_eq!(health(&app, POT), 12.0);
 }
 
+/// What is gathered once for a blow is only what lies near it, and what flies on meets what was too far then.
+#[test]
+fn a_blow_gathers_what_is_near_it_and_a_long_flight_gathers_anew() {
+    const FAR: f32 = 60.0;
+    let mut app = with_crate();
+    register_of(&mut app, POT, 2.0, None);
+    let pot = body(&mut app, BodyDesc::fixed(at(Vec3::new(3.0, 0.5, FAR)), ShapeRef::Sphere(0.3), Layer::STATIC));
+    place(&mut app, POT, pot);
+    frame(&mut app, 1);
+    let (physics, streaming) = (app.world().resource::<Physics>(), app.world().resource::<PhysicsStreaming>());
+    let ws = crate::tests_impact::ws();
+    let ray = |z: f32| (WorldPos::ORIGIN.offset(Vec3::new(3.0, 0.5, z)), Vec3::Z * 2.0);
+    let blow = |z| Blow { id: BlowId { by: 9, nr: 1, part: 0 }, amount: 8.0, kind: CLUB, culprit: WHO, rays: vec![ray(z)], radius: 0.05, way: BlowWay::Flight };
+    let bodies = [CRATE, POT].map(|p| (streaming.body(&ws, p).expect("placed"), p));
+    let near = gather(&blow(0.0), ray(0.0).0, 1.6, physics.world(&ws).expect("a world"), bodies.into_iter());
+    assert_eq!(near.into_values().collect::<Vec<_>>(), [CRATE]);
+    let mut z = 0.0;
+    while z < FAR {
+        app.world_mut().write_message(blow(z));
+        frame(&mut app, 1);
+        z += 2.0;
+    }
+    assert!(!live(&app, POT) && health(&app, CRATE) == 15.0);
+}
+
 #[test]
 fn what_flies_is_spent_on_the_first_object() {
     let mut app = with_crate();

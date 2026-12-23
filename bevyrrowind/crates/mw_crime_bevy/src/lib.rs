@@ -18,6 +18,8 @@
 //!   (`mw_crime::is_lifted`), the evidence chests (`stolen_goods`, never free) and the game day.
 //! - **Takes** ([`forward_takes`]): `mw_rpg_bevy`'s `ItemsTaken` becomes the host's `ItemTaken`,
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
+//! - **Breaks** ([`forward_breaks`]): `mw_rpg_bevy`'s [`Broke`] becomes the host's `ObjectBroken`, worth the object and the
+//!   pieces lost in it (valued as a take): vandalism when it was someone's. A record without a value (a crate) counts nothing.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
 //!   into `Rpg::stolen_vet` whenever a ledger changes; the trade path asks it at Accept.
 //! - **Confiscation** ([`confiscate_vetoed`], LW-WIRE2): a deal the trade host vetoed with the
@@ -62,6 +64,7 @@ use mw_rpg_bevy::item_drop::LooseMark;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_rpg::StolenVet;
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
+use mw_rpg_bevy::breakable::Broke;
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use mw_rpg_bevy::inventory_ui::OpenContainer;
 use sf_action_bevy::ActionBody;
@@ -69,7 +72,7 @@ use sf_coords::WorldPos;
 use sf_crime::{CONFISCATE_LABEL, Confiscated, Lot, Owner, OwnerKey, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
+    ItemTaken, LockSkillUsed, ObjectBroken, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
     take_verdict,
 };
 use sf_ids::PlayerId;
@@ -241,11 +244,12 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .init_resource::<LastExterior>()
         .init_resource::<MwStolenMode>()
         .add_message::<ItemsTaken>()
+        .add_message::<Broke>()
         .add_message::<SaleVetoed>()
         .add_systems(Update, sync_view.before(ActivationSystems::Gates))
         .add_systems(
             FixedUpdate,
-            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
+            (sync_view, locks::sync_lock_rules, locks::sync_lock_tools, forward_takes, forward_breaks, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
         .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses, locks::apply_tool_wear).after(CrimeHostSystems::Apply))
         .add_systems(
@@ -404,9 +408,23 @@ pub fn say_owned(
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ItemTaken>) {
     for t in taken.read() {
-        let currency = is_gold(t.item.as_str());
-        let value = if currency { 1 } else { mw_rpg::trade_item(&records.0, &t.item).map_or(0, |i| i.value) };
+        let (value, currency) = piece_value(&records.0, &t.item);
         out.write(ItemTaken { player: t.player, from: taken_from(t.from), item: t.item.clone(), count: t.count, value, currency });
+    }
+}
+
+/// What one piece of `item` is worth, and whether it is money.
+fn piece_value(db: &RecordDb, item: &RecordId) -> (i32, bool) {
+    if is_gold(item.as_str()) { (1, true) } else { (mw_rpg::trade_item(db, item).map_or(0, |i| i.value), false) }
+}
+
+/// [`Broke`] into the host's `ObjectBroken` (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn forward_breaks(mut broken: MessageReader<Broke>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ObjectBroken>) {
+    for b in broken.read() {
+        let worth = |(item, n): &(RecordId, u32)| piece_value(&records.0, item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
+        let value = b.lost.iter().map(worth).fold(0, i32::saturating_add);
+        out.write(ObjectBroken { object: b.placement, culprit: b.culprit, value });
     }
 }
 

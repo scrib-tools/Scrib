@@ -256,6 +256,26 @@ fn forcing_and_spells_file_offences_for_the_acting_player_only() {
     assert!(law(&app, STRONGBOX).lock.is_some_and(|l| !l.locked && l.level == 15));
 }
 
+/// An owned object broken by a player is one vandalism, worth what was destroyed; nobody's, an actor's break and what is the
+/// player's own are none.
+#[test]
+fn breaking_what_is_owned_is_vandalism_worth_what_was_destroyed() {
+    const MINE: PlacementId = PlacementId(901);
+    let mut app = app();
+    let _ = take_seen(&mut app);
+    let own = ObjectLaw { ownership: owned(Owner::Actor(ActorKey::player(PlayerKey(2)))), ..ObjectLaw::default() };
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(MINE, own);
+    let by = |culprit, object| ObjectBroken { object, culprit, value: 40 };
+    let me = UserKey::Player(PlayerKey(2));
+    for b in [by(me, STRONGBOX), by(UserKey::Actor(NPC), STRONGBOX), by(me, PlacementId(900)), by(me, MINE)] {
+        app.world_mut().write_message(b);
+    }
+    tick(&mut app);
+    tick(&mut app);
+    let filed: Vec<_> = take_seen(&mut app).offences.into_iter().map(|o| (o.offender, o.kind, o.subject, o.arg, o.faction)).collect();
+    assert_eq!(filed, [(p1(), rid("crime.vandalism"), Some(STRONGBOX), 40, Some(rid("guild")))]);
+}
+
 fn sell_cup(player: PlayerId) -> TradeLine {
     TradeLine {
         side: Side::Sell,

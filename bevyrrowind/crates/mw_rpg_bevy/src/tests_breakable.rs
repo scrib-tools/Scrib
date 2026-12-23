@@ -120,6 +120,27 @@ fn a_removing_break_takes_a_live_container_out_once() {
     assert_eq!(deactivated.load(Ordering::Relaxed), 1);
 }
 
+/// Who broke what is told once, with what is gone for good; a break nobody did is not told.
+#[test]
+fn a_break_by_somebody_is_told_once_with_what_was_lost() {
+    use crate::breakable::Broke;
+    let mut app = spill_app();
+    let me = sf_interaction::UserKey::Player(mw_game_core::player::HOST_KEY);
+    let mut b = broke(CRATE, true);
+    (b.0.culprit, b.0.overkill) = (Some(me), 2.5);
+    for _ in 0..2 {
+        app.world_mut().write_message(b);
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    app.world_mut().write_message(broke(FAR_CRATE, true));
+    app.world_mut().run_schedule(FixedUpdate);
+    let told: Vec<Broke> = app.world_mut().resource_mut::<Messages<Broke>>().drain().collect();
+    let [Broke { placement: CRATE, culprit, lost }] = told.as_slice() else { panic!("{told:?}") };
+    assert_eq!(*culprit, me);
+    assert_eq!(lost[0], (RecordId::new("contain_crate_01"), 1));
+    assert!(lost.contains(&(RecordId::new("misc_bottle"), 9)) && lost.iter().all(|(i, _)| i.as_str() != "gold_001"), "{lost:?}");
+}
+
 #[test]
 fn an_unloaded_placement_break_removes_it_from_the_overlay_only() {
     let (mut app, deactivated, root, _) = app();

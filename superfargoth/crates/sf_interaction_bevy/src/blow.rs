@@ -10,6 +10,8 @@
 //! - **Once**: a [`BlowId`] damages one object once, however many ticks it overlaps it. A swing may meet several objects, what flies only one.
 //! - **Out**: [`PropDamage`] with the raw amount and the blow's kind ([`crate::DestructionRules`] scales it by the material), and a
 //!   [`BlowLanded`] where the rules let the blow do something, for what it looks and sounds like.
+//! - **Cost**: what is registered is gone through once per blow, for what lies near it ([`Met::near`]); each tick then asks only those.
+//!   Without a blow nothing runs.
 //! - Only registered destructibles: a swing at a locked door is no bash.
 
 use std::collections::BTreeMap;
@@ -80,6 +82,26 @@ pub const BLOW_LAYERS: Layer = Layer::STATIC.union(Layer::TERRAIN).union(Layer::
 const REMEMBER_TICKS: u64 = 600;
 // tunables: const (broad phase: an object's middle is at most this far off its pose and the way)
 const BROAD_M: f32 = 4.0;
+/// How far a blow goes on before what is near it is gathered anew (a swing never does, what flies now and then).
+// tunables: const (broad phase, no effect on what is met)
+const GATHER_M: f32 = 8.0;
+
+/// What is known of one blow.
+#[derive(Default)]
+struct Met {
+    /// The last tick it had a way.
+    seen: u64,
+    hit: Vec<PlacementId>,
+    /// The bodies of the registered destructibles around where it was then.
+    near: Option<(WorldPos, BTreeMap<BodyId, PlacementId>)>,
+}
+
+/// The bodies of the registered destructibles that `b` can meet before it has gone [`GATHER_M`] on.
+fn gather(b: &Blow, at: WorldPos, low: f32, world: &PhysicsWorld, bodies: impl Iterator<Item = (BodyId, PlacementId)>) -> BTreeMap<BodyId, PlacementId> {
+    let reach = b.rays.iter().map(|(from, way)| at.delta_f32(*from).length() + way.length()).fold(0.0, f32::max);
+    let far = reach + b.radius + low.max(0.0) + BROAD_M + GATHER_M;
+    bodies.filter(|(body, _)| world.pose(*body).is_some_and(|p| at.delta_f32(p.pos).length() < far)).collect()
+}
 
 pub(crate) fn build(app: &mut bevy_app::App) {
     app.add_message::<Blow>()
@@ -91,10 +113,10 @@ pub(crate) fn build(app: &mut bevy_app::App) {
         .add_systems(bevy_app::FixedUpdate, meet.in_set(BlowSystems).run_if(on_message::<Blow>));
 }
 
-/// The bodies of the tick's registered destructibles.
+/// The bodies of the registered destructibles near a blow.
 struct Targets<'a> {
     world: &'a PhysicsWorld,
-    placements: BTreeMap<BodyId, PlacementId>,
+    placements: &'a BTreeMap<BodyId, PlacementId>,
 }
 
 impl Targets<'_> {
@@ -110,7 +132,7 @@ impl Targets<'_> {
         let reach = Vec2::new(way.x, way.z).length();
         let Some(ahead) = Vec3::new(way.x, 0.0, way.z).try_normalize().filter(|_| low > 0.0) else { return Vec::new() };
         let mut out = Vec::new();
-        for (&body, &placement) in &self.placements {
+        for (&body, &placement) in self.placements {
             let near = |p: WorldTransform| from.delta_f32(p.pos).length() < reach + low + BROAD_M;
             let Some(pose) = self.world.pose(body).filter(|p| near(*p)) else { continue };
             let Some((lo, hi)) = self.world.local_bounds(body) else { continue };
@@ -144,32 +166,39 @@ fn meet(
     (physics, streaming): (Res<Physics>, Res<PhysicsStreaming>),
     (registry, rules): (Res<Destructibles>, Res<DestructionRules>),
     (tick, settings): (Res<InteractionTick>, Res<InteractionSettings>),
-    mut done: Local<BTreeMap<BlowId, (u64, Vec<PlacementId>)>>,
+    mut done: Local<BTreeMap<BlowId, Met>>,
     mut damage: MessageWriter<PropDamage>,
     mut landed: MessageWriter<BlowLanded>,
 ) {
     let now = tick.0.0;
-    done.retain(|_, (seen, _)| now.wrapping_sub(*seen) < REMEMBER_TICKS);
+    done.retain(|_, met| now.wrapping_sub(met.seen) < REMEMBER_TICKS);
     let Some((ws, world)) = physics.worlds.active().and_then(|ws| Some((ws, physics.world(ws)?))) else { return };
-    let placements: BTreeMap<BodyId, PlacementId> =
-        registry.iter().filter(|(_, d)| !d.gone).filter_map(|(p, _)| Some((streaming.body(ws, p)?, p))).collect();
-    if placements.is_empty() {
-        blows.clear();
-        return;
-    }
-    let targets = Targets { world, placements };
+    let low = settings.0.blow_low_m;
+    let stands = |p: PlacementId| registry.get(p).is_some_and(|d| !d.gone);
     for b in blows.read() {
-        let (seen, hit) = done.entry(b.id).or_default();
+        let Some(&(start, _)) = b.rays.first() else { continue };
+        let Met { seen, hit, near } = done.entry(b.id).or_default();
         *seen = now;
+        let (_, placements) = match near.take() {
+            Some(n) if n.0.delta_f32(start).length() < GATHER_M => near.insert(n),
+            _ => {
+                let bodies = registry.iter().filter(|(_, d)| !d.gone).filter_map(|(p, _)| Some((streaming.body(ws, p)?, p)));
+                near.insert((start, gather(b, start, low, world, bodies)))
+            }
+        };
+        if placements.is_empty() {
+            continue;
+        }
+        let targets = Targets { world, placements };
         for &(from, way) in &b.rays {
             let mut met: Vec<_> = targets.first(from, way, b.radius).map(|(p, at)| (p, at, way)).into_iter().collect();
             match b.way {
-                BlowWay::Swing => met.extend(targets.below(from, way, b.radius, settings.0.blow_low_m)),
+                BlowWay::Swing => met.extend(targets.below(from, way, b.radius, low)),
                 BlowWay::Flight if !hit.is_empty() => break,
                 BlowWay::Flight => {}
             }
             for (placement, at, way) in met {
-                if hit.contains(&placement) {
+                if hit.contains(&placement) || !stands(placement) {
                     continue;
                 }
                 hit.push(placement);

@@ -213,7 +213,8 @@ noise: crime emits it, `sf_crime_bevy`, crime-locks.md).
   overkill (owner: a vaporised crate leaves little). A locked breakable breaks like any other, lock included.
 - **Crime**: taking a spilled owned item is theft as today (items keep their owner). Breaking an owned object in view
   is the new **vandalism** offence (owner 2026-11-11): crime's row (MWR1), `arg` = the value destroyed (object and
-  lost contents), bounty like theft.
+  lost contents), bounty like theft. Built 2026-12-23 (C14): `Broke` -> `ObjectBroken` -> `OffenceAttempted`, once per break.
+  A record without a value (a crate) counts nothing itself; the bounty's least is 1.
 - **Doors and locks are bashed open, never destroyed** (IN37): the adapter turns Strength and weapon (or fists) into
   the blow force; crime settles `hp`, `Broken` and the offence.
 - **Scripts**: anything with an `OnActivate` or `OnDeath`-like script, or named by any script (`mw_script` index) other

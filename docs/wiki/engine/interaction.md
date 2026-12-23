@@ -93,7 +93,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Blows (C14).** `sf_combat_bevy/src/swing_path.rs` tells every open blade row's way (`BladeSwept`); `mw_rpg_bevy/src/prop_blows.rs`
   makes it a `Blow` (weapon record's damage, else fists; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
   `sf_interaction_bevy/src/blow.rs` casts it, also down to what stands low before the fighter (`interact.blow.low_m`), and writes one
-  `PropDamage` per blow and object plus `BlowLanded` (no reader yet). An arrow or a throw is one `Flight` blow along its way
+  `PropDamage` per blow and object plus `BlowLanded` (no reader yet). It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
   (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`.
 - **Breaking out.** `mw_rpg_bevy/src/breakable.rs` (IN38b2) on each removing `Destroyed` after `Release`:
   `remove_broken` -> `ActivePlacements::remove_live` (`mw_scripts_bevy/src/lib.rs`: hooks, overlay removal, the
@@ -106,6 +106,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   **Kept** (`missed`): what players put in (`RpgState::put_in`, noted by `move_stack`, saved as `mw/put_in`), what scripts, a dialogue
   line's item condition or its own script name (`mw_interaction_bevy` `is_named`), records made in play and stacks with a property of
   their own lose no piece and get no reset stamp; only condition wears. Money found in there stays ordinary loot.
+  **Told**: `Broke` (culprit, what is gone for good) once per break somebody did; `mw_crime_bevy` `forward_breaks` values it,
+  `sf_crime_bevy` `file_broken` files one vandalism if a player broke what was someone's.
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
 - **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's
