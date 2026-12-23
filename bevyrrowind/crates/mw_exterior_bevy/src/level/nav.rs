@@ -31,7 +31,7 @@ use sf_world::{Placement, PlacementClass, WorldspaceId};
 
 use mw_bake::nav::{GROUND, HUMANOID, REGION, REGION_ORIGIN, areas, classes, linked_classes};
 use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
-use sf_tunables_bevy::{SetBy, Tunables};
+use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
 
 /// The virtual input file the tiles record: the level geometry's digest.
 pub const GEOMETRY: &str = "level/nav-geometry";
@@ -213,10 +213,9 @@ pub struct LevelNavClasses(pub Vec<BuildConfig>);
 /// Call before [`add`].
 pub fn with_links(app: &mut App, vfs: &sf_vfs::Vfs, sets: &[OverrideSet]) {
     let mut t = Tunables::default();
-    for def in sf_nav_bake::links::TUNABLES {
-        app.world_mut().get_resource_or_init::<Tunables>().0.register_any(*def).expect("a valid tunable");
-        t.0.register_any(*def).expect("a valid tunable");
-    }
+    t.0.register_all(sf_nav_bake::links::TUNABLES).expect("valid tunables");
+    // The walkers' plugin registers them too, before or after.
+    app.register_tunables(sf_nav_bake::links::TUNABLES);
     for s in sets {
         // A name of another crate is refused here and judged by the run's own check.
         let _ = apply_overrides(&mut t.0, &s.overrides, SetBy::CommandLine, Some(&s.origin));
@@ -332,7 +331,10 @@ mod tests {
         let vfs = sf_vfs::Vfs::builder().mount(rules.with(sf_action::TRAVERSAL_RULES_PATH, sf_action::TRAVERSAL_RULES.as_str())).build();
         let links = |sets: &[OverrideSet]| {
             let mut app = App::new();
+            // The game registers the same tunables with its walkers (BG-480: every level stopped at its start).
+            app.register_tunables(mw_walkers_bevy::nav::LINK_BAKE_TUNABLES);
             with_links(&mut app, &vfs, sets);
+            app.register_tunables(mw_walkers_bevy::nav::LINK_BAKE_TUNABLES);
             let built_with = app.world().resource::<LevelNavClasses>().0.clone();
             let dir = tempfile::tempdir().unwrap();
             let nav = build_with(&level, &[], &WorldspaceId::new("level/links"), Store::open(dir.path()).unwrap(), built_with).unwrap();

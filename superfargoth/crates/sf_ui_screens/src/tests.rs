@@ -358,6 +358,19 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
     assert!(kinds.iter().any(|c| c.contains("notice")), "{kinds:?}");
 }
 
+/// What the host tells beside the talk is a line of the log, in its words and the notice look.
+#[test]
+fn dialogue_draws_a_hosts_notice() {
+    let mut ui = Ui::new();
+    let root = open_dialogue(&mut ui);
+    ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.notice("Two lamps for you.");
+    ui.frames(2);
+    let entries: Vec<_> = dialogue(&ui, root).1.entries().collect();
+    assert_eq!(entries.len(), 2, "after the greeting");
+    assert_eq!(ui.text_of(entries[1].1), "Two lamps for you.");
+    assert!(ui.class_of(entries[1].1).contains("notice"));
+}
+
 #[test]
 fn dialogue_gamepad_focus_and_link_cursor() {
     let mut ui = Ui::new();
@@ -1756,6 +1769,7 @@ fn saves(mode: SaveLoadMode) -> SaveLoadModel {
         mode,
         entries: vec![SaveEntryView::new("000004-manual", 4, "Tower"), old, quick],
         can_delete: true,
+        pictures: true,
         new_name: "Save 8".into(),
     }
 }
@@ -1812,6 +1826,21 @@ fn saveload_shows_a_picture_when_it_comes() {
     assert_eq!(pictures(&ui, &ids[0]), [image]);
     assert!(ids[1..].iter().all(|id| pictures(&ui, id).is_empty()));
     assert_eq!(saveload(&ui, root).0.focus(), focus);
+}
+
+/// Without pictures a row starts with its text; the switch redraws an open list.
+#[test]
+fn saveload_keeps_no_room_for_pictures_it_does_not_show() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, SaveLoadModel { pictures: false, ..saves(SaveLoadMode::Save) });
+    let ids: Vec<String> = saves(SaveLoadMode::Save).entries.into_iter().map(|e| e.id).collect();
+    let parts_of = |ui: &Ui| ids.iter().map(|id| ui.world().get::<Children>(saveload(ui, root).1.row(&entry(id)).unwrap()).unwrap().len()).collect::<Vec<_>>();
+    assert_eq!(parts_of(&ui), [2; 3], "the text and the kind");
+    for (on, parts) in [(true, 3), (false, 2)] {
+        ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap().model.pictures = on;
+        ui.frames(2);
+        assert_eq!(parts_of(&ui), [parts; 3]);
+    }
 }
 
 #[test]
@@ -1971,6 +2000,27 @@ fn saveload_confirm_loads_saves_and_asks_before_overwriting() {
         Display::None
     );
     assert_eq!(ui.focus(), parts.row(&entry("000007-quick")), "focus back");
+}
+
+/// A save written over moves to the top of the list: the focus goes with it, and never lands on the save that takes its row.
+#[test]
+fn saveload_keeps_the_same_save_focused_when_the_list_is_filled_again() {
+    let mut ui = saves_ui();
+    let root = open_saveload(&mut ui, saves(SaveLoadMode::Save));
+    // New, "000007-quick", "000004-manual", "000001-manual".
+    for _ in 0..3 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000001-manual")));
+    let mut screen = ui.world_mut().get_mut::<SaveLoadScreen>(root).unwrap();
+    screen.model.entries.iter_mut().find(|e| e.id == "000001-manual").unwrap().order = 9;
+    ui.frames(2);
+    let (screen, parts) = saveload(&ui, root);
+    assert_eq!(screen.selected(), Some(&entry("000001-manual")));
+    assert_eq!(ui.focus(), parts.row(&entry("000001-manual")));
+    // Its row is the second now: one up is New, one down the next newest.
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(saveload(&ui, root).0.selected(), Some(&entry("000007-quick")));
 }
 
 #[test]
@@ -2644,6 +2694,9 @@ mod options_footer;
 /// Staged options rows: Apply, Revert, the keep-or-revert countdown.
 #[path = "tests_options_apply.rs"]
 mod options_apply;
+
+#[path = "tests_stock_words.rs"]
+mod stock_words;
 
 /// A preset driver's choice (levels plus `custom`): steps cycle the levels and skip `custom`,
 /// wrapping; from `custom` right goes to the first level, left to the last; a choice of only

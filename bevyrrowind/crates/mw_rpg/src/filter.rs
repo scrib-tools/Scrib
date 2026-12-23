@@ -167,7 +167,12 @@ impl<'a> MwDialogueRules<'a> {
 
     /// Macro expansion for `ctx` (responses and journal entries).
     pub fn expand(&self, ctx: &ConversationCtx, text: &str) -> String {
-        expand(text, &Macros { rules: self, ctx })
+        expand(text, &Macros { rules: self, ctx, spoken: true })
+    }
+
+    /// Macro expansion of a text nobody says, for `ctx`'s player ([`Macro::unspoken`]).
+    pub fn expand_unspoken(&self, ctx: &ConversationCtx, text: &str) -> String {
+        expand(text, &Macros { rules: self, ctx, spoken: false })
     }
 
     /// Every check except disposition.
@@ -417,11 +422,13 @@ impl DialogueRules for MwDialogueRules<'_> {
 struct Macros<'r, 'a> {
     rules: &'r MwDialogueRules<'a>,
     ctx: &'r ConversationCtx,
+    spoken: bool,
 }
 
 impl MacroSource for Macros<'_, '_> {
     fn macro_value(&self, which: Macro) -> String {
-        self.rules.macro_value(self.ctx, which)
+        let which = if self.spoken { Some(which) } else { which.unspoken() };
+        which.map(|w| self.rules.macro_value(self.ctx, w)).unwrap_or_default()
     }
 
     fn global(&self, id: &str) -> Option<GlobalNumber> {

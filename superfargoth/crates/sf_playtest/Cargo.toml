@@ -1,0 +1,23 @@
+[package]
+name = "sf_playtest"
+description = "Bevy-free half of the test player (playtest.md): playthrough and skill files, the runner that steps through them, the log two runs are compared by, and how `fight` decides"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+glam.workspace = true
+ron.workspace = true
+serde.workspace = true
+# What a person's hands do (`ActionClass`, `ViewDir`, `LockRequest`), ticks and character ids.
+sf_action.workspace = true
+# `roll`, the seeded dice the foes use too.
+sf_combat.workspace = true
+# Playthroughs and skills are read through it, so a mod's file wins.
+sf_vfs.workspace = true
+
+[lints]
+workspace = true

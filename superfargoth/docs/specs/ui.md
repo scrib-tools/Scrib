@@ -350,7 +350,7 @@ theme. `parley` picks the font per letter cluster: the style's families, then th
 ### Stock screens (`sf_ui_screens`, U3-U4, 2026-10-22 to 10-25)
 
 Widget kit (parts carry `Name` + `UiPart` + `UiClass`; buttons, panels, value bars, `ScreenColors`,
-`ScreenLabels`) and `KeyedChildren` (keyed reconciliation of view-model rows into child entities). Screens:
+`ScreenLabels`, whose words come from Fluent by the table in `stock_words.rs`) and `KeyedChildren` (keyed reconciliation of view-model rows into child entities). Screens:
 dialogue, journal ([journal-ui.md](journal-ui.md)), inventory (virtual icon grid, drag and drop, split
 dialog, compare tooltips; `InventoryEvent` intents), keybinds, HUD (value bars, compass slot, crosshair, use
 prompt). A game spawns a `UiScreenRoot` with the screen's component and pushes its id; screens whose

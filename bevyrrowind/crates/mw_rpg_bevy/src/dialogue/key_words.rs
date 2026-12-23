@@ -1,4 +1,4 @@
-//! The keys a script's text names (`Press ^ActionJournal to use your journal`): the player's own binding for the device in
+//! The keys a script's message or a book names (`Press ^ActionJournal to use your journal`): the player's own binding for the device in
 //! hand, as the HUD prompt shows it. Morrowind's action words map to our actions here; a word without one, or whose
 //! action has no input on that device (the journal on a pad), stays as the plain word.
 
@@ -7,7 +7,8 @@ use bevy_ecs::system::SystemParam;
 use mw_controls_bevy::Control;
 use sf_ui_bevy::{GamepadFamily, InputMode, UiKeymap};
 
-/// The original's action words (`OpenMW` `Interpreter::fixDefinesReal`), lower case without `action`.
+/// The original's action words (`OpenMW` `5ce1fd46` `components/interpreter/defines.cpp` `sActionBindings`), lower case
+/// without `action`. Its `use` is the swing (`sUse`), ours the interaction.
 // content: code (the text format's own words)
 fn bound(word: &str) -> Option<Control> {
     Some(match word {
@@ -16,6 +17,10 @@ fn bound(word: &str) -> Option<Control> {
         "back" => Control::MoveBack,
         "slideleft" => Control::MoveLeft,
         "slideright" => Control::MoveRight,
+        "jump" => Control::Jump,
+        "crouch" => Control::Sneak,
+        "run" => Control::Sprint,
+        "use" => Control::Attack,
         "readyitem" => Control::ReadyWeapon,
         "readymagic" => Control::Cast,
         "nextspell" => Control::NextSpell,
@@ -26,7 +31,7 @@ fn bound(word: &str) -> Option<Control> {
 }
 
 #[derive(SystemParam)]
-pub(super) struct KeyWords<'w> {
+pub(crate) struct KeyWords<'w> {
     keymap: Option<Res<'w, UiKeymap>>,
     mode: Option<Res<'w, InputMode>>,
     family: Option<Res<'w, GamepadFamily>>,

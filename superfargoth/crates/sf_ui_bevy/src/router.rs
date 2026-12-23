@@ -204,7 +204,8 @@ pub struct UiSeenOpen;
 
 /// Closing a screen despawns its root (and, Bevy's despawn being recursive, its tree): every
 /// [`UiScreenRoot`] once seen open whose screen is no longer on the stack, except roots
-/// marked [`UiKeepWhenClosed`]. Runs before [`hide_covered_roots`] in the same pass, so the
+/// marked [`UiKeepWhenClosed`]. A root never seen open goes too when its screen closed since the last
+/// pass: it opened and closed within one frame, and would stay drawn for good (BG-153). Runs before [`hide_covered_roots`] in the same pass, so the
 /// closed root goes and the root it uncovers shows in one frame.
 pub(crate) fn despawn_closed_roots(
     mut commands: Commands,
@@ -216,12 +217,12 @@ pub(crate) fn despawn_closed_roots(
     if *seen == Some(stack.0.version()) && added.is_empty() {
         return;
     }
-    *seen = Some(stack.0.version());
+    let since = seen.replace(stack.0.version()).unwrap_or(0);
     for (entity, root, was_open) in &roots {
         let open = stack.0.is_open(root.0.as_str());
         if open && !was_open {
             commands.entity(entity).insert(UiSeenOpen);
-        } else if !open && was_open {
+        } else if !open && (was_open || stack.0.closed_since(root.0.as_str(), since)) {
             commands.entity(entity).despawn();
         }
     }

@@ -95,7 +95,7 @@ stable ids (`PlacementId`, spawn ids, `RecordId`, `PlayerKey`, mod ids) and posi
 | `sf/clock` | `sf_sky` | `SkyClock` days and time scale, sim tick |
 | `sf/weather` | `sf_weather`, `sf_wind`, `sf_surface` | `WeatherState { seed, overrides }`, `WindState`, `SurfaceSave` (v2, surface weather W1; v1 migrates with none) |
 | `sf/records` | `sf_records` | the **runtime record overlay**: records created in play (spells, potions, enchantments: Bethesda's "created objects") under a `save:` id namespace, and runtime patches to existing records as (kind, id, field path, `Value`), the same ops mods use |
-| `sf/overlay` | `sf_world` | `PlacementOverlay`: removed, moved and spawned placements, per-system state blobs, spawn counter |
+| `sf/overlay` | `sf_world` | `PlacementOverlay`: removed, moved, spawned and hidden placements, per-system state blobs, spawn counter |
 | `sf/rpg` | `sf_rpg` | `WorldRpg`: quests, journal, known topics |
 | `sf/ai` | `sf_ai` (registered by `sections::ai`) | `AiSave`: per actor, the directive stack (v1; schedule, tier-0 and activity state join by version steps, ai.md "Saves") |
 | `sf/quests` | `sf_rpg::tracked` (registered by `sections::quests`) | `PlayerQuests` by `PlayerKey`: the quest each player follows, or that they stopped (v1; none written when nobody chose, an older save loads with none) |
@@ -390,9 +390,10 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
 - **Registry** keys specs by owner (or any) and **family** (name before the first `/`: `character`,
   `script`); gaps in steps are refused. **Rotation**: `Auto` + `GuestLeft` keep 3, `Quick` 2, `Exit` 1,
   `Manual` never (overwrite via `SaveTarget::Path` keeps `.bak`); the kind is the meta's, not the file name's, so a
-  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded.
+  manual save written over an automatic row stays; nothing rotates unless the directory sync succeeded. The label and
+  F9 read the same kind (`SlotEntry::reason`; the file name's only for an unreadable save).
 - **Newest**: inside a world the highest `sequence` (an unreadable save: its file number, never below its own `.bak`), so a
-  clock set back cannot bring an old save forward. Every write, an overwrite too, takes the folder's next number. Dates only
+  clock set back cannot bring an old save forward; the save lists show that order. Every write, an overwrite too, takes the folder's next number. Dates only
   compare worlds, each raised to those before it in its world; one the clock has not reached yet decides only between
   saves that have no better date.
 - **Plugin**: one exclusive system in `Last` (a tick boundary) polls jobs, applies a finished load, then
@@ -453,12 +454,16 @@ Full log and measurements: [archive](archive/save-history.md#as-built-s1-s2).
 
 - Game side `mw_saves_bevy::menu` lists the world folder (`SlotDir::list`) into `sf_ui_screens` `SaveLoadModel` (a
   fresh run's Load lists every world) and maps its choices to `SaveRequest` (`Slot` Manual / `Path`) and `LoadRequest`;
-  delete removes the file and its `.bak`; a closed `SaveGate` refuses with a notice. Fields and the default name port
+  delete removes the file and its `.bak`, unless that is another save (`sf_save::delete`, 2026-12-22); a closed `SaveGate` refuses with a notice. Fields and the default name port
   OpenMW `savegamedialog.cpp`. No name field in `sf/meta` (v2 + a v1 decoder + request plumbing): a save is titled
   by `location_label`, which the game now fills (`SaveDisplay`). Test: `mw_exterior_bevy` pause_menu tests.
 - **Place title (2026-12-22)**: `location_label` is the player's cell as OpenMW's `mPlayerCellName` names it
   (`World::getCellName`, `apps/openmw/mwworld/worldimp.cpp` at 4e718b50): the interior or named exterior cell, else the
   region, else `sDefaultCellname`. Recomputed only when the cell changes (`mw_saves_bevy/src/menu.rs` `display`).
+
+- **Damage in the list (2026-12-22)**: the list reads heads only, so each file is then read whole and checked on the IO
+  pool (`mw_saves_bevy/src/checks.rs`, `sf_save::is_damaged`: what a load needs, hashes and decompression; not the sections'
+  contents). One file at a time: a save being written shares the pool, and only one file is in memory. Never a write.
 
 ## As built (a damaged save never dead-ends, 2026-12-22)
 

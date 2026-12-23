@@ -3,8 +3,8 @@
 //!
 //! - **Ask** ([`ReadOpen`]): an approved use of a book in the world on its primary use or `read` ([`request_reads`];
 //!   `take` still picks it up, `inventory.rs`), or Use on one in the bag (`item_use.rs`).
-//! - **Text**: the record's, with the dialogue macros expanded for the reader (`%PCName`; nobody speaks, so the speaker's
-//!   are empty), then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
+//! - **Text**: the record's, with the text macros expanded for the reader (`%PCName`; nobody speaks, so `%Name` is the
+//!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
 //! - **Images**: the first path of `image_candidates` the VFS has, from the UI content source.
 //! - **Take** (a book in the world only): the same [`TakeRequest`] as a plain take, so theft and quest hooks see it.
 //! - **Teach** (`teach`): the first time a character opens a text whose record names a skill, that skill rises by one
@@ -40,6 +40,7 @@ use sf_vfs::VfsPath;
 use sf_world::PlacementId;
 use tes3::esp::{Book, BookType};
 
+use crate::dialogue::key_words::KeyWords;
 use crate::dialogue::{DialogueSheets, Rpg};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
 use crate::stats::MwStats;
@@ -162,6 +163,7 @@ fn open_text(
     records: Res<ItemRecords>,
     rpg: Res<Rpg>,
     sheets: DialogueSheets,
+    keys: KeyWords,
     localizer: Option<Res<UiLocalizer>>,
     focus: Option<Res<PlayerFocus>>,
     mut labels: ResMut<ReaderLabels>,
@@ -184,7 +186,7 @@ fn open_text(
             close: word("reading-close", "Close"),
         };
     }
-    let text = rpg.text_for(PlayerId::HOST, &record.text, &sheets);
+    let text = keys.expand(&rpg.text_for(PlayerId::HOST, &record.text, &sheets));
     let reader = reader(record, &text, ask.from);
     let paper = if record.data.book_type == BookType::Scroll { "sf-reading-scroll" } else { "sf-reading-book" };
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });

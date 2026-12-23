@@ -21,8 +21,8 @@ use crate::{
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LegendShown(pub bool);
 
-/// The legend's own words (Fluent ids `legend-*`); the others are the screens' labels.
-#[derive(Clone, Debug)]
+/// The legend's own words; the others are the screens' labels.
+#[derive(Resource, Clone, Debug)]
 pub struct LegendLabels {
     pub select: String,
     pub previous: String,
@@ -56,8 +56,7 @@ pub(crate) struct Screens<'w, 's> {
 }
 
 /// The list of the screen on `root`; empty for one that gives none.
-fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels) -> Words {
-    let l = &labels.legend;
+fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendLabels) -> Words {
     let mut out = Words::new();
     let mut say = |live: bool, action, word: &str| {
         if live {
@@ -142,7 +141,7 @@ pub(crate) fn sync_legend(
     mut commands: Commands,
     shown: Res<LegendShown>,
     colors: Res<ScreenColors>,
-    labels: Res<ScreenLabels>,
+    (labels, own): (Res<ScreenLabels>, Res<LegendLabels>),
     stack: Res<ScreenStackRes>,
     pad: Pad,
     screens: Screens,
@@ -181,7 +180,7 @@ pub(crate) fn sync_legend(
     let glyph = crate::carry::glyphs(pad.keymap.as_deref(), pad.mode.as_deref(), pad.family.as_deref());
     let mut words: Vec<(String, String)> = Vec::new();
     if let Some(target) = target {
-        let list = roots.iter().filter(|(_, r)| r.0 == target.id).flat_map(|(root, _)| legend_of(root, &screens, &labels));
+        let list = roots.iter().filter(|(_, r)| r.0 == target.id).flat_map(|(root, _)| legend_of(root, &screens, &labels, &own));
         words = list.map(|(action, word)| (glyph(action), word)).filter(|(glyph, _)| !glyph.is_empty()).collect();
         let over = GlobalZIndex(screen_z(target.layer, stack.0.layer(target.layer).len()));
         z.set_if_neq(over);

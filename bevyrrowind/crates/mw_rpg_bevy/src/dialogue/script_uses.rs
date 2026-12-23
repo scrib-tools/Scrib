@@ -1,5 +1,6 @@
 //! The player's uses of scripted objects: `MWScript`'s `OnActivate`, `Activate` and `ShowRestMenu` in the game
-//! (scripting-adapter.md DQ-6, DQ-8; the rules: [`mw_rpg::ActivationFlags`]).
+//! (scripting-adapter.md DQ-6, DQ-8; the rules: [`mw_rpg::ActivationFlags`]). [`ScriptUses`] keeps the talks scripts ask
+//! for too (`ForceGreeting`, DQ-9; opened by [`super::talk_requests`]).
 //!
 //! 1. **Press.** In [`ActivationSystems::Handlers`], before locks and ownership judge it, a use by the player whose
 //!    object's script takes its uses over leaves the pipeline and waits for that script ([`GlobalScripts`]).
@@ -13,22 +14,38 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_log::debug;
 use mw_interaction::activation::{Classic, ROWS};
 use mw_rpg::UseVerb;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, PendingUses, ScriptActivate};
+use sf_rpg::ActorKey;
 use sf_script_bevy::PLAYER;
 use sf_script_bevy::sf_script::Handle;
 
 use super::{GlobalScripts, Rpg};
 
-/// What the scripts of the last ticks asked for, until its systems send it. Not saved.
+/// What the scripts of the last ticks asked for, until its systems send it. Only `greetings` is saved.
 #[derive(Debug, Default)]
 pub(crate) struct ScriptUses {
     /// `Activate`: placement and the verb the player used.
     pub(super) activations: Vec<(u128, UseVerb)>,
     /// `ShowRestMenu`: on a bed or not.
     pub(crate) rest: Option<bool>,
+    /// `ForceGreeting`: who waits to talk to the player, in the order asked, each once. Their talk's end takes them out
+    /// too.
+    pub(super) greetings: Vec<ActorKey>,
+}
+
+impl ScriptUses {
+    /// `who` wants to talk (`None`: the script named nobody); a script asks every tick until it stops itself.
+    pub(super) fn ask_greeting(&mut self, who: Option<ActorKey>) {
+        match who {
+            Some(who) if self.greetings.contains(&who) => {}
+            Some(who) => self.greetings.push(who),
+            None => debug!("result scripts: a forced greeting names nobody"),
+        }
+    }
 }
 
 pub(super) fn add(app: &mut App) {

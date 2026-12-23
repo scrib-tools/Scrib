@@ -22,9 +22,17 @@ pub const PRESET_KIND: &str = "ui.preset";
 pub const SETTING_KIND: &str = "ui.setting";
 /// Setting presets (graphics Low..Ultra); `ui.preset` is the layout preset.
 pub const SETTING_PRESET_KIND: &str = "ui.setting_preset";
+pub const OPTION_PAGE_KIND: &str = "ui.option_page";
+
+/// Registers only `ui.option_page`: for a game that takes the pages' order from its mods and builds its settings itself
+/// ([`crate::UiRegistry::set_option_pages`]).
+pub fn register_option_page_kind(db: &mut RecordDb) -> Result<(), RecordError> {
+    db.register_serde::<OptionPageDef>(OPTION_PAGE_KIND)
+}
 
 /// Registers every UI kind as a serde kind. Call once before loading mods.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
+    register_option_page_kind(db)?;
     db.register_serde::<ScreenDef>(SCREEN_KIND)?;
     db.register_serde::<SlotContribution>(SLOT_KIND)?;
     db.register_serde::<ColumnDef>(COLUMN_KIND)?;
@@ -251,6 +259,14 @@ impl PresetDef {
             ),
         ]
     }
+}
+
+/// `ui.option_page`: where a page of the options screen stands among its tabs. The record id is the page's id
+/// ([`SettingDef::page`]); a page without settings is never shown, one without a record comes after those that have one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionPageDef {
+    /// Lower first; ties keep the order the pages first appear in.
+    pub order: i32,
 }
 
 /// `ui.setting`: a setting the framework renders (MCM equivalent).

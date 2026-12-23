@@ -62,6 +62,10 @@ dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
 dialogue-persuasion-odds = [{ $percent }%] { $label }
 dialogue-subtitle = { $name }: { $text }
+dialogue-item-added = { $item } has been added to your inventory.
+dialogue-item-added-many = { $count } { $item } have been added to your inventory.
+dialogue-item-removed = { $item } has been removed from your inventory.
+dialogue-item-removed-many = { $count } { $item } have been removed from your inventory.
 journal-day = { $date } { $month } (Day { $day })
 journal-track = Track this quest
 journal-untrack = Stop tracking
@@ -145,6 +149,10 @@ set-window-mode = Window Mode
 set-window-mode-borderless = Borderless
 set-window-mode-windowed = Windowed
 set-window-mode-desc = Borderless fills the monitor. Windowed plays in a window you can move and resize.
+set-monitor = Monitor
+set-monitor-auto = Automatic
+set-monitor-desc = The monitor the game is shown on. Automatic leaves that to the system, and stands in for a monitor that is not connected.
+set-monitor-single = Only one monitor is connected.
 set-resolution = Window Size
 set-resolution-auto = Automatic
 set-resolution-desc = The size of the window, in pixels. Automatic picks one that suits the monitor, and stands in for a size that does not fit it.
@@ -303,6 +311,10 @@ saves-name-unread = { $kind } { $n }
 saves-fell-back-damaged = Your newest save is damaged: { $name }. Loaded instead: { $instead }.
 saves-fell-back-newer = Your newest save was made by a newer version of the game: { $name }. Loaded instead: { $instead }.
 saves-fell-back-other = Your newest save can't be loaded: { $name }. Loaded instead: { $instead }.
+saves-fell-back-more = { $n ->
+    [one] One more save between them can't be loaded either.
+   *[other] { $n } more saves between them can't be loaded either.
+}
 saves-none = There is no save to load.
 saves-no-quick = There is no quicksave to load.
 saves-none-loads = None of your saves can be loaded. The newest is { $name }. Nothing was deleted.
@@ -369,7 +381,7 @@ main-menu-load = Load Game
 main-menu-options = Options
 main-menu-quit = Quit
 
-## Pause menu (sf_ui_screens pause_menu.rs; mw_exterior_bevy pause_menu.rs localizes these):
+## Pause menu (sf_ui_screens pause_menu.rs):
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
 pause-level-up = Level up
@@ -420,9 +432,10 @@ leave-went-unsaved = Your game was not saved when you left.
 ## After a crash (mw_exterior_bevy crash_report.rs)
 crash-report-found = The game stopped unexpectedly last time. A report is at { $path }
 
-## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
+## Death screen (sf_ui_screens death_screen.rs).
 death-title = You have died
 death-load-recent = Load the most recent save
+death-respawn = Come back
 death-choose-save = Choose a save
 
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
@@ -748,3 +761,97 @@ legend-previous = Previous
 legend-next = Next
 legend-zoom-in = Zoom in
 legend-zoom-out = Zoom out
+
+# The fixed words of the engine's screens (sf_ui_screens stock_words.rs has each one's id; those not here are with their
+# screen above).
+dialogue-goodbye = Goodbye
+dialogue-journal-updated = Your journal has been updated.
+journal-tab-journal = Journal
+journal-tab-quests = Quests
+journal-tab-topics = Topics
+journal-quests-active = Active
+journal-quests-finished = Finished
+journal-quests-all = All
+book-prev = <
+book-next = >
+keybinds-press = Press an input...
+keybinds-conflict = { $input } is also bound to { $action }.
+keybinds-swap = Swap
+keybinds-unbind = Unbind the other
+keybinds-keep-both = Keep both
+keybinds-cancel = Cancel
+keybinds-reset = Reset
+keybinds-reset-all = Reset all
+keybinds-hold = Hold
+keybinds-toggle = Toggle
+keybinds-unbound = -
+keybinds-kbm = Keyboard / mouse
+keybinds-gamepad = Gamepad
+inventory-split = Split stack
+inventory-split-ok = OK
+inventory-money = Gold
+container-take-all = Take all
+container-take-count = How many?
+container-inventory = Inventory
+saveload-save-title = Save game
+saveload-load-title = Load game
+saveload-save = Save
+saveload-load = Load
+saveload-delete = Delete
+saveload-back = Back
+saveload-yes = Yes
+saveload-new = New save
+saveload-empty = No saves yet.
+saveload-damaged = Unreadable
+saveload-confirm-overwrite = Overwrite "{ $name }"?
+saveload-confirm-delete = Delete "{ $name }"? This cannot be undone.
+pause-title = Paused
+pause-resume = Resume
+pause-save = Save game
+pause-load = Load game
+pause-options = Options
+pause-quit = Quit
+pause-no = No
+main-confirm-quit = Quit the game?
+options-keybinds = Key bindings
+options-on = On
+options-off = Off
+options-reset-page = Reset page
+options-confirm-reset-page = Reset the settings on this page to their defaults?
+service-item = Item
+service-count = Count
+service-price = Price
+trade-buying = Buying
+trade-selling = Selling
+trade-not-traded = not traded
+trade-all-staged = on the bar
+trade-buy-total = Buy
+trade-sell-total = Sell
+service-your-gold = Your gold
+trade-merchant-gold = Merchant
+trade-unlimited = plenty
+trade-you-pay = You pay { $n }
+trade-you-receive = You receive { $n }
+trade-even = Even trade
+trade-gold-after = Gold after: { $n }
+trade-reset = Reset
+trade-accept = Accept
+service-cancel = Cancel
+trade-how-many = How many?
+trade-not-enough-gold = Not enough gold.
+trade-merchant-cant-afford = The merchant can't afford that.
+trade-haggle-refused = The merchant refuses your offer.
+service-refused = The merchant won't do that.
+trade-deal-done = Deal done.
+service-confirm-buy = Buy { $entry } for { $price }?
+service-bought = { $entry } bought for { $price }.
+service-too-expensive = Too expensive
+service-hours = { $n } h
+service-empty = Nothing on offer.
+service-close = Close
+
+# What saving and loading say when they are done (mw_saves_bevy lib.rs).
+saves-done-quick = Quicksaved
+saves-done = Saved
+saves-failed = Save failed: { $error }
+saves-loaded = Loaded

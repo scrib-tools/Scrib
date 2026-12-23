@@ -311,7 +311,7 @@ struct Shown {
 
 /// A running move's phase as an opponent reads it, and the tick its first hit lands (startup only). Only a blade is a swing to
 /// guard or dodge: a draw, and its loose until the shot leaves, reads as a cast, and after that as recovery.
-fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
+pub fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
     let Some(spec) = spec else { return (TargetPhase::Idle, None) };
     let t = state.clock.elapsed;
     let ticks = |c: ClockTime| c.0 / ClockTime::TICK.0;
@@ -428,7 +428,8 @@ fn fight(
     let TokenLedger { book, requests, releases } = &mut *ledger;
     for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher, shot_line) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
-        // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
+        // Engaged with someone = hostile (others near it pay stamina to sprint). Whoever engaged it clears it when the fight is over: a
+        // moment without a target is no end.
         if engage.target.is_some() && !combatant.fighter.hostile {
             combatant.fighter.hostile = true;
         }

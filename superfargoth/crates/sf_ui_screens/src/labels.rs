@@ -1,5 +1,5 @@
-//! Fixed strings of the stock screens, already localized by the app (Fluent ids in the
-//! comments; English fallbacks here).
+//! Fixed strings of the stock screens: the English when no mod words them. Their Fluent ids are the table in
+//! `stock_words.rs`; a new field needs its row there.
 
 use bevy_ecs::prelude::*;
 
@@ -153,8 +153,6 @@ pub struct ScreenLabels {
     /// question after Apply and its yes (its no is `options-revert`).
     pub confirm_keep: String,
     pub keep: String,
-    /// The button legend's own words (`legend-*`).
-    pub legend: crate::legend::LegendLabels,
 }
 
 impl Default for ScreenLabels {
@@ -254,7 +252,6 @@ impl Default for ScreenLabels {
             confirm_leave: s("You have changes that are not applied. Leave without them?"),
             confirm_keep: s("Keep these settings? Reverting in {seconds} s"),
             keep: s("Keep"),
-            legend: crate::legend::LegendLabels::default(),
         }
     }
 }

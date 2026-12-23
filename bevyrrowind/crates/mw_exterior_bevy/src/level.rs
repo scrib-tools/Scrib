@@ -26,7 +26,7 @@ use mw_player_bevy::{FocusBodies, FocusBody};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Resolved};
+use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Mover, Movers, Resolved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody};
@@ -458,6 +458,7 @@ fn spawn(
     aims: Option<ResMut<FocusBodies>>,
     mut interaction: Option<ResMut<InteractionData>>,
     mut doors: Option<ResMut<DoorBodies>>,
+    mut movers: Option<ResMut<Movers>>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -510,6 +511,7 @@ fn spawn(
         let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
         // One whose def is a door's: its body and its mesh follow the leaf (`sf_interaction_bevy::door_body`).
         let swings = points.iter().find(|p| p.index == i).filter(|p| interaction.as_deref_mut().is_some_and(|data| is_door(data, p)));
+        let mut hit = None;
         let mut leaf = swings.map(|_| DoorBody::streamed(ws.clone(), pose));
         if object.collide
             && let Some(physics) = physics.as_deref_mut()
@@ -522,6 +524,7 @@ fn spawn(
                     *leaf = DoorBody::owned(ws.clone(), pose, id);
                 }
                 list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                hit = Some(id);
                 fixed.push(id);
                 bodies += 1;
             }
@@ -540,6 +543,10 @@ fn spawn(
             doors.insert(p.placement, leaf);
             let origin = at.offset(-transform.translation);
             spawned.insert(DoorPivot { worldspace: ws.clone(), id: p.placement, origin, doorway: middle(&data) });
+        } else if let (Some(p), Some(movers)) = (points.iter().find(|p| p.index == i), movers.as_deref_mut()) {
+            // One with a def: it moves as its record says (`sf_interaction_bevy::motion`), now or after a live reload.
+            let mover = Mover::new(spawned.id(), transform);
+            movers.insert(p.placement, if let Some(id) = hit { mover.with_body(ws.clone(), pose, id) } else { mover });
         } else {
             // Level geometry: world statics for the lamp shadows (a lab that animates one marks
             // it movable, `shadow_lab::animate_movers`).

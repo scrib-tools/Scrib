@@ -422,6 +422,13 @@ impl ObjectLocals {
         moved.or_else(|| self.refs.refs.get(&placement).map(|r| (&r.cell, r.pos)))
     }
 
+    /// Is `placement` in the script-active region: at `moved`, where play put it, else at its [`Self::place`]? Before the
+    /// region is known every place is.
+    pub(super) fn in_region(&self, placement: u128, moved: Option<&RegionCell>) -> bool {
+        let cell = moved.or_else(|| self.place(placement).map(|(cell, _)| cell));
+        cell.is_some_and(|cell| self.region.as_ref().is_none_or(|(centre, radius)| cell.within(centre, *radius)))
+    }
+
     /// Rule 7: the placement base `base` (lower-cased) names (type docs); `None`: no indexed
     /// reference has that base.
     pub(super) fn resolve(&self, base: &str) -> Option<u128> {
@@ -451,6 +458,16 @@ impl ObjectLocals {
         let &(slot, ty) = declared.get(script)?.get(name)?;
         let value = self.values.get(&key).and_then(|v| v.locals.get(slot)).copied().unwrap_or(0.0);
         Some((ty, value as f32))
+    }
+
+    /// A carried `item`'s stack `key` addressed before its instance's first tick (picked up and used in one menu): its
+    /// locals read 0 until then, [`LocalScripts::sync_stacks`] starts the instance before it takes the writes.
+    pub(super) fn meet_stack(&mut self, key: LocalKey, item: &RecordId) {
+        if !self.values.contains_key(&key)
+            && let Some(script) = self.refs.item_script(item.as_str())
+        {
+            self.values.insert(key, ObjectValues { script: script.to_owned(), live: true, locals: Vec::new() });
+        }
     }
 
     /// Writes `key.name`, converted to its type, and queues it; `false`: its script declares no

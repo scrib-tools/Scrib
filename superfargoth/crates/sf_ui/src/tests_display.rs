@@ -23,6 +23,7 @@ fn sizes() -> WindowSizes {
 fn borderless() -> DisplayChoice {
     DisplayChoice {
         mode: DisplayMode::Borderless,
+        monitor: None,
         size: WindowSize::Auto,
         vsync: true,
     }
@@ -31,8 +32,24 @@ fn borderless() -> DisplayChoice {
 fn windowed(size: PixelSize) -> DisplayChoice {
     DisplayChoice {
         mode: DisplayMode::Windowed,
+        monitor: None,
         size: WindowSize::Fixed(size),
         vsync: true,
+    }
+}
+
+/// The only monitor, the window on it; `None`: no monitor is known yet.
+fn one(size: Option<PixelSize>) -> Monitors {
+    Monitors::new(size.map(|size| monitor(1, Some("one"), 0, size)))
+}
+
+fn monitor(key: u64, name: Option<&str>, x: i32, size: PixelSize) -> ConnectedMonitor {
+    ConnectedMonitor {
+        key,
+        name: name.map(str::to_owned),
+        position: (x, 0),
+        size,
+        primary: key == 1,
     }
 }
 
@@ -50,6 +67,7 @@ const FULL_SCREEN: PresentWindow = PresentWindow {
 };
 const NOTHING: WindowChange = WindowChange {
     mode: None,
+    monitor: None,
     size: None,
     vsync: None,
 };
@@ -144,7 +162,7 @@ fn display_a_size_too_big_for_the_monitor_is_automatic() {
 fn display_leaving_borderless_sets_the_mode_first_and_the_size_a_step_later() {
     let (mut plan, mut window) = (DisplayPlan::default(), FULL_SCREEN);
     let mut step = |choice, window: &mut PresentWindow, monitor| {
-        let change = plan.step(choice, *window, monitor, &sizes());
+        let change = plan.step(&choice, *window, &one(monitor), None, &sizes());
         apply(window, change);
         change
     };
@@ -195,17 +213,20 @@ fn display_the_size_waits_for_the_monitor_and_the_players_own_size_stays() {
         vsync: true,
     };
     let choice = windowed(QHD);
-    assert_eq!(plan.step(choice, window, None, &sizes()), NOTHING);
-    let change = plan.step(choice, window, Some(FULL_HD), &sizes());
+    assert_eq!(
+        plan.step(&choice, window, &one(None), None, &sizes()),
+        NOTHING
+    );
+    let change = plan.step(&choice, window, &one(Some(FULL_HD)), None, &sizes());
     assert_eq!(change.size, Some((1280, 720)), "saved on a bigger monitor");
     // Dragged by the player; only vsync changes.
     window.size = (1111, 777);
     let free = DisplayChoice {
         vsync: false,
-        ..choice
+        ..choice.clone()
     };
     assert_eq!(
-        plan.step(free, window, Some(FULL_HD), &sizes()),
+        plan.step(&free, window, &one(Some(FULL_HD)), None, &sizes()),
         WindowChange {
             vsync: Some(false),
             ..NOTHING
@@ -216,7 +237,7 @@ fn display_the_size_waits_for_the_monitor_and_the_players_own_size_stays() {
 #[test]
 fn display_a_lost_monitor_shrinks_only_a_window_too_big_for_the_next() {
     let choice = windowed((1920, 1080));
-    let mut plan = DisplayPlan::following(choice);
+    let mut plan = DisplayPlan::following(choice.clone());
     let mut window = PresentWindow {
         mode: DisplayMode::Windowed,
         size: (1700, 1000),
@@ -224,20 +245,24 @@ fn display_a_lost_monitor_shrinks_only_a_window_too_big_for_the_next() {
     };
     plan.monitor_lost();
     assert_eq!(
-        plan.step(choice, window, Some(FULL_HD), &sizes()),
+        plan.step(&choice, window, &one(Some(FULL_HD)), None, &sizes()),
         NOTHING,
         "it fits, at the player's own size"
     );
     window.size = QHD;
     assert_eq!(
-        plan.step(choice, window, Some(FULL_HD), &sizes()),
+        plan.step(&choice, window, &one(Some(FULL_HD)), None, &sizes()),
         NOTHING,
         "dragged between monitors: left alone"
     );
     plan.monitor_lost();
-    assert_eq!(plan.step(choice, window, None, &sizes()), NOTHING);
     assert_eq!(
-        plan.step(choice, window, Some(FULL_HD), &sizes()).size,
+        plan.step(&choice, window, &one(None), None, &sizes()),
+        NOTHING
+    );
+    assert_eq!(
+        plan.step(&choice, window, &one(Some(FULL_HD)), None, &sizes())
+            .size,
         Some((1280, 720))
     );
 }
@@ -250,12 +275,147 @@ fn display_a_run_with_its_own_window_ignores_the_saved_choice_until_it_changes()
         ..FULL_SCREEN
     };
     assert_eq!(
-        plan.step(windowed((1600, 900)), window, Some(QHD), &sizes()),
+        plan.step(
+            &windowed((1600, 900)),
+            window,
+            &one(Some(QHD)),
+            None,
+            &sizes()
+        ),
         NOTHING
     );
     assert_eq!(
-        plan.step(windowed((1280, 720)), window, Some(QHD), &sizes())
-            .mode,
+        plan.step(
+            &windowed((1280, 720)),
+            window,
+            &one(Some(QHD)),
+            None,
+            &sizes()
+        )
+        .mode,
         Some(DisplayMode::Windowed)
     );
+}
+
+fn ids(monitors: &Monitors, in_force: Option<&str>) -> Vec<(String, String)> {
+    let options = monitors.options(in_force).into_iter();
+    options.map(|o| (o.id, o.label)).collect()
+}
+
+fn pair(id: &str, label: &str) -> (String, String) {
+    (id.to_owned(), label.to_owned())
+}
+
+/// Listed in another order after a restart, the same monitors have the same ids.
+#[test]
+fn display_two_monitors_of_one_name_are_told_apart_by_their_place() {
+    let left = || monitor(7, Some("Twin"), -1920, FULL_HD);
+    let right = || monitor(1, Some("Twin"), 0, QHD);
+    let wall = || monitor(3, Some(r"\\.\DISPLAY3"), 2560, FULL_HD);
+    let want = [
+        pair("Twin", "Twin (1920 x 1080)"),
+        pair("Twin #2", "Twin #2 (2560 x 1440)"),
+        pair(r"\\.\DISPLAY3", "DISPLAY3 (1920 x 1080)"),
+    ];
+    assert_eq!(ids(&Monitors::new([right(), wall(), left()]), None), want);
+    assert_eq!(ids(&Monitors::new([left(), right(), wall()]), None), want);
+    let nameless = Monitors::new([monitor(2, None, 9, QHD), monitor(1, None, 0, FULL_HD)]);
+    assert_eq!(ids(&nameless, None)[1], pair("#2", "#2 (2560 x 1440)"));
+    let away = ids(&Monitors::new([left()]), Some("Twin #2"));
+    assert_eq!(away[1], pair("Twin #2", "Twin #2"), "away, still chosen");
+}
+
+/// The system answers later than it is asked: the window counts as on its way until then.
+#[test]
+fn display_the_window_goes_to_the_chosen_monitor_first_and_gets_its_size_there() {
+    let sizes = sizes();
+    let both = Monitors::new([
+        monitor(1, Some("desk"), 0, FULL_HD),
+        monitor(2, Some("tv"), 1920, (3840, 2160)),
+    ]);
+    let chosen = |monitor: Option<&str>| DisplayChoice {
+        monitor: monitor.map(str::to_owned),
+        size: WindowSize::Auto,
+        ..windowed(FULL_HD)
+    };
+    let mut window = PresentWindow {
+        mode: DisplayMode::Windowed,
+        size: (1280, 720),
+        vsync: true,
+    };
+    let mut plan = DisplayPlan::default();
+    let on = |plan: &DisplayPlan, says| plan.monitor(&both, says).unwrap().monitor.key;
+    let mut step = |plan: &mut DisplayPlan, choice: &DisplayChoice, says| {
+        let change = plan.step(choice, window, &both, says, &sizes);
+        apply(&mut window, change);
+        change
+    };
+    assert_eq!(step(&mut plan, &chosen(None), Some(1)), NOTHING, "it fits");
+    let to = |key| WindowChange {
+        monitor: Some(key),
+        ..NOTHING
+    };
+    assert_eq!(step(&mut plan, &chosen(Some("tv")), Some(1)), to(2));
+    assert_eq!(on(&plan, Some(1)), 2, "on its way");
+    let there = step(&mut plan, &chosen(Some("tv")), Some(1));
+    let big = Some((1920, 1080));
+    assert_eq!(
+        there,
+        WindowChange { size: big, ..to(2) },
+        "of the monitor it goes to"
+    );
+    assert_eq!(step(&mut plan, &chosen(Some("tv")), Some(2)), NOTHING);
+    // Dragged back by the player: left there, and the page is about that monitor.
+    assert_eq!(step(&mut plan, &chosen(Some("tv")), Some(1)), NOTHING);
+    assert_eq!(on(&plan, Some(1)), 1);
+    // Borderless covers the chosen one. Back in a window the system may put it elsewhere, so it is sent again.
+    let full = DisplayChoice {
+        mode: DisplayMode::Borderless,
+        ..chosen(Some("tv"))
+    };
+    let mode = |mode| WindowChange {
+        mode: Some(mode),
+        ..NOTHING
+    };
+    let covers = step(&mut plan, &full, Some(1));
+    assert_eq!(
+        covers,
+        WindowChange {
+            monitor: Some(2),
+            ..mode(DisplayMode::Borderless)
+        }
+    );
+    assert_eq!(step(&mut plan, &full, Some(2)), NOTHING);
+    assert_eq!(
+        step(&mut plan, &chosen(Some("tv")), Some(2)),
+        mode(DisplayMode::Windowed)
+    );
+    assert_eq!(step(&mut plan, &chosen(Some("tv")), Some(1)), to(2));
+    // Automatic again: back where it was before a monitor was chosen.
+    assert_eq!(step(&mut plan, &chosen(None), Some(2)), to(1));
+}
+
+/// Unplugged before the window got there: it is centred where it is, not on a monitor that is gone.
+#[test]
+fn display_a_monitor_lost_on_the_way_there_is_forgotten() {
+    let sizes = sizes();
+    let desk = || monitor(1, Some("desk"), 0, FULL_HD);
+    let both = Monitors::new([desk(), monitor(2, Some("tv"), 1920, QHD)]);
+    let choice = |size, monitor: &str| DisplayChoice {
+        monitor: Some(monitor.to_owned()),
+        ..windowed(size)
+    };
+    let window = PresentWindow {
+        mode: DisplayMode::Windowed,
+        size: (1600, 900),
+        vsync: true,
+    };
+    let mut plan = DisplayPlan::following(choice((1600, 900), "auto"));
+    let sent = plan.step(&choice((1600, 900), "tv"), window, &both, Some(1), &sizes);
+    assert_eq!(sent.monitor, Some(2));
+    let left = Monitors::new([desk()]);
+    let wanted = choice((1280, 720), "tv");
+    let change = plan.step(&wanted, window, &left, Some(1), &sizes);
+    let size = Some((1280, 720));
+    assert_eq!(change, WindowChange { size, ..NOTHING });
 }

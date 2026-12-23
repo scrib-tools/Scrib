@@ -607,7 +607,7 @@ impl Baker {
             return Ok(Prep::Override(path, fp));
         }
         let mut plan = PlanCx::default();
-        step.plan(&key.subject, &mut plan)?;
+        contained(key, || step.plan(&key.subject, &mut plan))?;
         Ok(Prep::Plan(plan))
     }
 
@@ -685,7 +685,7 @@ impl Baker {
 
         let started = Instant::now();
         let mut cx = RunCx { baker: self, chain, planned: &plan.inputs, dynamic: BTreeMap::new() };
-        let bytes = step.run(&key.subject, &mut cx)?;
+        let bytes = contained(key, || step.run(&key.subject, &mut cx))?;
         let dynamic: Vec<(Input, Digest)> = cx.dynamic.into_iter().collect();
         let run_time = started.elapsed();
         let digest = self.store.put(&bytes, step.compress())?;
@@ -706,6 +706,15 @@ impl Baker {
         });
         unchanged.then_some(trace.output)
     }
+}
+
+/// `f`, a step's own code over files that may be damaged: a panic in it is that product's failure, and the bake goes on.
+fn contained<T>(key: &ProductKey, f: impl FnOnce() -> Result<T, BakeError>) -> Result<T, BakeError> {
+    // Unwind safe: what `f` was filling is dropped with the error.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
+        let said = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+        Err(BakeError::step(key, format_args!("panicked: {}", said.unwrap_or("no message"))))
+    })
 }
 
 #[cfg(test)]

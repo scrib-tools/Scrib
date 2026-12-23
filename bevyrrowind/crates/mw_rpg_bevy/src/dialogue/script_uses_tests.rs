@@ -13,6 +13,7 @@ use mw_interaction::activation::verb;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionPlugin, PendingUses, UseApproved, UseRefused};
 use sf_records::RecordDb;
+use sf_rpg::ActorKey;
 use sf_script_bevy::sf_script::Handle;
 use sf_script_bevy::{Activated, ActivationOutcome, PLAYER, Placed, ScriptPlacements, ScriptSlot};
 use sf_ui::UiRegistry;
@@ -287,12 +288,14 @@ fn nothing_waits_after_a_load() {
             assert!(scripts.press(handle(GEM).0, None) && scripts.press(handle(BED).0, None));
             rpg.script_uses.activations.push((handle(GEM).0, None));
             rpg.script_uses.rest = Some(true);
+            rpg.script_uses.ask_greeting(Some(ActorKey(1)));
             let save = scripts.snapshot(&rpg);
             if load {
                 scripts.load(&save, &mut rpg);
             } else {
                 scripts.restart(&mut rpg);
             }
+            assert!(rpg.script_uses.greetings.is_empty(), "load {load}: a talk still waits");
         });
         settle(&mut app);
         let out = out(&app);

@@ -86,19 +86,22 @@ pub struct ReplyParams {
     /// 0 = no gap.
     pub gap_ticks: u64,
     pub leave_m: f32,
+    /// A pick that opens the dialogue window needs the speaker this near: farther apart than this a conversation ends
+    /// ([`crate::LEAVE_RANGE_M`]).
+    pub talk_m: f32,
 }
 
 impl ReplyParams {
     /// The tunables' defaults at the host's fixed rate.
     pub fn defaults(tick_hz: f32) -> Self {
-        Self::new(MAX.default_value(), WINDOW_S.default_value(), GAP_S.default_value(), LEAVE_M.default_value(), tick_hz)
+        Self::new(MAX.default_value(), WINDOW_S.default_value(), GAP_S.default_value(), LEAVE_M.default_value(), crate::LEAVE_RANGE_M.default_value(), tick_hz)
     }
 
-    pub fn new(max: u32, window_s: f32, gap_s: f32, leave_m: f32, tick_hz: f32) -> Self {
+    pub fn new(max: u32, window_s: f32, gap_s: f32, leave_m: f32, talk_m: f32, tick_hz: f32) -> Self {
         #[expect(clippy::cast_possible_truncation, reason = "clamped to the option capacity")]
         let max = max.clamp(1, MAX_OPTIONS as u32) as u8;
         let gap_ticks = if gap_s > 0.0 { u64::from(secs_to_ticks(gap_s, tick_hz)) } else { 0 };
-        Self { max, window_ticks: u64::from(secs_to_ticks(window_s, tick_hz)), gap_ticks, leave_m }
+        Self { max, window_ticks: u64::from(secs_to_ticks(window_s, tick_hz)), gap_ticks, leave_m, talk_m }
     }
 }
 
@@ -162,6 +165,8 @@ pub enum ReplyRefused {
     /// The speaker or the player is gone.
     Gone,
     SessionOpen,
+    /// The speaker fights the player.
+    Hostile,
     /// An open offer of equal or higher urgency.
     Busy,
     /// The last offer to that player is too recent.
@@ -181,6 +186,8 @@ pub enum PickRejected {
     /// Not the player's current offer (it ended, or another replaced it).
     StaleOffer,
     NotOffered,
+    /// It opens the dialogue window and the speaker is past `talk_m`: the offer stays open.
+    TooFar,
 }
 
 /// An offer that opened.
@@ -211,6 +218,8 @@ pub trait ReplyHost {
     fn distance(&self, speaker: ActorKey, player: PlayerId) -> Option<f32>;
     /// The player has a dialogue session open.
     fn session_open(&self, player: PlayerId) -> bool;
+    /// The speaker fights the player: nothing is offered, and an open offer ends.
+    fn hostile(&self, speaker: ActorKey, player: PlayerId) -> bool;
 }
 
 #[derive(Clone, Debug)]
@@ -294,6 +303,9 @@ impl ReplyOffers {
         if host.session_open(player) {
             return Err(ReplyRefused::SessionOpen);
         }
+        if host.hostile(line.speaker, player) {
+            return Err(ReplyRefused::Hostile);
+        }
         if self.open.get(&player).is_some_and(|o| o.offer.urgency >= line.urgency) {
             return Err(ReplyRefused::Busy);
         }
@@ -355,13 +367,17 @@ impl ReplyOffers {
     }
 
     /// The player picked a reply ("Resolve", pick): host-validated, fires memory, cues the outcome.
-    pub fn pick(&mut self, cmd: &ReplyCommand, db: &RuleDb, mem: &mut DialogueMemory, now: DialogueTick) -> Result<ReplyStep, PickRejected> {
+    pub fn pick(&mut self, cmd: &ReplyCommand, host: &dyn ReplyHost, db: &RuleDb, mem: &mut DialogueMemory, now: DialogueTick) -> Result<ReplyStep, PickRejected> {
         let ReplyCommand::Pick { player, offer, value } = *cmd;
         let open = self.open.get(&player).ok_or(PickRejected::NoOffer)?;
         if open.offer.id != offer {
             return Err(PickRejected::StaleOffer);
         }
         let i = usize::try_from(value).ok().filter(|&i| i < open.rules.len()).ok_or(PickRejected::NotOffered)?;
+        let talks = db.rule(open.rules[i]).response.then.as_ref().is_some_and(|t| t.concept.as_str() == TALK_OPEN);
+        if talks && host.distance(open.offer.speaker, player).is_none_or(|d| d > self.params.talk_m) {
+            return Err(PickRejected::TooFar);
+        }
         let Some(open) = self.open.remove(&player) else { return Err(PickRejected::NoOffer) };
         let idx = open.rules[i];
         let option = &open.offer.options[i];
@@ -392,8 +408,9 @@ impl ReplyOffers {
     }
 
     /// One host tick: ends offers that ran out or were walked away from (`Ignored`, with the
-    /// `reply.<set>.ignored` cue), and those whose speaker is gone or cannot speak, or whose
-    /// player opened a dialogue session (`Cancelled`, no cue).
+    /// `reply.<set>.ignored` cue), and those whose speaker is gone, cannot speak or
+    /// fights the player, or whose player opened a dialogue session (`Cancelled`, no cue). Call it before the tick's
+    /// [`Self::pick`]s: an offer that ends on a tick takes no answer on it.
     pub fn tick(&mut self, now: DialogueTick, host: &dyn ReplyHost, db: &RuleDb, facts: &dyn Facts) -> Vec<ReplyStep> {
         let leave_m = self.params.leave_m;
         let mut out = Vec::new();
@@ -401,7 +418,9 @@ impl ReplyOffers {
             let speaker = o.offer.speaker;
             let player = o.offer.player;
             let end = match (host.speaker_base(speaker), host.distance(speaker, player)) {
-                (Some(_), Some(_)) if host.session_open(player) || muted(&o.ctx, db, facts) => Some(ReplyEnd::Cancelled),
+                (Some(_), Some(_)) if host.session_open(player) || host.hostile(speaker, player) || muted(&o.ctx, db, facts) => {
+                    Some(ReplyEnd::Cancelled)
+                }
                 (Some(_), Some(d)) if o.offer.deadline.due(now) || d > leave_m => Some(ReplyEnd::Ignored),
                 (Some(_), Some(_)) => None,
                 _ => Some(ReplyEnd::Cancelled),

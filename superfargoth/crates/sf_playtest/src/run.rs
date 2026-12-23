@@ -1,0 +1,110 @@
+//! Which step is on, and how it ends.
+
+use std::fmt;
+
+use sf_action::Tick;
+
+use crate::{EventLog, Expect, Step};
+
+/// How far a verb is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Going,
+    Done,
+    /// It can't be done any more; says why.
+    Failed(String),
+}
+
+/// How far the playthrough is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    Running,
+    Passed,
+    Failed(Failure),
+}
+
+/// The step that failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// Counted from 1, as in the file.
+    pub step: usize,
+    pub verb: String,
+    pub tick: Tick,
+    pub why: String,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "step {} ({}) failed at tick {}: {}", self.step, self.verb, self.tick.0, self.why)
+    }
+}
+
+/// Steps through a playthrough: whoever has the verbs ticks the one that is on ([`Runner::acting`]) and tells how far it is
+/// ([`Runner::advance`]).
+#[derive(Clone, Debug)]
+pub struct Runner {
+    steps: Vec<Step>,
+    at: usize,
+    began: Option<Tick>,
+    /// Events before this step.
+    before: usize,
+    /// The verb is done, and what is expected is waited for.
+    done: bool,
+    state: State,
+}
+
+impl Runner {
+    #[must_use]
+    pub fn new(steps: Vec<Step>) -> Self {
+        Self { steps, at: 0, began: None, before: 0, done: false, state: State::Running }
+    }
+
+    #[must_use]
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// The step whose verb has something to do, counted from 0.
+    #[must_use]
+    pub fn acting(&self) -> Option<usize> {
+        (self.state == State::Running && !self.done).then_some(self.at)
+    }
+
+    /// One tick of the step that is on. `progress` is not looked at once the verb is done.
+    pub fn advance(&mut self, now: Tick, progress: Progress, log: &EventLog) {
+        if self.state != State::Running {
+            return;
+        }
+        let Some(step) = self.steps.get(self.at) else {
+            self.state = State::Passed;
+            return;
+        };
+        let began = *self.began.get_or_insert(now);
+        if !self.done {
+            match progress {
+                Progress::Going => {}
+                Progress::Done => self.done = true,
+                Progress::Failed(why) => return self.fail(now, why),
+            }
+        }
+        let missing = step.expect.iter().find(|e| match e {
+            Expect::Died(name) => !log.died(name, self.before),
+            Expect::Screen(name) => !log.open(name),
+        });
+        if self.done && missing.is_none() {
+            (self.at, self.began, self.before, self.done) = (self.at + 1, None, log.0.len(), false);
+            if self.at == self.steps.len() {
+                self.state = State::Passed;
+            }
+        } else if now.since(began) >= step.limit {
+            let why = if self.done { format!("done, but not so: {missing:?}") } else { "not done".to_owned() };
+            let limit = step.limit;
+            self.fail(now, format!("{why} within {limit} ticks"));
+        }
+    }
+
+    fn fail(&mut self, tick: Tick, why: String) {
+        let verb = self.steps.get(self.at).map(|s| s.verb.clone()).unwrap_or_default();
+        self.state = State::Failed(Failure { step: self.at + 1, verb, tick, why });
+    }
+}

@@ -184,6 +184,8 @@ pub type CanSave = Arc<dyn Fn(&World, SaveReason) -> Result<(), String> + Send +
 pub struct SaveGate {
     blockers: BTreeSet<String>,
     refusals: BTreeSet<String>,
+    /// No game runs ([`Self::end_game`]).
+    idle: bool,
     pub can_save: Option<CanSave>,
 }
 
@@ -212,6 +214,19 @@ impl SaveGate {
 
     pub fn allow(&mut self, reason: &str) {
         self.refusals.remove(reason);
+    }
+
+    /// No game runs (a main menu, a loading screen): saves are refused with `reason`, play time stands still, and no
+    /// autosave comes up, waits or is retried. An app without such screens never calls this.
+    pub fn end_game(&mut self, reason: &str) {
+        self.refuse(reason);
+        self.idle = true;
+    }
+
+    /// A game runs again; `reason` is the one given to [`Self::end_game`].
+    pub fn start_game(&mut self, reason: &str) {
+        self.allow(reason);
+        self.idle = false;
     }
 
     /// The first held refusal, if any.
@@ -663,7 +678,11 @@ impl Plugin for SfSavePlugin {
 }
 
 /// The game's [`AutosaveTrigger`]s whose switch is on → one autosave request; the timer restarts.
-fn autosave_triggers(mut triggers: MessageReader<AutosaveTrigger>, mut auto: ResMut<Autosave>, mut out: MessageWriter<SaveRequest>) {
+fn autosave_triggers(mut triggers: MessageReader<AutosaveTrigger>, gate: Res<SaveGate>, mut auto: ResMut<Autosave>, mut out: MessageWriter<SaveRequest>) {
+    if gate.idle {
+        triggers.clear();
+        return;
+    }
     let mut wanted = false;
     for t in triggers.read() {
         wanted |= match t {
@@ -677,7 +696,12 @@ fn autosave_triggers(mut triggers: MessageReader<AutosaveTrigger>, mut auto: Res
     }
 }
 
-fn tick_play_time(time: Option<Res<Time<Virtual>>>, mut session: ResMut<SaveSession>, mut auto: ResMut<Autosave>, mut out: MessageWriter<SaveRequest>) {
+fn tick_play_time(time: Option<Res<Time<Virtual>>>, gate: Res<SaveGate>, mut session: ResMut<SaveSession>, mut auto: ResMut<Autosave>, mut out: MessageWriter<SaveRequest>) {
+    if gate.idle {
+        // The next game starts its own count.
+        auto.elapsed = Duration::ZERO;
+        return;
+    }
     let Some(dt) = time.map(|t| t.delta()) else { return };
     session.play_time += dt;
     auto.elapsed += dt;
@@ -1008,6 +1032,11 @@ fn drive(world: &mut World, requests: &mut Requests) {
         runner.load = load;
         runner.auto_retry = None;
     }
+    let idle = world.resource::<SaveGate>().idle;
+    if idle {
+        runner.auto_retry = None;
+        runner.saves.retain(|r| r.reason != SaveReason::Auto);
+    }
     let play_time = world.resource::<SaveSession>().play_time;
     // Not while one is under way: held for its picture, it can take longer than the retry.
     let autosaving = runner.saving.as_ref().is_some_and(|s| s.reason == SaveReason::Auto);
@@ -1015,9 +1044,10 @@ fn drive(world: &mut World, requests: &mut Requests) {
         runner.auto_retry = Some(play_time);
         saves.push(SaveRequest::slot(SaveReason::Auto));
     }
-    // Nobody asked for an automatic save: none in a run without them, none of a world a load is about to replace.
+    // Nobody asked for an automatic save: none without a game or in a run without them, none of a world a load is about to
+    // replace.
     let loading = runner.load.is_some() || runner.loading.is_some() || runner.ready.is_some();
-    let automatic = world.resource::<Autosave>().enabled && !loading;
+    let automatic = world.resource::<Autosave>().enabled && !loading && !idle;
     for req in saves {
         if !automatic && matches!(req.reason, SaveReason::Auto | SaveReason::GuestLeft) {
             continue;
@@ -1108,7 +1138,7 @@ fn start_save(world: &mut World, runner: &mut Runner) {
             slot.policy = config.rotation;
             Resolved::Slot(slot)
         }
-        SaveTarget::Path(p) => Resolved::Path(p),
+        SaveTarget::Path(p) => Resolved::Path(sf_save::save_of(p)),
     };
     let job = SaveJob {
         fs: world.resource::<SaveStorage>().0.clone(),

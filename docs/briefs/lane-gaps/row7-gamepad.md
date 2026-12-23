@@ -65,7 +65,7 @@ Paths: C = `mw_controls_bevy/src/lib.rs`, U = `sf_ui_bevy/src`, S = `sf_ui_scree
 `Hint`, `spawn_hint`, `spawn_key`, `glyphs` and the hint loop of `Footer::sync` (`wear.rs`, `slide.rs` use them too; theme classes `.sf-carry-verb`,
 `.sf-carry-glyph` in `bevyrrowind/base/ui/morrowind/theme.css`; `tests.rs` names carry classes in three places). One bar, its own UI root at the
 bottom, above the open screen's z (`screen_z`), below `MESSAGE_BOX_Z`; shown while `InputMode` is the pad and the input target is not on the HUD layer.
-Carry and Wear keep their footer. Words: `ScreenLabels` holds the English, `localize_labels` (`mw_exterior_bevy/src/pause_menu.rs`) fills them from Fluent.
+Carry and Wear keep their footer. Words: `ScreenLabels` holds the English, `stock_words.rs` has each one's Fluent id.
 Buttons besides A and B: character creation LB/RB tabs; save / load X delete; options LB/RB pages; key bindings X; journal LB/RB pages, X side list;
 container LB/RB panes, X count, Y take all; trade LB/RB, X, Y, L3, R3; services LB/RB pages; lockpick X auto, hold A; map LB/RB zoom.
 

@@ -185,7 +185,7 @@ so no weapon (below).
   record. `ModernRules` is now the game's rules resource. The Shield effect (no sheet stat), held shields and werewolves add nothing yet.
 
 - As built 2026-12-22 (S1; decided by the agents, owner to confirm): `defense::refresh_attack` writes `AttackStats` from the
-  held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **off**: off,
+  held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **on** since 2026-12-23 (owner; `m2.py` passed with it): off,
   every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands and an NPC
   that holds only its record's own loadout keep 10. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
   (`min + (max - min) x Contact::luck`, one even roll per swing, as OpenMW's AI strength: `aicombat.cpp` 673, `creature.cpp` 315) by the

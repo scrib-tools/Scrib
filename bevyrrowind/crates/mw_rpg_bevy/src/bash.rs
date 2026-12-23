@@ -234,7 +234,7 @@ fn wear_weapon(world: &mut World, wear: f32) -> i32 {
     if points == 0 {
         return 0;
     }
-    if let Some(broke) = piece.wear(&mut rpg.state.pc, points) {
+    if let Some(broke) = piece.wear(&mut rpg, points) {
         world.write_message(broke);
     }
     points

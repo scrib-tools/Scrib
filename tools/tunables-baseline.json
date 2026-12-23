@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4408,
-    "T": 1191,
-    "C": 2509,
-    "?": 708
+    "rows": 4425,
+    "T": 1178,
+    "C": 2538,
+    "?": 709
   },
   "crates": {
     "bevyrrowind": {
@@ -52,7 +52,7 @@
     "mw_anim": {
       "T": 3,
       "?": 2,
-      "C": 5,
+      "C": 7,
       "tunables": [
         "src/convert.rs EULER_RATE",
         "src/convert.rs SNAP_DURATION",
@@ -305,7 +305,7 @@
     "mw_nif": {
       "T": 6,
       "?": 7,
-      "C": 14,
+      "C": 15,
       "tunables": [
         "src/material.rs CUTOUT_CUTOFF",
         "src/material.rs Material.depth_test",
@@ -330,7 +330,7 @@
     "mw_player_bevy": {
       "T": 29,
       "?": 14,
-      "C": 7,
+      "C": 9,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -363,6 +363,12 @@
         "src/lib.rs STEP_M"
       ]
     },
+    "mw_records": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
+    },
     "mw_rpg": {
       "T": 3,
       "?": 4,
@@ -375,14 +381,14 @@
     },
     "mw_rpg_bevy": {
       "T": 0,
-      "?": 10,
-      "C": 26,
+      "?": 11,
+      "C": 27,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 6,
+      "C": 7,
       "tunables": []
     },
     "mw_script": {
@@ -567,7 +573,7 @@
     "sf_anim": {
       "T": 53,
       "?": 8,
-      "C": 17,
+      "C": 18,
       "tunables": [
         "src/annotate.rs CONTACT_RELEASE",
         "src/annotate.rs CONTACT_SPEED",
@@ -1120,13 +1126,13 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 117,
+      "C": 129,
       "tunables": []
     },
     "sf_interaction_bevy": {
       "T": 0,
       "?": 3,
-      "C": 5,
+      "C": 7,
       "tunables": []
     },
     "sf_level": {
@@ -1447,7 +1453,7 @@
     "sf_sample": {
       "T": 0,
       "?": 2,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_save": {
