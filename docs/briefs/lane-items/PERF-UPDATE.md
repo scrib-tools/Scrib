@@ -9,8 +9,8 @@ cursors before `||`. A change seen by the condition is still seen by the skipped
 1. [x] **`mw_saves_bevy`** (10 systems to 0). `menu.rs:103`: `open, host, checked, relist, pictures::arrive, checks::arrive` in one set, `display` stays outside.
    Runs when `UiRegistryRes` exists and: unread `OpenSaveLoad`/`SaveLoadEvent`/`VerifyDone`/`SaveDone`, a `SaveLoadScreen` entity, check rows or a running check, `shots.read` not empty
    (not `shots.on` alone: it would stay true for ever). `death.rs:41`: both resources, and dead now, dead last frame (`Local`), `stack.is_open(DEATH)`, a `DeathScreen`, unread `DeathScreenEvent`.
-2. [ ] **`mw_audio_bevy`** `script_sound.rs:63` (4 to 0): unread `LoadDone`/`ScriptSay`/`ScriptMusic`, the switch differs from a `Local<Option<bool>>`, or `lines` not empty.
-   `add_footsteps` as required components: a separate commit or none (it panics if an archetype with `Mover` exists; a test names the system).
+2. [x] **`mw_audio_bevy`** `script_sound.rs:63` (4 to 0): unread `LoadDone`/`ScriptSay`/`ScriptMusic`, the switch differs from a `Local<Option<bool>>`, or `lines` not empty.
+   Left out: `add_footsteps` as required components (it panics if an archetype with `Mover` exists; a test names the system).
 3. [ ] **`sf_weather_bevy`** `lib.rs:307` (`apply_lightning`, `draw_bolts` to 0): `PendingThunder`, `BoltPool` become resources; runs with a live flash, lightning in the frame, thunder pending, the pool not
    spawned or warming, or `pool.outdoors` differing from the precipitation switch. Check first: the order against the writers of `Precip.enabled` (`exterior.rs:1889`, `1919`).
 4. [ ] **`sf_audio_bevy`** `lib.rs:272` (net about 7): the eight request handlers in one set. Runs on an unread request, a voice without a sink, changed volumes/mute/outdoors, `mixer.outdoor` moving, ambience

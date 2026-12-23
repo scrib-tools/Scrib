@@ -43,6 +43,8 @@ is an event and an `info!` line.
   those left behind keep it. A knocked-down enemy is dormant too: past the 5 s hold its fight's music stops until it is up.
 - **Scripts** (`mw_audio_bevy/src/script_sound.rs`): a script's `Say` plays on its speaker (an actor by its key; the player: not
   positional) and cuts that speaker's old line; the file joins the bank on demand, as mp3 or wav whatever the name says.
+  Its four systems run only for a cause (`script_sound_waits`: an unread `ScriptSay`, `ScriptMusic` or `LoadDone`, the switch
+  turned, a line that plays), the whole set after `ScriptSaysSent`: the condition is asked once, before the first of them.
   `StreamMusic` is `MusicPlayer::play_now`: a crossfade, then no mood until the track ends, cannot load, or `clear_now` (a loaded
   game, the main menu, the switch turned off). Speech ducks music in every build. In `dev`, the line is the speaker's `Speaking` too:
   lip sync, and no bark over it.
