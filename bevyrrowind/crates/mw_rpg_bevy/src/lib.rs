@@ -44,6 +44,9 @@ pub mod quest_track;
 pub mod reading;
 #[cfg(test)]
 mod reading_tests;
+pub mod recharge;
+#[cfg(test)]
+mod recharge_tests;
 pub mod rest;
 pub mod shot;
 pub mod shot_look;
@@ -72,3 +75,5 @@ mod shot_tests;
 mod shot_look_tests;
 #[cfg(test)]
 mod stock_words_tests;
+#[cfg(test)]
+mod created_look_tests;

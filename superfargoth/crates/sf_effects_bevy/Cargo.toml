@@ -19,6 +19,7 @@ bevy_time = { workspace = true, features = ["std"] }
 sf_effects.workspace = true
 # The sheets the effect ops land on (`Stats`, `StatCommand`, `StatTick`, `StatSystems`).
 sf_stats_bevy.workspace = true
+sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 
 [lints]

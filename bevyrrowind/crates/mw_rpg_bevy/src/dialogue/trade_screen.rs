@@ -128,6 +128,7 @@ pub fn trade_view(
 }
 
 /// Re-syncs both panes of `screen` from the RPG state and re-sends their prices.
+#[allow(clippy::too_many_arguments)] // what a pane is built from
 fn refresh(
     screen: &mut TradeScreen,
     open: OpenTrade,
@@ -136,15 +137,13 @@ fn refresh(
     slots: &PcSlots,
     sheets: &DialogueSheets,
     tick: u64,
+    switched: bool,
 ) {
+    let sync = if switched { TradeView::refresh } else { TradeView::sync };
     if let Some(store) = rpg.state.inventories.get(&open.provider) {
-        screen
-            .view
-            .sync(TradePane::Provider, &store.loadout, &slots.0, items);
+        sync(&mut screen.view, TradePane::Provider, &store.loadout, &slots.0, items);
     }
-    screen
-        .view
-        .sync(TradePane::Player, &rpg.state.pc.loadout, &slots.0, items);
+    sync(&mut screen.view, TradePane::Player, &rpg.state.pc.loadout, &slots.0, items);
     if let Some(quotes) = rpg.trade_quotes(open.session, sheets, tick) {
         screen.view.set_prices(TradePane::Provider, quotes.provider);
         screen.view.set_prices(TradePane::Player, quotes.player);
@@ -171,7 +170,8 @@ fn trade_events(
 ) {
     let tick = tick_of(tick.as_deref());
     let items = magic.over(&*records);
-    let mut changed = rpg.is_changed();
+    let switched = magic.switched();
+    let mut changed = rpg.is_changed() || switched;
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
         match &event.kind {
             ServiceEventKind::ServiceOpened {
@@ -239,7 +239,7 @@ fn trade_events(
     }
     if changed {
         for (mut screen, open) in &mut screens {
-            refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick);
+            refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick, switched);
         }
     }
 }

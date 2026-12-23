@@ -95,7 +95,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   never opened, taken out of `RpgState::inventories`) as one spawned overlay placement per kept stack: loss and
   weapon/armour wear from the overkill (`mw_interaction` `breakable.rs` `spill_draw`/`kept_count`/`health_loss`,
   `break_spill_*` tunables, gold whole), scattered in the footprint, `physics` blob awake (falls, settles), `mw.loose`
-  blob (count, owned, condition) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
+  blob (count, owned, condition, charge, the stack's other properties such as a gem's soul: `LooseItem`, v1-v3) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
 - **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's

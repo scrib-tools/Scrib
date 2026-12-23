@@ -34,6 +34,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     // Game copies carrying the old env names first: a def listed twice keeps its first metadata.
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
+    ("sf_effects", sf_effects::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
@@ -160,6 +161,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_rpg_bevy::cast::items", mw_rpg_bevy::cast::items::TUNABLES),
     ("mw_rpg_bevy::wear", mw_rpg_bevy::wear::TUNABLES),
     ("mw_rpg_bevy::cast::strikes", mw_rpg_bevy::cast::strikes::TUNABLES),
+    ("mw_rpg_bevy::cast::souls", mw_rpg_bevy::cast::souls::TUNABLES),
     ("mw_rpg_bevy::worn", mw_rpg_bevy::worn::TUNABLES),
     ("mw_rpg_bevy::cast::bolts", mw_rpg_bevy::cast::bolts::TUNABLES),
     ("mw_rpg_bevy::cast::bolt_look", mw_rpg_bevy::cast::bolt_look::TUNABLES),

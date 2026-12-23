@@ -862,6 +862,19 @@ fn a_mods_rows_add_a_tab_a_category_and_a_sort() {
     assert_eq!(data.sorts.last().unwrap().label, "Torque");
 }
 
+/// A verb with a switch is offered while that is on; the others always.
+#[test]
+fn a_verb_is_offered_only_while_its_switch_is_on() {
+    let row = |label: &str, needs: Option<&str>| crate::VerbRow { verb: crate::Verb::Use, label: label.into(), needs: needs.map(Into::into) };
+    let kind = crate::CategoryDef { verbs: vec![row("Wind up", Some("gadget.on")), row("Look", None)], ..Default::default() };
+    let left = |on: bool| {
+        let mut data = InventoryData { categories: vec![(id("gadget"), kind.clone())], ..InventoryData::default() };
+        data.offer(|name| on && name == "gadget.on");
+        data.categories[0].1.verbs.iter().map(|v| v.label.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!((left(true), left(false)), (vec!["Wind up".to_owned(), "Look".to_owned()], vec!["Look".to_owned()]));
+}
+
 /// A cell has at most one marker: new before worn; looking at the item clears the new one.
 #[test]
 fn one_marker_new_before_worn_until_seen() {

@@ -454,6 +454,7 @@ inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
 inventory-verb-read = Read
+inventory-verb-recharge = Recharge an item
 inventory-verb-mix = Mix
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
@@ -649,6 +650,20 @@ character-pool = { $now } / { $max }
 character-detail-next = { $percent }% of the way to { $next }
 character-detail-level = { $now } of { $total } skill increases towards level { $next }
 character-detail-changed = { $value } now, { $base } without effects
+
+# Recharging with a soul gem (mw_rpg_bevy::recharge)
+recharge-title = Recharge an item
+recharge-items = Items short of charge
+recharge-about = { $gem } with the soul of { $soul }, size { $size }. You have { $count }.
+recharge-none = None of your items is short of charge.
+recharge-done = { $item } got { $points ->
+    [one] { $points } point
+   *[other] { $points } points
+} of charge back.
+recharge-failed = That did not work. { $item } got no charge, and the soul is gone.
+recharge-last-gem = That was your last %s with this soul.
+recharge-refuse-combat = You cannot do that while someone is fighting you.
+recharge-refuse-empty = This gem holds no soul.
 
 # The magic window (records/magic_window.ron)
 magic-title = Magic
