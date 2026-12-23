@@ -1,6 +1,7 @@
 //! What a level gives the player to carry (superfargoth test-levels.md), once, when the player's body and the RPG host exist:
 //! `player_items` into the pack, `player_equipped` into the pack and then used as from the inventory
-//! ([`UseItemRequest`]), so the game's own equip rules choose the slot. An item that cannot be added is warned; one that cannot
+//! ([`UseItemRequest`]), so the game's own equip rules choose the slot; `player_worn` on the
+//! player at once, each at its condition. An item that cannot be added is warned; one that cannot
 //! be equipped stays in the pack.
 //!
 //! The panel's choice [`WEAPON`] (`action` and `options_from`) takes a weapon of the pack in hand, and the first ammunition there that
@@ -15,7 +16,7 @@ use mw_rpg_bevy::dialogue::Rpg;
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::item_use::UseItemRequest;
 use sf_action::PlayerId;
-use sf_level::Level;
+use sf_level::{Level, WornItem};
 use sf_records::RecordId;
 use sf_rpg::StackId;
 use sf_scenekit_bevy::KitAppExt;
@@ -25,19 +26,20 @@ use tes3::esp::Weapon;
 /// The panel action, and the option list, of the pack's weapons.
 pub const WEAPON: &str = "pack-weapon";
 
-/// The level's `player_items` and `player_equipped`, until the player has them.
+/// The level's `player_items`, `player_equipped` and `player_worn`, until the player has them.
 #[derive(Resource, Clone, Debug)]
 struct ToCarry {
     items: Vec<(String, u32)>,
     equipped: Vec<(String, u32)>,
+    worn: Vec<WornItem>,
 }
 
 /// Adds the stocking to a run of `level`; nothing for a level that gives nothing.
 pub fn add(app: &mut App, level: &Level) {
-    if level.player_items.is_empty() && level.player_equipped.is_empty() {
+    if level.player_items.is_empty() && level.player_equipped.is_empty() && level.player_worn.is_empty() {
         return;
     }
-    app.insert_resource(ToCarry { items: level.player_items.clone(), equipped: level.player_equipped.clone() })
+    app.insert_resource(ToCarry { items: level.player_items.clone(), equipped: level.player_equipped.clone(), worn: level.player_worn.clone() })
         .add_message::<UseItemRequest>()
         .add_systems(Update, stock.run_if(resource_exists::<ToCarry>))
         .kit_options(WEAPON, |w| weapons(w).into_iter().map(|(_, name, _)| name).collect())
@@ -105,5 +107,17 @@ fn stock(
     for stack in carry.equipped.iter().filter_map(add) {
         equip.write(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
     }
+    for WornItem { item, condition } in &carry.worn {
+        if let Err(e) = mw_rpg_bevy::wear::put_on(&mut rpg, item, *condition) {
+            warn!("level: {item} not put on ({e:?})");
+        }
+    }
     info!("level: the pack holds {} kinds of items, equipped {:?}", carry.items.len() + carry.equipped.len(), carry.equipped);
 }
+
+#[cfg(test)]
+#[path = "alchemy_lab_tests.rs"]
+mod alchemy_lab_tests;
+#[cfg(test)]
+#[path = "gear_wear_lab_tests.rs"]
+mod gear_wear_lab_tests;

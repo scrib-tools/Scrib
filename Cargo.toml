@@ -380,6 +380,7 @@ mw_script = { path = "bevyrrowind/crates/mw_script" }
 mw_stats = { path = "bevyrrowind/crates/mw_stats" }
 mw_testkit = { path = "bevyrrowind/crates/mw_testkit" }
 mw_ui = { path = "bevyrrowind/crates/mw_ui" }
+mw_crafting = { path = "bevyrrowind/crates/mw_crafting" }
 mw_effects = { path = "bevyrrowind/crates/mw_effects" }
 mw_vfs = { path = "bevyrrowind/crates/mw_vfs" }
 mw_water = { path = "bevyrrowind/crates/mw_water" }

@@ -10,6 +10,7 @@
 //! - `sf_map_bevy::MapMarks` holds what a map marks, for this screen and any later surface: [`follow`] writes the player's
 //!   last place outside when it changes; a quest tracker writes the target. It also says where the player explores
 //!   (`MapExplorers`): outside only, nothing is discovered indoors.
+//! - The player's pins: the screen asks ([`MapScreenEvent`]), [`pin`] sends the command, `sf/map` saves them. All look alike.
 //! - `ShowMap` in a dialogue result discovers every place whose name starts with its prefix ([`show_map`]).
 //!
 //! - A load and a new game forget all of it and bring back what was saved (`sf_map_bevy::map_section`, registered in
@@ -33,16 +34,16 @@ use mw_player_bevy::hud::heading_degrees;
 use sf_bake::{Manifest, Store};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
-use sf_map::{MapBook, MapCommand, MapLayer, MapLayerId, MapPlace, MapRegion, PlaceFilter, PlaceKind, RevealRecord, TileId};
+use sf_map::{MapBook, MapCommand, MapError, MapLayer, MapLayerId, MapPlace, MapRegion, NewPin, PinError, PinOp, PlaceFilter, PlaceKind, RevealRecord, TileId};
 use sf_map_bake::{INDEX_FORMAT, MAP_INDEX, MAP_TILE, MapIndex, index_subject, tile_subject};
-use sf_map_bevy::{MapBookRes, MapCommandMsg, MapExplorers, MapMarks, MapRevealRes, MapSettings, MapSpot};
+use sf_map_bevy::{MapBookRes, MapCommandDone, MapCommandMsg, MapExplorers, MapMarks, MapRevealRes, MapSettings, MapSpot};
 use sf_model_bevy::baked_path;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::PlayerId;
 use sf_tunables_bevy::TunableSystems;
 use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{LoadingScreen, MapLabel, MapScreen, MapTiles, ScreenSystems};
+use sf_ui_screens::{LoadingScreen, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapTiles, ScreenLabels, ScreenSystems};
 use sf_world_bevy::{FadeTransition, PlayerPlace};
 
 use crate::dialogue::crime_hooks::ShowMapRequest;
@@ -52,6 +53,10 @@ pub const MAP: &str = "map";
 /// The file extension of a baked tile (`baked://map.tile/<subject>.ktx2`), for the source's step table.
 // content: code (a file format)
 pub const TILE_EXT: (&str, &str) = (MAP_TILE, "ktx2");
+
+/// The icon a pin is saved with; nothing draws icons yet, every pin looks the same.
+// content: code (a saved id until pins have icons)
+const PIN_ICON: &str = "map.pin";
 
 /// Whose map it is. TODO(net): the player at this machine.
 const ME: PlayerId = PlayerId::HOST;
@@ -148,6 +153,10 @@ pub fn add(app: &mut App, data: Option<MapData>) {
     // Once, before anything of the first `Update` (a load) needs the book.
     app.add_systems(PreUpdate, index_places.after(TunableSystems::Bind).run_if(resource_exists::<MapPlaces>));
     app.add_systems(Update, show_map.run_if(on_message::<ShowMapRequest>.and_then(resource_exists::<MapData>)));
+    app.add_systems(Update, (localize_labels.run_if(resource_exists_and_changed::<UiLocalizer>), pins_full.run_if(on_message::<MapCommandDone>)));
+    // The screens' plugin has it too; a world without screens still runs the condition.
+    app.add_message::<MapScreenEvent>();
+    app.add_systems(Update, pin.after(ScreenSystems::Input).run_if(on_message::<MapScreenEvent>));
     app.add_systems(
         Update,
         (
@@ -184,6 +193,37 @@ fn index_places(mut commands: Commands, data: Res<MapData>, mut places: ResMut<M
 /// `ShowMap "prefix"`: the places whose name starts with it are known from now on (their names, not the land around them).
 fn show_map(mut asked: MessageReader<ShowMapRequest>, mut out: MessageWriter<MapCommandMsg>) {
     out.write_batch(asked.read().map(|r| MapCommandMsg(MapCommand::Discover { player: ME, filter: PlaceFilter::NamePrefix(r.prefix.clone()) })));
+}
+
+/// What the player asked of their pins → the framework's command.
+fn pin(mut asked: MessageReader<MapScreenEvent>, screens: Query<&MapScreen>, mut out: MessageWriter<MapCommandMsg>) {
+    for MapScreenEvent { screen, intent } in asked.read() {
+        let Ok(screen) = screens.get(*screen) else { continue };
+        let op = match *intent {
+            MapIntent::Pin(pos) => PinOp::Add(NewPin { layer: screen.layer.id.clone(), pos, icon: RecordId::new(PIN_ICON), text: None, tracked: false }),
+            MapIntent::Unpin(id) => PinOp::Remove(id),
+        };
+        out.write(MapCommandMsg(MapCommand::Pin(ME, op)));
+    }
+}
+
+/// One line when no more pins may be placed.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn pins_full(mut done: MessageReader<MapCommandDone>, localizer: Option<Res<UiLocalizer>>, toasts: Option<ResMut<Toasts>>) {
+    let full = done.read().filter(|d| matches!(d.result, Err(MapError::Pin(PinError::PinsFull)))).count() > 0;
+    if let (true, Some(mut toasts)) = (full, toasts) {
+        toasts.push(localizer.map_or_else(|| "map-pins-full".to_owned(), |l| l.0.format("map-pins-full", None).into_owned()));
+    }
+}
+
+/// The map's own words, from the Fluent file (English fallbacks in `ScreenLabels::default`).
+fn localize_labels(localizer: Res<UiLocalizer>, mut labels: ResMut<ScreenLabels>) {
+    let labels = &mut *labels;
+    for (field, key) in [(&mut labels.map_pin, "map-pin"), (&mut labels.map_unpin, "map-unpin")] {
+        if localizer.0.has(key) {
+            *field = localizer.0.format(key, None).into_owned();
+        }
+    }
 }
 
 /// The player's place changed, or a fade ended. Not while one runs: from its cut on, the worldspace is the new one while the
@@ -266,7 +306,7 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks, the camera's heading (the compass's) and what the player explored and discovered.
+/// The open map follows the marks, the camera's heading (the compass's) and what the player explored, discovered and pinned.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn show(
     marks: Res<MapMarks>,
@@ -286,7 +326,9 @@ fn show(
         }
         if known.is_changed() || screen.is_added() {
             let layer = screen.layer.id.clone();
-            screen.set_explored(known.0.player(ME).and_then(|p| p.fog.get(&layer)));
+            let mine = known.0.player(ME);
+            screen.set_explored(mine.and_then(|p| p.fog.get(&layer)));
+            screen.pins = mine.map_or_else(Vec::new, |p| p.pins.pins().iter().filter(|p| p.layer == layer).map(|p| (p.id, p.pos)).collect());
         }
         // The names change with the zoom (a kind's range), a discovery or the language.
         let zoomed = screen.view().zoom.to_bits() != zoom.to_bits();

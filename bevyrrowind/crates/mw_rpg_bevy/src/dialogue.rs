@@ -112,6 +112,8 @@ mod script_uses_tests;
 mod script_fights_tests;
 mod services;
 pub mod service_list_screen;
+pub mod spellmaking;
+pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
 pub mod talk_requests;
@@ -355,6 +357,9 @@ pub struct Rpg {
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
+    /// The spell being made with a seller, and whether that is offered ([`spellmaking`]; not saved).
+    making: Option<spellmaking::Making>,
+    offers_spellmaking: bool,
     /// The travel service: its desk and the trip sold ([`travel`]).
     travel: travel::TravelCounter,
     /// Game milliseconds passed by services since the game clock last took them
@@ -782,6 +787,8 @@ impl Rpg {
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
             lists: Vec::new(),
+            making: None,
+            offers_spellmaking: false,
             travel: travel::TravelCounter::default(),
             sky_ms: 0,
             script_locals: ScriptLocals::default(),
@@ -1500,6 +1507,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 .after(ScreenSystems::Input),
         );
     service_list_screen::add(app);
+    spellmaking::add(app);
     travel::add(app);
     pin::add(app);
     walk_away::add(app);

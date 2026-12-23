@@ -159,6 +159,8 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::wear_camera::add(app);
     crate::dialogue::trade_screen::add(app);
     crate::item_use::add(app);
+    crate::alchemy::add(app);
+    crate::alchemy_screen::add(app);
     crate::feel::add(app);
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
@@ -464,9 +466,18 @@ pub struct CarryRecords<'w> {
     records: Res<'w, ItemRecords>,
     live: Option<Res<'w, LiveRecords>>,
     equip: Option<Res<'w, crate::item_use::PcEquip>>,
+    tunables: Option<Res<'w, sf_tunables_bevy::Tunables>>,
 }
 
 impl CarryRecords<'_> {
+    /// `screen` without the verbs whose switch is off.
+    fn offered(&self, mut screen: InventoryScreen) -> InventoryScreen {
+        let mut data = inventory_data(self.db());
+        offer_switched(&mut data, self.tunables.as_deref());
+        screen.set_data(data);
+        screen
+    }
+
     fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
         self.equip.as_ref().map(|e| &e.0)
     }
@@ -474,6 +485,11 @@ impl CarryRecords<'_> {
     pub(crate) fn db(&self) -> &RecordDb {
         self.live.as_ref().map_or(&*self.records.0, |l| &*l.0)
     }
+}
+
+/// Takes out the verbs whose switch is off ([`sf_ui_inventory::VerbRow::needs`]); an unknown switch is off.
+fn offer_switched(data: &mut InventoryData, tunables: Option<&sf_tunables_bevy::Tunables>) {
+    data.offer(|name| tunables.is_some_and(|t| t.id(name).is_some_and(|id| matches!(t.get(id), sf_tunables_bevy::Value::Bool(true)))));
 }
 
 fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, screen: InventoryScreen) {
@@ -544,11 +560,13 @@ fn reload_data(
     rpg: Res<Rpg>,
     slots: Res<PcSlots>,
     equip: Option<Res<crate::item_use::PcEquip>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
     mut screens: Query<&mut InventoryScreen>,
 ) {
     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
     for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
-        let data = inventory_data(&live.0);
+        let mut data = inventory_data(&live.0);
+        offer_switched(&mut data, tunables.as_deref());
         screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) });
         screen.set_data(data);
     }
@@ -601,7 +619,7 @@ fn toggle_inventory(
     if stack.0.is_open(SCREEN) {
         stack.0.close(SCREEN);
     } else if stack.0.top(Layer::Menu).is_none() {
-        open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
+        open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
     }
 }
 
@@ -625,7 +643,7 @@ fn open_at_start_once(
         let holder = Holder::Player(PlayerId::HOST);
         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
     }
-    open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
+    open(&mut commands, &mut stack, &registry, records.offered(carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip())));
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the

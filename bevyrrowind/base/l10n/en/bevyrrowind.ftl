@@ -191,6 +191,9 @@ load-player-unread = This version cannot read your character's name and race. Th
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
 skill-raised = Your { $skill } skill increased to { $level }.
 
+## Gear worn out in a fight or by bashing comes off (mw_rpg_bevy wear.rs).
+item-broken = { $name } is broken.
+
 ## The graphics page (mw_exterior_bevy graphics_page.rs, tunables T5d): the overall preset and its
 ## groups (keys `sf.graphics_preset`, `sg.*`); options `-<level>`, `custom` shown when the values
 ## match no level.
@@ -391,6 +394,7 @@ inventory-verb-drop = Drop
 inventory-verb-drink = Drink
 inventory-verb-eat = Eat
 inventory-verb-read = Read
+inventory-verb-mix = Mix
 inventory-verb-take-off = Take off
 inventory-verb-sort = Sort
 inventory-verb-see-all = See all
@@ -436,6 +440,7 @@ inventory-value = Value
 inventory-owner = Owner
 inventory-refuse-nothing = Nothing to do with it here
 inventory-refuse-cannot = You can't use this
+inventory-refuse-broken = It is broken and has to be repaired first
 inventory-refuse-drop = You can't drop this
 inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again
@@ -597,8 +602,77 @@ service-spells-empty = This person has nothing more to teach you.
 service-spells-done = You learned { $entry } for { $price }.
 
 # The map (mw_rpg_bevy::map_ui).
+map-pin = Pin
+map-unpin = Remove pin
+map-pins-full = No more pins fit on the map.
 map-none = There is no map of this place.
 map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+
+# Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
+alchemy-title = Brew a potion
+alchemy-ingredients = Your ingredients
+alchemy-no-ingredients = You carry no other ingredients.
+alchemy-slot-empty = Empty
+alchemy-count = × { $count }
+alchemy-potion = Potion
+alchemy-no-effects = Choose ingredients that have an effect in common.
+alchemy-too-weak = You are not skilled enough for these.
+alchemy-effect-hidden = ?
+alchemy-chance = Chance: { $chance }%
+alchemy-name = Name
+alchemy-name-unknown = Unknown potion
+alchemy-amount = Brew { $count } of { $most }
+alchemy-brew = Brew
+alchemy-close = Close
+alchemy-made = Made { $made } of { $tried }.
+alchemy-made-none = The brew failed. The ingredients are used up.
+alchemy-no-mortar = You need a mortar and pestle.
+alchemy-too-few = Choose at least two ingredients.
+alchemy-no-name = Give the potion a name.
+alchemy-nothing-in-common = These ingredients have no effect in common.
+alchemy-full = All four places are taken.
+alchemy-impossible = This cannot be brewed.
+alchemy-refuse-combat = You can't brew while enemies are fighting you
+
+# Spellmaking (dialogue/spellmaking.rs). The game's own words come first where its data has them.
+spellmaking-title = Spellmaking
+spellmaking-effects = Effects you know
+spellmaking-no-effects = You know no effect that can be put into a spell.
+spellmaking-spell = The spell
+spellmaking-empty = Choose an effect to begin.
+spellmaking-which-skill = Which skill?
+spellmaking-which-attribute = Which attribute?
+spellmaking-cancel = Cancel
+spellmaking-range = Range
+spellmaking-range-self = Self
+spellmaking-range-touch = Touch
+spellmaking-range-target = Target
+spellmaking-lowest = Lowest strength
+spellmaking-highest = Highest strength
+spellmaking-duration = Duration
+spellmaking-duration-value = { $seconds } s
+spellmaking-area = Area
+spellmaking-area-value = { $feet } ft
+spellmaking-remove = Remove
+spellmaking-done = Done
+spellmaking-cost = Magicka
+spellmaking-price = Price
+spellmaking-chance = Chance
+spellmaking-chance-value = { $chance }%
+spellmaking-gold = Your gold
+spellmaking-name = Name
+spellmaking-buy = Buy
+spellmaking-close = Close
+spellmaking-missing-effect = Choose an effect first.
+spellmaking-missing-name = Give the spell a name.
+spellmaking-no-cost = This spell would cost nothing to cast.
+spellmaking-no-gold = You do not have enough gold.
+spellmaking-full = A spell can have no more effects.
+spellmaking-twice = That effect is in the spell already.
+spellmaking-not-offered = That effect cannot be used.
+spellmaking-known = You know this spell already.
+spellmaking-impossible = This spell cannot be made.
+spellmaking-refuse-combat = Not while enemies are fighting you
 
 # Bows (mw.combat.ranged.enabled)
 shot-no-ammo = You have no ammunition equipped

@@ -6,6 +6,10 @@
 //! Values are stored as [`SavedValue`], a frozen copy of `sf_records::Value`'s shape, so the save
 //! format doesn't follow `sf_records`' in-memory enum: a change there is a conversion here, not a
 //! silent format change.
+//!
+//! The fields inside a value are the record type's own, and `RECORDS_VERSION` does not follow them: a
+//! type that gains a field without a default no longer reads its old values ([`Skipped`]). The game
+//! that makes the records pins their layout in a test, and adds a migration step when it changes.
 
 use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};

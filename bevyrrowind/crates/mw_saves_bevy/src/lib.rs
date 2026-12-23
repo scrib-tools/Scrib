@@ -407,6 +407,7 @@ pub fn register(app: &mut App) {
             pending.0.clear();
         }
     });
+    app.on_load_reset(forget_commands);
     app.add_save_section(sections::overlay(
         snapshot_overlay,
         set_overlay,
@@ -718,6 +719,19 @@ fn autosave_on_rest(
     }
 }
 
+/// What the last game asked of the sheets and spell books and no fixed tick carried out yet (the tick stands while a
+/// screen is open): a brew's skill use, a paid spell. A load brings back what they were paid with, so they go too.
+/// Bevy's `Messages::clear` moves the start of both buffers up to the message count, so no reader finds the old ones,
+/// and one written afterwards still reaches it: the resets run before the sections, whose commands stay.
+fn forget_commands(world: &mut World) {
+    if let Some(mut stats) = world.get_resource_mut::<Messages<sf_stats_bevy::StatCommand>>() {
+        stats.clear();
+    }
+    if let Some(mut effects) = world.get_resource_mut::<Messages<sf_effects_bevy::EffectCommand>>() {
+        effects.clear();
+    }
+}
+
 /// A rest still waiting for its cut, or just over, belongs to the world a load replaces or the main menu ends.
 pub fn forget_rest(world: &mut World) {
     if let Some(mut pending) = world.get_resource_mut::<mw_rpg_bevy::rest::RestPending>() {
@@ -858,6 +872,9 @@ fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
 #[cfg(test)]
 mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
+
+    mod commands;
+    mod spells;
 
     use bevy_ecs::message::Messages;
     use sf_save_bevy::sf_save::SaveMode;
@@ -1731,6 +1748,68 @@ mod tests {
         db.get::<tes3::esp::Alchemy>(id).map(|p| format!("meshes/{}", p.mesh.replace('\\', "/")))
     }
 
+    /// Brewed by the game's own host, not only stored: the name, the effects and the count come back in a new process.
+    #[test]
+    fn a_brewed_potion_survives_save_and_load() {
+        use mw_game_core::player::HOST_KEY;
+        use mw_rpg_bevy::alchemy::{self, AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession};
+        use mw_rpg_bevy::effects::test_records;
+        use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+        use sf_stats_bevy::{StatCommand, StatTableRes};
+        use tes3::esp::{Alchemy, Apparatus, ApparatusData, EffectId, Ingredient, IngredientData, MagicEffect, MagicEffectData};
+        let root = temp_root("brewed");
+        let mut db = test_records::db(&[]);
+        {
+            let db = Arc::get_mut(&mut db).unwrap();
+            let src = db.add_source("brewing", &[]);
+            let heal = MagicEffectData { base_cost: 5.0, speed: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("restorehealth"), MagicEffect { effect_id: EffectId::RestoreHealth, data: heal, ..Default::default() }).unwrap();
+            for id in ["leaf", "root"] {
+                let none = EffectId::None;
+                let data = IngredientData { effects: [EffectId::RestoreHealth, none, none, none], weight: 0.2, ..Default::default() };
+                db.define(src, RecordId::new(id), Ingredient { id: id.into(), data, ..Default::default() }).unwrap();
+            }
+            let data = ApparatusData { quality: 1.0, ..Default::default() };
+            db.define(src, RecordId::new("mortar"), Apparatus { id: "mortar".into(), data, ..Default::default() }).unwrap();
+        }
+        let start = |root: PathBuf| {
+            let mut app = drop_app(root, &db);
+            if !app.world().contains_resource::<StatTableRes>() {
+                mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
+            }
+            alchemy::add(&mut app);
+            app.add_plugins(bevy_time::TimePlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+            app.update();
+            app
+        };
+        let mut app = start(root.clone());
+        let table = app.world().resource::<StatTableRes>().0.clone();
+        let ops = ["alchemy", "intelligence", "luck"].map(|k| StatOp::SetBase { stat: table.find(k).unwrap(), value: 100.0 });
+        app.world_mut().write_message(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Debug, ops.to_vec()));
+        let stacks = ["mortar", "leaf", "root"].map(|i| app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new(i), 2, sf_rpg::Attrs::new()).unwrap());
+        app.update();
+        app.update();
+        app.world_mut().write_message(AlchemyOpen { player: PlayerId::HOST });
+        app.update();
+        let steps = [AlchemyRequest::Fill(stacks[1]), AlchemyRequest::Fill(stacks[2]), AlchemyRequest::Name("Mine".into()), AlchemyRequest::Count(2), AlchemyRequest::Brew];
+        for step in steps {
+            app.world_mut().write_message(step);
+            app.update();
+        }
+        let note = app.world().resource::<AlchemySession>().open.as_ref().and_then(|b| b.note.clone());
+        let Some(AlchemyEvent::Brewed { made: 2, potion: Some(id), .. }) = note else { panic!("{note:?}") };
+        let record = |app: &App| app.world().resource::<mw_rpg_bevy::inventory::ItemRecords>().0.get::<Alchemy>(&id).cloned();
+        let before = (record(&app), count(&app).bag);
+        assert_eq!(before.0.as_ref().map(|p| (p.name.as_str(), p.effects.len())), Some(("Mine", 1)));
+        let file = save_file(&mut app);
+
+        let mut app = start(root.clone());
+        assert_eq!(record(&app), None);
+        load_file(&mut app, file);
+        assert_eq!((record(&app), count(&app).bag), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Another save's records replace this game's, and a new game starts with none.
     #[test]
     fn loading_an_older_save_forgets_created_records() {
@@ -1766,6 +1845,49 @@ mod tests {
         assert!(has_section(&save_file(&mut app)), "a save of today has it");
         load_file(&mut app, file);
         assert_eq!((called(&app, &id), count(&app).bag), (None, BTreeMap::from([("misc_bottle".to_owned(), 3)])));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Loaded with other mods: the potion is there. Without the kind of record it is (stands for a mod that is gone) it
+    /// is kept in the save and is back when the kind is.
+    #[test]
+    fn a_created_potion_survives_a_changed_mod_list() {
+        let (root, db) = (temp_root("created-mods"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+
+        let mut bare = sf_records::RecordDb::new();
+        bare.register::<tes3::esp::MiscItem>("MISC").unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(bare));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id), None);
+        let file = save_file(&mut app);
+
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("another mod", &[]);
+        more.define(src, RecordId::new("p_theirs"), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!((called(&app, &id).as_deref(), called(&app, &RecordId::new("p_theirs")).as_deref()), (Some("Tonic"), Some("Theirs")));
+        assert_eq!(count(&app).bag, BTreeMap::from([(id.as_str().to_owned(), 1)]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A mod that brings a record under the id of a potion in the save: the bag's potion stays what the player made.
+    #[test]
+    fn content_with_the_id_of_a_created_potion_does_not_replace_it() {
+        let (root, db) = (temp_root("created-clash"), drop_db());
+        let mut app = drop_app(root.clone(), &db);
+        let id = make(&mut app, "Tonic");
+        let file = save_file(&mut app);
+        let mut more = sf_records::RecordDb::over(db);
+        let src = more.add_source("a mod", &[]);
+        more.define(src, id.clone(), brew("Theirs")).unwrap();
+        let mut app = drop_app(root.clone(), &Arc::new(more));
+        load_file(&mut app, file);
+        assert_eq!(called(&app, &id).as_deref(), Some("Tonic"));
+        assert_ne!(make(&mut app, "Second"), id);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2905,6 +3027,30 @@ End
         assert_eq!(known(&app, far), (true, false));
         let map = app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).unwrap();
         assert_eq!(map.last_stamp, Some((land(), MILL)), "where the arrow goes when this is a load indoors");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pin_survives_save_and_load() {
+        use sf_map::{MapCommand, NewPin, PinOp};
+        let root = temp_root("map-pin");
+        let mut app = map_app(root.clone());
+        app.update();
+        let pinned = |app: &App| app.world().resource::<sf_map_bevy::MapRevealRes>().0.player(PlayerId::HOST).map_or_else(Vec::new, |p| p.pins.pins().to_vec());
+        let ask = |app: &mut App, op| {
+            app.world_mut().write_message(sf_map_bevy::MapCommandMsg(MapCommand::Pin(PlayerId::HOST, op)));
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        let new = |pos| PinOp::Add(NewPin { layer: land(), pos, icon: RecordId::new("dot"), text: None, tracked: false });
+        ask(&mut app, new(MILL));
+        let saved = pinned(&app);
+        assert!(matches!(&saved[..], [p] if p.pos == MILL), "{saved:?}");
+        let file = save_file(&mut app);
+        // Taken away and another put elsewhere: the load brings back the saved one only.
+        ask(&mut app, PinOp::Remove(saved[0].id));
+        ask(&mut app, new(Vec2::splat(20.0)));
+        load_file(&mut app, file);
+        assert_eq!(pinned(&app), saved);
         let _ = std::fs::remove_dir_all(&root);
     }
 

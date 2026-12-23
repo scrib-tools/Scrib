@@ -334,6 +334,9 @@
 
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
+.sf-craft-item.matches,
+.sf-compose-option.marked,
+.sf-compose-entry.open,
 .sf-journal-tab.selected,
 .sf-journal-filter.selected,
 .sf-journal-row.selected {
@@ -553,10 +556,20 @@
 :root {
     --map-cover: rgb(226, 208, 168);
     --map-ink: rgb(20, 20, 26);
+    --map-pin: rgb(176, 44, 34);
 }
 
 .sf-map-cover {
     -bevy-image-color: var(--map-cover);
+}
+
+.sf-map-pin {
+    background-color: var(--map-pin);
+    border-color: var(--map-ink);
+}
+
+.sf-map-middle {
+    border-color: var(--map-ink);
 }
 
 .sf-map-name {

@@ -46,6 +46,8 @@ sf_map.workspace = true
 sf_map_bake.workspace = true
 mw_world.workspace = true
 sf_records.workspace = true
+# The `mw.brewing` kind (Bevy-free).
+mw_crafting.workspace = true
 sf_rpg.workspace = true
 sf_stats.workspace = true
 # The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).

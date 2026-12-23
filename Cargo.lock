@@ -5284,6 +5284,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_crafting"
+version = "0.1.0"
+dependencies = [
+ "mw_effects",
+ "mw_stats",
+ "serde",
+ "sf_records",
+ "tes3",
+]
+
+[[package]]
 name = "mw_crime"
 version = "0.1.0"
 dependencies = [
@@ -5934,6 +5945,7 @@ dependencies = [
  "dirs",
  "mw_ai",
  "mw_base",
+ "mw_crafting",
  "mw_install",
  "mw_records",
  "mw_rpg",
@@ -6156,6 +6168,7 @@ dependencies = [
  "mw_boot_bevy",
  "mw_combat",
  "mw_controls_bevy",
+ "mw_crafting",
  "mw_crime",
  "mw_effects",
  "mw_game_core",

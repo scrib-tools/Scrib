@@ -55,7 +55,7 @@ mod plants;
 pub use plants::{add_plant_shapes, plant_shapes};
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use bevy_camera::visibility::RenderLayers;
 use bevy_camera_controller::free_camera::FreeCamera;
@@ -105,7 +105,9 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         let digest = body_manifest.get(BODY_COOK, model)?;
         BodyShape::from_bytes(&body_store.get(&digest).ok()?).ok().map(Arc::new)
     };
-    let items = MwItems::new(db.as_deref(), store.clone(), manifest.clone());
+    let made = MadeItems::default();
+    let items = MwItems::new(db.as_deref(), store.clone(), manifest.clone(), made.clone());
+    app.insert_resource(made);
     let (support_store, support_manifest) = (store.clone(), manifest.clone());
     let supports = move |model: &str| -> Option<Arc<StaticShape>> {
         let mesh = CollisionMesh::from_bytes(&support_store.get(&support_manifest.get(SUPPORT_COOK, model)?).ok()?).ok()?;
@@ -804,9 +806,29 @@ fn cap_fps(mut cap: ResMut<FpsCap>) {
     }
 }
 
+/// The records with those made in play, for the weight of an item the content does not have ([`set_item_records`]).
+#[derive(Resource, Clone, Default)]
+struct MadeItems(Arc<RwLock<Option<Arc<RecordDb>>>>);
+
+impl MadeItems {
+    fn weight(&self, id: &sf_records::RecordId) -> Option<f32> {
+        let db = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        db.as_ref().and_then(|db| mw_physics::record_weight(db, id))
+    }
+}
+
+/// Records were made in play: `records` holds them over the content. Nothing in a run without physics.
+pub fn set_item_records(world: &World, records: Arc<RecordDb>) {
+    if let Some(made) = world.get_resource::<MadeItems>() {
+        *made.0.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(records);
+    }
+}
+
 /// The Morrowind item rules for the runtime (physics-adapter.md "Items").
 struct MwItems {
     records: ItemRecords,
+    /// What `records` does not know, because it was made after the start.
+    made: MadeItems,
     /// `items.check` holds by placement id (held items only), read from the
     /// bake on a thread at startup; the first activation waits for it.
     holds: Arc<OnceLock<ItemsCheck>>,
@@ -822,7 +844,7 @@ struct ItemsCheck {
 }
 
 impl MwItems {
-    fn new(db: Option<&RecordDb>, store: Store, manifest: Manifest) -> Self {
+    fn new(db: Option<&RecordDb>, store: Store, manifest: Manifest, made: MadeItems) -> Self {
         let holds = Arc::new(OnceLock::new());
         let fill = holds.clone();
         std::thread::spawn(move || {
@@ -840,7 +862,7 @@ impl MwItems {
             );
             let _ = fill.set(read);
         });
-        Self { records: db.map(ItemRecords::new).unwrap_or_default(), holds }
+        Self { records: db.map(ItemRecords::new).unwrap_or_default(), made, holds }
     }
 }
 
@@ -851,7 +873,7 @@ impl ItemContent for MwItems {
 
     fn item_body(&self, _: &WorldspaceId, placement: &Placement, volume: f32) -> ItemBody {
         let held = mw_physics::always_hold(placement) || self.holds.wait().holds.contains_key(&placement.id.0);
-        ItemBody { mass: Some(self.records.mass(placement, volume)), hold: held }
+        ItemBody { mass: Some(self.records.mass_or(placement, volume, |id| self.made.weight(id))), hold: held }
     }
 
     fn is_support(&self, _: &WorldspaceId, placement: &Placement) -> bool {

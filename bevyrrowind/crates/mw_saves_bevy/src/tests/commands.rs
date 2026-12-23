@@ -1,0 +1,146 @@
+//! What was asked of the player's sheet and spell book, and not carried out before a load. The fixed tick stands (as while
+//! a screen is open) from the save on; it goes on after the load.
+
+#![allow(clippy::float_cmp, reason = "whole numbers, set and read back")]
+
+use bevy_time::{Time, TimePlugin, TimeUpdateStrategy, Virtual};
+use mw_game_core::player::HOST_KEY;
+use mw_rpg_bevy::cast::readied::{PickSpell, Readied};
+use mw_rpg_bevy::effects::test_records::{self, HEAL_SPELL, NPC_SPELL, TOUCH_SPELL};
+use sf_effects_bevy::sf_effects::EffectOp;
+use sf_effects_bevy::{EffectCommand, Effects};
+use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_stats_bevy::{StatCommand, StatTableRes, Stats};
+
+use super::*;
+
+const PLAYER: StatOwner = StatOwner::Player(HOST_KEY);
+
+/// A game with sheets and magic, its time running.
+pub(super) fn game(name: &str) -> (App, PathBuf) {
+    let root = temp_root(name);
+    (game_in(root.clone()), root)
+}
+
+/// [`game`] with its saves in `root`: started again, when they are another game's.
+pub(super) fn game_in(root: PathBuf) -> App {
+    let db = test_records::spell_db(&[]);
+    let mut app = drop_app(root, &db);
+    if !app.world().contains_resource::<StatTableRes>() {
+        mw_rpg_bevy::stats::add(&mut app, Some(db));
+    }
+    app.add_plugins(TimePlugin).insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+    ticks(&mut app);
+    app
+}
+
+pub(super) fn ticks(app: &mut App) {
+    app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+    for _ in 0..4 {
+        app.update();
+    }
+}
+
+fn stand_still(app: &mut App) {
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+}
+
+fn alchemy(app: &mut App) -> f32 {
+    let table = app.world().resource::<StatTableRes>().0.clone();
+    let stats = app.world_mut().query_filtered::<&Stats, With<Effects>>().single(app.world()).unwrap();
+    stats.sheet.view(&table).base(table.find("alchemy").unwrap())
+}
+
+pub(super) fn book(app: &mut App) -> (Vec<String>, Option<String>) {
+    let book = &app.world_mut().query::<&Effects>().single(app.world()).unwrap().book;
+    (book.known().iter().map(|id| id.as_str().to_owned()).collect(), book.selected().map(|id| id.as_str().to_owned()))
+}
+
+pub(super) fn ask(app: &mut App, ops: Vec<EffectOp>) {
+    app.world_mut().write_message(EffectCommand::new(PLAYER, ops));
+}
+
+pub(super) fn learn(spell: &str) -> EffectOp {
+    EffectOp::Learn { source: RecordId::new(spell) }
+}
+
+/// Brewed on an open screen, then loaded: the ingredients come back, so the skill they gave must not come too.
+#[test]
+fn a_skill_use_not_yet_counted_does_not_outlive_a_load() {
+    let (mut app, root) = game("skill-use");
+    let skill = app.world().resource::<StatTableRes>().0.find("alchemy").unwrap();
+    // As a brew writes it (`mw_rpg_bevy::alchemy`), enough of it to raise the skill.
+    let brew = || StatCommand::new(PLAYER, CauseKind::Rules, vec![StatOp::UseSkill { skill, use_kind: 0, scale: 1000.0 }]);
+    let before = alchemy(&mut app);
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    app.world_mut().write_message(brew());
+    app.update();
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!(alchemy(&mut app), before);
+    app.world_mut().write_message(brew());
+    ticks(&mut app);
+    assert!(alchemy(&mut app) > before, "the same use counts when no load comes between");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Paid, then loaded: the gold comes back, the spell does not come.
+#[test]
+fn a_paid_spell_not_yet_in_the_book_does_not_outlive_a_load() {
+    let (mut app, root) = game("paid-spell");
+    let before = book(&mut app);
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    ask(&mut app, vec![learn(HEAL_SPELL)]);
+    app.update();
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!(book(&mut app), before);
+    ask(&mut app, vec![learn(HEAL_SPELL)]);
+    ticks(&mut app);
+    assert!(book(&mut app).0.iter().any(|s| s == HEAL_SPELL), "a command after the load is carried out");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The reset comes before the sections: a command one of them writes is the loaded game's own.
+#[test]
+fn what_the_load_itself_asks_for_is_carried_out() {
+    let (mut app, root) = game("load-asks");
+    let skill = app.world().resource::<StatTableRes>().0.find("alchemy").unwrap();
+    app.add_save_section(SaveSection::value(
+        SectionKey::new(OWNER, "asks").unwrap(),
+        1,
+        |_: &World| Some(77_u32),
+        move |w: &mut World, _: u32| {
+            w.write_message(StatCommand::new(PLAYER, CauseKind::Debug, vec![StatOp::SetBase { stat: skill, value: 77.0 }]));
+            w.write_message(EffectCommand::new(PLAYER, vec![learn(TOUCH_SPELL)]));
+        },
+    ));
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!(alchemy(&mut app), 77.0);
+    assert!(book(&mut app).0.iter().any(|s| s == TOUCH_SPELL));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A spell switched to while the tick stood is dropped with its command: what is readied is what the loaded book says.
+#[test]
+fn a_spell_switch_under_way_does_not_outlive_a_load() {
+    let (mut app, root) = game("switch");
+    ask(&mut app, vec![learn(NPC_SPELL), learn(HEAL_SPELL), EffectOp::Select { source: Some(RecordId::new(NPC_SPELL)) }]);
+    ticks(&mut app);
+    let readied = |app: &App| app.world().resource::<Readied>().source.as_ref().map(|id| id.as_str().to_owned());
+    assert_eq!(readied(&app).as_deref(), Some(NPC_SPELL));
+    let file = save_file(&mut app);
+    stand_still(&mut app);
+    app.world_mut().write_message(PickSpell(RecordId::new(HEAL_SPELL)));
+    app.update();
+    assert_eq!(readied(&app).as_deref(), Some(HEAL_SPELL));
+    load_file(&mut app, file);
+    ticks(&mut app);
+    assert_eq!((book(&mut app).1.as_deref(), readied(&app).as_deref()), (Some(NPC_SPELL), Some(NPC_SPELL)));
+    let _ = std::fs::remove_dir_all(&root);
+}
