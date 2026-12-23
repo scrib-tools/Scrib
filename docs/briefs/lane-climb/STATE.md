@@ -30,3 +30,9 @@ What follows is from reading the code, not tried.
 - `load_content` was not touched: with many loose files it may take more than the 3 s of row 1.
 - Review points 2 (hard-linked mod files) and 3 (no test of the command's own skip with a real `load_content`) are open.
 - `docs/tunables-index.md` lacks `terrain.layers.bake_floor_px`: it needs `bevyrrowind tunables --md`.
+
+## From the review of c1b853be4 (0 to fix, all later)
+- After a bake at Medium, a restart at High with 63 or fewer ground layers keeps the 1024 ground and only the log says so: a line on the options page (owner's call).
+- `bevyrrowind mods` says "up to date" after a bake that missed a file: `bake_status` compares only the profile fingerprint.
+- `mw_bake/src/anim.rs` drops a body-part model it cannot read (`vfs.read(..).ok()`) without telling `Leftovers`: a valid stamp can follow.
+- No test follows a failed read as far as the stamp, and none opens a damaged `.bsa`. By reading, the `tes3` crate reports damage as `InvalidData`, which counts as lasting.
