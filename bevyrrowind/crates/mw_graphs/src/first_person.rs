@@ -13,7 +13,8 @@ pub const FIRST_PERSON_PATH: &str = "animation/first-person.ron";
 /// A part of the body: the joints at both ends and a radius, metres.
 pub type Part = (String, String, f32);
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// The default is no file: a body whose eye is not on a drawn head, and arms that take the body's pose.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirstPersonBody {
     /// The joint the eye rides.
@@ -27,7 +28,7 @@ pub struct FirstPersonBody {
 }
 
 /// The first-person arms' own clips, and when they play.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArmsMotion {
     /// The joint of the arms' skeleton the clips were made around, and the eye from it (right, up, ahead, metres): the first
@@ -48,7 +49,7 @@ pub struct ArmsMotion {
 }
 
 /// The arms' clips for the body's one-off clips (a draw, an attack, a block), each stretched to the body's.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArmsMoves {
     /// Seconds into a clip (and from one to the next), and out of the last.
@@ -68,7 +69,7 @@ pub struct ArmsMoves {
 }
 
 /// A box before the eye (right, up, ahead, metres) a hand is brought to the edge of, by bending its arm.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reach {
     /// The hands' joints.
