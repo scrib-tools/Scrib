@@ -100,8 +100,6 @@ pub fn run(
     let interact = mw_bake::interact::bake_interact(&mut baker, &db);
     // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
     let lamps = mw_bake::lamps::bake_lamp_emitters(&mut baker, &db);
-    // Far field (far-field.md): L1-L3 proxies and impostors over the exterior.
-    let far = mw_bake::far::bake_far(&mut baker, &db, &[world::exterior()]);
     // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
     let (anim, rig_keys) = bake_actors(&mut baker, &db, &vfs, &anim_sources);
     // Item bodies and the settle test of placed items (physics-adapter.md "Items").
@@ -125,6 +123,13 @@ pub fn run(
     // models and rigs, after the texture bake (alpha classes, companions).
     let catalog_models = mw_bake::catalog::catalog_models(&db, &paths, &rig_keys);
     let catalog = mw_bake::catalog::bake_catalog(&mut baker, mw_bake::catalog::MwCatalogSource::new(catalog_models));
+    // The point from which the game may start (`mw_bake::early`): what follows it runs without. `run` saves again at its end.
+    let fingerprint = sf_bake::Digest(fingerprint);
+    let profile_changed = store.profile_fingerprint(&profile) != Some(fingerprint);
+    inputs.save()?;
+    let _may_start = mw_bake::early::may_start(&baker, &profile, &[sf_rockgen::bake::LIBRARY_STEP])?;
+    // Far field (far-field.md): L1-L3 proxies and impostors over the exterior.
+    let far = mw_bake::far::bake_far(&mut baker, &db, &[world::exterior()]);
     // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
     let rocks = bake_rock_libraries(&mut baker);
     // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
@@ -172,8 +177,6 @@ pub fn run(
     let save = Instant::now();
     inputs.save()?;
     store.save_manifest(&profile, &manifest)?;
-    let fingerprint = sf_bake::Digest(fingerprint);
-    let profile_changed = store.profile_fingerprint(&profile) != Some(fingerprint);
     store.save_profile_fingerprint(&profile, &fingerprint)?;
     let saved = save.elapsed();
 
