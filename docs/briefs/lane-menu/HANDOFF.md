@@ -18,7 +18,21 @@ Built, all behind options with today's look as the default, none seen running:
 
 ## Next, in order
 State 2026-12-23 10:00 UTC: slices 1 to 3 of row 5 are built; a session is at work on the first start (setup screen).
-**First: the new first row, the first start inside the game** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok, not started). Then the everyday faults of slice 3, slice 4, row 6.
+**First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
+- **Slice 1** (framework: `sf_ui` `progress.rs`, `setup.rs`; `sf_ui_screens` `setup_screen.rs`, made-up steps): being built by an agent of the session of 10:00 UTC. In the log: committed or not.
+- **Slice 2, the real steps**, read from the code, not started:
+  - `apps/bevyrrowind/src/main.rs` `run`, the arm without a command: `detect_install`, then `play`. Before `play`: `mods::load_content` gives the fingerprint; compare it with
+    `Store::profile_fingerprint(profile_name(install))` (as `bake_status` in the app's `mods.rs`); no manifest products = Missing, another fingerprint = Changed and usable. Hand the loaded content on to `play`, or the start loads it twice.
+  - The remembered folder goes into `detect_install`, after `--morrowind` and `BEVYRROWIND_MORROWIND`, before registry and Steam, so every command uses it. Look at `mw_install::candidates` for the places looked at.
+  - The setup app is a small Bevy `App` of its own. winit allows one event loop per process, so at the end the exe starts itself again (`current_exe`, same arguments) and ends. No automatic start of the preparation, so it cannot loop.
+  - Look: `ui_theme::source(None)` works without an install (vanilla colours); the theme `quiet` needs no picture of the game. Records from the two base folders only (`mw_mods::base_folders`), there is no profile yet.
+  - `mw_boot_bevy::bake::run`: a commit of its own with only begin / count / end per phase and `stopped()` between phases. **`claude/lane-climb` changes the same function** (a parameter `full`, `Finishing`, an early return
+    "nothing to do" ; it writes a stamp of all it read, `mw_bake::finish`): look at its latest state first and keep the edit small. A bake with failed products returns `Err` after it saved manifest and fingerprint: that is a failure with usable data.
+  - Stop inside a phase without touching sf_bake: wrap `VfsInputs` in an `Inputs` that answers `BakeError::Io(Interrupted)` once stopped. `BakeError::is_failure` is false for I/O, so nothing keeps it as a result. Save the file hash memo on a stop too.
+    Counts inside the first phase: `Baker::bake` takes `&self`, so a scoped thread can read `step_stats()`. The other phases take `&mut Baker`: only begin and end.
+  - Options "Prepare again": `SettingKind::Action` rows are skipped by the options screen today (`options.rs:471`), so that needs a way to show one.
+  - Stage words in `base/l10n/en/bevyrrowind.ftl`; weights in the record file are guesses until the laptop times a run.
+Then the everyday faults of slice 3, slice 4, row 6.
 Open from the review of 08:06 UTC: the message of an unreadable HUD layout may run out behind the loading screen (`tell_unread` in `mw_player_bevy/src/hud.rs`: wait for the loading screen too); what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
