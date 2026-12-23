@@ -229,3 +229,26 @@ fn a_fighter_moved_by_another_owner_frees_its_token() {
         holds(&app, SECOND)
     }));
 }
+
+/// A flyer that hovers higher than a blade's height limit over the ground its target stands on attacks all the same; a body
+/// as high up without a hover does not.
+#[test]
+fn a_hovering_fighter_attacks_who_stands_below_it() {
+    for (hovers, attacks) in [(true, true), (false, false)] {
+        let mut app = fight_app(TABLE);
+        spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let at = Vec3::new(0.0, 1.5, 1.0);
+        let npc = spawn(&mut app, NPC, at, std::f32::consts::PI);
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let mut attacked = false;
+        for _ in 0..120 {
+            // Held in place: only what it wants counts here.
+            let mut body = app.world_mut().get_mut::<ActionBody>(npc).unwrap();
+            body.loco.position = WorldPos::ORIGIN.offset(at);
+            body.loco.mode = sf_controller::MoverMode::Fly { hover: hovers.then_some(1.5) };
+            app.update();
+            attacked |= matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }));
+        }
+        assert_eq!(attacked, attacks, "hovers: {hovers}");
+    }
+}

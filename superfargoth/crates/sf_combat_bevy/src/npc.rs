@@ -33,6 +33,7 @@ use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running
 use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react, shot_error};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
 use sf_combat::{CompiledSheet, DrawSpec, HitSource, HurtShape, MoveSpec, SocketSource, Tier, WeaponShape};
+use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
 use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
@@ -272,6 +273,8 @@ fn step_tokens(tick: Res<ActionTick>, tuning: Res<NpcTuning>, data: Res<CombatDa
 struct Shown {
     id: CharacterId,
     pos: WorldPos,
+    /// How far over the ground it keeps its feet (a flyer's hover).
+    hover: f32,
     yaw: f32,
     speed: f32,
     /// The middle of its body, and how that moves over the ground.
@@ -379,6 +382,7 @@ fn fight(
         shown.insert(e, Shown {
             id: ch.id,
             pos: body.loco.position,
+            hover: if let MoverMode::Fly { hover: Some(h) } = body.loco.mode { h } else { 0.0 },
             yaw: body.loco.motion.yaw,
             speed: Vec2::new(v.x, v.z).length(),
             middle: body.loco.position.offset(Quat::from_rotation_y(body.loco.motion.yaw) * c.fighter.hurt.bottom.midpoint(c.fighter.hurt.top)),
@@ -516,7 +520,8 @@ fn fight(
         let view = TargetView {
             dist_m: dist,
             bearing_deg: signed_deg(forward(me.yaw), flat),
-            height_m: to.y,
+            // From ground to ground: who hovers over the place its target stands on is not above it.
+            height_m: to.y + me.hover - tgt.hover,
             speed_mps: tgt.speed,
             phase: tgt.phase,
             poise_broken: tgt.poise_broken,
