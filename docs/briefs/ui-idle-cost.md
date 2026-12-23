@@ -5,5 +5,4 @@
 condition that skips a message reader must also be true when a message comes, or an old one is read later.
 
 ## Left over
-- Two HUD systems run each frame over the HUD of `demo::sizes` (`hud::to_fill` stays true): find out whether the game's HUD does it too.
 - `bevy_flair` `reset_properties` walks every styled node each frame; it shares its set with systems that look for changes.

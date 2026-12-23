@@ -133,6 +133,8 @@ fn resting(case: &str) -> Ui {
     let table = [sizes::WINDOWS, sizes::VIEWS, sizes::MENUS, sizes::SMALL];
     let found: &SizeCase = table.into_iter().flatten().find(|c| c.name == case).unwrap_or_else(|| panic!("no case {case}"));
     found.show(&mut ui.app, false);
+    // The HUD of `demo::sizes` has quick replies up, whose time runs.
+    ui.world_mut().insert_resource(ReplyPanelView::default());
     if case == "loading" {
         // Without a known progress its bar sweeps: the one screen that never rests.
         let mut screens = ui.world_mut().query::<&mut LoadingScreen>();
@@ -142,12 +144,8 @@ fn resting(case: &str) -> Ui {
     ui
 }
 
-/// The three sets, and what a screen has outside of them. Of the HUD editor only its own: over the HUD of `demo::sizes` two of the
-/// HUD's systems run each frame (`hud::to_fill` stays true there), with or without the editor's.
-fn everything(case: &str) -> Vec<InternedSystemSet> {
-    if case == "hud edit" {
-        return vec![Open::HudEdit.intern()];
-    }
+/// The three sets, and what a screen has outside of them.
+fn everything() -> Vec<InternedSystemSet> {
     let mut sets = all().to_vec();
     sets.push(Open::Inventory.intern()); // `slide::advance_leaving`
     sets
@@ -158,7 +156,7 @@ fn an_open_screen_nobody_touches_starts_no_system() {
     let mut awake = Vec::new();
     for (case, open, ..) in ROWS {
         let mut ui = resting(case);
-        let count: usize = (0..20).map(|_| started(&mut ui, &everything(case))).sum();
+        let count: usize = (0..20).map(|_| started(&mut ui, &everything())).sum();
         let own = ui.world().resource::<Schedules>().get(Update).unwrap().graph().systems_in_set(open.intern()).unwrap().len();
         println!("{case}: {own} systems of its own, {count} starts in 20 frames");
         if count > 0 {
@@ -186,7 +184,7 @@ fn a_resting_screen_hears_every_cause() {
             change(ui.world_mut());
             assert!(started(&mut ui, &[moved.intern()]) > 0, "{case}: {cause}");
             ui.frames(40);
-            assert_eq!(started(&mut ui, &everything(case)), 0, "{case} rests again after: {cause}");
+            assert_eq!(started(&mut ui, &everything()), 0, "{case} rests again after: {cause}");
         }
         ui.world_mut().write_message(sf_ui_bevy::UiNavEvent { screen: "nobody".into(), direction: bevy_math::CompassOctant::South, repeated: false });
         assert!(*case == "loading" || started(&mut ui, &[told.intern()]) > 0, "{case}: a press"); // it takes no input
@@ -236,7 +234,7 @@ fn what_runs_on_time_in_a_resting_bag_ends() {
     assert!(ui.world().get::<InventoryParts>(root).is_some(), "the other page is made in the same frame");
     ui.frames(120);
     assert!(!slide::leaves_of(ui.world().get::<ViewSlide>(root).unwrap()), "the page that left is gone");
-    assert_eq!(started(&mut ui, &everything("wear")), 0);
+    assert_eq!(started(&mut ui, &everything()), 0);
 }
 
 /// A pin set by the game shows in the same frame after a rest, at its place on the map.

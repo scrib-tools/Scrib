@@ -447,7 +447,7 @@ fn hud_systems() -> ScheduleConfigs<ScheduleSystem> {
     (
         hud_shown::sync_shown_parts.run_if(resource_changed::<sf_ui_bevy::HudLayout>.or_else(words).or_else(new)),
         hud::sync_hud.run_if(resource_changed_or_removed::<HudView>.or_else(hud::to_fill).or_else(glyphs)),
-        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(hud::to_fill)),
+        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(hud::marks_to_fill)),
         hud::sync_reticle.run_if(resource_changed_or_removed::<HudReticle>.or_else(new)),
         (replies::tick_reply_panel, replies::sync_reply_panel).chain().run_if(replies::shows),
     )
