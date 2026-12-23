@@ -16,11 +16,11 @@ fn note<M: Message + std::fmt::Debug>(mut events: MessageReader<M>, mut asked: R
 /// What can be seen. The D-pad looks for visible neighbours; the bare test app lacks the renderer's system that works it out.
 fn see(mut nodes: Query<(&Visibility, &mut InheritedVisibility, Option<&ChildOf>)>, order: Query<(Entity, Option<&ChildOf>), With<Visibility>>) {
     for (entity, parent) in &order {
-        let mut up = parent.map(|p| p.parent());
+        let mut up = parent.map(ChildOf::parent);
         let mut seen = nodes.get(entity).is_ok_and(|n| *n.0 != Visibility::Hidden);
         while let Some(Ok((visibility, _, parent))) = up.filter(|_| seen).map(|e| nodes.get(e)) {
             seen = *visibility != Visibility::Hidden;
-            up = parent.map(|p| p.parent());
+            up = parent.map(ChildOf::parent);
         }
         if let Ok((_, mut inherited, _)) = nodes.get_mut(entity) {
             *inherited = if seen { InheritedVisibility::VISIBLE } else { InheritedVisibility::HIDDEN };
@@ -66,8 +66,10 @@ fn a_pad_gets_out_of_a_key_capture() {
             }
             assert_eq!((capturing(&ui), ui.focus()), (Some(device), cell), "a pad button is no key");
         }
-        let frames = (sf_ui::CAPTURE_TIMEOUT / 0.016) as usize + 2;
-        ui.frames(frames);
+        let start = ui.world().resource::<Time<Real>>().elapsed_secs();
+        while ui.world().resource::<Time<Real>>().elapsed_secs() < start + sf_ui::CAPTURE_TIMEOUT + 0.1 {
+            ui.frames(1);
+        }
         assert_eq!(capturing(&ui), None, "{device}: the capture never ends");
         assert_eq!(ui.world().resource::<UiKeymap>().0.to_tables(), before, "{device}");
         let overlay = ui.world().get::<KeybindsParts>(root).unwrap().overlay();

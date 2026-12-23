@@ -166,6 +166,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   with (`Keymap::load_tables`, `register`): that action starts unbound there, one warning a start; it is not written to the profile, so
   freeing the input brings the default back at the next start. A `required` action keeps its last input and the conflict shows. "Keep
   both" writes both actions down.
+- **A context switched off while its button is down** (`require_reset`): the switch runs before `EnhancedInputSystems::Prepare`, else play
+  hears the button for one frame (`mw_rpg_bevy/src/dialogue/replies.rs` `sync_context`).
 - **A key capture ends by itself** after 5 s without a valid input, in real time (menus pause `Time<Virtual>`): a pad player's way out of
   a keyboard slot.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and
