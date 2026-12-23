@@ -338,10 +338,10 @@ enum Command {
         command: mods::ModsCommand,
     },
     /// Every declared tunable (name, default, unit, range, source, lifetime, net, scope, env alias,
-    /// where): `--md` writes the index (`docs/tunables-index.md`), `--json` prints JSON. Needs no
+    /// where): `--md` writes the index (a local file, not in git), `--json` prints JSON. Needs no
     /// install. Set one for a run with `view ... --set name=value` (tunables.md).
     Tunables {
-        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root,
+        /// Write the Markdown index to `--out` (default: `docs/tunables-index.md` at the repo root, ignored by git,
         /// found from the current folder up).
         #[arg(long)]
         md: bool,
@@ -351,6 +351,10 @@ enum Command {
         /// Print every tunable as JSON.
         #[arg(long)]
         json: bool,
+        /// Write or refresh the folder where you edit them, one file per system, and print its path. A dev
+        /// build that you play does this at every start. Values other mods set show up if the game is found.
+        #[arg(long)]
+        my: bool,
     },
     /// Benchmarks: the suite runner, trace and Nsight summaries (`docs/perf.md`).
     Perf {
@@ -1026,6 +1030,12 @@ fn run(cli: Cli) -> Result {
         && let Some(dir) = mw_boot_bevy::mods::user_data()
     {
         mw_devtools_bevy::perf::tunables::set_user_file(dir.join(mw_devtools_bevy::perf::tunables::USER_FILE_NAME));
+        mw_boot_bevy::mods::use_my_tunables(mw_boot_bevy::mods::MyTunables {
+            namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
+            in_effect: mw_exterior_bevy::quality_presets::start_store,
+            baked: mw_exterior_bevy::quality_presets::baked_tunables,
+            write: cfg!(feature = "dev"),
+        });
     }
     let Some(command) = cli.command else {
         let (install, _) = detect_install(cli.morrowind.as_deref())?;
@@ -1041,7 +1051,12 @@ fn run(cli: Cli) -> Result {
             return scenes::run(cli.morrowind, name.as_deref(), list, file.as_deref(), extra);
         }
         Command::Perf { command } => return perf::cli::run(command),
-        Command::Tunables { md, out, json } => return tunables_index(md, out, json),
+        Command::Tunables { md, out, json, my } => {
+            if my {
+                write_my_tunables(cli.morrowind.as_deref())?;
+            }
+            return if my && !md && !json { Ok(()) } else { tunables_index(md, out, json) };
+        }
         Command::WorldgenView { dirs, settings } => {
             let arms = mw_viewers_bevy::worldgen_view::arms::parse(&dirs)?;
             return if mw_viewers_bevy::worldgen_view::run(arms, settings) { Ok(()) } else { Err("worldgen-view failed".into()) };
@@ -1347,7 +1362,7 @@ fn run(cli: Cli) -> Result {
 }
 
 /// Whether a command is an interactive game run, which reads the user dev file
-/// `<user data>/tunables.toml`: the game itself and `view` (so `scene`) without `--bench` or
+/// `<user data>/tunables.toml` and the person's tunables folder (`mw_boot_bevy::mods::MY_TUNABLES`): the game itself and `view` (so `scene`) without `--bench` or
 /// `--screenshot`. Benchmarks and screenshots read only the `--tunables` files they are given, so a
 /// stale local override can't skew a measurement or a baseline (tunables.md "User dev file").
 fn is_interactive(command: Option<&Command>) -> bool {
@@ -1356,6 +1371,28 @@ fn is_interactive(command: Option<&Command>) -> bool {
         Some(Command::View { flags, .. }) => flags.bench.is_none() && flags.screenshot.is_none(),
         Some(_) => false,
     }
+}
+
+/// `tunables --my`: the folder a played dev run writes, without a window. Without an install the values are
+/// the base game's.
+fn write_my_tunables(morrowind: Option<&std::path::Path>) -> Result {
+    use mw_boot_bevy::mods;
+    let folder = mods::my_tunables_folder().ok_or("no user data folder; pass --user-data")?;
+    let store = match detect_install(morrowind) {
+        Ok((install, _)) => mw_exterior_bevy::quality_presets::start_store(&mods::load(&mods::open(&install, true)?).records)?,
+        Err(e) => {
+            eprintln!("the game was not found ({e}): the values are the base game's, without your other mods");
+            mw_exterior_bevy::quality_presets::start_store(mw_environment_bevy::shadow_tunables::base_records())?
+        }
+    };
+    folder.create().map_err(|e| format!("{}: {e}", folder.root.display()))?;
+    let done = folder.refresh(&store);
+    println!("{}", folder.files().display());
+    println!("{} file(s) written; remove the # before a name and change its value", done.written.len());
+    for (path, e) in &done.failed {
+        eprintln!("error: {} is left as it is: {e}", path.display());
+    }
+    if done.failed.is_empty() { Ok(()) } else { Err(format!("{} file(s) not brought up to date", done.failed.len()).into()) }
 }
 
 /// `tunables --md [--out PATH]` / `--json`.
@@ -1880,12 +1917,13 @@ mod tests {
     #[test]
     fn tunables_index_flags() {
         let md = |cli: Cli| match cli.command {
-            Some(Command::Tunables { md, out, json }) => (md, out, json),
+            Some(Command::Tunables { md, out, json, .. }) => (md, out, json),
             _ => panic!("tunables"),
         };
         assert_eq!(md(parse(&["tunables", "--md"])), (true, None, false));
         assert_eq!(md(parse(&["tunables", "--md", "--out", "x.md"])), (true, Some(PathBuf::from("x.md")), false));
         assert!(Cli::try_parse_from(["bevyrrowind", "tunables", "--out", "x.md"]).is_err());
         assert_eq!(md(parse(&["tunables", "--json"])), (false, None, true));
+        assert!(matches!(parse(&["tunables", "--my"]).command, Some(Command::Tunables { my: true, md: false, json: false, .. })));
     }
 }

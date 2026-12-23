@@ -11,7 +11,7 @@ use sf_level::Level;
 use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
 use sf_rpg::rules::{RULE_RECORD, RuleDef};
-use sf_tunables::presets::TunableRecord;
+use sf_tunables::presets::{Owner, TunableRecord};
 use sf_ui::{Localizer, UiRegistry};
 use sf_ui_css::UiCssSourcePlugin;
 use sf_vfs::{Vfs, VfsPath};
@@ -39,7 +39,7 @@ pub struct Content {
     pub warnings: Vec<String>,
     pub level: Level,
     /// `sf.tunable` records: name, record, the mod that wrote it.
-    pub tunables: Vec<(String, TunableRecord, String)>,
+    pub tunables: Vec<(String, TunableRecord, Owner)>,
     /// Key bindings: context, action, devices (the profile tables of `sf_ui::Keymap`).
     pub controls: BTreeMap<String, toml::Table>,
     /// What the moves are made from (`combat/`, `tactics/`, `animation/`).

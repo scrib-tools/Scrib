@@ -35,6 +35,7 @@ No script can check the first five. Reread them before you write a plan or a bri
 | `tools/wiki-check.mjs refs` (CI) | a wiki code path that no longer exists; `drift` lists stale pages at session start | none |
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
 | `tools/{tunables,content}-census.mjs --check` (CI) | more hardcoded tunables or content | none |
+| `tools/tunables-catalog.mjs --check` (CI) | a declared tunable missing from `CATALOG` | a comment `// tunables: not in the catalog (reason)` |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |
 
 ## The repo

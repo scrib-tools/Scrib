@@ -189,6 +189,7 @@ pub(crate) fn command(layer: &str, vars: &mut Vars) -> Result<(), String> {
 
 pub(crate) fn add(app: &mut App) {
     let help = "Draw the navmesh links near the camera, and where there is none and why";
+    // tunables: not in the catalog (console switch of a debug overlay, for one session)
     let var = app.add_console_var(VarSpec::bool(LINK_VIEW, false).help(help));
     app.insert_resource(NavLinkView {
         var,

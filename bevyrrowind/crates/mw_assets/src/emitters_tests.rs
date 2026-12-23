@@ -172,3 +172,30 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     assert_eq!(emit(&app, &flame), Vec4::ZERO, "classic again: the lit, capped path");
     assert!(live_class_terms().is_empty(), "classic again: the far field's classic emissive");
 }
+
+/// A mod's line for a class's tunable stands after the start, where both runs of the registration write the class's
+/// own values; a saved class record moves what no line sets.
+#[test]
+fn a_line_for_a_class_outlives_the_start() {
+    use sf_tunables_bevy::sf_tunables::presets::{RecordValue, TunableRecord, apply_mod_values};
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, sf_tunables_bevy::TunablesPlugin)).init_resource::<ClassTunables>().insert_resource(classes(10.0));
+    app.add_systems(PreStartup, register_class_tunables)
+        .add_systems(Startup, |mut t: ResMut<Tunables>| {
+            let line = TunableRecord { value: RecordValue::Float(25.0), source: String::new(), at: String::new() };
+            apply_mod_values(&mut t, [("render.emitter.made_up_window.nits", &line, "mine")]);
+        })
+        .add_systems(PreUpdate, register_class_tunables);
+    let nits = |app: &App| {
+        let t = app.world().resource::<Tunables>();
+        ["window", "glow"].map(|c| narrow(t.float(t.id(&format!("render.emitter.made_up_{c}.nits")).unwrap())))
+    };
+    app.update();
+    app.update();
+    assert!(close(nits(&app).into(), (25.0, 50.0)), "{:?}", nits(&app));
+    app.insert_resource(classes(12.0));
+    app.update();
+    assert!(close(nits(&app).into(), (25.0, 50.0)), "the class saved again: {:?}", nits(&app));
+    app.world_mut().resource_mut::<Tunables>().clear_layer(SetBy::Mod);
+    assert!(close(nits(&app).into(), (12.0, 50.0)), "the line removed: {:?}", nits(&app));
+}

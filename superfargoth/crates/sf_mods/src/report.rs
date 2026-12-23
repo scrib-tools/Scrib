@@ -83,6 +83,8 @@ pub enum IssueKind {
     UnknownRecordFormat { path: String },
     /// A record file failed to apply (from the native loader or an adapter).
     RecordFile { path: String, line: Option<u32>, column: Option<u32>, message: String },
+    /// A line of a record file (a tunables file) that can't be read; the rest of the file applies.
+    SkippedLine { path: String, line: u32, message: String },
     /// A non-fatal record diagnostic from a loader.
     RecordWarning { path: String, message: String },
     /// Two sources that don't depend on each other wrote the same field (or the
@@ -111,6 +113,7 @@ impl IssueKind {
             | Self::UnreadableAsset { .. }
             | Self::EmptyAssetRoot { .. }
             | Self::EmptyRecordFolder { .. }
+            | Self::SkippedLine { .. }
             | Self::RecordWarning { .. }
             | Self::RecordConflict { .. }
             | Self::ShadowedModern { .. }
@@ -148,6 +151,7 @@ impl IssueKind {
             | Self::InvalidPath { .. } => Area::Files,
             Self::UnknownRecordFormat { .. }
             | Self::RecordFile { .. }
+            | Self::SkippedLine { .. }
             | Self::RecordWarning { .. }
             | Self::RecordConflict { .. }
             | Self::RecordMerge { .. } => Area::Records,
@@ -216,6 +220,7 @@ impl fmt::Display for IssueKind {
                 }
                 write!(f, ": {message}")
             }
+            Self::SkippedLine { path, line, message } => write!(f, "record file {path}:{line}: {message}"),
             Self::RecordWarning { path, message } => write!(f, "record file {path}: {message}"),
             Self::RecordConflict { kind, id, fields, touches } => {
                 let what = if fields.is_empty() { "the whole record".to_owned() } else { fields.join(", ") };

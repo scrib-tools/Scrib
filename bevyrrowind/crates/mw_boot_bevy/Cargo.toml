@@ -61,6 +61,7 @@ sf_base.workspace = true
 bevy_enhanced_input.workspace = true
 # A made-up mod with a theme, picked (`ui_theme_mod_tests.rs`).
 sf_tunables_bevy.workspace = true
+# A mod folder the `dev` watcher test edits.
 tempfile.workspace = true
 
 [lints]

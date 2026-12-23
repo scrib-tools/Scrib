@@ -99,6 +99,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 mw_base.workspace = true
+semver.workspace = true
+sf_mods.workspace = true
 # The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true

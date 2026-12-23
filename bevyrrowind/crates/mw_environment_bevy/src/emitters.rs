@@ -28,6 +28,11 @@ impl Plugin for EmitterRecords {
     }
 }
 
+/// Registers the live tunables of `db`'s classes in `tunables`, as a start with `db` does, without an app.
+pub fn register_classes(tunables: &mut sf_tunables_bevy::Tunables, db: &RecordDb) {
+    mw_assets::emitters::register_classes(tunables, &Classes::from_db(db).0);
+}
+
 fn classes(db: &RecordDb) -> Classes {
     let (classes, refused) = Classes::from_db(db);
     for r in refused {

@@ -18,7 +18,7 @@
 //! around a pivot leaves the curve flat (UE's `StopSpeedThreshold`).
 
 use serde::{Deserialize, Serialize};
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 use crate::cook::frame_time;
 use crate::{Clip, CurveTrack, RootMotionTrack};
@@ -35,6 +35,9 @@ pub const REST_SPEED_MPS: Def<f32> = def!(float "anim.cook.distance.rest_speed_m
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Bake);
+
+/// This module's tunables, for the game catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[&REST_SPEED_MPS];
 
 /// Which distance a clip's curve measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

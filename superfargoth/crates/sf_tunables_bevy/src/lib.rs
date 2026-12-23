@@ -48,6 +48,8 @@ pub use sf_tunables::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_place;
 
 /// Adds the [`Tunables`] resource, the request and change messages and their systems.
 pub struct TunablesPlugin;

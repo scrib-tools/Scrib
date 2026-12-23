@@ -11,6 +11,7 @@ use std::sync::Arc;
 use sf_records::{RecordDb, SourceId};
 use sf_vfs::{SourceIndex, Vfs, VfsPath, VfsSource};
 
+use crate::native::{TUNABLES_FOLDER, is_tunables_file};
 use crate::{IssueKind, ModId, ModIssue, ModManifest};
 
 /// Implemented by content packs (and by the framework's native record loader)
@@ -162,6 +163,17 @@ impl ModFiles<'_> {
         out
     }
 
+    /// [`Self::record_files`], then the mod's tunables files (`tunables/*.toml`), which no manifest
+    /// has to name.
+    pub(crate) fn all_record_files(&self, entries: &[String]) -> Vec<RecordFile> {
+        let mut out = self.record_files(entries);
+        let tunables = self.record_files(&[TUNABLES_FOLDER.to_owned()]);
+        let new = tunables.into_iter().filter(|f| is_tunables_file(&f.path) && !out.iter().any(|o| o.path == f.path));
+        let new: Vec<RecordFile> = new.collect();
+        out.extend(new);
+        out
+    }
+
     /// The file on disk, for loaders that map or stream large files.
     pub fn real_path(&self, path: &VfsPath) -> Option<PathBuf> {
         self.find(path).and_then(|source| self.vfs.source(source).real_path(path))
@@ -191,6 +203,8 @@ pub struct RecordCx<'a> {
     pub db: &'a mut RecordDb,
     pub files: ModFiles<'a>,
     pub(crate) sources: &'a HashMap<ModId, SourceId>,
+    /// Tunables this mod's files cannot set ([`PersonalMod::baked`](crate::PersonalMod::baked)).
+    pub(crate) not_applied: Option<&'a BTreeSet<String>>,
     pub(crate) issues: &'a mut Vec<ModIssue>,
 }
 
@@ -204,6 +218,13 @@ impl RecordCx<'_> {
     /// operations apply independently; return `Err` to reject the whole file).
     pub fn error(&mut self, file: &VfsPath, error: RecordFileError) {
         let kind = IssueKind::RecordFile { path: file.to_string(), line: error.line, column: error.column, message: error.message };
+        self.issues.push(ModIssue::new(Some(&self.manifest.id), kind));
+    }
+
+    /// Reports a line of `file` that was skipped while the rest applies. A warning: consumers of a
+    /// reload that keep what they had on an error need not, nothing of theirs is missing.
+    pub fn skipped_line(&mut self, file: &VfsPath, line: u32, message: impl Into<String>) {
+        let kind = IssueKind::SkippedLine { path: file.to_string(), line, message: message.into() };
         self.issues.push(ModIssue::new(Some(&self.manifest.id), kind));
     }
 

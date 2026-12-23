@@ -37,7 +37,7 @@ use sf_model::steps::ModelInfoStep;
 use sf_terrain_bevy::sf_terrain::TerrainTiles;
 use sf_terrain_bevy::{TerrainStats, TerrainWorld};
 use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Source, Unit, def};
 use sf_vfs::VfsPath;
 use sf_world::{
     IndexParams, IndexReader, MemoryIndex, ModelInfo, Placement, WorldIndex, WorldspaceId, build_directory, build_pages,
@@ -90,6 +90,8 @@ pub const WORLDGEN_SHARP: Def<f32> = def!(float "worldgen.sharp" = 0.0)
     .help("Generated world: runtime sharp-landform scale (strata, Voronoi rock blocks, ridged crests; 0 = off, the default; 1 = full sharp profile)")
     .source(Source::Guess)
     .lifetime(Lifetime::Live);
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&CLOUD_BASE_LIFT_M, &WORLDGEN_FILTER, &WORLDGEN_OCTAVES, &WORLDGEN_SHARP];
 
 /// Seconds between the tile timing lines while tiles are being generated.
 // tunables: const (log cadence: how often a diagnostic line prints, no look, feel or cost)

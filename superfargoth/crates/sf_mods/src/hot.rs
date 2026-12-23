@@ -4,6 +4,7 @@
 use sf_vfs::{VfsChange, VfsPath};
 
 use crate::adapter::record_folder;
+use crate::native::is_tunables_file;
 use crate::{LoadedProfile, ModId};
 
 /// Script file extensions (`scripts/<mod>/...`).
@@ -60,10 +61,12 @@ impl LoadedProfile {
         plan
     }
 
-    /// The mod a file in a record folder belongs to ([`Self::route`]).
+    /// The mod a file in a record folder, or a tunables file (every mod may have those), belongs to
+    /// ([`Self::route`]).
     fn record_folder_owner(&self, path: &VfsPath) -> Option<ModId> {
         let in_folder = |entry: &String| record_folder(entry).is_some_and(|folder| path.as_str().starts_with(&folder));
-        let owners: Vec<_> = self.mods.iter().filter(|m| m.manifest.content.records.iter().any(in_folder)).collect();
+        let tunables = is_tunables_file(path);
+        let owners: Vec<_> = self.mods.iter().filter(|m| tunables || m.manifest.content.records.iter().any(in_folder)).collect();
         let had = |m: &&&crate::LoadedMod| self.vfs.providers(path).iter().any(|s| m.layers.contains(&s.0));
         owners.iter().rev().find(had).or(owners.last()).map(|m| m.id().clone())
     }

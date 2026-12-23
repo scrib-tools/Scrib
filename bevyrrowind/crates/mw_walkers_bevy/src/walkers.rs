@@ -1342,6 +1342,9 @@ pub fn add_body_tunables(app: &mut App) {
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
 
+/// The style layer's smoothing and chooser tunables, for the game catalog.
+pub use sf_anim_graph::style::TUNABLES as STYLE_TUNABLES;
+
 /// Binds the joins' tunables (`anim.join.*`) to every animated character's graph updates (the player's too): a blend time at
 /// its default leaves each graph its own.
 pub fn add_join_tunables(app: &mut App) {

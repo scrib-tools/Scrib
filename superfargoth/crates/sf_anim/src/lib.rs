@@ -65,7 +65,7 @@ pub use cook::{
     AdditiveBase, ClipRules, ContactRules, CookError, CookReport, CookSettings, FrameClip, Looping, RootMotionRules, cook_clip, cook_clip_for, cook_clip_report,
     cook_frames,
 };
-pub use distance::{DISTANCE_CURVE, DistanceCurve, DistanceRules, REST_SPEED_MPS, apply_distance, distance_curve};
+pub use distance::{DISTANCE_CURVE, DistanceCurve, DistanceRules, REST_SPEED_MPS, TUNABLES as DISTANCE_TUNABLES, apply_distance, distance_curve};
 #[cfg(feature = "fbx")]
 pub use fbx_import::FbxAnimImporter;
 #[cfg(feature = "gltf")]
@@ -76,7 +76,7 @@ pub use foot_lock::{FootLock, FootLockError, FootLockStats, lock_frame_clip};
 pub use loop_cut::{LoopCut, LoopCutError, LoopCutRules};
 pub use math::{Trs, angle_between, nlerp, twist_angle};
 pub use mirror::{MirrorError, MirrorRules, MirrorTable, mirror_frame_clip};
-pub use pelvis_fit::{FOOT_HIGH_M, FOOT_LOW_M, FitLeg, FitRig, HubEnd, PelvisFit, PelvisFitError, PelvisFitStats, STILL_M, fit_frame_clip};
+pub use pelvis_fit::{FOOT_HIGH_M, FOOT_LOW_M, FitLeg, FitRig, HubEnd, PelvisFit, PelvisFitError, PelvisFitStats, STILL_M, TUNABLES as PELVIS_FIT_TUNABLES, fit_frame_clip};
 pub use pose::{
     BlendLayer, JointWeights, LocalPose, ModelPose, SoaTrs, apply_additive, blend, blend_in_place, blend_layers, local_to_model, make_additive,
     update_subtree,

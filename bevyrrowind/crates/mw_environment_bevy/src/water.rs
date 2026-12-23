@@ -151,7 +151,7 @@ pub struct WaterInputs {
     /// A generated world's lakes and rivers (`worldgen_water`, GW-3).
     guide: Option<sf_worldgen::water::GuideWater>,
     /// The records' running waters (`sf.water.network`) the bake has solved, and the rivers they stand for.
-    running: Vec<(crate::water_network::Waters, Vec<String>)>,
+    pub(crate) running: Vec<(crate::water_network::Waters, Vec<String>)>,
     /// The river files some of them stand for, by path: drawn after all where the running water is not there ([`add`]).
     stood_for: Vec<(String, sf_worldgen::water::GuideWater)>,
     /// The `fSwimHeightScale` game setting, when the records have it (`swim.enter_fraction`, FL-5c2).
@@ -296,12 +296,7 @@ impl WaterInputs {
             return Self::default();
         }
         let t = Instant::now();
-        let float_gmst = |name: &str| match db.get::<GameSetting>(&sf_records::RecordId::new(name)).map(|g| &g.value) {
-            Some(GameSettingValue::Float(v)) => Some(*v),
-            _ => None,
-        };
-        let swim_height_scale = float_gmst("fSwimHeightScale");
-        let (hold_breath, suffocation) = (float_gmst("fHoldBreathTime"), float_gmst("fSuffocationDamage"));
+        let crate::breath::BreathGmsts { hold_s: hold_breath, damage_per_s: suffocation, swim_height_scale } = game_settings(db);
         let items = mw_physics::ItemRecords::new(db);
         let mut lands: Vec<((i32, i32), Vec<f32>)> = db.iter::<Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
         shape_lands(&mut lands, &sf_terrain_bevy::sf_terrain::GroundShapes::from_db(db));
@@ -316,6 +311,22 @@ impl WaterInputs {
         info!("water: wet mask {}x{} ({} LAND cells), regions {}x{} in {:.2} s", mask.width, mask.height, lands.len(), map.width, map.height, t.elapsed().as_secs_f32());
         Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), swim_height_scale, hold_breath, suffocation, items, ..Self::default() }
     }
+}
+
+/// The swimming and breath game settings `db` has.
+fn game_settings(db: &RecordDb) -> crate::breath::BreathGmsts {
+    let float = |name: &str| match db.get::<GameSetting>(&sf_records::RecordId::new(name)).map(|g| &g.value) {
+        Some(GameSettingValue::Float(v)) => Some(*v),
+        _ => None,
+    };
+    crate::breath::BreathGmsts { hold_s: float("fHoldBreathTime"), damage_per_s: float("fSuffocationDamage"), swim_height_scale: float("fSwimHeightScale") }
+}
+
+/// What a start with `db` writes to the `swim.*` tunables ([`add`]), in a store that has them, without an app.
+pub fn set_game_settings(tunables: &mut sf_tunables_bevy::Tunables, db: &RecordDb) {
+    let settings = game_settings(db);
+    crate::swim::set_game_settings(tunables, settings.swim_height_scale);
+    crate::breath::set_game_settings(tunables, settings);
 }
 
 /// The shore bake running on a worker thread (water-adapter.md: ~1 s, gate ≤ 10 s cold), with the
@@ -731,7 +742,7 @@ fn medium(water: Res<Water>, active: Res<ActiveWorldspace>, origin: Res<TerrainO
 }
 
 /// The records' running waters that are kept on disk, and the rivers of those that are not.
-fn add_running(app: &mut App, inputs: &mut WaterInputs) {
+pub(crate) fn add_running(app: &mut App, inputs: &mut WaterInputs) {
     let runs = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &sf_water::network::world::WORLD_WATERS).id();
     let runs = app.world().resource::<sf_tunables_bevy::Tunables>().read(runs);
     let (network_settings, _) = (crate::water_network::settings(app, None), crate::water_network::sheet_settings(app));

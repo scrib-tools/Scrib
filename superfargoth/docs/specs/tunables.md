@@ -8,7 +8,7 @@ onto the core; nothing else in the console changes.
 <!-- agent-summary -->
 > **Agent summary (2026-11-16).** Core built (T1: `sf_tunables`); Bevy side built (T2: `sf_tunables_bevy`, the
 > console on its shared store); app wiring is T3. One registry
-> of named, typed, ranged values with a unit, a source ("provenance") and a lifetime, set through ordered layers (default < mod < preset < user < command line < code <
+> of named, typed, ranged values with a unit, a source ("provenance") and a lifetime, set through ordered layers (default < content < mod < preset < user < command line < code <
 > console/BRP), live through Bevy change detection on the settings resources systems already read. Console variables
 > become tunables; `ui.setting_preset` levels become bundles of tunables; perf arms and sweeps set them with `--set`.
 > Read next: "Design" to add a tunable; "What stays a const" before migrating; "Migration" for the slice order.
@@ -133,10 +133,36 @@ truths": `PointShadowBudget` keeps the generic 15/25 m, Bevyrrowind's base mod s
 Each tunable stores one optional value per layer; the effective value is the highest layer set. Layers, weak to
 strong (extends `sf_console::SetBy`, same order as UE's `SetBy`):
 
-1. `Default` (the def), 2. `Mod` (records, load order; later mod wins, conflicts reported by `sf_mods`),
-3. `Preset` (the level a preset driver wrote), 4. `User` (the options menu / machine file / profile; was `Config`),
-5. `CommandLine` (`--set`, `--tunables <file>`, env aliases, perf arms), 6. `Code` (a system decides at run time,
-e.g. a run without ray tracing forces `render.gi off`), 7. `Console` (typed lines and BRP).
+1. `Default` (the def), 2. `Content` (what the game's own content says in its own format: a class record, a game
+setting), 3. `Mod` (records, load order; later mod wins, conflicts reported by `sf_mods`),
+4. `Preset` (the level a preset driver wrote), 5. `User` (the options menu / machine file / profile; was `Config`),
+6. `CommandLine` (`--set`, `--tunables <file>`, env aliases, perf arms), 7. `Code` (a system decides at run time,
+e.g. a run without ray tracing forces `render.gi off`), 8. `Console` (typed lines and BRP).
+
+**`Content` and waiting records** (as built 2026-12-23, HOUSE-5 repairs). Only `sf.tunable` records write `Mod`. A value
+that game code takes out of other content (`swim.*` and `swim.breath.*` from game settings, `render.emitter.<class>.*`
+from a saved class record) goes to `Content`: a line covers it whichever is written first, and uncovers it when removed.
+- **A record may come before its tunable.** `apply_mod_values` keeps one it could not apply, and `register` tries it
+  again: a plugin that reads a `Restart` tunable in the line after it registers it gets the mod's value, whatever the
+  plugin order. There is no second pass at the start.
+- What is still not in effect after start-up (an unknown name, a refused value) is `Tunables::refused_records`, warned
+  about once in `PostStartup` (`sf_tunables_bevy::presets::warn_refused_records`). A reload replaces the waiting ones.
+- `--set` and `--tunables` still apply in `Plugin::finish`, after such a read; only the names in
+  `quality_presets::start_values` are read early.
+
+**Between `Mod` and `Preset` load order decides** (as built 2026-12-23, HOUSE-5 item 4). A record's value carries its
+mod's place in the load order (`Tunables::set_ordered`, `presets::Owner`), on both layers. A `Mod` value from a mod after
+the one whose preset record wrote the `Preset` value is in effect over it; of one mod's own two, and for an earlier mod's
+value, the preset is. So a base game's own `sf.tunable` stays under its presets and a person's line wins.
+- Both layers keep their value: a switch of level leaves the mod's in effect, a removed line uncovers what the level writes.
+  `vars`, `help`, the dump and the generated files name the layer in effect (`mod`).
+- It stands in for the preset's value at every level, so the driver reads its level, not `custom`. The switch's summary,
+  `preset` and the F3 panel list it as above the preset.
+- `User` and stronger layers are above both, as before. Values code sets (no record) have no place and never move: a level's
+  own `Preset` value (its wind, stand-ins) still outranks a mod's.
+- A mod's value for a driver (`sg.*`, `sf.graphics_preset`) has no effect, with a warning at start and on a save: a level is
+  the player's pick. A mod changes a level with a preset record.
+- An owner is per record: a mod that *patches* another's preset record owns all its values. Define your own record instead.
 
 `reset <name>` clears the strongest layer only (Console), `reset <name> all` clears all but Default. Change tracking
 keeps `sf_console`'s design: per-tunable generation, a global revision, `take_changes()` in first-change order; a set
@@ -156,7 +182,7 @@ Single player is a host. Presentation tunables never feed gameplay (CONTRIBUTING
 | `Respawn` | to things spawned after the change; existing ones keep theirs until they respawn (cell reload, `respawn <system>` command) | mesh slab sizes, runtime-imported (uncooked) models' LOD ends (cooked LOD chains re-range live, T5c) | "applies to new spawns" |
 | `Recompile` | live, but changes a shader def: pipelines re-specialise (a hitch; pipeline-warmup's catalog holds each preset's variants) | cascade count, PCF/PCSS choice, parallax steps | "recompiles pipelines" |
 | `Restart` | stored, read at the next start (id Tech latch) | thread counts, pipelined rendering, texture cap, compute threads | "applies on restart" |
-| `Bake` | part of the bake key; `bevyrrowind bake` picks it up | `FarLevels.handoff`, `CookSettings`, precombine rules | "needs a re-bake" |
+| `Bake` | part of the bake key; `bevyrrowind bake` picks it up; never from the generated folder | `FarLevels.handoff`, `CookSettings`, precombine rules | "needs a re-bake" |
 
 `sf_ui::SettingApply` (`Live`, `Confirm`, `Restart`) maps onto these for menu rows; `Confirm` stays a menu
 behaviour on top of `Live`/`Recompile`.
@@ -188,6 +214,40 @@ behaviour on top of `Live`/`Recompile`.
   "...")`, applied at the `Mod` layer through `sf_records`/`sf_mods` with their patch, conflict and hot-reload
   machinery (mods.md "Native record files", "Hot reload"). A `Dev` tunable is settable from mods too (Skyrim-style
   ini tweaks are the modding norm); `Scope` only hides it from menus.
+- **A mod's text file** (as built 2026-12-23, HOUSE-5 items 1-3): every `tunables/<anything>.toml` of a mod, folders inside
+  included, sets values, one per line: `shadow.lamp.fade_m = [35, 45]  # why`. No manifest entry. `NativeRecords` turns
+  each line into the mod's `sf.tunable` record (`sf_tunables::place::parse`), after its other record files, so load
+  order, patches and direct readers work as for `records/*.ron`.
+  - A line that can't be read is skipped and warned about as `file:line` (`IssueKind::SkippedLine`, not an error: the
+    rest applies). `[sections]` are not read, nor anything below one: a name must mean the same on every line. An
+    unknown name or a refused value is known where the records apply, and names its line too (`TunableRecord::at`).
+  - **Saved in a dev build it is live**, and so is a `records/*.ron`: `reload_mod_values` sets what is new, clears only
+    values a record wrote that no record has now, keeps the last good value
+    for a refused record and for a mod with an unreadable file, and logs each change with "applies on restart", or
+    the layer that outranks it. Preset records are live too: the levels in use are written again
+    (`PresetBook::replace`), unless a record file can't be read.
+  - Not covered: two mods with a file at the same path both apply, but only the later one's edits are noticed live (the
+    watcher reports winning files). Name files after your mod.
+- **The generated folder** (as built 2026-12-23, HOUSE-5 item 5): `<user data>/mods/my-tunables/tunables/my/<system>.toml`,
+  every catalogued tunable, those of `mw_exterior_bevy` (`quality_presets::CATALOG`) and one set per emitter class, with kind, range, unit, default and help on a `##` line and `#name = value` below it. Remove
+  the `#`, change the value, save. An interactive dev run writes it at start, `bevyrrowind tunables --my` without a window.
+  - Generic half: `sf_mods::TunablesFolder` (`create` before the scan, `refresh` after the load) over `place::render`.
+    Files follow from the names (`place::system_of`; the game passes its namespaces, `mw`). A person's lines stay word for
+    word; an unchanged file isn't written; a changed one goes through a temporary file and a rename; one that can't be
+    read is left alone, in one warning. The file of a system that is gone stays as it was.
+  - **Value shown**: what a plain start gives (`quality_presets::start_store`): default, the game settings, the other mods' records, the saved
+    graphics levels. Not `--quality`, `--set`, `<user data>/tunables.toml` or the options menu's saved feature switches.
+  - **Loading**: `Profile::personal`, set by the run and never stored. It loads after every mod and depends on all of them,
+    so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.
+    Benchmarks, screenshots, bakes and tests never load it, even if the profile lists it. A release build loads an
+    existing folder in interactive runs and doesn't write it.
+  - **Baked values** (`Lifetime::Bake`: in the key of a kept product) are never set from the folder, since no bake, benchmark or
+    screenshot reads it: a changed `water.network.*` made the game refuse the baked river, and a new bake could not help. The file
+    shows name and value on a `##` line only; a person's own line stays, is not applied, and is a warning with file and line at
+    start and at each reload (`PersonalMod::baked`, from `sf_tunables::baked_names`). In an ordinary mod nothing changes. Read
+    from mods by a bake today: `water.network.*` (but `world`, `tile_m`, `show`, `draw`), `water.fall.min_drop_m`, `min_grade`,
+    `drowned_m`, `water.solids.gap_m`, `terrain.ground_shapes`. The other baked ones (`map.bake.*`, `rockgen.*`, `anim.cook.*`,
+    `mw.interact.measure.*`: defaults only; `ai.nav.link.*`, `ai.nav.route.*`: `bake --set`) are not wired to a mod's line yet.
 - **Perf harness**: `--set` is a run setting like `--off` and `--env`, so `perf suite --arm "b:--set
   shadow.lamp.count=4"` and `perf sweep --var set:shadow.lamp.count --values 0,4,8` need only the parser
   (`bevyrrowind/apps/bevyrrowind/src/perf/sweep.rs` `Step`, `ab.rs` arms). Every perf report gets a "tunables"
@@ -206,7 +266,7 @@ size/fade, contact), `sg.lighting` (GI, SSAO), `sg.post` (bloom, upscaler), `sg.
 `sg.sky` (clouds per-sample map, froxels), `sg.foliage` (later). The overall `sf.graphics_preset` driver's levels set
 the group drivers. Group levels live in Bevyrrowind's base mod as records, replacing the `QualityRender` `match`
 arms (census "Preset tables"); a mod adds keys to a level by defining its own record with that driver (existing
-merge rule, records.rs:350). The vanilla option's Classic preset is one more level set.
+merge rule, records.rs:350), or replaces one value at every level with an `sf.tunable` record ("Values: layers"). The vanilla option's Classic preset is one more level set.
 
 ### Shaders
 
@@ -225,12 +285,23 @@ per system asserts `def.max <= CAPACITY`. Raising a capacity is a code change, b
 ### Self-documentation
 
 - `bevyrrowind tunables --md` dumps every registered def (name, default, effective value under each preset level,
-  unit, range, source, lifetime, net, scope, `file:line`) into `docs/tunables-index.md`, generated like
-  `node tools/decisions-index.mjs`; `--json` for tools. The wiki pages' "Switches and counters" sections link their
-  prefix in it.
+  unit, range, source, lifetime, net, scope, `file:line`) into `docs/tunables-index.md`, on demand and
+  ignored by git; `--json` for tools. It left the repository on 2026-12-23 (HOUSE-5): a committed copy is stale the moment
+  a lane adds a tunable, and conflicts in every merge. So it needs no staleness check either: every copy is written from
+  the binary at hand, and whether the catalog behind it is complete is checked at the source (`tunables-catalog.mjs`, below).
+  To edit values, use the generated folder ("my-tunables", above), not the index.
 - `tools/tunables-census.mjs` (slice T0) keeps finding what is *not* migrated. Its `--check` mode (slice T0)
   holds a per-crate baseline of T-class consts and fails when a crate's count rises: a ratchet that enforces the
   hygiene rule without a big-bang migration.
+- `tools/tunables-catalog.mjs --check` (HOUSE-5, CI's no-compile job, ~3 s) fails for a tunable declared in a crate the
+  game links that no list in `CATALOG` or `live_switches::LIVE` holds, and names the line to add. It reads the Rust (modules,
+  `macro_rules!`, `use` and `pub use`, slices of slices) and compares names; an entry it cannot follow is an error. Its
+  result equals `bevyrrowind tunables --json` name for name (2026-12-23: 1953 before, 1993 with what it found). Opt-out at
+  the declaration: `// tunables: not in the catalog (reason)`. Opted out today: `mw_exterior_bevy`'s own (that crate depends on
+  the catalog's), the `part.*` reports, console variables and per-class emitter values made at run time,
+  `water.underwater.post`. It cannot see whether a catalogued tunable is wired: `mw.nav.route.join_m`, `mw.script.*`,
+  `map.bake.*`, `ai.nav.traverse.*`, `anim.style.*`, `anim.cook.distance.*`, `anim.cook.pelvis_fit.*`, `move.crush.depth_m`,
+  `move.swim.rise_mps` and `sky.moon.glow.*` are listed, but no plugin registers them yet: only their defaults are read.
 
 ### Compile time
 
