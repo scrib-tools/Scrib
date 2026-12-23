@@ -1630,10 +1630,10 @@ fn same_words(shown: Option<FocusTarget>, handle: ScriptHandle, record: &str, na
     }
 }
 
-/// What the prompt called the last [`focus_bodies::FocusBody`], so that its text key is looked up once per thing looked at
+/// What the prompt called the last [`FocusBody`], so that its text key is looked up once per thing looked at
 /// and language, not once per frame.
 #[derive(Default)]
-struct LastName(Option<(focus_bodies::FocusBody, Option<bevy_ecs::change_detection::Tick>, String)>);
+struct LastName(Option<(FocusBody, Option<bevy_ecs::change_detection::Tick>, String)>);
 
 /// How often [`LastName`] looked a name up.
 #[cfg(test)]
@@ -1642,7 +1642,7 @@ struct WordsBuilt(usize);
 
 impl LastName {
     /// The name of `body` in `localizer`'s words; `built` is told when it was looked up.
-    fn of(&mut self, body: &focus_bodies::FocusBody, localizer: Option<&Res<sf_ui_bevy::UiLocalizer>>, built: impl FnOnce()) -> &str {
+    fn of(&mut self, body: &FocusBody, localizer: Option<&Res<sf_ui_bevy::UiLocalizer>>, built: impl FnOnce()) -> &str {
         let written = localizer.map(DetectChanges::last_changed);
         if !self.0.as_ref().is_some_and(|(b, w, _)| b == body && *w == written) {
             built();

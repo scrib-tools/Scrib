@@ -7,11 +7,11 @@ fn eye(state: EyeState, level: f32) -> StealthEye {
 }
 
 /// Seconds until the eye, open, shows shut after everybody lost the player.
-fn closes_after(settings: &StealthEyeSettings) -> f32 {
+fn closes_after(settings: StealthEyeSettings) -> f32 {
     let mut clock = EyeClock::new(eye(EyeState::Open, 1.0));
     let mut t = 0.0;
     while clock.shown != EyeState::Shut && t < 10.0 {
-        clock.step(eye(EyeState::Shut, 0.0), 0.01, settings);
+        clock.step(eye(EyeState::Shut, 0.0), 0.01, &settings);
         t += 0.01;
     }
     t
@@ -29,13 +29,13 @@ fn going_down_waits_going_up_does_not() {
         assert_eq!(clock.shown, EyeState::Open);
         clock.step(eye(EyeState::Open, 1.0), 0.01, &settings);
     }
-    let after = closes_after(&settings);
+    let after = closes_after(settings);
     assert!((after - settings.hold_s).abs() < 0.03, "{after}");
 }
 
 #[test]
 fn a_changed_hold_time_changes_the_wait() {
-    let after = closes_after(&StealthEyeSettings { hold_s: 2.0, ..StealthEyeSettings::default() });
+    let after = closes_after(StealthEyeSettings { hold_s: 2.0, ..StealthEyeSettings::default() });
     assert!((after - 2.0).abs() < 0.03, "{after}");
 }
 

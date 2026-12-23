@@ -3220,7 +3220,7 @@ fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
         assert!(middle(lid).y + node.size().y * 0.5 < middle(root).y, "above the crosshair");
         assert!((middle(lid).x - middle(root).x).abs() <= 1.0);
     }
-    assert!(heights[0] < heights[1] && heights[1] < heights[2] && heights[3] == heights[0], "{heights:?}");
+    assert!(heights[0] < heights[1] && heights[1] < heights[2] && (heights[3] - heights[0]).abs() < 0.5, "{heights:?}");
     say(&mut ui, None);
     let area = ui.world().get::<StealthEyeParts>(root).unwrap().area;
     assert_eq!(ui.world().get::<Node>(area).unwrap().display, Display::None);

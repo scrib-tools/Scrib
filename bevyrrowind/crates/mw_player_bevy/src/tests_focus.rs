@@ -151,7 +151,7 @@ fn a_placement_that_loads_late_is_found_at_once() {
 fn a_name_is_looked_up_once_per_thing_and_language() {
     let (mut app, body) = rig();
     let list = |app: &mut App, record: &str| {
-        let what = crate::FocusBody { placement: PlacementId(THING), record: record.into(), fallback: record.to_uppercase() };
+        let what = FocusBody { placement: PlacementId(THING), record: record.into(), fallback: record.to_uppercase() };
         app.world_mut().resource_mut::<FocusBodies>().insert(&ws("yard"), body, what);
     };
     let look = |app: &mut App| {
