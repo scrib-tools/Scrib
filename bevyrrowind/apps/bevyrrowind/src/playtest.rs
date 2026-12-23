@@ -39,13 +39,15 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: O
     if outcome == Outcome::Passed { Ok(()) } else { Err(format!("{name} is red: see {}", todo.report(false).display()).into()) }
 }
 
-/// The playthrough's own folder ([`FOLDER`]), as on a new machine.
+/// The playthrough's own folder ([`FOLDER`]), as on a new machine, but for the intro videos: they hold the main menu back until they
+/// have played, and no playthrough is about them (BG-492).
 fn empty(user: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(user) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    std::fs::create_dir_all(user)
+    std::fs::create_dir_all(user)?;
+    std::fs::write(user.join(mw_exterior_bevy::INTRO_SEEN_FILE), "")
 }
 
 /// The whole game without a window, on its main menu.
@@ -190,7 +192,8 @@ mod tests {
         let user = folder.path().join("m1");
         std::fs::create_dir_all(user.join("saves")).expect("a folder");
         empty(&user).expect("it empties");
-        assert_eq!(std::fs::read_dir(&user).expect("it is there").count(), 0);
+        let left: Vec<_> = std::fs::read_dir(&user).expect("it is there").map(|e| e.expect("an entry").file_name()).collect();
+        assert_eq!(left, [mw_exterior_bevy::INTRO_SEEN_FILE], "the saves are gone, and the intro counts as seen");
         assert_eq!(std::fs::read_dir(folder.path()).expect("it is there").count(), 1);
     }
 
