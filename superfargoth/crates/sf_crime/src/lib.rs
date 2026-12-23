@@ -44,7 +44,7 @@ mod ownership;
 mod report;
 pub mod save;
 mod stealth;
-mod stolen;
+pub mod stolen;
 pub mod sweet_spot;
 #[cfg(test)]
 mod tests_challenge;
@@ -93,8 +93,9 @@ pub use report::{
 pub use save::{CRIME_VERSION, CrimeSave, CrimeSaveError, ObjectLawSave, PlayerLaw};
 pub use sf_ai::{Stance, StatId, VisibilityFactors};
 pub use stolen::{
-    CONFISCATE_LABEL, Confiscated, Cooling, FenceRules, Lot, MerchantView, NoFences, REFUSE_LABEL, StolenLedger,
-    StolenRefusal, Taken, VetoPolicy, fence_price, stolen_veto,
+    CONFISCATE_LABEL, Confiscated, Cooling, FENCE_KIND, FenceDef, FenceRules, FenceTable, Lot, MerchantView, NoFences,
+    REFUSE_LABEL, RecordFences, SaleLine, StolenLedger, StolenRefusal, Taken, VetoPolicy, fence_price, hot_pieces,
+    sale_price, stolen_veto,
 };
 pub use stealth::{
     DetectIn, DetectionRules, ObserverView, STAT_VIEW_CAPACITY, Speed, StandardDetection, StandardDetectionConfig,

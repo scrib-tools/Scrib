@@ -66,13 +66,30 @@ pub fn measured_families(db: &RecordDb) -> std::collections::BTreeMap<String, St
 /// these is movable furniture. The layer is the one the running game takes: a def of the record's own id, else its
 /// binding's.
 pub fn with_prop_class<'a>(db: &RecordDb, records: impl Iterator<Item = (&'a RecordId, &'a str, Option<String>)>) -> BTreeSet<String> {
+    records_where(db, records, |own, _| own.is_some_and(|l| l.prop_class.is_some()))
+}
+
+/// Which of `records` (as [`with_prop_class`]) have a motion in a def layer, added ones (`adds: true`) included: a use
+/// moves an object of these. A name one layer gives and a later one takes away counts too: such an object only stays out
+/// of a merge it could have been in.
+pub fn with_motions<'a>(db: &RecordDb, records: impl Iterator<Item = (&'a RecordId, &'a str, Option<String>)>) -> BTreeSet<String> {
+    records_where(db, records, |own, added| own.into_iter().chain(added.iter().copied()).any(|l| l.motions.values().any(Option::is_some)))
+}
+
+/// The lowercase ids of the `records` whose own (or bound) def layer and added ones pass `test`.
+fn records_where<'a>(
+    db: &RecordDb,
+    records: impl Iterator<Item = (&'a RecordId, &'a str, Option<String>)>,
+    test: impl Fn(Option<&DefData>, &[&DefData]) -> bool,
+) -> BTreeSet<String> {
     let (bindings, _issues) = Bindings::from_db(db);
-    let bound = |id: &RecordId, class: &str, model: Option<String>| {
+    let passes = |id: &RecordId, class: &str, model: Option<String>| {
         let facts = ObjectFacts { record: id.clone(), model, class: TagId::of(class) };
-        let layer = db.get::<DefData>(id).or_else(|| bindings.resolve(&facts).and_then(|def| db.get::<DefData>(def)));
-        layer.is_some_and(|l| l.prop_class.is_some())
+        let own = db.get::<DefData>(id).or_else(|| bindings.resolve(&facts).and_then(|def| db.get::<DefData>(def)));
+        let added: Vec<&DefData> = bindings.added(&facts).filter_map(|def| db.get::<DefData>(def)).collect();
+        test(own, &added)
     };
-    records.filter_map(|(id, class, model)| bound(id, class, model).then(|| id.as_str().to_ascii_lowercase())).collect()
+    records.filter_map(|(id, class, model)| passes(id, class, model).then(|| id.as_str().to_ascii_lowercase())).collect()
 }
 
 /// The priority the code defs give `verb` of a row with `action`.

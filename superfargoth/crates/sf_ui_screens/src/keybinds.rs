@@ -28,7 +28,7 @@ use crate::labels::ScreenLabels;
 use crate::options::OPTIONS_FRAME;
 use crate::widgets::{
     ScreenColors, button, classes, framed_button, framed_window, label, panel_as, part, part_as,
-    role, show,
+    role, show, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -243,7 +243,7 @@ pub(crate) fn spawn_keybinds(
         commands.spawn((
             part("sf-keybinds-header-label"),
             Node {
-                width: Val::Px(LABEL_WIDTH),
+                width: text_px(LABEL_WIDTH),
                 ..Node::default()
             },
             ChildOf(header),
@@ -414,7 +414,7 @@ pub(crate) fn sync_keybinds(
             let press_column = rows.iter().any(|r| r.press.is_some());
             for (heading, count) in parts.headings.iter().zip(columns) {
                 if let Ok(mut node) = nodes.get_mut(*heading) {
-                    node.width = Val::Px(columns_width(count));
+                    node.width = text_px(columns_width(count));
                 }
             }
             let colors = &*colors;
@@ -457,7 +457,7 @@ pub(crate) fn sync_keybinds(
                         colors,
                     ),
                     Node {
-                        width: Val::Px(LABEL_WIDTH),
+                        width: text_px(LABEL_WIDTH),
                         ..Node::default()
                     },
                     ChildOf(entity),
@@ -471,7 +471,7 @@ pub(crate) fn sync_keybinds(
                             commands.spawn((
                                 part("sf-keybinds-spacer"),
                                 Node {
-                                    width: Val::Px(CELL_WIDTH),
+                                    width: text_px(CELL_WIDTH),
                                     ..Node::default()
                                 },
                                 ChildOf(entity),
@@ -491,7 +491,7 @@ pub(crate) fn sync_keybinds(
                                 ChildOf(entity),
                             ))
                             .insert(Node {
-                                width: Val::Px(CELL_WIDTH),
+                                width: text_px(CELL_WIDTH),
                                 padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
                                 ..Node::default()
                             })
@@ -522,7 +522,7 @@ pub(crate) fn sync_keybinds(
                         commands.spawn((
                             part("sf-keybinds-spacer"),
                             Node {
-                                width: Val::Px(CELL_WIDTH),
+                                width: text_px(CELL_WIDTH),
                                 ..Node::default()
                             },
                             ChildOf(entity),

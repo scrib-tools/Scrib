@@ -243,6 +243,11 @@ fn a_products_tail_is_read_in_place() {
         }
         std::fs::remove_file(&file).unwrap();
         assert!(store.tail(&raw).is_err());
+
+        // Lost during a bake, before the tail is read: one more try stores it again.
+        let raw = b.product(&ProductKey::new("raw", "0123456abc")).unwrap().hex();
+        std::fs::remove_file(dir.path().join("objects").join(&raw[..2]).join(&raw[2..])).unwrap();
+        assert_eq!(b.bake(&[ProductKey::new("ends", "0123456abc")]).failures().count(), 0);
     }
     assert!(made.iter().all(|m| *m == made[0]), "same bytes, same trace");
 }

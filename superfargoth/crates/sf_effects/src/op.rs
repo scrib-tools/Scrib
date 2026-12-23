@@ -178,6 +178,8 @@ pub enum Rejection {
     UnknownStat,
     /// A `caster_linked` effect without a caster.
     NoCaster,
+    /// The def's `needs` do not hold.
+    Needs,
 }
 
 /// What the effect step tells the world (plain data, net rule 8).

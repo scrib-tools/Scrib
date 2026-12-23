@@ -19,7 +19,7 @@ use bevy_ui_widgets::Activate;
 use sf_ui_bevy::{ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
-use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role};
+use crate::widgets::{ScreenColors, button, centred_window, label, part, part_as, role, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The rest window's width (px); a layout constant.
@@ -174,7 +174,7 @@ pub(crate) fn spawn_rest_screen(mut commands: Commands, colors: Res<ScreenColors
                     align_items: AlignItems::Stretch,
                     padding: UiRect::all(Val::Px(16.0)),
                     row_gap: Val::Px(8.0),
-                    width: Val::Px(REST_WIDTH),
+                    width: text_px(REST_WIDTH),
                     max_width: Val::Percent(100.0),
                     max_height: Val::Percent(100.0),
                     ..Node::default()

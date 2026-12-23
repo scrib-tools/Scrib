@@ -182,9 +182,17 @@ impl Store {
         present
     }
 
-    /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`].
+    /// Drops object `d` from the index when opening it failed because its file is gone.
+    fn forget_lost(&self, d: &Digest, e: &io::Error) {
+        if e.kind() == io::ErrorKind::NotFound {
+            self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+        }
+    }
+
+    /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`]. An object whose file is gone is
+    /// forgotten, so that the next bake of it stores it again ([`Self::put`]).
     pub fn get(&self, d: &Digest) -> io::Result<Vec<u8>> {
-        let encoded = fs::read(self.object_path(d))?;
+        let encoded = fs::read(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         match encoded.split_first() {
             Some((&TAG_RAW, rest)) => Ok(rest.to_vec()),
             Some((&TAG_LZ4, rest)) => {
@@ -198,7 +206,7 @@ impl Store {
     /// in it and how many there are. `None` for an LZ4 object (it decompresses as a whole: use
     /// [`Store::get`]). Lets a reader take only a prefix of a large product (BG-117).
     pub fn open_raw(&self, d: &Digest) -> io::Result<Option<(File, u64, u64)>> {
-        let mut file = File::open(self.object_path(d))?;
+        let mut file = File::open(self.object_path(d)).inspect_err(|e| self.forget_lost(d, e))?;
         let len = file.metadata()?.len();
         let mut tag = [0u8; 1];
         file.read_exact(&mut tag)?;

@@ -344,6 +344,19 @@ impl TradeView {
         report
     }
 
+    /// As [`TradeView::sync`], describing every stack again (the catalog changed: [`InventoryView::refresh`]).
+    pub fn refresh(
+        &mut self,
+        pane: TradePane,
+        loadout: &Loadout,
+        table: &SlotTable,
+        catalog: &dyn ItemCatalog,
+    ) -> SyncReport {
+        let report = self.panes[pane.index()].refresh(loadout, table, catalog);
+        self.fix_focus(pane);
+        report
+    }
+
     /// Replaces one pane's price column with the host's quotes (`pane_prices`: `None`
     /// where the stack is not traded).
     pub fn set_prices(&mut self, pane: TradePane, prices: impl IntoIterator<Item = (StackId, Option<i64>)>) {

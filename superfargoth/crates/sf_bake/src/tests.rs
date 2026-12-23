@@ -1033,3 +1033,17 @@ fn a_step_that_panics_costs_its_own_product() {
     assert!(failed.iter().any(|l| l.starts_with("plan:x | ") && l.ends_with("panicked: bad plan")), "{failed:?}");
     assert_eq!(report.products.iter().filter(|(_, r)| r.is_ok()).count(), 2);
 }
+
+/// BG-487: a product another one reads is gone from the disk in the middle of a bake: one more try stores it again.
+#[test]
+fn an_object_that_vanished_during_the_bake_is_stored_again() {
+    let f = Fixture::new();
+    let b = f.baker();
+    let read = b.product(&ProductKey::new("concat", "a,b")).unwrap();
+    let hex = read.hex();
+    std::fs::remove_file(b.store().root().join("objects").join(&hex[..2]).join(&hex[2..])).unwrap();
+    let report = b.bake(&[ProductKey::new("upper", "a,b"), ProductKey::new("concat", "c")]);
+    assert_eq!(report.failures().count(), 0);
+    assert_eq!(get(&b, "upper", "a,b"), b"ALPHA BETA ");
+    assert_eq!(runs(&f.concat), 3, "a,b twice, c once");
+}

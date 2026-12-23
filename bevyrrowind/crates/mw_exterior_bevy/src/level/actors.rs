@@ -290,6 +290,9 @@ fn script(mut commands: Commands, actors: Res<LevelActors>, mut fresh: Query<(En
         if actors.0.get(actor.index).is_some_and(|s| s.def.watchful) {
             commands.entity(entity).try_insert(sf_ai_bevy::AiWatchful);
         }
+        if let Some(t) = actors.0.get(actor.index).and_then(|s| s.def.temperament.clone()) {
+            commands.entity(entity).try_insert(mw_walkers_bevy::relations::GivenTemperament(t));
+        }
         // `hostile`: the on-sight rule of every placed character. This rating stands while the actor has no stats sheet;
         // with one, the sheet's is copied over it each tick (`anger`).
         if let Some(mut fight) = fight.filter(|_| actors.0.get(actor.index).is_some_and(|s| s.def.hostile)) {
@@ -523,7 +526,7 @@ mod tests {
     }
 
     fn setup(id: &str, ai: bool, i: usize) -> ActorSetup {
-        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false, hostile: false, steps: None, feet: false };
+        let def = sf_level::Actor { id: id.into(), spawn: "s".into(), outfit: None, path: None, action: None, ai, watchful: false, hostile: false, temperament: None, steps: None, feet: false };
         ActorSetup { def, kind: "NPC_", placement: PlacementId(i as u128 + 1) }
     }
 

@@ -187,7 +187,7 @@ from the chair, the walks on the level navmesh); the round on a drawn body is `m
 
 `levels/touch-lab.ron`, scene `level-touch-lab` (noon, clear, player at `start` facing the row), visual check IN-TOUCH.
 Greybox objects 2 m apart, each a level object whose `interact:` names a def of `bevyrrowind/base/records/touch.ron`, west to east:
-stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate. What each does is its `sf.interact.outcome`
+stuck lever, button, bell, supply crate, basin (two uses), cookpot, shrine, lever, gate; behind the row a mat and a brewing table that each open a screen (IN-SCREEN) a drumble that is played until stopped (IN-HELD), a board to knock on and a wash stand. What each does is its `sf.interact.outcome`
 record, what acts on what its `sf.interact.link` record (lever and gate, button and bell); there is no lab module and the kit has
 only the questions. An object whose def has a door slot (the gate) swings: `level::spawn` gives it a kinematic body and a pivot. The defs are bound to nothing, so the real game never shows them. One more object: a def and its outcomes, a level
 object, its texts. Reachable: `level/touch_lab_tests.rs` (the shipped files, the game's focus ray and prompt, taps of both interact
@@ -212,6 +212,13 @@ for the bucket (`StartErrand` `Give(player)`; the errand's end on the toast), `r
 holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues`. Props are loose item pivots, not
 furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
 over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
+
+## Map hold (built, map-in-hand.md H2b, 2026-12-22)
+
+`levels/map-hold.ron`, scene `level-map-hold`, visual check IN-MAP-hold. The player at `start` and Fargoth (no AI, he stands) facing
+them, a white 0.60 x 0.004 x 0.42 m sheet on a small table beside each. A sheet is a level box with `held: Some((use_id: "map.read", by: ..))`,
+no collider and no body. Kit `map-hold.kit.ron` (`level/held.rs`): the switch `hold` starts each sheet's use on its holder and stops it;
+two sliders for the hands' reach and let-go times. Reachable: `level/held_tests.rs`.
 
 ## Pose lab (built, pose slots, 2026-12-07)
 
@@ -507,7 +514,8 @@ lab key `0` (`LabCommand::Chat`) starts their next chat from `bevyrrowind/base/d
 teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
-reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. Later dialogue checks add their NPCs and keys here.
+reachability `every_talk_lab_npc_says_its_voice_lines_on_the_lab_keys`. How much a person likes the player (DJ-19): on in this
+scene, switched on the panel (`ui.dialogue.standing`). Later dialogue checks add their NPCs and keys here.
 
 ## AI lab (spec AIL-S 2026-12-01; built AIL-2a1..AIL-2b2; to build AIL-2b3)
 
@@ -677,6 +685,18 @@ player's hands the worn gear takes the place of `player_held`; a sparring partne
 Scene `level-alchemy` (`levels/alchemy.ron` + `.kit.ron`): the inventory lab's room without its corner and floor items; the bag holds a mortar,
 a worse and a better calcinator and seven ingredients, one of which goes with none of the others. `alchemy.enabled` is on in the scene
 and on the panel. Proof: `level/alchemy_lab_tests.rs`.
+
+## Spellmaker's room (2.7 A3, 2026-12-23; awaiting owner, SPM-1)
+
+Scene `level-spellmaking` (`levels/spellmaking.ron` + `.kit.ron`): the brewing room with a spellmaker 3 m in front of the player, who has
+5,000 gold and knows a Fire Damage, a Fortify Attribute and a Restore Health spell (`player_known`). `spellmaking.enabled` is on in the
+scene and on the panel, `magic.bolt.enabled` in the scene. Proof: `level/spellmaking_lab_tests.rs`.
+
+## Repair room (2.7 RP3, 2026-12-23; awaiting owner, SR-1)
+
+Scene `level-self-repair` (`levels/self-repair.ron` + `.kit.ron`): the brewing room with the player in damaged iron (`player_worn`: sword 40,
+cuirass 30, helmet 20, boots 10; guesses) and two hammers in the bag. `self_repair.enabled` is on in the scene and on the panel.
+A bag item has no condition in a level, so the damaged pieces are worn. Proof: `level/self_repair_lab_tests.rs`.
 
 ## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
 

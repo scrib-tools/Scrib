@@ -13,6 +13,7 @@
 //!   host's list ([`Rpg::close_service_list`]) and the screen, back to the dialogue.
 //! - **Events out** ([`list_events`]): `EntriesListed`, `EntryBought` and `EntryRefused` feed the
 //!   view (`ServiceListView::apply_event`); the gold follows the RPG state.
+//! - **Sound**: a purchase is the feel action `service.bought` with the service's name; `ui.feel` rows say what is heard.
 //! - **Confirmation** ([`confirm_time_passing`]): rows that pass game time ask first (training's
 //!   2 hours, travel), services.md "Screens" (modern; Morrowind buys on click).
 //! - **Close**: a closed dialogue (goodbye, which also closes the host's lists) closes the
@@ -33,6 +34,7 @@ use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::ServiceListView;
 use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
+use sf_ui_bevy::motion::UiFeelEvent;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{
     DialogueScreen, ListTexts, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
@@ -72,7 +74,7 @@ pub fn confirm_time_passing(entry: &ServiceEntry) -> bool {
 
 /// The list screen's hosting, from `dialogue::add`.
 pub fn add(app: &mut App) {
-    app.add_systems(
+    app.add_message::<UiFeelEvent>().add_systems(
         Update,
         (
             host_list
@@ -204,6 +206,7 @@ fn list_events(
     mut labels: Option<ResMut<ServiceLabels>>,
     l10n: Option<Res<UiLocalizer>>,
     spells: SpellTexts,
+    mut feel: MessageWriter<UiFeelEvent>,
 ) {
     let spells = spells.page();
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
@@ -263,6 +266,10 @@ fn list_events(
                     (kind, labels.as_deref_mut())
                 {
                     add_texts(labels, &rpg, l10n.as_deref(), spells.as_ref(), event.provider, entries);
+                }
+                if let ServiceEventKind::EntryBought { kind, .. } = kind {
+                    // content: code (an action; its sound is a `ui.feel` row)
+                    feel.write(UiFeelEvent { variant: Some(kind.0.to_string()), ..UiFeelEvent::new("service.bought", None) });
                 }
                 for (mut screen, open) in &mut screens {
                     if open.provider == event.provider {

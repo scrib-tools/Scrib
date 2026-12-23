@@ -7,12 +7,12 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, IVec3, Quat, Vec3};
 use bevy_transform::components::Transform;
-use sf_character::{CharacterState, OutfitKey};
+use sf_character::{CharacterState, OutfitKey, Readiness};
 use sf_anim::Trs;
 use sf_anim_bevy::{PhysicsPose, PoseAtRest};
 use sf_character_bevy::death::{CharacterDied, DEATH_STATE_OWNER, DeathFact, DeathPose, DiedBefore, death_of, death_pose_of, mark_died_before, record_death, record_death_pose};
 use sf_physics_bevy::{Ragdoll, RagdollAtRest, RagdollMode};
-use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
+use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_records::RecordId;
@@ -140,6 +140,35 @@ fn a_body_that_died_before_spawns_dead_and_a_living_one_does_not() {
     assert!(world.get::<DiedBefore>(living).is_none() && world.get::<Dead>(living).is_none(), "the living one lives");
     assert_eq!(fact(&app, ID), Some(DeathFact { died_ms: 3_000 }), "the old death's time kept");
     assert_eq!(fact(&app, LIVING), None);
+}
+
+#[test]
+fn one_who_died_with_a_weapon_out_has_it_out_when_spawned_again() {
+    const PUT_AWAY: u128 = 43;
+    const WALKER: u128 = 44;
+    let mut app = app();
+    let who = |app: &mut App, id: u128| app.world_mut().spawn((Character::record("NPC_", RecordId::new("test_npc")), CharacterPlacement(PlacementId(id)))).id();
+    for (id, had) in [(ID, Some(Readiness::Drawn)), (PUT_AWAY, Some(Readiness::Sheathed)), (WALKER, None)] {
+        let body = who(&mut app, id);
+        app.world_mut().entity_mut(body).insert(Dead);
+        if let Some(had) = had {
+            app.world_mut().entity_mut(body).insert(CharacterReadiness(had));
+        }
+        app.update();
+        app.world_mut().despawn(body);
+    }
+    // Spawned again it dies again, with its weapon put away by then: the first death is what counts, however often it comes back.
+    for time in 1..=2 {
+        for (id, out) in [(ID, true), (PUT_AWAY, false), (WALKER, false)] {
+            let body = who(&mut app, id);
+            app.update();
+            let shown = app.world().get::<CharacterReadiness>(body).is_some_and(|r| r.0 == Readiness::Drawn);
+            assert_eq!(shown, out, "{id}, time {time}");
+            app.world_mut().entity_mut(body).insert((Dead, CharacterReadiness(Readiness::Sheathed)));
+            app.update();
+            app.world_mut().despawn(body);
+        }
+    }
 }
 
 /// A dressed body of placement `id` under a cell entity at `cell_pos` (root -> cell -> body -> rig); the rig at `rig`

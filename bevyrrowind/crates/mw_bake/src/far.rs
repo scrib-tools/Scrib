@@ -21,7 +21,8 @@
 //!   `mw_interaction::breakable::classify`, interaction-destruction.md
 //!   "Static removal", `IN38c3`) stay out too, whatever the runtime rule
 //!   switch: a break removes one placement, which a merged mesh cannot drop. So does movable furniture (a record
-//!   the interaction records bind to a prop class: chairs, stools; BG-208): its body moves, a merged mesh does not.
+//!   the interaction records bind to a prop class: chairs, stools; BG-208): its body moves, a merged mesh does not. So
+//!   does what a use moves (a record with `motions`: a lever, a button; [`moving_objects`]).
 //! - **Emitter classes** (emitters.md E1c). A blended surface with a NIF emissive colour takes the emitter class
 //!   the near materials give it (`mw_assets::emitters`: [`SOURCE_EMISSIVE`], its base texture, the
 //!   `sf.render.emitter_class` records), so its far proxy follows the class's live terms. Glow-mapped surfaces stay
@@ -38,7 +39,7 @@ pub(crate) use mw_world::source::script_tokens;
 use sf_bake::{Baker, BakeReport, Digest};
 use sf_lod::bake::FarBake;
 use sf_lod::{FarBakeSettings, FarLight, FarPolicy, FarSource, MeanTexels, ModelSummary, TextureDecoder, TextureImage, mean_stride};
-use sf_records::RecordDb;
+use sf_records::{RecordDb, RecordId};
 use sf_world::{Placement, WorldspaceId};
 use mw_interaction::breakable::Source;
 use mw_interaction::{BreakFacts, Eligibility};
@@ -74,6 +75,8 @@ pub struct MwFarSource {
     breakable_statics: BTreeSet<String>,
     /// Every record id bound to a prop class (lowercase, [`movable_furniture`]).
     movable_furniture: BTreeSet<String>,
+    /// Every record id a use moves (lowercase, [`moving_objects`]).
+    moving_objects: BTreeSet<String>,
     /// The content's emitter classes (`sf.render.emitter_class`).
     emitters: sf_emitters::Classes,
     fingerprint: [u8; 32],
@@ -121,7 +124,16 @@ impl MwFarSource {
             }
             bytes.push(0xfd);
         }
-        Self { lights, script_tokens: script_tokens_set, breakable_statics, movable_furniture, emitters, fingerprint: Digest::of(&bytes).0 }
+        // Written only when there is one: content without any keeps its key and its bake.
+        let moving_objects = moving_objects(db);
+        if !moving_objects.is_empty() {
+            bytes.push(0xfb);
+            for id in &moving_objects {
+                bytes.extend(id.as_bytes());
+                bytes.push(0);
+            }
+        }
+        Self { lights, script_tokens: script_tokens_set, breakable_statics, movable_furniture, moving_objects, emitters, fingerprint: Digest::of(&bytes).0 }
     }
 
     /// What the far bake makes of the light record `id` (any case): an unknown id is dark.
@@ -150,10 +162,20 @@ fn breakable_statics(db: &RecordDb) -> BTreeSet<String> {
 /// The `STAT` and `ACTI` records of `db` whose def layer names a prop class (lowercase ids): what the game lists as
 /// movable furniture (`mw_interaction_bevy` `index.rs` `movable`; items never merge).
 fn movable_furniture(db: &RecordDb) -> BTreeSet<String> {
+    mw_interaction::data::with_prop_class(db, placed_records(db))
+}
+
+/// The `STAT` and `ACTI` records of `db` a def layer gives `motions` (lowercase ids): what a use moves
+/// (`mw_interaction_bevy` `index.rs` `by_motions`), so no baked mesh or table may hold it. Shared with [`crate::scene`].
+pub(crate) fn moving_objects(db: &RecordDb) -> BTreeSet<String> {
+    mw_interaction::data::with_motions(db, placed_records(db))
+}
+
+/// The `STAT` and `ACTI` records of `db` as the interaction records are matched: id, class, model path.
+fn placed_records(db: &RecordDb) -> impl Iterator<Item = (&RecordId, &str, Option<String>)> {
     let statics = db.iter::<Static>().map(|(id, r)| (id, "stat", r.mesh.as_str()));
     let activators = db.iter::<Activator>().map(|(id, r)| (id, "acti", r.mesh.as_str()));
-    let records = statics.chain(activators).map(|(id, class, mesh)| (id, class, model_path(mesh)));
-    mw_interaction::data::with_prop_class(db, records)
+    statics.chain(activators).map(|(id, class, mesh)| (id, class, model_path(mesh)))
 }
 
 /// A `LIGH` record seen from afar.
@@ -198,7 +220,7 @@ impl FarSource for MwFarSource {
 
     fn precombine_exclude(&self, placement: &Placement) -> bool {
         let id = placement.base.id.as_str().to_ascii_lowercase();
-        self.script_tokens.contains(&id) || self.breakable_statics.contains(&id) || self.movable_furniture.contains(&id)
+        self.script_tokens.contains(&id) || self.breakable_statics.contains(&id) || self.movable_furniture.contains(&id) || self.moving_objects.contains(&id)
     }
 
     fn emitter_class(&self, _model: &str, material: &sf_model::Material) -> Option<String> {
@@ -452,5 +474,31 @@ mod breakable_tests {
         assert!(source.precombine_exclude(&placement(0, CHAIR, DVec3::ZERO).placement));
         assert!(!source.precombine_exclude(&placement(1, WALL, DVec3::ZERO).placement));
         assert_ne!(source.fingerprint(), bound(&[WALL]).fingerprint());
+    }
+
+    /// A made-up valve a use turns stays out of the merge, whether its own record or a layer added over it says so, and
+    /// is part of the bake key. Records with motions that no placed record has leave the key as it was.
+    #[test]
+    fn what_a_use_moves_stays_out_of_the_precombine() {
+        const VALVE: &str = "t_valve_01";
+        const MOTIONS: &str = r#"motions: { "turn": Some((while: (all: ["wet"]), turn: Some((axis: (0.0, 1.0, 0.0), degrees: 90.0)))) }"#;
+        let source = |records: &str| {
+            let mut db = db(&[VALVE, WALL]);
+            mw_interaction::data::register_kinds(&mut db).unwrap();
+            let source = db.add_source("mod", &[]);
+            assert!(sf_records::apply_record_file(&mut db, source, records, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+            MwFarSource::build(&db)
+        };
+        let define = |id: &str| format!(r#"define(kind: "sf.interact.def", id: "{id}", value: ({MOTIONS})),"#);
+        let added = r#"define(kind: "sf.interact.bind", id: "t/valves", value: (match: (prefix: "t_valve"), def: "t/turns", adds: true)),"#;
+        let plain = source("[]");
+        for records in [format!("[{}]", define(VALVE)), format!("[{} {added}]", define("t/turns"))] {
+            let source = source(&records);
+            assert!(source.precombine_exclude(&placement(0, VALVE, DVec3::ZERO).placement), "{records}");
+            assert!(!source.precombine_exclude(&placement(1, WALL, DVec3::ZERO).placement));
+            assert_ne!(source.fingerprint(), plain.fingerprint());
+        }
+        assert!(!plain.precombine_exclude(&placement(0, VALVE, DVec3::ZERO).placement));
+        assert_eq!(source(&format!("[{}]", define("t/turns"))).fingerprint(), plain.fingerprint(), "no re-bake for nothing");
     }
 }

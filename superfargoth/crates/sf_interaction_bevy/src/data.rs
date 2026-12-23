@@ -191,8 +191,13 @@ impl InteractionData {
     #[must_use]
     pub fn motions(&self, def: &InteractableDef) -> Vec<Motion> {
         let only_record = || ObjectFacts { record: def.id.clone(), model: None, class: TagId::default() };
-        let facts = self.facts.get(&def.id).cloned().unwrap_or_else(only_record);
-        let layers = self.layer_for(&facts).into_iter().chain(self.bindings.added(&facts));
+        self.motions_of(&self.facts.get(&def.id).cloned().unwrap_or_else(only_record))
+    }
+
+    /// [`Self::motions`] of the objects of `facts`.
+    #[must_use]
+    pub fn motions_of(&self, facts: &ObjectFacts) -> Vec<Motion> {
+        let layers = self.layer_for(facts).into_iter().chain(self.bindings.added(facts));
         let mut by_name = std::collections::BTreeMap::new();
         for (name, motion) in layers.filter_map(|id| self.layers.get(id)).flat_map(|l| &l.motions) {
             by_name.insert(name, motion.as_ref());

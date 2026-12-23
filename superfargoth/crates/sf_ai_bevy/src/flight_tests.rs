@@ -166,6 +166,48 @@ fn a_shot_from_far_off_sends_it_as_far_again() {
     assert!(refuge(&app) > 25.0, "{:?}", app.world().get::<AiFlight>(e));
 }
 
+/// A street 4 m wide along z, 60 m of it behind an archer who shoots from 35 m; the wall is 10 m behind the actor.
+fn shot_in_a_street(nearer_m: Option<&'static str>) -> (App, Entity) {
+    let rows: Vec<String> =
+        (0..110).map(|z| (0..60).map(|x| if (28..32).contains(&x) && z >= 4 { '.' } else { '#' }).collect()).collect();
+    let mut app = app("flee", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+    if let Some(v) = nearer_m {
+        set(&mut app, "ai.morale.nearer_m", v);
+    }
+    let e = npc(&mut app);
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = wpos(Vec3::new(30.5, 0.0, 14.5));
+    // The archer at the side: past them the street is wide enough to keep clear of them.
+    let player = target(&mut app, Vec3::new(28.5, 0.0, 49.5));
+    step(&mut app);
+    hit(&mut app, e, player);
+    (app, e)
+}
+
+#[test]
+fn a_shot_in_a_street_never_sends_it_at_the_archer() {
+    let (mut app, e) = shot_in_a_street(None);
+    let away = |app: &App| at(app, e).delta_f32(wpos(Vec3::new(28.5, 0.0, 49.5))).length();
+    let (start, mut nearest) = (away(&app), f32::MAX);
+    for _ in 0..60 * 5 {
+        run(&mut app, e, 1);
+        nearest = nearest.min(away(&app));
+    }
+    println!("{start:.1} m from the archer, never nearer than {nearest:.1} m, {:.1} m in the end", away(&app));
+    assert!(nearest > start - 1.0, "it ran at the archer: {nearest} m");
+    assert!(away(&app) > start + 5.0, "it runs what the street leaves: {} m", away(&app));
+    let f = app.world().get::<AiFlight>(e).unwrap();
+    assert!(f.next().is_none() && !f.waits_for_a_way() && !f.over, "at the end it stands: {f:?}");
+}
+
+#[test]
+fn nearer_m_decides_how_much_nearer_a_way_may_come() {
+    // Allowed to come as near as it likes, it runs past the archer.
+    let (mut app, e) = shot_in_a_street(Some("50"));
+    run(&mut app, e, 60);
+    let z = app.world().get::<AiFlight>(e).unwrap().refuge().expect("a way").to_f64().z;
+    assert!(z > 60.0, "behind the archer: {z}");
+}
+
 #[test]
 fn a_near_blow_asks_for_flee_m_only() {
     // A corridor along z: 31 m of floor from the player past the actor, 34 m behind the player. `flee_m` lies ahead; two
@@ -393,13 +435,13 @@ fn flee_m_is_live_and_the_switch_turns_flight_off() {
 #[test]
 fn every_flight_tunable_reaches_the_config() {
     let mut app = yard("flee");
-    let rows = [("ai.morale.replan_m", "7"), ("ai.morale.clear_m", "1.5"), ("ai.morale.rally_m", "8"), ("ai.morale.rally_s", "9"), ("ai.morale.give_up_s", "11"), ("ai.morale.hurry", "3")];
+    let rows = [("ai.morale.replan_m", "7"), ("ai.morale.clear_m", "1.5"), ("ai.morale.nearer_m", "3"), ("ai.morale.rally_m", "8"), ("ai.morale.rally_s", "9"), ("ai.morale.give_up_s", "11"), ("ai.morale.hurry", "3")];
     for (id, v) in rows {
         set(&mut app, id, v);
     }
     let c = app.world().resource::<AiFlightConfig>();
     let got: BTreeMap<_, _> =
-        [("ai.morale.replan_m", c.replan_m), ("ai.morale.clear_m", c.clear_m), ("ai.morale.rally_m", c.rally_m), ("ai.morale.rally_s", c.rally_s), ("ai.morale.give_up_s", c.give_up_s), ("ai.morale.hurry", c.hurry)]
+        [("ai.morale.replan_m", c.replan_m), ("ai.morale.clear_m", c.clear_m), ("ai.morale.nearer_m", c.nearer_m), ("ai.morale.rally_m", c.rally_m), ("ai.morale.rally_s", c.rally_s), ("ai.morale.give_up_s", c.give_up_s), ("ai.morale.hurry", c.hurry)]
             .into_iter()
             .collect();
     for (id, v) in rows {

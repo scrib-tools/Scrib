@@ -7,6 +7,7 @@
 //!   hidden behind the camera, off screen, or with no target. Its colours carry the view-model's
 //!   alpha (the fade: Bevy 0.20 UI has no node opacity, so each part's colour is its base times
 //!   the alpha, [`BarColor`]).
+//!   `Val::Px` is scaled by `UiScale`, the projected point is not: it is divided by it.
 //! - **Boss bar**: the boss's name over a wide bar at the bottom centre of the same camera.
 //! - **When**: `PostUpdate` after the view-model, transform propagation and the camera update,
 //!   before the UI layout, as the marker.
@@ -25,9 +26,9 @@ use bevy_math::Vec3;
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use bevy_ui::widget::Text;
-use bevy_ui::{BackgroundColor, Display, FlexDirection, Node, PositionType, UiRect, UiSystems, UiTargetCamera, Val};
+use bevy_ui::{BackgroundColor, Display, FlexDirection, Node, PositionType, UiRect, UiScale, UiSystems, UiTargetCamera, Val};
 use sf_camera_bevy::PlayerCamera;
-use sf_ui_bevy::UiStyleRoot;
+use sf_ui_bevy::{HudPart, UiStyleRoot};
 
 use crate::bars::{EnemyBars, EnemyBarsTuning, update_enemy_bars};
 use crate::lock::Lockable;
@@ -151,6 +152,10 @@ fn spawn_bars(mut commands: Commands, style: Res<EnemyBarStyle>) {
                 EnemyBarNode { kind, track, trail, health, poise, poise_fill, name },
                 Name::new(part_name(kind, "bar")),
                 UiStyleRoot,
+                HudPart::new(match kind {
+                    BarKind::Target => "hud.target",
+                    BarKind::Boss => "hud.boss",
+                }),
                 Node { position_type: PositionType::Absolute, flex_direction: FlexDirection::Column, ..Node::default() },
                 Visibility::Hidden,
             ))
@@ -205,7 +210,9 @@ fn draw_bars(
     mut roots: Query<RootQuery>,
     mut parts: Query<(&mut Node, &mut BackgroundColor, &mut BarColor), Without<EnemyBarNode>>,
     mut texts: Query<&mut Text>,
+    ui_scale: Option<Res<UiScale>>,
 ) {
+    let ui_scale = ui_scale.map_or(1.0, |s| s.0);
     let camera = cameras.iter().find(|c| c.1.is_active);
     for (root, bar, mut node, mut visibility, on) in &mut roots {
         // `fraction` of the width (`None`: the width stays), the colour faded to `alpha`.
@@ -231,7 +238,7 @@ fn draw_bars(
                 let (at, lockable) = targets.get(t.entity).ok()?;
                 let height = lockable.copied().unwrap_or_default().aim_height + tuning.target.above_m;
                 let point = view.affine().inverse().transform_point3(at.translation() + Vec3::Y * height);
-                let p = project_marker(camera.clip_from_view(), point, camera.logical_viewport_size()?)?;
+                let p = project_marker(camera.clip_from_view(), point, camera.logical_viewport_size()?)? / ui_scale;
                 let poise_h = if t.poise.is_some() { style.gap + style.poise_height } else { 0.0 };
                 let (left, top) = (Val::Px(p.x - style.target_width / 2.0), Val::Px(p.y - style.target_height - poise_h));
                 if node.left != left || node.top != top {

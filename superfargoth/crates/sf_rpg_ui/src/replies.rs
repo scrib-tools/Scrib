@@ -36,6 +36,8 @@ pub struct ReplyRow {
     pub label: String,
     /// Highlighted: this row was picked.
     pub picked: bool,
+    /// The host would refuse it now (`ReplyOption::too_far`): shown muted.
+    pub too_far: bool,
 }
 
 /// Where the panel is in its short life.
@@ -84,6 +86,7 @@ impl ReplyPanel {
                 key: key(action),
                 label: o.label.as_ref().and_then(label).unwrap_or_else(|| o.slot.as_str().to_owned()),
                 picked: false,
+                too_far: o.too_far,
             })
             .collect();
         Self {
@@ -109,6 +112,18 @@ impl ReplyPanel {
 
     pub fn rows(&self) -> &[ReplyRow] {
         &self.rows
+    }
+
+    /// Takes over which options are out of reach now; true when a row changed.
+    pub fn refresh(&mut self, offer: &ReplyOffer) -> bool {
+        let mut changed = false;
+        if offer.id == self.offer {
+            for (row, option) in self.rows.iter_mut().zip(&offer.options) {
+                changed |= row.too_far != option.too_far;
+                row.too_far = option.too_far;
+            }
+        }
+        changed
     }
 
     pub fn state(&self) -> ReplyPanelState {
@@ -144,12 +159,12 @@ impl ReplyPanel {
     }
 
     /// The player pressed the row at `index` (the action `REPLY_ACTIONS[index]`): highlights it
-    /// and returns the command for the host. Only while open; one pick per offer.
+    /// and returns the command for the host. Only while open and in reach; one pick per offer.
     pub fn press(&mut self, index: usize) -> Option<ReplyCommand> {
         if self.state != ReplyPanelState::Open {
             return None;
         }
-        let row = self.rows.get_mut(index)?;
+        let row = self.rows.get_mut(index).filter(|row| !row.too_far)?;
         row.picked = true;
         let value = row.value;
         self.state = ReplyPanelState::Confirming { left_s: self.confirm_s };

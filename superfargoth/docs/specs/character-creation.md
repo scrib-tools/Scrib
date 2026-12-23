@@ -1,6 +1,6 @@
 # Character creation
 
-Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slices 1 (rules, identity, quick start) and 2 (the screen, New Game) built. Research, sources and the
+Status: designed 2026-12-22 (decided by the agents overnight, owner to confirm); slices 1 (rules, identity, quick start) and 2 (the screen, New Game) the head and hair steps and the figure built. Research, sources and the
 comparison with shipped games: [`../research/character-creation-2026-12-22.md`](../research/character-creation-2026-12-22.md).
 
 ## Decision
@@ -26,7 +26,7 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
 |---|---|---|
 | Flow, options, choices (`ChargenChoices`: step id to pick), "what is missing", merge of grants | `sf_rpg` (Bevy-free), beside `level_up.rs` | no game, no UI |
 | The screen: tabs, list, text of the focused entry, preview column, Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
-| The host: provider for `race`, `sex`, `class`, `birthsign`; preview; apply | `mw_rpg_bevy`, pattern `level_up.rs` | Morrowind |
+| The host: provider for `race`, `sex`, `head`, `hair`, `class`, `birthsign`; preview; apply | `mw_rpg_bevy`, pattern `level_up.rs` | Morrowind |
 
 **The preview is the result.** Host builds the sheet with the code that starts the game (`new_player`: `chargen_ops`, start spells,
 `fresh_sheet`) on a scratch owner and shows its numbers; the confirm uses the same call. No second formula.
@@ -52,13 +52,46 @@ Why tabs and not a locked wizard: the choices do not depend on each other, and i
    the numbers and spells of OpenMW's rules; an old save without identity loads as today.
 2. **The flow and the screen (built).** New Game opens it; dev runs open it by console (`chargen screen`). Option records
    (`sf.chargen.option`) and their grants moved to slice 4: an option that gives nothing is not worth a tab.
-3. **Everything that reads who the player is (body, arms, height and dialogue built 2026-12-22; head and hair are the first
-   playable ones until appearance is a step)**: dialogue filters (race, class, sex), the avatar's body and head, first-person
+3. **Everything that reads who the player is (body, arms, height and dialogue built 2026-12-22; head and hair since the
+   steps below)**: dialogue filters (race, class, sex), the avatar's body and head, first-person
    voice and height. Check each against the identity, not the `player` record.
 4. Item grants (on the flow, built 2026-12-22) and a synthetic option group (proves another game can use it). Then custom class, single steps by script, the
    questionnaire, appearance: order in the research.
 
 Slice 3 comes before the feature is called done: a creator whose choice nobody notices is broken.
+
+## Head and hair (built 2026-12-22, headless only)
+
+Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no tab in code.
+
+- **What is offered:** the body parts of the race and sex picked, by OpenMW's rule (`apps/openmw/mwgui/race.cpp` `getBodyParts`
+  @ 5ce1fd4: playable skin of that part, race and sex, no first-person part), less vampires' heads. Order: record id, so the same
+  mods give the same list. A mod's head is one more by its record alone (`mw_actors::looks`).
+- **Names:** the records have none. The player reads "Face 3", "Hair 2" (Fluent); OpenMW's dialogue shows no name either, only
+  arrows. A new mod can shift the numbers; the save holds the record. (decided by the agents, owner to confirm)
+- **Race or sex changed:** a head or hair that no longer fits becomes the first that does (OpenMW resets both to the first, same
+  file, `recountParts`; ours keeps one that still fits). A race without a head for that sex takes another head of its own; one without
+  hair is bald and can start (the steps are not `required`).
+- **Saved** in `PlayerIdentity` (`PlayerExt` v4). A v3 save has neither: the first of its race, as before. A pick whose mod is gone
+  shows the first, warned in the log; the save keeps the pick, so the mod's return brings the head back. (decided by the agents,
+  owner to confirm)
+- Dialogue has no head or hair filter, so it gets neither.
+
+## The figure (built 2026-12-22, headless only; nobody has seen it)
+
+A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).
+
+- **It needs no world.** Checked in the code: the character content is there from the app's build; building a body, posing it and
+  placing it wait for no phase and no fixed tick; `big_space` places what stands outside a world; `sf_stage_bevy` brings its own
+  camera and lights. The screen pauses the game clock, so the body animates as an `AnimPreview`, on real time.
+- **It is nobody in the game:** a ready recipe (`Character::Recipe`), not a record character, so nothing gives it stats, a voice or
+  talk; on no render layer; no physics. It goes with the screen's `ChargenHost`, by an observer; no screen, no cost.
+- **Framing** is data: `inv.framing` rows with the slot `chargen_<step id>`, else `chargen` (whole body). Shipped: `head` and `hair`
+  frame the head. Their numbers are guesses until seen.
+- **Clothes:** the `player` record's own in New Game (what a new game wears), the worn ones over a running game; empty hands.
+- **Over a running game** the living body no longer follows the picks, only the figure does: nothing to put back on leaving.
+  (decided by the agents, owner to confirm: one picture in both cases, and the living body was mostly behind the window)
+- **Not built:** turning the body by drag (the inventory has no such mechanism), the graph's idle gestures, blinking.
 
 ## Tunables
 

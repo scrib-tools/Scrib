@@ -25,9 +25,9 @@ use sf_action::{CharacterId, HitMask, TICK_HZ};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::area::{self, Reach};
 use sf_combat::lead::{ALLY_CLEAR_M, LOS_EVERY_TICKS};
-use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target};
+use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target, WorldHit};
 use sf_combat::HurtShape;
-use sf_controller::{GroundProbe, ProbeQuery, TickPose};
+use sf_controller::{GroundHit, GroundProbe, ProbeQuery, TickPose};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -209,6 +209,11 @@ fn launch(
     ended.write_batch(out.into_iter().map(|ended| ProjectileEnded { ended, hit: None, reached: Vec::new() }));
 }
 
+/// The probe names a body only where it can move.
+fn world_hit(h: GroundHit) -> WorldHit {
+    WorldHit { distance: h.distance, normal: h.normal, surface: h.surface.0, on_mover: h.body.is_some() }
+}
+
 /// One tick of every flight.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn step<G: GroundProbe + Resource>(
@@ -250,7 +255,7 @@ fn step<G: GroundProbe + Resource>(
     #[allow(clippy::cast_precision_loss)]
     let dt = 1.0 / TICK_HZ as f32;
     let probe = ground.as_deref();
-    let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(|h| (h.distance, h.normal));
+    let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(world_hit);
     let mut out = Vec::new();
     projectiles.0.step(dt, &targets, world, &mut out);
     ended.write_batch(out.into_iter().map(|ended| {

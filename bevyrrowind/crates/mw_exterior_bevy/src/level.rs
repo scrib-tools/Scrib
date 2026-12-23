@@ -51,6 +51,7 @@ pub mod screen_edges_lab;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
+pub mod held;
 pub mod object_use_lab;
 pub mod pose_lab;
 pub mod texture_lab;
@@ -358,6 +359,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == pose_lab::LEVEL {
         pose_lab::add(app, &setup.level);
     }
+    held::add(app, &setup.level);
     sf_level_bevy::points::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
@@ -448,6 +450,13 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// Moves a mesh's points down, so it sits about its body's center.
+fn lower(positions: &mut [[f32; 3]], by_m: f32) {
+    for p in positions {
+        p[1] -= by_m;
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -487,9 +496,7 @@ fn spawn(
         // to match); `PhysicsBody` writes its pose back to the entity.
         if let (Some(mass), Shape::Box { size }, Some(physics)) = (object.dynamic, &object.shape, physics.as_deref_mut()) {
             let center = at.offset(Vec3::Y * 0.5 * size.y);
-            for p in &mut data.positions {
-                p[1] -= 0.5 * size.y;
-            }
+            lower(&mut data.positions, 0.5 * size.y);
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
@@ -558,6 +565,9 @@ fn spawn(
         // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
         if object.no_shelter {
             spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+        }
+        if let Some(sheet) = held::LevelHeld::of(object) {
+            spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
         }
     }
     spawn_dummies(&mut commands, level, entry.root);

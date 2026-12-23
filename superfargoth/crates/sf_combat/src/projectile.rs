@@ -9,7 +9,9 @@
 //! - **Characters**: the segment runs in the target's own frame (`p0` moved by the target's step), so a fast target is
 //!   not tunnelled either. The distance to a capsule's axis along a line is convex, so [`entry`] finds the closest
 //!   approach, then bisects for the first touch: exact at any speed, caps included.
-//! - **World**: a closure of the host (a sphere cast on its probe): how far, and the normal of what stopped it.
+//! - **World**: a closure of the host (a sphere cast on its probe): how far, and what stopped it ([`WorldHit`]).
+//! - **What is left of it** ([`Impacts`]): the spec says it for each surface by name; this module only carries it. Whoever launched
+//!   the projectile knows what the thing is and does it.
 //! - An evading target is passed through and stays passed; the owner is spared for `owner_grace_s`.
 //!
 //! Area bursts (C8c, [`crate::area`]) start from an [`Ended`]: its `at`, `normal` and `burst_m`.
@@ -41,6 +43,60 @@ pub const MAX_LIVE: Def<u32> = def!(count "combat.delivery.projectile.max_live" 
     .help("Projectiles in the air at once; past it the oldest expires")
     .net(Net::Gameplay);
 
+/// What becomes of a projectile where the world stops it (content data).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Impact {
+    /// It is gone, as light is.
+    #[default]
+    Vanish,
+    /// It is a thing and goes to pieces: nothing to take.
+    Break,
+    /// It falls where it struck.
+    Drop,
+    /// It stays in the surface, `depth_m` deep.
+    Stick { depth_m: f32 },
+}
+
+/// [`Impact`] by surface.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Impacts {
+    /// On a surface that `surfaces` does not name.
+    #[serde(default)]
+    pub default: Impact,
+    /// By the surface's name, in any case.
+    #[serde(default)]
+    pub surfaces: BTreeMap<String, Impact>,
+    /// Share of those that would stay (stick or drop) that do; the others break.
+    #[serde(default = "all")]
+    pub keep: f32,
+}
+
+fn all() -> f32 {
+    1.0
+}
+
+impl Default for Impacts {
+    fn default() -> Self {
+        Self { default: Impact::default(), surfaces: BTreeMap::new(), keep: all() }
+    }
+}
+
+impl Impacts {
+    /// What happens on `surface`, with `roll` in 0..1 for [`Self::keep`]. Nothing stays in what moves away from under it
+    /// (`on_mover`): there it falls.
+    #[must_use]
+    pub fn on(&self, surface: &str, on_mover: bool, roll: f32) -> Impact {
+        let named = self.surfaces.iter().find(|(name, _)| name.eq_ignore_ascii_case(surface)).map(|(_, i)| *i);
+        match named.unwrap_or(self.default) {
+            Impact::Drop | Impact::Stick { .. } if roll >= self.keep => Impact::Break,
+            Impact::Stick { .. } if on_mover => Impact::Drop,
+            impact => impact,
+        }
+    }
+}
+
 /// How a projectile flies (content data).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +116,9 @@ pub struct ProjectileSpec {
     pub life_s: f32,
     /// Time after the launch during which it passes through whoever launched it, s.
     pub owner_grace_s: f32,
+    /// What is left of it where the world stops it. Left out: nothing.
+    #[serde(default)]
+    pub impact: Impacts,
 }
 
 impl ProjectileSpec {
@@ -109,6 +168,19 @@ pub struct Target {
     pub evading: bool,
 }
 
+/// Where a flight touches the world (the host's answer).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldHit {
+    /// How far the sphere got, m.
+    pub distance: f32,
+    /// Off the surface, unit.
+    pub normal: Vec3,
+    /// The host's number of the surface (`sf_controller::SurfaceId`).
+    pub surface: u16,
+    /// It can move: a door, a loose thing.
+    pub on_mover: bool,
+}
+
 /// What ended a flight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum End {
@@ -135,6 +207,10 @@ pub struct Ended {
     /// How far a burst reaches around `at`, m; 0 where nothing was struck (expired, cleared).
     pub burst_m: f32,
     pub end: End,
+    /// [`WorldHit::surface`]; 0 when the world did not end it.
+    pub surface: u16,
+    /// [`WorldHit::on_mover`].
+    pub on_mover: bool,
 }
 
 /// A launch.
@@ -192,9 +268,9 @@ impl ProjectileSet {
         out.extend(std::mem::take(&mut self.live).iter().map(|(id, p)| ended(*id, p, End::Cleared, None)));
     }
 
-    /// One fixed tick of `dt` s. `world(from, dir, len, radius)` is how far a sphere gets before it touches the world
-    /// and the unit normal there, `None` when it doesn't within `len`.
-    pub fn step(&mut self, dt: f32, targets: &[Target], mut world: impl FnMut(WorldPos, Vec3, f32, f32) -> Option<(f32, Vec3)>, out: &mut Vec<Ended>) {
+    /// One fixed tick of `dt` s. `world(from, dir, len, radius)` is where a sphere touches the world, `None` when it doesn't
+    /// within `len`.
+    pub fn step(&mut self, dt: f32, targets: &[Target], mut world: impl FnMut(WorldPos, Vec3, f32, f32) -> Option<WorldHit>, out: &mut Vec<Ended>) {
         self.live.retain(|id, p| {
             p.vel = pull(p.vel, GRAVITY * p.spec.gravity_scale, p.spec.drag, dt);
             let step = p.vel * dt;
@@ -213,17 +289,17 @@ impl ProjectileSet {
                     first = Some((s, t.id));
                 }
             }
-            let wall = (len > 0.0).then(|| world(p.pos, step / len, len, p.spec.radius)).flatten().map(|(d, normal)| ((d / len).clamp(0.0, 1.0), normal));
+            let wall = (len > 0.0).then(|| world(p.pos, step / len, len, p.spec.radius)).flatten().map(|h| ((h.distance / len).clamp(0.0, 1.0), h));
             let hit = match (first, wall) {
                 (Some((s, id)), wall) if wall.is_none_or(|(w, _)| s <= w) => Some((s, End::Character(id), None)),
-                (_, Some((w, normal))) => Some((w, End::World, Some(normal))),
+                (_, Some((w, h))) => Some((w, End::World, Some(h))),
                 _ => None,
             };
             p.pos = p.pos.offset(step * hit.map_or(1.0, |(s, ..)| s));
             p.age_s += dt;
             let end = hit.map(|(_, e, _)| e).or((p.age_s >= p.spec.life_s).then_some(End::Expired));
             if let Some(end) = end {
-                out.push(ended(*id, p, end, hit.and_then(|(.., normal)| normal)));
+                out.push(ended(*id, p, end, hit.and_then(|(.., h)| h)));
             }
             end.is_none()
         });
@@ -235,10 +311,12 @@ pub(crate) fn pull(vel: Vec3, gravity: f32, drag: f32, dt: f32) -> Vec3 {
     vel + (Vec3::NEG_Y * gravity - vel * drag * vel.length()) * dt
 }
 
-fn ended(id: ProjectileId, p: &Projectile, end: End, surface: Option<Vec3>) -> Ended {
+fn ended(id: ProjectileId, p: &Projectile, end: End, world: Option<WorldHit>) -> Ended {
     let dir = p.vel.normalize_or_zero();
     let burst_m = if matches!(end, End::Character(_) | End::World) { p.burst_m } else { 0.0 };
-    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal: surface.and_then(Vec3::try_normalize).unwrap_or(-dir), burst_m, end }
+    let normal = world.and_then(|h| h.normal.try_normalize()).unwrap_or(-dir);
+    let (surface, on_mover) = world.map_or((0, false), |h| (h.surface, h.on_mover));
+    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, normal, burst_m, end, surface, on_mover }
 }
 
 /// The share of the way from `p0` to `p1` (relative to the feet) at which a sphere of `radius` first touches `hurt`

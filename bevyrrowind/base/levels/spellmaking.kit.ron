@@ -1,0 +1,17 @@
+// The spellmaker's room's panel (scene `level-spellmaking`; test-scene-kit.md). Open it with Insert (pad L3+R3).
+Kit(
+  title: "Spellmaking",
+  sections: [
+    ( name: "Spellmaking", rows: [
+      Toggle( id: "spellmaking", label: "Spellmaking", tunable: "spellmaking.enabled" ),
+    ]),
+  ],
+  checks: [
+    ( id: "SPM-1", look_for: "Talk to the mage in front of you and pick Spellmaking. Take Fortify Attribute (it asks which one), then Fire Damage and set its range to target: an area appears. Change strength and duration, give it a name, press Buy, and find the spell in your magic menu. Then try to buy without an effect, without a name and for more gold than you have", questions: [
+      "Is it clear what to do, from the conversation to the finished spell?",
+      "Is it clear what the spell will do, what it costs to cast and what you pay for it?",
+      "When something is missing or too expensive, does the screen say what?",
+      "Is setting the numbers comfortable, with mouse and with a gamepad?",
+    ]),
+  ],
+)

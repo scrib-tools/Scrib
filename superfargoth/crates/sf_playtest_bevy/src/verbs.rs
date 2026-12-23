@@ -1,0 +1,160 @@
+//! The engine's verbs, each decided in `sf_playtest`, on the running game.
+
+use std::marker::PhantomData;
+
+use bevy_ecs::prelude::*;
+use bevy_transform::components::GlobalTransform;
+use bevy_ui::Node;
+use glam::{Vec2, Vec3};
+use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls};
+use sf_controller::{GroundProbe, ProbeQuery, forward};
+use sf_playtest::{Ask, Choose, Eyes, Fight, GoTo, Hands, LookAt, Press, PressArgs, Progress, Sight, Skill, Use, WaitFor};
+
+use crate::{Guide, Now, PlaytestAppExt, Verb, keys};
+
+/// Nobody trips over what is lower than this, m.
+const STEP_M: f32 = 0.4; // tunables: const (what the engine's mover climbs without a jump)
+/// The body that feels its way is so much thinner than the real one, m.
+const SLACK_M: f32 = 0.05; // tunables: const (else one that touches a wall could go nowhere)
+/// A solid thing hides itself: what stops the eye so near to its middle is the thing, m.
+const ITSELF_M: f32 = 0.6; // tunables: const (a person's thickness)
+/// Where a thing is looked at, above its foot, m.
+const WAIST_M: f32 = 0.5; // tunables: const (over what lies on the ground)
+
+/// The verb that waits until the game has ended itself and stands there anew: [`crate::Play`] does the building.
+pub(crate) const START_AGAIN: &str = "start_again";
+
+struct StartAgain;
+
+impl Verb for StartAgain {
+    fn tick(&mut self, _: &Now, _: &mut Hands) -> Progress {
+        Progress::Going
+    }
+}
+
+/// A verb that walks: it needs the ground probe `G`.
+struct Walks<G, T>(T, Skill, PhantomData<fn() -> G>);
+
+struct Looking<'a, G> {
+    world: &'a World,
+    sight: &'a Sight,
+    skill: &'a Skill,
+    ground: Option<&'a G>,
+}
+
+impl<G: GroundProbe> Looking<'_, G> {
+    fn me<T>(&self, get: impl Fn(&ActionCharacter, &ActionBody, &GlobalTransform) -> T) -> Option<T> {
+        let mut me = self.world.try_query_filtered::<(&ActionCharacter, &ActionBody, &GlobalTransform), With<PlayerControls>>()?;
+        me.iter(self.world).next().map(|(c, b, at)| get(c, b, at))
+    }
+
+    fn sees(&self, to: Vec3) -> bool {
+        if to.length() > self.skill.sees_m || to.with_y(0.0).angle_between(forward(self.sight.me.view.yaw)).to_degrees() > self.skill.sees_deg {
+            return false;
+        }
+        let Some((ground, eye)) = self.ground.zip(self.me(|c, b, _| b.loco.position.offset(Vec3::Y * c.params.height * 0.9))) else { return true };
+        let way = self.me(|c, _, _| to + Vec3::Y * (WAIST_M - c.params.height * 0.9)).unwrap_or(to);
+        let free = way.length() - ITSELF_M;
+        free <= 0.0 || way.try_normalize().is_none_or(|dir| ground.probe_one(ProbeQuery::ray(eye, dir, free)).is_none())
+    }
+}
+
+impl<G: GroundProbe> Eyes for Looking<'_, G> {
+    fn find(&self, name: &str) -> Option<Vec3> {
+        let near = |a: &Vec3, b: &Vec3| a.length().total_cmp(&b.length());
+        if let Some(to) = self.sight.seen.iter().filter(|s| s.name == name).map(|s| s.to).min_by(near) {
+            return Some(to);
+        }
+        // Both as the scene has them, so a moved origin does not matter.
+        let me = self.me(|_, _, at| at.translation())?;
+        let mut things = self.world.try_query_filtered::<(&Name, &GlobalTransform), (Without<ActionBody>, Without<Node>)>()?;
+        let named = things.iter(self.world).filter(|(n, _)| n.as_str() == name).map(|(_, at)| at.translation() - me);
+        named.filter(|to| self.sees(*to)).min_by(near).or_else(|| {
+            let place = (self.world.get_resource::<Guide>()?.place)(self.world, name)?;
+            Some((place - self.sight.me.at).as_vec3())
+        })
+    }
+
+    fn way(&self, to: Vec3) -> Option<Vec<Vec3>> {
+        let (guide, me) = (self.world.get_resource::<Guide>()?, self.sight.me.at);
+        let corners = (guide.way)(self.world, me, me + to.as_dvec3())?;
+        Some(corners.into_iter().map(|c| (c - me).as_vec3()).collect())
+    }
+
+    fn room(&self, way: Vec2, most: f32) -> f32 {
+        let Some(ground) = self.ground else { return most };
+        let query = self.me(|character, body, _| {
+            let (radius, height) = ((character.params.radius - SLACK_M).max(SLACK_M), character.params.height);
+            let half = (0.5 * (height - STEP_M) - radius).max(0.0);
+            let middle = body.loco.position.offset(Vec3::Y * (STEP_M + radius + half));
+            ProbeQuery::capsule(middle, Vec3::new(way.x, 0.0, way.y), most, radius, half)
+        });
+        query.and_then(|q| ground.probe_one(q)).map_or(most, |hit| hit.distance)
+    }
+}
+
+macro_rules! walks {
+    ($($verb:ty),*) => { $(impl<G: GroundProbe + Resource> Verb for Walks<G, $verb> {
+        fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+            let eyes = Looking { world: now.world, sight: now.sight, skill: &self.1, ground: now.world.get_resource::<G>() };
+            self.0.tick(now.sight, &eyes, hands)
+        }
+    })* };
+}
+walks!(GoTo, LookAt, Use);
+
+impl Verb for Fight {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        let (does, progress) = Fight::tick(self, now.sight);
+        *hands = does;
+        progress
+    }
+}
+
+impl Verb for Choose {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        Choose::tick(self, now.sight, hands)
+    }
+}
+
+impl Verb for Press {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        Press::tick(self, now.sight, hands)
+    }
+}
+
+impl Verb for WaitFor {
+    fn tick(&mut self, now: &Now, _: &mut Hands) -> Progress {
+        WaitFor::tick(self, now.sight, now.log, now.before)
+    }
+}
+
+impl Verb for Ask {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        Ask::tick(self, now.sight, hands)
+    }
+}
+
+pub(crate) fn add<G: GroundProbe + Resource>(app: &mut bevy_app::App) {
+    app.add_verb("fight", |m| Ok(Box::new(Fight::new(m.step.args()?, m.skill.clone(), m.dice.clone()))))
+        .add_verb("go_to", |m| Ok(Box::new(Walks::<G, _>(GoTo::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))))
+        .add_verb("look_at", |m| Ok(Box::new(Walks::<G, _>(LookAt::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))))
+        .add_verb("use", |m| Ok(Box::new(Walks::<G, _>(Use::new(m.step.args()?, m.skill.clone(), m.words)?, m.skill.clone(), PhantomData))))
+        .add_verb(START_AGAIN, |m| m.step.args::<()>().map(|()| Box::new(StartAgain) as Box<dyn Verb>))
+        .add_verb("choose", |m| Ok(Box::new(Choose::new(&m.step.args()?, m.words))))
+        .add_verb("wait_for", |m| Ok(Box::new(WaitFor::new(m.step.args()?, m.words))))
+        .add_verb("press", |m| {
+            let what: PressArgs = m.step.args()?;
+            if let PressArgs::Key(action) = &what {
+                keys::known(m.world, action)?;
+            }
+            Ok(Box::new(Press::new(what)))
+        });
+    for name in ["save", "load"] {
+        app.add_verb(name, |m| {
+            let args: sf_playtest::AskArgs = m.step.args()?;
+            keys::known(m.world, &args.press)?;
+            Ok(Box::new(Ask::new(args, m.words)))
+        });
+    }
+}
