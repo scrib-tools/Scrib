@@ -49,9 +49,7 @@ pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<HanabiPlugin>() {
-            app.add_plugins(HanabiPlugin);
-        }
+        sf_render_order_bevy::add_drawing_plugin(app, HanabiPlugin);
         // Holds `TranslucentFog`.
         if !app.is_plugin_added::<RenderOrderPlugin>() {
             app.add_plugins(RenderOrderPlugin);
