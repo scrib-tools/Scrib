@@ -150,8 +150,10 @@ bitflags! pub struct Layer: u32 { STATIC, TERRAIN, DEBRIS, PROP, CHARACTER, RAGD
 `body.cook` shape choice, first match: authored collision (its convex parts; trimeshes are hulled);
 a primitive (box, capsule, cylinder, sphere) when its volume is within 15% of the mesh hull's and it
 covers the hull (bottles roll, swords lie flat); one convex hull when the hull's volume is within 25%
-of the closed mesh's (or the mesh isn't closed); else a convex decomposition (parry's V-HACD, at most
-8 hulls of at most 32 vertices). CoACD (Wei et al., SIGGRAPH 2022) is the quality upgrade if V-HACD
+of the closed mesh's (or the mesh isn't closed); else a convex decomposition (parry's V-HACD at
+resolution 32, three levels of cuts: at most 8 hulls of at most 32 vertices, taken from the mesh's own surface as
+rapier does; none is dropped, so every point of the mesh lies within one voxel, 1/31 of the longest side, of the
+pieces and no piece stands out further; pieces thinner than the minimum extent are stretched to it). CoACD (Wei et al., SIGGRAPH 2022) is the quality upgrade if V-HACD
 misfits; it has no maintained Rust crate today. Minimum extent 1 cm per axis.
 
 `items.check` is a **settle test**, not a support probe (editor practice: UE "Simulate", the
