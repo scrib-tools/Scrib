@@ -1,6 +1,7 @@
 //! The map's host (`superfargoth/docs/specs/map.md`, ui-adapter.md "Map"): the `open_map` action opens and closes
 //! `sf_ui_screens::map_screen` with the baked layer, where the player is and the target. Time keeps running (owner,
-//! map-in-hand.md).
+//! map-in-hand.md). With `map.hand.enabled` on it opens on a sheet in the player's hands (`sf_held_page_bevy`, the
+//! `sf.interact.page` record of the screen's id), over the whole screen where the hands can't hold one.
 //!
 //! - [`MapData`]: the layer as it was baked and where its tiles are, read once at the start. No layer (a test level, a
 //!   generated world): the action answers with a line instead of a map. No bake: the map opens empty and says what to run.
@@ -29,11 +30,13 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec2;
 use bevy_transform::prelude::GlobalTransform;
-use mw_game_core::player::PlayerMode;
+use bevy_ui::UiTargetCamera;
+use mw_game_core::player::{PlayerBody, PlayerMode};
 use mw_player_bevy::hud::heading_degrees;
 use sf_bake::{Manifest, Store};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
+use sf_held_page_bevy::HeldPages;
 use sf_map::{MapBook, MapCommand, MapError, MapLayer, MapLayerId, MapPlace, MapRegion, NewPin, PinError, PinOp, PlaceFilter, PlaceKind, RevealRecord, TileId};
 use sf_map_bake::{INDEX_FORMAT, MAP_INDEX, MAP_TILE, MapIndex, index_subject, tile_subject};
 use sf_map_bevy::{MapBookRes, MapCommandDone, MapCommandMsg, MapExplorers, MapMarks, MapRevealRes, MapSettings, MapSpot};
@@ -265,6 +268,9 @@ fn toggle(
     localizer: Option<Res<UiLocalizer>>,
     toasts: Option<ResMut<Toasts>>,
     loading: Query<(), With<LoadingScreen>>,
+    mut pages: HeldPages,
+    bodies: Query<Entity, With<PlayerBody>>,
+    cameras: Query<(Entity, &PlayerCamera)>,
 ) {
     if !actions.read().any(|a| a.action == UiAction::OpenMap) {
         return;
@@ -290,7 +296,11 @@ fn toggle(
     if data.index.is_none() {
         screen.notice = text("map-not-baked");
     }
-    commands.spawn((UiScreenRoot(MAP.into()), screen));
+    let mut root = commands.spawn((UiScreenRoot(MAP.into()), screen));
+    let reader = || cameras.iter().find_map(|(eye, c)| bodies.get(c.follow).ok().map(|body| (body, eye)));
+    if let Some(page) = settings.0.in_hand.then(reader).flatten().and_then(|(body, eye)| pages.take(body, eye, &RecordId::new(MAP), MAP)) {
+        root.insert(UiTargetCamera(page.camera));
+    }
     if let Err(e) = stack.0.push(&registry.0, MAP) {
         warn!("map: {e:?}");
     }

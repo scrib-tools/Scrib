@@ -146,6 +146,8 @@ pub enum Busy {
     Armed,
     /// A move that is not standing, walking or sneaking.
     Moving(MoveKind),
+    /// Another object use: something else is in the hands.
+    Using,
 }
 
 /// Why `c` can't hold a page now, if it can't.
@@ -222,7 +224,7 @@ pub struct HeldPages<'w, 's> {
     rules: Option<Res<'w, ActionRules>>,
     meshes: Option<ResMut<'w, Assets<Mesh>>>,
     materials: Option<ResMut<'w, Assets<StandardMaterial>>>,
-    holders: Query<'w, 's, (&'static ActionCharacter, Option<&'static ChildOf>)>,
+    holders: Query<'w, 's, (&'static ActionCharacter, Has<ActiveUse>, Option<&'static ChildOf>)>,
     cameras: Query<'w, 's, Option<&'static Camera>, With<PlayerCamera>>,
     held: Query<'w, 's, &'static PageInHands>,
 }
@@ -235,9 +237,9 @@ impl HeldPages<'_, '_> {
             warn!("held page: no page `{}`", page.as_str());
             return None;
         };
-        let (character, parent) = self.holders.get(holder).ok()?;
+        let (character, using, parent) = self.holders.get(holder).ok()?;
         let view = self.cameras.get(camera).ok()?;
-        if let Some(why) = hands_busy(self.rules.as_deref(), character) {
+        if let Some(why) = hands_busy(self.rules.as_deref(), character).or(using.then_some(Busy::Using)) {
             info!("held page: `{}` not taken out: {why:?}", page.as_str());
             return None;
         }

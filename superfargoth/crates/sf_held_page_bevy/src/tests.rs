@@ -368,3 +368,20 @@ fn the_settings_follow_their_tunables() {
     run.frames(2);
     assert!((run.app.world().resource::<HeldPageSettings>().min_page_luminance - 0.5).abs() < 1e-6);
 }
+
+/// Something else is in the hands: no page, and that use goes on.
+#[test]
+fn hands_that_use_another_thing_take_no_page() {
+    let mut run = app();
+    let other = run.app.world_mut().spawn_empty().id();
+    let use_id = RecordId::new("slate.read");
+    run.app.world_mut().trigger(PageTaken { holder: run.holder, sheet: other, use_id: use_id.clone() });
+    let prop_world = Frame { translation: Vec3::ZERO, rotation: Quat::IDENTITY };
+    let bounds = Bounds { min: Vec3::splat(-0.1), max: Vec3::splat(0.1) };
+    run.app.world_mut().write_message(StartUse { holder: run.holder, prop: other, use_id, prop_world, bounds, place: None, travel: None });
+    run.frames(5);
+    assert!(run.take().is_none());
+    run.frames(5);
+    assert!(run.app.world().get::<ActiveUse>(run.holder).is_some_and(|u| u.prop == other));
+    assert!(run.sheet().is_none());
+}

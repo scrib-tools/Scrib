@@ -6280,6 +6280,7 @@ dependencies = [
  "sf_coords",
  "sf_effects_bevy",
  "sf_fx",
+ "sf_held_page_bevy",
  "sf_interaction_bevy",
  "sf_item_pictures_bevy",
  "sf_map",

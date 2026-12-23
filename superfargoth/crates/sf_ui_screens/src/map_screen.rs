@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use bevy_asset::{AssetServer, Assets, Handle};
 use bevy_camera::visibility::Visibility;
+use bevy_camera::{NormalizedRenderTarget, RenderTarget};
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageSampler};
@@ -17,10 +18,10 @@ use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_math::{CompassOctant, Rot2, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::{PointerDrag, PointerPress};
-use bevy_picking::pointer::{PointerButton, PointerId, PointerLocation};
+use bevy_picking::pointer::{Location, PointerButton, PointerId, PointerLocation};
 use bevy_text::TextLayout;
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, UiScale};
+use bevy_ui::{ComputedNode, ComputedUiTargetCamera, UiScale};
 use sf_map::{MapLayer, MapLayerId, MapParams, MapView, PinId, RevealGrid, TileId, TileSource, VisibleTile, declutter};
 use sf_records::RecordId;
 use sf_ui_bevy::{Device, GamepadFamily, InputMode, UiAction, UiActionEvent, UiKeymap, UiNavEvent, UiOwnsFocus, UiScreenRoot};
@@ -107,7 +108,7 @@ pub struct MapScreen {
     viewport: Vec2,
     /// Last moved or pinned by keys or a pad, not by the mouse.
     by_keys: bool,
-    /// The mouse, in UI pixels.
+    /// The mouse, in UI pixels; `None` where it is not on what the map is drawn on.
     mouse: Option<Vec2>,
 }
 
@@ -395,13 +396,25 @@ pub(crate) fn spawn_map_screen(mut commands: Commands, colors: Res<ScreenColors>
     }
 }
 
+/// Whether the pointer is on the picture this screen's camera draws: a map on a page in the world has the mouse only there, one
+/// on the window only while it is on no page.
+fn is_on(target: Option<&RenderTarget>, pointer: &Location) -> bool {
+    match (target, &pointer.target) {
+        (Some(RenderTarget::Image(page)), NormalizedRenderTarget::Image(at)) => page == at,
+        (Some(RenderTarget::Image(_)), _) | (_, NormalizedRenderTarget::Image(_)) => false,
+        _ => true,
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "system parameters")]
 pub(crate) fn map_screen_input(
     mut navs: MessageReader<UiNavEvent>,
     mut actions: MessageReader<UiActionEvent>,
     mut wheel: MessageReader<MouseWheel>,
     pointers: Query<(&PointerId, &PointerLocation)>,
     scale: Option<Res<UiScale>>,
-    mut screens: Query<(Entity, &UiScreenRoot, &mut MapScreen)>,
+    targets: Query<&RenderTarget>,
+    mut screens: Query<(Entity, &UiScreenRoot, &mut MapScreen, Option<&ComputedUiTargetCamera>)>,
     mut out: MessageWriter<MapScreenEvent>,
 ) {
     if screens.is_empty() {
@@ -417,8 +430,12 @@ pub(crate) fn map_screen_input(
             MouseScrollUnit::Pixel => w.y / NOTCH_PX,
         })
         .sum();
-    let mouse = pointers.iter().find(|(id, _)| **id == PointerId::Mouse).and_then(|(_, l)| l.location()).map(|l| l.position / scale.map_or(1.0, |s| s.0));
-    for (entity, root, mut screen) in &mut screens {
+    let scale = scale.map_or(1.0, |s| s.0);
+    let pointer = pointers.iter().find(|(id, _)| **id == PointerId::Mouse).and_then(|(_, l)| l.location());
+    for (entity, root, mut screen, camera) in &mut screens {
+        let target = camera.and_then(ComputedUiTargetCamera::get).and_then(|c| targets.get(c).ok());
+        // A page's camera counts in `UiScale`d pixels as a window's does (`sf_ui_bevy::page`).
+        let mouse = pointer.filter(|l| is_on(target, l)).map(|l| l.position / scale);
         screen.mouse = mouse;
         if notches != 0.0 {
             screen.zoom(notches, mouse);

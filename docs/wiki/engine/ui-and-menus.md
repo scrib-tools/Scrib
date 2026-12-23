@@ -24,7 +24,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **A page in the hands** (`sf_held_page_bevy/src/lib.rs` `HeldPages::take`): a `sf.interact.page` record (`sf_interaction/src/held_page.rs`)
   as a sheet both hands hold through its object use, read by the camera (`CameraFrame`) and the mouse. The host puts its screen on
   `surface.camera` and pushes it; closing the screen, or whatever `hands_busy` and `watch` name, puts it away; despawning the sheet is all
-  of it (`put_away`). The game readies the body on `PageTaken` (`mw_player_bevy/src/held_page.rs`). No screen of the game is on one yet.
+  of it (`put_away`). The game readies the body on `PageTaken` (`mw_player_bevy/src/held_page.rs`). First screen on one: the [map](map.md), behind `map.hand.enabled`.
 - **Text size** (`ui.size.text`, Options > Interface): one pass over every `TextFont`, `sf_ui_bevy/src/text_size.rs` `enlarge_text`
   (`PostUpdate`, set `UiTextSizeSystems`, after the sheets, before Bevy measures) and `restore_text` (`First`). Never multiply a font by `text_scale` yourself: only a
   measurer that predicts the drawn size does. A box that holds text is `sf_ui_screens/src/widgets.rs` `text_px(px)` (rem, follows `RemSize`), never
