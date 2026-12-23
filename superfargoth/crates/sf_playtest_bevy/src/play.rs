@@ -83,7 +83,7 @@ pub struct Run {
 
 impl Run {
     /// Its end and its log as if the clock had begun at 0: what two runs of one seed have in common, wherever each began.
-    fn from_zero(&self) -> (State, EventLog) {
+    fn since_begun(&self) -> (State, EventLog) {
         let since = |at: Tick| Tick(at.0.wrapping_sub(self.from.0));
         let (mut state, mut log) = (self.state.clone(), self.log.clone());
         if let State::Failed(failure) = &mut state {
@@ -204,7 +204,7 @@ impl Play<'_> {
         self.write(&one, false);
         let two = self.once(host())?;
         self.write_frames(&two, true);
-        let ((one_ends, one_log), (two_ends, two_log)) = (one.from_zero(), two.from_zero());
+        let ((one_ends, one_log), (two_ends, two_log)) = (one.since_begun(), two.since_begun());
         let outcome = if two_ends == one_ends {
             Outcome::Fails(first)
         } else {
@@ -308,13 +308,12 @@ pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, mut host: im
                     None
                 }
             });
-            let (mut life, app, mut played) = match again {
-                Some(again) => again,
-                None => {
-                    let mut life = host(&play);
-                    let app = life.app()?;
-                    (life, app, Vec::new())
-                }
+            let (mut life, app, mut played) = if let Some(again) = again {
+                again
+            } else {
+                let mut life = host(&play);
+                let app = life.app()?;
+                (life, app, Vec::new())
             };
             before.clone_from(&played);
             let (run, left) = todo.play_in(app, &mut life)?;

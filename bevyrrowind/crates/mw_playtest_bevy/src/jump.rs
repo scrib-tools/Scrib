@@ -1,7 +1,8 @@
 //! How the test player gets somewhere in one step (`travel: Jump`): the travel a door asks for ([`StartTravel`]), so cells load, scripts
 //! run and followers come.
 //!
-//! A name is a person's or thing's record, `ref:<content file>#<index>` (one reference), or `door:<worldspace>` (behind a door to it).
+//! A name is a person's or thing's record, `ref:<content file>#<index>` (one reference), `door:<worldspace>` (behind a door to it), or `front:<worldspace>` (before
+//! the nearest one here).
 //! Who is loaded where the player is counts as they stand; else the overlay (moved, brought by a script), else the world index, which
 //! is read whole once, at the first name that needs it.
 
@@ -20,7 +21,7 @@ use sf_playtest_bevy::Jumps;
 use sf_world::{CellDirectory, IndexPage, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, DoorLinks, FadeTransition, StartTravel, Streaming, WorldIndexSource, WorldOverlay, WorldspaceRecords, WorldspaceRegistry};
 
-use crate::DOOR;
+use crate::{DOOR, FRONT};
 use crate::rule::fell;
 
 /// The ground around a place that must be there before a free spot is looked for, m.
@@ -73,6 +74,9 @@ pub(crate) fn nearest(world: &World, name: &str, living: bool) -> Option<(Entity
 pub(crate) fn find(world: &World, name: &str) -> Option<Spot> {
     let mut players = world.try_query_filtered::<&ActionBody, With<PlayerControls>>()?;
     let me = players.iter(world).next()?.loco.position.to_f64();
+    if let Some(to) = name.strip_prefix(FRONT) {
+        return Some(Spot { space: here(world), at: crate::door_to(world, &format!("{DOOR}{to}"))?, yaw: None });
+    }
     let spot = |ws: &WorldspaceId, at: DVec3| Spot { space: ws.as_str().to_owned(), at, yaw: None };
     if let Some(to) = name.strip_prefix(DOOR) {
         // From here the nearest door there; else any, the first of the content.

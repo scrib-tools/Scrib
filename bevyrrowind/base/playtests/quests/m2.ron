@@ -19,11 +19,12 @@
         (do: "ask", with: (to: "drarayne thelas", near: 1.8, says: ["Talk"], about: ["cave rat"], hears: ["journal has been updated"], bye: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 9600),
         // By rule: this file is about the job, not the fight. The first is in the house, two are in the store behind it.
         (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 1)], limit: 7200),
-        (do: "go_in", with: (to: "balmora, drarayne thelas' storage", near: 1.8, says: ["Open"]), expect: [In("balmora, drarayne thelas' storage")], limit: 14400),
+        // The store is locked, and her answer has the key: this door is opened by hand.
+        (do: "go_in", with: (to: "balmora, drarayne thelas' storage", near: 1.8, says: ["Open"], opens: true), expect: [In("balmora, drarayne thelas' storage")], limit: 14400),
         (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 2)], limit: 7200),
         (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 3)], limit: 7200),
         (do: "go_in", with: (to: "balmora, drarayne thelas' house", near: 1.8, says: ["Open"]), expect: [In("balmora, drarayne thelas' house")], limit: 14400),
-        (do: "ask", with: (to: "drarayne thelas", near: 1.8, says: ["Talk"], about: ["cave rat"], hears: ["journal has been updated"], bye: "Goodbye"), expect: [Not(Screen("dialogue")), Gained("bag:gold_001", 100)], limit: 9600),
+        (do: "ask", with: (to: "drarayne thelas", near: 1.8, says: ["Talk"], about: ["cave rat"], hears: ["journal has been updated"], bye: "Goodbye"), expect: [Not(Screen("dialogue")), Gained("bag:gold_001", 100), Not(AtMost("journal:fg_rathunt", 30))], limit: 9600),
         (do: "go_in", with: (to: "balmora, guild of fighters", near: 1.8, says: ["Open"]), expect: [In("balmora, guild of fighters")], limit: 14400),
         (do: "ask", with: (to: "eydis fire-eye", near: 1.8, says: ["Talk"], about: ["cave rat"], hears: ["journal has been updated"], bye: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 9600),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
@@ -33,7 +34,7 @@
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),
         (do: "start_again", with: (), expect: [Screen("main_menu"), Says("main-menu-continue")], limit: 7200),
-        // Only the save knows of the dead rats and of where the player stood.
-        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu")), Alive, In("balmora, guild of fighters"), Is("dead:rat_cave_fgrh", 3)], limit: 7200),
+        // Only the save knows of the dead rats, the job (she pays at stage 30, and it goes on from there), her gold and where the player stood.
+        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu")), Alive, In("balmora, guild of fighters"), Is("dead:rat_cave_fgrh", 3), Not(AtMost("journal:fg_rathunt", 30)), Not(AtMost("bag:gold_001", 99))], limit: 7200),
     ],
 )

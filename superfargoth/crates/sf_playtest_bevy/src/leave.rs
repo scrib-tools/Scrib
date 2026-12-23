@@ -22,7 +22,7 @@ pub fn leave_unsaved(app: &mut App, user: &Path) -> Result<(), String> {
         return Err("it did not end in a game".to_owned());
     }
     let (Some(config), Some(leaving)) = (app.world().get_resource::<SaveConfig>(), app.world().get_resource::<SaveOnExit>()) else { return Err("a game without saves".to_owned()) };
-    let (saves, saved) = (config.root.join("saves"), leaving.on);
+    let (saves, on) = (config.root.join("saves"), leaving.on);
     if user.as_os_str().is_empty() || !saves.starts_with(user) {
         return Err(format!("it saves in {}, not in {}", saves.display(), user.display()));
     }
@@ -37,6 +37,6 @@ pub fn leave_unsaved(app: &mut App, user: &Path) -> Result<(), String> {
         app.update();
         phase(app) == Some(AppPhase::Frontend)
     });
-    app.world_mut().resource_mut::<SaveOnExit>().on = saved;
+    app.world_mut().resource_mut::<SaveOnExit>().on = on;
     if there { Ok(()) } else { Err("it does not leave its world".to_owned()) }
 }

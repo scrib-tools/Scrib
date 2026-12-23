@@ -135,6 +135,7 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
 - A red one is repeated alone, as ever; the two are compared from their own first tick (`Run::from`), since the clock of a shared game goes on. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
 - `talk`, `ask` and `take` are the engine's now (`phrases.rs`). `ask` is a whole conversation in one step: the person, the rows, words of the last reply (`hears`), the leave. Words that stood there
   from an earlier reply count too: where that matters, hold a number (`Gained`) against it.
+- A jump through a door skips its lock and its script. `go_in` with `opens: true` jumps only to the near side and opens it by hand: `m2` does so at the store, so a missing key is red.
 - In the sample, in CI: `quests/job.ron` and after it `quests/stone.ron`, which looks for what the first might have left (medal, save, dead brute). In the game: `bevyrrowind playtest quests`; `m2` is
   `quests/m2` now. The game's way back to the menu has not run with an install.
 
