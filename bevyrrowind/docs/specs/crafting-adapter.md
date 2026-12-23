@@ -254,6 +254,25 @@ smallest with `gem.value * fSoulgemMult >= creature.soul` (197-198; first of equ
 of the stack (209-214); `sSoultrapSuccess` toast, `VFX_Soul_Trap`, sound `conjuration hit`; **return after the first
 success** (line 227: "remove to get vanilla behaviour"). Rule `mw.soultrap.pick`; the Soul Trap effect needs effects A7.
 
+### Repair by the player (`mw_rpg::self_repair`)
+
+Use on a repair tool (`REPA`: hammer, prongs) in the bag opens the player's damaged weapons and armour; choosing one is a
+try. OpenMW `ca5e2576`: `mwmechanics/repair.cpp` 20-113, `mwworld/actionrepair.cpp`, `mwclass/repair.cpp` 93-98, the list
+`mwgui/sortfilteritemmodel.cpp` 295-299 (weapons and armour with a condition below their best, the same as at a smith).
+
+```text
+x = (0.1 Strength + 0.1 Luck + Armorer) * fatigueTerm;  roll = roll0to99
+roll <= x: points = max(1, int(fRepairAmountMult * quality * roll)), up to the best condition    # the SAME roll
+every try: one use of one tool (split off its stack); at 0 it is gone and the next of the same record is taken up
+success: skill use Armorer.Repair (0), sound Repair, sRepairSuccess, script variable onpcrepair = 1
+failure: sound Repair Fail, sRepairFailed;  tool gone: sNotifyMessage51 with its name, sound Item Repair Up for the next
+in a fight: sInventoryMessage2, no window
+```
+
+**As built (RP1, rules, 2026-12-23).** `mw_rpg/src/self_repair.rs` (`attempt`, `mended`, `tool`); the list is
+`mw_rpg::damaged`, which the smith's rows are made from too. Whole again means no condition attribute, as the smith
+leaves it, so the piece stacks with whole ones. A damaged stack is mended as one, as at the smith and in OpenMW.
+
 ### Recharge (`mw.recharge`)
 
 Self only; pick an enchanted item with a soul gem staged (`mwgui/recharge.cpp` 107-141). Rule `mw.recharge.result`
@@ -277,6 +296,7 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 | `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
 | `fWortChanceValue` | reveal step | 15 (`defaultgmsts.cpp`, ca5e2576) |
 | `fEffectCostMult` | effect cost (in `MwEffectGmst`) | 0.5 |
+| `fRepairAmountMult` | points of a player's own repair | 3 (`defaultgmsts.cpp` 1794, ca5e2576) |
 | `fSpellMakingValueMult` | spellmaking price | 7 (`defaultgmsts.cpp` 1812, ca5e2576) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |

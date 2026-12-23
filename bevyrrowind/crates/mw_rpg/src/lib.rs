@@ -27,6 +27,7 @@ mod script_ai;
 mod script_host;
 mod script_stats;
 mod repair;
+pub mod self_repair;
 mod services;
 mod spell_sale;
 mod state;
@@ -78,7 +79,7 @@ pub use services::{
 pub use state::NpcStates;
 pub use checks::{DialoguePack, MwSkillCheckRules};
 pub use stats::{MwSheets, NoSheets, player_rank, sheet_function, stat_function};
-pub use repair::{repair_entries, repair_entry, repair_purchase};
+pub use repair::{Damaged, damaged, repair_entries, repair_entry, repair_purchase};
 pub use spell_sale::{SpellSale, spell_effects_label, spell_entries, spell_purchase};
 pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
@@ -114,6 +115,8 @@ mod tests_script_stats;
 mod tests_script_ai;
 #[cfg(test)]
 mod tests_repair;
+#[cfg(test)]
+mod tests_self_repair;
 #[cfg(test)]
 mod tests_services;
 #[cfg(test)]
