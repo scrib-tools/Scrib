@@ -1358,14 +1358,7 @@ impl Rpg {
                 self.state.globals.insert(name, value);
             }
             e @ (ResultEffect::MessageBox { .. } | ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
-            // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
-            e @ ResultEffect::Say { .. } => {
-                let e = script_audio::resolve_say(e, |t| target_key(self, t));
-                if let Some(e) = &e {
-                    self.line_comes(e);
-                }
-                self.events.extend(e);
-            }
+            e @ ResultEffect::Say { .. } => self.say(ctx, e),
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
             ResultEffect::Stats { target, ops } => {
                 let owner = match &target {
@@ -1389,6 +1382,15 @@ impl Rpg {
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
+    }
+
+    /// A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
+    fn say(&mut self, ctx: &ConversationCtx, say: ResultEffect) {
+        let say = script_audio::resolve_say(say, |t| self.content.target(ctx, t, &self.script_locals));
+        if let Some(say) = &say {
+            self.line_comes(say);
+        }
+        self.events.extend(say);
     }
 
     /// A script's AI package for `actor` (`None`: its target names none).
