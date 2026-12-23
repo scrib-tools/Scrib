@@ -199,13 +199,15 @@ got slower. **No build, no second checkout.**
 - **Runs**: `perf suite nightly_<time> balmora balmora_walk seyda_neen`, arms high and medium at their own upscalers, 1 run each + one
   warm-up: 7 windows. Up to 4 more to confirm.
 - **Never over somebody's work**: the suite's quiet checks with `--max-wait-min 10` and the new `--stop-when-busy`: still busy, no
-  window opens and the suite ends. Without that switch the suite starts anyway and flags the run.
+  window opens and the suite ends. Without that switch the suite starts anyway and flags the run. `--retries 0`: a lost focus ends the
+  night. Another bench's lock skips it. The keyboard and mouse are not read: the entry's "only if idle" is what guards the start.
 - **Results**: `target/perf/nightly_<time>/`; one row per scenario and preset in `target/perf/nightly/history.csv` (median, p99, main,
   render, timed GPU, every §2 line). A run the suite dropped or could not check gives no row. Another GPU driver, upscaler or window
   size starts a new baseline instead of an alarm.
 - **Regression**: over 0.5 ms (median, a thread, the timed GPU or a §2 line; p99 is only recorded) against the last good night. The
   worst case runs again, old and new exe in turn (old, new, old, new). Slower in both pairs and over 0.5 ms in the mean: one line in
-  `docs/bugs.md` "Diagnostics, perf, gates" with both commits, and that night becomes the baseline. Else the old baseline stays.
+  `docs/bugs.md` "Diagnostics, perf, gates" with both commits, and that night becomes the baseline. Else the old baseline stays;
+  when the confirming was disturbed, the next night benches the same exe again.
 - **Told**: `.sessions/NIGHTLY.md`. `--brief` prints its first line unless all is well, for a second SessionStart hook beside
   `tools/wiki-check.mjs drift --brief` (`.claude/settings.json`; not added, the owner's to decide).
 - **Not covered**: a loss that creeps in by less than 0.5 ms a night (read the history); a second fault hidden behind the worst case

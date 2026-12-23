@@ -10,11 +10,12 @@
 //
 // A night: the same program as last time (SHA-256) ends it at once. Else a private copy beside the build (the DLSS files are
 // there) runs `perf suite` over SCENARIOS at PRESETS, one run each. The suite does the quiet checks; `--stop-when-busy` ends it
-// without a window when somebody works. A run the suite dropped or could not check is no result and never a baseline.
+// without a window when somebody works, a lost focus ends the night (no retries), and a bench that holds the lock skips it. A run the suite dropped or could not check is no result and never a baseline.
 //
 // Slower: the median frame, a thread, the timed GPU or a budget line more than LIMIT_MS over the last good night. The worst case is
 // then run again with the old and the new program in turn (old, new, old, new). Slower in both pairs and by more than LIMIT_MS in
 // the mean: confirmed, one line in docs/bugs.md, and the night's numbers become the baseline. Not confirmed: the old one stays.
+// Disturbed while confirming: the same program is benched again the next night.
 //
 // Writes target/perf/nightly_<time>/ (the suite's reports), target/perf/nightly/history.csv, .sessions/NIGHTLY.md.
 
@@ -76,8 +77,10 @@ function numbers(report) {
 // A dropped run leaves its folder behind, so the summary decides, not the folder.
 function readSuite(dir) {
   const kept = new Map(), out = [];
-  if (!existsSync(join(dir, "summary.md"))) return { kept, out };
+  let stopped = false;
+  if (!existsSync(join(dir, "summary.md"))) return { kept, out, stopped };
   const summary = readFileSync(join(dir, "summary.md"), "utf8");
+  stopped = summary.includes("\n- **stopped early**: ");
   const dropped = [...summary.matchAll(/^- \*\*dropped\*\*: (.*)$/gm)].map((m) => m[1]);
   const unchecked = (/^- machine: not fully checked for (.*) \(/m.exec(summary)?.[1] ?? "").split(", ");
   const table = summary.slice(summary.indexOf("\n## "));
@@ -93,7 +96,7 @@ function readSuite(dir) {
       .map((f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } }).find((r) => r?.frames?.stats);
     if (file) kept.set(`${at[1]}${at[3] ? ` ${at[3]}` : ""}`, file);
   }
-  return { kept, out };
+  return { kept, out, stopped };
 }
 
 // What got slower by more than the limit, worst first.
@@ -116,7 +119,7 @@ function confirmed(v) {
 
 function suiteArgs(tag, scenarios, exe, out, extra) {
   return ["perf", "suite", tag, ...scenarios, "--resolution", RESOLUTION, "--env", "BEVYRROWIND_WINDOW=borderless", "--exe", exe, "--out", out,
-    "--max-wait-min", String(MAX_WAIT_MIN), "--stop-when-busy", ...extra];
+    "--max-wait-min", String(MAX_WAIT_MIN), "--stop-when-busy", "--retries", "0", ...extra];
 }
 const nightArgs = (tag, exe, out) => suiteArgs(tag, SCENARIOS, exe, out, PRESETS.flatMap((p) => ["--arm", `${p}:--arg=--quality --arg=${p}`]));
 const confirmArgs = (tag, cell, exe, out) => suiteArgs(tag, [cell.scenario], exe, out, ["--arg=--quality", `--arg=${cell.preset}`]);
@@ -157,8 +160,10 @@ function night(env, dryRun = false) {
 
   if (!existsSync(exe)) return end("failed", `no build at ${exe}`);
   const sha = env.sha(exe);
-  const has = (c, s) => rows.some((r) => r.exe_sha256 === s && r.scenario === c.scenario && r.preset === c.preset);
+  const has = (c, s) => rows.some((r) => r.exe_sha256 === s && r.status !== "disturbed" && r.scenario === c.scenario && r.preset === c.preset);
   if (cells().every((c) => has(c, sha))) { log("nightly: the same program as last time, nothing to do"); return "same"; }
+
+  if (!dryRun && env.locked()) return end("skipped", "another bench holds the lock");
 
   const copyOf = (s) => join(dirname(exe), `nightly-${s.slice(0, 12)}${exe.endsWith(".exe") ? ".exe" : ""}`);
   const mine = copyOf(sha), built = statSync(exe).mtime.toISOString();
@@ -175,7 +180,7 @@ function night(env, dryRun = false) {
     env.launch(mine, args, join(dir, "suite.log"));
     return { dir, ...readSuite(dir) };
   };
-  const { dir, kept, out } = suite(tag, nightArgs(tag, mine, perf));
+  const { dir, kept, out, stopped } = suite(tag, nightArgs(tag, mine, perf));
   if (!kept.size) {
     const text = existsSync(join(dir, "suite.log")) ? readFileSync(join(dir, "suite.log"), "utf8") : "";
     const busy = /^.*(?:not started: |stopped: )(.*?)(?:; the suite ends here|; retry.*|; giving up.*)?$/m.exec(text)?.[1];
@@ -206,8 +211,17 @@ function night(env, dryRun = false) {
     const { row, before, worse } = suspects[0];
     const top = worse[0], old = copyOf(before.exe_sha256);
     text = `${cellName(row)}: ${top.what} ${top.from.toFixed(2)} to ${top.to.toFixed(2)} ms (${signed(top.delta)})`;
-    if (!existsSync(old)) text += "; not confirmed, the program of that night is gone";
-    else {
+    const disturbed = (why) => {
+      status = "disturbed";
+      for (const s of suspects) s.row.status = "disturbed";
+      text += `; not confirmed, ${why}; the next night tries again`;
+    };
+    if (!existsSync(old)) {
+      row.status = "first"; // nothing can ever confirm against it
+      text += "; not confirmed, the program of that night is gone; this night is the new baseline";
+    } else if (stopped) {
+      disturbed("somebody uses the machine");
+    } else {
       const seen = [];
       for (const [i, program] of [old, mine, old, mine].entries()) {
         const name = `${tag}_confirm${i + 1}`;
@@ -217,7 +231,7 @@ function night(env, dryRun = false) {
         seen.push(v);
       }
       const shown = seen.map((v) => v.toFixed(2)).join(", ");
-      if (seen.length < 4) text += `; not confirmed, only ${seen.length} of 4 runs of old and new in turn were clean`;
+      if (seen.length < 4) disturbed(`only ${seen.length} of 4 runs of old and new in turn were clean`);
       else if (!confirmed(seen)) text += `; not confirmed: old, new, old, new gave ${shown} ms`;
       else {
         status = "regressed";
@@ -263,7 +277,7 @@ function selfTest() {
       for (const d of ["target/profiling", "docs/archive"]) mkdirSync(join(root, d), { recursive: true });
       writeFileSync(join(root, "docs/bugs.md"), `# Bugs\n\n${SECTION}\n- BG-7 | open | old | - | -\n`);
       writeFileSync(join(root, "docs/archive/bugs-fixed.md"), "- BG-9 | fixed\n");
-      const w = { root, exe, now: new Date("2026-01-01T02:00:00Z"), sha: hashFile, git: (...a) => (a[0] === "status" ? "" : "abc123456"), log() {}, launches: [], programs: [] };
+      const w = { root, exe, now: new Date("2026-01-01T02:00:00Z"), sha: hashFile, git: (...a) => (a[0] === "status" ? "" : "abc123456"), log() {}, locked: () => w.lock, launches: [], programs: [] };
       // The made-up launcher: writes what the suite writes. `w.ms(program text, scenario, preset)` is the frame time.
       w.launch = (program, args, logFile) => {
         const at = (f) => args[args.indexOf(f) + 1];
@@ -274,7 +288,8 @@ function selfTest() {
         const names = args.slice(3, args.indexOf("--resolution"));
         if (w.busy) return writeFileSync(logFile, "    not started: the machine stayed busy (GPU 80%); the suite ends here\n");
         if (w.broken) return writeFileSync(logFile, "error: no such flag\n");
-        const lost = [];
+        const lost = w.lostFocus?.(w.launches.length) ? ["- **stopped early**: the window lost the focus, 1 times in a row"] : [];
+        if (lost.length && !arms.length) return;
         for (const s of names) for (const p of arms.length ? arms : [args.at(-1).split("=")[1]]) {
           const run = arms.length ? `${s}@${RESOLUTION}_arm=${p}-1` : `${s}@${RESOLUTION}_--quality_${p}-1`;
           mkdirSync(join(dir, run), { recursive: true });
@@ -352,6 +367,20 @@ function selfTest() {
     rmSync(join(dirname(w.exe), old));
     is("without the old program nothing is confirmed", [w.next(), brief(w.root).includes("is gone")], ["unconfirmed", true]);
   });
+  world((w) => {
+    // Somebody comes back: no more windows, and the same program is tried again.
+    w.ms = () => 10;
+    w.build("one"); w.lock = true;
+    is("another bench runs", [night(w), w.launches.length], ["skipped", 0]);
+    w.lock = false; w.next();
+    w.build("two"); w.ms = (p) => (p === "two" ? 12 : 10); w.lostFocus = (n) => n === 2;
+    is("the focus lost in the night", [w.next(), w.launches.length, w.bugs().includes("nightly")], ["disturbed", 2, false]);
+    w.lostFocus = (n) => n === 5;
+    is("the focus lost while confirming", [w.next(), w.launches.length], ["disturbed", 5]);
+    w.lostFocus = null;
+    is("the same program, confirmed at last", [w.next(), w.launches.length], ["regressed", 10]);
+    is("no run is repeated by itself", w.launches.every((a) => a[a.indexOf("--retries") + 1] === "0"), true);
+  });
   is("both pairs and the mean", [[10, 11, 10, 11], [10, 11.5, 10, 9.9], [10, 10.4, 10, 10.4]].map(confirmed), [true, false, false]);
   console.log(failed ? `${failed} failed` : "nightly_bench: self-test ok");
   return failed ? 1 : 0;
@@ -369,6 +398,13 @@ function main() {
   const status = night({
     root, exe, now: new Date(), sha: hashFile, log: console.log,
     git: (...a) => { const r = spawnSync("git", a, { cwd: root, encoding: "utf8" }); return r.status === 0 ? r.stdout.trim() : ""; },
+    // The suite would wait for that bench without end. A lock whose process is gone is the suite's to take over.
+    locked: () => {
+      const lock = join(root, ".sessions/bench.lock");
+      const pid = existsSync(lock) && Number(/\bpid\b\D*(\d+)/.exec(readFileSync(lock, "utf8"))?.[1]);
+      if (!pid) return false;
+      try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+    },
     // Scenario paths are relative to bevyrrowind/.
     launch: (program, a, logFile) => {
       const fd = openSync(logFile, "w");
