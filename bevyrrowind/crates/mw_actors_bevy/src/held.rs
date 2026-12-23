@@ -562,7 +562,7 @@ mod tests {
         let mut db = RecordDb::new();
         db.register::<tes3::esp::Npc>("NPC_").unwrap();
         let src = db.add_source("people", &[]);
-        let id = sf_records::RecordId::new("somebody");
+        let id = RecordId::new("somebody");
         db.define(src, id.clone(), tes3::esp::Npc { id: "somebody".into(), ..Default::default() }).unwrap();
         let vfs = Arc::new(sf_vfs::Vfs::builder().build());
         let content = MwCharacters::new(Arc::new(db), vfs, sf_bake::Store::open(&dir).unwrap(), sf_bake::Manifest::default(), mw_physics::ClothMode::default());
