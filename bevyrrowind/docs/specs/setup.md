@@ -1,6 +1,6 @@
 # The first start: a setup screen inside the game
 
-Status: being built (2026-12-23, lane menu), headless only. Decided by the owner 2026-12-23: inside the game, no launcher; while it
+Status: being built (2026-12-23, lane menu), headless only: the steps, the verb and the screen's app are there, **`main.rs` does not open them yet**. Decided by the owner 2026-12-23: inside the game, no launcher; while it
 prepares the player sees progress and nothing else; no character making there. Downloads, licences and mod list import are
 a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mods directory and profiles"), menus.md.
 
@@ -23,8 +23,11 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 - **Which folder:** one the host was given (command line, environment) first, and a wrong one is refused, not passed over; then the
   player's own choice; then the places a game is usually in. Only what the player chose is remembered, as a full path.
 - **Failed or stopped work stays unfinished** (`SetupChoices.begun`) until a run ends well, even when its check says done: a bake
-  saves its data before it reports what failed. The next start offers to go on or to start with what there is (decided by the agents,
-  owner to confirm: a mod's broken file therefore asks at every start). After a failure another folder can be taken.
+  saves its data before it reports what failed. The next start offers to go on or to start with what there is. After a failure another folder can be taken.
+- **A failure the player read and started with is not asked for again** (decided by the agents, owner to confirm): `SetupChoices.accepted` keeps the
+  content's fingerprint. Other content, or "Prepare again", asks again; leaving the program on the failure page is no answer.
+- **The check** (`mw_boot_bevy` `first_start.rs`): the profile's stored fingerprint against the content's, and the world index and terrain the game does not open
+  without. The content it read is handed on, not read twice. A line more in `Morrowind.ini` is another profile name: "changed" too, but the older data cannot be used.
 - **No records of steps, or some that do not read, is an error the player reads**, never "everything is ready".
 - **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
 - **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight
@@ -37,8 +40,8 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
   sf_bake never keeps an I/O error as a result, but some steps swallow a product's error and would be kept without it (`sf_physics`
   `steps.rs` items check and settle, `sf_lod` `bake.rs` clusters). So only the models, navigation, de-lighting and textures stop on the way;
   the others stop when they end. While it stops, the player can leave.
-- Framework: `sf_ui` (`progress.rs`, `setup.rs`), `sf_ui_screens` (`setup_screen.rs`). Morrowind: the records, the texts (Fluent), the verb over
-  `mw_boot_bevy::bake::run`, the folders `mw_install` looks at.
+- Framework: `sf_ui` (`progress.rs`, `setup.rs`), `sf_ui_screens` (`setup_screen.rs`). Morrowind: the records (`base/records/setup_steps.ron`), the texts (Fluent), the verb over
+  `mw_boot_bevy::bake::run` and the restart's arguments (`first_start.rs`), the app without its window (`setup_app.rs`), the folders `mw_install` looks at.
 
 ## Open
 

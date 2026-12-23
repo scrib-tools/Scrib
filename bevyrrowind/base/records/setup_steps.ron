@@ -1,0 +1,53 @@
+// What has to be there before the game can run (`ui.setup_step`, docs/specs/setup.md): the setup screen of the first start goes through it.
+// Read from this folder alone, before there is a profile: a mod's records come too late for it. Texts: l10n `setup-*`.
+[
+  // The player may give the installation or its Data Files, so each archive is asked for beside its content file in either place.
+  define(kind: "ui.setup_step", id: "morrowind", value: (
+    label: "setup-morrowind",
+    note: "setup-morrowind-note",
+    order: 0,
+    kind: Folder(
+      holds: ["Data Files/Morrowind.esm", "Morrowind.esm"],
+      missing: "setup-morrowind-missing",
+      every: [
+        (path: "Data Files/Morrowind.bsa", beside: "Data Files/Morrowind.esm"),
+        (path: "Data Files/Tribunal.bsa", beside: "Data Files/Tribunal.esm"),
+        (path: "Data Files/Bloodmoon.bsa", beside: "Data Files/Bloodmoon.esm"),
+        (path: "Morrowind.bsa", beside: "Morrowind.esm"),
+        (path: "Tribunal.bsa", beside: "Tribunal.esm"),
+        (path: "Bloodmoon.bsa", beside: "Bloodmoon.esm"),
+      ],
+    ),
+  )),
+  // `stages`: the phases of `bevyrrowind bake`, in its order (mw_boot_bevy bake.rs). Weights are guesses beside each other, about seconds,
+  // until a whole run is timed: the command prints what each phase took.
+  define(kind: "ui.setup_step", id: "world", value: (
+    label: "setup-world",
+    note: "setup-world-note",
+    order: 1,
+    kind: Work(
+      run: "bake",
+      needs: ["morrowind"],
+      stages: [
+        (id: "content", label: "setup-stage-content", weight: 10),
+        (id: "models", label: "setup-stage-models", weight: 200),
+        (id: "ground", label: "setup-stage-ground", weight: 60),
+        (id: "nav", label: "setup-stage-nav", weight: 200),
+        (id: "objects", label: "setup-stage-objects", weight: 10),
+        (id: "far", label: "setup-stage-far", weight: 150),
+        (id: "actors", label: "setup-stage-actors", weight: 60),
+        (id: "items", label: "setup-stage-items", weight: 30),
+        (id: "scripts", label: "setup-stage-scripts", weight: 10),
+        (id: "light", label: "setup-stage-light", weight: 100),
+        (id: "textures", label: "setup-stage-textures", weight: 150),
+        (id: "scene", label: "setup-stage-scene", weight: 40),
+        (id: "demand", label: "setup-stage-demand", weight: 10),
+        (id: "warmup", label: "setup-stage-warmup", weight: 5),
+        (id: "rocks", label: "setup-stage-rocks", weight: 20),
+        (id: "map", label: "setup-stage-map", weight: 30),
+        (id: "water", label: "setup-stage-water", weight: 30),
+        (id: "finish", label: "setup-stage-finish", weight: 5),
+      ],
+    ),
+  )),
+]

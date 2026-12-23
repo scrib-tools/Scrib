@@ -149,9 +149,18 @@ impl From<String> for SetupError {
 type Check = Arc<dyn Fn(&Folders) -> SetupCheck + Send + Sync>;
 type Action = Arc<dyn Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync>;
 
+type Content = Arc<dyn Fn(&Folders) -> Option<String> + Send + Sync>;
+
+#[derive(Clone)]
+struct Verb {
+    check: Check,
+    action: Action,
+    content: Option<Content>,
+}
+
 /// What the host can do, by the names the records use.
 #[derive(Clone, Default)]
-pub struct SetupVerbs(BTreeMap<String, (Check, Action)>);
+pub struct SetupVerbs(BTreeMap<String, Verb>);
 
 impl SetupVerbs {
     /// Verb `name`. The action keeps what it finished, so a second run goes on from there.
@@ -162,7 +171,18 @@ impl SetupVerbs {
         check: impl Fn(&Folders) -> SetupCheck + Send + Sync + 'static,
         action: impl Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync + 'static,
     ) -> Self {
-        self.0.insert(name.to_owned(), (Arc::new(check), Arc::new(action)));
+        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None });
+        self
+    }
+
+    /// What verb `name` works from, in a word that is another one as soon as that changes (a hash); none: not known. Asked after a check, on
+    /// the frame, so it gives what the check found. With it a failure the player starts the game with all the same is not asked for again
+    /// ([`SetupChoices::accepted`]).
+    #[must_use]
+    pub fn made_from(mut self, name: &str, content: impl Fn(&Folders) -> Option<String> + Send + Sync + 'static) -> Self {
+        if let Some(verb) = self.0.get_mut(name) {
+            verb.content = Some(Arc::new(content));
+        }
         self
     }
 }
@@ -187,6 +207,9 @@ pub struct SetupChoices {
     pub skipped: BTreeSet<String>,
     /// Work that began and did not end.
     pub begun: BTreeSet<String>,
+    /// Work that failed and whose failure the player read and started with, and what it was made from ([`SetupVerbs::made_from`]): done, for
+    /// exactly that.
+    pub accepted: BTreeMap<String, String>,
 }
 
 impl SetupChoices {
@@ -350,8 +373,8 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
     if needs.iter().any(|need| folder(need) && folders.get(need).is_none()) {
         return None;
     }
-    let (check, _) = plan.verbs.0.get(run)?;
-    Some(catch_unwind(AssertUnwindSafe(|| check(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
+    let verb = plan.verbs.0.get(run)?;
+    Some(catch_unwind(AssertUnwindSafe(|| (verb.check)(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
 }
 
 fn check_all(plan: &SetupPlan, folders: &Folders) -> Checks {
@@ -416,14 +439,27 @@ impl SetupRun {
     }
 
     /// A check knows what is there, not whether the work came to its end: done, but failed or broken off before
-    /// ([`SetupChoices::begun`]), or to be done over, is work to do that the game can run without.
+    /// ([`SetupChoices::begun`]), or to be done over, is work to do that the game can run without. A failure the player knows is none.
     fn not_left_open(&self, mut checks: Checks) -> Checks {
         for (step, check) in &mut checks {
-            if *check == Ok(SetupCheck::Done) && (self.plan.again || self.choices.begun.contains(step)) {
-                *check = Ok(SetupCheck::Changed { usable: true });
+            let left_open = self.plan.again || self.choices.begun.contains(step);
+            match check {
+                Ok(SetupCheck::Done) if left_open => *check = Ok(SetupCheck::Changed { usable: true }),
+                Ok(SetupCheck::Changed { usable: true }) if !left_open => {
+                    let accepted = self.choices.accepted.get(step);
+                    if accepted.is_some() && accepted == self.made_from(step).as_ref() {
+                        *check = Ok(SetupCheck::Done);
+                    }
+                }
+                _ => {}
             }
         }
         checks
+    }
+
+    fn made_from(&self, step: &str) -> Option<String> {
+        let Some(SetupKind::Work { run, .. }) = self.step(step).map(|s| &s.def.kind) else { return None };
+        self.plan.verbs.0.get(run)?.content.as_ref()?(&self.folders)
     }
 
     fn want(&mut self, step: &str) {
@@ -649,15 +685,22 @@ impl SetupRun {
         self.look(None, move || Ok(check_all(&plan, &folders)));
     }
 
-    /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again.
+    /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again, nor is a failure, as long
+    /// as the work would be made from the same ([`SetupChoices::accepted`]).
     pub fn start_without(&mut self) {
-        match self.state {
+        match &self.state {
             SetupState::Ready { without: true, .. } => {
                 let never: Vec<_> = self.to_do(None).into_iter().filter(|id| self.checks.get(id) == Some(&Ok(SetupCheck::Missing))).collect();
                 self.choices.skipped.extend(never);
                 self.remember();
             }
-            SetupState::Failed { usable: true, .. } => {}
+            SetupState::Failed { step, usable: true, .. } => {
+                if let Some(content) = self.made_from(step) {
+                    self.choices.begun.remove(step);
+                    self.choices.accepted.insert(step.clone(), content);
+                    self.remember();
+                }
+            }
             _ => return,
         }
         self.state = SetupState::Finished { complete: false };
@@ -711,8 +754,9 @@ impl SetupRun {
     fn work_on(&mut self) {
         let Some(id) = self.queue.pop_front() else { return self.settle() };
         let Some(SetupKind::Work { run, .. }) = self.step(&id).map(|s| &s.def.kind) else { return self.settle() };
-        let Some((_, action)) = self.plan.verbs.0.get(run).cloned() else { return self.settle() };
+        let Some(Verb { action, .. }) = self.plan.verbs.0.get(run).cloned() else { return self.settle() };
         self.choices.begun.insert(id.clone());
+        self.choices.accepted.remove(&id);
         self.remember();
         self.progress = Progress::default();
         self.now.step.clone_from(&id);
@@ -755,7 +799,6 @@ impl SetupRun {
     fn looked(&mut self, looked: Result<Checks, SetupReason>, folder: Option<(String, PathBuf)>) {
         match (looked, folder) {
             (Ok(checks), folder) => {
-                self.checks = self.not_left_open(checks);
                 if let Some((step, mut folder)) = folder {
                     if folder.is_file() {
                         folder.pop();
@@ -765,6 +808,7 @@ impl SetupRun {
                     self.folders.set(step, folder);
                     self.remember();
                 }
+                self.checks = self.not_left_open(checks);
                 self.settle();
             }
             (Err(reason), Some((step, folder))) => self.state = SetupState::Folder { step, refused: Some((folder, reason)) },

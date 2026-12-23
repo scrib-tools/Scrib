@@ -228,6 +228,49 @@ fn work_that_kept_everything_and_then_failed_is_unfinished_at_the_next_start() {
 }
 
 #[test]
+fn a_failure_the_player_starts_with_is_asked_for_again_only_for_other_content() {
+    // The work fails after it kept what it has (`kept`), or before: then the old products are there, for something else.
+    for kept in [true, false] {
+        let harbour = Harbour::new();
+        let start = |content: &'static str, again: bool, broken: bool| {
+            let mut plan = harbour.plan("game");
+            let verb = move |_: &_, _: &_| if broken { Err(SetupError::Failed("a knot slipped".into())) } else { Ok(()) };
+            let check = move |_: &_| if kept || !broken { SetupCheck::Done } else { SetupCheck::Changed { usable: true } };
+            plan.verbs = SetupVerbs::default().with("mend", check, verb).made_from("mend", move |folders| folders.get("harbour").map(|_| content.to_owned()));
+            plan.again = again;
+            SetupRun::start(plan)
+        };
+        let reads_the_failure = |content, again| {
+            let mut run = start(content, again, true);
+            assert!(matches!(run.state(), SetupState::Ready { .. }), "{:?}", run.state());
+            run.prepare();
+            assert!(matches!(settled(&mut run), SetupState::Failed { usable: true, .. }));
+            run
+        };
+        // Quitting on the page is no answer: it asks again.
+        drop(reads_the_failure("herring", true));
+        assert_eq!(*start("herring", false, true).state(), SetupState::Ready { why: SetupWhy::Stopped, without: true });
+        reads_the_failure("herring", false).start_without();
+        assert_eq!(*start("herring", false, true).state(), DONE, "kept {kept}");
+        // Leaving it for later on the first page is no answer either.
+        let mut run = start("herring", true, true);
+        assert_eq!(*run.state(), SetupState::Ready { why: SetupWhy::Again, without: true });
+        run.start_without();
+        assert_eq!(*start("herring", false, true).state(), DONE);
+        if !kept {
+            let changed = SetupState::Ready { why: SetupWhy::Changed, without: true };
+            assert_eq!(*start("cod", false, true).state(), changed, "other content");
+        }
+        // Done over, and left on the failure page: asked for again, until it works.
+        drop(reads_the_failure("herring", true));
+        let mut run = start("herring", false, false);
+        assert_eq!(*run.state(), SetupState::Ready { why: SetupWhy::Stopped, without: true });
+        run.prepare();
+        assert_eq!(settled(&mut run), DONE);
+    }
+}
+
+#[test]
 fn a_file_stands_for_its_folder_and_another_folder_may_be_taken() {
     let harbour = Harbour::new();
     let mut run = harbour.start("game");

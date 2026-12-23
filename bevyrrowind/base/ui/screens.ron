@@ -7,6 +7,8 @@
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "alchemy", value: (layer: Menu, pause: WhileOpen, implementation: Template("alchemy"))),
   define(kind: "ui.screen", id: "self_repair", value: (layer: Menu, pause: WhileOpen, implementation: Template("self_repair"))),
+  // The first start's, in an app of its own (`mw_boot_bevy` `setup_app.rs`): there is no world yet.
+  define(kind: "ui.screen", id: "setup", value: (layer: Menu, implementation: Template("setup"))),
   // Over a conversation, which does not stop the world.
   define(kind: "ui.screen", id: "spellmaking", value: (layer: Menu, implementation: Template("spellmaking"))),
 ]
