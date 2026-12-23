@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, night of 22 to 23 December 2026</h1>
-<p>From New Game you can now play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays all of it with keys and mouse, twice in a row. On 23 December it also got through with a normal character of 45 health. Weapons deal their own damage by default from the next batch on; in the main version that is still off. Two things keep it from counting as finished: that run has to work twice in a row, and its frame rate is not measured on that route.</p>
+<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays it with keys and mouse, twice in a row, also with a normal character of 45 health. The frame rate on that route is not measured. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
 <table>
@@ -12,9 +12,8 @@
 <tr><td>Balmora, standing, Medium</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.7 ms (13.3: missed)</td></tr>
 </table>
 <p>23 December, batch 7, not on the main version yet. Medium walking: 18:16 to 18:22, version 0fb8389f0. The other three: 16:42 to 16:55, version f2799410d.</p>
-<p>Medium's walk stutters less than this afternoon: 1 to 7 frames over 25 ms in 65 seconds, in seven runs, against 9 to 15 before; most likely the lighter visibility work of batch 7, not proven. Its typical frame is where it was last night (13.3 ms then): a day of speed work bought 0.1 ms. Three things each take about the whole target there: the game's main thread 11.9 ms, the drawing thread 11.0, the graphics card 10.7. Medium's target will likely not be met by the 25th; High's can be.</p>
-<p>What got faster: the game recomputed every river and lake on every frame. Without that, Balmora on High at 1920x1080 went from 26.7 to 13.3 ms. High is still slower, standing at 1440p, than on 14 December, mostly from water, glass and the fog on them.</p>
-<p>New in batch 7: the work of finding what the sun and the cameras see takes 0.3 ms a frame less (measured with a timer that slows the game). Lamp shadows redrawn together are drawn in one go; the whole frame is no faster for it (two runs each way). Both leave the picture as it is. A further change to lamp shadows gained nothing (0.01 ms); its shadows were in place in one still picture. The map of water heights is no longer copied whole while you walk (0.45 to 0.36 ms a frame on Medium). A switch that rests the water work while no water is in view saved nothing in Balmora and stays off. Three changes are faster but may change the picture, so they are off and wait for your eyes: NVIDIA's lighter upscaling network on Medium (0.7 ms), and on High sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
+<p>Medium's walk stutters less: 1 to 7 frames over 25 ms in 65 seconds (seven runs), against 9 to 15 before; the cause is not proven. Its typical frame is only 0.1 ms better than last night. The main thread (11.9 ms), the drawing thread (11.2) and the graphics card (10.2) each take about the whole target, so Medium's target will likely not be met by the 25th; High's can be.</p>
+<p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Three changes are faster but may change the picture, so they are off until you have looked: NVIDIA's lighter upscaling network on Medium (0.7 ms), and on High sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -27,9 +26,9 @@
 <li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
 <li><b>Pick locks and disarm traps</b> with the tool in hand, on E. The chance is Morrowind's.</li>
 <li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. The scripted player did all of it in one run on 23 December, at 14:52 and again at 17:27; that version is now on main.</li>
-<li><b>Get stronger.</b> Pay a trainer for lessons, and after ten of them raise your level from the pause menu and choose three attributes. Played on 23 December, step by step: gold and health came from the console and places from a jump, so the milestone itself (earn, buy, train, fight) is not played yet.</li>
+<li><b>Get stronger.</b> Pay a trainer for ten lessons, raise your level from the pause menu, choose three attributes. Played again with batch 7 on 23 December, 19:55, with gold and health from the console and jumps between places; earning the gold yourself is not played yet.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
-<li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open (seen 23 December, 12:14).</li>
+<li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open.</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
 <li><b>Meet people on every floor.</b> Stairs that rise at 45 degrees are now on their walking map (BG-407). The scripted player used it to walk down them; a person following you up them was not tried.</li>
 <li><b>Walk</b> with Caps Lock held.</li>
@@ -87,7 +86,7 @@
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is often lost.</b> With real weapon damage the scripted player won it three times (the last time on 23 December, 17:27) and lost four times in between. One reason was seen at 19:29: you stand on a step above her and the blade passes over her head. Leaning toward the target helps there (2 of 2 blows landed), but four fights are too few to switch it on (BG-456).</li>
-<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). One cause is gone: the paths of every house behind a nearby door were planned again some 80 times a walk, now never (BG-497); the number of slow frames did not fall with it. On Medium they are rare now (above); High has not been measured since. A limit on lamp shadows a frame (<code>shadow.lamp.static_faces_per_frame</code>) stays off: it may no longer be needed.</li>
+<li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). On Medium they are rare now (above); High has not been measured since.</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
@@ -100,5 +99,5 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>Nothing was refused. The main version has six batches. The seventh is being put together: faster checks of what is visible, lamps, closed screens that cost nothing, a preparation step that ends at once when nothing changed. Eight more helpers' branches join it as their automatic tests turn green. None of these has been played yet.</p>
+<p>Nothing was refused. The main version has six batches. The seventh is built and waits for its automatic tests and for one look at breaking crates in the game.</p>
 </body></html>
