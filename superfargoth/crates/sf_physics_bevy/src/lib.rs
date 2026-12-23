@@ -40,6 +40,8 @@ use sf_world_bevy::{ActiveWorldspace, StreamingAnchor, StreamingSystems, from_gr
 
 pub mod carry;
 #[cfg(feature = "controller")]
+pub mod body_block;
+#[cfg(feature = "controller")]
 pub mod character;
 #[cfg(feature = "debug")]
 mod debug;
@@ -293,6 +295,8 @@ impl Plugin for PhysicsPlugin {
         debug::add(app);
         #[cfg(feature = "controller")]
         character::add(app);
+        #[cfg(feature = "controller")]
+        body_block::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]

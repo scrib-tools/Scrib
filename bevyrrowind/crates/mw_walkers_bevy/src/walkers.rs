@@ -424,8 +424,7 @@ impl Walker {
 }
 
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
-#[derive(Component, Clone, Debug)]
-pub struct ActorSpace(pub WorldspaceId);
+pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
 /// NPC held props (IN9, `npc_hold.rs`): the shared host, the asks, the link and the walkers' drawn bodies.
 pub fn add_held(app: &mut App) {
@@ -1498,8 +1497,6 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
         );
-    // The player and the fighters don't walk through the people the mover moves (BG-28).
-    crate::body_block::add(app);
 }
 
 /// The wander drive (`MA3`): the HTN vocabulary as the AI library, the exec settings and tick,

@@ -174,8 +174,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   position command stays alive (no circling). The braking numbers are the body's mover's: `step_params`
   (`sf_action_bevy/src/lib.rs`) fills `CharacterParams::arrival` and `halflife_velocity` each tick from
   `ActionBody::params`. Real seats, real clips: every stance sits (`mw_exterior_bevy/src/sit_repro_tests.rs`, ignored).
-- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Everybody a `Mover` moves blocks an
-  action body through `OtherBodies`, filled each tick by `mw_walkers_bevy/src/body_block.rs`; only the action body gives way (BG-28).
+- **Bodies block each other.** Action bodies among themselves: `sf_action_bevy` `block_actors`. Action bodies and `Mover`s (townspeople)
+  block each other both ways through two lists `sf_physics_bevy/src/body_block.rs` fills each tick (`OtherBodies` for the first,
+  `BlockingBodies` for the second): whoever walks into the other goes back, one that stands is never pushed (BG-28, BG-431). A mover
+  of another worldspace says so with `BodySpace`.
 - **Slot aliases and seats** (AN26c): a rule names fixed slots (`interact.sit.enter|loop|exit`, `SEAT_RULES`); a character's
   `ActionAliases` (`sf_action_bevy/src/lib.rs:136`, `sf_action::SlotAliases` in `sf_action/src/alias.rs`) maps a rule slot to the clip
   slot to time and warp with (`Aliased` source in `step_actions`); `ActionOutput::slot` stays the rule's. The seat binder
