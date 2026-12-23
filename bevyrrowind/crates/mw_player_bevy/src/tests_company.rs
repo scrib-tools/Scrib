@@ -602,8 +602,8 @@ fn the_place_last_stood_on_is_never_the_old_spot_in_the_new_world() {
         .init_resource::<ArrivalSpot>()
         .init_resource::<Physics>()
         .init_resource::<Seen>()
-        .add_systems(Update, fall_guard())
         .add_systems(Last, |spot: Res<ArrivalSpot>, mut seen: ResMut<Seen>| seen.0.extend(spot.1.iter().map(|s| s.0.clone())));
+    add_ground_guards::<Physics>(&mut s.app);
     s.settle();
     s.travel(&landing());
     s.travel(&Location::new(outside(), home()));

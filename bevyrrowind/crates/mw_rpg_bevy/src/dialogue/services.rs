@@ -1389,8 +1389,6 @@ pub(super) mod tests {
 
     use super::super::PERSUASION_ACTION;
     use super::*;
-    use crate::body_loot::body_store;
-    use mw_actors::NPC_KIND;
 
     /// The ESM skill index of Mercantile.
     const MERCANTILE: usize = 24;
