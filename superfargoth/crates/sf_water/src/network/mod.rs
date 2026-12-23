@@ -10,6 +10,9 @@
 //! means: each face takes the step its own current allows, the levels a step that grows without end.
 
 mod carried;
+mod coarse;
+#[cfg(test)]
+mod coarse_tests;
 mod falls;
 pub mod foot;
 pub mod rest;
@@ -189,6 +192,16 @@ pub const NETWORK_STEPS: Def<u32> = def!("water.network.steps" = 2000_u32)
     .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
+/// `water.network.coarse_starts`: [`NetworkSettings::coarse_starts`].
+pub const NETWORK_COARSE_STARTS: Def<u32> = def!("water.network.coarse_starts" = 0_u32)
+    .range(0, 4)
+    .unit(Unit::Count)
+    .help("Simulated inland water: how many times it is first run on cells twice as big, for a start near rest (0: at once on the smallest cells; the same water, slower)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
 /// `water.fall.min_drop_m`: [`NetworkSettings::fall_drop_m`].
 pub const FALL_MIN_DROP_M: Def<f64> = def!("water.fall.min_drop_m" = 2.0_f64)
     .range(0.5, 20.0)
@@ -238,6 +251,8 @@ pub struct NetworkSettings {
     /// ...and what leaves is within this share of what comes in.
     pub rest_outflow: f64,
     pub steps: u32,
+    /// Coarser waters run first, each on cells twice the size of the next (`coarse.rs`).
+    pub coarse_starts: u32,
     /// Fine cells one spring's or pool's first search may cover.
     pub search_cells: u32,
     /// Water falls where it drops more than this...
@@ -263,6 +278,7 @@ impl Default for NetworkSettings {
             rest_share: NETWORK_REST_SHARE.default_value(),
             rest_outflow: NETWORK_REST_OUTFLOW.default_value(),
             steps: NETWORK_STEPS.default_value(),
+            coarse_starts: NETWORK_COARSE_STARTS.default_value(),
             search_cells: NETWORK_SEARCH_CELLS.default_value(),
             fall_drop_m: FALL_MIN_DROP_M.default_value(),
             fall_grade: FALL_MIN_GRADE.default_value(),
@@ -277,7 +293,7 @@ impl NetworkSettings {
     #[must_use]
     pub fn of(store: &mut sf_tunables::Tunables, set: impl FnOnce(&mut sf_tunables::Tunables)) -> Self {
         let f = [&NETWORK_CELL_M, &NETWORK_MANNING_N, &NETWORK_FILM_M, &NETWORK_COURANT, &NETWORK_REST_M_PER_MIN, &NETWORK_REST_SHARE, &NETWORK_REST_OUTFLOW, &FALL_MIN_DROP_M, &FALL_MIN_GRADE, &FALL_DROWNED_M].map(|d| store.register_def(d).expect("a setting registers once"));
-        let u = [&NETWORK_COARSER, &NETWORK_TO_SHORE, &NETWORK_STEPS, &NETWORK_SEARCH_CELLS].map(|d| store.register_def(d).expect("a setting registers once"));
+        let u = [&NETWORK_COARSER, &NETWORK_TO_SHORE, &NETWORK_STEPS, &NETWORK_SEARCH_CELLS, &NETWORK_COARSE_STARTS].map(|d| store.register_def(d).expect("a setting registers once"));
         set(store);
         Self {
             cell_m: store.read(f[0]),
@@ -294,6 +310,7 @@ impl NetworkSettings {
             to_shore: store.read(u[1]),
             steps: store.read(u[2]),
             search_cells: store.read(u[3]),
+            coarse_starts: store.read(u[4]),
             threads: 1, // tunables: const (maths: the result is the same for any number)
         }
     }
@@ -383,6 +400,8 @@ pub struct Rest {
     /// `false`: the water still moved when the steps ran out; the fields below say how much.
     pub settled: bool,
     pub steps: u32,
+    /// Steps on bigger cells before those ([`NetworkSettings::coarse_starts`]).
+    pub coarse_steps: u32,
     /// Grids the water was solved on.
     pub grids: u32,
     /// Share of the wet area whose level moves less than [`NetworkSettings::rest_m_per_min`].
@@ -460,15 +479,51 @@ impl Network {
         self
     }
 
-    #[allow(clippy::too_many_lines)] // one loop: grid, steps, verdict
     fn run(ground: &mut Ground<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
         let input = ground.input;
         let water = grid::pour(ground, settings)?;
-        let mut still_there = Carried { level: water, ..Carried::default() };
+        let (begin, coarse_steps) = coarse::start(ground, water, settings);
+        let end = |mut flow: Flow<'_>, done: Done, ground: &Ground<'_>| {
+            let grid = flow.grid;
+            let (inflow, outflow) = passed(input, &flow, &flow.discharge);
+            let Done { settled, steps, grids, seen: Verdict { share, worst, trembling, trembles }, .. } = done;
+            let rest = Rest { settled, steps, coarse_steps, grids, share, worst, trembling, trembles, inflow, outflow };
+            for (i, fed) in fed(input, ground, &flow, settings.film_m).into_iter().enumerate() {
+                if !fed {
+                    flow.level[i] = grid.cells[i].bed;
+                }
+            }
+            let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
+            let water: Vec<NetworkSample> = (0..grid.cells.len())
+                .map(|i| {
+                    let depth = flow.depth(i);
+                    NetworkSample { level: flow.level[i], depth, current: current[i], agitation: (flow.lost(i, &current) * depth).cbrt() }
+                })
+                .collect();
+            (water, flow.discharge, rest)
+        };
+        let (mut grid, (mut water, discharge, rest)) = Self::stage(ground, begin, settings, ROUNDS, end);
+        // An outlet's own water is only its level: there to be seen, in no equation.
+        water.extend(grid.fill_outlets(ground).map(|(level, bed)| NetworkSample { level, depth: level - bed, ..NetworkSample::default() }));
+        #[allow(clippy::cast_possible_truncation)]
+        let levels = settings.coarser as u8;
+        let cuts = grid.falls.iter().filter(|(_, f, _)| discharge[*f] != 0.0).map(|f| f.0).collect();
+        let mut out = Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls: Vec::new(), dropped: ground.dropped.iter().map(|d| d.1).collect(), rest };
+        let place = |n: Node| DVec2::new(f64::from(n.0), f64::from(n.1)) * out.grid.cell;
+        out.falls = falls::falls(&out.grid, &out.water, &out.discharge, out.film, &|n, home| out.sample_from(place(n), home));
+        Ok(out)
+    }
+
+    /// Runs the water from `begin` on the cells `ground` is at, until it rests on a grid laid again over itself, `most_rounds`
+    /// times at most. `end` makes what is wanted of it; the last grid comes back beside it.
+    #[allow(clippy::too_many_lines)] // one loop: grid, steps, verdict
+    fn stage<R>(ground: &mut Ground<'_>, begin: Begin, settings: &NetworkSettings, most_rounds: u32, end: impl FnOnce(Flow<'_>, Done, &Ground<'_>) -> R) -> (Grid, R) {
+        let input = ground.input;
+        let Begin { water: mut still_there, mut seconds, mut levels_first } = begin;
         let mut kept = Kept::default();
         let mut grid = Grid::new(ground, &mut still_there.level, &still_there.current, &kept, settings);
-        let (mut steps, mut grids, mut rounds, mut seconds) = (0, 0, 0, STEP_FIRST);
-        let (mut levels_first, mut settled, mut last_seen) = (true, false, Verdict::default());
+        let (mut steps, mut grids, mut rounds) = (0, 0, 0);
+        let (mut settled, mut last_seen) = (false, Verdict::default());
         loop {
             grids += 1;
             let source = sources(ground, &grid);
@@ -481,11 +536,11 @@ impl Network {
                 }
                 levels_first &= steps < LEVELS_FIRST && !(change.solved && seconds >= STEP_LAST);
                 #[cfg(test)]
-                let begun = std::time::Instant::now();
+                let clock = std::time::Instant::now();
                 change = flow.step(seconds, settings, !levels_first);
                 #[cfg(test)]
                 spent::add(|s| {
-                    s.step += begun.elapsed().as_secs_f64();
+                    s.step += clock.elapsed().as_secs_f64();
                     *(if levels_first { &mut s.levels_first } else if seconds < STEP_LAST { &mut s.growing } else { &mut s.watched }) += 1;
                 });
                 steps += 1;
@@ -520,7 +575,7 @@ impl Network {
                         (flow.level, flow.speed, flow.discharge) = (seen.levels(), seen.mean(&seen.speed), seen.mean(&seen.discharge));
                     }
                 }
-                if steps < settings.steps && (escapes || (at_rest && rounds < ROUNDS)) {
+                if steps < settings.steps && (escapes || (at_rest && rounds < most_rounds)) {
                     let fed = fed(input, ground, &flow, settings.film_m);
                     // What nothing feeds is left out once the water rests. Before, it may only be on its way back from where
                     // the grid ends: left out there it comes again, and the grid never grows to let it on.
@@ -562,31 +617,8 @@ impl Network {
                 grid = next;
                 continue;
             }
-            let (inflow, outflow) = passed(input, &flow, &flow.discharge);
-            let Verdict { share, worst, trembling, trembles } = last_seen;
-            let rest = Rest { settled, steps, grids, share, worst, trembling, trembles, inflow, outflow };
-            for (i, fed) in fed(input, ground, &flow, settings.film_m).into_iter().enumerate() {
-                if !fed {
-                    flow.level[i] = grid.cells[i].bed;
-                }
-            }
-            let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
-            let mut water: Vec<NetworkSample> = (0..grid.cells.len())
-                .map(|i| {
-                    let depth = flow.depth(i);
-                    NetworkSample { level: flow.level[i], depth, current: current[i], agitation: (flow.lost(i, &current) * depth).cbrt() }
-                })
-                .collect();
-            let discharge = flow.discharge;
-            // An outlet's own water is only its level: there to be seen, in no equation.
-            water.extend(grid.fill_outlets(ground).map(|(level, bed)| NetworkSample { level, depth: level - bed, ..NetworkSample::default() }));
-            #[allow(clippy::cast_possible_truncation)]
-            let levels = settings.coarser as u8;
-            let cuts = grid.falls.iter().filter(|(_, f, _)| discharge[*f] != 0.0).map(|f| f.0).collect();
-            let mut out = Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls: Vec::new(), dropped: ground.dropped.iter().map(|d| d.1).collect(), rest };
-            let place = |n: Node| DVec2::new(f64::from(n.0), f64::from(n.1)) * out.grid.cell;
-            out.falls = falls::falls(&out.grid, &out.water, &out.discharge, out.film, &|n, home| out.sample_from(place(n), home));
-            return Ok(out);
+            let out = end(flow, Done { settled, steps, grids, seconds, seen: last_seen }, ground);
+            return (grid, out);
         }
     }
 
@@ -671,6 +703,30 @@ impl Network {
         };
         self.grid.faces.iter().zip(&self.discharge).filter_map(crossing).sum()
     }
+}
+
+/// What a run of the water begins with.
+struct Begin {
+    water: Carried,
+    /// First step of the levels.
+    seconds: f64,
+    /// The first steps leave inertia out: for a guess without speeds.
+    levels_first: bool,
+}
+
+impl Begin {
+    fn cold(level: Map<Node, f64>) -> Self {
+        Self { water: Carried { level, ..Carried::default() }, seconds: STEP_FIRST, levels_first: true }
+    }
+}
+
+/// How a run of the water ended.
+struct Done {
+    settled: bool,
+    steps: u32,
+    grids: u32,
+    seconds: f64,
+    seen: Verdict,
 }
 
 /// Each inflow over the ground of its area, more where it is lower.

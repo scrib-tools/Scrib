@@ -10,6 +10,8 @@ Rivers and lakes as networks, their tiles, many simulated waters, falling water,
 
 **Many simulated waters** (RF-6): `WaterNetworks` in `mw_environment_bevy/src/water_network.rs` keeps every network by id for the app's life; one worker solves them in turn, `place` spawns them at each world entry. The query (`sf_water/src/query.rs` `network_over`) finds them by box; where two overlap, priority then id decides. The worker builds the meshes, `arrive` only stores them; false-colour views are made when `water.network.show` asks. The water map thread rests while carried foam and rings are both off.
 
+**The solve** (`sf_water/src/network/`): `mod.rs` `Network::stage` runs grid after grid to rest; `carried.rs` hands levels and what passes each fine edge from one grid to the next; `coarse.rs` can start it on bigger cells (`water.network.coarse_starts`, 0 = off); `lu.rs` takes most of the time. `Rest` tells steps, coarse steps and grids. Time by stage: `measure_river_start`; two starts compared: `measure_starts_apart`. Other work on the machine slows it 3-4 times.
+
 **Rest bodies in the map** (J4, `water-seams.md`, `sf_water::network::rest` + `sf_water_bevy/src/rest.rs` +
 `shaders/rest_level_map.wesl`): the map's `"rest"` input (priority 10, below the shore window's 100) rasters solved
 networks and guide bodies from `RestBodies` (main world, extracted to the render world, packed once per revision into

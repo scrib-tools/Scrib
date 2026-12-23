@@ -1,0 +1,179 @@
+//! A water started on coarse cells against the same water started cold.
+
+use glam::DVec2;
+
+use sf_tunables::presets::{RecordValue, TunableRecord, apply_mod_values};
+
+use super::made_river::River;
+use super::{Area, Inflow, Network, NetworkInput, NetworkSettings, Outlet};
+
+/// How far two solves of one water are apart. Levels and currents where both are wet, by area.
+#[derive(Debug)]
+#[allow(dead_code)] // printed
+struct Apart {
+    /// Median, 99 % and the worst, metres; where the worst is.
+    level: [f64; 3],
+    worst_at: DVec2,
+    /// Of the wet area, as a share.
+    area: f64,
+    /// Water only the first has, and only the second: m², its middle, its greatest depth.
+    only: [(f64, DVec2, f64); 2],
+    /// Median and 99 % where the water is deeper than 0.1 m, m/s.
+    current: [f64; 2],
+    /// Falls over 0.05 m³/s: of each two, the discharges' ratio less one, the drops' and the lips' distance, metres. `None`: not as many.
+    falls: Option<Vec<[f64; 3]>>,
+}
+
+fn apart(a: &Network, b: &Network) -> Apart {
+    let (mut level, mut current, mut worst_at) = (Vec::new(), Vec::new(), DVec2::ZERO);
+    let wet = |n: &Network| n.grid.cells.iter().zip(&n.water).filter(|(_, w)| w.depth > n.film).map(|(c, _)| c.size * c.size).sum::<f64>();
+    for (c, w) in a.grid.cells.iter().zip(&a.water).filter(|(_, w)| w.depth > a.film) {
+        let size = 1_i32 << c.level;
+        for k in 0..size * size {
+            let Some(other) = b.grid.find((c.node.0 * size + k % size, c.node.1 * size + k / size), 16).map(|i| b.water[i as usize]).filter(|o| o.depth > b.film) else { continue };
+            let off = (w.level - other.level).abs();
+            if level.iter().all(|l| *l < off) {
+                worst_at = c.centre;
+            }
+            level.push(off);
+            if w.depth.min(other.depth) > 0.1 {
+                current.push(w.current.distance(other.current));
+            }
+        }
+    }
+    let only = |a: &Network, b: &Network| {
+        let dry = |c: &super::grid::Cell| b.grid.find((c.node.0 << c.level, c.node.1 << c.level), 16).is_none_or(|i| b.water[i as usize].depth <= b.film);
+        let (mut area, mut middle, mut deepest) = (0.0, DVec2::ZERO, 0.0_f64);
+        for (c, w) in a.grid.cells.iter().zip(&a.water).filter(|(c, w)| w.depth > a.film && dry(c)) {
+            area += c.size * c.size;
+            middle += c.centre * c.size * c.size;
+            deepest = deepest.max(w.depth);
+        }
+        (area, middle / f64::max(area, 1.0), deepest)
+    };
+    let of = |values: &mut Vec<f64>, percent: usize| {
+        values.sort_unstable_by(f64::total_cmp);
+        values[(values.len() - 1) * percent / 100]
+    };
+    let big = |n: &Network| {
+        let middle = |f: &super::Fall| f.lip[f.lip.len() / 2].at;
+        let mut falls: Vec<_> = n.falls().iter().filter(|f| f.discharge > 0.05).map(|f| (middle(f), f.discharge, f.drop)).collect();
+        falls.sort_unstable_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.y.total_cmp(&b.0.y)));
+        falls
+    };
+    let (ours, theirs) = (big(a), big(b));
+    Apart {
+        level: [of(&mut level, 50), of(&mut level, 99), of(&mut level, 100)],
+        worst_at,
+        only: [only(a, b), only(b, a)],
+        area: (wet(a) / wet(b) - 1.0).abs(),
+        current: [of(&mut current, 50), of(&mut current, 99)],
+        falls: (ours.len() == theirs.len()).then(|| ours.iter().zip(&theirs).map(|(a, b)| [(a.1 / b.1 - 1.0).abs(), (a.2 - b.2).abs(), a.0.distance(b.0)]).collect()),
+    }
+}
+
+fn assert_whole(river: River, water: &Network) {
+    assert!(water.rest.settled, "{:?}", water.rest);
+    for (a, b, due) in river.sections() {
+        assert!((water.through(a, b) - due).abs() < 1e-5 * 4.0, "{} for {due} at {a:?}", water.through(a, b));
+    }
+    assert!((water.rest.outflow[0] - 4.0).abs() < 1e-5 * 4.0);
+}
+
+/// The limits of `river-plan.md` section 6. The fast currents' was 5 cm/s, now 1.5 times what the cold solve differs from
+/// itself by at courant 0.6 (4.4 cm/s on 350 m at 0.5 m cells).
+fn assert_same(apart: &Apart, cell_m: f64) {
+    assert!(apart.level[0] <= 0.002 && apart.level[1] <= 0.01, "{apart:?}");
+    assert!(apart.area < 0.01, "{apart:?}");
+    assert!(apart.current[0] <= 0.01 && apart.current[1] <= 0.066, "{apart:?}");
+    let falls = apart.falls.as_ref().expect("as many falls");
+    assert!(falls.iter().all(|f| f[0] < 0.01 && f[1] < 0.05 && f[2] <= 1.5 * cell_m), "{apart:?}");
+}
+
+#[test]
+fn a_coarse_start_comes_to_the_same_water() {
+    let river = River { length: 150.0 };
+    let run = |coarse_starts| river.solve(&NetworkSettings { coarse_starts, threads: 2, ..NetworkSettings::default() }).expect("a way out");
+    let cold = run(0);
+    assert_whole(river, &cold);
+    assert_eq!(cold.rest.coarse_steps, 0);
+    let warm = run(1);
+    assert_whole(river, &warm);
+    println!("cold {} steps, warm {} after {} coarse ones, {:?}", cold.rest.steps, warm.rest.steps, warm.rest.coarse_steps, apart(&warm, &cold));
+    assert!(warm.rest.coarse_steps > 0 && warm.rest.steps < cold.rest.steps);
+    assert_same(&apart(&warm, &cold), 1.0);
+}
+
+/// A brook as wide as a cell beside a closed hollow behind a quay as thick as one: on the coarse cells both are smeared.
+#[test]
+fn a_coarse_start_floods_nothing_behind_a_thin_quay() {
+    let ground = |p: DVec2| {
+        let brook = -0.01 * p.x + ((p.y - 0.5).abs() - 0.5).max(0.0) * 2.0;
+        let hollow = if p.y > 4.0 && p.y < 12.0 && (p.x - 60.0).abs() < 10.0 { -2.5 } else { f64::MAX };
+        let quay = if p.y > 3.0 && p.y < 4.0 { 3.0 } else { f64::MIN };
+        (p.x > 0.0 && p.x < 120.0).then(|| brook.min(3.0).min(hollow).max(quay))
+    };
+    let inflows = [Inflow { area: Area::Disc { centre: DVec2::new(3.0, 0.5), radius: 1.0 }, discharge: 0.3 }];
+    let outlets = [Outlet { area: Area::Band { from: DVec2::new(118.0, -10.0), to: DVec2::new(118.0, 10.0), half_width: 2.0 }, level: None }];
+    let run = |coarse_starts| Network::solve(&NetworkInput { ground: &ground, inflows: &inflows, outlets: &outlets, pools: &[] }, &NetworkSettings { coarse_starts, ..NetworkSettings::default() }).expect("a way out");
+    let (cold, warm) = (run(0), run(1));
+    println!("cold {} steps, warm {} after {}, {:?}", cold.rest.steps, warm.rest.steps, warm.rest.coarse_steps, apart(&warm, &cold));
+    assert!(warm.rest.settled && warm.rest.coarse_steps > 0, "{:?}", warm.rest);
+    assert!(warm.cells().filter(|c| c.centre.y > 4.0).all(|c| c.water.depth == 0.0), "the hollow stays dry");
+    assert_same(&apart(&warm, &cold), 1.0);
+}
+
+/// An outlet too narrow for coarse cells to part the water at: no coarse start, and the cold one to the bit.
+#[test]
+fn a_coarse_start_that_cannot_be_right_is_not_made() {
+    let ground = |p: DVec2| (p.x > 0.0 && p.x < 60.0).then(|| -0.002 * p.x + (p.y.abs() - 4.0).max(0.0) * 2.0);
+    let inflows = [Inflow { area: Area::Disc { centre: DVec2::new(4.0, 0.0), radius: 2.0 }, discharge: 2.0 }];
+    let outlets = [Outlet { area: Area::Band { from: DVec2::new(57.5, -10.0), to: DVec2::new(57.5, 10.0), half_width: 1.0 }, level: None }];
+    let run = |coarse_starts| Network::solve(&NetworkInput { ground: &ground, inflows: &inflows, outlets: &outlets, pools: &[] }, &NetworkSettings { coarse_starts, ..NetworkSettings::default() }).expect("a way out");
+    let (cold, asked) = (run(0), run(1));
+    assert_eq!(asked.rest.coarse_steps, 0);
+    assert!(cold.water == asked.water && cold.discharge == asked.discharge);
+}
+
+/// The tunable reaches the solve.
+#[test]
+fn a_files_coarse_starts_are_taken() {
+    let river = River { length: 60.0 };
+    let steps = |starts: u32| {
+        let set = NetworkSettings::of(&mut sf_tunables::Tunables::default(), |t| {
+            let rows = [("water.network.coarse_starts", TunableRecord { value: RecordValue::Int(starts.into()), source: String::new() })];
+            drop(apply_mod_values(t, rows.iter().map(|(k, r)| (*k, r, "a file"))));
+        });
+        river.solve(&NetworkSettings { steps: 1, ..set }).expect("a way out").rest.coarse_steps
+    };
+    assert_eq!((steps(0), steps(1)), (0, 1));
+}
+
+/// The noise of the cold solve against itself, then each coarse start; all against the cold water, and against the cold water
+/// run on to a rest ten times as strict, which tells whose fault a difference is. `NETWORK_LENGTH`, `NETWORK_CELLS`.
+#[test]
+#[ignore = "measurement: how far the starts of a made-up river end apart"]
+fn measure_starts_apart() {
+    let number = |name: &str, or: f64| std::env::var(name).map_or(or, |v| v.parse().expect("a number"));
+    let (river, cell_m) = (River { length: number("NETWORK_LENGTH", 350.0) }, number("NETWORK_CELLS", 0.5));
+    let set = NetworkSettings { cell_m, threads: 4, steps: 20_000, coarse_starts: 0, ..NetworkSettings::default() };
+    let run = |set: NetworkSettings| river.solve(&set).expect("a way out");
+    let cold = run(set);
+    let strict = run(NetworkSettings { rest_m_per_min: 0.1 * set.rest_m_per_min, rest_share: 0.999, ..set });
+    println!("APART strict: settled {} after {} steps", strict.rest.settled, strict.rest.steps);
+    let arms = [
+        ("cold", set),
+        ("cold, courant 0.6", NetworkSettings { courant: 0.6, ..set }),
+        ("cold, courant 0.8", NetworkSettings { courant: 0.8, ..set }),
+        ("1 coarse", NetworkSettings { coarse_starts: 1, ..set }),
+        ("2 coarse", NetworkSettings { coarse_starts: 2, ..set }),
+    ];
+    for (name, set) in arms {
+        let other = run(set);
+        let off = river.sections().map(|(a, b, due)| (other.through(a, b) - due).abs()).into_iter().fold(0.0, f64::max);
+        println!("APART {name}: settled {}, {} steps, sections off by {off:.1e}", other.rest.settled, other.rest.steps);
+        for (from, against) in [("cold", &cold), ("strict", &strict)] {
+            println!("APART   from {from}: {:.5?}", apart(&other, against));
+        }
+    }
+}

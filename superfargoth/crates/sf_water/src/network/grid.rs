@@ -87,7 +87,6 @@ impl<'a> Ground<'a> {
     }
 
     /// From here on a cell is the fine one doubled `step` times, and so is every node asked for.
-    #[cfg_attr(not(test), allow(dead_code))] // the coarse start, next
     pub fn set_step(&mut self, step: u8) {
         self.cell = self.fine * f64::from(1 << step);
         self.step = step;
@@ -250,7 +249,7 @@ fn count(x: f64) -> u32 {
 }
 
 /// Widens `from` (fine cell, level) sideways over the ground below each level, `reach` cells at most, over no cliff.
-fn spread(ground: &mut Ground<'_>, water: &mut Map<Node, f64>, from: Vec<(Node, f64)>, reach: u32, settings: &NetworkSettings) {
+pub(super) fn spread(ground: &mut Ground<'_>, water: &mut Map<Node, f64>, from: Vec<(Node, f64)>, reach: u32, settings: &NetworkSettings) {
     let mut queue: VecDeque<(Node, f64, u32)> = from.into_iter().map(|(n, level)| (n, level, reach)).collect();
     while let Some((n, level, left)) = queue.pop_front() {
         if water.contains_key(&n) || ground.bed(n).is_none_or(|b| b >= level) {

@@ -90,8 +90,8 @@ fn measure_lake_and_river() {
     }
 }
 
-/// What the first solve of a river costs, and where: `NETWORK_CELLS`, `NETWORK_LENGTH`, `NETWORK_THREADS`; `NETWORK_SPENT=1`
-/// prints each grid. The digest is the same for the same water, bit for bit.
+/// What the first solve of a river costs, and where: `NETWORK_CELLS`, `NETWORK_LENGTH`, `NETWORK_THREADS`, `NETWORK_STARTS` (coarse
+/// ones); `NETWORK_SPENT=1` prints each grid. The digest is the same for the same water, bit for bit.
 #[test]
 #[ignore = "measurement: what the solve of a made-up river costs, by stage"]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -99,26 +99,28 @@ fn measure_river_start() {
     let river = River { length: numbers("NETWORK_LENGTH", &[350.0])[0] };
     for cell_m in numbers("NETWORK_CELLS", &[0.5]) {
         for threads in numbers("NETWORK_THREADS", &[4.0]).into_iter().map(|t| t as usize) {
-            let set = NetworkSettings { cell_m, threads, ..NetworkSettings::default() };
-            told();
-            let t = Instant::now();
-            let water = river.solve(&set).expect("a way out");
-            let seconds = t.elapsed().as_secs_f64();
-            println!("START cell {cell_m}, {} m, {threads} threads: {seconds:.1} s, {} cells, {} falls, digest {}", river.length, water.cells().count(), water.falls().len(), digest(&water));
-            println!("  {:?}", water.rest);
-            println!("  through {:.4?}", river.sections().map(|(a, b, _)| water.through(a, b)));
-            let spent = told();
-            let mut cells: Vec<f64> = spent.iter().map(|s| s.cell_m).collect();
-            cells.dedup();
-            for stage in cells {
-                let of = || spent.iter().filter(|s| s.cell_m.to_bits() == stage.to_bits());
-                let sum = |f: fn(&super::spent::Spent) -> f64| of().map(f).sum::<f64>();
-                let count = |f: fn(&super::spent::Spent) -> u32| of().map(f).sum::<u32>();
-                let (lu, solve, step) = (sum(|s| s.factorise), sum(|s| s.solve), sum(|s| s.step));
-                println!(
-                    "  STAGE {stage} m: {step:.1} s (LU {lu:.1}, solve {solve:.1}, rest {:.1}), {} grids of {:?} cells, {} steps ({} without inertia, {} growing, {} watched), {} LUs, last grid {} steps",
-                    step - lu - solve, of().count(), of().map(|s| s.cells).collect::<Vec<_>>(), count(super::spent::Spent::steps), count(|s| s.levels_first), count(|s| s.growing), count(|s| s.watched), count(|s| s.newton), of().next_back().map_or(0, super::spent::Spent::steps)
-                );
+            for coarse_starts in numbers("NETWORK_STARTS", &[f64::from(NetworkSettings::default().coarse_starts)]).into_iter().map(|t| t as u32) {
+                let set = NetworkSettings { cell_m, coarse_starts, threads, ..NetworkSettings::default() };
+                told();
+                let t = Instant::now();
+                let water = river.solve(&set).expect("a way out");
+                let seconds = t.elapsed().as_secs_f64();
+                println!("START cell {cell_m}, {} m, {threads} threads, {coarse_starts} coarse: {seconds:.1} s, {} cells, {} falls, digest {}", river.length, water.cells().count(), water.falls().len(), digest(&water));
+                println!("  {:?}", water.rest);
+                println!("  through {:.4?}", river.sections().map(|(a, b, _)| water.through(a, b)));
+                let spent = told();
+                let mut cells: Vec<f64> = spent.iter().map(|s| s.cell_m).collect();
+                cells.dedup();
+                for stage in cells {
+                    let of = || spent.iter().filter(|s| s.cell_m.to_bits() == stage.to_bits());
+                    let sum = |f: fn(&super::spent::Spent) -> f64| of().map(f).sum::<f64>();
+                    let count = |f: fn(&super::spent::Spent) -> u32| of().map(f).sum::<u32>();
+                    let (lu, solve, step) = (sum(|s| s.factorise), sum(|s| s.solve), sum(|s| s.step));
+                    println!(
+                        "  STAGE {stage} m: {step:.1} s (LU {lu:.1}, solve {solve:.1}, rest {:.1}), {} grids of {:?} cells, {} steps ({} without inertia, {} growing, {} watched), {} LUs, last grid {} steps",
+                        step - lu - solve, of().count(), of().map(|s| s.cells).collect::<Vec<_>>(), count(super::spent::Spent::steps), count(|s| s.levels_first), count(|s| s.growing), count(|s| s.watched), count(|s| s.newton), of().next_back().map_or(0, super::spent::Spent::steps)
+                    );
+                }
             }
         }
     }

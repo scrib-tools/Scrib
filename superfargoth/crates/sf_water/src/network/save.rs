@@ -191,9 +191,9 @@ fn encoded<T: Serialize>(value: &T) -> Result<Vec<u8>, BakeError> {
 
 /// Every setting that shapes the water: all but the threads. A new one does not compile until it is listed.
 fn settings(of: &NetworkSettings) -> Vec<u8> {
-    let &NetworkSettings { cell_m, coarser, to_shore, manning, film_m, courant, rest_m_per_min, rest_share, rest_outflow, steps, search_cells, fall_drop_m, fall_grade, fall_drowned_m, threads: _ } = of;
+    let &NetworkSettings { cell_m, coarser, to_shore, manning, film_m, courant, rest_m_per_min, rest_share, rest_outflow, steps, coarse_starts, search_cells, fall_drop_m, fall_grade, fall_drowned_m, threads: _ } = of;
     let real = [cell_m, manning, film_m, courant, rest_m_per_min, rest_share, rest_outflow, fall_drop_m, fall_grade, fall_drowned_m].map(f64::to_le_bytes);
-    let whole = [coarser, to_shore, steps, search_cells].map(u32::to_le_bytes);
+    let whole = [coarser, to_shore, steps, coarse_starts, search_cells].map(u32::to_le_bytes);
     [real.concat(), whole.concat()].concat()
 }
 
@@ -201,7 +201,7 @@ fn settings(of: &NetworkSettings) -> Vec<u8> {
 fn solver() -> Digest {
     static SOLVER: OnceLock<Digest> = OnceLock::new();
     *SOLVER.get_or_init(|| {
-        let files: [&[u8]; 7] = [include_bytes!("mod.rs"), include_bytes!("carried.rs"), include_bytes!("flow.rs"), include_bytes!("grid.rs"), include_bytes!("lu.rs"), include_bytes!("falls.rs"), include_bytes!("save.rs")];
+        let files: [&[u8]; 8] = [include_bytes!("mod.rs"), include_bytes!("coarse.rs"), include_bytes!("carried.rs"), include_bytes!("flow.rs"), include_bytes!("grid.rs"), include_bytes!("lu.rs"), include_bytes!("falls.rs"), include_bytes!("save.rs")];
         Digest::of(&files.map(|f| Digest::of(f).0).concat())
     })
 }
