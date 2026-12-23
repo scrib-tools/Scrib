@@ -15,7 +15,7 @@
 //! - **Body** (same system): Strength and Agility (modified) as the rules' `BodyStats`, for the hit push
 //!   (`mw_combat::push`: the attacker's Strength, the defender's footing).
 //! - **GMSTs**: `fWereWolfSilverWeaponDamageMult` sets the rules' silver multiplier.
-//! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, off by default): the held weapon's
+//! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, on by default): the held weapon's
 //!   numbers with the sheet's Strength and weapon skill as the rules' `AttackStats`, for the player (its latched
 //!   [`crate::combat::Wielded`]) and any `NPC_` body given something to hold. Bare hands, an NPC with its record's own
 //!   loadout keep `offense.attack`.

@@ -357,6 +357,15 @@ fn source_curves_step_linear_and_cubic() {
 
 // --- Cooking and sampling ---------------------------------------------------------
 
+/// A damaged file's stop time a day away is refused before a frame is made; a long take is not.
+#[test]
+fn a_clip_of_absurd_length_is_refused() {
+    let s = biped();
+    let cook = |end: f32| cook_clip(&s, &walk_source(), &ClipRules { range: Some((0.0, end)), ..no_root_motion() }, &CookSettings::default());
+    assert!(matches!(cook(100_000.0), Err(CookError::TooLong(..))));
+    assert!(cook(60.0).is_ok());
+}
+
 #[test]
 fn cooked_clip_samples_the_source_within_the_bound() {
     let s = biped();

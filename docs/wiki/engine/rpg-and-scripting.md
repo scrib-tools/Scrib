@@ -7,8 +7,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 
 ## How it works
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
-  (`quest.rs:34`), `Journal` (`:129`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
-  `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  (`quest.rs:55`), `Journal` (`:155`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
+  `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`,
+  worked out again only when `QuestLog::revision` or `Journal::revision` moved: the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
@@ -59,7 +60,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
   `reply.<set>`), `pick` fires memory (the option and the attach rule, so an unanswered offer comes back with the next
   greeting; `dialogue.replies.gap_s` still holds it) and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
-  or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
+  or `open_talk`, `tick` (before the tick's picks) ends ignored/cancelled offers, a speaker's who now fights the player too
+  (`ReplyHost::hostile`, BG-377); every end is a `ReplyResolved`. Morrowind host (DQ-39c):
   `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
   `barks::BarkWorld` (barks, replies, exchanges, the lab's voice buttons) leaves the `PlayerAvatar` out: it is a character too.
@@ -157,6 +159,36 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`GameOp::Activate`) comes back as a `ScriptActivate` before `Collect`, so locks judge it then. `ShowRestMenu` opens the
   rest screen (`rest.rs` `ask_rest`). A script outside `ACTI` with an unbound call (`mw_script::first_unbound`) keeps the
   default and is logged once; a failed script loses its flags at the end of the tick; load and restart clear everything.
+- **`ForceGreeting`** (DQ-9, 2026-12-23): `Host::force_greeting` -> `GameOp::ForceGreeting` -> `ScriptUses::greetings`
+  (each person once) -> `dialogue/talk_requests.rs` `greet_for_scripts`: the talk opens on the first frame without a fade,
+  talk, menu or message box, at any distance, `TalkCause::Script`. One without a body whose place is in the script region
+  (`ObjectLocals::in_region`) is waited for, `mw.dialogue.greeting_wait_s` at most, and holds nobody up. Dead, hidden, out
+  of the region, creatures: dropped. The end of a talk drops its speaker's own entry (`end_closed_talk`): a script that
+  still wants one asks again. Saved as `mw/greetings`, who is talking for a script included (saves.md). It ends when the
+  two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
+  the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
+  (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
+  when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
+  `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
+  runs on. A name nothing answers to is logged once: only scripted references, people, creatures and containers have one
+  (`ObjectLocals::resolve`).
+  - **Live, people and things:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
+    `settle_toggled` (`FixedLast`) makes the body agree with the overlay and keeps the id until it does. Out: fights end
+    once (`ScriptFight::Stop`), `Streaming::despawn_from`, `forget_hidden` (tier 0). In: `spawn_when_ready` at the overlay's
+    pose. Both wait while the cell is `in_flight`; a speaker stays until the talk is over (`HideWaits`). A forced greeting of
+    a hidden person is dropped (`talk_requests.rs`). A load clears `Toggled`.
+  - **Things** (`THINGS` in `mw_rpg_bevy/src/hidden.rs`, found by): items `ItemPivot`; containers and listed breakables
+    `LiveRoot`; doors, lights and activators a `PlacementRoot` at identity from `RootHook` (a carried light its `ItemPivot`
+    first: carried into another cell, it leaves the root behind). An open container window reads the store and stays open;
+    a carried item ends the carry (`Lost`), one in flight keeps its motion in the overlay; a door returns open or shut as
+    last toggled.
+  - **Limits:** what is in a cell that is only Near stays in sight until it is Active (or unloads). A static the scene draws
+    (a listed breakable too) goes and comes with the next load of its cell. One more class is one entry in `HiddenClasses`.
+    Tests: `mw_walkers_bevy` and `mw_rpg_bevy` `src/hidden_tests.rs`.
+- **Who fights the player does not chat** (BG-377, 2026-12-23): `dialogue/in_combat.rs`, a gate in `ActivationSystems::Gates`,
+  refuses the player's talk use of a hostile person (`AiHostilities`; a script's `Activate` too) and shows
+  `sActorInCombat`. A fight with somebody else, a pursuing guard and `ForceGreeting` pass.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
@@ -166,6 +198,26 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).
   `SayDone` (`dialogue/script_lines.rs`): 0 while a line of the speaker waits to be sent or audio's `ScriptLines` holds the
   speaker, else 1. OpenMW does not count a line whose file still loads; we do, or a speech would cut its own line.
+- **Script messages and book texts** (OpenMW `5ce1fd46` `components/interpreter/defines.cpp`): nobody says them, so
+  `^Name`, `^Race`, `^Class` are the player's and factions and ranks empty (`mw_rpg` `text.rs` `Macro::unspoken`, through
+  `Rpg::text_for`). `Rpg::apply` expands a `MessageBox` when it queues it (its globals are that moment's); a book's text at
+  opening (`reading.rs`). The key words (`^ActionJump`) last, from the keymap in use (`dialogue/key_words.rs`; one more word:
+  a line there). Not done: key words in what people say.
+- **What a script gives** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/script_items.rs`, OpenMW `5ce1fd46`): `AddItem` of a levelled list
+  adds what the list rolls at the player's level, on the player, an NPC or a chest; two in one minute roll apart. A gold pile is one coin a
+  piece in `AddItem`, `RemoveItem` and `GetItemCount` (`mw_rpg::gold_as_001`), also in a fresh chest. A dialogue `Item` filter counts the id as
+  written. Not seen in the same run: the count of what a list gave.
+- **What a used thing's script hears** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_flags.rs`, OpenMW `5ce1fd46`; every use goes through
+  `item_use.rs` `apply_item_use`): the game writes two locals the script declares itself. `OnPCEquip` is 1 once the thing is put on, drunk or
+  used, 0 when it comes off or makes room; a book sets `PCSkipEquip` instead, so a note's script journals on that one. A script that
+  sets `PCSkipEquip` keeps the use: only `OnPCEquip` is set. The script runs at the next tick, so after a menu that stops the clock. Not heard:
+  a use in the world, the last drink of a potion (gone before its script runs, as OpenMW).
+- **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
+  look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
+  (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in
+  `Rpg::journal_added` for `show_events`: a toast, or the log of a talk in front; a button-less `MessageBox` goes the same way. Words: `sJournalEntry`,
+  `sNotifyMessage60`-`63`, else Fluent (`dialogue-item-*`, `DialogueWords::items`). Silent: a load, the new game's hand-off
+  (`skip_chargen`), items moved outside a talk, a bribe, a nameless item. Off: a message is always a toast.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
@@ -190,6 +242,8 @@ blow the shield `raw`, a hurt the worn piece at the struck place `absorbed` roun
 Test scene: `level-gear-wear` (WR-1).
 
 **Skill use (S9)**: `mw_player_bevy/src/skill_use.rs` (`combat_uses`, `movement_uses`, `raise_toasts`, FixedUpdate): the player's hits, held blows, blows taken, run/swim seconds and jumps push `StatOp::UseSkill` (a blow taken trains armour only when it dealt damage); `mw_stats::OpenMwSkillUse` does progress, raise and the level tally; a raise pushes the `skill-raised` toast. Elsewhere: falls (`mw_rpg_bevy/src/fall.rs` `player_falls`: on the player body's `Land`, `sf_action` `BodyMemory::fall_height` in units into `mw_stats::fall_outcome`, OpenMW's GMST rule: health `PoolAdjust` and `Acrobatics_Fall` 1 when within acrobatics x fatigue term; knockdown not built, BG-345), spell casts (`mw_rpg_bevy::cast::spell_skill_uses`), Security from the crime host's `LockSkillUsed` (`mw_crime_bevy::security_uses`), Sneak (`mw_player_bevy/src/sneak_use.rs` `sneak_uses`, after the AI sight: OpenMW's `fSneakUseDelay` timer over observers within `fSneakUseDist`; an observer's `sf_ai` meter says noticed (band Alerted, or any recent contact of an unconcerned observer) or avoided (a contact within `skill_use.sneak_contact_s` of a concerned one below Alerted); `mw_ai::awareness_check` is not called). 
+
+**A job played through** (`bevyrrowind/crates/mw_saves_bevy/src/job_tests.rs`): a made-up one from the first word to the pay, a save and a load into a fresh app in the middle; a second job is its records and its story over `job_tests/game.rs`.
 
 **Who the player is**: `PlayerIdentity` (`mw_rpg_bevy/src/chargen.rs`: name, race, sex, class, birthsign), saved with the character (`PlayerExt`, since v3). A new game takes the defaults of the flow record `sf.chargen.flow` `new_game` (`base/records/chargen.ron`, the quick start; framework half `sf_rpg/src/chargen.rs`) and builds sheet and book from them (`mw_stats::chargen_ops`, `stats.rs` `new_player`); `apply_identity` replaces the living character; console `chargen [field value]`. New Game asks first: `mw_rpg_bevy/src/chargen_screen.rs` hosts the flow on `sf_ui_screens/src/chargen_screen.rs` (`OpenChargen` → `ChargenConfirmed`; the preview is `stats::preview`, the same start code; the flow's `skip` turns it off). No flow, an unknown id, or an older save: the `player` record. The body and the talk follow it: `chargen.rs` `show_identity` writes `CharacterState::person` on the avatar (`mw_actors` `stock_person`: that race and sex with the first playable head and hair; skeleton, first-person arms and height come from the race) and `Rpg::set_player_identity` gives dialogue the name, race, class and sex.
 

@@ -39,11 +39,11 @@ use bevy_enhanced_input::prelude::{Action, ActionEvents};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, CharacterRpg, Holder, ItemStack, PlayerId, RpgCommand, SlotTable};
 use sf_ui::{Layer, UiRegistry};
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::{InventoryData, InventoryTab, InventoryView, ItemCatalog, ItemInfo, StatDef};
 use sf_ui_screens::{
     ContainerEvent, ContainerIntent, ContainerScreen, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout,
-    InventoryScreen, ScreenLabels, ScreenSystems, TradeScreen,
+    InventoryScreen, ScreenSystems, TradeScreen,
 };
 use sf_stage_bevy::StageShot;
 use mw_actors::equip::{self, WeightClass};
@@ -153,7 +153,6 @@ pub fn add(app: &mut App, open_at_start: bool) {
             (open_at_start_once, toggle_inventory, open_containers).chain().before(ScreenSystems::Spawn),
             (host_containers, sync_open, feed_capacity, reload_data, compare_focus, remember).chain().before(ScreenSystems::Sync),
             note_new.before(toggle_inventory),
-            localize_labels,
             centre_inventory.after(ScreenSystems::Spawn),
         ),
     );
@@ -588,35 +587,6 @@ fn reload_data(
         let catalog = CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) };
         screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &magic.over(&catalog));
         screen.set_data(data);
-    }
-}
-
-/// The Carry view's own words, from the builtin mod's Fluent file (English fallbacks in `ScreenLabels::default`).
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<ScreenLabels>>) {
-    let (Some(localizer), Some(mut labels)) = (localizer.filter(DetectChanges::is_changed), labels) else { return };
-    let labels = &mut *labels;
-    for (field, key) in [
-        (&mut labels.verb_take_off, "inventory-verb-take-off"),
-        (&mut labels.verb_sort, "inventory-verb-sort"),
-        (&mut labels.weight, "inventory-weight"),
-        (&mut labels.take_all_owned, "container-take-all-owned"),
-        (&mut labels.value, "inventory-value"),
-        (&mut labels.owner, "inventory-owner"),
-        (&mut labels.verb_see_all, "inventory-verb-see-all"),
-        (&mut labels.verb_clear_fit, "inventory-verb-clear-fit"),
-        (&mut labels.fit_only, "inventory-fit-only"),
-        (&mut labels.inventory_empty, "inventory-empty"),
-        (&mut labels.view_wear, "inventory-view-wear"),
-        (&mut labels.view_carry, "inventory-view-carry"),
-        (&mut labels.wear_nothing, "inventory-wear-nothing"),
-    ] {
-        if localizer.0.has(key) {
-            *field = localizer.0.format(key, None).into_owned();
-        }
-    }
-    if let Some(t) = localizer.0.template("container-owned", &["name"]) {
-        labels.container_owned = t;
     }
 }
 

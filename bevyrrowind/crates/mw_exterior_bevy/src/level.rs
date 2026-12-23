@@ -26,7 +26,7 @@ use mw_player_bevy::{FocusBodies, FocusBody};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Resolved};
+use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Mover, Movers, Resolved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody};
@@ -68,6 +68,8 @@ mod touch_lab_tests;
 #[cfg(test)]
 #[path = "level/throw_tests.rs"]
 mod throw_tests;
+#[cfg(test)]
+mod impact_sounds_tests;
 #[cfg(test)]
 mod live;
 #[cfg(test)]
@@ -456,6 +458,7 @@ fn spawn(
     aims: Option<ResMut<FocusBodies>>,
     mut interaction: Option<ResMut<InteractionData>>,
     mut doors: Option<ResMut<DoorBodies>>,
+    mut movers: Option<ResMut<Movers>>,
 ) {
     let started = Instant::now();
     let ActiveLevel(LevelSetup { level, worldspace: ws, .. }) = &*level;
@@ -486,7 +489,7 @@ fn spawn(
             }
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
-            let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
+            let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
             list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
@@ -508,6 +511,7 @@ fn spawn(
         let pose = WorldTransform { pos: at, rotation: object.rotation(), scale: Vec3::ONE };
         // One whose def is a door's: its body and its mesh follow the leaf (`sf_interaction_bevy::door_body`).
         let swings = points.iter().find(|p| p.index == i).filter(|p| interaction.as_deref_mut().is_some_and(|data| is_door(data, p)));
+        let mut hit = None;
         let mut leaf = swings.map(|_| DoorBody::streamed(ws.clone(), pose));
         if object.collide
             && let Some(physics) = physics.as_deref_mut()
@@ -520,6 +524,7 @@ fn spawn(
                     *leaf = DoorBody::owned(ws.clone(), pose, id);
                 }
                 list_aim(aims, ws, id, points.iter().find(|p| p.index == i), &name);
+                hit = Some(id);
                 fixed.push(id);
                 bodies += 1;
             }
@@ -538,6 +543,10 @@ fn spawn(
             doors.insert(p.placement, leaf);
             let origin = at.offset(-transform.translation);
             spawned.insert(DoorPivot { worldspace: ws.clone(), id: p.placement, origin, doorway: middle(&data) });
+        } else if let (Some(p), Some(movers)) = (points.iter().find(|p| p.index == i), movers.as_deref_mut()) {
+            // One with a def: it moves as its record says (`sf_interaction_bevy::motion`), now or after a live reload.
+            let mover = Mover::new(spawned.id(), transform);
+            movers.insert(p.placement, if let Some(id) = hit { mover.with_body(ws.clone(), pose, id) } else { mover });
         } else {
             // Level geometry: world statics for the lamp shadows (a lab that animates one marks
             // it movable, `shadow_lab::animate_movers`).
@@ -710,9 +719,14 @@ fn report_ready(streaming: Res<Streaming>, level: Res<ActiveLevel>, mut done: Lo
     }
 }
 
+/// The id of what `object` is made of.
+fn surface_of(object: &sf_level::Object, names: &mut SurfaceNames) -> SurfaceId {
+    object.surface.as_deref().map_or(SurfaceId::DEFAULT, |name| names.id(name))
+}
+
 /// A static object's collision: its triangles, all of its `surface`.
 fn collision(object: &sf_level::Object, data: &sf_level::MeshData, names: &mut SurfaceNames) -> CollisionMesh {
-    let surface = object.surface.as_deref().map_or(SurfaceId::DEFAULT, |name| names.id(name));
+    let surface = surface_of(object, names);
     CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![surface; data.indices.len() / 3] }
 }
 

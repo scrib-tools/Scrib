@@ -1,0 +1,115 @@
+//! A playthrough as a file (`playtests/<name>.ron`).
+
+use std::fmt;
+
+use ron::value::RawValue;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use sf_vfs::{Vfs, VfsPath};
+
+/// A playthrough: one player, from a start, step by step.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Playthrough {
+    /// What it shows.
+    pub description: String,
+    pub start: Start,
+    /// The dice of the whole run: the foes' and the player's.
+    pub seed: u64,
+    /// Who plays: `playtests/skill/<skill>.ron`.
+    pub skill: String,
+    pub steps: Vec<Step>,
+}
+
+/// Where a playthrough begins. The host goes there before the first tick.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum Start {
+    /// A level by its name.
+    Level(String),
+}
+
+/// One thing to do.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    /// The name a crate registered the verb under.
+    #[serde(rename = "do")]
+    pub verb: String,
+    /// What the verb needs to know: its own fields, read by it ([`Step::args`]).
+    pub with: Box<RawValue>,
+    /// What must be so once the verb is done.
+    #[serde(default)]
+    pub expect: Vec<Expect>,
+    /// Ticks (60 a second) until the step has failed.
+    pub limit: u32,
+}
+
+/// Something that must be so at a step's end, told from the log.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum Expect {
+    /// Somebody of this name died during the step.
+    Died(String),
+    /// This screen is open.
+    Screen(String),
+}
+
+/// A file that is not there or not right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileError {
+    pub path: String,
+    pub why: String,
+}
+
+impl FileError {
+    pub(crate) fn new(path: &str, why: impl fmt::Display) -> Self {
+        Self { path: path.to_owned(), why: why.to_string() }
+    }
+}
+
+impl fmt::Display for FileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path, self.why)
+    }
+}
+
+impl std::error::Error for FileError {}
+
+pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
+    let at = VfsPath::new(path).map_err(|e| FileError::new(path, e))?;
+    let bytes = vfs.read(&at).map_err(|e| FileError::new(path, e))?;
+    String::from_utf8(bytes).map_err(|e| FileError::new(path, e))
+}
+
+impl Playthrough {
+    /// Reads `playtests/<name>.ron`.
+    ///
+    /// # Errors
+    /// It is not there, or wrong; the message names the file.
+    pub fn read(vfs: &Vfs, name: &str) -> Result<Self, FileError> {
+        let path = format!("playtests/{name}.ron");
+        Self::parse(&path, &read(vfs, &path)?)
+    }
+
+    /// # Errors
+    /// The text is no playthrough; the message names `path`.
+    pub fn parse(path: &str, text: &str) -> Result<Self, FileError> {
+        let play: Self = ron::from_str(text).map_err(|e| FileError::new(path, e))?;
+        if play.steps.is_empty() {
+            return Err(FileError::new(path, "no steps"));
+        }
+        if let Some(i) = play.steps.iter().position(|s| s.limit == 0) {
+            return Err(FileError::new(path, format!("step {}: a limit of 0 ticks", i + 1)));
+        }
+        Ok(play)
+    }
+}
+
+impl Step {
+    /// The arguments, as the verb has them.
+    ///
+    /// # Errors
+    /// They are not what the verb takes.
+    pub fn args<T: DeserializeOwned>(&self) -> Result<T, String> {
+        ron::from_str(self.with.get_ron()).map_err(|e| e.to_string())
+    }
+}

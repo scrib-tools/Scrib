@@ -921,14 +921,14 @@ pub fn apply_promotions(
     }
 }
 
-/// Whether the world overlay removed `id` or placed it anywhere (a mod or a save moved it): the
-/// scene does not draw such a placement and streaming handles it like any other (a moved one
-/// spawns from the overlay-applied list, a removed one spawns nothing). The precombine's test
+/// Whether the world overlay removed `id`, hides it or placed it anywhere (a mod or a save moved it):
+/// the scene does not draw such a placement and streaming handles it like any other (a moved one
+/// spawns from the overlay-applied list, a removed or hidden one spawns nothing). The precombine's test
 /// (`sf_world_bevy` `valid_members`). No [`WorldOverlay`] resource: nothing is touched.
 fn overlay_touched(world: &World, id: PlacementId) -> bool {
     world.get_resource::<WorldOverlay>().is_some_and(|o| {
         let o = o.0.read().unwrap_or_else(PoisonError::into_inner);
-        o.is_removed(id) || o.placed(id).is_some()
+        o.is_removed(id) || o.is_disabled(id) || o.placed(id).is_some()
     })
 }
 
@@ -1043,7 +1043,8 @@ impl CellScene for SceneHook {
             // written inactive after the plan's own writes (a later write to a slot wins) and it
             // stays out of the promotion map. The overlay is re-read here, not only in `covered`:
             // this also catches a removal that landed between the two (streaming then spawns
-            // nothing for it, and the scene must not draw it either).
+            // nothing for it, and the scene must not draw it either). One it let go between the two
+            // (shown, put back) is streaming's all the same: drawn here too, it would stand there twice.
             let mut slot_writes = plan.writes.clone();
             let mut covered = HashMap::with_capacity(plan.covered.len());
             {
@@ -1051,7 +1052,7 @@ impl CellScene for SceneHook {
                 for &local in &plan.covered {
                     // A local past `indexed` was logged in `covered`.
                     let Some(&id) = cx.indexed.get(local as usize) else { continue };
-                    if !overlay_touched(world, id) {
+                    if cx.covered.contains(&id) && !overlay_touched(world, id) {
                         covered.insert(id, local);
                         continue;
                     }

@@ -163,7 +163,7 @@ impl MwAi for NoAi {
     }
 }
 
-/// Whether a fight order on `target` reaches an actor's AI (the player fights by hand).
+/// Whether a fight order or a forced greeting on `target` reaches an actor (the player fights by hand and greets nobody).
 pub(crate) fn fights(target: &Target) -> bool {
     !matches!(target, Target::Player | Target::Stack { .. })
 }

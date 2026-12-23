@@ -23,7 +23,7 @@
 //!   tick before the combat gate, so attacks stay withheld until a draw has played out and from
 //!   the first tick of a sheathe. The avatar plays the clip in the graph's `upper` (masked) slot
 //!   over locomotion ([`play_stance`], playhead = the change's elapsed time), so the legs keep
-//!   walking. F during a change is ignored. No clip baked: the change is instant (the weapon
+//!   walking. F during a change is ignored, and on a ladder; [`PutAway`] sheathes without it. No clip baked: the change is instant (the weapon
 //!   pops, as before).
 //! - **Lock-on.** `sf_combat_bevy::SfLockOnPlugin` (line of sight through the physics probe): the
 //!   player body is a `LockOwner`, the lock key ([`spawn_lock`], `Control::LockOn`: middle
@@ -766,9 +766,10 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
         .init_resource::<PlayerView>()
         .add_message::<PlayerItemUse>()
         .add_message::<NextSpell>()
+        .add_message::<PutAway>()
         .add_systems(Update, ((read_tunables.before(retune_sheet).before(follow_tuning), retune_sheet, follow_tuning).before(CharacterSystems), player_item_use, next_spell))
         .init_resource::<BladeFits>()
-        .add_systems(Update, ((arm, ready_weapon, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
+        .add_systems(Update, ((arm, ready_weapon, put_away, show_stance).chain().after(crate::apply_mode).before(CharacterSystems), tag_crosshair, fit_blades.after(CharacterSystems)))
         .add_systems(RunFixedMainLoop, face_view.in_set(sf_action_bevy::ActionSystems::Gather))
         .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast, withhold_shot).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
@@ -1081,14 +1082,46 @@ fn start_change(stance: &mut Stance, combatant: &mut Combatant, to: Readiness, c
     set_stance(stance, combatant, if change.done() { Stance::rest(to) } else { Stance::Changing(change) });
 }
 
-/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays, and during an
-/// upper-body move such as a drink: both play in the upper-body slot).
+/// The player's drawn weapon goes away (a ladder needs both hands). Nothing when it is away or on its way; nothing draws it
+/// again but the player.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PutAway;
+
+/// [`PutAway`]: the sheathe clip; at once where it cannot play (a drink has the arms) or a draw had not reached the weapon.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn put_away(
+    mut asked: MessageReader<PutAway>,
+    combat: Res<PlayerCombat>,
+    rules: Option<Res<sf_action_bevy::ActionRules>>,
+    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter, &Wielded), With<PlayerBody>>,
+) {
+    if asked.read().last().is_none() {
+        return;
+    }
+    for (mut stance, mut combatant, character, wielded) in &mut bodies {
+        match *stance {
+            Stance::Sheathed => {}
+            Stance::Changing(c) if c.to == Readiness::Sheathed => {}
+            s if s.shown() == Readiness::Sheathed || upper_move(rules.as_deref(), character) => set_stance(&mut stance, &mut combatant, Stance::Sheathed),
+            _ => {
+                let clip = combat.classes.get(wielded.class).map(|c| c.clips).unwrap_or_default().sheathe;
+                start_change(&mut stance, &mut combatant, Readiness::Sheathed, clip);
+            }
+        }
+    }
+}
+
+/// The player's body, unless a ladder carries it.
+type OnItsFeet = (With<PlayerBody>, Without<sf_action_bevy::Carried>);
+
+/// F draws a sheathed weapon and sheathes a drawn one (ignored while either plays, during an
+/// upper-body move such as a drink: both play in the upper-body slot, and on a ladder).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn ready_weapon(
     presses: Query<&ActionEvents, With<Action<ReadyWeaponAction>>>,
     combat: Res<PlayerCombat>,
     rules: Option<Res<sf_action_bevy::ActionRules>>,
-    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter, &Wielded), With<PlayerBody>>,
+    mut bodies: Query<(&mut Stance, &mut Combatant, &ActionCharacter, &Wielded), OnItsFeet>,
 ) {
     if !presses.iter().any(|e| e.contains(ActionEvents::START)) {
         return;

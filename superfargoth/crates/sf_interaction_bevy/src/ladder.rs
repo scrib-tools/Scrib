@@ -9,7 +9,7 @@
 //!    end it glides to that end's entrance (`exit_s`; one [`EndPoseFree`] refuses: it stays on) and stands there. Its
 //!    body is [`Carried`] all the while and its command is emptied, so nothing else starts.
 //! 3. **Let go** ([`LetGo`]): a jump, a hit (any [`MoveKind::Forced`] move), a body something else took or moved, a lost
-//!    claim, def or frame. The body falls from where it is; the action layer counts the fall from there.
+//!    claim, def or frame, or the host's word ([`LetGoOfLadder`]). The body falls from where it is; the action layer counts the fall from there.
 //!
 //! [`Carried::rest`] is the nearest free end, so a save made on the ladder puts the body there. Every step is one
 //! [`LadderReport`]. The host refuses what the game does not want (someone who carries, sits) at the gates.
@@ -73,6 +73,18 @@ impl LadderUses {
     pub fn get(&self, user: UserKey) -> Option<&LadderUse> {
         self.0.get(&user)
     }
+
+    /// The use of the climber `entity`.
+    #[must_use]
+    pub fn of(&self, entity: Entity) -> Option<&LadderUse> {
+        self.0.values().find(|u| u.entity == entity)
+    }
+}
+
+/// Lets the climber `entity` go: it falls from where it is (one that died without a blow). Nothing for anyone else.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LetGoOfLadder {
+    pub entity: Entity,
 }
 
 /// Why a climber left its ladder between the ends.
@@ -85,6 +97,8 @@ pub enum LetGo {
     Taken,
     /// The claim, the def or the frame went.
     Lost,
+    /// The host said so ([`LetGoOfLadder`]).
+    Host,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +128,7 @@ pub struct LadderSystems;
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<LadderUses>()
         .add_message::<LadderReport>()
+        .add_message::<LetGoOfLadder>()
         .configure_sets(FixedUpdate, LadderSystems.in_set(ActionSystems::Command).after(InteractionSystems::Apply))
         .add_systems(Update, request.after(ActivationSystems::Default))
         .add_systems(FixedUpdate, ride.in_set(LadderSystems))
@@ -351,28 +366,32 @@ fn share(t_s: f32, len_s: f32) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
-/// A forced move started on a rider: it lets go on that tick.
+/// A forced move started on a rider, or the host said so: it lets go on that tick.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn struck(
     mut commands: Commands,
     rules: Option<Res<ActionRules>>,
     mut bodies: Query<(&ActionCharacter, &mut ActionBody), With<Carried>>,
     mut riders: ResMut<LadderUses>,
+    mut said: MessageReader<LetGoOfLadder>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<LadderReport>,
 ) {
-    let Some(rules) = rules else { return };
+    let said: Vec<Entity> = said.read().map(|s| s.entity).collect();
     if riders.0.is_empty() {
         return;
     }
     riders.0.retain(|&key, u| {
         let Ok((c, mut body)) = bodies.get_mut(u.entity) else { return true };
-        if rules.rules.get(c.state.mov).is_none_or(|r| r.rule.kind != MoveKind::Forced) {
-            return true;
-        }
+        let forced = rules.as_ref().and_then(|r| r.rules.get(c.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Forced);
+        let why = match (forced, said.contains(&u.entity)) {
+            (true, _) => LetGo::Struck,
+            (_, true) => LetGo::Host,
+            _ => return true,
+        };
         out.write(ClaimRequest(Request { user: key, priority: u8::MAX, op: Op::Release }));
         drop_body(&mut commands, u.entity, Some(&mut body));
-        reports.write(LadderReport { user: key, entity: u.entity, slot: u.slot, step: LadderStep::LetGo(LetGo::Struck) });
+        reports.write(LadderReport { user: key, entity: u.entity, slot: u.slot, step: LadderStep::LetGo(why) });
         false
     });
 }
