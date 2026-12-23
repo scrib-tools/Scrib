@@ -40,6 +40,7 @@ fn commands_nothing(mut commands: Commands) {
 }
 fn held() {}
 fn needs_one(_: Single<&Rules, With<Absent>>) {}
+fn misses_a_resource(_: Res<Absent>) {}
 fn never() -> bool {
     false
 }
@@ -49,11 +50,8 @@ fn seen(report: &super::Report, name: &str) -> Seen {
 }
 
 #[test]
+#[ignore = "needs system names: --features bevy_ecs/debug"]
 fn a_system_that_marks_nothing_is_told_from_one_that_does() {
-    if !named() {
-        eprintln!("skipped: needs --features bevy_ecs/debug");
-        return;
-    }
     let mut app = App::new();
     app.init_resource::<Rules>().add_systems(
         Update,
@@ -66,6 +64,7 @@ fn a_system_that_marks_nothing_is_told_from_one_that_does() {
             commands_nothing,
             held.run_if(never),
             needs_one,
+            misses_a_resource,
         ),
     );
     app.add_systems(FixedUpdate, looks);
@@ -91,12 +90,9 @@ fn a_system_that_marks_nothing_is_told_from_one_that_does() {
     for name in ["held", "needs_one"] {
         assert_eq!(seen(&report, name).ran, 0, "{name}");
     }
+    let missed = seen(&report, "misses_a_resource");
+    assert_eq!((missed.ran, missed.failed), (0, 10), "a failed system did not run");
     assert!(report.0.iter().filter(|s| s.schedule == "Update").all(|s| s.krate() == "sf_diag_bevy"), "{report:?}");
     let table = report.table(10);
-    assert!(table.contains("| Update | sf_diag_bevy | 9 | 7.0 | 3 | 4 | 0 |"), "{table}");
-}
-
-/// Whether this build has system names (Bevy's `debug` feature).
-fn named() -> bool {
-    IntoSystem::into_system(held).name().to_string().contains("held")
+    assert!(table.contains("| Update | sf_diag_bevy | 10 | 7.0 | 3 | 4 | 1 |"), "{table}");
 }

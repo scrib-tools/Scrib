@@ -13,7 +13,7 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 - "marks every other frame": marked something as changed in at least half the frames. A clock is right to; an equal value written
   through a mutable borrow is not.
 - Smaller than the running game: nothing is baked, so no models, clips or navmesh, the people have no bodies that walk, and there is no
-  render world. The laptop's trace has 572 systems in a fixed step, this has 346.
+  render world. Systems straight in `RunFixedMainLoop`, `SpawnScene` and state transitions are not watched. The laptop's trace has 572 systems in a fixed step, this has 346.
 
 | schedule | crate | systems | ran per frame | ran, changed nothing | marks every other frame | failed |
 |---|---|--:|--:|--:|--:|--:|

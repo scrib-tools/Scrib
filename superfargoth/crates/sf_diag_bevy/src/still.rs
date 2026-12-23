@@ -1,4 +1,4 @@
-//! What a still world costs: every system of the main schedules is watched over a number of frames in which nothing
+//! What a still world costs: every system of the schedules in [`schedules`] is watched over a number of frames in which nothing
 //! happens, and the table says, per schedule and crate, how many ran and how many of those changed nothing.
 //!
 //! - [`Still::watch`] puts each system into an exclusive one that runs it, applies its commands, and then looks for what
@@ -7,6 +7,8 @@
 //!   value through a mutable borrow *did* mark something: it is in [`Report::writers`], with what it marked.
 //! - Not seen: a system's own `Local`s, interior mutability (atomics, mutexes, the GPU's queues), work given to a task,
 //!   non-send data, hooks' and observers' effects apart from the system that set them off (they count as its own).
+//! - Not watched: the systems straight in `RunFixedMainLoop` (camera look, input for the fixed step, interpolation), `SpawnScene`,
+//!   state transitions, and the render world. The fixed step's own schedules are.
 //! - Run conditions stay: a system held by one did not run. One whose parameters are missing (`Single`, `If`) did not either.
 //! - Commands are applied right after their system, not at the next sync point, so a system may see a frame early what
 //!   another one spawned. Good for counting, not for timing: no number here is a cost in milliseconds.
@@ -36,7 +38,7 @@ pub struct Seen {
     pub ran: u32,
     /// Times it ran and marked, spawned or removed something.
     pub changed: u32,
-    /// Times it failed (a missing resource: usual with no GPU or window).
+    /// Times it failed, not in `ran` (a missing resource: usual with no GPU or window).
     pub failed: u32,
     /// What it marked as changed, with in how many of its runs.
     pub marked: BTreeMap<String, u32>,
@@ -146,7 +148,11 @@ fn watched(mut inner: SystemWithAccess, world: &mut World, at: usize, log: Arc<L
         let seen = &mut all[at];
         match result {
             Err(RunSystemError::Skipped(_)) => return,
-            Err(RunSystemError::Failed(_)) => seen.failed += 1,
+            // Its body did not run, or not to its end.
+            Err(RunSystemError::Failed(_)) => {
+                seen.failed += 1;
+                return;
+            }
             Ok(()) => {}
         }
         seen.ran += 1;
