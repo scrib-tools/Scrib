@@ -79,6 +79,12 @@ impl Runner {
         self.steps.get(step).map_or("", |s| s.verb.as_str())
     }
 
+    /// The step that is on, or the one that failed.
+    #[must_use]
+    pub fn current(&self) -> Option<&Step> {
+        self.steps.get(self.at)
+    }
+
     /// The step whose verb has something to do, counted from 0.
     #[must_use]
     pub fn acting(&self) -> Option<usize> {
@@ -116,7 +122,11 @@ impl Runner {
         }
     }
 
-    fn fail(&mut self, tick: Tick, why: String) {
+    /// The step that is on fails, for a reason its verb does not know of.
+    pub fn fail(&mut self, tick: Tick, why: String) {
+        if self.state != State::Running {
+            return;
+        }
         let verb = self.steps.get(self.at).map(|s| s.verb.clone()).unwrap_or_default();
         self.state = State::Failed(Failure { step: self.at + 1, verb, tick, why });
     }

@@ -13,8 +13,12 @@
 //!
 //! A verb is a [`Verb`] registered by name ([`PlaytestAppExt::add_verb`]); a game's adapter adds its own the same way. It gets the
 //! world to read (`&World`), so it cannot write to it. [`begin`] starts a playthrough once the host stands at its start.
+//!
+//! [`Play`] does all of it without a window: it has the [`Host`] build the game, plays, writes the page about a step that failed, and
+//! plays a red run once more. A verb `start_again` waits until the game has ended itself (Quit); the host then builds it anew.
 
 mod keys;
+mod play;
 mod screen;
 mod verbs;
 
@@ -22,7 +26,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use bevy_app::{App, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
+use bevy_app::{App, AppExit, FixedLast, FixedPreUpdate, Last, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_enhanced_input::prelude::ContextActivity;
@@ -37,8 +41,10 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
+use sf_playtest::{Dice, Doing, EventLog, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Sight, Skill, State, Step, What, Who, Words};
 use sf_ui_bevy::UiLocalizer;
+
+pub use play::{Host, Outcome, Play, Run};
 
 /// One tick of the player: before every gameplay system of a fixed tick, or while the game is paused, by real time.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
@@ -101,9 +107,55 @@ pub struct Playtest {
     keys: keys::Keys,
     /// Real time of a pause that made no tick yet.
     owed: Duration,
+    seed: u64,
+    /// The first step that failed, as it was in that tick.
+    failed: Option<(Sight, usize)>,
+    /// The game has ended itself.
+    ended: bool,
+    /// It was built anew since.
+    again: bool,
+    /// The host loads: the player waits, and their clock with them.
+    pub(crate) waits: bool,
 }
 
 impl Playtest {
+    /// The page about the step that failed; `name`: the playthrough's.
+    #[must_use]
+    pub fn report(&self, name: &str) -> Option<String> {
+        let (State::Failed(failure), Some((sight, events)), Some(step)) = (self.runner.state(), &self.failed, self.runner.current()) else { return None };
+        let log = EventLog(self.log.0[..*events].to_vec());
+        Some(Report { name, seed: self.seed, failure, step, sight, log: &log }.to_string())
+    }
+
+    /// The step that is on fails, for a reason outside the game.
+    pub fn give_up(&mut self, why: &str) {
+        self.runner.fail(self.sight.tick, why.to_owned());
+        self.note_failure();
+    }
+
+    fn note_failure(&mut self) {
+        if let State::Failed(f) = self.runner.state()
+            && self.failed.is_none()
+        {
+            error!("playtest: {f}");
+            self.failed = Some((self.sight.clone(), self.log.0.len()));
+        }
+    }
+
+    /// The step that is on wants the game built anew, and it has ended.
+    pub(crate) fn wants_again(&self) -> bool {
+        self.ended && !self.again && self.runner.acting().is_some_and(|i| self.runner.verb(i) == verbs::START_AGAIN)
+    }
+
+    /// Goes on in `world`, a new life of the same game.
+    pub(crate) fn go_on(mut self, world: &mut World) {
+        (self.ended, self.again, self.owed) = (false, true, Duration::ZERO);
+        self.keys = keys::Keys::default();
+        self.sight = Sight { tick: self.sight.tick, ..Sight::default() };
+        seed_foes(world, self.seed);
+        world.insert_resource(self);
+    }
+
     #[must_use]
     pub fn state(&self) -> &State {
         self.runner.state()
@@ -133,9 +185,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
     let verbs = play.steps.iter().enumerate().map(make).collect::<Result<_, _>>()?;
     let runner = Runner::new(play.steps.clone(), &words);
     let tick = world.get_resource::<ActionTick>().map_or_else(Tick::default, |t| t.0);
-    if let Some(mut foes) = world.get_resource_mut::<NpcTuning>() {
-        foes.seed = play.seed;
-    }
+    seed_foes(world, play.seed);
     world.insert_resource(Playtest {
         runner,
         verbs,
@@ -145,8 +195,19 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         log: EventLog::default(),
         keys: keys::Keys::default(),
         owed: Duration::ZERO,
+        seed: play.seed,
+        failed: None,
+        ended: false,
+        again: false,
+        waits: false,
     });
     Ok(())
+}
+
+fn seed_foes(world: &mut World, seed: u64) {
+    if let Some(mut foes) = world.get_resource_mut::<NpcTuning>() {
+        foes.seed = seed;
+    }
 }
 
 /// The test player (module docs); does nothing before [`begin`]. `G` is the ground probe its eyes are stopped by (the one
@@ -165,13 +226,19 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
     fn build(&self, app: &mut App) {
         verbs::add::<G>(app);
         let begun = resource_exists::<Playtest>;
+        let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
             .add_systems(PlayerTick, (look::<G>, act, press).chain())
-            .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(begun))
-            .add_systems(PreUpdate, (paused, keys::type_keys).chain().before(InputSystems).run_if(begun))
+            .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
+            .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
             .add_systems(FixedLast, blows.run_if(begun))
-            .add_systems(Last, screen::read.run_if(begun));
+            .add_systems(Last, (screen::read, ends).run_if(begun));
     }
+}
+
+/// Whether the game asked to end: without a runner of its own nothing else hears it.
+fn ends(mut test: ResMut<Playtest>, mut exits: MessageReader<AppExit>) {
+    test.ended |= exits.read().count() > 0;
 }
 
 /// The player's ticks while the game stands still.
@@ -253,9 +320,11 @@ fn doing(data: &CombatData, character: &ActionCharacter, fighter: &Combatant, ti
 /// The verb of the step that is on decides.
 fn act(world: &mut World) {
     world.resource_scope(|world, mut test: Mut<Playtest>| {
-        let Playtest { runner, verbs, sight, hands, log, keys, .. } = &mut *test;
+        let Playtest { runner, verbs, sight, hands, log, keys, again, .. } = &mut *test;
         *hands = Hands::default();
         let progress = match runner.acting().and_then(|i| verbs.get_mut(i)) {
+            // Only `start_again` ends the run's old life.
+            Some(_) if std::mem::take(again) => Progress::Done,
             Some(verb) => verb.tick(&Now { sight, log, world }, hands),
             None => Progress::Going,
         };
@@ -268,12 +337,10 @@ fn act(world: &mut World) {
             info!("playtest: step {} ({verb}) done at tick {}", step + 1, sight.tick.0);
             log.push(sight.tick, What::Step { step: step + 1, verb });
         }
-        if *runner.state() != before {
-            match runner.state() {
-                State::Failed(f) => error!("playtest: {f}"),
-                _ => info!("playtest: passed at tick {}", sight.tick.0),
-            }
+        if *runner.state() != before && *runner.state() == State::Passed {
+            info!("playtest: passed at tick {}", sight.tick.0);
         }
+        test.note_failure();
     });
 }
 

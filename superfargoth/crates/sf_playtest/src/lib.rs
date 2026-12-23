@@ -5,6 +5,7 @@
 //!   verb, by the name a crate registered it under, with arguments only that verb reads.
 //! - [`Runner`]: which step is on, its limit in ticks, and what it expects at its end.
 //! - [`EventLog`]: hits, deaths, screens and their words. Two runs of one file agree when [`EventLog::difference`] finds none.
+//! - [`Report`]: the page about a failed step.
 //! - The decisions of the verbs, once per tick, [`Sight`] in, [`Hands`] out: [`Fight`]; [`GoTo`], [`LookAt`] and [`Use`], which look
 //!   for things through [`Eyes`]; [`Choose`], [`Press`], [`WaitFor`] and [`Ask`] (`save`, `load`), which read the [`Screen`].
 //!
@@ -14,6 +15,7 @@ mod dice;
 mod fight;
 mod file;
 mod log;
+mod report;
 mod run;
 mod screen;
 mod sight;
@@ -26,6 +28,7 @@ pub use dice::Dice;
 pub use fight::{Fight, FightArgs};
 pub use file::{Expect, FileError, Playthrough, Start, Step, Words};
 pub use log::{Difference, Event, EventLog, What, Who};
+pub use report::Report;
 pub use run::{Failure, Progress, Runner, State};
 pub use screen::{Ask, AskArgs, Choose, ChooseArgs, Line, Press, PressArgs, Row, Screen, WaitFor};
 pub use sight::{Doing, Eyes, Hands, Key, Me, Seen, Sight, Way};

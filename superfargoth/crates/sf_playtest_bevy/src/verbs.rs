@@ -21,6 +21,17 @@ const ITSELF_M: f32 = 0.6; // tunables: const (a person's thickness)
 /// Where a thing is looked at, above its foot, m.
 const WAIST_M: f32 = 0.5; // tunables: const (over what lies on the ground)
 
+/// The verb that waits until the game has ended itself and stands there anew: [`crate::Play`] does the building.
+pub(crate) const START_AGAIN: &str = "start_again";
+
+struct StartAgain;
+
+impl Verb for StartAgain {
+    fn tick(&mut self, _: &Now, _: &mut Hands) -> Progress {
+        Progress::Going
+    }
+}
+
 /// A verb that walks: it needs the ground probe `G`.
 struct Walks<G, T>(T, Skill, PhantomData<fn() -> G>);
 
@@ -120,6 +131,7 @@ pub(crate) fn add<G: GroundProbe + Resource>(app: &mut bevy_app::App) {
         .add_verb("go_to", |m| Ok(Box::new(Walks::<G, _>(GoTo::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))))
         .add_verb("look_at", |m| Ok(Box::new(Walks::<G, _>(LookAt::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))))
         .add_verb("use", |m| Ok(Box::new(Walks::<G, _>(Use::new(m.step.args()?, m.skill.clone(), m.words)?, m.skill.clone(), PhantomData))))
+        .add_verb(START_AGAIN, |m| m.step.args::<()>().map(|()| Box::new(StartAgain) as Box<dyn Verb>))
         .add_verb("choose", |m| Ok(Box::new(Choose::new(&m.step.args()?, m.words))))
         .add_verb("wait_for", |m| Ok(Box::new(WaitFor::new(m.step.args()?, m.words))))
         .add_verb("press", |m| {

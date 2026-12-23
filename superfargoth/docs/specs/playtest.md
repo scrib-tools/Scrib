@@ -119,6 +119,18 @@ Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s al
   the job does not open that list.
 - Things without an entity in the headless sample (lamp, door) have no name to look for: `At(x, z)`.
 
+## As built (the report and the second run)
+
+- `Play::run(host)` (`sf_playtest_bevy::play`) is the one way to play a file without a window. The host is a closure that builds the app, or a `Host` that
+  can also say that it waits for the disk (`loads`): the player's clock stands still meanwhile, the game's goes on.
+- Outcomes: `Passed`; `Fails` (red twice with one seed: same step, tick and reason); `NotRepeatable` (red, then anything else, a pass too), with the
+  place where the two logs part. A run can hang on nothing: past the sum of its limits it fails with "the player's clock stands still".
+- `<reports>/<name>-<seed>.txt` holds the step as in the file, the reason, tick, position, who is in view and what they do, the screens with their words and
+  rows, the prompt, and the last 10 s of the event log. The other run gets a page of its own (`-again`) only if it failed elsewhere. A page of an older run is removed first.
+- **The game's own log lines are not in it.** Bevy's task pools belong to the process, not to an `App`: a line written in a worker thread does not
+  say whose it is, and tests run side by side. A program that plays one file alone can add its log itself.
+- `start_again` waits until the game has ended itself (Quit writes `AppExit`), then the host builds it anew on the same folders and the steps go on.
+
 ## Slices
 
 - **PT-1** (built) The test player and `fight` in a synthetic level, headless: one fight, the same seed twice, events compared; then 20 seeds, win rate
@@ -126,7 +138,7 @@ Measured (4-core Linux, headless): 1860 ticks, 31 s of play; two runs in 20 s al
 - **PT-2** The cave duel of `m3.py` on PT-1, and with it the cause of BG-456.
 - **PT-3** (its verbs are built with PT-5) Milestone 1 (new game, save, quit, continue) as a file.
 - **PT-4** `talk`, `buy`; milestone 2 (first job) and the rest of milestone 3. The Python scripts go; the BRP smoke test stays.
-- **PT-5** (built, but for the report of a failed step and the repeat of a red run) The sample (`sf_sample`) plays its own file without Morrowind: the one
+- **PT-5** (built) The sample (`sf_sample`) plays its own file without Morrowind: the one
   that can run on CI. Files that need the install run on the owner's machine.
 - **PT-6** Trial of `bevy_playtest` as a crash hunter on the sample.
 
