@@ -144,14 +144,15 @@ impl Yard {
     }
 }
 
-/// The player who stands there is hit within 5 s, by the archer, for one arrow of its own; at full skill every other arrow hits too.
-/// What it brought is all it ever shoots, and out of it it is a swordsman again.
+/// The player who stands there is hit within 5 s, by the archer, for one arrow of its own, and by every other arrow too: at full
+/// skill, for how wide a poorer archer shoots hangs on the tick its draw begins. What it brought is all it ever
+/// shoots, and out of it it is a swordsman again.
 #[test]
 fn a_standing_player_is_hit_and_the_quiver_runs_out() {
     let mut yard = yard(true, 3);
-    assert!(yard.until(300, |y| !y.hits().is_empty()), "hit within 5 s; {:?}", yard.get::<ActionCharacter>().unwrap().state);
-    assert_eq!((yard.hits(), yard.left()), (&[(yard.archer, yard.player)][..], 2));
     yard.set("combat.npc.skill.default", 1.0);
+    assert!(yard.until(300, |y| !y.hits().is_empty()), "hit within 5 s; {} left, {:?}", yard.left(), yard.get::<ActionCharacter>().unwrap().state);
+    assert_eq!((yard.hits(), yard.left()), (&[(yard.archer, yard.player)][..], 2));
     assert!(yard.until(1200, |y| y.left() == 0), "it shoots on");
     assert!(yard.until(120, Yard::is_a_swordsman));
     assert_eq!(yard.hits(), [(yard.archer, yard.player); 3]);
