@@ -9703,6 +9703,7 @@ dependencies = [
  "serde",
  "sf_action",
  "sf_combat",
+ "sf_diag",
  "sf_vfs",
 ]
 
@@ -9712,6 +9713,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_camera",
+ "bevy_diagnostic",
  "bevy_ecs",
  "bevy_enhanced_input",
  "bevy_input",
@@ -9730,6 +9732,7 @@ dependencies = [
  "sf_combat",
  "sf_combat_bevy",
  "sf_controller",
+ "sf_diag_bevy",
  "sf_playtest",
  "sf_ui",
  "sf_ui_bevy",

@@ -151,7 +151,7 @@ fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Res
     let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
     let note = seen.clone();
     app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin).add_systems(Last, move |world: &mut World| {
-        let Some(test) = world.get_resource::<Playtest>() else {
+        if !world.contains_resource::<Playtest>() {
             // The words and the keys are there once the first screen is.
             if world.get_resource::<ScreenStackRes>().is_some_and(|s| s.0.input_target().is_some())
                 && let Err(e) = begin(world, &play, &skill)
@@ -160,7 +160,7 @@ fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Res
                 world.write_message(AppExit::error());
             }
             return;
-        };
+        }
         let loading = loads(world);
         world.resource_mut::<Playtest>().set_waits(loading);
         let test = world.resource::<Playtest>();
