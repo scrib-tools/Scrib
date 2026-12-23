@@ -491,6 +491,7 @@ fn the_struck_place_matches_the_material() {
         push: 0.0,
         raw: 0.0,
         absorbed: 0.0,
+        note: None,
     };
     for n in 0..40 {
         app.world_mut().write_message(hit(dressed, n));
