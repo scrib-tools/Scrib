@@ -105,6 +105,9 @@ mod in_combat;
 pub(crate) mod item_flags;
 #[cfg(test)]
 mod item_flags_tests;
+pub(crate) mod item_memory;
+#[cfg(test)]
+mod item_memory_tests;
 pub mod journal_open;
 pub(crate) mod key_words;
 mod lab_voices;
