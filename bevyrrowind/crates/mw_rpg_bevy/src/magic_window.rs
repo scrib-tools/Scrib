@@ -4,7 +4,7 @@
 //! world pauses.
 //!
 //! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
-//! none of whose effects is built, one the caster is refused. Only the first cannot be picked. The pick is
+//! none of whose effects is built (or whose switch is off, [`EffectsOff`]), one the caster is refused. Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
 //!
 //! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
@@ -19,7 +19,7 @@ use bevy_log::warn;
 use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
-use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
+use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
 use sf_rpg::{Attrs, StackId};
@@ -29,6 +29,7 @@ use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoo
 use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 use tes3::esp::Spell;
 
+use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
 use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
@@ -150,6 +151,7 @@ pub(crate) struct SpellTexts<'w> {
     sources: Option<Res<'w, SourceTableRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
     fx: Option<Res<'w, MwEffectsRes>>,
+    off: Option<Res<'w, EffectsOff>>,
     bolts: Option<Res<'w, BoltSettings>>,
     localizer: Option<Res<'w, UiLocalizer>>,
 }
@@ -165,9 +167,14 @@ impl SpellTexts<'_> {
             stats,
             sources: &self.sources.as_ref()?.0,
             fx: &self.fx.as_ref()?.0,
-            defs: &self.defs.as_ref()?.0,
+            defs: Acting { defs: &self.defs.as_ref()?.0, off: self.off.as_deref() },
             bolts: self.bolts.as_ref().is_some_and(|b| b.enabled),
         })
+    }
+
+    /// The switch of an effect, or of the bolts, changed since the reader's last run.
+    pub(crate) fn switched(&self) -> bool {
+        self.off.as_ref().is_some_and(DetectChanges::is_changed) || self.bolts.as_ref().is_some_and(DetectChanges::is_changed)
     }
 }
 
@@ -228,24 +235,43 @@ pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
 }
 
+/// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
+pub(crate) fn charge_text(l: Option<&Localizer>, left: f32, full: f32) -> String {
+    let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
+    say(l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
+}
+
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
 fn not_offered(effects: &[EffectEntry]) -> &'static str {
     if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
+/// The effects that do something in this run: built, and not switched off.
+#[derive(Clone, Copy)]
+pub(crate) struct Acting<'a> {
+    pub defs: &'a EffectTable,
+    pub off: Option<&'a EffectsOff>,
+}
+
+impl Acting<'_> {
+    fn get(&self, effect: &EffectKey) -> Option<&EffectDef> {
+        self.defs.get(effect).filter(|_| !self.off.is_some_and(|off| off.has(effect)))
+    }
+}
+
 /// Nothing `effects` do is built.
-fn nothing(effects: &[EffectEntry], defs: &EffectTable) -> bool {
+fn nothing(effects: &[EffectEntry], defs: Acting) -> bool {
     effects.iter().all(|e| defs.get(&e.effect).is_none())
 }
 
 /// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
 /// (`dialogue/services.rs`).
-pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+pub(crate) fn idle(def: &SourceDef, defs: Acting, bolts: bool) -> Option<&'static str> {
     if def.is_castable() { idle_by(&def.effects, defs, bolts) } else { Some(not_offered(&def.effects)) }
 }
 
 /// As [`idle`], for what an item casts.
-fn idle_by(effects: &[EffectEntry], defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+fn idle_by(effects: &[EffectEntry], defs: Acting, bolts: bool) -> Option<&'static str> {
     if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
 }
 
@@ -272,7 +298,7 @@ pub(crate) struct Page<'a> {
     stats: &'a MwStats,
     sources: &'a SourceTable,
     fx: &'a MwEffects,
-    defs: &'a EffectTable,
+    defs: Acting<'a>,
     bolts: bool,
 }
 
@@ -313,7 +339,7 @@ impl Page<'_> {
             _ => None,
         };
         let why = idle(def, self.defs, self.bolts).or(refused);
-        SheetRow { name, value, detail: self.lines(&def.effects, why, false).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
     /// The row of an item cast by hand, refused for `refused`.
@@ -324,19 +350,18 @@ impl Page<'_> {
             None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
-        SheetRow { name, value, detail: self.lines(effects, why, false).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
-    /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
     fn charge(&self, left: f32, full: f32) -> String {
-        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
-        say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
+        charge_text(self.l, left, full)
     }
 
     /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
     /// when it keeps one, then a line per effect. What it does while worn has no time and nobody it is cast on (`OpenMW`
-    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`).
-    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs) -> String {
+    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`). When nothing comes of it, not `acts` (its
+    /// kind is switched off), it only flies while no bolts do, or not built, the first line says so.
+    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs, acts: bool) -> String {
         let how = match magic.trigger {
             EnchantTrigger::Once => "item-magic-once",
             EnchantTrigger::OnStrike => "item-magic-strike",
@@ -348,21 +373,25 @@ impl Page<'_> {
             how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
         }
         let effects = &magic.source.effects;
-        let why = nothing(effects, self.defs).then_some("magic-no-effect");
-        let lines = self.lines(effects, why, magic.trigger == EnchantTrigger::Constant);
-        std::iter::once(how).chain(lines).collect::<Vec<_>>().join("\n")
+        // A strike lands its target entries on whom it struck: no bolt is asked for.
+        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
+        let nothing = !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none();
+        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let worn = magic.trigger == EnchantTrigger::Constant;
+        let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
+        idle.into_iter().chain([how]).chain(lines).collect::<Vec<_>>().join("\n")
     }
 
-    /// `why` it is quiet, then a line per effect. `worn`: they last while the item is on.
-    fn lines(&self, effects: &[EffectEntry], why: Option<&str>, worn: bool) -> Vec<String> {
+    /// `why` it is quiet, then a line per effect.
+    fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
         let nothing = nothing(effects, self.defs);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, worn))).collect()
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, false))).collect()
     }
 
     /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
     /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(&def.effects, None, false).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, None).join("\n"))
     }
 
     /// What an effect is called, with the skill or attribute it works on.

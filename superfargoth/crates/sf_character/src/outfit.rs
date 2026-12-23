@@ -13,6 +13,8 @@
 //! stable across sessions (slot ids are not used). It keys the
 //! merged-mesh cache together with the skeleton and LOD.
 
+use std::borrow::Cow;
+
 use sf_records::{RecordDb, RecordId};
 
 use crate::records::{BodyPart, CharacterRecipe, PartRef, Wearable};
@@ -45,7 +47,8 @@ pub struct Outfit {
 /// tests and tools can supply maps.
 pub trait PartLookup {
     fn part(&self, id: &RecordId) -> Option<&BodyPart>;
-    fn wearable(&self, id: &RecordId) -> Option<&Wearable>;
+    /// Borrowed from a table, or built on demand (an item no table holds, made in play).
+    fn wearable(&self, id: &RecordId) -> Option<Cow<'_, Wearable>>;
 }
 
 impl PartLookup for RecordDb {
@@ -53,8 +56,8 @@ impl PartLookup for RecordDb {
         self.get::<BodyPart>(id)
     }
 
-    fn wearable(&self, id: &RecordId) -> Option<&Wearable> {
-        self.get::<Wearable>(id)
+    fn wearable(&self, id: &RecordId) -> Option<Cow<'_, Wearable>> {
+        self.get::<Wearable>(id).map(Cow::Borrowed)
     }
 }
 
@@ -127,10 +130,10 @@ pub fn resolve_recipe(lookup: &dyn PartLookup, slots: &SlotRegistry, recipe: &Ch
             None => Vec::new(),
         },
     };
-    let worn: Vec<&Wearable> = recipe
+    let worn: Vec<Cow<'_, Wearable>> = recipe
         .worn
         .iter()
         .map(|id| lookup.wearable(id).ok_or_else(|| CharacterError::MissingRecord { kind: Wearable::KIND, id: id.clone() }))
         .collect::<Result<_, _>>()?;
-    Ok(resolve(slots, &base, &worn, view))
+    Ok(resolve(slots, &base, &worn.iter().map(Cow::as_ref).collect::<Vec<_>>(), view))
 }

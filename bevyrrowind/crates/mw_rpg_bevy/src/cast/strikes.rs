@@ -134,7 +134,7 @@ fn stack_of(loadout: &Loadout, item: &RecordId) -> Option<StackId> {
 }
 
 /// The bag or store of `owner`, if it has one.
-fn loadout_of(state: &mut RpgState, owner: StatOwner) -> Option<&mut Loadout> {
+pub(super) fn loadout_of(state: &mut RpgState, owner: StatOwner) -> Option<&mut Loadout> {
     match owner {
         StatOwner::Player(_) => Some(&mut state.pc.loadout),
         StatOwner::Actor(key) => Some(&mut state.inventories.get_mut(&key)?.loadout),

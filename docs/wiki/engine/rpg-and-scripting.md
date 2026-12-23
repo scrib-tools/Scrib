@@ -127,6 +127,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   lists, until the fixed tick puts it in the book (`services::teach_spells`).
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
+- **Magic as files, not in the game yet** (`superfargoth/docs/specs/magic.md` M1 steps 1 to 3; `sf_effects/src/data.rs`): records
+  `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
+  A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
+  (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
+  (`sf_effects/src/facts.rs`). `Trigger` and `Casting` are only data so far: nothing fires them or runs the clock.
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
@@ -137,6 +142,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
   window lists them ([ui-and-menus](ui-and-menus.md)).
+- **Soul Trap** (`mw_rpg_bevy/src/cast/souls.rs`, off: `magic.souls.enabled`): a creature that dies trapped fills the smallest empty gem of the caster that is large enough (`mw_rpg/src/souls.rs`; `mw.soul` on that one piece).
+- **Recharging** (`mw_rpg_bevy/src/recharge.rs`, same switch): Use on a filled gem (`item_use.rs` asks `RechargeDoor`) opens the list
+  `recharge` over the bag. A chosen row is a `RechargeRequest`; the host rolls (`mw_effects::recharged`), spends the gem
+  (`mw_rpg::spend_gem`), trains Enchant and answers `Recharged`. Kept gems and sounds: `base/records/soul_gems.ron`.
 - **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
   `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
   arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.
@@ -219,7 +228,7 @@ roll must not be seeded by the tick alone. Skill gain lands when the tick runs a
 
 **Spellmaking** (`mw_rpg_bevy/src/dialogue/spellmaking.rs`; off, `spellmaking.enabled`; screen `dialogue/spellmaking_screen.rs`, ui-and-menus.md): the service's button (`Rpg::service_offers` hides it while off, enchanting's always) opens a session in `Rpg` (`Rpg::making`), dropped wherever the service lists are and in a fight. `SpellmakingRequest` in, `SpellmakingEvent` out; `model` and `asks` are the two ends for a screen (`sf_ui_screens::compose_screen`). Buying: refusals, record, known already, gold, then `PaidSpell` as a bought spell. Rules: `mw_crafting/src/spellmaking.rs`.
 
-**Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), `LiveRecords`. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` (`MwStats.db`) does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
+**Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), a fighter's weapon and armour (`set_item_records`; whoever wears an id that is another armour after a load is dressed anew), what is held and worn on the body (`mw_actors_bevy/src/held.rs` `set_items`: `MwActors::items` is replaced, its tables stay the content's and a made item's look is built from its record when asked; whoever wears or holds an id that is another item after a load is rebuilt), `LiveRecords`. A record's own `id` field is empty in the save and filled in the layer. the physics' weights (`mw_walkers_bevy` `physics::set_item_records`) too. The footsteps do not see them yet. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
 
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.

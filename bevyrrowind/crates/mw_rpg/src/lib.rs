@@ -28,6 +28,7 @@ mod script_host;
 mod script_stats;
 mod repair;
 mod services;
+mod souls;
 mod spell_sale;
 mod state;
 mod stats;
@@ -85,6 +86,7 @@ pub use training::{
     Calendar, TRAINER_SKILLS, TRAINING_HOURS, TrainingOptions, TrainingSheets, advance_calendar, days_per_month,
     refusal_label, skill_entry, trainer_skills, training_entries, training_purchase,
 };
+pub use souls::{ATTR_SOUL, SOUL_GEMS, SoulGems, gem_capacity, gem_family, register_kinds as register_soul_kinds, soul_of, soul_size, spend_gem, trap_soul};
 pub use text::{GlobalNumber, Macro, MacroSource, expand, format_global};
 /// Script variable types ([`ScriptVar`]), from `mw_script`.
 pub use mw_script::ast::VarType;
