@@ -477,6 +477,10 @@ fn host(
                     warn!("saves: no file for {id}");
                     continue;
                 };
+                // A load of it still being checked is off: another save may stand in its place now.
+                if check.asked.as_ref() == Some(&path) {
+                    check.asked = None;
+                }
                 let fs = &*folder.storage.0;
                 match delete(fs, &path) {
                     Ok(()) => info!("saves: deleted {}", path.display()),
@@ -791,7 +795,14 @@ mod tests {
         };
         assert_eq!(listed(&app), [entry(1, "saves-reason-quick"), entry(2, "")]);
         assert_eq!(quickload(&mut app), 2);
+        // Chosen to load, and deleted while that is still being checked: the quicksave under it is not loaded instead.
+        let load = SaveLoadChoice::Load(entry(2, "").0);
+        app.world_mut().write_message(SaveLoadEvent { screen, choice: load });
         delete(&mut app);
+        for _ in 0..4 {
+            assert_eq!(app.world_mut().resource_mut::<Messages<LoadDone>>().drain().count(), 0, "nothing loads");
+            app.update();
+        }
         assert_eq!(listed(&app), [entry(1, "saves-reason-quick"), entry(2, "saves-reason-quick")]);
         assert_eq!(quickload(&mut app), 2);
         delete(&mut app);

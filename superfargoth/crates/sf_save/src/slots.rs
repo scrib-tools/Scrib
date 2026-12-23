@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::container::{ContainerError, Limits, read_meta};
-use crate::fs::{SaveFs, WriteFileError, Written, is_damaged, verifies, with_suffix, write_atomic};
+use crate::fs::{SaveFs, WriteFileError, Written, is_damaged, retrying, verifies, with_suffix, write_atomic};
 use crate::meta::{SaveMeta, SaveReason};
 
 /// World save extension.
@@ -191,7 +191,7 @@ pub fn delete(fs: &dyn SaveFs, path: &Path) -> io::Result<()> {
 
 /// The backup `bak` is worth more than an older state of the save at `path`.
 fn is_own_save(fs: &dyn SaveFs, path: &Path, bak: &Path) -> bool {
-    let kind = |p: &Path| fs.open(p).ok().and_then(|mut r| read_meta(&mut r, &Limits::default()).ok()).map(|(_, m)| m.reason);
+    let kind = |p: &Path| retrying(|| fs.open(p)).ok().and_then(|mut r| read_meta(&mut r, &Limits::default()).ok()).map(|(_, m)| m.reason);
     let older_state = kind(bak).is_some_and(|k| kind(path) == Some(k)) && verifies(fs, path);
     !older_state && !is_damaged(fs, bak, &Limits::default()).unwrap_or(false)
 }

@@ -180,7 +180,7 @@ fn is_locked(e: &io::Error) -> bool {
 }
 
 /// `op`, retried with backoff while its file is locked.
-fn retrying<T>(op: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn retrying<T>(op: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut wait = LOCK_BACKOFF;
     for _ in 1..LOCK_ATTEMPTS {
         match op() {
