@@ -31,6 +31,8 @@
 
 pub mod routes;
 #[cfg(test)]
+mod agents_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -42,18 +44,19 @@ use glam::{Quat, Vec2, Vec3, Vec3Swizzles};
 use mw_ai::pathgrid::{CellKey, PathGrids};
 use mw_world::{MwWorldSource, SourceOptions, ids};
 use serde::{Deserialize, Serialize};
-use sf_action::{CharacterParams, Origin, RuleSetBuilder};
+use sf_action::{CharacterParams, Origin, RuleSet, RuleSetBuilder};
 use sf_bake::{BakeError, Baker, Digest, PlanCx, ProductKey, RunCx, Step, StepStats};
 use sf_controller::steps::COLLISION_COOK;
 use sf_controller::{CollisionMesh, MoverParams};
 use sf_coords::WorldPos;
+use sf_nav::agents::{Agent, Agents, KIND};
 use sf_nav::{
     AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, AreaVolume, BuildConfig, DoorApproach,
-    MAX_CLASSES, NavDoorId, NavLinks, PolyFlags, RouteBuildRules, TileInput,
+    LinkRules, MAX_CLASSES, NavDoorId, NavLinks, PolyFlags, RouteBuildRules, TileInput,
 };
 use sf_nav_bake::links::{link_rules, links_enabled, traverse_envelope};
 use sf_nav_bake::{DoorVolume, NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource, route_build_rules};
-use sf_records::RecordDb;
+use sf_records::{RecordDb, RecordId};
 use sf_terrain::TileCoord;
 use sf_terrain::bake::{TILE_STEP, parse_tile_subject, tile_subject};
 use sf_tunables::Tunables;
@@ -88,54 +91,89 @@ const RULES_VERSION: u32 = 2;
 pub const REGION: u16 = 0; // tunables: const (an id the bake keys its products by)
 pub const REGION_ORIGIN: WorldPos = WorldPos::ORIGIN; // tunables: const (a coordinate frame)
 
+/// The agent the walkers use: `humanoid`'s number in the records.
 pub const HUMANOID: AgentClassId = AgentClassId(0);
-pub const LARGE: AgentClassId = AgentClassId(1);
 pub const GROUND: AreaId = AreaId(1);
 pub const DOOR: AreaId = AreaId(2);
 pub const WATER: AreaId = AreaId(3);
 
-/// The two agent classes (ai-adapter.md "Navigation"; NV0 calibration, nav.md "Tiles"), without links.
-pub fn classes() -> Vec<BuildConfig> {
-    // A slope the mover walks is a slope the navmesh keeps: many flights of stairs are 45 degree ramps (BG-407).
-    let max_slope_deg = MoverParams::default().max_slope_deg;
-    vec![
-        BuildConfig {
-            class: AgentClass {
-                id: HUMANOID,
-                radius: 0.3,
-                height: 1.8,
-                max_climb: 0.4,
-                max_slope_deg,
-                can_swim: true,
-                links: sf_nav::LinkRules::NONE,
-            },
-            cell_size: 0.15,
-            cell_height: 0.1,
-            tile_cells: 128,
-        },
-        BuildConfig {
-            class: AgentClass {
-                id: LARGE,
-                radius: 1.0,
-                height: 3.0,
-                max_climb: 0.6,
-                max_slope_deg,
-                can_swim: false,
-                links: sf_nav::LinkRules::NONE,
-            },
-            cell_size: 0.5,
-            cell_height: 0.2,
-            tile_cells: 64,
-        },
-    ]
+/// The game's own agents, for a run without records.
+const BASE_AGENTS: &str = "records/nav_agents.ron";
+
+/// The agents that walk (`sf.nav.agent`; ai-adapter.md "Navigation"): the loaded records', or the shipped file's without any
+/// loaded. A slope the mover walks is a slope the navmesh keeps: many flights of stairs are 45 degree ramps (BG-407).
+pub fn agents(db: Option<&RecordDb>) -> Agents {
+    let slope = MoverParams::default().max_slope_deg;
+    if let Some(db) = db {
+        return sf_nav::agents::agents(db, slope);
+    }
+    let mut db = RecordDb::new();
+    let failed = base_agents(&mut db);
+    let mut out = sf_nav::agents::agents(&db, slope);
+    out.refused.extend(failed.into_iter().map(|why| (RecordId::new(BASE_AGENTS), why)));
+    out
 }
 
-/// [`classes`], the humanoid's with the links its moves can cross (nav.md "Links"): the limits are those of the move rules in
-/// `vfs` (a mod's layer wins) on the humanoid body, the generator's settings `t`'s `ai.nav.link.*`. [`LARGE`] has no moves.
-///
-/// # Errors
-/// A move rule file is missing or does not load.
-pub fn linked_classes(vfs: &Vfs, t: &Tunables) -> Result<Vec<BuildConfig>, String> {
+/// Reads the shipped agents into `db`; what failed.
+fn base_agents(db: &mut RecordDb) -> Vec<String> {
+    if let Err(e) = sf_nav::agents::register_kinds(db) {
+        return vec![e.to_string()];
+    }
+    let source = db.add_source("mw", &[]);
+    let text = match mw_base::GAME.read(BASE_AGENTS) {
+        Ok(text) => text,
+        Err(e) => return vec![e.to_string()],
+    };
+    match sf_records::apply_record_file(db, source, &text, sf_records::RecordFormat::Ron) {
+        Ok(outcome) => outcome.errors.iter().map(ToString::to_string).collect(),
+        Err(e) => vec![e.to_string()],
+    }
+}
+
+/// What `agents`' tiles are built with: with `moves`, those that have moves get the links they can cross.
+pub fn build_configs(agents: &[Agent], moves: Option<&LinkMoves>) -> Vec<BuildConfig> {
+    let with_links = |a: &Agent| {
+        let mut build = a.build.clone();
+        if let Some(moves) = moves.filter(|_| a.links) {
+            build.class.links = moves.links_of(&build.class);
+        }
+        build
+    };
+    agents.iter().map(with_links).collect()
+}
+
+/// The shipped agents' [`build_configs`], without links.
+pub fn base_classes() -> Vec<BuildConfig> {
+    build_configs(&agents(None).list, None)
+}
+
+/// What an agent's links are found from (nav.md "Links").
+#[derive(Clone, Debug)]
+pub struct LinkMoves {
+    rules: RuleSet,
+    /// `ai.nav.link.*`: the generator's settings.
+    tunables: Tunables,
+}
+
+impl LinkMoves {
+    /// The move rules in `vfs` (a mod's layer wins) and the settings of `t`.
+    ///
+    /// # Errors
+    /// A move rule file is missing or does not load.
+    pub fn new(vfs: &Vfs, t: &Tunables) -> Result<Self, String> {
+        Ok(Self { rules: move_rules(vfs)?, tunables: t.clone() })
+    }
+
+    /// The links a body of `class`'s size can cross.
+    fn links_of(&self, class: &AgentClass) -> LinkRules {
+        let (height, radius) = (class.height, class.radius);
+        let body = CharacterParams { height, radius, ..CharacterParams::default() };
+        let mover = MoverParams { height, radius, ..MoverParams::default() };
+        link_rules(&self.tunables, traverse_envelope(&self.rules, &body, &mover, &self.tunables), GROUND)
+    }
+}
+
+fn move_rules(vfs: &Vfs) -> Result<RuleSet, String> {
     // A rule may name one of another file, so each file is judged with the lowest (the framework's) version of the other,
     // and a mod's that breaks the set is left out for the one below it.
     let paths = [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH];
@@ -166,21 +204,14 @@ pub fn linked_classes(vfs: &Vfs, t: &Tunables) -> Result<Vec<BuildConfig>, Strin
         }
         texts = set.unwrap_or(texts);
     }
-    let rules = build(&texts).map_err(|e| format!("move rules: {e}"))?;
-    let mut classes = classes();
-    for c in classes.iter_mut().filter(|c| c.class.id == HUMANOID) {
-        let (height, radius) = (c.class.height, c.class.radius);
-        let body = CharacterParams { height, radius, ..CharacterParams::default() };
-        let mover = MoverParams { height, radius, ..MoverParams::default() };
-        c.class.links = link_rules(t, traverse_envelope(&rules, &body, &mover, t), GROUND);
-    }
-    Ok(classes)
+    build(&texts).map_err(|e| format!("move rules: {e}"))
 }
 
-/// What the game's own navmesh bake builds with.
+/// What the game's own navmesh bake builds with, besides the records' agents.
 #[derive(Clone, Debug)]
 pub struct NavSetup {
-    pub classes: Vec<BuildConfig>,
+    /// `None`: no links.
+    pub moves: Option<LinkMoves>,
     pub routes: RouteBuildRules,
 }
 
@@ -188,10 +219,10 @@ impl NavSetup {
     /// From the files and the tunables: links only with `ai.nav.link.enabled`.
     ///
     /// # Errors
-    /// As [`linked_classes`].
+    /// As [`LinkMoves::new`].
     pub fn new(vfs: &Vfs, t: &Tunables) -> Result<Self, String> {
-        let classes = if links_enabled(t) { linked_classes(vfs, t)? } else { classes() };
-        Ok(Self { classes, routes: route_build_rules(t) })
+        let moves = links_enabled(t).then(|| LinkMoves::new(vfs, t)).transpose()?;
+        Ok(Self { moves, routes: route_build_rules(t) })
     }
 }
 
@@ -905,10 +936,10 @@ impl NavGeometrySource for MwNavSource {
     }
 }
 
-/// One class's share of the bake.
+/// One agent's share of the bake.
 #[derive(Clone, Debug, Default)]
 pub struct ClassReport {
-    pub name: &'static str,
+    pub name: String,
     pub tiles: usize,
     pub stats: StepStats,
     pub wall: Duration,
@@ -969,7 +1000,7 @@ impl std::fmt::Display for NavReport {
 }
 
 fn swim_height_scale(db: &RecordDb) -> f32 {
-    match db.get::<GameSetting>(&sf_records::RecordId::new("fSwimHeightScale")).map(|g| &g.value) {
+    match db.get::<GameSetting>(&RecordId::new("fSwimHeightScale")).map(|g| &g.value) {
         Some(GameSettingValue::Float(v)) => *v,
         _ => DEFAULT_SWIM_HEIGHT_SCALE,
     }
@@ -1045,11 +1076,19 @@ pub fn nav_world(baker: &Baker, db: &RecordDb, models: &[String]) -> NavWorld {
 }
 
 /// The bake's navmesh pass: after the collision cook and the terrain (their products are this
-/// session's, so tile reads hit). Bakes links, then each class, timed per class.
+/// session's, so tile reads hit). Bakes links, then the tiles of each agent in `db`'s records, timed per agent. An
+/// agent's record that can't be used is a failure of its own name; the others bake.
 pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavSetup) -> NavReport {
     let started = Instant::now();
-    let mut report = NavReport::default();
     let world = Arc::new(nav_world(baker, db, models));
+    let mut report = bake_nav_of(baker, db, world, setup, started);
+    report.elapsed = started.elapsed();
+    report
+}
+
+/// [`bake_nav`] over a `world` already read, since `started`.
+fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: NavSetup, started: Instant) -> NavReport {
+    let mut report = NavReport::default();
     let worldspaces = world.worldspaces();
     report.worldspaces = worldspaces.len();
     report.doors = world.spaces.values().flat_map(|s| s.cells.values()).flat_map(|c| &c.doors).map(|o| o.id).collect::<BTreeSet<_>>().len();
@@ -1057,14 +1096,22 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavS
     report.world = world.clone();
     let source = Arc::new(MwNavSource::new(world));
     source.register(baker);
-    let backend = match sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(setup.classes.clone())) {
+    let agents = agents(Some(db));
+    let refused = agents.refused.iter().map(|(id, why)| (ProductKey::new(KIND, id.as_str()), Arc::new(BakeError::Other(why.clone()))));
+    report.failures.extend(refused);
+    if agents.list.is_empty() {
+        let why = format!("no walking agent, so no navmesh: the records need one of kind {KIND}");
+        report.failures.push((ProductKey::new(KIND, ""), Arc::new(BakeError::Other(why))));
+    }
+    let classes = build_configs(&agents.list, setup.moves.as_ref());
+    let backend = match sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes.clone())) {
         Ok(b) => b,
         Err(e) => {
             report.failures.push((ProductKey::new(sf_nav_bake::TILES, ""), Arc::new(BakeError::Other(e.to_string()))));
             return report;
         }
     };
-    let cfg = NavBakeConfig { classes: setup.classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    let cfg = NavBakeConfig { classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
     let bake = match NavBake::new(source.clone(), Arc::new(backend), cfg) {
         Ok(b) => b,
         Err(e) => {
@@ -1076,8 +1123,8 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavS
     report.prepare = started.elapsed();
     let links: Vec<ProductKey> = worldspaces.iter().map(|ws| ProductKey::new(sf_nav_bake::LINKS, ws.as_str())).collect();
     report.failures.extend(baker.bake(&links).failures().map(|(k, e)| (k.clone(), e.clone())));
-    for (class, name) in [(HUMANOID, "humanoid"), (LARGE, "large")] {
-        let keys = bake.class_products(&worldspaces, class);
+    for Agent { name, build, .. } in agents.list {
+        let keys = bake.class_products(&worldspaces, build.class.id);
         let before = baker.step_stats().get(sf_nav_bake::TILES).copied().unwrap_or_default();
         let t = Instant::now();
         let r = baker.bake(&keys);
@@ -1099,6 +1146,5 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavS
     report.geometry = source.geometry_stats();
     source.release_geometry();
     report.routes = routes::bake_routes(baker, db, setup.routes);
-    report.elapsed = started.elapsed();
     report
 }

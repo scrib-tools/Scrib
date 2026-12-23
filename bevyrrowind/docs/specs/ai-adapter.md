@@ -42,10 +42,11 @@ ported code cites file + commit in its module docs, gets a `superfargoth/THIRD_P
 Rewritten for the nav lane roadmap (`../../../docs/roadmaps/nav.md`, NV0d 2026-11-26); the earlier text and the NV4b
 as-built paragraph are in [archive/ai-adapter-history.md](archive/ai-adapter-history.md).
 
-- **Agent classes** (`sf.nav.agent` records from `mw_ai::nav`): `humanoid` (radius and height from the human capsule
-  at race scale 1.0; small creatures use it too) and `large` (creature collision bounds above a size threshold). **Two
-  classes, no `small`** (decisions (a)): no vanilla passage admits only small creatures, and a small class would cost
-  ~4× the humanoid bake. MA1 prints the creature-radius histogram per class (a revisit trigger). OpenMW bakes one mesh
+- **Agent classes** (`sf.nav.agent` records, `bevyrrowind/base/records/nav_agents.ron`; nav.md "Data model"): `humanoid`
+  only (radius and height from the human capsule at race scale 1.0; every creature uses it too). One more is one more
+  record and a bake. A `large` one (creature collision bounds above a size threshold) was baked until 2026-12-23 and no
+  actor used it: it comes back as a record when one does. **No `small`** (decisions (a)): no vanilla passage admits only
+  small creatures, and a small class would cost ~4× the humanoid bake. MA1 prints the creature-radius histogram per class (a revisit trigger). OpenMW bakes one mesh
   per agent bounds (`components/detournavigator/navigator.hpp`).
 - **Areas** (`sf.nav.area`), from OpenMW's `areatype.hpp` (ground, water, door, pathgrid) plus ours: `ground` 1,
   `water` (cost per actor profile, below), `door` 2 (OpenMW's door cost; door leaves excluded from the bake geometry,

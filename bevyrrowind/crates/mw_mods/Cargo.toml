@@ -48,6 +48,8 @@ sf_mods.workspace = true
 sf_map.workspace = true
 sf_map_bake.workspace = true
 mw_world.workspace = true
+# `sf.nav.agent`; already in the graph through `sf_ai`.
+sf_nav.workspace = true
 sf_records.workspace = true
 # The `mw.brewing` kind (Bevy-free).
 mw_crafting.workspace = true

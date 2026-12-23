@@ -14,8 +14,8 @@ Sources: `../research/npc-ai-2026-11-08.md` §4, §5.2-5.3, §7.4 (approved); `.
 
 <!-- agent-summary -->
 > **Agent summary (2026-11-26).** Draft; NV1-NV4c, NV6-NV8, NV11a-d1, NV12a built ("Build plan"). Recast/Detour
-> navmesh per worldspace, ground class and nav region, baked once by `sf_bake` (`nav.tiles`); two ground classes
-> (humanoid, large). Fliers use a clearance height field, swimmers a water-body volume ("Volumes", NV13). Doorways are
+> navmesh per worldspace, ground class and nav region, baked once by `sf_bake` (`nav.tiles`); the ground
+> classes are the game's records (`sf.nav.agent`). Fliers use a clearance height field, swimmers a water-body volume ("Volumes", NV13). Doorways are
 > baked door polygons switched by area/flags; a tile whose walkable ground changed, or a missing one, is rebuilt by the
 > bake's own step on a worker, off the frame, cached ("Runtime rebuild", NV10). Tiles stream with a fixed nav ring
 > around gameplay anchors. Routing: worldspace graph (door links) → per-space route graph (NV12) → Detour over resident
@@ -89,10 +89,15 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
 { ws, class, region, x, z }`, `OffMeshLink` ("Links"), `NavPoint { loc, poly }`. Serde except the backend-opaque `PolyRef` /
 `TileRef`, which never leave memory.
 
-- **Agent classes**: content data, one navmesh per (worldspace, class); Morrowind bakes **two**, `humanoid` (small
-  creatures too) and `large` (adapter). Voxel cost scales with `1 / cs²` and `cs ≈ radius / 2`, so a large class costs
-  ~10 % of the humanoid bake and a small one ~4×: no `small` class (decisions (a)). A class's tiles are resident only
-  around anchors whose simulated set holds an actor of that class (humanoid always). NV4 prints time and MiB per class.
+- **Agent classes**: content data, one navmesh per (worldspace, class). As built (`sf_nav::agents`): one `sf.nav.agent`
+  record per agent, its id the name: `class` (its number, `0..8`, part of the tile keys), `radius`, `height`,
+  `max_climb`, `max_slope_deg` (left out: the mover's), `can_swim`, `links` (has the moves for them), `cell_size`,
+  `cell_height`, `tile_cells`. A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
+  record that fails it, or uses a number an earlier one has, is refused by name (a failure in the bake's report, a warning
+  in the game) and the others stand; no agent at all is a named failure too. Voxel cost scales with `1 / cs²` and
+  `cs ≈ radius / 2`: a 1 m radius costs ~10 % of a 0.3 m one, a small one ~4×. The ring keeps every agent's tiles
+  resident around the anchor. Planned: only where the simulated set holds an actor of that class. NV4 prints time and
+  MiB per class.
 - **Area types**: per-polygon ids from the bake (ground, water, door, path, hazard) or set at runtime (closed door),
   a cost per agent class, flags for filters (swimmers, avoid-hazard). The adapter's table names them, not the framework.
 - **Nav regions**: meshes split into regions of at most `region_size` (16 km: f32 precision, poly-ref bits), each a
@@ -100,7 +105,7 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
   region (NV0 verifies). Corridors hand over there. NV2: one Detour mesh per
   (worldspace, class, region), origin set with `RecastBackend::set_region_origin`.
 - **Tiles** (bake product): one blob per `TileKey`, backend format, LZ4. NV0 calibrates: humanoid cs 0.15 m, ch 0.1 m,
-  128 voxels per side (19.2 m); `large` cs ≈ 0.5 m (`cs ≈ radius / 2`).
+  128 voxels per side (19.2 m); a 1 m radius cs ≈ 0.5 m (`cs ≈ radius / 2`).
 - **Off-mesh links**: kinds, sources, traversal and auto generation in "Links".
 - **Route graph** (bake, per worldspace, class mask per edge; replaces the HPA* "coarse graph", NV12): junctions,
   anchors and door approach nodes, polyline edges with walk-metre costs. ≤ 1.5 MiB Vvardenfell; always resident.
@@ -170,8 +175,8 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   without the bake. Re-bake granularity is the adapter's read granularity: a moved wall re-bakes the tiles whose
   reads (e.g. a cell's placement list) changed. Finer early cutoff (a stored per-tile input product) was rejected: it
   would store the triangle soup, ~3× the navmesh on disk.
-- **Gate**: a cold bake of every navmesh for the first pack, both classes, stays within the "few minutes" rule on the
-  High reference; measured in NV4; over it, coarsen exterior humanoid tiles (`large` is cheap).
+- **Gate**: a cold bake of every navmesh for the first pack, every agent, stays within the "few minutes" rule on the
+  High reference; measured in NV4; over it, coarsen exterior humanoid tiles.
 
 ## Runtime rebuild (not a bake; NV10, roadmap decision 7)
 
@@ -431,7 +436,7 @@ classes, our own choice for memory.
   waypoint whose segment (cell DDA) stays above floor + clearance.
 - **Swim query** (NV13c): cells in the extent with `surface - bed ≥ height + ai.nav.water.margin_m` (deeper than the
   body), same A* and shortcuts; waypoints clamped into `[bed + r, surface - r]`; a goal out of the water = `Partial` at
-  the nearest band cell. Field tiles stream on demand like `large`, within `ai.nav.field.ring_m`; `nav.draw field|water`.
+  the nearest band cell. Field tiles stream on demand, within `ai.nav.field.ring_m`; `nav.draw field|water`.
 - **Tunables** (Guess): `ai.nav.field.cell_m` 2 m (0.5-8, bake), `ai.nav.field.ring_m` 512 m (128-2048),
   `ai.nav.flight.climb_cost` 2 ratio (1-10), `ai.nav.flight.coarse_mips` 3 count (1-5; HZD plans at mip 3), `ai.nav.flight.max_iterations` 1024 count (128-8192; HZD), `ai.nav.water.default_depth_m`
   30 m (2-500), `ai.nav.water.margin_m` 0.5 m (0-5), `ai.nav.levitate.land_search_m` 4 m (0.5-20).
@@ -490,7 +495,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
 - **Limits** (`sf_nav_bake::links::traverse_envelope`): the height bands of the grounded mantle and vault moves in the rule
   files, `ContextParams` for vault depth and run-out, the fall under the hardest landing band less
   `ai.nav.link.drop_margin`, a running jump's reach less a body and `ai.nav.link.jump_margin`. The 1.8 m humanoid: mantle
-  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. The large class has no moves, so no links.
+  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. An agent whose record says `links: false` has none.
 - **Switch**: `ai.nav.link.enabled` (off) is the world bake's; synthetic levels always have links.
 - **Cost**, synthetic town, 19.2 m tiles at 0.15 m: 6.4 ms a tile without, 9.5 ms with; 162 links (most 238), +25 KB.
 - **Not done**: a vault onto

@@ -39,6 +39,7 @@
 //! (NV10). The navmesh-rs
 //! backend is `sf_nav_recast` (NV2).
 
+pub mod agents;
 pub mod backend;
 pub mod baked;
 pub mod corridor;

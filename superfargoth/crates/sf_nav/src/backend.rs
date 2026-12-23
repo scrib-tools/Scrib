@@ -136,16 +136,44 @@ impl BuildConfig {
         self.border() + cross + 4.0 * (self.class.radius + 2.0 * self.cell_size)
     }
 
+    /// Whether tiles can be built with this at all: the voxels, and the agent's own measures.
+    ///
+    /// # Errors
+    /// [`NavError::InvalidConfig`] names what is out of range.
     pub fn validate(&self) -> Result<(), NavError> {
-        if !(self.cell_size > 0.0 && self.cell_height > 0.0 && self.tile_cells > 0) {
+        let positive = |v: f32| v.is_finite() && v > 0.0;
+        if !(positive(self.cell_size) && positive(self.cell_height) && self.tile_cells > 0) {
             return Err(NavError::InvalidConfig(format!(
                 "cell size {} m, cell height {} m, {} cells per tile",
                 self.cell_size, self.cell_height, self.tile_cells
             )));
         }
+        let c = &self.class;
+        let not_negative = |v: f32| v.is_finite() && v >= 0.0;
+        if !(not_negative(c.radius)
+            && positive(c.height)
+            && not_negative(c.max_climb)
+            && (0.0..90.0).contains(&c.max_slope_deg))
+        {
+            return Err(NavError::InvalidConfig(format!(
+                "agent class {}: radius {} m, height {} m, climb {} m or slope {} degrees out of range",
+                c.id.0, c.radius, c.height, c.max_climb, c.max_slope_deg
+            )));
+        }
+        // In f32 first: `border_cells` can't count past its own type.
+        let side = f32::from(self.tile_cells) + 2.0 * ((c.radius / self.cell_size).ceil() + 3.0);
+        if side > MAX_SIDE_CELLS {
+            return Err(NavError::InvalidConfig(format!(
+                "agent class {}: a tile with its border is {side} cells wide, over {MAX_SIDE_CELLS}",
+                c.id.0
+            )));
+        }
         Ok(())
     }
 }
+
+/// Cells across a tile and both its borders, at most: Recast counts them in 16 bits.
+const MAX_SIDE_CELLS: f32 = 65535.0; // tunables: const (a 16-bit count)
 
 /// One resident tile, for stats and debug draw ([`NavBackend::tile_summaries`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
