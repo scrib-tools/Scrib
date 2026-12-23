@@ -1,0 +1,47 @@
+# The journal as a book in the hands
+
+Status: **design, 2026-12-23; nothing built.** Replaces only where the journal is drawn. Same parts as the map: held prop, page image, pointer, reading camera, page light, interruptions. Unless marked "owner", every choice is **(decided by the agents, owner to confirm)**.
+
+## Industry comparison
+
+Source code read on GitHub; the game sites tried were blocked. Nothing opened shows a quest book held in the hands with time running: as with the map, that is our design.
+
+- **Morrowind** (OpenMW's rebuild): two facing pages, opened at the last ones. The quest list is an overlay with active and all; choosing a quest swaps in that quest's own pages. Pad: X quests, Y topics, B back. [journalwindow.cpp](https://raw.githubusercontent.com/OpenMW/openmw/master/apps/openmw/mwgui/journalwindow.cpp)
+- **Arx Fatalis** (Arx Libertatis): one book holds stats, spells, map and quests; the quest text opens at its last page. [Book.cpp](https://raw.githubusercontent.com/arx/ArxLibertatis/master/src/gui/book/Book.cpp)
+- **Daggerfall** (Daggerfall Unity): clicking an active quest offers to open the travel map at the last place it names. [DaggerfallQuestJournalWindow.cs](https://raw.githubusercontent.com/Interkarma/daggerfall-unity/master/Assets/Scripts/Game/UserInterfaceWindows/DaggerfallQuestJournalWindow.cs)
+- **Skyrim** (reverse-engineered header): books and notes share one menu, with an animation graph; it is flagged as pausing the game. [BookMenu.h](https://raw.githubusercontent.com/Ryan-rsm-McKenzie/CommonLibSSE/master/include/RE/B/BookMenu.h)
+- **The Dark Mod** (VR fork's source): a shown text immobilises the player; Use closes it. [Player.cpp](https://raw.githubusercontent.com/fholger/thedarkmodvr/master/game/Player.cpp)
+
+Taken: open at the newest page, a quest has its own pages, one host for books and notes, the reader stands still. Not taken: the pause.
+
+## Design
+
+1. **The object.** An open book, one palm under each half, placed by a use record. It opens straight to reading, like the map. No clip: idle plus hand IK.
+2. **Pages.** Two facing pages. The diary fills both and opens at the newest entry. Three ribbons on the outer edge: Journal, Quests, Topics. Page numbers at the foot. Nothing floats beside the book.
+3. **Finding a quest.** The Quests ribbon turns the left page into the list (active, finished, all; new and followed ones marked as today). The right page shows the chosen quest. Topics work the same way, with the letters above the list. No search field.
+4. **Following.** "Follow" / "Stop following" stands at the foot of the page showing the quest, only when it can be followed. It sends today's request; the HUD line and map do the rest.
+5. **Turning.** The page corners, or the tab actions. First version: the pages change at once, with a paper sound. A turning leaf comes later, only if the owner misses it; it needs a second page image.
+6. **Readable text.** The page has a fixed logical size and the image only changes its resolution, so distance and window size move no line breaks. If body text in reading would be smaller than `journal.hand.min_text_px`, the camera frames one page at a time and the list is a page of its own. Larger text means more pages, never smaller print. The plain screen stays as the accessibility setting.
+7. **Night.** The map's page light and `min_page_luminance`.
+8. **Gamepad.** Shoulders turn pages, X switches the list, D-pad moves between rows and buttons, A chooses, the left stick moves the pointer, B closes. All are existing actions except the pointer, which the map brings.
+9. **Time runs on**, as the owner decided for the map: a paused world would also freeze the hands and the camera. The plain screen keeps its pause.
+10. **Interruptions.** A hit, a fall, water, a jump or drawing a weapon closes the book at once. A step with the movement keys closes it; on the pad the stick belongs to the page, so B comes first. Reopening starts at the newest page; "new" marks clear only on pages left by turning, as now.
+11. **Books and notes of the world.** The same host with the existing reader: a book is two pages, a scroll or note one sheet. A book read where it lies is hidden while held and is back in its place on closing; Take, theft and the skill a book teaches are unchanged. Time runs for these too.
+12. **Data, not code.** Model, grips, ribbon places, page size, sounds, light and framing are records. The engine knows "a held page surface", not "journal".
+
+## One logic
+
+`JournalScreen`, its paginator, `JournalSource`, `JournalIntent` and `TrackAsked` stay the only ones. `JournalUi` gains a layout choice (window or book) that places the same nodes. With the list open the view-model shows one page per spread, otherwise two (`set_pages_per_spread`). The in-hand screen is a second screen record without `pause`.
+
+## Tunables (all `Guess`)
+
+`journal.hand.enabled` off, `journal.hand.min_text_px` 18. The rest are the map's.
+
+## Reuse check
+
+Page surface, pointer, camera, light and interruptions: from the map slices. Pagination: ours, exists. Nothing new from crates.
+
+## For the owner
+
+- The journal has no gamepad button today, only J. Which one, or an entry in the pause menu?
+- Should world books also stop pausing? A long book in a dangerous place becomes a risk.
