@@ -24,5 +24,5 @@ Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does n
   pending, or a source has `Every`. The readers' cursors must not fall behind while the systems are off (messages live two updates).
   `publish_requests` and `publish` need one too: nothing pending.
 - [x] **`mw_environment_bevy` `attach_corpses`** builds pontoon parameters each tick; `attach` and `attach_corpses` can wait for a wake or a ragdoll.
-- [ ] **`Update`** (read since: `PERF-UPDATE.md`): `sf_audio_bevy` (about 20 systems), `mw_saves_bevy` (`menu::*`, `death::*`: closed screens, one condition per set), `sf_weather_bevy` (`update_map`,
+- [x] **`Update`** (done as `PERF-UPDATE.md` says; not done there: footsteps as required components, and `evaluate`/`update_map` less often, which changes the look). As it was: `sf_audio_bevy` (about 20 systems), `mw_saves_bevy` (`menu::*`, `death::*`: closed screens, one condition per set), `sf_weather_bevy` (`update_map`,
   `evaluate`, `lightning::draw_bolts`: nothing without a storm), `mw_audio_bevy`. Not read yet. Shares: `update.txt` on `claude/orders`.
