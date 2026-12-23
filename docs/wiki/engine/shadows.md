@@ -156,7 +156,9 @@ Everything else is unshadowed.
   over the Live Atlas for all `NoIndirectDrawing` mover-only faces (using `fs_blit` with exact `guard_ratio` remapping when
   Static/Live tile sizes differ, or 1:1 `textureLoad` when equal, before drawing movers; faces with `GpuBatchedMesh3d`
   movers stay on the indirect path). Phase wipes also invalidate `LightKeyCache` so `queue_shadows` re-queues all casters,
-  and non-draw frames preserve their view's previous direct/indirect mode. Interleaved A/B `shadow_a3_atlas`
+  and non-draw frames preserve their view's previous direct/indirect mode. Faces drawn from clear (static captures, and
+  moving lamps with batches) share one compute and one render pass per atlas (`shadow.lamp.atlas.merge_passes`, 2026-12-23;
+  off = a pair per face, about 0.23 ms of encoding each). Interleaved A/B `shadow_a3_atlas`
   (2560x1440 DLSS Quality): `atlas8` −0.84 ms walk / −0.53 ms census; `atlas48` (19–24 shadowed lamps simultaneously)
   −0.76 ms walk / −0.32 ms census (all 4 comparisons `faster`, U=0.0; p99 −1.9 to −3.5 ms).
   **Mover draws** (`sf_sky::lamp_cache::draw_movers`, `lamp_cache.rs`): a lamp with a mover within
