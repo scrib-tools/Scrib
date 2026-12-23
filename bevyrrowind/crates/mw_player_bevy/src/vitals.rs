@@ -90,15 +90,20 @@ fn depleted_below(table: &StatTable, pool: StatIdx) -> f32 {
     }
 }
 
+/// Health as combat sees it: 0 below the pool's `depleted_below`.
+#[must_use]
+pub(crate) fn health_of(s: &SheetRead<'_>, health: StatIdx) -> Pool {
+    let max = s.max(health).max(0.0);
+    let cur = s.current(health);
+    Pool { cur: if cur < depleted_below(s.table(), health) { 0.0 } else { cur.min(max) }, max }
+}
+
 /// The combat vitals of a sheet (module docs, "Refresh"); `poise` is combat's own.
 #[must_use]
 pub fn vitals_of(s: &SheetRead<'_>, (health, fatigue): (StatIdx, StatIdx), poise: Option<Pool>) -> Vitals {
-    let max = s.max(health).max(0.0);
-    let cur = s.current(health);
-    let cur = if cur < depleted_below(s.table(), health) { 0.0 } else { cur.min(max) };
     let stamina_max = mw_combat::stamina_from_fatigue(s.max(fatigue));
     let stamina = mw_combat::stamina_from_fatigue(s.current(fatigue)).min(stamina_max);
-    Vitals { health: Pool { cur, max }, stamina: Pool { cur: stamina, max: stamina_max }, poise }
+    Vitals { health: health_of(s, health), stamina: Pool { cur: stamina, max: stamina_max }, poise }
 }
 
 /// A poise pool with a new maximum: full the first time, else the current value up to it (C3a-mw).

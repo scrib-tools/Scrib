@@ -81,7 +81,7 @@ Bevy evaluates a set's condition once, just before the set's first system. `run_
 7. **Done**, in two commits. `write_reach`, `refill`, `prime_knockdown`, `prime_lethal` and `land_knockdown` rest too: their conditions name everything they look at, and the two primes run once more after disarming. `opt_in` and `promote` still run. P: fighter, dummy and hit sets. BENCH: fixed step with nobody fighting.
 8. **Done**, a condition per system instead of one per set: the two `restore` have no common order after the fixed-tick writers of `IndexChange`. I: index, furniture and pending-use sets; log systems merged. BENCH: fixed step and Update with nothing used.
 9. **Done**, in two commits (`drive_hud` without a `Local` copy of the bars: the view holds their numbers; `refresh_vitals` reads all sheets once more when one came or went). P: `drive_hud`, then `refresh_vitals`. BENCH: HUD with nothing changing; stats of bystanders.
-10. P: `opt_in` spread, behind a switch that is off.
+10. **Done** without the spread: `opt_in` asks the cheap parts first and then the health alone, one read for a walker that may cross (every `Stats` counts as changed each tick, `sf_stats_bevy` `tick_sheets`).
 
 Each message carries the section 1 counts before and after.
 
