@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, night of 22 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
 <h1>Scrib, night of 22 to 23 December 2026</h1>
-<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script plays it with keys and mouse, twice in a row, also with a normal character of 45 health. The frame rate on that route is not measured. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
+<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Its last run (12:37, batch 5) was paid, then failed at saving; it is not replayed on the version you have now. No frame rate there. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in, one run each. Your targets are in brackets.</p>
 <table>
@@ -11,7 +11,7 @@
 <tr><td>Balmora, standing, High</td><td>17.1 ms, 58 fps (16.7: missed)</td><td>18.9 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>13.9 ms, 72 fps (11.1: missed)</td><td>15.7 ms (13.3: missed)</td></tr>
 </table>
-<p>23 December, batch 7, not on the main version yet. Medium walking: 18:16 to 18:22, version 0fb8389f0. The other three: 16:42 to 16:55, version f2799410d.</p>
+<p>23 December, before ten more lanes went into batch 7: the version you play has no frame number yet. Medium walking: 18:16 to 18:22, version 0fb8389f0. The other three: 16:42 to 16:55, version f2799410d.</p>
 <p>Medium's walk stutters less: 1 to 7 frames over 25 ms in 65 seconds (seven runs), against 9 to 15 before; the cause is not proven. Its typical frame is only 0.1 ms better than last night. The main thread (11.9 ms), the drawing thread (11.2) and the graphics card (10.2) each take about the whole target, so Medium's target will likely not be met by the 25th; High's can be.</p>
 <p>What got faster: rivers and lakes are no longer recomputed on every frame (High at 1920x1080: 26.7 to 13.3 ms), and finding what the sun and the cameras see takes 0.3 ms less. Two further changes to lamp shadows gained nothing. High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Three changes are faster but may change the picture, so they are off until you have looked: NVIDIA's lighter upscaling network on Medium (0.7 ms), and on High sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
@@ -99,5 +99,5 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>Nothing was refused. The main version has six batches. The seventh is built and waits for its automatic tests and for one look at breaking crates in the game.</p>
+<p>Nothing was refused. The main version has six batches. The seventh is built and waits for its tests, a look at breaking crates, a frame number and a replay of the first job and the cave.</p>
 </body></html>
