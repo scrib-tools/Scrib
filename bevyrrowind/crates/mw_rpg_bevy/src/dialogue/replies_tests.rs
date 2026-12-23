@@ -55,6 +55,11 @@ fn see(
 /// The host (barks + replies) with two guards of record `guard`, 3 m and 4 m from the player's
 /// body, registered in Seyda Neen. One `tick` = one fixed tick.
 fn app(db: Arc<RecordDb>, guard: &str) -> (App, [(Entity, ActorKey); 2]) {
+    app_with(db, guard, |_| {})
+}
+
+/// [`app`] with more in it before its first update.
+fn app_with(db: Arc<RecordDb>, guard: &str, extra: impl FnOnce(&mut App)) -> (App, [(Entity, ActorKey); 2]) {
     let mut rpg = Rpg::new_at(db, 60.0).expect("replies.ron loads into the rule DB");
     let mut app = App::new();
     app.add_plugins(TimePlugin)
@@ -73,6 +78,7 @@ fn app(db: Arc<RecordDb>, guard: &str) -> (App, [(Entity, ActorKey); 2]) {
     });
     app.world_mut().spawn((PlayerBody, Transform::default(), GlobalTransform::default()));
     app.init_resource::<Toasts>().init_resource::<Seen>().insert_resource(rpg).add_systems(Update, see);
+    extra(&mut app);
     tick(&mut app);
     (app, guards)
 }
@@ -214,6 +220,61 @@ fn an_ignored_offer_comes_back_with_the_next_greeting() {
     hello(&mut app, guard);
     assert_eq!(greetings(&app), before + 1, "he still greets");
     assert!(app.world().resource::<ReplyOffers>().is_empty(), "answered: the attach rule's cooldown holds them");
+}
+
+/// A reply picked with the D-pad ends there: while the button stays down after the list closed, no action of play hears it
+/// (D-pad down draws the weapon). The next press is play's again. The real reply keys beside the player's real controls.
+#[test]
+fn a_reply_picked_on_the_d_pad_does_not_draw_the_weapon() {
+    use bevy::input::gamepad::{Gamepad, GamepadButton::DPadDown};
+    use bevy_enhanced_input::prelude::*;
+    use mw_player_bevy::combat::ReadyWeaponAction;
+    use sf_action_bevy::PlayerControls;
+    use sf_ui::{ActionRef, Device};
+
+    #[derive(Resource, Default)]
+    struct Heard(Vec<bool>);
+    type InPlay<'w> = (&'w ActionEvents, Has<Action<ReadyWeaponAction>>);
+    fn hear(actions: Query<InPlay, With<ActionOf<PlayerControls>>>, mut heard: ResMut<Heard>) {
+        heard.0.extend(actions.iter().filter(|(e, _)| e.contains(ActionEvents::START)).map(|(_, ready)| ready));
+    }
+    let (mut app, [(guard, _), _]) = app_with(Arc::new(synthetic()), "dq_guard", |app| {
+        let mut keymap = mw_controls_bevy::keymap();
+        super::register(&mut keymap);
+        // The guard's list has three rows; the fourth's button goes to the first.
+        for (row, input) in [(0, "pad:DPadDown"), (3, "pad:DPadLeft")] {
+            keymap.set(&ActionRef::new(super::CONTEXT, sf_rpg_ui::REPLY_ACTIONS[row]), Device::Gamepad, &[input]).unwrap();
+        }
+        app.add_plugins((bevy::input::InputPlugin, EnhancedInputPlugin))
+            .add_input_context::<PlayerControls>()
+            .init_resource::<Heard>()
+            .add_systems(Update, hear)
+            .insert_resource(sf_ui_bevy::UiKeymap(keymap.clone()));
+        super::add_input(app);
+        app.finish();
+        let body = app.world_mut().query_filtered::<Entity, With<PlayerBody>>().single(app.world()).unwrap();
+        app.world_mut().entity_mut(body).insert(PlayerControls);
+        mw_player_bevy::spawn_controls(&mut app.world_mut().commands(), &keymap, body);
+        app.world_mut().flush();
+    });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let hold = |app: &mut App, down: bool| {
+        let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+        if down { pad.digital_mut().press(DPadDown) } else { pad.digital_mut().release(DPadDown) }
+        pad.analog_mut().set(DPadDown, f32::from(u8::from(down)));
+        (0..20).for_each(|_| tick(app));
+    };
+    hello(&mut app, guard);
+    tick(&mut app);
+    hold(&mut app, true);
+    let end = app.world().resource::<Seen>().resolved.last().map(|r| r.end.clone());
+    assert!(matches!(end, Some(ReplyEnd::Picked(_))), "the pad picked: {end:?}");
+    assert!(app.world().resource::<ReplyOffers>().is_empty(), "the list closed under the held button");
+    assert!(app.world().resource::<Heard>().0.is_empty(), "held after the list closed");
+    hold(&mut app, false);
+    assert!(app.world().resource::<Heard>().0.is_empty(), "let go");
+    hold(&mut app, true);
+    assert_eq!(app.world().resource::<Heard>().0, [true], "a new press draws");
 }
 
 /// BG-377: the replies go on the tick the speaker attacks, a key pressed on it answers nothing, and he offers none while he

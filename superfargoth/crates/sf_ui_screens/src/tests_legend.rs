@@ -292,35 +292,38 @@ fn a_message_box_names_its_way_out() {
     assert!(bar > under, "over the box's backdrop");
 }
 
+/// A stock screen: its name, whether its Back does something (else the app gives it), how to open it from a made-up model.
+pub(super) type Stock = (&'static str, bool, fn(&mut Ui));
+
+pub(super) const STOCK: &[Stock] = &[
+    ("pause", true, |ui| _ = ui.open("pause", PauseMenuScreen::new(PauseMenuModel::default()))),
+    // Its Back is the app's to give; the demo gives none.
+    ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()))),
+    ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
+    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
+    ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
+    ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
+    ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),
+    ("saves", true, |ui| _ = ui.open("saveload", saveload_model())),
+    ("options", true, |ui| _ = ui.open("options", OptionsScreen::new(OptionsModel::from_settings(&demo::registry(), None, None)))),
+    ("key bindings", true, |ui| _ = open_keybinds(ui)),
+    ("journal", true, |ui| _ = open_journal(ui)),
+    ("letter", true, |ui| open_scroll(ui, 60, true)),
+    ("dialogue", true, |ui| _ = open_dialogue(ui)),
+    ("inventory", true, |ui| _ = open_inventory(ui, 12)),
+    ("container", true, |ui| _ = ui.open("container", demo::DemoContainer::default().screen(&DemoInventory::new(12)))),
+    ("trade", true, |ui| _ = ui.open("container", trade_screen())),
+    ("services", true, |ui| _ = ui.open("container", list_screen())),
+    ("crafting", true, |ui| _ = ui.open("lockpick", CraftScreen::new(tests_craft::model(&[1, 2], 2)))),
+    ("composing", true, |ui| _ = ui.open("lockpick", ComposeScreen::new(tests_compose::model(1, None)))),
+    ("lock", true, |ui| _ = ui.open("lockpick", SweetSpotScreen::default())),
+    ("map", true, |ui| _ = ui.open("lockpick", tests_map::screen())),
+];
+
 /// Every stock screen, opened from made-up models, says something, and Back where Back does something.
 #[test]
 fn every_stock_screen_names_its_buttons() {
-    type Open = fn(&mut Ui);
-    let stock: &[(&str, bool, Open)] = &[
-        ("pause", true, |ui| _ = ui.open("pause", PauseMenuScreen::new(PauseMenuModel::default()))),
-        // Its Back is the app's to give; the demo gives none.
-        ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()))),
-        ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
-        ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
-        ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
-        ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
-        ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),
-        ("saves", true, |ui| _ = ui.open("saveload", saveload_model())),
-        ("options", true, |ui| _ = ui.open("options", OptionsScreen::new(OptionsModel::from_settings(&demo::registry(), None, None)))),
-        ("key bindings", true, |ui| _ = open_keybinds(ui)),
-        ("journal", true, |ui| _ = open_journal(ui)),
-        ("letter", true, |ui| open_scroll(ui, 60, true)),
-        ("dialogue", true, |ui| _ = open_dialogue(ui)),
-        ("inventory", true, |ui| _ = open_inventory(ui, 12)),
-        ("container", true, |ui| _ = ui.open("container", demo::DemoContainer::default().screen(&DemoInventory::new(12)))),
-        ("trade", true, |ui| _ = ui.open("container", trade_screen())),
-        ("services", true, |ui| _ = ui.open("container", list_screen())),
-        ("crafting", true, |ui| _ = ui.open("lockpick", CraftScreen::new(tests_craft::model(&[1, 2], 2)))),
-        ("composing", true, |ui| _ = ui.open("lockpick", ComposeScreen::new(tests_compose::model(1, None)))),
-        ("lock", true, |ui| _ = ui.open("lockpick", SweetSpotScreen::default())),
-        ("map", true, |ui| _ = ui.open("lockpick", tests_map::screen())),
-    ];
-    for (name, back, open) in stock {
+    for (name, back, open) in STOCK {
         let mut ui = legend_ui(Device::Gamepad);
         open(&mut ui);
         let list = line(&mut ui);
