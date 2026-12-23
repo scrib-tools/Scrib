@@ -22,6 +22,6 @@
         (name: "floor", shape: Ground(size: (24.0, 24.0))),
     ],
     actors: [
-        (id: "vodunius nuccius", spawn: "target"),
+        (id: "vodunius nuccius", spawn: "target", temperament: "freeze"),
     ],
 )

@@ -107,7 +107,7 @@ impl Rig {
     }
 
     /// The rat strikes the player.
-    fn struck(&mut self, tier: Tier) {
+    fn hit(&mut self, tier: Tier) {
         let hit = HitLanded {
             attacker: self.rat,
             defender: self.body,
@@ -127,6 +127,10 @@ impl Rig {
             note: None,
         };
         self.app.world_mut().write_message(hit);
+    }
+
+    fn struck(&mut self, tier: Tier) {
+        self.hit(tier);
         self.ticks(4);
     }
 }
@@ -287,4 +291,68 @@ fn a_held_touch_follows_a_new_target() {
     r.app.world_mut().get_mut::<ActionBody>(r.rat).unwrap().loco.position = WorldPos::ORIGIN.offset(bevy_math::Vec3::Z);
     r.ticks(35);
     assert!(r.casting() && r.rat_health() < well);
+}
+
+/// `gone`, `aim`, `report_blows`, `let_go`, `tell_broken`.
+fn all_five() -> [crate::counts::Watched; 5] {
+    use crate::counts::of;
+    [of(FixedUpdate, gone), of(FixedUpdate, aim), of(FixedUpdate, report_blows), of(Update, let_go), of(Update, tell_broken)]
+}
+
+/// 500 characters at rest start none of the five, whether the switch is on or off; each runs for its own cause and no longer.
+#[test]
+fn nothing_of_it_runs_without_its_cause() {
+    use crate::counts::runs;
+    for on in [false, true] {
+        let mut r = rig(on, &[], &["great_ember"]);
+        for n in 0..500 {
+            r.app.world_mut().spawn(Effects::new(StatOwner::Actor(sf_stats_bevy::sf_stats::ActorKey(1_000_000 + n))));
+        }
+        r.ticks(3);
+        assert_eq!(runs(&mut r.app, all_five(), 100), [0; 5], "switch {on}");
+        r.hit(Tier::Small);
+        assert_eq!(runs(&mut r.app, all_five(), 100), [0, 0, 1, 0, 0], "a blow");
+        r.app.world_mut().write_message(arrival(r.body));
+        assert_eq!(runs(&mut r.app, all_five(), 100), [1, 0, 0, 0, 0], "an arrival");
+    }
+    let mut r = rig(true, &[], &["great_ember"]);
+    assert!(r.press("great_ember") && r.casting());
+    // A second and a half of winding up.
+    let [gone, aim, blows, let_go, told] = runs(&mut r.app, all_five(), 200);
+    assert_eq!((gone, aim), (90, 90));
+    assert_eq!((blows, let_go, told), (0, 200, 1), "the button is held all the time");
+    r.button(false);
+    assert_eq!(runs(&mut r.app, all_five(), 100), [0, 0, 0, 1, 0]);
+}
+
+fn arrival(traveler: Entity) -> TravelArrived {
+    let to = sf_world::Location::new(crate::cast::bolts_tests::space("here"), WorldPos::ORIGIN);
+    TravelArrived { traveler, to, rotation: bevy_math::Quat::IDENTITY, reload: false }
+}
+
+/// The switch goes off in the middle of a cast: it ends there, for nothing.
+#[test]
+fn the_switch_going_off_breaks_a_cast_under_way() {
+    let mut r = rig(true, &[], &["great_ember"]);
+    let paid = r.magicka();
+    assert!(r.press("great_ember") && r.casting());
+    r.app.world_mut().write_message(SetTunable::new("magic.words.enabled", "false", SetBy::Console));
+    r.ticks(2);
+    assert!(!r.casting());
+    r.ticks(100);
+    assert!(r.magicka() >= paid);
+}
+
+/// An arrival is over for the cast that starts after it, also where a slow frame makes up for several ticks at once.
+#[test]
+fn an_arrival_before_the_press_breaks_nothing() {
+    let mut r = rig(true, &[], &["great_ember"]);
+    let paid = r.magicka();
+    r.app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)));
+    r.app.world_mut().write_message(arrival(r.body));
+    r.app.world_mut().write_message(CastCommand { caster: HERO, input: CastInput::Press(RecordId::new("great_ember")), target: None });
+    r.ticks(1);
+    assert!(r.casting(), "the first tick of the frame read the arrival, nobody cast yet");
+    r.ticks(20);
+    assert!(!r.casting() && r.magicka() < paid, "it went off");
 }
