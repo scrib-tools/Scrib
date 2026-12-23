@@ -480,7 +480,7 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
     entries[1].damaged = true;
-    let model = SaveLoadModel { mode, entries, can_delete: true, new_name: name(long, 0, "Save 8") };
+    let model = SaveLoadModel { mode, entries, can_delete: true, pictures: true, new_name: name(long, 0, "Save 8") };
     open(w, "saveload", SaveLoadScreen::new(model))
 }
 
@@ -519,6 +519,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         heading: name(long, 0, "Who are you?"),
+        figure: true,
         tabs,
         preview: pick(long, "Health 40", &description()),
         note: name(long, 1, "All set"),
@@ -559,7 +560,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
     }
     w.insert_resource(view);
-    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }) };
+    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: false };
     let offer = ReplyOffer {
         id: 9,
         speaker: ActorKey(7),

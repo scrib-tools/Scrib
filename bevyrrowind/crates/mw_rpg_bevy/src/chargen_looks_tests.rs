@@ -170,7 +170,7 @@ impl sf_character::PartLookup for Names {
     fn part(&self, _: &RecordId) -> Option<&sf_character::BodyPart> {
         None
     }
-    fn wearable(&self, _: &RecordId) -> Option<&sf_character::Wearable> {
+    fn wearable(&self, _: &RecordId) -> Option<std::borrow::Cow<'_, sf_character::Wearable>> {
         None
     }
 }

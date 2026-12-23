@@ -416,6 +416,8 @@ fn a_hidden_item_gets_no_body() {
     assert!(app.world().get_resource::<PhysicsStreaming>().is_none_or(|s| s.pending_count() == 0), "nothing on its way in");
     hide(&app, false);
     let _body = activate(&mut app, &ws, &hook(), cell_entity);
+}
+
 /// A stick of 0.7 m along Z, 2 cm thick, its origin in the middle.
 fn stick() -> Arc<sf_physics::BodyShape> {
     let (h, l) = (0.01, 0.35);
