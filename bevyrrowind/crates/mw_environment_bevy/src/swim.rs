@@ -28,8 +28,12 @@
 //! water over its feet within `step_up`) is never switched to `Swim` by a passing crest; a deeper
 //! one (its lift blocked) follows the swim rule. When the effect ends the floor goes and the body
 //! falls in (`OpenMW` `mwphysics/physicssystem.cpp:824-842`, the plane only its walkers collide with).
+//!
+//! **Who is in the water:** [`swim`], the last of the two to run in the game, leaves [`InWater`], so that who only cares for
+//! those (the breath rule) never asks about anybody on land.
 
 use bevy_app::{App, FixedUpdate};
+use bevy_ecs::entity::EntityIndexSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_log::info;
@@ -123,6 +127,11 @@ impl Default for WaterWalkEffect {
     }
 }
 
+/// The non-flying bodies whose lowest point is under the surface this tick: the awake movers, then the action bodies (one that is
+/// both among these), each in its query's order. Kept by [`swim`].
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct InWater(pub EntityIndexSet);
+
 /// A body's stroke share: `base x (1 + 0.01 x swift_swim)` (`OpenMW` `actor.hpp:28-34`), never
 /// below 0 (a negative magnitude cannot swim backwards).
 pub(crate) fn speed_scale(base: f32, swift_swim: f32) -> f32 {
@@ -142,7 +151,7 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     let _max = app.add_tunable(&CURRENT_MAX_MPS).bind_resource(|s: &mut S, v| s.0.max_mps = v);
     let _wade_start = app.add_tunable(&WADE_START).bind_resource(|s: &mut S, v| s.0.wade.start = v);
     let _wade_min = app.add_tunable(&WADE_MIN_FACTOR).bind_resource(|s: &mut S, v| s.0.wade.min_factor = v);
-    app.init_resource::<SwimSpeedSettings>().init_resource::<WaterWalkEffect>();
+    app.init_resource::<SwimSpeedSettings>().init_resource::<WaterWalkEffect>().init_resource::<InWater>();
     let _speed = app.add_tunable(&SWIM_SPEED_SCALE).bind_resource(|s: &mut SwimSpeedSettings, v| s.base = v);
     app.init_resource::<SwimStrokeSettings>();
     let _ratio = app.add_tunable(&SWIM_VERTICAL_RATIO).bind_resource(|s: &mut SwimStrokeSettings, v| s.vertical_ratio = v);
@@ -225,8 +234,8 @@ fn water_of(water: &Water, ws: &WorldspaceId, settings: &SwimSettings, loco: &Lo
 }
 
 /// Swim state, current, wading drag and water floor of every awake, non-flying mover from the water of the
-/// active worldspace.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// active worldspace, and [`InWater`]. The action bodies are asked for here and not in [`swim_bodies`]: they have moved since.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn swim(
     water: Res<Water>,
     active: Res<ActiveWorldspace>,
@@ -234,10 +243,13 @@ pub(crate) fn swim(
     walk: Res<WaterWalkEffect>,
     fx: BodyEffects,
     mut exterior: Local<Option<WorldspaceId>>,
-    mut movers: Query<(Entity, &mut Mover), Without<Dormant>>,
+    mut in_water: ResMut<InWater>,
+    mut movers: Query<(Entity, &mut Mover, Has<ActionBody>), Without<Dormant>>,
+    bodies: Query<(Entity, &ActionBody)>,
 ) {
     let ws = worldspace(&active, &mut exterior);
-    for (e, mut mover) in &mut movers {
+    in_water.0.clear();
+    for (e, mut mover, led) in &mut movers {
         let walks = fx.running(e, false, &walk.0);
         let Some(w) = water_of(&water, ws, &settings, &mover.loco, &mover.params, walks) else {
             if mover.loco.water_floor.is_some() {
@@ -260,6 +272,15 @@ pub(crate) fn swim(
         }
         if mover.loco.water_drag.to_bits() != w.medium.drag.to_bits() {
             mover.loco.water_drag = w.medium.drag;
+        }
+        // The surface's height over the lowest point, 0 when dry.
+        if w.medium.surface > 0.0 && !led {
+            in_water.0.insert(e);
+        }
+    }
+    for (e, body) in &bodies {
+        if !matches!(body.loco.mode, MoverMode::Fly { .. }) && water.world.immersion(ws, capsule(body.loco.position, &body.params)).depth > 0.0 {
+            in_water.0.insert(e);
         }
     }
 }

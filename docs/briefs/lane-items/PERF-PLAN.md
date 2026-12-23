@@ -4,7 +4,7 @@ Order: `docs/briefs/lanes/PERF.md` on `claude/orders`. One slice, one commit, a 
 Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does not run saves its whole cost, so run conditions come first.
 
 - [x] **The sea's waves on demand** (`sf_water/src/query.rs`).
-- [ ] **`breathe` only for who is in the water** (`mw_environment_bevy/src/breath.rs`).
+- [x] **`breathe` only for who is in the water** (`mw_environment_bevy/src/breath.rs`).
   - Today it looks up every person's sheet and record first (`Drowners::of`, a string compare per child), then asks the water.
     `tick_one` does nothing for a dry body without a `Breath`, so the lookup can come after it: same result.
   - Then the index: `swim` and `swim_bodies` note the bodies that touch water in a resource; `breathe` walks that list and the holders of

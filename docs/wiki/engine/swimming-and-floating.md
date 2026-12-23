@@ -8,6 +8,9 @@ Swimming (FL-5c) and floating bodies (buoyancy BY-6) on the water's CPU twin. Ov
 for that step (`superfargoth/crates/sf_water/src/query.rs`, `DueWaves`). Where the shore field has faded the swell to nothing (on land)
 neither the twin nor the shore waves are asked, so a crowd in a town costs no waves. `WorldspaceWater::wave_steps` counts them.
 
+**What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`mw_environment_bevy/src/swim.rs`); the breath rule
+runs only while somebody is in it or holds a `Breath` (`breath.rs`, `anybody_in_water`).
+
 ## How it works
 
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
