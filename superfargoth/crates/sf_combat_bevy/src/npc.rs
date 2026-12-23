@@ -22,7 +22,7 @@ use bevy_math::{Vec2, Vec3};
 use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lint::{TelegraphFloors, telegraph};
-use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, pick};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, pick, standing_reach};
 use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
 use sf_combat::{CompiledSheet, HurtShape, MoveSpec, SocketSource, Tier, WeaponShape};
@@ -82,6 +82,8 @@ pub struct NpcBrain {
     pub dead: bool,
     /// How far its blade really reaches.
     pub sweeps: BladeSweeps,
+    /// How far it reaches its target from where it stands ([`standing_reach`]), m; 0 until it had one.
+    pub reach_m: f32,
 }
 
 /// A move, its hit windows' span and its reach, m.
@@ -250,6 +252,7 @@ struct Shown {
     yaw: f32,
     speed: f32,
     radius: f32,
+    tall: f32,
     hurt: HurtShape,
     /// The moveset whose rig its limbs are.
     rig: MovesetKey,
@@ -349,6 +352,7 @@ fn fight(
             yaw: body.loco.motion.yaw,
             speed: Vec2::new(v.x, v.z).length(),
             radius: ch.params.radius,
+            tall: body.params.height,
             hurt: c.fighter.hurt,
             rig: c.fighter.moveset,
             phase: if dead { TargetPhase::Down } else { phase },
@@ -467,6 +471,7 @@ fn fight(
             dist_m: dist,
             bearing_deg: signed_deg(forward(me.yaw), flat),
             height_m: to.y,
+            tall_m: tgt.tall,
             speed_mps: tgt.speed,
             phase: tgt.phase,
             poise_broken: tgt.poise_broken,
@@ -560,6 +565,7 @@ fn fight(
         }
         let inset = tuning.pick.reach_inset_m;
         let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s, sweeps.of(sheet.rule_key(m)).map(|reach| reach - tgt.radius - inset)));
+        brain.reach_m = standing_reach(tactics, &reach, tgt.radius);
         // A fighter turns on the spot for its attacks, not for a camera: its own limit, inside its narrowest arc.
         ch.params.view_turn_limit = sf_combat::npc::turn_limit(tuning.turn_limit_deg, tactics, &reach);
         let health = combatant.fighter.vitals.health;
@@ -569,6 +575,7 @@ fn fight(
             tick: now,
             seed: tuning.seed,
             view: seen_view,
+            tall_m: me.tall,
             target_radius_m: tgt.radius,
             health_frac: if health.max > 0.0 { health.cur / health.max } else { 0.0 },
             running,

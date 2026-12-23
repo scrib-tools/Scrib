@@ -2,16 +2,18 @@
 //! clear, else along its [`NavCorridor`], round walls and over links with its own moves ([`crate::link_cross`]).
 //!
 //! - **Straight or corridor** ([`AiChase`]): every `ai.combat.chase_look_s` a navmesh ray goes from its feet to the target's.
-//!   *Clear* = it gets there, at the target's height (`combat.npc.pick.height_reach_m`: one that passes under a bridge does
-//!   not). At the first look that is not clear the corridor leads; after [`CLEAR_LOOKS`] clear ones in a row it goes straight
+//!   *Clear* = it gets there, on the target's level (one that passes under a bridge does not). At the first look that is not clear the corridor leads; after [`CLEAR_LOOKS`] clear ones in a row it goes straight
 //!   again, never in the middle of a link. Straight, [`crate::fighter`]'s steer stands as it is.
 //! - **The goal**: in an `Engage` fight the target's feet where it last stood (a jump is not another place), in a `Search`
 //!   the last known place. Past `ai.combat.chase_replan_m` the path is asked again, once a look at most, and the fighter
 //!   walks on along the old one meanwhile.
 //! - **The steer**: the corridor's velocity as an [`NpcSteer`], and an [`NpcLook`] along it, so a fighter going round a house
-//!   does not run sideways. A fighter that waits its turn holds its ring once within it at the target's height. From off the
+//!   does not run sideways. A fighter that waits its turn holds its ring once within it, no storey above or below. From off the
 //!   mesh there is no path: it goes straight, as it does without a corridor (a body the host gives none).
-//! - **No way** ([`leads_to`]: the path failed, or ends out of the ring or at another height): the fighter remembers it
+//! - **A way counts** ([`Footing::meets`]) when it ends on the target's level within the ring, where the fighter walks on, or
+//!   where it stands for good and still hits: its openers' reach ([`NpcBrain::reach_m`]) and the picker's own height rule
+//!   ([`height_gap`]). So one below a ledge fights whom it reaches at the edge, and does not wait under one farther in.
+//! - **No way** ([`leads_to`]: the path failed, or its end does not count): the fighter remembers it
 //!   ([`AiChase::found_no_way`], which [`crate::combat`] scores the target by), goes `ai.combat.unreachable_back_m` away from the
 //!   target, or as far as it can, and stands facing it. There it asks again after `ai.combat.reposition_wait_s` or when the
 //!   target moved, and stands on until a path leads there. It keeps looking meanwhile: a clear look ends all this at once.
@@ -27,9 +29,9 @@ use bevy_time::prelude::*;
 use glam::Vec3;
 use sf_action_bevy::{ActionBody, ActionCharacter, Operated};
 use sf_ai::{CombatConfig, CombatMethod, PerceptTarget};
-use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcLook, NpcSteer, NpcTuning};
-use sf_controller::Gait;
+use sf_combat::npc::{NpcIntent, height_gap};
+use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcLook, NpcSteer, NpcTuning};
+use sf_controller::{Gait, MoverMode, MoverParams};
 use sf_controller_bevy::{Dormant, Held, LocomotionIntent};
 use sf_coords::WorldPos;
 use sf_nav::{DEFAULT_EXTENT, NavBackend, NavError, PathPriority};
@@ -50,6 +52,10 @@ const CLEAR_LOOKS: u8 = 2;
 /// How near the target's place on the mesh a ray must end to have got there, m.
 // tunables: const (rounding of a ray that ends on the mesh's edge; far below a body's width)
 const RAY_END_M: f32 = 0.1;
+
+/// How far the navmesh may lie off the ground it was made from, m.
+// tunables: const (the bake's rounding: a voxel's height and the detail mesh's error)
+const MESH_OFF_M: f32 = 0.2;
 
 /// What the corridor's path was asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -93,7 +99,7 @@ struct Tick<'a> {
     feet: WorldPos,
     goal: WorldPos,
     ring_m: f32,
-    height_reach_m: f32,
+    footing: Footing,
     now: u64,
     wait_ticks: u64,
     /// This tick looks at the way.
@@ -110,12 +116,38 @@ impl Tick<'_> {
 
     /// Whether it is as near the end of its corridor as a stick brings it (one pushed less than its dead zone moves nobody).
     fn at_end(&self, nav: &NavCorridor) -> bool {
-        nav.corridor().is_some_and(|c| meets(self.feet, c.target().pos, nav.follower.arrival_radius, self.height_reach_m))
+        nav.corridor().is_some_and(|c| self.near(c.target().pos, nav.follower.arrival_radius))
     }
 
     /// Whether a path answered that it leads to the target (`None`: no answer for where it is now).
     fn leads(&self, nav: &NavCorridor, asked: WorldPos) -> Option<bool> {
-        if self.moved(asked) { None } else { leads_to(nav, asked, self.ring_m, self.height_reach_m) }
+        if self.stale(nav, asked) {
+            return None;
+        }
+        leads_to(nav, asked, self.ring_m, &self.footing).map(|leads| leads && !self.misses(nav))
+    }
+
+    /// Whether the way asked for to `asked` says nothing about where the target is now.
+    fn stale(&self, nav: &NavCorridor, asked: WorldPos) -> bool {
+        self.moved(asked) || (asked.delta_f32(self.goal).length() > RAY_END_M && self.misses(nav))
+    }
+
+    /// Whether the way ends, or ended, above or below the target and out of reach of it: a step along the ledge is enough.
+    fn misses(&self, nav: &NavCorridor) -> bool {
+        let (end, arrive_m) = if nav.is_arrived() {
+            (self.feet.offset(Vec3::NEG_Y * self.footing.hover_m), 0.0)
+        } else if let Some(c) = nav.corridor().filter(|c| !c.needs_replan()) {
+            (c.target().pos, nav.follower.arrival_radius)
+        } else {
+            return false;
+        };
+        !self.footing.level(end, self.goal, f32::INFINITY) && !self.footing.meets(end, self.goal, self.ring_m, arrive_m)
+    }
+
+    /// Whether it stands within `within_m` of a place seen from above, and no storey (its own height) above or below it.
+    fn near(&self, at: WorldPos, within_m: f32) -> bool {
+        let up = self.feet.delta_f32(at).y + self.footing.hover_m;
+        up.abs() <= self.footing.tall_m && flat_m(self.feet, at) <= within_m
     }
 }
 
@@ -134,14 +166,49 @@ fn flat_m(a: WorldPos, b: WorldPos) -> f32 {
     a.delta_f32(b).with_y(0.0).length()
 }
 
-/// Whether a way that ends at `end` is good enough for a fight with someone at `at`: within the ring, at its height.
-fn meets(end: WorldPos, at: WorldPos, ring_m: f32, height_reach_m: f32) -> bool {
-    end.delta_f32(at).y.abs() <= height_reach_m && flat_m(end, at) <= ring_m
+/// What a fighter makes of the place a way ends at.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Footing {
+    /// The step it takes up or down.
+    step_m: f32,
+    tall_m: f32,
+    /// How high it hovers over the place it is at.
+    hover_m: f32,
+    /// How far it hits from where it stands; 0: not known, or a walker.
+    reach_m: f32,
+    /// How tall its target is.
+    target_tall_m: f32,
+    /// `combat.npc.pick.height_margin_m`, m.
+    margin: f32,
 }
 
-/// Whether the path `nav` asked for leads to a fight with someone at `at` ([`meets`] at its end). `None`: no answer yet, or
-/// none to be had from off the mesh.
-pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, height_reach_m: f32) -> Option<bool> {
+impl Footing {
+    /// A body that only walks up to its target.
+    pub(crate) fn walks(params: &MoverParams) -> Self {
+        Self { step_m: params.step_up.max(params.step_down), tall_m: params.height, ..Self::default() }
+    }
+
+    fn fights(body: &ActionBody, reach_m: f32, target_tall_m: f32, margin_m: f32) -> Self {
+        let hover_m = if let MoverMode::Fly { hover: Some(h) } = body.loco.mode { h } else { 0.0 };
+        Self { hover_m, reach_m, target_tall_m, margin: margin_m, ..Self::walks(&body.params) }
+    }
+
+    /// Whether `end` is on the level of `at` and within `ring_m` of it: it can walk on from there.
+    fn level(&self, end: WorldPos, at: WorldPos, ring_m: f32) -> bool {
+        end.delta_f32(at).y.abs() <= self.step_m + MESH_OFF_M && flat_m(end, at) <= ring_m
+    }
+
+    /// Whether a way that ends within `arrive_m` of `end` is good enough for a fight with someone at `at` (module docs, "A way
+    /// counts").
+    fn meets(&self, end: WorldPos, at: WorldPos, ring_m: f32, arrive_m: f32) -> bool {
+        let gap = height_gap(end.delta_f32(at).y - self.hover_m, self.tall_m, self.target_tall_m);
+        self.level(end, at, ring_m) || (gap <= self.margin && flat_m(end, at) + arrive_m <= self.reach_m)
+    }
+}
+
+/// Whether the path `nav` asked for leads to a fight with someone at `at` ([`Footing::meets`] at its end). `None`: no
+/// answer yet, or none to be had from off the mesh.
+pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, footing: &Footing) -> Option<bool> {
     if nav.pending.is_some() {
         return None;
     }
@@ -151,7 +218,7 @@ pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, height_reac
     if nav.is_arrived() {
         return Some(true);
     }
-    nav.corridor().filter(|c| !c.needs_replan()).map(|c| meets(c.target().pos, at, ring_m, height_reach_m))
+    nav.corridor().filter(|c| !c.needs_replan()).map(|c| footing.meets(c.target().pos, at, ring_m, nav.follower.arrival_radius))
 }
 
 impl AiChase {
@@ -202,7 +269,7 @@ impl AiChase {
     /// Sends the corridor to the target, when it has none of ours or the target moved.
     fn ask(&mut self, nav: &mut NavCorridor, t: &Tick) {
         let ours = nav.goal.is_some() && matches!(self.asked, Asked::Target(_));
-        if ours && (nav.pending.is_some() || (nav.failed.is_none() && matches!(self.asked, Asked::Target(at) if !t.moved(at)))) {
+        if ours && (nav.pending.is_some() || (nav.failed.is_none() && matches!(self.asked, Asked::Target(at) if !t.stale(nav, at)))) {
             return;
         }
         let to = Location::new(nav.worldspace.clone(), t.goal);
@@ -290,7 +357,7 @@ impl AiChase {
                     None if nav.failed.is_some() => {
                         self.no_way.remove(i);
                     }
-                    None if t.moved(at) && nav.pending.is_none() => self.stop(nav),
+                    None if t.stale(nav, at) && nav.pending.is_none() => self.stop(nav),
                     None => {}
                 }
                 Way::Stand
@@ -320,12 +387,12 @@ pub(crate) fn add(app: &mut App) {
     app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(AiFighterSystems));
 }
 
-/// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it at its height.
-fn clear(backend: &dyn NavBackend, nav: &NavCorridor, from: WorldPos, to: WorldPos, ring_m: f32, height_reach_m: f32) -> bool {
+/// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it on its level.
+fn clear(backend: &dyn NavBackend, nav: &NavCorridor, from: WorldPos, to: WorldPos, ring_m: f32, footing: &Footing) -> bool {
     let on_mesh = |p| backend.nearest(&Location::new(nav.worldspace.clone(), p), nav.class, DEFAULT_EXTENT, &nav.filter);
     let (Some(start), Some(goal)) = (on_mesh(from), on_mesh(to)) else { return false };
     backend.raycast(&start, &goal.loc, &nav.filter).is_ok_and(|ray| {
-        flat_m(ray.end.pos, goal.loc.pos) <= RAY_END_M && meets(ray.end.pos, to, ring_m, height_reach_m)
+        flat_m(ray.end.pos, goal.loc.pos) <= RAY_END_M && footing.level(ray.end.pos, to, ring_m)
     })
 }
 
@@ -366,6 +433,7 @@ type Chasers = (
     Option<&'static AiCombat>,
     Option<(&'static ActionCharacter, &'static ActionBody)>,
     Option<&'static FighterIntent>,
+    Option<&'static NpcBrain>,
     Has<LentBody>,
     Has<Operated>,
 );
@@ -382,19 +450,20 @@ pub fn chase_targets(
     perceivable: Query<(&Perceivable, &ActionBody), With<ActionCharacter>>,
     npcs: Query<(&AiActor, &ActionBody), With<ActionCharacter>>,
     mut commands: Commands,
-    mut targets: Local<HashMap<PerceptTarget, (WorldPos, bool)>>,
+    mut targets: Local<HashMap<PerceptTarget, (WorldPos, bool, f32)>>,
 ) {
     if chasers.is_empty() {
         return;
     }
     let on = links.is_some_and(|l| l.fighters) && ways.ready();
-    let height_reach_m = tuning.map_or_else(NpcTuning::default, |t| *t).pick.height_reach_m;
+    let margin_m = tuning.map_or_else(NpcTuning::default, |t| *t).pick.height_margin_m;
+    let seen = |b: &ActionBody| (b.loco.position, rests(&b.loco), b.params.height);
     targets.clear();
     if on {
-        targets.extend(npcs.iter().map(|(a, b)| (PerceptTarget::Actor(a.0), (b.loco.position, rests(&b.loco)))));
-        targets.extend(perceivable.iter().map(|(p, b)| (p.target, (b.loco.position, rests(&b.loco)))));
+        targets.extend(npcs.iter().map(|(a, b)| (PerceptTarget::Actor(a.0), seen(b))));
+        targets.extend(perceivable.iter().map(|(p, b)| (p.target, seen(b))));
     }
-    for (entity, mut nav, chase, fight, acts, intent, lent, operated) in &mut chasers {
+    for (entity, mut nav, chase, fight, acts, intent, brain, lent, operated) in &mut chasers {
         let (Some(fight), Some(body), true) = (fight, acts, on && !lent) else {
             if let Some(mut chase) = chase {
                 if chase.leads {
@@ -411,7 +480,9 @@ pub fn chase_targets(
         };
         let feet = body.1.loco.position;
         let who = fight.target.target;
-        let goal = chase.goal(fight, targets.get(&who).copied());
+        let target = targets.get(&who).copied();
+        let goal = chase.goal(fight, target.map(|t| (t.0, t.1)));
+        let footing = Footing::fights(body.1, brain.map_or(0.0, |b| b.reach_m), target.map_or(0.0, |t| t.2), margin_m);
         let looks = clock.tick >= chase.next_look;
         chase.no_way.retain(|n| n.target == who || clock.tick <= n.until);
         let tick = goal.map(|goal| Tick {
@@ -419,7 +490,7 @@ pub fn chase_targets(
             feet,
             goal,
             ring_m: fight.ring_m,
-            height_reach_m,
+            footing,
             now: clock.tick,
             wait_ticks: ticks(cfg.0.reposition_wait_s, clock.tick_s),
             looks,
@@ -430,7 +501,7 @@ pub fn chase_targets(
         if looks {
             chase.next_look = clock.tick + ticks(cfg.0.chase_look_s, clock.tick_s);
             let led = chase.leads;
-            let straight = goal.and_then(|g| ways.meshes.as_ref().map(|m| clear(&*m.0, &nav, feet, g, fight.ring_m, height_reach_m)));
+            let straight = goal.and_then(|g| ways.meshes.as_ref().map(|m| clear(&*m.0, &nav, feet, g, fight.ring_m, &footing)));
             chase.look(straight, operated || nav.at_link().is_some());
             if straight == Some(true) {
                 chase.no_way.retain(|n| n.target != who);
@@ -446,7 +517,7 @@ pub fn chase_targets(
             continue;
         }
         // Its turn has not come: it holds the ring, and goes on the moment it may.
-        let waits = matches!(intent, Some(FighterIntent(Some(NpcIntent::Wait { ring_m }))) if meets(feet, t.goal, *ring_m, height_reach_m));
+        let waits = matches!(intent, Some(FighterIntent(Some(NpcIntent::Wait { ring_m }))) if t.near(t.goal, *ring_m));
         let way = if let Some(i) = refused {
             chase.back_off(i, &mut nav, &t, &mut ways)
         } else {

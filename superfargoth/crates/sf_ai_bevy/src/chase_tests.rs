@@ -10,7 +10,8 @@ use sf_action::{Command, MoveKind};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_ai::{CombatMethod, CombatTarget, PerceptTarget};
 use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
+use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcEngage, NpcLook, NpcSteer, NpcTuning};
+use sf_controller::MoverMode;
 use sf_controller_bevy::ControllerSystems;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
@@ -527,4 +528,96 @@ fn a_fighter_backing_off_turns_round_when_its_target_comes_down() {
         app.update();
     }
     assert!(heads(&app) > 0.0, "back");
+}
+
+/// A ledge at `x` = 12 with the target `back_m` behind its edge, and a fighter below that hits from [`REACH_M`].
+fn below_a_ledge(height_m: f32, back_m: f32, kinds: &[TraverseKind]) -> (App, Entity, Entity) {
+    let mut app = yard(&[block(0.0, 0.0, 24.0, 8.0, 0.0), block(12.0, 0.0, 24.0, 8.0, height_m)], kinds);
+    backs_off_by(&mut app, BACK_M);
+    let up = Vec3::new(12.0 + back_m, height_m, 4.0);
+    let target = player(&mut app, up);
+    app.world_mut().get_mut::<NavCorridor>(target).unwrap().clear_goal();
+    let e = fighter(&mut app, Vec3::new(8.0, 0.0, 4.0), up);
+    app.world_mut().entity_mut(e).insert(NpcBrain { reach_m: REACH_M, ..NpcBrain::default() });
+    (app, e, target)
+}
+
+/// A sword's reach.
+const REACH_M: f32 = 1.5;
+
+/// Runs until the fighter stands, and a second more: how far off its target it is.
+fn stands_at(app: &mut App, e: Entity, target: Entity) -> f32 {
+    for _ in 0..420 {
+        app.update();
+    }
+    assert!(app.world().get::<NpcSteer>(e).is_some_and(|s| s.gait == 0.0) && feet(app, e).y < 0.05);
+    off(app, e, target)
+}
+
+/// Without moves of its own it stays below only where it can hit: a target a step back from the edge is out of reach, and so
+/// is one that takes that step while it is being fought.
+#[test]
+fn a_fighter_below_a_ledge_fights_whom_it_reaches_and_backs_off_from_one_farther_in() {
+    let (mut app, e, target) = below_a_ledge(1.5, 2.0, &[]);
+    backs_off(&mut app, e, target, BACK_M);
+    let _ = stands_off(&mut app, e, target, BACK_M, 300);
+
+    let (mut app, e, target) = below_a_ledge(1.5, 0.1, &[]);
+    let near = stands_at(&mut app, e, target);
+    assert!(near <= REACH_M, "{near}: below its target, in reach");
+    let back = WorldPos::ORIGIN.offset(Vec3::new(12.9, 1.5, 4.0));
+    app.world_mut().get_mut::<ActionBody>(target).unwrap().teleport(back, 0.0);
+    backs_off(&mut app, e, target, BACK_M);
+
+    // Too high for its body, or for its margin: no fight from below.
+    let (mut app, e, target) = below_a_ledge(2.5, 0.1, &[]);
+    backs_off(&mut app, e, target, BACK_M);
+    let (mut app, e, target) = below_a_ledge(2.5, 0.1, &[]);
+    app.init_resource::<NpcTuning>();
+    app.world_mut().resource_mut::<NpcTuning>().pick.height_margin_m = 0.9;
+    let near = stands_at(&mut app, e, target);
+    assert!(near <= REACH_M, "{near}: the margin is the picker's own");
+}
+
+#[test]
+fn a_fighter_with_moves_climbs_to_a_target_farther_in() {
+    let (mut app, e, target) = below_a_ledge(1.5, 2.0, &[TraverseKind::Mantle]);
+    let went = chase(&mut app, e, target, 1200);
+    assert!(went.met && went.moves.contains(&MoveKind::Traversal), "{went:?} at {}", feet(&app, e));
+}
+
+/// One that hovers comes to the end of its way and to its target like one on foot: round a wall it holds its ring, and below
+/// a ledge it cannot reach over it backs off no farther than the ground goes, and stands.
+#[test]
+fn a_hovering_fighter_is_on_the_level_of_the_ground_below_it() {
+    const HOVER_M: f32 = 1.5;
+    let hovers = |app: &mut App, e: Entity| {
+        let mut body = app.world_mut().get_mut::<ActionBody>(e).unwrap();
+        body.params.height = 1.2;
+        body.loco.position = body.loco.position.offset(Vec3::Y * HOVER_M);
+        body.loco.mode = MoverMode::Fly { hover: Some(HOVER_M) };
+    };
+    let wall = [block(0.0, 0.0, 24.0, 8.0, 0.0), block(10.0, 0.0, 10.6, 6.5, 6.0)];
+    let mut app = yard(&wall, &[]);
+    let at = Vec3::new(12.0, 0.0, 4.0);
+    let target = player(&mut app, at);
+    let e = fighter(&mut app, Vec3::new(3.0, 0.0, 4.0), at);
+    hovers(&mut app, e);
+    app.world_mut().entity_mut(e).insert(FighterIntent(Some(NpcIntent::Wait { ring_m: 4.0 })));
+    let mut nearest = f32::INFINITY;
+    for _ in 0..600 {
+        app.update();
+        nearest = nearest.min(off(&app, e, target));
+    }
+    assert!((3.2..4.1).contains(&nearest), "{nearest}");
+
+    let (mut app, e, target) = below_a_ledge(6.0, 0.1, &[]);
+    hovers(&mut app, e);
+    app.world_mut().resource_mut::<AiCombatConfig>().0.unreachable_back_m = 20.0;
+    for _ in 0..420 {
+        app.update();
+    }
+    let far = off(&app, e, target);
+    assert!(far > 8.0, "{far}");
+    let _ = stands_off(&mut app, e, target, far, 240);
 }

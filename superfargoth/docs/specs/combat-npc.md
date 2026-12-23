@@ -66,7 +66,7 @@ Doom 2016's attack tokens [V GDC]. **View-independent**: no term reads the targe
 
 ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality, then a weighted, seeded choice.
 - **Inputs** (`PickInput`): own fighter, `FightState`, `ActionState` (current move, clock, open `Accept`/`Cancel` windows),
-  vitals; the delayed target view (C6c) `TargetView { dist_m, bearing_deg, height_m, speed_mps, phase, poise_broken,
+  vitals; the delayed target view (C6c) `TargetView { dist_m, bearing_deg, height_m, tall_m, speed_mps, phase, poise_broken,
   behind, guard_up }` with `TargetPhase { Idle, Startup { move, ticks_to_hit }, Active, Recovery { ticks_left }, Guarding,
   Dodging, Reacting(Tier), Down, Casting }` (from the target's `FightState`/`ActionState` and its compiled sheet); own
   cooldowns; `PickMemory`; token status; difficulty row; tick and fighter id.
@@ -75,8 +75,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   the strike volume touches a body inside the hit windows, socket track; points behind or beside do not count, BG-422),
   `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
-  reach_max`, `|bearing| ≤ arc_deg / 2` and `|height_m| ≤ .pick.height_reach_m` (feet to feet: a target on a ledge overhead
-  is near seen from above and out of reach; the fighter closes in).
+  reach_max`, `|bearing| ≤ arc_deg / 2` and `height_gap ≤ .pick.height_margin_m`. The gap is body to body, from how tall both really
+  are: `max(height_m - own, -(height_m + target), 0)`. One on a crate, or a hovering fighter over one on the ground, is in
+  reach; a target a storey up is near seen from above and out of reach, so the fighter closes in.
   As built (BG-454): a blade's reach comes from the held weapon and the target's limbs at run time (`blade_reach`), not from the table.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
   cooldown, `rules.can_start` true, row gates pass, token held or kind `None`, phase gate (boss phases).
@@ -192,7 +193,7 @@ All Guess unless noted; difficulty rows scale the Normal values.
   `.tokens.w_wait` (0-2, 0.5), `.tokens.w_counter` (0-2, 0.5), `.tokens.wait_cap_s` (s, 1-10, 4), `.ring_margin_m` (m,
   0.5-4, 1.5).
 - Picker: `.pick.memory_len` (moves, 0-4, 3; capacity 4), `.pick.repeat_mult` (0-1, 0.5), `.pick.punish_mult` (1-5, 3),
-  `.pick.punish_slow_mult` (0-1, 0.25), `.pick.habit_decay_s` (s, 2-30, 10), `.pick.height_reach_m` (m, 0.3-4, 1.2, Guess).
+  `.pick.punish_slow_mult` (0-1, 0.25), `.pick.habit_decay_s` (s, 2-30, 10), `.pick.height_margin_m` (m, 0-2, 0.3, Guess).
 - Reactions: `.react.delay_floor_s` (s, 0.2-0.5, 0.2; Reference research §2 human reaction), `.react.delay_max_s` (s,
   0.2-0.5, 0.45; ≤ trace capacity), `.react.parry_jitter_max_s` / `_min_s` (s, 0-0.2, 0.08 / 0.02), `.skill.default` (0-1, 0.5).
 - Aim: `.aim.base_deg` (deg, 0-15, 6), `.aim.per_mps_deg` (deg per m/s, 0-5, 1.5; Reference Doom shape), `.aim.max_deg`

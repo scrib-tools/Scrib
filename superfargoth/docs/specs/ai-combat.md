@@ -92,7 +92,10 @@ combat-npc.md open question 1, answered here: same pools).
 Methods of task `combat`, in priority order (shared library, ai.md "Behaviours"):
 1. **engage** (target Alerted and seen): `Engage(target)`, a long-running operator (below).
 2. **reposition** (target seen, no way to it: on a roof, across water; decided by the agents, owner to confirm). No way = the
-   path failed, or ends farther from the target than the ring or `combat.npc.pick.height_reach_m` up or down. The fighter goes
+   path failed, or its end does not count. An end counts on the target's level (a step up or down) within the ring, or where the
+   fighter hits from it without coming nearer: within its openers' sweep (`NpcBrain::reach_m`, no travel) less the arrival
+   radius, by the picker's own height rule (combat-npc.md). So it fights from below whom it reaches at a ledge's edge, and backs
+   off from one a step farther in, also when that step is taken in the fight. The fighter goes
    `ai.combat.unreachable_back_m` away, or as far as the ground goes, and stands facing the target. It asks again after
    `ai.combat.reposition_wait_s` or when the target moved, and stands until a path leads there; a clear view of the ground to
    the target ends it at once. The target counts as out of reach meanwhile (AI15a), so another hostile is taken instead.

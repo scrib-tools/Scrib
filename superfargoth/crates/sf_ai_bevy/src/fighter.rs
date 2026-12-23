@@ -30,7 +30,7 @@ use sf_action::CharacterId;
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_ai::{AwarenessBand, CombatMethod, PerceptTarget, ReactGoal, ReactState};
 use sf_combat::npc::NpcIntent;
-use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer, NpcTuning};
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcLook, NpcSteer};
 use sf_coords::WorldPos;
 use sf_nav_bevy::NavCorridor;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -38,7 +38,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::AiActor;
 use crate::body::{AiBody, loco};
-use crate::chase::leads_to;
+use crate::chase::{Footing, leads_to};
 use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems};
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
 use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
@@ -191,19 +191,18 @@ pub fn engage_fighters(
     actors: Query<Actors, Or<(With<AiCombat>, With<AiEngaged>)>>,
     perceivable: Query<(&Perceivable, &ActionCharacter, &ActionBody)>,
     npcs: Query<(&AiActor, &ActionCharacter, &ActionBody)>,
-    (links, combat, tuning): (Option<Res<LinkCrossSettings>>, Option<Res<AiCombatConfig>>, Option<Res<NpcTuning>>),
+    (links, combat): (Option<Res<LinkCrossSettings>>, Option<Res<AiCombatConfig>>),
     mut commands: Commands,
     mut targets: Local<HashMap<PerceptTarget, (CharacterId, WorldPos, bool)>>,
 ) {
     if actors.is_empty() {
         return;
     }
-    let height_reach_m = tuning.map_or_else(NpcTuning::default, |t| *t).pick.height_reach_m;
     let replan_m = combat.filter(|_| links.is_some_and(|l| l.fighters)).map(|c| c.0.chase_replan_m);
-    // Its path to where the target was seen, not the last errand's.
-    let no_way = |nav: &NavCorridor, fight: &AiCombat| {
+    // Its path to where the target was seen, not the last errand's. One that reaches a target from below is no walker any more.
+    let no_way = |nav: &NavCorridor, fight: &AiCombat, footing: &Footing| {
         replan_m.is_some_and(|m| nav.goal.as_ref().is_some_and(|g| g.pos.delta_f32(fight.goal).length() <= m))
-            && leads_to(nav, fight.goal, fight.ring_m, height_reach_m) == Some(false)
+            && leads_to(nav, fight.goal, fight.ring_m, footing) == Some(false)
     };
     targets.clear();
     for (p, ch, body) in &perceivable {
@@ -238,7 +237,7 @@ pub fn engage_fighters(
             }
         } else {
             let close = pos.delta_f32(fight.goal).with_y(0.0).length() <= fight.ring_m;
-            let far = !close && target.is_some_and(|t| t.2) && nav.is_some_and(|n| no_way(n, fight));
+            let far = !close && target.is_some_and(|t| t.2) && nav.zip(body.0).is_some_and(|(n, m)| no_way(n, fight, &Footing::walks(&m.params)));
             let asks = (fight.method == CombatMethod::Engage && (close || far)).then(|| target.map(|t| t.0)).flatten();
             // A walker only ever asks to be promoted; the walkers' combat phase moves it.
             (asks.map(Some), None)

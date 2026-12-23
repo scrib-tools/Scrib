@@ -527,11 +527,11 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
 - **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
 - **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: off, on in synthetic levels): every
-  `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending at another
-  height: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
+  `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending on another
+  level than the target's: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
   last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
   at the fighter's running speed, so it brakes for a link's start. The fight over, it keeps its body and a wait at a ledge ends.
-- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends out of the ring or at another height.
+- **No way** (same switch; rules in ai-combat.md "reposition"): the path failed, or ends neither on the target's level within the ring nor within strike.
   The fighter backs off (`NavCorridor::set_away`: `Goal::Away`, whose end becomes the goal, so the walk arrives) and stands
   there. `Goal::Away` stands `min_dist` off inside a large polygon, not at its middle. From off the mesh it goes straight.
 - **Not done**: a fighter whose space is no longer the active one is not put to sleep. A walker rocks to and fro at the end

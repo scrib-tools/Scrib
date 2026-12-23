@@ -9,9 +9,10 @@ use sf_action::CharacterId;
 use sf_action_bevy::ActionBody;
 use sf_combat::npc::{NpcIntent, Tactics};
 use sf_combat::tokens::{TokenEventKind, TokenKind};
+use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
-use crate::npc::{DuelistSteer, FighterIntent, NpcEngage, NpcFightPlugin, NpcSteer, NpcTuning, TacticsBook, TokenLedger, TokenNote};
+use crate::npc::{DuelistSteer, FighterIntent, NpcBrain, NpcEngage, NpcFightPlugin, NpcSteer, NpcTuning, TacticsBook, TokenLedger, TokenNote};
 use crate::Combatant;
 use crate::tests::{DUMMY, Log, Sheet, app, spawn};
 
@@ -253,4 +254,37 @@ fn a_fighter_moved_by_another_owner_frees_its_token() {
         app.update();
         holds(&app, SECOND)
     }));
+}
+
+/// Heights are the bodies' own: whether a fighter in reach seen from above swings goes by how tall both really are and how
+/// high each stands or hovers.
+#[test]
+fn a_fighter_swings_at_a_target_its_body_is_level_with() {
+    // Who hovers how high and how tall each is: the fighter, its target.
+    let swings = |npc_at: (f32, f32), dummy_at: (f32, f32)| {
+        let mut app = fight_app(TABLE);
+        let mut spawned = |id, (up, tall): (f32, f32), z, yaw| {
+            let e = spawn(&mut app, id, Vec3::new(0.0, up, z), yaw);
+            let mut body = app.world_mut().get_mut::<ActionBody>(e).unwrap();
+            body.params.height = tall;
+            if up > 0.0 {
+                body.loco.mode = MoverMode::Fly { hover: Some(up) };
+            }
+            e
+        };
+        spawned(DUMMY, dummy_at, 0.0, 0.0);
+        let npc = spawned(NPC, npc_at, 0.95, std::f32::consts::PI);
+        app.world_mut().entity_mut(npc).insert(NpcEngage { target: Some(DUMMY) });
+        let swung = (0..60).any(|_| {
+            app.update();
+            matches!(intent(&app, npc), Some(NpcIntent::Attack { .. }))
+        });
+        let reach_m = app.world().get::<NpcBrain>(npc).unwrap().reach_m;
+        assert!((0.8..=1.1).contains(&reach_m), "{reach_m}: inside its only opener's band");
+        swung
+    };
+    assert!(swings((1.5, 1.2), (0.0, 1.8)), "hovering over one on the ground");
+    assert!(swings((0.0, 1.8), (1.3, 1.8)) && swings((1.3, 1.8), (0.0, 1.8)), "one of them on a crate");
+    assert!(!swings((0.0, 1.8), (2.5, 1.8)) && !swings((2.5, 1.8), (0.0, 1.8)), "a storey apart");
+    assert!(swings((0.0, 3.0), (2.5, 1.8)), "a giant");
 }

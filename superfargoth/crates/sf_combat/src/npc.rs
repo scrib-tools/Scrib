@@ -8,7 +8,8 @@
 //!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
 //!   A blade's sweep comes from the weapon in the fighter's hand ([`blade_reach`]), less `combat.npc.pick.reach_inset_m`.
 //!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both),
-//!   `|bearing| ≤ arc / 2` and the target's feet at most `combat.npc.pick.height_reach_m` above or below.
+//!   `|bearing| ≤ arc / 2` and the bodies level enough: at most `combat.npc.pick.height_margin_m` of clear height between
+//!   them ([`height_gap`]), so one on a crate, in a hollow or hovering is within reach, one a storey up is not.
 //! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
 //!   (startup; the root travel is inside it) × `punish_mult`, slower ones × `punish_slow_mult`.
 //! - **Chains**: while a move runs, only its row's `chain` continuations are candidates, and only
@@ -77,10 +78,10 @@ pub const REACH_INSET_M: Def<f32> = def!(float "combat.npc.pick.reach_inset_m" =
     .help("A fighter swings once its target stands this far inside the reach measured from its own blade (it may turn or lean away while the swing runs)")
     .net(Net::Gameplay);
 
-pub const HEIGHT_REACH_M: Def<f32> = def!(float "combat.npc.pick.height_reach_m" = 1.2)
-    .range(0.3, 4.0)
+pub const HEIGHT_MARGIN_M: Def<f32> = def!(float "combat.npc.pick.height_margin_m" = 0.3)
+    .range(0.0, 2.0)
     .unit(Unit::Meters)
-    .help("A fighter swings only at a target whose feet are at most this far above or below its own; beyond it closes in")
+    .help("A fighter swings at a target up to this far above its own head or below its own feet, body to body; beyond it closes in")
     .source(Source::Guess)
     .net(Net::Gameplay);
 
@@ -111,7 +112,7 @@ pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Opt
 }
 
 /// The picker tunables of `f32` type.
-pub const TUNABLES: [&Def<f32>; 8] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M, &HEIGHT_REACH_M];
+pub const TUNABLES: [&Def<f32>; 8] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M, &HEIGHT_MARGIN_M];
 
 /// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
 pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
@@ -127,7 +128,7 @@ pub struct PickTuning {
     pub habit_min: f32,
     pub ring_margin_m: f32,
     pub reach_inset_m: f32,
-    pub height_reach_m: f32,
+    pub height_margin_m: f32,
 }
 
 impl Default for PickTuning {
@@ -149,7 +150,7 @@ impl PickTuning {
             habit_min: read(&HABIT_MIN),
             ring_margin_m: read(&RING_MARGIN_M),
             reach_inset_m: read(&REACH_INSET_M),
-            height_reach_m: read(&HEIGHT_REACH_M),
+            height_margin_m: read(&HEIGHT_MARGIN_M),
         }
     }
 }
@@ -258,8 +259,10 @@ pub struct TargetView {
     pub dist_m: f32,
     /// The target's direction from the fighter's facing, degrees (signed).
     pub bearing_deg: f32,
-    /// Height over the fighter, m.
+    /// Its feet over the fighter's, m.
     pub height_m: f32,
+    /// How tall it is, m.
+    pub tall_m: f32,
     pub speed_mps: f32,
     pub phase: TargetPhase,
     pub poise_broken: bool,
@@ -553,6 +556,8 @@ pub struct PickInput<'a> {
     /// The world's net seed.
     pub seed: u64,
     pub view: TargetView,
+    /// How tall the fighter is, m.
+    pub tall_m: f32,
     /// The target's hurt radius, m.
     pub target_radius_m: f32,
     /// Own health fraction.
@@ -622,6 +627,24 @@ pub fn row_weight(base: f32, row: &TacticRow, reach: &MoveReach, input: &PickInp
     if w.is_finite() { w.max(0.0) } else { 0.0 }
 }
 
+/// The clear height between two upright bodies, m: 0 while they overlap seen from the side. `height_m`: the target's feet
+/// over the fighter's; `own_m` and `target_m`: how tall they are.
+#[must_use]
+pub fn height_gap(height_m: f32, own_m: f32, target_m: f32) -> f32 {
+    (height_m - own_m).max(-(height_m + target_m)).max(0.0)
+}
+
+/// How far a fighter that cannot come nearer reaches with its openers, centre to centre, m: their sweep without their
+/// travel, which a wall or a ledge stops. 0 with none that hits from where it stands.
+#[must_use]
+pub fn standing_reach(tactics: &Tactics, reach: &dyn Fn(&str) -> Option<MoveReach>, target_radius_m: f32) -> f32 {
+    let of = |row: &TacticRow| {
+        let far = reach(&row.mov)?.sweep_m + target_radius_m;
+        row.band.map_or(Some(far), |(min, max)| (min <= far).then_some(far.min(max)))
+    };
+    tactics.rows.iter().filter(|r| !r.chain_only).filter_map(of).fold(0.0, f32::max)
+}
+
 /// The candidate rows of this tick (module docs): openers, or the running move's continuations.
 #[must_use]
 pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tuning: &PickTuning) -> Candidates {
@@ -647,7 +670,8 @@ pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tu
         let reach_max = reach.reach_max(input.target_radius_m);
         let band = row.band.unwrap_or((0.0, reach_max));
         // Distances are seen from above: a target on a ledge overhead is near, and out of reach all the same.
-        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1 && v.height_m.abs() <= tuning.height_reach_m;
+        let level = height_gap(v.height_m, input.tall_m, v.tall_m) <= tuning.height_margin_m;
+        let in_band = level && band.0 <= v.dist_m && v.dist_m <= band.1;
         let in_arc = v.bearing_deg.abs() <= reach.arc_deg / 2.0;
         if !(in_band && in_arc) {
             out.far.push((row.mov.clone(), band, w));
