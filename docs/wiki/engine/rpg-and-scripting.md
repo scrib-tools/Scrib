@@ -172,7 +172,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   The 1 a reading sets is not the script's wish until the script has run on it, so a note opens again in the same open bag.
 - **What a dropped thing's script remembers** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_memory.rs`): its locals that are not 0
   lie in the world with it, by name, as the overlay blob `mw.script_locals` of its placement, and go back into the stack the take
-  makes (its own, never merged into a like one). A thing the world was built with hands over its placed script's locals. Lost
+  makes (its own; taking a worn one off can still merge it into a like one, and a split starts at 0). A thing the world was built with hands over its placed script's locals. Lost
   still: what goes into a chest or is sold.
 - **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
   look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items

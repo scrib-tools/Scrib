@@ -308,10 +308,13 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
         match request.kind {
             TakeKind::Item => {
                 let mark = world.get_resource::<crate::item_drop::LooseMark>().copied();
-                let (removed, loose, marked, lay) = world.get_resource::<WorldOverlay>().map_or((false, None, None, None), |o| {
+                let (removed, loose, marked, lay, unreadable) = world.get_resource::<WorldOverlay>().map_or((false, None, None, None, false), |o| {
                     let o = o.0.read().unwrap_or_else(PoisonError::into_inner);
                     let marked = mark.and_then(|m| Some((m, o.state(request.target, m.blob)?.to_vec())));
-                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode), marked, o.state(request.target, item_memory::STATE_OWNER).and_then(ItemMemory::decode))
+                    let blob = o.state(request.target, item_memory::STATE_OWNER);
+                    let lay = blob.and_then(ItemMemory::decode);
+                    let unreadable = blob.is_some() && lay.is_none();
+                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode), marked, lay, unreadable)
                 });
                 // The blob goes with the spawned placement (`PlacementOverlay::remove`): read it first.
                 if removed || take_placement(world, request.target).is_none() {
@@ -324,6 +327,9 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                 };
                 let count = take_count(&world.resource::<ItemRecords>().0, &request.record, count);
                 let mut rpg = world.resource_mut::<Rpg>();
+                if unreadable {
+                    warn!("take {}: what its script remembered cannot be read, it starts afresh", request.record);
+                }
                 let memory = lay.or_else(|| rpg.placed_memory(request.target));
                 let item = give_remembering(&mut rpg, request.player, &request.record, count, attrs, memory.as_ref());
                 info!("take: {count} {item} from {} (now {})", request.record, rpg.state.pc.loadout.count(&item));

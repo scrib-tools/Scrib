@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_math::IVec3;
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements};
 use sf_coords::WorldTransform;
 use sf_records::RecordDb;
@@ -92,7 +93,7 @@ fn take(app: &mut App, lies: PlacementId) {
         let placement = overlay.placed(lies).expect("it lies there").1.clone();
         (placement.base.id.clone(), IndexedPlacement { placement, radius: 0.0 })
     };
-    let entry = ActivePlacement { placement, worldspace: ws(), cell: Default::default(), cell_entity: Entity::PLACEHOLDER };
+    let entry = ActivePlacement { placement, worldspace: ws(), cell: IVec3::default(), cell_entity: Entity::PLACEHOLDER };
     app.world_mut().resource_mut::<ActivePlacements>().0.insert(lies, entry);
     app.world_mut().write_message(TakeRequest { player: PlayerId::HOST, target: lies, record, kind: TakeKind::Item });
     app.world_mut().run_schedule(Update);
@@ -221,7 +222,7 @@ fn the_rest_of_a_broken_stack_remembers() {
     crate::breakable::remove_broken(app.world_mut(), lies);
     let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
     assert!(overlay.placed(lies).is_none());
-    let rest = overlay.apply(&ws(), sf_world::Partition::Single, Default::default(), &[]);
+    let rest = overlay.apply(&ws(), sf_world::Partition::Single, IVec3::default(), &[]);
     let [rest] = &rest[..] else { panic!("one stack lies there: {}", rest.len()) };
     assert_eq!(overlay.state(rest.placement.id, STATE_OWNER).map(<[u8]>::to_vec), memory);
 }
