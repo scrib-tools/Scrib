@@ -17,7 +17,7 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 is half built (below); no session at work.
+State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 lacks its wiring in `main.rs` and the Options row (below); no session at work.
 **First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
 - **Slice 1 is built** (83f9a8866, aece8ccd4): `sf_ui` `progress.rs`, `setup.rs`, `setup_folders.rs`; `sf_ui_screens` `setup_screen.rs`, `setup_run.rs`, `setup_labels.rs`. No host opens it yet.
   - A host: `sf_ui::setup::setup_steps(&db)`; `SetupRun::start(SetupPlan { steps, places, verbs, choices, rules })`, verbs by `SetupVerbs::default().with(name, check, action)`; `Finished` at once = no screen.
@@ -25,28 +25,27 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
   - The game must bring: a `ui.screen` record `setup`, the `ui.setup_step` records, the words (ids in `stock_words.rs`, English in `setup_labels.rs`) in its `.ftl`, `SetupLabels` in `mw_rpg_bevy`'s `stock_words_tests`,
     `sf_ui::progress::PROGRESS_TUNABLES` in the `CATALOG`, perhaps `.sf-setup*` rules in the sheets.
   - Never run: drive letters on Windows, pasting, a real drop from the system, a real mouse hit.
-- **Slice 2, the real steps**: the framework's seven repairs of the review and the bake's progress and stop are built (2026-12-23). Left: b, c, d.
-  - Built for it: `SetupPlan { faults, again }`, `SetupPlace::given`, `SetupKind::Folder { every: [(path, beside, missing)] }`, `SetupWhy::Again`, new words `setup-again-title`, `setup-again-note`,
-    `setup-wrong-records`. `mw_boot_bevy::bake::run(.., &Progress)` leaves with `prepare::Stopped` (`downcast_ref` it into `SetupError::Stopped`). Its phases, in order: content, models, ground, nav,
-    objects, far, actors, items, scripts, light, textures, scene, demand, warmup, rocks, map, water, finish. These are the `stages` ids of the record.
-  - **b. The record and the verb** (planned as `mw_boot_bevy/src/first_start.rs`; that crate has sf_ui, sf_ui_screens, mw_mods, mw_install and needs no new dependency for it):
-    - Records in a new `bevyrrowind/base/records/setup_steps.ron`: `Folder(holds: ["Morrowind.esm", "Data Files/Morrowind.esm"], every: ...)`. A player may give the install or its Data Files, so each archive
-      needs a line beside each of the two content file paths (`(path: "Data Files/Morrowind.bsa", beside: "Data Files/Morrowind.esm")`, and so on for Tribunal and Bloodmoon).
-      `ui.screen` record `setup` in `base/ui/screens.ron`. All words of `sf_ui_screens/src/stock_words.rs` `setup-*` in `base/l10n/en/bevyrrowind.ftl`.
-      `PROGRESS_TUNABLES` in the `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`), `SetupLabels` in `mw_rpg_bevy`'s `stock_words_tests`.
-    - Read the two base folders only (`mw_mods::base_folders`), errors into `SetupPlan::faults`; `mw_mods::base_record_db` gives the looks (check what it does with a file that does not read).
-    - The check: no `Store::profile_fingerprint(profile_name(install))` and no products in the manifest = Missing, without loading any content. Else `mods::load_content` (the game loads it anyway: keep the result
-      in a shared slot for `play_options`, and drop it when the work starts), same fingerprint = Done, another = `Changed { usable: true }`. After the work take the fingerprint from `mods::profile_identity()`,
-      so the check does not load a second time.
-    - The remembered folder: `mw_install::candidates` gets it from the caller, after the environment, before the registry (a new `Origin::Remembered`); it stands in `<user data>/setup.ron` (`SetupChoices.folders`).
-  - **c. The start** (`apps/bevyrrowind/src/main.rs` `run`, the arm without a command): `SetupRun::start`; `Finished` at once = `play` with the content already loaded. Else a small app of its own. Its UI parts as in
-    `mw_boot_bevy/src/ui_theme_sizes_tests.rs` `app` (sources, `EnhancedInputPlugin, TunablesPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin`, registry, `ui_theme::add`) plus `SetupPlugin`, a `Camera2d`,
-    `UiLocalizer`, over `DefaultPlugins` (window and log as in `mw_exterior_bevy/src/exterior.rs` 433).
-    At the end the exe starts itself again (one process can hold one winit loop) with a hidden flag, e.g. `--setup skip`: it goes straight to the game, or "start without" would ask for ever.
-    A player who took another folder than `--morrowind` or the environment gave: the new process must get theirs.
-  - **d. Options, "Prepare again"**: starts the exe again with `--setup again` (`SetupPlan::again`), which the next start drops. `SettingKind::Action` rows are skipped by the options screen (`options.rs:471`).
+- **Slice 2, the real steps.** Built: the framework's repairs, the bake's progress and stop, **b** (records, words, verb, remembered folder, accepted failure) and the library half of **c**.
+  **No start opens the screen yet: `main.rs` is unchanged.** Left: c's wiring, d.
+  - Built: `mw_boot_bevy/src/first_start.rs` (`Setup {Look, Again, Skip}` with `parse`, `remember_folder`, `plan`, `Prepared::take`, `restart_args`, `ask_restart`, `restart`), `setup_app.rs` (`add_source`, `add`,
+    `SetupEnded`), `base/records/setup_steps.ron`, `ui.screen` `setup`, `setup-*` words, `mw_install::remember` + `Origin::Remembered`, `SetupVerbs::made_from` + `SetupChoices.accepted`. Tests: `first_start_tests.rs`, `setup_app_tests.rs`.
+  - **c, left, all in `apps/bevyrrowind`:**
+    1. `Cli`: a hidden `--setup`, `value_parser = first_start::Setup::parse`, default `Look`; not `global`. With a command it means nothing.
+    2. First line of `run`, before `playtest`: `first_start::remember_folder(cli.user_data.as_deref())`. Nothing calls it yet, so no command finds the remembered folder.
+    3. The arm without a command. `Skip`: `detect_install` and `play` as today. Else `plan(cli.morrowind, setup == Again, tunables)`, tunables as in `Command::Bake` (`store_with(&run_overrides(..)?)`), and `SetupRun::start`.
+       `Finished { complete: true }` at once: open the install at `run.folders().get(FOLDER_STEP)`, name it to the crash report (`detect_install` does that) and `play` with `prepared.take(folder)`;
+       `play_options` calls `load` today, give it the content instead.
+       Anything else: a new `setup_window.rs`, about 40 lines: `setup_app::add_source`, `DefaultPlugins` with a window (`PerfFlags::window`, `exterior.rs` 433) and the log layer, `setup_app::add(&mut app, run, mw_controls_bevy::strings())`
+       (the app does not depend on that crate yet), `Camera2d`, `app.run()`. Then `ended.get()`: `Start(folder)` = `first_start::ask_restart(Setup::Skip, folder)`; `Quit` or none = end.
+    4. `main`: `first_start::restart()` **after** `crash::end()`, or the new process takes the old one's mark for a crash.
+    5. Tests: `--setup` parses, is hidden, and the commands parse as before.
+  - Not checked for c: that the window exits while the worker thread still runs (products are written whole); keys, pad and mouse in a real window (the headless test presses Enter only).
+  - **d. Options, "Prepare again", not begun.** `SettingKind::Action` rows are skipped (`options.rs:471`). The row's event calls `ask_restart(Setup::Again, None)` and exits. Simplest: offered only from the main menu's Options, where nothing is
+    unsaved. `restart_args` keeps a command such as `view`: offer it only in a run without one. The words `setup-again-*` are there.
   - When `night/batch8-more` comes in: `bake::run` gets `full` and `ground` beside `progress`, and an early return "nothing to do"; "Prepare again" must pass `full: true`. `load_content` returns a struct.
-  - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` now prints the seconds of each phase, take them from there.
+    The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
+  - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` prints the seconds of each phase, take them from there.
+  - The setup app takes no settings of the player's (text size, theme): the shipped values only.
 Then the everyday faults of slice 3, slice 4, row 6.
 From the review of 08:06 UTC: what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
