@@ -316,3 +316,61 @@ fn dusk_gives_both_tiers_the_same_round_and_a_load_at_night_none() {
     assert_eq!(shape(&app, AWAKE), vec![REC]);
     assert_eq!(shape(&app, SLEEPER), vec![REC], "tier 0's next dusk is tomorrow");
 }
+
+fn walks(app: &App) -> u64 {
+    app.world().resource::<AiAmbientEdges>().walks()
+}
+
+#[test]
+fn in_steady_weather_no_stack_is_walked() {
+    let mut app = app(t(12, 0), true, Vec::new());
+    for storm in [0.0, 0.8] {
+        tick(&mut app, t(12, 0), storm);
+        let first = walks(&app);
+        for s in 1..=100 {
+            tick(&mut app, GameInstant(t(12, 0).0 + s * 500), storm);
+        }
+        assert_eq!(walks(&app), first, "storm {storm}");
+    }
+    // It clears: walked until the last leave minute has passed, then never.
+    for m in 0..=12 {
+        tick(&mut app, t(15, m), 0.0);
+    }
+    let left = walks(&app);
+    tick(&mut app, t(15, 13), 0.0);
+    tick(&mut app, t(16, 0), 0.0);
+    assert_eq!((walks(&app), shape(&app, AWAKE)), (left, vec![REC]));
+}
+
+#[test]
+fn who_has_no_body_yet_is_asked_alone_until_it_has_one() {
+    let mut app = app(t(12, 0), true, Vec::new());
+    tick(&mut app, t(12, 0), 0.8);
+    let body = app.world_mut().resource_mut::<Bodies>().0.remove(&AWAKE).unwrap();
+    // A new stack in the storm, and nobody to serve: it waits, the others rest.
+    let late = ActorKey(0x99);
+    app.world_mut().resource_mut::<AiDirectives>().insert(record_stack(late, t(12, 1)));
+    tick(&mut app, t(12, 1), 0.8);
+    let first = walks(&app);
+    tick(&mut app, t(12, 2), 0.8);
+    assert_eq!((walks(&app), app.world().resource::<AiAmbientEdges>().waiting()), (first, 2));
+    assert_eq!(shape(&app, late), vec![REC]);
+    app.world_mut().resource_mut::<Bodies>().0.extend([(late, body.clone()), (AWAKE, body)]);
+    tick(&mut app, t(12, 3), 0.8);
+    assert_eq!(shape(&app, late), PAIR.to_vec(), "its first pick, on the tick its body came");
+    assert_eq!((walks(&app), app.world().resource::<AiAmbientEdges>().waiting()), (first, 0));
+}
+
+#[test]
+fn a_shelterer_that_comes_after_everybody_left_leaves_too() {
+    let mut app = app(t(12, 0), true, Vec::new());
+    tick(&mut app, t(12, 0), 0.8);
+    let sheltering = app.world().resource::<AiDirectives>().get(AWAKE).unwrap().clone();
+    tick(&mut app, t(15, 0), 0.0);
+    tick(&mut app, t(16, 0), 0.0);
+    tick(&mut app, t(16, 1), 0.0);
+    assert_eq!(shape(&app, AWAKE), vec![REC]);
+    app.world_mut().resource_mut::<AiDirectives>().insert(sheltering);
+    tick(&mut app, t(16, 2), 0.0);
+    assert_eq!(shape(&app, AWAKE), vec![REC]);
+}

@@ -149,6 +149,8 @@ pub struct AiLogical {
     /// window edge: their schedule edges), in step order; cleared by the next step, taken by concern
     /// discovery (`AI21`).
     edges: Vec<ActorKey>,
+    /// Counts every change of who is stored ([`Self::revision`]).
+    revision: u64,
 }
 
 impl AiLogical {
@@ -157,6 +159,7 @@ impl AiLogical {
     pub fn insert(&mut self, key: ActorKey, state: LogicalState) -> Option<LogicalState> {
         let due = if state.directive.is_none() { Some(GameInstant::ZERO) } else { state.until };
         let old = self.states.insert(key, Slot { state: Some(state), due });
+        self.revision += u64::from(old.is_none());
         if let Some(d) = old.as_ref().and_then(|s| s.due) {
             self.due.remove(&(d, key));
         }
@@ -200,10 +203,16 @@ impl AiLogical {
     /// Drops `key` from tier 0 (promoted, or deleted from the world).
     pub fn remove(&mut self, key: ActorKey) -> Option<LogicalState> {
         let slot = self.states.remove(&key)?;
+        self.revision += 1;
         if let Some(d) = slot.due {
             self.due.remove(&(d, key));
         }
         slot.state
+    }
+
+    /// The count of changes of who is stored: the same twice = nobody entered or left tier 0.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn contains(&self, key: ActorKey) -> bool {
@@ -236,6 +245,7 @@ impl AiLogical {
     /// [`step_logical`] steps the same actors in the same order as before the save.
     pub fn restore(&mut self, states: impl IntoIterator<Item = (ActorKey, SavedLogical)>) {
         self.states.clear();
+        self.revision += 1;
         self.due.clear();
         self.scratch.clear();
         for (key, SavedLogical { state, due }) in states {
@@ -349,7 +359,7 @@ pub fn step_logical(
     ctx: &LogicalCtx<'_>,
     events: &mut Vec<DirectiveDone>,
 ) -> LogicalStepStats {
-    let AiLogical { states, due, scratch, edges } = store;
+    let AiLogical { states, due, scratch, edges, .. } = store;
     let mut out = LogicalStepStats { states: states.len(), ..LogicalStepStats::default() };
     scratch.clear();
     edges.clear();
@@ -405,7 +415,7 @@ pub fn fast_forward_logical(
     rules: &dyn FastForwardRules,
     events: &mut Vec<DirectiveDone>,
 ) -> LogicalStepStats {
-    let AiLogical { states, due, scratch, edges } = store;
+    let AiLogical { states, due, scratch, edges, .. } = store;
     let mut out = LogicalStepStats { states: states.len(), ..LogicalStepStats::default() };
     scratch.clear();
     edges.clear();

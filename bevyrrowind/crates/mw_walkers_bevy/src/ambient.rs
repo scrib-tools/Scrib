@@ -528,12 +528,15 @@ pub(crate) fn apply_ambient(
     let game_lamps = crate::lamp_round::GameLamps::new(lamps.0.as_deref(), lamps.1.as_deref());
     let seams = AmbientSeams { shelter: &shelter, lamps: &game_lamps };
     served.clear();
-    if runs.is_some() {
-        served.extend(tick.directives().iter().map(|s| (s.actor(), Served::of(s))));
-    }
+    let notes = runs.is_some();
     let policy = Renewing::default();
     let mut events = Vec::new();
-    let stats = tick.apply(world.now(), seams, &pos_of, &policy, &mut events);
+    let stats = tick.apply_noting(world.now(), seams, &pos_of, &policy, &mut events, &mut |s| {
+        // As it was before the tick: a second note of one actor comes after an edit.
+        if notes && served.last().is_none_or(|(k, _)| *k != s.actor()) {
+            served.push((s.actor(), Served::of(s)));
+        }
+    });
     if let Some(cover) = cover {
         let (cast, retry, kept) = cover.finish();
         if let Some(r) = ai_rays.as_deref_mut() {
