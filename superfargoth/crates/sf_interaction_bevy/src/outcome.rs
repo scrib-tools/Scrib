@@ -45,6 +45,8 @@ pub struct OutcomeRequested {
     /// `None`: a script's use by no known user.
     pub user: Option<UserKey>,
     pub actor: Handle,
+    /// The actor used this object itself ([`ActivateCommand`]); not a script or a link that passed the use on.
+    pub by_hand: bool,
     pub target: PlacementId,
     pub verb: TagId,
     /// The `sf.interact.outcome` record.
@@ -204,6 +206,7 @@ fn apply(
             tick: tick.0,
             user,
             actor: a.activation.actor,
+            by_hand: recent.0.contains_key(&(a.activation.actor, a.activation.target)),
             target,
             verb,
             outcome: outcome.id.clone(),

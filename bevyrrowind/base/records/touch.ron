@@ -2,7 +2,8 @@
 // here. No binding names these defs, so no object of the real game has them; the level's objects ask for them by id
 // (`interact: Some("touch/bell")`). One more object: a def and its outcomes here, an object in
 // `levels/touch-lab.ron`, its name `object-touch-<id>` and its texts `touch-...` in `l10n/en/bevyrrowind.ftl`.
-// A dev build takes a saved change while it runs.
+// `clip`: a slot of `animation/sources.ron` the player's body plays; without one the free hand reaches to the object.
+// `effect`: a `records/fx/` record, at the object. A dev build takes a saved change while it runs.
 [
   define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
   define(kind: "sf.interact.verb", id: "unpack", value: (label: "Unpack", priority: 1)),
@@ -27,7 +28,7 @@
   define(kind: "sf.interact.outcome", id: "touch/supplies_unpack", value: (
     verb: "unpack", def: Some("touch/supplies"),
     gives: { "misc_com_bottle_01": 1, "ingred_scrib_jelly_01": 1, "ingred_bonemeal_01": 1 },
-    sound: Some("Item Misc Up"), say: Some("touch-supplies-taken"),
+    sound: Some("Item Misc Up"), clip: Some("use.pick_up_low"), say: Some("touch-supplies-taken"),
   )),
 
   // A basin with two uses. Filling needs a bottle: without one the use is refused (the game's own words for any price
@@ -36,7 +37,7 @@
   define(kind: "sf.interact.outcome", id: "touch/basin_drink", value: (
     verb: "drink", def: Some("touch/basin"),
     stats: { "fatigue": 50.0 },
-    sound: Some("Drink"), say: Some("touch-basin-drunk"),
+    sound: Some("Drink"), clip: Some("use.drink"), say: Some("touch-basin-drunk"),
   )),
   define(kind: "sf.interact.outcome", id: "touch/basin_fill", value: (
     verb: "fill", def: Some("touch/basin"),
@@ -49,7 +50,7 @@
   define(kind: "sf.interact.outcome", id: "touch/cookpot_cook", value: (
     verb: "cook", def: Some("touch/cookpot"),
     takes: { "ingred_scrib_jelly_01": 1, "ingred_bonemeal_01": 1 }, gives: { "p_restore_health_s": 1 },
-    sound: Some("Item Apparatus Down"), say: Some("touch-cookpot-cooked"),
+    sound: Some("Item Apparatus Down"), clip: Some("use.interact"), say: Some("touch-cookpot-cooked"),
   )),
 
   // A shrine that blesses once a minute: a use too early is offered, and refused with the reason.
@@ -58,7 +59,7 @@
     verb: "pray", def: Some("touch/shrine"),
     needs: [(tags: (none: ["blessed"]), say: "touch-shrine-blessed")],
     adds: { "blessed": Secs(60.0) },
-    stats: { "magicka": 20.0 }, say: Some("touch-shrine-prayed"),
+    stats: { "magicka": 20.0 }, effect: Some("spell_cast"), say: Some("touch-shrine-prayed"),
   )),
 
   // A gate worked by a lever (IN34): the lever's position is its own state, the link at the end says what follows it.

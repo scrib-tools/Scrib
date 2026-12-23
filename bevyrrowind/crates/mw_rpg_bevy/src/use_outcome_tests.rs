@@ -39,7 +39,7 @@ const BASE: &str = r#"[
         adds: { "rippling": Secs(5.0) }, say: "touch-filled", sound: "splash",
     )),
     define(kind: "sf.interact.outcome", id: "drink", value: (
-        verb: "drink", stats: { "fatigue": 15.0, "strength": 3.0, "no_such_pool": 1.0 }, say: "touch-drank",
+        verb: "drink", stats: { "fatigue": 15.0, "strength": 3.0, "no_such_pool": 1.0 }, clip: "sip", effect: "ripples", say: "touch-drank",
     )),
     define(kind: "sf.interact.outcome", id: "bless", value: (
         verb: "bless", takes: { "no_such_thing": 1 }, adds: { "blessed": UntilRemoved }, say: "touch-filled",
@@ -203,6 +203,31 @@ fn a_drink_restores_a_pool_and_never_moves_another_stat() {
     assert!((after.0 - before.0 - 15.0).abs() < 1.0, "{before:?} -> {after:?}");
     assert!((after.1 - before.1).abs() < f32::EPSILON);
     assert_eq!(told(&app), ["Cool water."]);
+}
+
+#[derive(Resource, Default)]
+struct Shown(Vec<UseGestureAsked>, Vec<PlayFx>);
+
+/// The effect is everyone's; the gesture only the player's, for what their own hand used.
+#[test]
+fn an_effect_plays_at_the_object_and_only_the_players_own_use_is_a_gesture() {
+    let mut app = app();
+    app.init_resource::<Shown>().add_systems(Last, |mut g: MessageReader<UseGestureAsked>, mut fx: MessageReader<FxRequest>, mut shown: ResMut<Shown>| {
+        shown.0.extend(g.read().cloned());
+        shown.1.extend(fx.read().filter_map(|r| if let FxRequest::Play(p) = r { Some(p.clone()) } else { None }));
+    });
+    let at = WorldPos::from_f64(bevy_math::Vec3::from(AT).as_dvec3());
+    let effect = PlayFx::new(RecordId::new("ripples"), FxPlace::World(at));
+    let gesture = UseGestureAsked { clip: Some("sip".into()), at };
+    use_it(&mut app, "drink");
+    let shown = std::mem::take(&mut *app.world_mut().resource_mut::<Shown>());
+    assert_eq!((shown.0, shown.1), (vec![gesture], vec![effect.clone()]));
+    press(&mut app, NPC_HANDLE, "drink");
+    frames(&mut app);
+    app.world_mut().write_message(ScriptActivate { target: Handle(BASIN.0), actor: PLAYER, verb: Some(TagId::of("drink")) });
+    frames(&mut app);
+    let shown = app.world().resource::<Shown>();
+    assert_eq!((shown.0.len(), shown.1.as_slice()), (0, [effect.clone(), effect].as_slice()));
 }
 
 #[test]

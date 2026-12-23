@@ -89,7 +89,7 @@ A chain of links ends after a tunable number of steps.
 - **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
   toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
   and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
-- **Not yet**: `effect`, `clip`, `opens` (one logged issue per record).
+- **Not yet**: `opens` (one logged issue per record). `effect` and `clip`: "As built (gesture)" below.
 - **Test level `touch-lab`**: nine objects (four of them IN34's), all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
   exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
   the game's general one is told.
@@ -99,6 +99,17 @@ A chain of links ends after a tunable number of steps.
   (`meant_verb`: a door's toggle, a light's, else the best offered).
 - The lock gate refuses only the verbs that open; any other data verb runs on a locked object unless a need names the
   lock's tag.
+
+**As built (gesture, 2026-12-23).** `effect` is an `FxRequest` at the object, whoever used it. For the player,
+`mw_rpg_bevy::use_outcome` asks for a gesture and `mw_player_bevy::use_gesture` shows it.
+- **Which**: `clip` is a slot of `animation/sources.ron`, played in the graph's `upper` slot below every other move; without one,
+  or if the body lacks it (logged once), the free hand reaches: right with the weapon away, left with it drawn, none if that hand
+  holds a torch, a shield or a two-hander. Not in a direction the arm cannot go.
+- **Where**: the point of the object the eye rests on at the use (`Focus::at`), else its pivot; within the arm.
+- **Only what the player's hand used**: `OutcomeRequested::by_hand`; a link's or a script's use shows none. So an object whose
+  script answers the press and activates it itself shows none either.
+- **Tunables** `mw.use_gesture.*` (times, share of the arm, angles, blends; all guesses) with the switch `enabled`, on.
+- Not built: fingers and palm of the reach, a hand that stays on a lever as it moves, characters.
 
 **As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
 - **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],

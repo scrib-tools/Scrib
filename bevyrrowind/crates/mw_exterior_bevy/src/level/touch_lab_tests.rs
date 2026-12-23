@@ -208,7 +208,7 @@ fn the_labs_records_and_texts_have_no_issue() {
     let data = app.world().resource::<InteractionData>();
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     let kit = sf_scenekit_bevy::sf_scenekit::Kit::parse(&mw_base::GAME.text("levels/touch-lab.kit.ron")).expect("the kit parses");
-    assert_eq!(kit.checks.len(), 2);
+    assert_eq!(kit.checks.len(), 3);
     let words = &app.world().resource::<UiLocalizer>().0;
     for p in sf_level_bevy::points::points(&shipped()) {
         assert!(words.has(&mw_player_bevy::focus_bodies::name_key(p.def.as_str())), "{}: a name", p.def);
@@ -444,6 +444,49 @@ fn the_button_rings_the_bell() {
     assert_eq!(prompt(&app), offers("Press", "Button", None), "out again");
     face(&mut app, "bell");
     assert_eq!(prompt(&app), None, "it still rings");
+}
+
+/// The hand goes to the button where the eye rests on it, never to the bell it rings.
+#[test]
+fn the_button_asks_for_one_gesture_and_its_bell_for_none() {
+    use mw_player_bevy::use_gesture::UseGestureAsked;
+    #[derive(Resource, Default)]
+    struct Asked(Vec<UseGestureAsked>);
+    let mut app = lab();
+    app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<UseGestureAsked>, mut asked: ResMut<Asked>| asked.0.extend(m.read().cloned()));
+    let mut use_it = |name: &str| {
+        face(&mut app, name);
+        tap(&mut app, false);
+        frames(&mut app, 30);
+        std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0)
+    };
+    let button = use_it("button");
+    assert_eq!(button.len(), 1, "{button:?}");
+    assert_eq!(button[0].clip, None);
+    let object = shipped().objects.into_iter().find(|o| o.name.as_deref() == Some("button")).expect("in the level");
+    let off = WorldPos::from_f64(object.at.as_dvec3()).delta_f32(button[0].at);
+    assert!(off.y > 0.05 && off.length() < 1.6, "on its face, not at its foot: {off}");
+    frames(&mut app, 5 * 60);
+    assert_eq!(app.world().resource::<Uses>().0, [RecordId::new("touch/button_press"), RecordId::new("touch/bell_ring")]);
+    face(&mut app, "bell");
+    tap(&mut app, false);
+    assert_eq!(app.world().resource::<Asked>().0.len(), 1, "its own button");
+}
+
+/// Every `clip` of the lab is a slot of the shipped table, every `effect` a shipped file.
+#[test]
+fn the_labs_gestures_and_effects_exist() {
+    let slots = mw_base::GAME.text("animation/sources.ron");
+    let touch = mw_base::GAME.text("records/touch.ron");
+    let named = |field: &str| -> Vec<String> {
+        touch.split(&format!("{field}: Some(\"")).skip(1).map(|t| t.split('"').next().unwrap_or_default().to_owned()).collect()
+    };
+    let (clips, effects) = (named(" clip"), named(" effect"));
+    assert!(clips.len() >= 3 && !effects.is_empty(), "{clips:?} {effects:?}");
+    assert!(clips.iter().all(|c| slots.contains(&format!("\n    \"{c}\": ("))), "{clips:?}");
+    for e in effects {
+        assert!(mw_base::GAME.text(&format!("records/fx/{e}.ron")).contains(&format!("id: \"{e}\"")));
+    }
 }
 
 #[test]

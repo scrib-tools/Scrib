@@ -84,8 +84,16 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
 - Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
 - Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: the gate opens and closes, the bell rings?
-- Known, not part of this check: grey shapes, no gesture of the hand, no particles; the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
+- Known, not part of this check: grey shapes, the hand (IN-GESTURE); the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
 - Status: awaiting owner (2026-12-22; never run in the game).
+
+### IN-GESTURE: The hand goes to what the player uses (`owner_launch.sh scene level-touch-lab`; IN49)
+- Kind: test scene `level-touch-lab`, as IN-TOUCH, particles on. Before: a `bevyrrowind bake` (new clips `use.interact`, `use.pick_up_low`); without it those uses show the hand reach and one `use gesture:` warning each.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (a tap on the bell asks for one gesture, the button's bell for none), `mw_player_bevy` `use_gesture` (hand, clip, what wins over it).
+- Do: use the objects in both views, weapon away and drawn. Crate, basin (drink) and cookpot play a clip, the others get the hand; the shrine has an effect. Switch and times are on the panel (Insert).
+- Ask (yes/no): (1) Does your hand go to what you use? (2) Is it quick enough not to be in the way? (3) Do drinking, taking from the crate and cooking look like what they are?
+- Known, not part of this check: no finger pose; the kneeling clip moves the upper body only.
+- Status: awaiting owner (2026-12-23; never run in the game).
 
 ### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
 - Kind: test scene `level-touch-lab`; the ladder (yellow, orange posts) stands behind the row, north of the basin, against a dark platform 3.2 m high.

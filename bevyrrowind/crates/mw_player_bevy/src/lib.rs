@@ -51,6 +51,7 @@ pub mod combat_noise;
 pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
+pub mod use_gesture;
 mod dodge_sprint;
 pub mod dummy;
 pub mod feel;
@@ -388,6 +389,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     defense::add(app, db.clone());
     skill_use::add(app);
     sneak_use::add(app);
+    use_gesture::add(app);
     let sheet = combat::load_sheet(&clips);
     let class_sheets = combat::PlayerCombat::new(sheet.clone(), &clips, &mw_combat::windows::WindowParams::default()).class_sheets();
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
@@ -1137,6 +1139,8 @@ pub struct Focus {
     /// The ray's first hit within reach, activatable or not (a nameless static such as a chair):
     /// the player's focus candidate for the interaction shell (`mw_interaction_bevy`).
     pub hit: Option<FocusHit>,
+    /// Where the ray met [`Self::hit`].
+    pub at: Option<WorldPos>,
     /// The player holds something in its hands (`mw_interaction_bevy::carry`, IN-CARRY-KEYS): no
     /// target nor hit, and the HUD prompts the carried keys (attack throws, interact puts down).
     pub carrying: bool,
@@ -1297,6 +1301,7 @@ fn update_focus(
 ) {
     focus.target = None;
     focus.hit = None;
+    focus.at = None;
     let Some(db) = activation.db.as_deref() else { return };
     if activation.is_changed() {
         names.clear(); // other records: the same id may name another thing now (a load)
@@ -1346,6 +1351,7 @@ fn update_focus(
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
+    focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
     if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
         let name = focus_bodies::name(b, localizer.as_deref());

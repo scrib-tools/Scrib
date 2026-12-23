@@ -5,10 +5,11 @@
 //!   Two uses of one frame share what is in the bag. A script's use passes the same gate.
 //! - **The player's part** ([`exchange`]): `takes`, `gives`, `stats` (pools only), `say` as a toast. Anyone else's use:
 //!   nothing of these.
-//! - **For all to notice** ([`present`]), whoever used it: `sound`, at the object.
+//! - **For all to notice** ([`present`]), whoever used it: `sound` and `effect`, at the object. The player's own hand on it
+//!   (not a link's use) asks for the gesture (`clip`, or a reach: `mw_player_bevy::use_gesture`).
 //! - **Refusals** ([`tell`]): the record's text, else the game's for a lock, a trap and an unpaid price.
 //! - A name nobody knows is logged once per record and left out; an unknown item in `takes` can never be paid.
-//! - Not built: `effect`, `clip`, `opens` (logged once per record).
+//! - Not built: `opens` (logged once per record).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,8 +18,11 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_math::IVec3;
 use mw_game_core::player::HOST_KEY;
+use mw_player_bevy::Focus;
+use mw_player_bevy::use_gesture::UseGestureAsked;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
 use sf_coords::WorldPos;
+use sf_fx::{FxPlace, FxRequest, PlayFx};
 use sf_interaction_bevy::sf_interaction::{HostEffects, TagId};
 use sf_interaction_bevy::{
     ActivationSystems, InteractionData, InteractionDefs, InteractionFrames, InteractionStateTags, OutcomeRequested, OutcomeSystems,
@@ -57,6 +61,8 @@ const UNPAID: &str = "use-refused-unpaid";
 pub fn add(app: &mut App) {
     app.add_message::<PlaySound>()
         .add_message::<StatCommand>()
+        .add_message::<FxRequest>()
+        .add_message::<UseGestureAsked>()
         .add_systems(Update, afford.in_set(ActivationSystems::Gates).after(OutcomeSystems::Gate))
         .add_systems(Update, ((exchange, present).after(OutcomeSystems::Apply), tell.after(ActivationSystems::Default)));
 }
@@ -184,7 +190,8 @@ fn present(
     mut asked: MessageReader<OutcomeRequested>,
     (cues, bank): (Option<Res<AudioCues>>, Option<Res<AudioBank>>),
     (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
-    mut sounds: MessageWriter<PlaySound>,
+    focus: Option<Res<Focus>>,
+    (mut sounds, mut effects, mut gestures): (MessageWriter<PlaySound>, MessageWriter<FxRequest>, MessageWriter<UseGestureAsked>),
     mut logged: Logged,
 ) {
     for o in asked.read() {
@@ -200,10 +207,18 @@ fn present(
                 sounds.write(PlaySound { cue, at: SoundAt::Point(origin_relative(cell, place)) });
             }
         }
-        for (field, value) in [("effect", &e.effect), ("clip", &e.clip), ("opens", &e.opens)] {
-            if let Some(name) = value {
-                issue(&mut logged, &o.outcome, format!("{field}: {name:?} is not carried out by the game yet"));
+        if let (Some(name), Some(place)) = (&e.effect, place) {
+            effects.write(PlayFx::new(RecordId::new(name), FxPlace::World(place)).into());
+        }
+        if o.actor == PLAYER && o.by_hand {
+            // Where the eye rests on it, else where it stands.
+            let seen = focus.as_ref().filter(|f| f.hit.is_some_and(|h| h.handle.0 == o.target.0)).and_then(|f| f.at);
+            if let Some(at) = seen.or(place) {
+                gestures.write(UseGestureAsked { clip: e.clip.clone(), at });
             }
+        }
+        if let Some(name) = &e.opens {
+            issue(&mut logged, &o.outcome, format!("opens: {name:?} is not carried out by the game yet"));
         }
     }
 }
