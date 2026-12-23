@@ -5,12 +5,14 @@
 //! - `buy`: a service of the open conversation, a row of its list, and the answers after it (a price agreed to).
 //!   `with: (at: "Travel", what: "<row>", then: ["Yes"])`
 //! - `rest`: the pause menu's entry, the hours, and Rest or Wait. `with: (menu: "pause-rest", hours: 2, choose: "rest-wait")`
+//! - `take`: picks up what lies there. `with: (what: "<record>", near: 1.2, says: ["Take"])`
 //! - `go_in`: through the nearest door to a place, until the player stands there. `with: (to: "<worldspace>", near: 1.8, says: ["Open"])`
 //!
 //! [`PlaytestGamePlugin`] also tells the walker what a person who knows the land knows ([`Guide`]: where doors lead, the way over
 //! the navmesh), and that Use is a key of the keymap here (`mw_controls_bevy` reads the action, not the player's sampler).
 
 mod jump;
+mod rule;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +45,14 @@ struct TalkArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct TakeArgs {
+    what: String,
+    near: f32,
+    says: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BuyArgs {
     at: String,
     what: String,
@@ -65,8 +75,10 @@ pub struct PlaytestGamePlugin;
 impl Plugin for PlaytestGamePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PlaytestPlugin::<Physics>::default())
-            .insert_resource(Guide { place: door_to, way: way_to })
+            .insert_resource(Guide { place, way: way_to })
             .insert_resource(jump::JUMPS)
+            .insert_resource(rule::TALLY)
+            .insert_resource(rule::RULE)
             .init_resource::<jump::Index>()
             .insert_resource(HeardAsKeys(vec![(ActionClass::Interact, "gameplay.use".to_owned())]))
             .add_verb("talk", |m| {
@@ -76,6 +88,10 @@ impl Plugin for PlaytestGamePlugin {
                     ("use", format!("(what: Thing({:?}), says: {:?})", a.to, a.says)),
                     ("wait_for", "Screen(\"dialogue\")".to_owned()),
                 ])
+            })
+            .add_verb("take", |m| {
+                let a: TakeArgs = m.step.args()?;
+                m.chain(&[("go_to", format!("(to: Thing({:?}), near: {:?})", a.what, a.near)), ("use", format!("(what: Thing({:?}), says: {:?})", a.what, a.says))])
             })
             .add_verb("buy", |m| {
                 let a: BuyArgs = m.step.args()?;
@@ -150,6 +166,15 @@ impl Verb for Arrive {
         let here = now.world.get_resource::<ActiveWorldspace>().and_then(|a| a.0.as_ref()).is_some_and(|w| w.as_str() == self.0);
         if here && now.sight.me.alive { Progress::Done } else { Progress::Going }
     }
+}
+
+/// Where a door, a person or a thing is, if that is in the place the player is in.
+fn place(world: &World, name: &str) -> Option<DVec3> {
+    if name.starts_with(DOOR) {
+        return door_to(world, name);
+    }
+    let here = world.get_resource::<ActiveWorldspace>()?.0.as_ref()?;
+    jump::find(world, name).filter(|s| s.space == here.as_str()).map(|s| s.at)
 }
 
 /// The nearest door to `door:<worldspace>` in the place the player is in.

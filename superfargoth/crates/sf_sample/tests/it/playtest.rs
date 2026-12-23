@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 use sf_action_bevy::InputTaken;
 use sf_physics_bevy::Physics;
 use sf_camera_bevy::PlayerCamera;
-use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Spot, Start, State, Travel};
-use sf_playtest_bevy::{Guide, Jumps, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Verb, begin};
+use sf_playtest::{About, EventLog, Expect, Hands, Playthrough, Progress, Skill, Spot, Start, State, Step, Travel};
+use sf_playtest_bevy::{Guide, Jumps, Now, Outcome, Play, Playtest, PlaytestAppExt, PlaytestPlugin, Rule, Tally, Verb, begin};
 use sf_save_bevy::{LoadRequest, SaveConfig};
 use sf_ui_bevy::{Toasts, UiLocalizer};
+
+use sf_combat_bevy::{Combatant, CombatantDied};
 
 use super::*;
 
@@ -144,6 +146,54 @@ fn the_job_is_played_with_jumps_twice_the_same_and_sooner() {
     let last = |log: &EventLog| log.0.iter().rfind(|e| matches!(e.what, sf_playtest::What::Step { .. })).map_or(0, |e| e.tick.0);
     println!("on foot {} ticks, {} of them on the way; with jumps {}, {}", last(&on_foot), spent(&on_foot), last(&one.log), spent(&one.log));
     assert!(2 * spent(&one.log) < spent(&on_foot));
+}
+
+/// What the sample counts, and its death by rule: health that is gone, told as a blow tells it.
+fn rules(app: &mut App) {
+    fn dead(world: &World, name: &str) -> i64 {
+        let mut all = world.try_query::<(&Name, &Combatant)>().expect("fighters");
+        i64::try_from(all.iter(world).filter(|(n, c)| n.as_str() == name && c.fighter.dead()).count()).expect("a few")
+    }
+    fn kill(world: &mut World, name: &str) {
+        let mut all = world.query::<(Entity, &Name, &mut Combatant)>();
+        let Some((who, _, mut fighter)) = all.iter_mut(world).find(|(_, n, c)| n.as_str() == name && !c.fighter.dead()) else { return };
+        fighter.fighter.vitals.health.cur = 0.0;
+        world.write_message(CombatantDied { who, killer: None });
+    }
+    fn count(world: &World, what: &str) -> Result<i64, String> {
+        what.strip_prefix("dead:").map(|name| dead(world, name)).ok_or_else(|| format!("{what:?} is nothing to count"))
+    }
+    app.insert_resource(jumps()).insert_resource(Rule { kill, dead }).insert_resource(Tally { count });
+}
+
+/// The job again, its brute dead by rule in place of the fight: the job hears of it as of any death, and is paid.
+#[test]
+fn the_job_is_done_with_a_death_by_rule() {
+    let mut files = job();
+    let (_, fought) = play(&files);
+    files.0.travel = Travel::Jump;
+    let fight = files.0.steps.iter().position(|s| s.verb == "fight").expect("it fights");
+    let old = files.0.steps[fight].clone();
+    let mut expect = old.expect.clone();
+    expect.push(Expect::Gained("dead:sample/brute".to_owned(), 1));
+    files.0.steps[fight] = Step { expect, limit: old.limit, ..Step::new("kill", r#"(who: "sample/brute", near: 2.0)"#).expect("RON") };
+    let run = || as_played("rule", &files, Path::new("")).once(host(&files.0, rules)).expect("every step has its verb");
+    let one = run();
+    assert_eq!(one.state, State::Passed, "{}\n{}", one.report.unwrap_or_default(), lines(&one.log));
+    same(&one.log, &run().log);
+    let last = |log: &EventLog| log.0.iter().rfind(|e| matches!(e.what, sf_playtest::What::Step { .. })).map_or(0, |e| e.tick.0);
+    println!("fought and walked: {} ticks; by rule: {}", last(&fought), last(&one.log));
+
+    // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
+    let step = |step: &str| super::playtest::files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
+    let nobody = step(r#"(do: "falls", with: "nobody", limit: 60)"#);
+    let State::Failed(f) = as_played("no", &nobody, Path::new("")).once(host(&nobody.0, rules)).expect("it plays").state else { panic!("it passed") };
+    assert!(f.why.contains("a living \"nobody\" here to die"), "{f}");
+    let refused = |files: &(Playthrough, Skill), with: fn(&mut App)| begin(host(&files.0, with)().world_mut(), &files.0, &files.1).unwrap_err();
+    let hats = step(r#"(do: "wait_for", with: Is("hats", 1), limit: 60)"#);
+    assert!(refused(&hats, rules).contains("\"hats\" is nothing to count"));
+    assert!(refused(&hats, |_| {}).contains("this game counts nothing"));
+    assert!(refused(&step(r#"(do: "kill", with: (who: "x", near: 2.0), limit: 60)"#), |app| _ = app.insert_resource(jumps())).contains("by: Fight"));
 }
 
 /// Nobody is put into a wall, and a step that waits says for what; without a way to jump the file is refused.

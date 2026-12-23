@@ -1,8 +1,8 @@
-// Milestone 2, its first half: the way to the job. The rat hunt itself is missing: the door inside the house has no name a file can use yet.
+// Milestone 2: the first job, from the ride to the pay.
 // Format and verbs: superfargoth/docs/specs/playtest.md; `talk`, `buy`, `rest`, `go_in`: mw_playtest_bevy. Words are keys of l10n/ where there is
 // one, people their records, keys `<context>.<action>`. Never played yet: written after bevyrrowind/tools/play/m2.py, without an install.
 (
-    description: "The first ride, the guild joined, its job taken, and all of it there after a restart",
+    description: "The first ride, the guild joined, its job taken, done and paid, and all of it there after a restart",
     start: MainMenu,
     seed: 1,
     skill: "careful",
@@ -19,15 +19,23 @@
         (do: "choose", with: (row: "orders"), expect: [Says("infestation of cave rats")], limit: 600),
         (do: "choose", with: (row: "cave rat"), expect: [Says("journal has been updated")], limit: 600),
         (do: "choose", with: (row: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 600),
-        (do: "go_in", with: (to: "@exterior", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 7200),
         (do: "go_in", with: (to: "balmora, drarayne thelas' house", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 14400),
         (do: "talk", with: (to: "drarayne thelas", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 7200),
         (do: "choose", with: (row: "cave rat"), expect: [Says("journal has been updated")], limit: 600),
         (do: "choose", with: (row: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 600),
-        // The job is in the journal, and only the save can bring it back after the restart.
-        (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
-        (do: "choose", with: (row: "pause-journal"), expect: [Screen("journal"), Says("Drarayne Thelas")], limit: 600),
-        (do: "press", with: Key("ui.back"), expect: [Not(Screen("journal"))], limit: 600),
+        // By rule: this file is about the job, not the fight. The first is in the house, two are in the store behind it.
+        (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 1)], limit: 7200),
+        (do: "go_in", with: (to: "balmora, drarayne thelas' storage", near: 1.8, says: ["Open"]), expect: [In("balmora, drarayne thelas' storage")], limit: 7200),
+        (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 2)], limit: 7200),
+        (do: "kill", with: (who: "rat_cave_fgrh", near: 2.0), expect: [Is("dead:rat_cave_fgrh", 3)], limit: 7200),
+        (do: "go_in", with: (to: "balmora, drarayne thelas' house", near: 1.8, says: ["Open"]), expect: [In("balmora, drarayne thelas' house")], limit: 7200),
+        (do: "talk", with: (to: "drarayne thelas", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 7200),
+        (do: "choose", with: (row: "cave rat"), expect: [Says("journal has been updated"), Gained("bag:gold_001", 100)], limit: 600),
+        (do: "choose", with: (row: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 600),
+        (do: "go_in", with: (to: "balmora, guild of fighters", near: 1.8, says: ["Open"]), expect: [In("balmora, guild of fighters")], limit: 7200),
+        (do: "talk", with: (to: "eydis fire-eye", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 7200),
+        (do: "choose", with: (row: "cave rat"), expect: [Says("journal has been updated")], limit: 600),
+        (do: "choose", with: (row: "Goodbye"), expect: [Not(Screen("dialogue"))], limit: 600),
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
         (do: "choose", with: (row: "Save game"), expect: [Screen("saveload")], limit: 600),
         (do: "choose", with: (row: "Save"), expect: [Says("Saved")], limit: 1200),
@@ -35,9 +43,7 @@
         (do: "choose", with: (row: "Quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "Yes"), limit: 600),
         (do: "start_again", with: (), expect: [Screen("main_menu"), Says("main-menu-continue")], limit: 7200),
-        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 7200),
-        (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
-        (do: "choose", with: (row: "pause-journal"), expect: [Screen("journal"), Says("Drarayne Thelas")], limit: 600),
-        (do: "press", with: Key("ui.back"), expect: [Not(Screen("journal"))], limit: 600),
+        // Only the save knows of the dead rats and of where the player stood.
+        (do: "choose", with: (row: "main-menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu")), Alive, In("balmora, guild of fighters"), Is("dead:rat_cave_fgrh", 3)], limit: 7200),
     ],
 )

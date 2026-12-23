@@ -21,6 +21,7 @@ use sf_world::{CellDirectory, IndexPage, Location, PlacementClass, PlacementId, 
 use sf_world_bevy::{ActiveWorldspace, DoorLinks, FadeTransition, StartTravel, Streaming, WorldIndexSource, WorldOverlay, WorldspaceRecords, WorldspaceRegistry};
 
 use crate::DOOR;
+use crate::rule::fell;
 
 /// The ground around a place that must be there before a free spot is looked for, m.
 const AROUND_M: f32 = 4.0; // tunables: const (farther than any `near` of a talk)
@@ -56,18 +57,20 @@ fn here(world: &World) -> String {
     active(world).map_or_else(String::new, |w| w.as_str().to_owned())
 }
 
-/// The nearest body of this name in the player's worldspace: others are loaded too, behind doors, over the same ground.
-fn live(world: &World, name: &str, me: DVec3) -> Option<DVec3> {
+/// The nearest body of this name in the player's worldspace, and the way to it: others are loaded too, behind doors, over the same ground. The living
+/// come first; `living`: only they count.
+pub(crate) fn nearest(world: &World, name: &str, living: bool) -> Option<(Entity, Vec3)> {
     let root = world.get_resource::<WorldspaceRegistry>()?.get(active(world)?)?.root;
     let mut player = world.try_query_filtered::<&GlobalTransform, With<PlayerControls>>()?;
     let from = player.iter(world).next()?.translation();
     let mut named = world.try_query::<(Entity, &Name, &GlobalTransform)>()?;
     let inside = |e: Entity| std::iter::successors(Some(e), |e| world.get::<ChildOf>(*e).map(ChildOf::parent)).any(|e| e == root);
-    let ways = named.iter(world).filter(|(e, n, _)| n.as_str() == name && inside(*e)).map(|(.., at)| at.translation() - from);
-    ways.min_by(|a, b| a.length().total_cmp(&b.length())).map(|to| me + to.as_dvec3())
+    let there = named.iter(world).filter(|(e, n, _)| n.as_str() == name && inside(*e)).map(|(e, _, at)| (fell(world, e), e, at.translation() - from));
+    let first = there.filter(|(dead, ..)| !(living && *dead)).min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.length().total_cmp(&b.2.length())));
+    first.map(|(_, e, to)| (e, to))
 }
 
-fn find(world: &World, name: &str) -> Option<Spot> {
+pub(crate) fn find(world: &World, name: &str) -> Option<Spot> {
     let mut players = world.try_query_filtered::<&ActionBody, With<PlayerControls>>()?;
     let me = players.iter(world).next()?.loco.position.to_f64();
     let spot = |ws: &WorldspaceId, at: DVec3| Spot { space: ws.as_str().to_owned(), at, yaw: None };
@@ -80,8 +83,8 @@ fn find(world: &World, name: &str) -> Option<Spot> {
         let yaw = end.arrival.rotation.to_euler(EulerRot::XZY).2 + std::f32::consts::PI;
         return Some(Spot { yaw: Some(yaw), ..spot(&end.worldspace, end.arrival.pos.to_f64()) });
     }
-    if let Some(at) = live(world, name, me) {
-        return Some(spot(active(world)?, at));
+    if let Some((_, to)) = nearest(world, name, false) {
+        return Some(spot(active(world)?, me + to.as_dvec3()));
     }
     let reference = name.strip_prefix("ref:").and_then(|r| r.rsplit_once('#')).and_then(|(file, i)| Some(mw_world::ids::placement_id(file, i.parse().ok()?)));
     let overlay = world.get_resource::<WorldOverlay>().map(|o| o.0.read().unwrap_or_else(PoisonError::into_inner));
