@@ -200,8 +200,8 @@ sf_interaction_bevy --features physics`, all plain ones in group [1]). Every cli
 - **Cap**: at most `interact.debris.awake_max` pieces alive in the client's active space; spawning past it starts the
   fade of the oldest first (the newest break is where the player looks), never refuses a break.
 - **Fade**: a piece starts fading when `PhysicsWorld::is_sleeping` or `interact.debris.fade_s` after spawn, whichever
-  first, leaves the simulation (its body removed: the cap bounds bodies, BG-142), then scales to zero where it stopped
-  over `interact.debris.shrink_s` and despawns.
+  first, leaves the simulation (its body removed: the cap bounds bodies, BG-142), then sinks where it stopped by its
+  own height over `interact.debris.sink_s`, its size kept, and despawns.
 
 **Reuse check.** Bevy 0.20: buffered `Message`s (send order, readable from `FixedUpdate`, several readers) carry
 every step, as `IndexChange` and `LightChanged` do; observers and `EntityEvent` need a target entity, and a static
@@ -221,7 +221,7 @@ the variant is our stage swap, the groups our tier 2 clusters (IN12); their brea
 (U: API summary via search, page not read in full)
 [3] https://docs.sollumz.org/documentation/fragments.yft (modding docs; U: search summary, page not read in full)
 
-**Tunables added**: `interact.debris.shrink_s` (s, 0.5, 0.1-3, Guess; Industry: Chaos scale on removal [2];
+**Tunables added**: `interact.debris.sink_s` (s, 0.5, 0.1-3, Guess; Chaos scales on removal [2], the owner wants the size kept, BG-155;
 Presentation), declared by IN1c with `awake_max` and `fade_s` (already in interaction.md's table).
 
 **Tests.** IN1b: core `break_seed` exact (fixed values, differs per stage and tick); headless exact: one hit crosses
@@ -633,7 +633,7 @@ seeds), shell `tests_destroy.rs` (8).
 { shape, local, mass }`), `DebrisPiece` + `DebrisFading`, `DebrisSystems::{Fade, Spawn}` after `Release` and
 `PhysicsSystems::Step`, run only with `Physics` + `PhysicsFocus`. Launch = `set_velocity` (exact speed whatever the mass
 clamp) away from the hit along `dir`, `interact.debris.{speed_mps, spread}` (new, Guess) jitter from
-`splitmix64(seed ^ rank)`. Cap counts pieces not fading (a shrinking piece keeps its body for `shrink_s`); a tick past
+`splitmix64(seed ^ rank)`. Cap counts pieces not fading (a fading piece has no body, IN44b); a tick past
 the cap keeps its newest pieces. Pieces carry `CellCoord` + `Transform` (physics write-back); the game's sets and mesh
 hook are not built yet, so the game shows no debris. Tests `tests_debris.rs` (4 headless).
 

@@ -124,7 +124,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::breaks` (the shipped level streamed in, a blow at each body, then no body, nothing live, the barrel's bottles in the world); from the attack button, an arrow and a throw: `mw_rpg_bevy` `prop_attack_tests`. With an install, never run yet: `breaks::the_things_to_break_are_real_records` (`--ignored`).
 - Do: draw the club, hit the crate until it breaks, then the barrel, then the pot; the cup with fists or the bow; take a bottle; save, load.
 - Ask (yes/no): (1) Does each thing break and is it gone at once, so that you can walk where it stood? (2) Do the barrel's bottles lie on the ground, and can you take one? (3) Is the number of hits right? (4) After the load, is all of it still gone and the loot still there?
-- Known, not part of this check: a blow has no sound or dust of its own yet; pieces shrink as they go (BG-155); the crate may be empty.
+- Known, not part of this check: the look and the sound of a blow are first guesses (the sound needs `audio.impact.enabled`); pieces sink as they go, their size kept (BG-155); the crate may be empty.
 - Status: awaiting owner.
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)

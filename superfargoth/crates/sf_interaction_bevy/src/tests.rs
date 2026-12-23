@@ -228,7 +228,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&PLACE_SPREAD_M, d.place_spread_m),
         (&DEBRIS_LOD_M, d.debris_lod_m),
         (&DEBRIS_FADE_S, d.debris_fade_s),
-        (&DEBRIS_SHRINK_S, d.debris_shrink_s),
+        (&DEBRIS_SINK_S, d.debris_sink_s),
         (&DEBRIS_SPEED_MPS, d.debris_speed_mps),
         (&DEBRIS_SPREAD, d.debris_spread),
         (&RULES_WET_THRESHOLD, d.rules_wet_threshold),

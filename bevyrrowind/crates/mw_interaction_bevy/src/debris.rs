@@ -18,7 +18,7 @@
 //! - **Mesh** ([`dress`], `Update`, `Added<DebrisPiece>`): a `Cuboid` mesh of the piece's box (one
 //!   handle per `(set, piece)`), the set's look, `ChildOf` the `WorldspaceRoot` of the piece's body
 //!   (`big_space` draws a `CellCoord` entity only under its grid) and that worldspace's content
-//!   layer. The shell keeps the `Transform` (it shrinks the piece when fading). Cosmetic, every
+//!   layer. The shell keeps the `Transform` (it sinks the piece when fading). Cosmetic, every
 //!   client, never saved.
 //!
 //! The `mw_rpg_bevy` stage hook that despawns the `LiveRoot` runs after `DebrisSystems::Spawn`,
