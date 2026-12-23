@@ -52,7 +52,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use crate::avatar::PlayerFeed;
 use crate::combat::{CombatTuning, PlayerCombat, Stance};
 use crate::dummy::KnockdownPrimed;
-use crate::fighter_arms::Arms;
+use crate::fighter_arms::{self, FighterArms, PutAway};
 use crate::takeover::{Downed, take_over};
 use crate::vitals::{CombatSheet, VitalsSystems};
 
@@ -244,11 +244,12 @@ type Fighters = (
     &'static Combatant,
     &'static CharacterBody,
     Option<&'static NpcEngage>,
+    Option<&'static PutAway>,
 );
 
 /// Demotes fighters left alone long enough (module docs, "Demotion").
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn demote(
+pub(crate) fn demote(
     mut commands: Commands,
     time: Res<Time>,
     tuning: Option<Res<CombatTuning>>,
@@ -259,7 +260,7 @@ fn demote(
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
     let idle = RuleKey::of(IDLE_MOVE);
-    for (root, mut npc, body, character, combatant, dressed, engage) in &mut fighters {
+    for (root, mut npc, body, character, combatant, dressed, engage, put_away) in &mut fighters {
         // Engaged with someone (the AI's fight, AI15c): kept whatever the weapons.
         if engage.is_some_and(|e| e.target.is_some()) || params.keeps(nearest(body.loco.position, &weapons)) {
             npc.away_s = 0.0;
@@ -269,7 +270,8 @@ fn demote(
         if npc.away_s < params.demote_s || combatant.fighter.dead() || character.state.mov != idle {
             continue;
         }
-        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms)>().insert(CharacterReadiness(Readiness::Sheathed));
+        commands.entity(root).remove::<(ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, ActionDriven, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, FighterArms)>().insert(CharacterReadiness(Readiness::Sheathed));
+        fighter_arms::lay_down(&mut commands, root, put_away);
         if let Ok(mut lod) = lods.get_mut(dressed.body) {
             lod.forced = None;
         }
@@ -287,7 +289,7 @@ fn mark_dying(mut commands: Commands, tick: Res<ActionTick>, mut deaths: Message
 }
 
 /// What a dead fighter loses (it keeps `ActionDriven`, module docs).
-type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, Arms);
+type Corpse = (ActionBody, ActionCharacter, Combatant, CombatSheet, NpcFighter, Dying, Downed, PlayerFeed, PhysicsHandBack, KnockdownPrimed, Lockable, FighterArms);
 
 /// The tick after a fighter's death, once the takeover asked the physics hook: [`Kill`] it with the killing blow
 /// and leave a corpse (module docs, "Death").

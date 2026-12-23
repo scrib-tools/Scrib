@@ -6007,6 +6007,7 @@ dependencies = [
  "bevy_transform",
  "bevy_window",
  "mw_actors",
+ "mw_actors_bevy",
  "mw_ai",
  "mw_anim",
  "mw_base",

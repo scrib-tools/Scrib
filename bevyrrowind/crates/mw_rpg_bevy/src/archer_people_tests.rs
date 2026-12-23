@@ -21,12 +21,17 @@ use sf_tunables_bevy::{SetBy, SetTunable};
 
 use super::{Heard, Rig, Yard, hear};
 
+#[path = "archer_melee_tests.rs"]
+pub(super) mod melee;
+
 /// The people of the test records and what they carry.
-pub(super) const PEOPLE: [(&str, &[(i32, &str)]); 3] = [
+pub(super) const PEOPLE: [(&str, &[(i32, &str)]); 5] = [
     // More bolts than arrows, and no crossbow: the arrows are what counts.
     ("stick_bender", &[(1, "bent_stick"), (2, "blunt_twig"), (7, "wrong_twig"), (1, "blunt_twig")]),
     ("stick_waver", &[(1, "flat_stick")]),
     ("stick_flinger", &[(4, "flung_stick")]),
+    ("one_shot", &[(1, "bent_stick"), (1, "blunt_twig"), (1, "other_flat_stick"), (1, "flat_stick")]),
+    ("many_shots", &[(1, "bent_stick"), (50, "blunt_twig"), (1, "flat_stick")]),
 ];
 
 /// The far edge of the shipped bow's band less `combat.delivery.ranged.band_margin_m`: where an archer stops.

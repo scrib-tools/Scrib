@@ -88,9 +88,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
   `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
   (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`), and `AiCombatReach` brings them to the band's far edge, where a
-  walker is promoted. One without arrows fights by the sword sheet.
+  walker is promoted.
   `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
+  Out of arrows, or its target within 3 m for 1.5 s (`mw.combat.ranged.npc.melee_{m,s}`): `feel_crowd` and `arm_fighters` put the launcher
+  away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`

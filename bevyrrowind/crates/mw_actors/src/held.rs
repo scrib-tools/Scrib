@@ -444,6 +444,15 @@ pub fn npc_loadout<'a>(db: &'a RecordDb, npc: &Npc, ctx: HeldContext, seed: Leve
     auto_held(db, &items, &crate::equip::npc_skills(db, npc), ctx)
 }
 
+/// What `npc` takes up instead of a bow, a crossbow or something to throw: [`npc_loadout`] in a fight, of the same roll, as if it
+/// carried none of those. No weapon: bare hands.
+pub fn npc_melee_loadout<'a>(db: &'a RecordDb, npc: &Npc, seed: LevelledSeed) -> Loadout<'a> {
+    let shoots = |id: &RecordId| db.get::<Weapon>(id).is_some_and(|w| weapon_skill(w.data.weapon_type) == SkillId::Marksman);
+    let items = npc_items(db, npc, seed);
+    let items: Vec<&str> = items.iter().filter(|id| !shoots(id)).map(RecordId::as_str).collect();
+    auto_held(db, &items, &crate::equip::npc_skills(db, npc), HeldContext { dark: false, in_combat: true })
+}
+
 /// The items entry `index` of `base`'s inventory (`count` of `item`) gives: [`mw_rpg::initial_items`]
 /// with the entry's own roll from `seed` (chance none, player level, nested lists).
 pub fn entry_items(db: &RecordDb, base: &RecordId, index: usize, count: i32, item: &str, seed: LevelledSeed) -> Vec<RecordId> {

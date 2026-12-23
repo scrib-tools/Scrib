@@ -236,6 +236,9 @@ pub struct CombatTuning {
     pub ranged: bool,
     /// NPCs shoot theirs too ([`mw_combat::ranged::NPC_ENABLED`]); see [`Self::npcs_shoot`].
     pub ranged_npc: bool,
+    /// When those fight hand to hand instead: the target nearer than this, m, for so long, s ([`mw_combat::ranged::NPC_MELEE_M`],
+    /// [`mw_combat::ranged::NPC_MELEE_S`]; `crate::fighter_arms`).
+    pub ranged_npc_melee: (f32, f32),
     /// Creatures are hit on their own limbs instead of a capsule ([`mw_combat::modern::CREATURE_LIMBS`]; `crate::creature_fighters`).
     pub creature_limbs: bool,
     /// When world NPCs become fighters and walkers again (C17a, `mw_combat::npc`).
@@ -264,6 +267,7 @@ impl Default for CombatTuning {
             creature_damage: mw_combat::modern::CREATURE_DAMAGE.default_value(),
             ranged: mw_combat::ranged::ENABLED.default_value(),
             ranged_npc: mw_combat::ranged::NPC_ENABLED.default_value(),
+            ranged_npc_melee: (mw_combat::ranged::NPC_MELEE_M.default_value(), mw_combat::ranged::NPC_MELEE_S.default_value()),
             creature_limbs: mw_combat::modern::CREATURE_LIMBS.default_value(),
             npc: mw_combat::npc::NpcParams::default(),
             noise: mw_combat::noise::NoiseParams::default(),
@@ -304,6 +308,7 @@ impl CombatTuning {
         self.load = mw_combat::load::LoadParams::from_values(&read);
         self.load_tiers = sf_combat::LoadTiers::from_values(&read);
         self.lunge_m = read(&sf_combat::creature::LUNGE_M);
+        self.ranged_npc_melee = (read(&mw_combat::ranged::NPC_MELEE_M), read(&mw_combat::ranged::NPC_MELEE_S));
     }
 }
 

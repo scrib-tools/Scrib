@@ -81,13 +81,16 @@ fn records() -> Arc<RecordDb> {
         ("flung_stick", WeaponType::MarksmanThrown, 2, 4),
         ("other_flung_stick", WeaponType::MarksmanThrown, 9, 9),
         ("flat_stick", WeaponType::LongBladeOneHand, 2, 9),
+        ("other_flat_stick", WeaponType::LongBladeOneHand, 2, 7),
     ] {
         let data = WeaponData { weapon_type, chop_min, chop_max, ..Default::default() };
-        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), mesh: people::melee::MODEL.into(), data, ..Default::default() }).unwrap();
     }
     for (id, carries) in people::PEOPLE {
         let mut person = db.get::<Npc>(&RecordId::new(NPC)).unwrap().clone();
         person.id = id.into();
+        // Whoever has something to shoot shoots it.
+        person.data.stats.as_mut().unwrap().skills[tes3::esp::SkillId::Marksman as usize] = 90;
         person.inventory = carries.iter().map(|&(count, item)| (count, item.to_owned().into())).collect();
         db.define(src, RecordId::new(id), person).unwrap();
     }

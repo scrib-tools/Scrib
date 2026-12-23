@@ -110,7 +110,7 @@ fn a_friend_who_steps_in_during_the_draw_ends_it_without_a_shot() {
 }
 
 /// [`range`] with `tunable` set to `value` through the store, as the console does.
-fn range_set(wall: Option<f32>, tunable: &str, value: f32) -> (App, Entity) {
+fn range_set(wall: Option<f32>, tunable: &str, value: impl ToString) -> (App, Entity) {
     let mut app = range_with(DRAW, TABLE);
     app.add_plugins(TunablesPlugin).insert_resource(Wall(wall)).add_plugins(SfProjectilePlugin::<Wall>::default());
     app.world_mut().write_message(SetTunable::new(tunable.to_owned(), value.to_string(), SetBy::Console));
@@ -122,7 +122,7 @@ fn range_set(wall: Option<f32>, tunable: &str, value: f32) -> (App, Entity) {
 #[test]
 fn an_override_changes_how_often_it_looks_for_what_is_in_the_way() {
     for every in [1, 6, 25] {
-        let (mut app, e) = range_set(Some(3.0), "combat.delivery.ranged.los_every_ticks", every as f32);
+        let (mut app, e) = range_set(Some(3.0), "combat.delivery.ranged.los_every_ticks", every);
         let mut sees = |wall: Option<f32>| {
             app.world_mut().resource_mut::<Wall>().0 = wall;
             (1..100).find(|_| {

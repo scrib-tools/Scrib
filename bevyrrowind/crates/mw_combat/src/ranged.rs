@@ -24,7 +24,27 @@ pub const ENABLED: Def<bool> = def!(bool "mw.combat.ranged.enabled" = false)
 
 /// `mw.combat.ranged.npc.enabled`: an NPC with a launcher and ammunition shoots; needs [`ENABLED`] too.
 pub const NPC_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.npc.enabled" = false)
-    .help("Enemies who hold a bow, crossbow or throwing weapon and something to shoot use it (needs mw.combat.ranged.enabled); off: they swing it like a sword")
+    .help("Enemies who hold a bow, crossbow or throwing weapon and something to shoot use it, and take up another weapon when they cannot (needs mw.combat.ranged.enabled); off: they swing it like a sword")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `mw.combat.ranged.npc.melee_m`. `OpenMW` rates a launcher as a ranged weapon only while the enemy is out of its own reach
+/// (`apps/openmw/mwmechanics/weaponpriority.cpp:47-58`, ca5e2576); the number is ours.
+pub const NPC_MELEE_M: Def<f32> = def!(float "mw.combat.ranged.npc.melee_m" = 3.0)
+    .range(1.0, 10.0)
+    .unit(Unit::Meters)
+    .help("An enemy who shoots takes up a melee weapon when its target stays nearer than this (and shoots again from a bit beyond the least distance it shoots from)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const NPC_MELEE_S: Def<f32> = def!(float "mw.combat.ranged.npc.melee_s" = 1.5)
+    .range(0.0, 10.0)
+    .unit(Unit::Seconds)
+    .help("How long an enemy's target must be that near before it puts its bow away, and that far off before it takes it up again")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
