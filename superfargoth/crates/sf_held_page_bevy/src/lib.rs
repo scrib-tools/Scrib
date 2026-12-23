@@ -322,14 +322,14 @@ fn aim(
     // cameras: all (the reader's, by entity)
     cameras: Query<(&Camera, &GlobalTransform)>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    stack: Res<ScreenStackRes>,
+    screens: Res<ScreenStackRes>,
     covers: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<CoversPages>>,
     mut pointer: ResMut<PagePointer>,
 ) {
     let Some((sheet, page)) = held.iter().next() else { return };
     let physical = windows.iter().next().and_then(Window::physical_cursor_position);
     let covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
-    pointer.aim = if covered || stack.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
+    pointer.aim = if covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
         PageAim::Off
     } else if mode.is_some_and(|m| m.0 == Device::Gamepad) {
         let stick = data.page(&page.page).is_some_and(|d| d.stick_pointer);
