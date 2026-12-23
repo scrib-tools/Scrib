@@ -53,13 +53,16 @@ fn validation_lists_every_problem() {
     assert_eq!(problems.len(), 5, "{problems:#?}");
 }
 
-/// Any word, on whatever stands still and is solid.
+/// Any word, on whatever can be touched: a static collider, a prop.
 #[test]
-fn a_surface_is_an_open_word_of_a_static_collider() {
+fn a_surface_is_an_open_word_of_what_can_be_touched() {
     let with = |words: &str| Level::parse(&SAMPLE.replace("material: Orange", &format!("material: Orange, {words}")));
     assert_eq!(with("surface: \"zorpstuff\"").unwrap().objects[1].surface.as_deref(), Some("zorpstuff"));
     assert_eq!(with("").unwrap().objects[1].surface, None);
-    for bad in ["surface: \" \"", "surface: \"goo\", collide: false", "surface: \"goo\", dynamic: 3.0"] {
+    for prop in ["dynamic: 3.0", "dynamic: 3.0, collide: false"] {
+        assert_eq!(with(&format!("surface: \"goo\", {prop}")).unwrap().objects[1].surface.as_deref(), Some("goo"), "{prop}");
+    }
+    for bad in ["surface: \" \"", "surface: \"goo\", collide: false"] {
         assert!(matches!(with(bad), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1), "{bad}");
     }
 }

@@ -56,8 +56,8 @@ problem at once (sizes > 0 and finite, ramp angle, step count, unique
 camera/spawn/object names, cameras with eye ≠ target, at least one camera
 and one object).
 
-`surface: "stone"` on an object: what its static collider is made of, an open word the host has records for (its collision triangles
-carry the `SurfaceId` of that name); left out: the host's default. An error on a prop (`dynamic`) or with `collide: false`.
+`surface: "stone"` on an object: what its static collider (each triangle) or a prop's body is made of, an open word the host has
+records for; left out: the host's default. An error where nothing can be touched (`collide: false`, not `dynamic`).
 
 ### Actors and props (TS1 part 2, 2026-10-18)
 

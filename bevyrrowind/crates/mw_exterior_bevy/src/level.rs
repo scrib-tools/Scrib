@@ -59,6 +59,8 @@ pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
 #[cfg(test)]
+mod impact_sounds_tests;
+#[cfg(test)]
 mod live;
 #[cfg(test)]
 mod turns_tests;
@@ -443,7 +445,7 @@ fn spawn(
             }
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
-            let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc });
+            let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
             let (cell, mut transform) = to_grid(center);
             transform.rotation = object.rotation();
             commands.spawn((
@@ -590,9 +592,14 @@ fn report_ready(streaming: Res<Streaming>, level: Res<ActiveLevel>, mut done: Lo
     }
 }
 
+/// The id of what `object` is made of.
+fn surface_of(object: &sf_level::Object, names: &mut SurfaceNames) -> SurfaceId {
+    object.surface.as_deref().map_or(SurfaceId::DEFAULT, |name| names.id(name))
+}
+
 /// A static object's collision: its triangles, all of its `surface`.
 fn collision(object: &sf_level::Object, data: &sf_level::MeshData, names: &mut SurfaceNames) -> CollisionMesh {
-    let surface = object.surface.as_deref().map_or(SurfaceId::DEFAULT, |name| names.id(name));
+    let surface = surface_of(object, names);
     CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![surface; data.indices.len() / 3] }
 }
 

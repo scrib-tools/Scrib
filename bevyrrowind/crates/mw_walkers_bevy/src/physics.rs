@@ -12,7 +12,8 @@
 //!   the `PlacementOverlay` when their cell unloads. Statics whose authored
 //!   collision is a box around their shelves (`items.check` `supports`)
 //!   simulate with their `support.cook` render mesh, so the items rest on
-//!   the shelves instead of starting inside the box.
+//!   the shelves instead of starting inside the box. What an item is made of:
+//!   [`crate::item_surfaces`].
 //! - `V` throws a 3 kg ball from the camera (PH-1 without a player
 //!   controller); the 8 newest stay.
 //! - `--physics-debug` (or `G`) draws collider wireframes around the camera.
@@ -71,7 +72,7 @@ use bevy_render::view::screenshot::{Screenshot, save_to_disk};
 use mw_physics::ItemRecords;
 use sf_bake::{Manifest, Store};
 use sf_controller::steps::COLLISION_COOK;
-use sf_controller::{CollisionMesh, StaticShape};
+use sf_controller::{CollisionMesh, StaticShape, SurfaceId};
 use sf_coords::WorldTransform;
 use sf_physics::steps::{BODY_COOK, Hold, ITEMS_CHECK, ItemChecks, SUPPORT_COOK};
 use sf_physics::{BodyDesc, BodyKind, BodyShape, CharacterShape, Layer, ShapeRef};
@@ -79,6 +80,7 @@ use sf_physics_bevy::{
     CarryFeedback, CarryInput, CharacterCapsule, CharacterStats, Holder, TickView, ItemBody, ItemContent, Physics, PhysicsBody, PhysicsBodySource, PhysicsDebug, PhysicsPlugin, PhysicsShapeSource,
     PhysicsSettings, PhysicsStats, PhysicsStreaming, hook_items, hook_physics,
 };
+use crate::item_surfaces::ItemSurfaces;
 use sf_action_bevy::{ActionBody, ActionCharacter, AwaitingGround, NoClip};
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
@@ -101,7 +103,11 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         let digest = body_manifest.get(BODY_COOK, model)?;
         BodyShape::from_bytes(&body_store.get(&digest).ok()?).ok().map(Arc::new)
     };
-    let items = MwItems::new(db.as_deref(), store.clone(), manifest.clone());
+    if let Some(db) = &db {
+        crate::item_surfaces::load(app.world_mut(), db);
+    }
+    let surfaces = app.world_mut().get_resource_or_init::<ItemSurfaces>().clone();
+    let items = MwItems::new(db.as_deref(), surfaces, store.clone(), manifest.clone());
     let (support_store, support_manifest) = (store.clone(), manifest.clone());
     let supports = move |model: &str| -> Option<Arc<StaticShape>> {
         let mesh = CollisionMesh::from_bytes(&support_store.get(&support_manifest.get(SUPPORT_COOK, model)?).ok()?).ok()?;
@@ -803,6 +809,7 @@ fn cap_fps(mut cap: ResMut<FpsCap>) {
 /// The Morrowind item rules for the runtime (physics-adapter.md "Items").
 struct MwItems {
     records: ItemRecords,
+    surfaces: ItemSurfaces,
     /// `items.check` holds by placement id (held items only), read from the
     /// bake on a thread at startup; the first activation waits for it.
     holds: Arc<OnceLock<ItemsCheck>>,
@@ -818,7 +825,7 @@ struct ItemsCheck {
 }
 
 impl MwItems {
-    fn new(db: Option<&RecordDb>, store: Store, manifest: Manifest) -> Self {
+    fn new(db: Option<&RecordDb>, surfaces: ItemSurfaces, store: Store, manifest: Manifest) -> Self {
         let holds = Arc::new(OnceLock::new());
         let fill = holds.clone();
         std::thread::spawn(move || {
@@ -836,7 +843,7 @@ impl MwItems {
             );
             let _ = fill.set(read);
         });
-        Self { records: db.map(ItemRecords::new).unwrap_or_default(), holds }
+        Self { records: db.map(ItemRecords::new).unwrap_or_default(), surfaces, holds }
     }
 }
 
@@ -852,6 +859,10 @@ impl ItemContent for MwItems {
 
     fn is_support(&self, _: &WorldspaceId, placement: &Placement) -> bool {
         self.holds.wait().supports.contains(&placement.id.0)
+    }
+
+    fn surface(&self, _: &WorldspaceId, placement: &Placement) -> SurfaceId {
+        self.surfaces.of(&placement.base.id)
     }
 }
 
