@@ -257,6 +257,18 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   product's slot is never waited on (the thread builds it itself; `StepStats::duplicates` counts these); inputs are
   fingerprinted sequentially; step memos block only on sequential initializers. Full rule:
   [history](archive/bake-history.md#concurrency-rule-full-text-moved-2026-11-11-bake-policy).
+- **Chains side by side** (2026-12-23; decided by the agents, owner to confirm). A `Baker` clone is a handle on the same
+  session: a host may run independent chains at once, each on its own thread outside the pool (`std::thread::scope`). All
+  share the pool, so it gains only while a chain works on its own thread or ends in one long product (`docs/ledger/build.md`
+  2026-12-23), not for two wide chains or products that wait on the disk. A chain starts after those it reads from have
+  ended. A retry after a disk fault forgets only what its own call met. `sf_bake::run_chains` runs a list of named chains,
+  each after those it names, at most `bake.chains_at_once` at once (4; 1 = one after another in the order of the list, the
+  A/B arm; not in the stamp). The game's bake uses it: `mw_boot_bevy/src/bake.rs` `run` has the list and why each waits.
+- **Memory of overlaps** (by reading, 16 threads). `terrain.layers` holds its layers while its threads take other work, so
+  what runs beside it adds up: about 2.3 GiB (142 layers), and `texture.cook` holds the source, its RGBA8, a mip level as
+  four floats a texel, the chain and the blocks: some 32 bytes a texel, 130 MiB at 2048², 530 MiB at 4096², on 16 threads
+  2.1 and 8.3 GiB. Together over 8 GiB with 4096² packs: the textures wait for the ground. Beside navmesh (caches of
+  288 MiB, tiles of one thread each) and items the threads are shared, not added.
 - **Nothing changed** (2026-12-23, `sf_bake::finish`). A host that can name everything its bake reads in one cheap digest
   skips the traces: `profiles/<p>.finish` holds that stamp, the manifest's hash, the files beside the objects and what was
   refused, written last by a run without a failure and removed before the next one writes. The stamp holds the
@@ -277,6 +289,69 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
 - **Cold start** (WISHLIST §0: < 10 s after the first bake): load the manifest, validate traces through stat keys.
 - **Loading.** `sf_model_bevy`'s `baked://` asset source resolves (step, subject) through the manifest; not an
   `sf_vfs` layer, so a re-bake swaps the manifest without rebuilding the VFS index.
+
+## Store layout: one file per product or packs
+
+(2026-12-23, decided by the agents, owner to confirm.) **One file per product stays; packs are designed, not built.** The gain
+is not in our code or in Linux's file calls; if there is one, it is Windows' virus scanner, which only the laptop can show.
+
+- **Rule, written before the numbers.** A product costs about 4 ms of a thread for its step plus the store. Packs are built when
+  they take 10 % off: 0.4 ms of thread time a product. A cheaper cure with the same files when it takes 20 % off the store's own.
+- **Measured** (`sf_bake/src/store_layout_tests.rs`, sizes and their source there; 4-core Linux, ext4, files in the system's
+  cache, test build, median of 5 rounds: 50,000 products of 422 MB, then 250,000 of 2.1 GB).
+
+  | 4 threads at work, µs of one a product | files, 50,000 | packs, 50,000 | files, 250,000 | packs, 250,000 |
+  |---|---|---|---|---|
+  | write (hash and LZ4 alone: 23; 27) | 62 (61-68) | 43 (40-51) | 85 (78-95) | 59 (53-59) |
+  | read in a random order | 14.5 (14.4-16.2) | 9.3 (9.0-11.5) | 15 (14-18) | 11 (10-12) |
+  | whole store: full look | 22 ms | 49 ms | 157 ms | 270 ms |
+  | whole store: delete | 0.7 s | 0.03 s | 44 s (24-53) | 0.2 s |
+
+  One thread, today's write at 250,000: hash 4.6, LZ4 20.5, look 6.6, folder 1.4, create 22, write 5.7, close 0.6, rename 5.2.
+  Packs save 18 to 26 µs, about 0.6 % of a product, 1.6 s of a bake of 250,000 on 4 threads: **not built**. The same files without
+  the look and the folder call: 58 (55-67) and 81 (68-93), within the spread, not built either. Only deleting is far
+  dearer with files, and a bake deletes nothing.
+- **Windows, from sources opened 2026-12-23.** The scanner's time falls on closing a written file and is CPU-bound
+  ([rustup `diskio/mod.rs`](https://github.com/rust-lang/rustup/blob/master/src/diskio/mod.rs)): 16,009 closes took 40 s on 4
+  threads with Defender, 12 s without ([rustup#1850](https://github.com/rust-lang/rustup/pull/1850)), 10 and 3 ms of a thread
+  each. About 7,900 files unpacked in 56 s, 6.8 s without ([go#26055](https://github.com/golang/go/issues/26055)), 6 ms each;
+  119,954 files in 28m38s, 3m14s with an exclusion, 1m29s with protection off
+  ([WinDev#27](https://github.com/microsoft/WinDev/issues/27); later about 3 min after a Defender change). Our own: 6 ms a cold
+  open (DECISIONS 2026-11-11). At 3 to 10 ms a product packs would pass the rule many times over: 250,000 files are 50 to 160 s of
+  16 threads. Other people's machines, not a measurement of ours.
+- **An older sign from the laptop itself** ("Gaps" 11, 2026-11-11): 48,000 files, 42 s of wall for 6 s of step CPU on one thread,
+  so up to about 0.75 ms a file outside the steps, over the rule. It does not say how much of that is the scanner or reading.
+- **Settled on the laptop:** `STORE_LAYOUT_PRODUCTS=10000 cargo test -p sf_bake --lib store_layout --
+  --ignored --nocapture`: its last line against 400 µs. Once more with `TEMP` in a folder the scanner leaves out: the difference
+  is the scanner.
+- **What a crash leaves today.** A bake that dies leaves no half object under a name (temporary file, then rename), and no
+  manifest names a lost one. A power cut is not covered: nothing is flushed, `get` does not hash, and a file of zeros reads as a
+  raw product of zeros (its tag is 0). A flush a file costs 0.2-1.1 ms here, one of a whole pack 10-63 ms.
+
+**The packs, if the laptop says so.**
+
+- *Files.* `packs/<random>.pack`: a magic, then records `length u32, digest, 8 bytes of the blake3 of what follows, today's
+  encoded bytes`. Products over a limit (`bake.pack_under_kib`, 0 = off, the default) stay files: they are
+  few, and deleting one gives its bytes back. Git keeps loose objects beside packs in the same way (`gc.auto` packs over 6,700,
+  `transfer.unpackLimit` keeps a received pack from 100 objects on).
+- *Writing.* A pack belongs to one process, which holds a lock on it, takes a new one past 256 MiB and never appends to an old
+  one. One record is one write, before its digest enters the index and before its trace. `save_manifest` and `save_early` flush
+  the open packs first: more than today's guarantee, at one flush a bake.
+- *Reading.* Index: pack, offset, length by digest. A closed pack has its index beside it (temporary file, rename), else the
+  headers are walked; a torn last record is passed over, never cut off, its writer may live. A digest in no pack is looked for as
+  a file, then in packs that grew or are new: another process's. So an old store works as it is, with nothing upgraded.
+  One handle a pack; `open_raw` and `tail` give a new handle and the record's offset (they already return a start), so `Store`'s
+  interface and pinned stores do not change. Nothing maps objects into memory.
+- *A lost object.* A pack that is gone, or a record whose digest in its header is another: the index forgets it and `put` stores it
+  again, as `forget_lost` does.
+- *`gc`.* A pack with nothing a manifest names is deleted; one over half dead, unlocked, has its live records copied to a new
+  pack, flushed, then goes. A game that held the old one: `std` opens with `FILE_SHARE_DELETE`, its reads go on; a new open finds
+  the copy by looking again.
+- *Tests.* Cut at every offset of the last records, a torn end with a second writer behind it, writers and a reader at once in
+  two processes, an old store, `gc` under a reader, same bytes back.
+- *To measure first:* whether the scanner reads a whole pack again at the first open after it grew ("full look, packs" shows it).
+- *A smaller cure to try beside it:* close written files on more threads, as rustup does (22 to 11 s there); same files, but the
+  trace must wait for the rename.
 
 ## Verification
 
@@ -305,7 +380,7 @@ Gaps (2026-11-11, found by this audit; log, don't chase):
    (`apps/bevyrrowind/src/main.rs` view/exterior options); only `mods` reports "stale". Tier 3 needs it.
 2. **Profile identity.** `mw_bake::profile_name` hashes only the install's archives and content files, so two
    `sf_mods` profiles share one manifest and overwrite it; "switching back is instant" doesn't hold (bake-adapter.md).
-3. **Phases run in sequence** (~9 `bake()` calls): the budget's first lever.
+3. Done 2026-12-23: independent chains run side by side ("Execution").
 4. **No progress events** in `sf_bake` (stats are printed at the end), and no per-step cost model.
 5. **No `bake gc` subcommand** and no auto-gc (the live store grew to 2.5 GB by 2026-10-12).
 6. **No step class (G/P)** and no gameplay digest (co-op).
@@ -318,8 +393,21 @@ Gaps (2026-11-11, found by this audit; log, don't chase):
     sizes. A full `bevyrrowind bake --cache <empty>` on the owner's laptop with all steps records them.
 11. **Small-file I/O**: the store is one file per object and trace (48k files for 793 MB); with Defender the cold
     bake is I/O-bound (6 s of step CPU in a 42 s single-thread wall). If terrain, nav and scene push counts up, pack
-    objects into append-only pack files (git-style) and batch trace writes.
+    objects into append-only pack files (git-style) and batch trace writes. Designed, measured on Linux only: "Store layout".
 12. **No-navmesh fallback** is undefined in nav.md (needed for "degradable" or else navmesh joins the required set).
+
+Left open by the work on the bake's speed (2026-12-23; from reading or made-up content, nothing timed on an install):
+
+13. **`lod.l1`** spends its time in the simplifier (`sf_lod`), not in decoding: the next place to look.
+14. **Navmesh tiles away from the start** still hold back "the game may start"; they can follow once play builds missing tiles.
+15. **`load_content`** was not touched: with many loose files the check "nothing changed" may take more than 3 s.
+16. **The "nothing changed" check** can miss a mod file edited through another hard link (size and date come from the folder's
+    listing), and no test runs the command's own skip on real content or follows a damaged `.bsa` to the stamp.
+17. **After a bake at a lower preset** a higher one with 63 or fewer ground layers keeps the 1024 ground; only the log says so.
+18. **A power cut** can leave a product of zeros that reads as valid ("Store layout"); only deleting it helps.
+19. **Memory** of the far field beside the water solve is not calculated.
+20. Small products (`lod.policy`, `mesh.uv_density`) are read per model from disk by each node or cell; later steps read a shared
+    texture once more each.
 
 Owner questions:
 
