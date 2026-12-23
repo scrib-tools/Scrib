@@ -59,12 +59,12 @@ struct Lent(Factors);
 
 /// Run condition of [`restore_text`].
 fn is_lent(lent: Res<Lent>) -> bool {
-    !is_own(lent.0)
+    !lent.0.are_one()
 }
 
 /// Run condition of [`enlarge_text`]: the texts are drawn larger or smaller, or were until now.
-fn lends(settings: Res<UiSettings>, lent: Res<Lent>) -> bool {
-    !is_own(settings.text_scale) || !is_own(lent.0)
+fn lends(settings: Res<UiSettings>, scale: Res<UiScale>, lent: Res<Lent>) -> bool {
+    !Factors { text: settings.text_scale, interface: scale.0 }.are_one() || !lent.0.are_one()
 }
 
 /// A text's own size and the one lent to it, while it is lent.
