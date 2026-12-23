@@ -24,11 +24,16 @@ Row 4 is built; its notes that still hold:
    - A part in the middle of the panel's own edge is under the panel: keys or the arrows pick it. Each wheel notch is one undo.
    - Mouse tests need real picking: `Mouse` in `tests_hud_edit.rs` (a window, a pointer, visibility set by hand).
 1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
-   - **Slice 2, the clip test and the boxes: not started, so no screen has been checked and none is known to be free of cut text at 125 or 150 %.** All rows of "Fixed boxes" are open.
-     `scr/tests_sizes.rs` over `Ui::sized` (`scr/tests.rs`), table with a second factor for the interface scale, one app per screen for all factors, the HUD and `hud_edit.rs` in it. First the made-up 40 px box.
-     The shipped sheet belongs to the game and must not be named in `superfargoth/`: `sf_ui_screens` links `sf_ui_css`, so give it a made-up sheet with 20 px; the shipped one goes in `mw_boot_bevy`
-     (`ui_theme_book_tests.rs` has a small app with the real sheet, screens and layout).
-     Boxes: `Val::Rem(px / 20)` follows the text size (`RemSize`), exact at 100 %. `scr/sheet_screen.rs:199` computes a height from the font size in px.
+   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, table `scr/demo/sizes.rs`, check `scr/demo/clip.rs`; made-up 20 px sheet, 1920x1080 only). `SIZES_LIST=1 ... tests_sizes --nocapture` prints
+     the list `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored` writes every node's place at 100 %, for a diff before and after. Still faulty, at the size named and every larger one:
+     - `journal`: `sf-journal-tab` and `sf-journal-filter` from 75 % in long words (`flex_wrap` moves them at 100 % in everyday words, so wrap only when the text is larger, or widen the side by `text_px`); `sf-journal-block`
+       from 125 % in everyday words, 13 px below `sf-reader-page-body` (perhaps only the unseen start of the next page, see `mw_boot_bevy` `ui_theme_book_tests.rs`: check before mending).
+     - `sheet`: `sf-sheet-detail` from 100 %, a 400 letter description. `creation text`: `sf-chargen-input` from 75 %, a 60 letter name wraps in a one-line field.
+     - `inventory`, `inventory count`, `container`: `sf-inventory-name` from 75 %, a name wider than its cell; the tooltip has it whole. Mending it changes the picture at 100 %: the owner's call.
+   - **Slice 2, not started:** (a) the same table under the shipped sheets (`morrowind`, `quiet`) in `mw_boot_bevy`: `sizes::check(cases, screen, known, app)` takes any app; give it `sizes::registry()`, `JournalUiPlugin::<DemoWorld>`,
+     `QuestLinePlugin` and wait for the sheet's font. No fault of the game's sheets is known or excluded, their px boxes (`.sf-journal-index`, main menu entry and version) are untouched. (b) 1280x720. (c) A maximum of 96 / 94 % for windows that
+     have none (`trade`, `container`, `inventory`, `service list`): at 150 % trade is 1650x900, too large for 1280x720. (d) `max_width` for the HUD's prompt, list and marks: whole at 1920 in the table, so not changed.
+   - A second factor (interface scale) goes into `Sizes` and `SIZES` of `scr/demo/sizes.rs`; `Known` holds the text size only.
    - Slices 3 and 4 as designed. In slice 3 `vh` fonts need text x interface in `sf_ui_bevy/src/text_size.rs` `enlarged` and in the measurer. The marker and enemy bar fix for `UiScale` is done already.
    - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`); no `ui.size.interface` yet.
    - The size goes on every `TextFont`, so developer panels grow too.

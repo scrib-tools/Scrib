@@ -233,6 +233,10 @@ overrides are saved; the rebinding sample offers swap on duplicates).
   font and in whatever unit. It is lent after the sheets and taken back in `First`, so code and sheets only see a text's own
   size; no widget multiplies by itself. `RemSize` follows, for boxes that hold text (none is in `rem` yet, so text can be cut at
   125 % and 150 %). At 1 nothing is written. The interface scale (`UiScale`) is a separate option, not built.
+- **Boxes for text, as built 2026-12-23**: lengths of windows, columns and message boxes are `widgets::text_px` (rem), exact at 100 %. The clip test
+  (`sf_ui_screens/src/tests_sizes.rs`, table `demo::sizes`, check `demo::clip`) runs every screen at 75, 100, 125 and 150 % on 1920x1080 under a
+  made-up 20 px sheet. Left on its list: names in the item windows' cells (the tooltip has them whole), the journal's tabs, filters and
+  page text, the sheet's description, the creation screen's name field. Not run yet: the game's sheets, 1280x720.
 - The aim: layout in `Rem`/`Em`; root size = reference (1080p) × UI scale × text scale; separate HUD,
   menu and text scales. Defaults meet XAG 101 (18 px PC, 26 px controller preset); every screen
   lays out at 1280×720 with 200 % text (a test). Icons mipmapped.
