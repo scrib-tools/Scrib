@@ -59,7 +59,9 @@ fn folder(install: &MorrowindInstall, vfs: &sf_vfs::Vfs, name: &str, files: &[St
     let lines = batch(&listed, Path::new(FOLDER), AFTER, |play| Game::new(install, &play.start, user), |line| println!("playtest {line}"));
     // Once more together: the game's own log stands between them.
     println!("\nplaytest {name}:");
-    lines.iter().for_each(|line| println!("  {line}"));
+    for line in &lines {
+        println!("  {line}");
+    }
     let red = lines.iter().filter(|l| !l.passed()).count();
     if red > 0 {
         return Err(format!("{name}: {red} of {} are red; their pages: {FOLDER}/{name}/", lines.len()).into());

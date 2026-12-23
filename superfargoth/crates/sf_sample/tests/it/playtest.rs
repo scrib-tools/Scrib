@@ -241,7 +241,9 @@ fn quests(more: &[(&str, &str)], reports: &Path) -> (Vec<Line>, u32) {
     let mut told = Vec::new();
     let lines = batch(&listed, reports, AFTER, |_| Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, |line| told.push(line.clone()));
     assert_eq!(told, lines);
-    lines.iter().for_each(|l| println!("{l}"));
+    for line in &lines {
+        println!("{line}");
+    }
     (lines, built.into_inner())
 }
 
