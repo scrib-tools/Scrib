@@ -14,7 +14,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sf_calendar::CalendarView;
 use sf_death_bevy::{DeathPhase, DeathTiming, LoadMostRecent, PlayerDeath};
-use sf_ui::{Layer, UiRegistry};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, SaveLoadMode, ScreenSystems};
 use sf_world_bevy::FadeTransition;
@@ -24,33 +24,15 @@ use crate::menu::{OpenSaveLoad, default_calendar, subtitle, tr};
 /// The death screen's id.
 pub const DEATH: &str = "death";
 
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "death"
-value = { layer = "Menu", implementation = { Template = "death" } }
-"#;
-
 /// After `menu::add` (the UI registry).
 pub fn add(app: &mut App) {
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     app.add_message::<LoadMostRecent>();
     app.add_message::<OpenSaveLoad>();
     app.add_systems(
         Update,
         (close_menus, open, sync, host).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>).run_if(resource_exists::<PlayerDeath>),
     );
-}
-
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("death screen");
-    assert!(outcome.errors.is_empty(), "death screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 fn model(

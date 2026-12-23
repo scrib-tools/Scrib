@@ -75,7 +75,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin))
             .add_plugins((bevy::text::TextPlugin, bevy::ui::UiPlugin, bevy::input::InputPlugin, PickingPlugin, InteractionPlugin))
             .add_plugins((bevy_enhanced_input::prelude::EnhancedInputPlugin, sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin))
-            .insert_resource(UiRegistryRes(super::super::registry()));
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
         add(&mut app);
         mw_controls_bevy::add(&mut app);
         app.finish();

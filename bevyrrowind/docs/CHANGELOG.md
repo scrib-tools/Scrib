@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Every screen of the game (which layer, does the world wait) is a line in `base/records/screens.ron`; a mod changes or adds one (BG-401). Headless.
 - 2026-12-23 First person: a stop after a run pulls the view back 8 cm instead of 26, walking and running shake it about a third as much (BG-529). Measured headless, not seen yet.
 - 2026-12-23 A broken barrel falls into staves, round ends and iron hoops; any round thing can, from `breakables.ron` (BG-526). Headless.
 - 2026-12-23 Bare hands break things by Strength and Hand-to-hand, as weapons did already (BG-528); a first-person file the exe cannot read no longer ends the game (BG-534). Headless.

@@ -132,6 +132,7 @@ pub fn base_record_db() -> RecordDb {
     mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
+    sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -620,6 +621,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
+        // The screens: their layer, and whether the world waits (`ui.screen`; any mod may add or patch them, ui.md).
+        sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
