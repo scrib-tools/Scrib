@@ -221,7 +221,7 @@ impl Plugin for NpcFightPlugin {
             .init_resource::<TokenLedger>()
             .add_message::<TokenNote>()
             .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
-            .add_systems(FixedUpdate, fight.in_set(ActionSystems::Command))
+            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(ActionSystems::Command))
             .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens));
     }
 }
@@ -308,6 +308,17 @@ type FighterItem<'a> = (
     Option<&'a NpcLook>,
     Has<DuelistSteer>,
 );
+
+/// A fighter another owner begins to move (a crossing over a link) attacks nobody meanwhile: its tokens go to the
+/// others, and it decides anew when it has its body back.
+fn let_go(mut ledger: ResMut<TokenLedger>, mut taken: Query<(&ActionCharacter, &mut NpcBrain, &mut FighterIntent), Added<Operated>>) {
+    for (ch, mut brain, mut intent) in &mut taken {
+        ledger.releases.push(TokenRelease::Fighter { who: ch.id, reason: ReleaseReason::Takeover });
+        brain.guarding = None;
+        brain.guard_ticks = 0;
+        intent.0 = None;
+    }
+}
 
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments, clippy::type_complexity)] // system parameters; one tick's flow

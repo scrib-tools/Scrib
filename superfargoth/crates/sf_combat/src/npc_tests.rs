@@ -109,6 +109,26 @@ fn band_and_arc_from_the_reach() {
     }
 }
 
+/// A target in reach seen from above, on a ledge or in a pit: nothing to swing at, it closes in.
+#[test]
+fn a_target_far_above_or_below_is_closed_in_on_not_attacked() {
+    let t = tactics();
+    let all = book(&[TokenKind::Melee]);
+    let at = |height_m: f32, tune: &PickTuning| {
+        let v = TargetView { height_m, ..view(1.5) };
+        pick(&input(&all, v, 0), &t, &mut NpcState::default(), tune, &TokenTuning::default()).0
+    };
+    let tune = PickTuning::default();
+    for near in [0.0, 1.1, -1.1] {
+        assert!(matches!(at(near, &tune), NpcIntent::Attack { .. }), "{near}: {:?}", at(near, &tune));
+    }
+    for far in [2.5, -2.5] {
+        assert!(matches!(at(far, &tune), NpcIntent::Close { .. }), "{far}: {:?}", at(far, &tune));
+    }
+    let tall = PickTuning::from_values(|d| if d.name() == HEIGHT_REACH_M.name() { 3.0 } else { d.default_value() }, Def::default_value);
+    assert!(matches!(at(2.5, &tall), NpcIntent::Attack { .. }));
+}
+
 /// Filters: a cooling move, a failed gate (heavy never into a guard), a move the sheet can't start now.
 #[test]
 fn cooldown_gate_and_startable_filters() {

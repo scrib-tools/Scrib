@@ -7,8 +7,8 @@
 //! - **Reach** per move ([`MoveReach`]): the timing comes from the compiled move ([`MoveReach::timing`]);
 //!   the geometry (`travel_m`, `sweep_m`, `arc_deg`) from the bake's root motion and socket track.
 //!   A blade's sweep comes from the weapon in the fighter's hand ([`blade_reach`]), less `combat.npc.pick.reach_inset_m`.
-//!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both) and
-//!   `|bearing| ≤ arc / 2`.
+//!   Legal when `reach_min ≤ d ≤ sweep + travel + target radius` (a row's `band` overrides both),
+//!   `|bearing| ≤ arc / 2` and the target's feet at most `combat.npc.pick.height_reach_m` above or below.
 //! - **Punish**: against a target in `Recovery { ticks_left }`, rows that hit within `ticks_left`
 //!   (startup; the root travel is inside it) × `punish_mult`, slower ones × `punish_slow_mult`.
 //! - **Chains**: while a move runs, only its row's `chain` continuations are candidates, and only
@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use sf_action::{CharacterId, ClockTime, TICK_HZ, TagId, Tick};
-use sf_tunables::{Def, Net, Unit, def};
+use sf_tunables::{Def, Net, Source, Unit, def};
 
 use crate::npc_react::{ReactOdds, Reaction};
 use crate::react::Tier;
@@ -77,6 +77,13 @@ pub const REACH_INSET_M: Def<f32> = def!(float "combat.npc.pick.reach_inset_m" =
     .help("A fighter swings once its target stands this far inside the reach measured from its own blade (it may turn or lean away while the swing runs)")
     .net(Net::Gameplay);
 
+pub const HEIGHT_REACH_M: Def<f32> = def!(float "combat.npc.pick.height_reach_m" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::Meters)
+    .help("A fighter swings only at a target whose feet are at most this far above or below its own; beyond it closes in")
+    .source(Source::Guess)
+    .net(Net::Gameplay);
+
 /// The duelist's steering scaffold (C6e `DuelistSteer`, removed when AI15/AI36 steer fighters): the stick share of
 /// its sidestep while it waits on its ring.
 pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.4)
@@ -104,7 +111,7 @@ pub fn turn_limit(limit_deg: f32, tactics: &Tactics, reach: &dyn Fn(&str) -> Opt
 }
 
 /// The picker tunables of `f32` type.
-pub const TUNABLES: [&Def<f32>; 7] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M];
+pub const TUNABLES: [&Def<f32>; 8] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M, &REACH_INSET_M, &HEIGHT_REACH_M];
 
 /// The pick stream's salt (each random stream of a fighter has its own: pick, react, aim).
 pub const SALT_PICK: u64 = 0x7069_636b_0000_0001;
@@ -120,6 +127,7 @@ pub struct PickTuning {
     pub habit_min: f32,
     pub ring_margin_m: f32,
     pub reach_inset_m: f32,
+    pub height_reach_m: f32,
 }
 
 impl Default for PickTuning {
@@ -141,6 +149,7 @@ impl PickTuning {
             habit_min: read(&HABIT_MIN),
             ring_margin_m: read(&RING_MARGIN_M),
             reach_inset_m: read(&REACH_INSET_M),
+            height_reach_m: read(&HEIGHT_REACH_M),
         }
     }
 }
@@ -637,7 +646,8 @@ pub fn candidates(input: &PickInput<'_>, tactics: &Tactics, state: &NpcState, tu
         }
         let reach_max = reach.reach_max(input.target_radius_m);
         let band = row.band.unwrap_or((0.0, reach_max));
-        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1;
+        // Distances are seen from above: a target on a ledge overhead is near, and out of reach all the same.
+        let in_band = band.0 <= v.dist_m && v.dist_m <= band.1 && v.height_m.abs() <= tuning.height_reach_m;
         let in_arc = v.bearing_deg.abs() <= reach.arc_deg / 2.0;
         if !(in_band && in_arc) {
             out.far.push((row.mov.clone(), band, w));
