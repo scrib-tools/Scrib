@@ -180,8 +180,17 @@ A chain of links ends after a tunable number of steps.
 - **Host**: one `Movers` entry per object (drawn entity, its rest, its body). `level::spawn` gives each hook object without a door slot one.
 - **Tunables**: `interact.motion.enabled` (on; no record of the real game has motions), `interact.motion.move_s` (0.35 s, Guess).
 - **Both ways**: `touch/gate_lever` links the gate back to its lever; the chain ends at a verb no longer offered.
-- **Missing for placements of the game's world**: no host fills `Movers` for them. `FurnitureHook` (`mw_interaction_bevy/src/index.rs`)
-  would hang the visuals under a pivot and list it with its body, and ask for `PromoteToEntity` when the first motion starts.
+- **Placements of the world** (statics, activators, containers whose record has `motions`; `FurnitureHook`, `mw_interaction_bevy/src/index.rs`):
+  visuals under a `MotionPivot`, `Mover::streamed` while resident, the body found once the streaming queue made it; pivot, entry and
+  body in any order. Near but not resident it is drawn as its saved object states have it (`motion::stands`), so nothing jumps; a state
+  another owner keeps (`lit`, `door.open`) is only known on entry. Metres are the model's: a placement twice the size moves twice as far.
+  Not these: items and movable furniture (their body moves them), a def with a door slot, the door and light classes.
+- **Bake**: such a static is an entity (`mw_bake` `scene.rs`, reason `Animated`), and it and such an activator stay out of the near
+  precombine (`far.rs` `moving_objects`, layers added by `adds: true` included). The set is in both fingerprints only when it is not
+  empty, so no `RULES_VERSION` moved and content without motions is not baked again; the first record with motions re-bakes both once.
+- **No object of the real game has `motions` yet**: ids and models need an install to check. Seen by tests on made-up records only.
+- **Live reload**: motions added to a placement that is already loaded have no pivot, and nothing of it moves, until its cell reloads,
+  and until a re-bake where the last one merged it.
 - **Compared** (opened 2026-12-23): Source `func_button` moves between two poses at a speed and returns after `m_flWait`, or stays at -1
   (`game/server/buttons.cpp`, source-sdk-2013): the same two poses, the wait is the state's time here. OpenMW plays a clip of the model
   by a script's `PlayGroup` (`mwscript/animationextensions.cpp`): needs a clip per model. Godot moves such bodies with an

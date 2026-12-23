@@ -1035,12 +1035,17 @@ impl NifSpawner {
 
 /// The lamp shadows' mark a placement's root gets at spawn (local-shadows §3.1): what is placed and
 /// never moves by itself is world geometry, the static layer (statics, containers, activators, lamp
-/// fixtures; their NIF-animated nodes are marked movable, the nearest mark wins). Left unmarked:
+/// fixtures; their NIF-animated nodes are marked movable, the nearest mark wins). Left unmarked: what a use moves,
 /// doors (they swing), actors (characters mark themselves), markers, and physics items, whose
 /// pivot carries the mark and follows the body's sleep (`item_lamp_mobility`).
 pub(crate) fn lamp_shadow_mobility(class: PlacementClass, item: bool) -> Option<sf_sky_bevy::lamp_cache::LampShadowMobility> {
     let moves = item || matches!(class, PlacementClass::Door | PlacementClass::Actor | PlacementClass::Marker);
     (!moves).then_some(sf_sky_bevy::lamp_cache::LampShadowMobility::Static)
+}
+
+/// Whether visuals under `parent` move with it: an item's pivot, or that of an object a use moves (`motions`).
+fn under_moving_pivot(world: &World, parent: Entity) -> bool {
+    world.get::<sf_physics_bevy::ItemPivot>(parent).is_some() || world.get::<sf_interaction_bevy::MotionPivot>(parent).is_some()
 }
 
 /// Puts the lamp shadows' mark ([`lamp_shadow_mobility`]) on what another spawner spawned for a
@@ -1053,7 +1058,7 @@ pub(crate) struct LampMarkSpawner(pub(crate) Arc<dyn PlacementSpawner>);
 
 impl PlacementSpawner for LampMarkSpawner {
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
-        let item = world.get::<sf_physics_bevy::ItemPivot>(cx.parent).is_some();
+        let item = under_moving_pivot(world, cx.parent);
         let Some(mark) = lamp_shadow_mobility(placement.placement.class, item) else {
             return self.0.spawn(world, cx, placement);
         };
@@ -1106,7 +1111,7 @@ impl PlacementSpawner for NifSpawner {
         let root = Self::spawn_nif(world, cx, model.as_str());
         // World geometry: the lamp shadows' static layer at once (local-shadows §3.1; UE actor
         // mobility, HDRP static flags). An item spawns under its physics pivot (`PhysicsHook`).
-        let item = world.get::<sf_physics_bevy::ItemPivot>(cx.parent).is_some();
+        let item = under_moving_pivot(world, cx.parent);
         if let Some(mark) = lamp_shadow_mobility(p.class, item) {
             world.entity_mut(root).insert(mark);
         }
