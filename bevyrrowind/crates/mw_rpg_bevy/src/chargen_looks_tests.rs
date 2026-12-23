@@ -316,3 +316,24 @@ fn the_console_changes_the_head_and_refuses_one_that_does_not_fit() {
     app.update();
     assert_eq!(looks_of(body(&app, avatar)), both("hill_face_kind", "hill_hair_braid"));
 }
+
+/// The owner's order (2026-12-23): who the character is first, the name last, then Confirm.
+#[test]
+fn the_name_is_asked_last_and_enter_goes_on_to_confirm() {
+    let (mut app, _) = app(&[]);
+    let screen = open_screen(&mut app, true);
+    let last = tab(&app, screen, "name");
+    let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
+    assert!(matches!(view.model.tabs[0].body, ChargenBody::Options { .. }), "the screen opens on a choice");
+    assert_eq!(last + 1, view.model.tabs.len());
+    for _ in 0..last {
+        view.step_tab(true);
+    }
+    assert_eq!((view.tab(), view.focus()), (last, Some(sf_ui_screens::ChargenPart::Text)));
+    view.activate(sf_ui_screens::ChargenPart::Text);
+    assert_eq!(view.activate(sf_ui_screens::ChargenPart::Confirm), Some(ChargenIntent::Confirm));
+    send(&mut app, screen, ChargenIntent::Text { tab: last, value: "Tamsin".into() });
+    send(&mut app, screen, ChargenIntent::Confirm);
+    let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
+    assert!(made.len() == 1 && made[0].identity.name == "Tamsin", "{made:?}");
+}

@@ -11,6 +11,9 @@ step by its id: that is Morrowind's census office, with no second system.
 
 Why tabs and not a locked wizard: the choices do not depend on each other, and in Baldur's Gate 3, Cyberpunk and Morrowind the player can go back to earlier choices.
 
+**The name is asked last** (owner 2026-12-23), after the review: the order of the steps is the record file's. Enter in the field goes on to
+Confirm. The look of the screen is being asked again (sheet in `docs/reviews/`).
+
 ## Data (framework records)
 
 - `sf.chargen.flow`: `{ steps: [{ id, title, kind, source, default, required }] }`.

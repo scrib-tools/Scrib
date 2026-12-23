@@ -5,8 +5,8 @@
 //! - **Tabs**: previous and next tab (`UiAction::TabPrev`, `TabNext`), left and right, or a click.
 //! - **Options**: up and down move over the options and Confirm (clamped), activating one asks for it as the step's pick.
 //! - **Text**: Bevy's own `TextInput`, focused while its tab shows; each change goes out. The framework's router leaves
-//!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) moves to the next tab. The
-//!   app may offer a suggestion button, so a pad alone gets through.
+//!   the typing keys to it (`sf_ui_bevy` "Typing"). Activating it (Enter, pad confirm) moves to the next tab, on
+//!   the last one to Confirm. The app may offer a suggestion button, so a pad alone gets through.
 //! - **Figure**: a column the app draws the character into ([`ChargenScreenParts::figure`], e.g. `sf_stage_bevy`'s `StageView`);
 //!   there only while [`ChargenScreenModel::figure`].
 //! - **Confirm** is live while [`ChargenScreenModel::ready`]. Back closes the screen like any stack screen.
@@ -192,7 +192,11 @@ impl ChargenScreen {
                 None
             }
             ChargenPart::Text => {
-                self.step_tab(true);
+                if self.tab + 1 < self.model.tabs.len() {
+                    self.step_tab(true);
+                } else {
+                    self.focus = Some(ChargenPart::Confirm);
+                }
                 None
             }
             ChargenPart::Option(option) => {
@@ -525,6 +529,16 @@ mod tests {
         assert_eq!((s.tab(), s.focus(), s.detail()), (3, Some(ChargenPart::Confirm), "all"));
         s.activate(ChargenPart::Tab(1));
         assert_eq!(s.tab(), 1);
+    }
+
+    #[test]
+    fn enter_in_a_field_on_the_last_tab_goes_to_confirm() {
+        let mut s = screen(true);
+        s.model.tabs.rotate_left(1);
+        s.open_tab(3);
+        assert_eq!(s.focus(), Some(ChargenPart::Text));
+        assert_eq!(s.activate(ChargenPart::Text), None);
+        assert_eq!((s.tab(), s.focus()), (3, Some(ChargenPart::Confirm)));
     }
 
     #[test]
