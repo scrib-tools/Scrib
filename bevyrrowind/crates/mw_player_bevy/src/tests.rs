@@ -334,12 +334,12 @@ fn rise_on(app: &mut App, player: Entity, key: KeyCode) -> f32 {
 
 #[test]
 fn rebound_jump_in_the_keymap_drives_the_jump() {
-    let keymap = keymap_with(r#"jump = { kbm = ["key:KeyJ"] }"#);
-    assert_eq!(keymap.bound(&mw_controls_bevy::Control::Jump.id(), sf_ui::Device::Kbm), ["key:KeyJ"]);
+    let keymap = keymap_with(r#"jump = { kbm = ["key:KeyU"] }"#);
+    assert_eq!(keymap.bound(&mw_controls_bevy::Control::Jump.id(), sf_ui::Device::Kbm), ["key:KeyU"]);
     let (mut app, player) = app_with(60, &keymap);
     assert!(rise_on(&mut app, player, KeyCode::Space) < 0.05, "Space no longer jumps");
-    let apex = rise_on(&mut app, player, KeyCode::KeyJ);
-    assert!(apex > 0.5, "J jumps: apex {apex}");
+    let apex = rise_on(&mut app, player, KeyCode::KeyU);
+    assert!(apex > 0.5, "U jumps: apex {apex}");
 }
 
 fn mode(app: &App, player: Entity) -> sf_action::Mode {

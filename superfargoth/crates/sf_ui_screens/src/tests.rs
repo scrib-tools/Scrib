@@ -4527,3 +4527,5 @@ mod tests_sheet;
 mod tests_map;
 #[path = "tests_stick.rs"]
 mod tests_stick;
+#[path = "tests_pad.rs"]
+mod tests_pad;

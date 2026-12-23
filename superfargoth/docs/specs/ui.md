@@ -442,11 +442,13 @@ diacritic-folding search, barter prices.
 `sf_ui` (`input`, `keymap`, `rebind`), `sf_ui_bevy` (`actions`, `keybinds`, `profile`), screen in
 `sf_ui_screens`. Over `bevy_enhanced_input` (no per-device slots, scopes or capture there). Bindings live
 only in `Profile::bindings` (not BEI's `SettingsGroup`), per action only the devices that differ
-(`confirm = { kbm = ["key:Space"] }`); unregistered actions' entries pass through. Input names are the model
+(`confirm = { kbm = ["key:Space"] }`); unregistered actions' entries pass through. A default the
+profile does not name gives way to the same input saved on a conflicting action (a new action on a button the player uses): unbound
+until the player frees the input, not written down; a required action keeps its last one; "keep both" saves both. Input names are the model
 (`key:Ctrl+KeyS`, `pad:South`, `stick:Left`), validated by the engine. `sf_ui::Keymap` (`ActionDef` with
 slots, defaults, `required`, scopes): conflicts when scopes meet and inputs overlap (partial included),
 `propose` → `apply(Swap | Unbind | KeepBoth)`, required actions keep a binding per device, resets,
-`rows(context)`. Capture (`Rebinder`) arms after release, has no cancel input (5 s timeout), and blocks UI
+`rows(context)`. Capture (`Rebinder`) arms after release, has no cancel input (5 s timeout, real time: menus pause the game's), and blocks UI
 actions until release. `UiKeymap` is the source of truth (games link their scope to `HUD_SCOPE`); glyphs per
 `GamepadFamily`. Key glyphs say what the player's
 keyboard prints (`sf_ui::KeyNames`: the Windows layout at start, then each letter typed). Leftover: per-pad bindings for local co-op.
