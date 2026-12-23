@@ -337,7 +337,13 @@ Classic content may set melee `spare_allies: false`.
   - **Out of arrows** it falls back to the sword's sheet and swings the bow (as every archer does with the switch off) until slice 6 gives it a
     melee weapon. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
   - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
-  - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`. World NPCs are not armed yet (slice 5).
+  - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`.
+  - **People of the world** (S8 slice 5, 2026-12-23; decided by the agents, owner to confirm; never seen; behind the same two switches):
+    what the host gave a person to hold, else the roll its body is dressed from, decides its class; `Quiver` = that roll's real
+    count of the best fitting ammunition, or of the thrown weapon. Rolled once, when it begins to fight: demotion gives nothing back,
+    streaming out and in fills it again (accepted). `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
+    29 m): there a walker becomes a fighter. Gone when the quiver is empty or a switch goes off. Melee people have none, as before.
+    `tactics/thrown.ron`: 3 to 14 m, 2 s between throws (guesses).
   - **The weapon shows** (S8 slice 5, first part, 2026-12-23; decided by the agents, owner to confirm; never seen; no switch, melee and
     creatures too): in the hand from a fighter's first target to its demotion, a corpse keeps it. No draw clip plays yet.
 - **Not yet**: line of sight, allies in the way, dodging out of a draw, out of ammunition, melee when crowded (plan slices 4-6).
