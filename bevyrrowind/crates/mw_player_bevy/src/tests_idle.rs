@@ -176,3 +176,56 @@ fn a_still_store_is_read_once() {
     assert_eq!(reads(&mut app, 100), (1, 0), "a camera that comes later");
     assert!((fov(&app, second) - 80.0).abs() < 1e-3);
 }
+
+/// Creatures and people are looked at once, when they arrive: 500 walkers of a known skeleton cost nothing after it. The
+/// first of an unknown one starts its build in the frame it comes, also when its rig, the clips or its new body come late.
+#[test]
+fn known_creatures_are_not_looked_at_again() {
+    use creature_fighters::{CreatureRigs, RigLooks, start_rig_builds};
+    use sf_character_bevy::CharacterBody;
+    use tests_npc::{creature, creature_asset, walker};
+    let (mut app, player) = tests::app_setup(60, &mw_controls_bevy::keymap(), |app| {
+        vitals::testing::add_stats(app);
+        app.init_resource::<CreatureRigs>().init_resource::<RigLooks>().add_systems(Update, start_rig_builds);
+    });
+    let looks = |app: &mut App, frames: usize| {
+        app.insert_resource(RigLooks::default());
+        tests_npc::frames(app, frames);
+        app.world().resource::<RigLooks>().0
+    };
+    let known = |app: &App, skeleton: &str| {
+        let rigs = app.world().resource::<CreatureRigs>();
+        rigs.building(skeleton) || rigs.ready(skeleton).is_some()
+    };
+    let asset = creature_asset(&["Attack1"]);
+    creature(&mut app, player, 2.0, "early", Arc::clone(&asset));
+    assert_eq!(looks(&mut app, 3), 0, "no clips yet");
+    app.insert_resource(combat::SheetClips(PlayerClips::default()));
+    looks(&mut app, 1);
+    assert!(known(&app, "early"), "came before the clips");
+    for _ in 0..250 {
+        walker(&mut app, player, 3.0);
+        creature(&mut app, player, 3.0, "early", Arc::clone(&asset));
+    }
+    assert_eq!(looks(&mut app, 1), 500, "each once");
+    assert_eq!(looks(&mut app, 100), 0, "known: never again");
+    // Its animator comes five frames after its body.
+    let late = creature(&mut app, player, 3.0, "late", Arc::clone(&asset));
+    let rig = app.world().get::<CharacterBody>(late).unwrap().body;
+    let animator = app.world_mut().entity_mut(rig).take::<sf_anim_bevy::Animator>().unwrap();
+    assert_eq!(looks(&mut app, 5), 5, "only the one that waits");
+    assert!(!known(&app, "late"));
+    app.world_mut().entity_mut(rig).insert(animator);
+    assert_eq!(looks(&mut app, 1), 1);
+    assert!(known(&app, "late"), "in the frame its rig is there");
+    // A body swapped in place, as `sf_character_bevy` dresses, and one that walks again.
+    app.world_mut().get_mut::<CharacterBody>(late).unwrap().skeleton = "swapped".into();
+    assert_eq!(looks(&mut app, 1), 1);
+    assert!(known(&app, "swapped"));
+    let mover = app.world_mut().entity_mut(late).take::<Mover>().unwrap();
+    app.world_mut().get_mut::<CharacterBody>(late).unwrap().skeleton = "again".into();
+    assert_eq!(looks(&mut app, 2), 0, "no walker meanwhile");
+    app.world_mut().entity_mut(late).insert(mover);
+    assert_eq!(looks(&mut app, 1), 1);
+    assert!(known(&app, "again"));
+}
