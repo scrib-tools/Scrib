@@ -56,9 +56,10 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::{LinkId, Location, PlacementId, WorldspaceId};
 
+use crate::actor_index::ActorIndex;
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::logical::{Tier0World, find, follow_renewed, key_index, walk_speed_of};
+use crate::logical::{Tier0World, follow_renewed, walk_speed_of};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{ActorSpace, GroundOnPhysics, MwGround, Walker};
@@ -474,7 +475,7 @@ impl LampEnv for NoLamps {
 /// (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn apply_ambient(
-    world: Tier0World,
+    (world, index): (Tier0World, Res<ActorIndex>),
     (mut tick, ambient): (AiAmbientTick, Option<Res<AiAmbient>>),
     shelters: (Option<Res<AmbientShelters>>, Option<Res<ShelterSettings>>),
     ground: (Option<Res<MwGround>>, Option<Res<sf_physics_bevy::Physics>>, Option<Res<GroundOnPhysics>>, Option<Res<NavMeshes>>),
@@ -494,8 +495,7 @@ pub(crate) fn apply_ambient(
         tick.apply(world.now(), AmbientSeams { shelter: &none, lamps: &NoLamps }, &|_| None, &mw_ai::MorrowindPolicy, &mut Vec::new());
         return;
     }
-    let index = key_index(bodies.iter().map(|(e, a, ..)| (a.0, e)));
-    let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
+    let lookup = |k: ActorKey| index.find(k, |e| bodies.contains(e)).and_then(|e| bodies.get(e).ok());
     let speed = |k: ActorKey| lookup(k).and_then(|(_, _, _, _, r, w, n)| walk_speed_of(r, w, n));
     let pos_of = |k: ActorKey| lookup(k).map(|(_, _, m, s, ..)| Location::new(s.0.clone(), m.loco.position));
     let door = |id: LinkId| world.door(id);
