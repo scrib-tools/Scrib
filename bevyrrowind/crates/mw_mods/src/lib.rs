@@ -131,6 +131,7 @@ pub fn base_record_db() -> RecordDb {
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
+    mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
@@ -141,7 +142,7 @@ pub fn base_record_db() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
-    sf_audio::register_kinds(&mut db).expect("music kind registers once");
+    sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -563,6 +564,8 @@ impl ContentAdapter for MwAdapter {
         sf_water::network::world::register_kinds(db).expect("water network kind registers once");
         // Placements of the content files left out or moved (`mw.world.placement`).
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
+        // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
+        mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");
@@ -583,8 +586,9 @@ impl ContentAdapter for MwAdapter {
         sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
-        // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").
-        sf_audio::register_kinds(db).expect("music kind registers once");
+        // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
+        // them, audio.md "Moods", "Impacts").
+        sf_audio::register_kinds(db).expect("audio kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {
