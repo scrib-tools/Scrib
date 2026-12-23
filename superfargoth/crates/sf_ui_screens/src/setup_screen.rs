@@ -56,6 +56,7 @@ pub struct SetupFolder {
 
 /// A folder is wanted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "a view's model: what is shown or not, each on its own")]
 pub struct SetupFolderPage {
     pub step: String,
     pub label: String,
@@ -66,6 +67,8 @@ pub struct SetupFolderPage {
     pub refused: Option<(PathBuf, SetupReason)>,
     /// What the field is to say; what is typed stays until this changes.
     pub path: String,
+    /// The player asked for it, in the list or by taking a folder. Else what was typed meanwhile stays.
+    pub walked: bool,
     /// The folder walked through; none until the first is read.
     pub list: Option<FolderPage>,
     /// Another one is being read.
@@ -86,7 +89,8 @@ pub enum SetupPage {
     Ready { why: SetupWhy, without: bool, folders: Vec<SetupFolder> },
     /// `now.stage` is the text of the stage.
     Working { now: SetupNow, stopping: bool },
-    Failed { step: String, reason: SetupReason, usable: bool, skip: bool },
+    /// `folders`: those the failed step works with.
+    Failed { step: String, reason: SetupReason, usable: bool, skip: bool, folders: Vec<SetupFolder> },
     Finished,
 }
 
@@ -174,9 +178,11 @@ impl SetupScreenModel {
                 let first = [Some(SetupAct::Prepare), when(*without, SetupAct::StartWithout)].into_iter().flatten();
                 first.chain((0..folders.len()).map(SetupAct::OtherFolder)).chain([SetupAct::Quit]).collect()
             }
-            SetupPage::Working { .. } => vec![SetupAct::Stop],
-            SetupPage::Failed { usable, skip, .. } => {
-                [Some(SetupAct::TryAgain), when(*skip, SetupAct::Skip), when(*usable, SetupAct::StartWithout), Some(SetupAct::Quit)].into_iter().flatten().collect()
+            // A stop may take a while: one can leave meanwhile.
+            SetupPage::Working { stopping, .. } => [Some(SetupAct::Stop), when(*stopping, SetupAct::Quit)].into_iter().flatten().collect(),
+            SetupPage::Failed { usable, skip, folders, .. } => {
+                let first = [Some(SetupAct::TryAgain), when(*skip, SetupAct::Skip), when(*usable, SetupAct::StartWithout)].into_iter().flatten();
+                first.chain((0..folders.len()).map(SetupAct::OtherFolder)).chain([SetupAct::Quit]).collect()
             }
         }
     }
@@ -210,7 +216,7 @@ impl SetupScreenModel {
             (SetupAct::Prepare, _) => labels.prepare.clone(),
             (SetupAct::StartWithout, SetupPage::Failed { .. }) => labels.start_anyway.clone(),
             (SetupAct::StartWithout, _) => labels.start_without.clone(),
-            (SetupAct::OtherFolder(n), SetupPage::Ready { folders, .. }) if folders.len() > 1 => {
+            (SetupAct::OtherFolder(n), SetupPage::Ready { folders, .. } | SetupPage::Failed { folders, .. }) if folders.len() > 1 => {
                 labels.other_folder_of.replace("{step}", folders.get(n).map_or("", |f| &f.label))
             }
             (SetupAct::OtherFolder(_), _) => labels.other_folder.clone(),
@@ -224,7 +230,7 @@ impl SetupScreenModel {
     }
 
     fn off(&self, act: SetupAct) -> bool {
-        (self.busy && act != SetupAct::Quit) || matches!(self.page, SetupPage::Working { stopping: true, .. })
+        act != SetupAct::Quit && (self.busy || matches!(self.page, SetupPage::Working { stopping: true, .. }))
     }
 }
 
@@ -297,7 +303,7 @@ impl SetupScreen {
         Some(match act {
             SetupAct::Take => return Some(typed_folder(field)).filter(|f| !f.as_os_str().is_empty()).map(SetupIntent::Take),
             SetupAct::OtherFolder(n) => {
-                let SetupPage::Ready { folders, .. } = &self.model.page else { return None };
+                let (SetupPage::Ready { folders, .. } | SetupPage::Failed { folders, .. }) = &self.model.page else { return None };
                 return folders.get(n).map(|f| SetupIntent::ChangeFolder(f.step.clone()));
             }
             SetupAct::Prepare => SetupIntent::Prepare,
@@ -319,7 +325,7 @@ impl SetupScreen {
     fn dropped(&self, path: &Path) -> Option<SetupIntent> {
         let wanted = match &self.model.page {
             SetupPage::Folder(_) => true,
-            SetupPage::Ready { folders, .. } => !folders.is_empty(),
+            SetupPage::Ready { folders, .. } | SetupPage::Failed { folders, .. } => !folders.is_empty(),
             _ => false,
         };
         (wanted && !self.model.busy).then(|| SetupIntent::Take(path.into()))
@@ -376,6 +382,8 @@ pub struct SetupScreenParts {
     foot: Entity,
     rows: KeyedChildren<Row>,
     acts: KeyedChildren<SetupAct>,
+    /// What the field was last given.
+    written: String,
     seen: Option<SetupScreenModel>,
 }
 
@@ -439,7 +447,7 @@ pub(crate) fn spawn_setup_screen(mut commands: Commands, colors: Res<ScreenColor
         let buttons = commands.spawn((part("sf-setup-buttons"), buttons, ChildOf(page))).id();
         let (rows, acts) = (KeyedChildren::new(list), KeyedChildren::new(buttons));
         commands.entity(root).insert(SetupScreenParts {
-            body, title, note, bad, paths, hint, field_line, field, list_title, more, stage, bar, fill, left, foot, rows, acts, seen: None,
+            body, title, note, bad, paths, hint, field_line, field, list_title, more, stage, bar, fill, left, foot, rows, acts, written: String::new(), seen: None,
         });
     }
 }
@@ -546,7 +554,9 @@ pub(crate) fn sync_setup_screen(
             if let SetupPage::Folder(page) = &model.page
                 && !matches!(&before.page, SetupPage::Folder(old) if old.path == page.path && old.step == page.step)
                 && let Ok(mut field) = fields.get_mut(parts.field)
+                && (page.walked || !model.same_page(&before) || field.value().to_string() == parts.written)
             {
+                parts.written.clone_from(&page.path);
                 // Chosen whole: what is typed or pasted takes its place.
                 field.editor_mut().set_text(&page.path);
                 field.queue_edit(TextEdit::SelectAll);

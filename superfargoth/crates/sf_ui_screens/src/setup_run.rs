@@ -40,6 +40,8 @@ pub struct SetupDriver {
     path: String,
     /// The page under way is the player's, or the first: the field says it too.
     follow: bool,
+    /// The player asked for it: a page of the list, or the answer to a folder taken.
+    walked: bool,
     seen: Option<(SetupState, SetupNow)>,
     model: SetupScreenModel,
     ended: bool,
@@ -48,7 +50,7 @@ pub struct SetupDriver {
 impl SetupDriver {
     #[must_use]
     pub fn new(run: SetupRun) -> Self {
-        Self { run, browser: FolderBrowser::default(), path: String::new(), follow: false, seen: None, model: SetupScreenModel::default(), ended: false }
+        Self { run, browser: FolderBrowser::default(), path: String::new(), follow: false, walked: false, seen: None, model: SetupScreenModel::default(), ended: false }
     }
 
     #[must_use]
@@ -67,7 +69,7 @@ impl SetupDriver {
                 self.run.take_folder(path);
             }
             SetupIntent::Open(spot) => {
-                self.follow = true;
+                (self.follow, self.walked) = (true, true);
                 self.browser.open(spot);
             }
             SetupIntent::ChangeFolder(step) => self.run.change_folder(&step),
@@ -87,10 +89,11 @@ impl SetupDriver {
 
     /// The list's folder for a step that is asked for now: the one refused, the one there is, the first place looked at.
     fn browse(&mut self, step: &str) {
+        self.walked = false;
         let refused = if let SetupState::Folder { refused: Some((path, _)), .. } = self.run.state() { Some(path.clone()) } else { None };
         if let Some(path) = refused {
             self.path = path.display().to_string();
-            self.follow = false;
+            (self.follow, self.walked) = (false, true);
             self.browser.open(FolderSpot::Near(path));
         } else {
             let there = self.run.folders().get(step).map(PathBuf::from);
@@ -107,6 +110,7 @@ impl SetupDriver {
             reason => reason.clone(),
         };
         let label = |id: &str| self.run.step(id).map_or_else(|| id.to_owned(), |s| text(&s.def.label));
+        let folder = |id: &str| Some(SetupFolder { step: id.to_owned(), label: label(id), path: self.run.folders().get(id)?.to_path_buf() });
         Some(match state {
             SetupState::Checking => return None,
             SetupState::Folder { step, refused } => SetupPage::Folder(Box::new(SetupFolderPage {
@@ -119,17 +123,15 @@ impl SetupDriver {
                 }).collect(),
                 refused: refused.as_ref().map(|(path, reason)| (path.clone(), words(reason))),
                 path: self.path.clone(),
+                walked: self.walked,
                 list: self.browser.page().cloned(),
                 reading: self.browser.reading(),
                 skip: self.run.may_skip(),
                 keep: self.run.folders().get(step).is_some(),
             })),
             SetupState::Ready { why, without } => {
-                let folders = self.run.steps().iter().filter_map(|s| {
-                    let path = self.run.folders().get(&s.id)?.to_path_buf();
-                    Some(SetupFolder { step: s.id.clone(), label: text(&s.def.label), path })
-                });
-                SetupPage::Ready { why: *why, without: *without, folders: folders.collect() }
+                let folders = self.run.steps().iter().filter_map(|s| folder(&s.id)).collect();
+                SetupPage::Ready { why: *why, without: *without, folders }
             }
             SetupState::Working | SetupState::Stopping => {
                 let now = self.run.now().clone();
@@ -137,7 +139,8 @@ impl SetupDriver {
             }
             SetupState::Failed { step, reason, usable, skip } => {
                 let step = if step.is_empty() { String::new() } else { label(step) };
-                SetupPage::Failed { step, reason: words(reason), usable: *usable, skip: *skip }
+                let folders = self.run.failed_folders().iter().filter_map(|id| folder(id)).collect();
+                SetupPage::Failed { step, reason: words(reason), usable: *usable, skip: *skip, folders }
             }
             SetupState::Finished { .. } => SetupPage::Finished,
         })

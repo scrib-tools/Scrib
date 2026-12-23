@@ -90,7 +90,7 @@ impl Harbour {
             changed.store(0, SeqCst);
             Ok(())
         });
-        let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Fish shop".into() }];
+        let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Fish shop".into(), given: false }];
         SetupRun::start(SetupPlan { steps: setup_steps(&db), places, verbs, choices: Some(self.at("own/setup.ron")), ..SetupPlan::default() })
     }
 
@@ -340,7 +340,7 @@ fn what_failed_is_told_and_tried_again_or_left() {
     enter(&mut ui);
     let failed = |m: &SetupScreenModel| !m.busy && matches!(m.page, SetupPage::Failed { .. });
     until(&mut ui, root, failed);
-    says(&mut ui, &["One step did not work", "Mend the nets: the rope broke", "What is finished stays.", "Try again", "Quit"]);
+    says(&mut ui, &["One step did not work", "Mend the nets: the rope broke", "What is finished stays.", "Try again", "Another folder", "Quit"]);
     assert!(!said(&mut ui).contains("Start anyway"));
     harbour.mood.store(FAIL, SeqCst);
     enter(&mut ui);
@@ -372,7 +372,7 @@ fn what_changed_may_be_left_as_it_is_also_after_a_failure() {
     assert_eq!(ended(&ui), [SetupEvent::Finished { complete: false }]);
     // Failed, and usable.
     let mut ui = rig(|_| {});
-    let page = SetupPage::Failed { step: "Mend the nets".into(), reason: SetupReason::Said("a storm".into()), usable: true, skip: false };
+    let page = SetupPage::Failed { step: "Mend the nets".into(), reason: SetupReason::Said("a storm".into()), usable: true, skip: false, folders: Vec::new() };
     let root = ui.open("setup", shown_page(page));
     walk(&mut ui, root, GamepadButton::DPadRight, SetupPart::Act(SetupAct::StartWithout));
     says(&mut ui, &["Start anyway"]);
@@ -381,6 +381,62 @@ fn what_changed_may_be_left_as_it_is_also_after_a_failure() {
     ui.frames(1);
     let asked: Vec<SetupIntent> = ui.world_mut().resource_mut::<Messages<SetupScreenEvent>>().drain().map(|e| e.intent).collect();
     assert_eq!(asked, [SetupIntent::StartWithout]);
+}
+
+#[test]
+fn after_a_failure_another_folder_may_be_taken() {
+    let harbour = Harbour::new();
+    harbour.mood.store(FAIL, SeqCst);
+    let (mut ui, root) = harbour.open("game");
+    until(&mut ui, root, ready);
+    enter(&mut ui);
+    until(&mut ui, root, |m| matches!(m.page, SetupPage::Failed { .. }));
+    walk(&mut ui, root, GamepadButton::DPadRight, SetupPart::Act(SetupAct::OtherFolder(0)));
+    ui.tap(GamepadButton::South);
+    until(&mut ui, root, at_rest);
+    type_in(&mut ui, &harbour.at("other").display().to_string());
+    enter(&mut ui);
+    until(&mut ui, root, ready);
+    says(&mut ui, &[&harbour.at("other").display().to_string(), "Go on"]);
+}
+
+#[test]
+fn what_is_typed_while_the_first_list_is_read_stays() {
+    let mut ui = rig(|_| {});
+    let page = SetupFolderPage { step: "harbour".into(), label: "Where?".into(), reading: true, ..SetupFolderPage::default() };
+    let shown = |page: &SetupFolderPage| SetupPage::Folder(Box::new(page.clone()));
+    let root = ui.open("setup", shown_page(shown(&page)));
+    ui.frames(3);
+    type_in(&mut ui, "/q");
+    let say = |ui: &mut Ui, path: &str, walked: bool| {
+        let read = SetupFolderPage { path: path.into(), walked, reading: false, ..page.clone() };
+        ui.world_mut().get_mut::<SetupScreen>(root).unwrap().model.page = shown(&read);
+        ui.frames(3);
+        field(ui, root)
+    };
+    assert_eq!(say(&mut ui, "/a", false), "/q");
+    assert_eq!(say(&mut ui, "/b", true), "/b", "gone to in the list");
+    assert_eq!(say(&mut ui, "/c", false), "/c", "nothing typed since");
+}
+
+#[test]
+fn while_it_stops_one_can_leave() {
+    let mut ui = rig(|_| {});
+    let root = ui.open("setup", shown_page(SetupPage::Working { now: SetupNow::default(), stopping: true }));
+    ui.frames(3);
+    says(&mut ui, &["Stopping...", "Quit"]);
+    walk(&mut ui, root, GamepadButton::DPadRight, SetupPart::Act(SetupAct::Quit));
+    assert_eq!(ui.world_mut().get_mut::<SetupScreen>(root).unwrap().activate(SetupPart::Act(SetupAct::Quit), ""), Some(SetupIntent::Quit));
+}
+
+#[test]
+fn a_game_without_its_steps_says_so_and_never_that_all_is_ready() {
+    let mut ui = rig(|app| _ = app.add_plugins(SetupPlugin));
+    ui.world_mut().insert_resource(SetupDriver::new(SetupRun::start(SetupPlan::default())));
+    let root = ui.open("setup", SetupScreen::default());
+    until(&mut ui, root, |m| matches!(m.page, SetupPage::Failed { usable: false, .. }));
+    says(&mut ui, &["list of what to prepare could not be read (none)", "Quit"]);
+    assert_eq!(ended(&ui), []);
 }
 
 fn shown_page(page: SetupPage) -> SetupScreen {
@@ -415,7 +471,7 @@ fn a_slow_folder_says_it_is_read_a_locked_one_why_and_a_look_leaves_only_quit() 
 #[test]
 fn a_reason_longer_than_the_screen_scrolls_with_the_keys() {
     let mut ui = rig(|_| {});
-    let page = SetupPage::Failed { step: "Nets".into(), reason: SetupReason::Said("The rope broke.\n".repeat(200)), usable: false, skip: false };
+    let page = SetupPage::Failed { step: "Nets".into(), reason: SetupReason::Said("The rope broke.\n".repeat(200)), usable: false, skip: false, folders: Vec::new() };
     let root = ui.open("setup", shown_page(page));
     let body = with_class(&ui, root, "sf-setup-body")[0];
     let y = |ui: &Ui| ui.world().get::<ScrollPosition>(body).unwrap().y;

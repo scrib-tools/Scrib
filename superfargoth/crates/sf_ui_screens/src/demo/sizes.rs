@@ -549,7 +549,7 @@ fn folder(long: bool) -> PathBuf {
 }
 
 fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
-    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop") };
+    let place = |i: usize| SetupPlace { step: String::new(), path: folder(long), origin: name(long, i, "Fish shop"), given: false };
     let list = FolderPage {
         at: Some(folder(long)),
         up: Some(FolderSpot::Drives),
@@ -563,6 +563,7 @@ fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
         places: (0..3).map(place).collect(),
         refused: refused.then(|| (folder(long), SetupReason::Lacks(name(long, 1, "the bell")))),
         path: folder(long).display().to_string(),
+        walked: false,
         list: Some(list),
         reading: false,
         skip: true,
@@ -571,9 +572,12 @@ fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
     setup(w, long, SetupPage::Folder(Box::new(SetupFolderPage { keep: refused, ..page })))
 }
 
+fn setup_folders(long: bool) -> Vec<SetupFolder> {
+    (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect()
+}
+
 fn setup_ready(w: &mut World, long: bool) -> Entity {
-    let folders = (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect();
-    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders })
+    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders: setup_folders(long) })
 }
 
 fn setup_working(w: &mut World, long: bool) -> Entity {
@@ -583,7 +587,7 @@ fn setup_working(w: &mut World, long: bool) -> Entity {
 
 fn setup_failed(w: &mut World, long: bool) -> Entity {
     let reason = SetupReason::Panicked(pick(long, "the rope broke", &format!("{LONG_WORD}{LONG_WORD}{LONG_WORD} {}", description().repeat(6))));
-    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true })
+    setup(w, long, SetupPage::Failed { step: name(long, 1, "Mend the nets"), reason, usable: true, skip: true, folders: setup_folders(long) })
 }
 
 fn keybinds(w: &mut World, long: bool) -> Entity {

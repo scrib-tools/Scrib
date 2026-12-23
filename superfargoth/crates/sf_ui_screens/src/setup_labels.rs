@@ -13,6 +13,8 @@ pub struct SetupLabels {
     pub stopped_note: String,
     pub changed_title: String,
     pub changed_note: String,
+    pub again_title: String,
+    pub again_note: String,
     /// The folder looked for: where it was looked for (`{origin}`, `{path}` replaced), how to give it.
     pub looked_at: String,
     pub place: String,
@@ -52,6 +54,7 @@ pub struct SetupLabels {
     pub wrong_step: String,
     pub no_thread: String,
     pub wrong_file: String,
+    pub wrong_records: String,
     /// Buttons (`{step}` replaced where there is more than one folder).
     pub prepare: String,
     pub go_on: String,
@@ -75,6 +78,8 @@ impl Default for SetupLabels {
             stopped_note: "It goes on where it stopped. What is finished stays.".into(),
             changed_title: "Your mods have changed".into(),
             changed_note: "Only what the change touches is prepared again.".into(),
+            again_title: "Prepare again".into(),
+            again_note: "Everything is looked over. What is missing or no longer right is made anew; the rest stays.".into(),
             looked_at: "It was not found. Looked at:".into(),
             place: "{origin}: {path}".into(),
             place_own: "Your own choice: {path}".into(),
@@ -107,6 +112,7 @@ impl Default for SetupLabels {
             wrong_step: "This step is not set up right: {words}.".into(),
             no_thread: "The system did not let it begin: {words}".into(),
             wrong_file: "A file could not be read or written: {words}".into(),
+            wrong_records: "The game's own list of what to prepare could not be read ({words}). Installing the game again may help.".into(),
             prepare: "Prepare".into(),
             go_on: "Go on".into(),
             start_without: "Start without it".into(),
@@ -135,6 +141,7 @@ impl SetupLabels {
             SetupReason::NoThread(words) => self.no_thread.replace("{words}", words),
             SetupReason::NoFolder => self.no_folder.clone(),
             SetupReason::Lacks(what) => self.lacks.replace("{what}", what),
+            SetupReason::Records(words) => self.wrong_records.replace("{words}", words),
             SetupReason::File(words) => self.wrong_file.replace("{words}", words),
         }
     }
@@ -158,6 +165,7 @@ impl SetupLabels {
             SetupWhy::Never => [&self.never_title, &self.never_note],
             SetupWhy::Stopped => [&self.never_title, &self.stopped_note],
             SetupWhy::Changed => [&self.changed_title, &self.changed_note],
+            SetupWhy::Again => [&self.again_title, &self.again_note],
         }
     }
 }

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use tempfile::TempDir;
 
-use crate::setup::{SetupCheck, SetupError, SetupPlace, SetupPlan, SetupReason, SetupRun, SetupState, SetupVerbs, SetupWhy, setup_steps};
+use crate::setup::{SetupCheck, SetupChoices, SetupError, SetupPlace, SetupPlan, SetupReason, SetupRun, SetupState, SetupVerbs, SetupWhy, setup_steps};
 use crate::setup_folders::{FolderBrowser, FolderSpot, typed_folder};
 
 const STEPS: &str = r#"
@@ -44,6 +44,10 @@ impl Harbour {
     }
 
     fn start(&self, place: &str) -> SetupRun {
+        SetupRun::start(self.plan(place))
+    }
+
+    fn plan(&self, place: &str) -> SetupPlan {
         let mut db = RecordDb::new();
         crate::register_kinds(&mut db).unwrap();
         let source = db.add_source("harbour", &[]);
@@ -79,8 +83,8 @@ impl Harbour {
             }
             Ok(())
         });
-        let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Fish shop".into() }];
-        SetupRun::start(SetupPlan { steps: setup_steps(&db), places, verbs, choices: Some(self.at("own/setup.ron")), ..SetupPlan::default() })
+        let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Fish shop".into(), given: false }];
+        SetupPlan { steps: setup_steps(&db), places, verbs, choices: Some(self.at("own/setup.ron")), ..SetupPlan::default() }
     }
 }
 
@@ -120,6 +124,107 @@ fn a_wrong_folder_is_refused_with_its_reason_and_the_right_one_is_remembered() {
     assert_eq!(settled(&mut run), NEVER, "whatever the case of the letters");
     let again = harbour.start("nowhere");
     assert_eq!((again.state(), again.folders().get("harbour")), (&NEVER, Some(harbour.at("game").as_path())));
+}
+
+#[test]
+fn a_folder_must_have_every_file_asked_for_and_some_only_beside_another() {
+    let mut harbour = Harbour::new();
+    harbour.more = r#"define(kind: "ui.setup_step", id: "yard", value: (label: "Yard", order: -1, kind: Folder(holds: ["keel.a", "keel.b"], missing: "a keel",
+        every: [(path: "rope.dat"), (path: "Quay/lamp.dat", beside: "quay/bell.dat", missing: "the lamp")]))),"#;
+    let mut run = harbour.start("game");
+    let lacks = |run: &mut SetupRun, what: &str| {
+        run.take_folder(harbour.at("game"));
+        let refused = Some((harbour.at("game"), SetupReason::Lacks(what.into())));
+        assert_eq!(settled(run), SetupState::Folder { step: "yard".into(), refused });
+    };
+    lacks(&mut run, "a keel");
+    fs::write(harbour.at("game/keel.b"), "").unwrap();
+    lacks(&mut run, "rope.dat");
+    fs::write(harbour.at("game/Rope.DAT"), "").unwrap();
+    lacks(&mut run, "the lamp");
+    fs::remove_file(harbour.at("game/QUAY/bell.DAT")).unwrap();
+    fs::write(harbour.at("game/old.dat"), "").unwrap();
+    run.take_folder(harbour.at("game"));
+    assert_eq!(settled(&mut run), NEVER, "no lamp without a bell");
+}
+
+#[test]
+fn a_folder_the_host_was_given_comes_before_the_remembered_one_and_a_found_one_is_not_remembered() {
+    let harbour = Harbour::new();
+    let own = harbour.at("own/setup.ron");
+    let mut run = harbour.start("game");
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    assert!(SetupChoices::read(&own).unwrap().unwrap().folders.is_empty(), "only found");
+    fs::write(harbour.at("empty/old.dat"), "").unwrap();
+    let choice = SetupChoices { folders: [("harbour".into(), harbour.at("empty"))].into(), ..SetupChoices::default() };
+    choice.write(&own).unwrap();
+    assert_eq!(harbour.start("game").folders().get("harbour"), Some(harbour.at("empty").as_path()), "chosen before found");
+    let mut plan = harbour.plan("game");
+    plan.places[0].given = true;
+    assert_eq!(SetupRun::start(plan).folders().get("harbour"), Some(harbour.at("game").as_path()));
+    let mut plan = harbour.plan("gone");
+    plan.places[0].given = true;
+    assert_eq!(*SetupRun::start(plan).state(), folder(Some((harbour.at("gone"), SetupReason::NoFolder))), "said, not passed over");
+}
+
+#[test]
+fn a_relative_folder_is_remembered_whole() {
+    let harbour = Harbour::new();
+    let mut run = harbour.start("nowhere");
+    let up: PathBuf = std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect();
+    let game = harbour.at("game");
+    run.take_folder(up.join(game.strip_prefix(game.ancestors().last().unwrap()).unwrap()));
+    assert_eq!(settled(&mut run), NEVER);
+    let own = SetupChoices::read(&harbour.at("own/setup.ron")).unwrap().unwrap();
+    assert!(own.folders["harbour"].is_absolute(), "{:?}", own.folders);
+}
+
+#[test]
+fn no_steps_or_steps_that_do_not_read_are_a_failure_not_an_end() {
+    let harbour = Harbour::new();
+    for (plan, words) in [
+        (SetupPlan { steps: Vec::new(), ..harbour.plan("game") }, "none"),
+        (SetupPlan { faults: vec!["steps.ron: a comma".into()], ..harbour.plan("game") }, "steps.ron: a comma"),
+    ] {
+        harbour.knots.store(4, SeqCst);
+        let mut run = SetupRun::start(plan);
+        let failed = SetupState::Failed { step: String::new(), reason: SetupReason::Records(words.into()), usable: false, skip: false };
+        assert_eq!(*run.state(), failed);
+        run.start_without();
+        run.try_again();
+        assert_eq!(settled(&mut run), failed);
+    }
+}
+
+#[test]
+fn work_that_kept_everything_and_then_failed_is_unfinished_at_the_next_start() {
+    let harbour = Harbour::new();
+    harbour.knots.store(4, SeqCst);
+    let spoil = |plan: &mut SetupPlan, end: fn() -> Result<(), SetupError>| {
+        plan.verbs = SetupVerbs::default().with("mend", |_| SetupCheck::Done, move |_, _| end());
+        plan.again = true;
+    };
+    let mut plan = harbour.plan("game");
+    spoil(&mut plan, || Err(SetupError::Failed("a knot slipped".into())));
+    let mut run = SetupRun::start(plan);
+    assert_eq!(*run.state(), SetupState::Ready { why: SetupWhy::Again, without: true });
+    run.prepare();
+    let reason = SetupReason::Said("a knot slipped".into());
+    assert_eq!(settled(&mut run), SetupState::Failed { step: "nets".into(), reason, usable: true, skip: false });
+    assert_eq!(run.failed_folders(), ["harbour"]);
+    let stopped = SetupState::Ready { why: SetupWhy::Stopped, without: true };
+    let mut run = harbour.start("game");
+    assert_eq!(*run.state(), stopped, "its check says done");
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    assert_eq!(*harbour.start("game").state(), DONE);
+    // Done over, and stopped on the way.
+    let mut plan = harbour.plan("game");
+    spoil(&mut plan, || Err(SetupError::Stopped));
+    let mut run = SetupRun::start(plan);
+    run.prepare();
+    assert_eq!(settled(&mut run), stopped);
 }
 
 #[test]

@@ -17,9 +17,15 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 
 ## Design
 
-- **Steps are records** (`ui.setup_step`): a check, an action, required or not. Two kinds. `Folder(holds: [...])`: right when it holds one of
-  the paths. `Work(run, stages)`: a verb the game registers in Rust, with its stages, their words and their weights in the file. One more
+- **Steps are records** (`ui.setup_step`): a check, an action, required or not. Two kinds. `Folder(holds: [...], every: [...])`: right when it
+  holds one of `holds` and all of `every` (a file may be asked for only beside another one: an archive beside its content file). `Work(run, stages)`: a verb the game registers in Rust, with its stages, their words and their weights in the file. One more
   step over an existing verb, or one more folder, is a file.
+- **Which folder:** one the host was given (command line, environment) first, and a wrong one is refused, not passed over; then the
+  player's own choice; then the places a game is usually in. Only what the player chose is remembered, as a full path.
+- **Failed or stopped work stays unfinished** (`SetupChoices.begun`) until a run ends well, even when its check says done: a bake
+  saves its data before it reports what failed. The next start offers to go on or to start with what there is (decided by the agents,
+  owner to confirm: a mod's broken file therefore asks at every start). After a failure another folder can be taken.
+- **No records of steps, or some that do not read, is an error the player reads**, never "everything is ready".
 - **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
 - **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight
   done); parts that were ready count in neither, and then the text says "at most", since more may be ready.
@@ -27,7 +33,10 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
   hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
   ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.
 - **No native folder dialog**: a pad cannot use one, and screens are full screen (owner's rule).
-- **Stopping inside a stage**: the bake's `Inputs` refuse with an I/O error once a stop is asked. sf_bake never keeps an I/O error as a result.
+- **Stopping inside a stage**: the bake's `Inputs` refuse with an I/O error once a stop is asked (`mw_boot_bevy` `prepare.rs` `Gate`).
+  sf_bake never keeps an I/O error as a result, but some steps swallow a product's error and would be kept without it (`sf_physics`
+  `steps.rs` items check and settle, `sf_lod` `bake.rs` clusters). So only the models, navigation, de-lighting and textures stop on the way;
+  the others stop when they end. While it stops, the player can leave.
 - Framework: `sf_ui` (`progress.rs`, `setup.rs`), `sf_ui_screens` (`setup_screen.rs`). Morrowind: the records, the texts (Fluent), the verb over
   `mw_boot_bevy::bake::run`, the folders `mw_install` looks at.
 
