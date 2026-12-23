@@ -6,7 +6,8 @@
 //!   combatant's is on its dressed character (`crate::npc_fighters::Dressed`: the training dummy's avatar child, a
 //!   promoted NPC's own root). The linked sheet's
 //!   `Inputs::combatant` is set (combat owns its stamina regen: `DerivedModel::regen` skips it), and
-//!   cleared when no combatant links it any more (the body despawned with the free camera).
+//!   cleared when no combatant links it any more (the body despawned with the free camera); only the sheets that have it
+//!   set are asked, all of them after one came or went.
 //! - **Refresh** ([`refresh_vitals`], `CombatSystems::Stats`, after `StatSystems::Apply`): health
 //!   1:1 (a current below the pool's `depleted_below` is 0, dead to combat as to the sheet),
 //!   stamina = fatigue x [`mw_combat::STAMINA_PER_FATIGUE`] (a negative fatigue shows as 0). What
@@ -28,6 +29,7 @@
 //! A combatant without a sheet (no stats loaded, tests) keeps its own vitals, as before S5.
 
 use bevy_app::prelude::*;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
@@ -135,17 +137,32 @@ type RefreshQuery = (
     Option<(&'static crate::poise::WornWeight, &'static mut EquipLoad)>,
 );
 
+/// The sheets whose `Inputs::combatant` is set, so that only those are asked whether it still holds. All sheets are read
+/// again when one came or went ([`StatIndex`]): a new one may bring the flag along (`apply_identity` copies the inputs; a
+/// save holds none).
+#[derive(Default)]
+pub(crate) struct Owned {
+    sheets: Vec<Entity>,
+    /// Every sheet was read since the index last changed.
+    read: bool,
+}
+
 /// Sheet → combat vitals (module docs, "Refresh"); keeps `Inputs::combatant` current.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn refresh_vitals(
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+pub(crate) fn refresh_vitals(
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
     tuning: Option<Res<crate::combat::CombatTuning>>,
     over: Option<Res<crate::poise::PoiseOverride>>,
     mut fighters: Query<RefreshQuery>,
     mut sheets: Query<&mut Stats>,
+    all: Query<Entity, With<Stats>>,
+    // A parked worldspace's people: out of every other query until they are back.
+    parked: Query<(), (With<Stats>, With<Disabled>)>,
     mut linked: Local<Vec<StatOwner>>,
+    mut owned: Local<Owned>,
 ) {
+    owned.read &= !index.as_ref().is_some_and(DetectChanges::is_changed);
     let load_params = tuning.as_ref().map_or_else(mw_combat::load::LoadParams::default, |t| t.load);
     let params = tuning.map_or_else(mw_combat::poise::PoiseParams::default, |t| t.poise);
     let pools_on = over.is_none_or(|o| o.on);
@@ -154,13 +171,16 @@ fn refresh_vitals(
     let Some(pools) = roles(&table.0) else { return };
     linked.clear();
     for (mut combatant, mut link, outfit, load) in &mut fighters {
-        let Some(mut stats) = index.get(link.owner).and_then(|e| sheets.get_mut(e).ok()) else {
+        let Some((sheet, mut stats)) = index.get(link.owner).and_then(|e| Some((e, sheets.get_mut(e).ok()?))) else {
             link.written = None;
             continue;
         };
         linked.push(link.owner);
         if !stats.inputs.combatant {
             stats.inputs.combatant = true;
+            if !owned.sheets.contains(&sheet) {
+                owned.sheets.push(sheet);
+            }
         }
         let view = stats.view(&table.0);
         let mut poise = combatant.fighter.vitals.poise;
@@ -169,7 +189,10 @@ fn refresh_vitals(
         } else if let Some(outfit) = outfit {
             let attr = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
             poise = Some(poise_pool(poise, params.pool_max(&outfit.0, attr(attrs.0), attr(attrs.1))));
-            combatant.fighter.poise = params.spec();
+            let spec = params.spec();
+            if combatant.fighter.poise != spec {
+                combatant.fighter.poise = spec;
+            }
         }
         // Equip load (C27): worn weight over the sheet's carry capacity; overburdened is past every tier.
         if let Some((worn, mut equip)) = load {
@@ -178,14 +201,23 @@ fn refresh_vitals(
             equip.set_if_neq(EquipLoad(ratio));
         }
         let vitals = vitals_of(&view, pools, poise);
-        combatant.fighter.vitals = vitals;
+        if combatant.fighter.vitals != vitals {
+            combatant.fighter.vitals = vitals;
+        }
         link.written = Some(vitals);
     }
-    for mut stats in &mut sheets {
-        if stats.inputs.combatant && !linked.contains(&stats.owner) {
+    let Owned { sheets: flagged, read } = &mut *owned;
+    if !std::mem::replace(read, true) {
+        flagged.extend(all.iter().filter(|e| !flagged.contains(e) && sheets.get(*e).is_ok_and(|s| s.inputs.combatant)).collect::<Vec<_>>());
+    }
+    flagged.retain(|&e| {
+        let Ok(mut stats) = sheets.get_mut(e) else { return parked.contains(e) };
+        let keep = stats.inputs.combatant && linked.contains(&stats.owner);
+        if !keep && stats.inputs.combatant {
             stats.inputs.combatant = false;
         }
-    }
+        keep
+    });
 }
 
 /// The sheet ops for combat's change since `written` (module docs, "Differences back").
@@ -243,7 +275,7 @@ impl SheetOps<'_, '_> {
 }
 
 /// Combat vitals → sheet (module docs, "Differences back").
-fn return_differences(mut fighters: Query<(&Combatant, &mut CombatSheet)>, mut sheets: SheetOps) {
+pub(crate) fn return_differences(mut fighters: Query<(&Combatant, &mut CombatSheet)>, mut sheets: SheetOps) {
     let Some(pools) = sheets.table().and_then(roles) else { return };
     for (combatant, mut link) in &mut fighters {
         let Some(written) = link.written.take() else { continue };

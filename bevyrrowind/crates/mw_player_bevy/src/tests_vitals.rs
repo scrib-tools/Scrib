@@ -468,3 +468,139 @@ fn measure_the_rolls_travel() {
         println!("{slot}: {:?}", scales.iter().map(|s| format!("{:.2}", way * s)).collect::<Vec<_>>());
     }
 }
+
+/// Combatants the refresh wrote, by its own place in the tick.
+#[derive(Resource, Default)]
+struct Written(usize);
+
+fn count_written(changed: Query<(), Changed<Combatant>>, mut n: ResMut<Written>) {
+    n.0 += changed.iter().count();
+}
+
+/// Combat takes 5 health from this fighter in the next tick.
+#[derive(Resource, Default)]
+struct Blow(Option<Entity>);
+
+fn blow(mut on: ResMut<Blow>, mut fighters: Query<&mut Combatant>) {
+    if let Some(e) = on.0.take() {
+        fighters.get_mut(e).expect("a fighter").fighter.vitals.health.cur -= 5.0;
+    }
+}
+
+/// Ten fighters linked to their sheets and 500 bystanders, under the vitals glue alone (the combat step writes every
+/// fighter each tick anyway). Every update is one fixed tick.
+fn a_crowd() -> (App, Vec<Entity>, Vec<Entity>) {
+    let mut app = App::new();
+    app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin));
+    app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(15_625)));
+    add_stats(&mut app);
+    app.init_resource::<Written>().init_resource::<Blow>().add_systems(
+        FixedUpdate,
+        (
+            (vitals::refresh_vitals, count_written, blow).chain().after(StatSystems::Apply).before(StatSystems::Combat),
+            vitals::return_differences.in_set(StatSystems::Combat),
+        ),
+    );
+    let person = |app: &mut App, i: u128| {
+        let stats = sheet(app, StatOwner::Actor(ActorKey(i)), PLAYER_POOLS);
+        app.world_mut().spawn(stats).id()
+    };
+    let bystanders = (0..500).map(|i| person(&mut app, 1000 + i)).collect();
+    let moves = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
+    let fighters = (0..10).map(|i| {
+        let e = person(&mut app, i.into());
+        let fighter = mw_combat::fighter(CharacterId(i), &moves, 1.0, 1.0, (0.3, 1.8), false);
+        app.world_mut().entity_mut(e).insert((Combatant::new(fighter), CombatSheet::of(StatOwner::Actor(ActorKey(i.into())))));
+        e
+    });
+    let fighters = fighters.collect();
+    frames(&mut app, 3);
+    app.world_mut().resource_mut::<Written>().0 = 0;
+    (app, fighters, bystanders)
+}
+
+fn flag(app: &App, e: Entity) -> bool {
+    app.world().get::<Stats>(e).expect("a sheet").inputs.combatant
+}
+
+fn set_flag(app: &mut App, e: Entity) {
+    app.world_mut().get_mut::<Stats>(e).expect("a sheet").inputs.combatant = true;
+}
+
+/// A sheet that was read would have lost the flag set on it behind the glue's back: a counter in the sheets themselves.
+#[test]
+fn five_hundred_bystanders_are_not_read_and_a_still_fighter_is_not_written() {
+    let (mut app, fighters, bystanders) = a_crowd();
+    assert!(fighters.iter().all(|&e| flag(&app, e)) && !bystanders.iter().any(|&e| flag(&app, e)));
+    for &e in &bystanders {
+        set_flag(&mut app, e);
+    }
+    let t0 = tick(&app);
+    frames(&mut app, 100);
+    assert_eq!(tick(&app) - t0, 100);
+    assert_eq!(bystanders.iter().filter(|&&e| !flag(&app, e)).count(), 0, "none read in 100 ticks");
+    assert_eq!(app.world().resource::<Written>().0, 0, "ten fighters at rest: none written");
+    // What combat takes after the rest is on the sheet in its tick, and only that fighter was written.
+    app.world_mut().resource_mut::<Blow>().0 = Some(fighters[3]);
+    frames(&mut app, 1);
+    assert_eq!((pool_of(&app, fighters[3], HEALTH).0, pool_of(&app, fighters[4], HEALTH).0), (30.0, 35.0));
+    frames(&mut app, 10);
+    assert_eq!(app.world().resource::<Written>().0, 1);
+    // One sheet arrives: all are read once, and those nobody links lose the flag in that tick.
+    let new = sheet(&app, StatOwner::Actor(ActorKey(5000)), PLAYER_POOLS);
+    app.world_mut().spawn(new);
+    frames(&mut app, 1);
+    assert_eq!(bystanders.iter().filter(|&&e| flag(&app, e)).count(), 0);
+}
+
+/// After a long rest: a fighter that is none any more, one that is parked with its worldspace, a sheet that arrives with the
+/// flag, and one loaded over a linked one, each in the tick the old scan had it.
+#[test]
+fn a_flag_goes_with_its_fighter_in_the_same_tick() {
+    let (mut app, fighters, _) = a_crowd();
+    frames(&mut app, 100);
+    app.world_mut().entity_mut(fighters[0]).remove::<(Combatant, CombatSheet)>();
+    frames(&mut app, 1);
+    assert!(!flag(&app, fighters[0]) && flag(&app, fighters[1]));
+    // Parked as a fighter, back as a bystander.
+    frames(&mut app, 100);
+    app.world_mut().entity_mut(fighters[1]).insert(bevy_ecs::entity_disabling::Disabled);
+    frames(&mut app, 100);
+    assert!(flag(&app, fighters[1]), "out of reach of every query");
+    app.world_mut().entity_mut(fighters[1]).remove::<(bevy_ecs::entity_disabling::Disabled, Combatant, CombatSheet)>();
+    frames(&mut app, 1);
+    assert!(!flag(&app, fighters[1]));
+    // Never linked in this run.
+    frames(&mut app, 100);
+    let mut new = sheet(&app, StatOwner::Actor(ActorKey(5000)), PLAYER_POOLS);
+    new.inputs.combatant = true;
+    let stranger = app.world_mut().spawn(new).id();
+    frames(&mut app, 1);
+    assert!(!flag(&app, stranger));
+    // A load: a new sheet over the linked one, without the flag.
+    frames(&mut app, 100);
+    let loaded = sheet(&app, StatOwner::Actor(ActorKey(2)), [20.0, 50.0, 200.0]);
+    app.world_mut().entity_mut(fighters[2]).insert(loaded);
+    frames(&mut app, 1);
+    assert!(flag(&app, fighters[2]));
+    assert_eq!(app.world().get::<Combatant>(fighters[2]).unwrap().fighter.vitals.health.cur, 20.0);
+    frames(&mut app, 100);
+    app.world_mut().entity_mut(fighters[2]).remove::<(Combatant, CombatSheet)>();
+    frames(&mut app, 1);
+    assert!(!flag(&app, fighters[2]));
+}
+
+/// The table can come after the sheets: the first tick that has it reads them all.
+#[test]
+fn a_flag_from_before_the_table_is_cleared_by_the_first_tick_with_one() {
+    let (mut app, _, bystanders) = a_crowd();
+    let table = app.world_mut().remove_resource::<StatTableRes>().expect("the table");
+    let mut old = app.world().get::<Stats>(bystanders[7]).expect("a sheet").clone();
+    old.inputs.combatant = true;
+    app.world_mut().entity_mut(bystanders[7]).insert(old);
+    frames(&mut app, 5);
+    assert!(flag(&app, bystanders[7]), "nothing runs without a table");
+    app.world_mut().insert_resource(table);
+    frames(&mut app, 1);
+    assert!(!flag(&app, bystanders[7]));
+}
