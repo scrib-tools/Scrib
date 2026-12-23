@@ -32,7 +32,10 @@ struct Harbour {
 
 impl Harbour {
     fn new() -> Self {
-        let dir = TempDir::new().unwrap();
+        Self::in_folder(TempDir::new().unwrap())
+    }
+
+    fn in_folder(dir: TempDir) -> Self {
         fs::create_dir_all(dir.path().join("game/QUAY")).unwrap();
         fs::write(dir.path().join("game/QUAY/bell.DAT"), "").unwrap();
         fs::create_dir(dir.path().join("empty")).unwrap();
@@ -170,11 +173,11 @@ fn a_folder_the_host_was_given_comes_before_the_remembered_one_and_a_found_one_i
 
 #[test]
 fn a_relative_folder_is_remembered_whole() {
-    let harbour = Harbour::new();
+    // Below the working folder: the system's own may be on another drive, where no relative path leads.
+    let here = std::env::current_dir().unwrap();
+    let harbour = Harbour::in_folder(TempDir::new_in(&here).unwrap());
     let mut run = harbour.start("nowhere");
-    let up: PathBuf = std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect();
-    let game = harbour.at("game");
-    run.take_folder(up.join(game.strip_prefix(game.ancestors().last().unwrap()).unwrap()));
+    run.take_folder(harbour.at("game").strip_prefix(&here).unwrap());
     assert_eq!(settled(&mut run), NEVER);
     let own = SetupChoices::read(&harbour.at("own/setup.ron")).unwrap().unwrap();
     assert!(own.folders["harbour"].is_absolute(), "{:?}", own.folders);
