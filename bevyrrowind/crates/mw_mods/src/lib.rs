@@ -48,7 +48,7 @@ use sf_mods::{
 };
 use sf_records::{RecordDb, SourceId};
 use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
-use tes3::esp::{FileType, Plugin};
+use tes3::esp::FileType;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -133,8 +133,10 @@ pub fn base_record_db() -> RecordDb {
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
+    mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
+    sf_ui::records::register_option_page_kind(&mut db).expect("option page kind registers once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
@@ -143,7 +145,7 @@ pub fn base_record_db() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
-    sf_audio::register_kinds(&mut db).expect("music kind registers once");
+    sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -312,7 +314,11 @@ impl MwAdapter {
     fn base_layers(&self) -> Result<Vec<Arc<dyn VfsSource>>, String> {
         let mut layers: Vec<Arc<dyn VfsSource>> = Vec::new();
         for (label, dir) in ["base:framework", "base:game"].into_iter().zip(self.base.as_ref().map_err(Clone::clone)?) {
-            layers.push(Arc::new(DirSource::scan(label, dir).map_err(|e| format!("{}: {e}", dir.display()))?));
+            let layer = DirSource::scan(label, dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            for left_out in layer.unreadable() {
+                self.warn_mount(format!("{label}: left out {left_out}"));
+            }
+            layers.push(Arc::new(layer));
         }
         Ok(layers)
     }
@@ -444,6 +450,9 @@ fn read_masters(path: &Path) -> io::Result<(FileType, Vec<String>)> {
     let mut prefix = [0u8; 16];
     file.read_exact(&mut prefix)?;
     let len = mw_records::header_len(&prefix).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "not a TES3 file"))?;
+    if len as u64 > file.metadata()?.len() {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "cut off inside its header"));
+    }
     let mut bytes = prefix.to_vec();
     bytes.resize(len, 0);
     file.read_exact(&mut bytes[16..])?;
@@ -508,6 +517,9 @@ impl ContentAdapter for MwAdapter {
                 if loose.skipped() > 0 {
                     self.warn_mount(format!("Data Files: {} files with unrepresentable names skipped", loose.skipped()));
                 }
+                for left_out in loose.unreadable() {
+                    self.warn_mount(format!("Data Files: left out {left_out}"));
+                }
                 layers.push(Arc::new(loose));
                 Ok(layers)
             }
@@ -555,9 +567,13 @@ impl ContentAdapter for MwAdapter {
         sf_water::network::world::register_kinds(db).expect("water network kind registers once");
         // Placements of the content files left out or moved (`mw.world.placement`).
         mw_world::changes::register_kinds(db).expect("placement change kind registers once");
+        // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
+        mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");
+        // The order of the option screen's pages (`ui.option_page`; any mod may add or patch them, menus.md section 7).
+        sf_ui::records::register_option_page_kind(db).expect("option page kind registers once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
         // What a quest asks for, by stage (`sf.quest.steps`; any mod may add or patch them, quests.md "Steps").
@@ -579,8 +595,9 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
-        // Which music when (`sf.audio.music`; any mod may add or patch moods, audio.md "Moods").
-        sf_audio::register_kinds(db).expect("music kind registers once");
+        // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
+        // them, audio.md "Moods", "Impacts").
+        sf_audio::register_kinds(db).expect("audio kinds register once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {
@@ -597,9 +614,12 @@ impl ContentAdapter for MwAdapter {
         let bytes = cx.files.read(file).map_err(|e| RecordFileError::new(format!("read failed: {e}")))?;
         let read_time = start.elapsed();
         let start = Instant::now();
-        let mut plugin = Plugin::new();
-        plugin.load_bytes(&bytes).map_err(|e| RecordFileError::new(format!("parse failed: {e}")))?;
+        let (plugin, damage) = mw_records::read_plugin(&bytes);
         let parse_time = start.elapsed();
+        for damage in damage {
+            // Content is lost: an error, which the start prints with the mod's name.
+            cx.error(file, RecordFileError::new(damage));
+        }
         let header = plugin.header().ok_or_else(|| RecordFileError::new("no TES3 header"))?;
         let (file_type, masters): (FileType, Vec<String>) =
             (header.file_type, header.masters.iter().map(|(m, _)| m.clone()).collect());

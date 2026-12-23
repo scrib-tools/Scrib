@@ -891,3 +891,15 @@ fn action_requests_are_plain_data_and_no_session_step() {
         Some(UiValue::Bool(false))
     );
 }
+
+/// A step's new line is read from its top; a notice that comes alone is scrolled to.
+#[test]
+fn a_notice_is_scrolled_to_unless_a_line_waits() {
+    let mut view = DialogueView::new("Ulmo");
+    view.notice("A bell rings.");
+    let bell = view.entries().next_back().unwrap().id;
+    assert_eq!(view.entries().next_back().unwrap().kind, EntryKind::Notice { text: "A bell rings.".into() });
+    view.notice("It stops.");
+    assert_eq!(view.take_scroll_request(), Some(bell), "the first one not seen yet");
+    assert_eq!(view.take_scroll_request(), None);
+}

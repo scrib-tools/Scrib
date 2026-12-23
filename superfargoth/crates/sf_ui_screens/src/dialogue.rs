@@ -500,6 +500,12 @@ fn spawn_entry_content(
                 ChildOf(parent),
             ));
         }
+        EntryKind::Notice { text } => {
+            commands.spawn((
+                label_in("sf-dialogue-notice", text.clone(), colors.new, colors),
+                ChildOf(parent),
+            ));
+        }
         EntryKind::Interjection { skill, text } => {
             commands.spawn((
                 label_in(
@@ -518,7 +524,7 @@ fn entry_class(kind: &EntryKind) -> &'static str {
     match kind {
         EntryKind::Line(_) => "line",
         EntryKind::Chosen { .. } => "chosen",
-        EntryKind::JournalUpdated { .. } => "notice",
+        EntryKind::JournalUpdated { .. } | EntryKind::Notice { .. } => "notice",
         EntryKind::Interjection { .. } => "interjection",
     }
 }

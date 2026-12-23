@@ -20,9 +20,10 @@ use mw_walkers_bevy::follow_doors::travel_company;
 use mw_walkers_bevy::poses::{ActorPoseHook, ResidentActors};
 use mw_walkers_bevy::walkers::{ActionDriven, ActorSpace};
 use sf_ai::{CombatConfig, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, HostileReason, PerceptClock, PerceptTarget};
-use sf_ai_bevy::{AiActor, AiDirectives, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiWalks};
+use sf_ai_bevy::{AiActor, AiAwareness, AiCombat, AiDirectives, AiFleeRequest, AiFlight, AiFlightConfig, AiHostilities, AiWalks};
 use sf_character::OutfitKey;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
+use sf_combat_bevy::Combatant;
 use sf_combat_bevy::npc::NpcEngage;
 use sf_controller_bevy::{MoveIntent, Mover};
 use sf_coords::WorldTransform;
@@ -445,6 +446,56 @@ fn who_fights_the_player_gives_the_fight_up_and_stays() {
     assert_eq!(s.bodies(FRIEND).into_iter().map(|b| b.1).collect::<Vec<_>>(), [outside()], "stays");
     let hostile = s.app.world().resource::<AiHostilities>().hostile(ActorKey(FRIEND.0), PerceptTarget::Player(HOST_KEY));
     assert!(!hostile && s.target(FRIEND).is_none(), "the fight is given up");
+}
+
+/// A script's `StartCombat` and `StopCombat` on a follower: once that is over the player's soft aim leaves it alone again.
+/// An enemy that only lost sight of the player stays a foe.
+#[test]
+fn a_companion_whose_fight_is_over_is_no_foe() {
+    let mut s = scene();
+    s.order(FRIEND, DirectiveKind::Follow(you()));
+    s.draw_beside(FRIEND);
+    let e = s.one(FRIEND);
+    let foe = |s: &Scene| s.app.world().get::<Combatant>(e).expect("a fighter").fighter.hostile;
+    assert!(!foe(&s), "it only follows");
+    let player = PerceptTarget::Player(HOST_KEY);
+    s.provoke(FRIEND, player);
+    frames(&mut s.app, 2);
+    assert!(foe(&s), "it fights the player");
+
+    // Out of sight for a moment: it knows nothing of the player, but has not forgotten the fight.
+    *s.app.world_mut().get_mut::<AiAwareness>(e).unwrap() = AiAwareness::default();
+    s.app.update();
+    s.app.update();
+    assert!(s.app.world().get::<AiCombat>(e).is_none() && foe(&s), "lost sight of the player: a foe still");
+
+    let _ = s.app.world_mut().resource_mut::<AiHostilities>().entry(ActorKey(FRIEND.0)).drop_target(player);
+    frames(&mut s.app, 3);
+    assert!(s.fights(FRIEND) && !foe(&s), "the fight is over: a companion again");
+}
+
+#[test]
+fn who_runs_away_stays_behind_and_pays_no_fare() {
+    let mut s = scene();
+    s.order(FRIEND, DirectiveKind::Follow(you()));
+    s.draw_beside(FRIEND);
+    frames(&mut s.app, 30);
+    let e = s.one(FRIEND);
+    let fares = |s: &mut Scene| s.app.world_mut().run_system_cached(travel_company).unwrap().outside;
+    assert_eq!(fares(&mut s), [ActorKey(FRIEND.0)], "who follows comes along");
+    {
+        let mut cfg = s.app.world_mut().resource_mut::<AiFlightConfig>();
+        // Within the door's reach all the way, and not safe before the door.
+        (cfg.enabled, cfg.flee_m, cfg.rally_m, cfg.give_up_s) = (true, 8.0, 100.0, 600.0);
+    }
+    let (at, from) = (Some(s.player_feet()), Some(PerceptTarget::Player(HOST_KEY)));
+    s.app.world_mut().write_message(AiFleeRequest { victim: e, actor: ActorKey(FRIEND.0), from, at });
+    frames(&mut s.app, 10);
+    assert!(s.app.world().get::<AiFlight>(e).is_some_and(|f| !f.over), "on the run");
+    assert!(s.gap(FRIEND) < 11.0, "near enough for the door");
+    assert!(fares(&mut s).is_empty(), "no fare");
+    s.travel(&landing());
+    assert_eq!(s.bodies(FRIEND).into_iter().map(|b| b.1).collect::<Vec<_>>(), [outside()], "stays behind");
 }
 
 #[test]

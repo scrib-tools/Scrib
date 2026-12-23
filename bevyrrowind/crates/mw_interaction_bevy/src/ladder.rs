@@ -1,11 +1,12 @@
 //! The player and ladders (`IN43`; the ride: `sf_interaction_bevy::ladder`): who may not climb, with a reason (the words:
-//! `mw_rpg_bevy` `use_outcome`), and that a climber uses nothing but its ladder.
+//! `mw_rpg_bevy` `use_outcome`), that a climber uses nothing but its ladder, and that its weapon goes away as it gets on.
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use mw_game_core::player::PlayerBody;
+use mw_player_bevy::combat::PutAway;
 use sf_interaction::{SlotKind, TagId};
-use sf_interaction_bevy::{ActivationSystems, InteractionClaims, InteractionDefs, LadderUses, PendingUses, SeatUses};
+use sf_interaction_bevy::{ActivationSystems, InteractionClaims, InteractionDefs, LadderReport, LadderStep, LadderUses, PendingUses, SeatUses};
 use sf_physics_bevy::Holder;
 use sf_script_bevy::PLAYER;
 use sf_world::PlacementId;
@@ -20,7 +21,14 @@ pub const IN_USE: &str = "climb_in_use";
 pub const CLIMBING: &str = "climb_climbing";
 
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(Update, gate.in_set(ActivationSystems::Gates));
+    app.add_message::<PutAway>().add_systems(Update, (gate.in_set(ActivationSystems::Gates), hands_free));
+}
+
+/// The player got on a ladder: both hands are needed.
+fn hands_free(mut steps: MessageReader<LadderReport>, mut out: MessageWriter<PutAway>) {
+    if steps.read().any(|r| r.user == PLAYER_USER && matches!(r.step, LadderStep::On(_))) {
+        out.write(PutAway);
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters

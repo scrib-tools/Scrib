@@ -4,7 +4,7 @@ use sf_mods::{IssueKind, Severity};
 use sf_records::RecordId;
 use sf_tunables::presets::{PresetRecord, TunableRecord};
 use sf_vfs::MemSource;
-use tes3::esp::{Header, Light, LightData, Static, TES3Object};
+use tes3::esp::{Header, Light, LightData, Plugin, Static, TES3Object};
 
 use super::*;
 
@@ -507,6 +507,44 @@ fn the_builtin_records_carry_the_concern_rows() {
     assert!(feeds.feed("change.snuffed").is_some());
 }
 
+/// The option pages' order comes from the framework's record file through the profile's mod load; a mod's file moves a page
+/// and places one of its own.
+#[test]
+fn the_shipped_option_pages_load_and_a_mods_patch_moves_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = UserDirs::new(dir.path().join("user"));
+    let install = install(dir.path());
+    let order = |profile: &Profile| {
+        profile.save(&user.profiles()).unwrap();
+        let mods = Mods::open(MwAdapter::new(install.clone(), builtin()), user.clone(), DEFAULT_PROFILE).unwrap();
+        let loaded = mods.load(&api());
+        let (registry, conflicts) = sf_ui::UiRegistry::build(&loaded.records);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        let mut pages: Vec<(i32, String)> = ["gameplay", "display", "graphics", "graphics_advanced", "audio", "controls", "interface", "accessibility", "kettles"]
+            .iter()
+            .filter_map(|id| registry.option_page(id).map(|p| (p.def.order, (*id).to_owned())))
+            .collect();
+        pages.sort_by_key(|(order, _)| *order);
+        pages.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let mut profile = default_profile(&install);
+    assert_eq!(order(&profile), ["gameplay", "display", "graphics", "graphics_advanced", "audio", "controls", "interface", "accessibility"]);
+
+    let file = r#"[
+        patch(kind: "ui.option_page", id: "audio", set: { "order": 5 }),
+        define(kind: "ui.option_page", id: "kettles", value: (order: 25)),
+    ]"#;
+    write_mod(&user, "kettle_options", &[("records/option_pages.ron", file)]);
+    let manifest = user.mods().join("kettle_options/mod.toml");
+    let text = fs::read_to_string(&manifest).unwrap() + "records = [\"records/option_pages.ron\"]\n";
+    fs::write(manifest, text).unwrap();
+    profile.enabled.push(ModId::new("kettle_options").unwrap());
+    assert_eq!(
+        order(&profile),
+        ["audio", "gameplay", "display", "kettles", "graphics", "graphics_advanced", "controls", "interface", "accessibility"]
+    );
+}
+
 /// `MWR1c`: Morrowind's NPCs answer crowding and tailing with their Hello line (`bark.greet`), in the base records
 /// and through the default profile's mod load; the pressed stages and a drawn weapon keep the framework's concepts,
 /// trespass and loitering keep `bark.intruder`.
@@ -598,4 +636,35 @@ fn builtin_challenge_kinds_load_and_fall_back_to_the_roll() {
     assert_eq!(first.as_str(), "sweet_spot");
     assert_eq!(catalog.resolve(&first, |k| k.solver == "roll").as_str(), "roll");
     assert_eq!(catalog.choose(sf_crime::challenge::SLOT_PROBE, None, None).as_str(), "roll");
+}
+
+/// A damaged content file: the game starts with what can be read of it, and the report names the file.
+#[test]
+fn a_damaged_plugin_keeps_its_readable_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let data = dir.path().join("Data Files");
+    let new = |id: &str| -> TES3Object { Static { id: id.into(), mesh: "n.nif".into(), ..Static::default() }.into() };
+    let mut cut = plugin(FileType::Esp, &["Morrowind.esm"], vec![new("zz_kept"), new("zz_lost")]);
+    cut.truncate(cut.len() - 5);
+    fs::write(data.join("Cut.esp"), cut).unwrap();
+    // A header that promises 4 GB.
+    let mut huge = plugin(FileType::Esp, &[], vec![]);
+    huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    fs::write(data.join("Huge.esp"), huge).unwrap();
+    fs::write(data.join("Empty.esp"), "").unwrap();
+    let ini = "[Game Files]\nGameFile0=Tribunal.esm\nGameFile1=Morrowind.esm\nGameFile2=Cut.esp\nGameFile3=Huge.esp\nGameFile4=Empty.esp\n";
+    fs::write(dir.path().join("Morrowind.ini"), ini).unwrap();
+    let install = MorrowindInstall::open(&install.root).unwrap();
+
+    let mods = Mods::open(MwAdapter::new(install, builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    let loaded = mods.load(&api());
+    assert!(loaded.records.get::<Static>(&RecordId::new("zz_kept")).is_some());
+    assert!(loaded.records.get::<Static>(&RecordId::new("zz_lost")).is_none());
+    assert_eq!(loaded.records.get::<Static>(&RecordId::new("rock")).unwrap().mesh, "r2.nif");
+    // Errors: the start prints those, and only counts the warnings.
+    let said: Vec<String> = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Error).map(ToString::to_string).collect();
+    for name in ["cut.esp", "huge.esp", "empty.esp"] {
+        assert!(said.iter().any(|line| line.to_ascii_lowercase().contains(name)), "{name}: {said:#?}");
+    }
 }

@@ -31,7 +31,7 @@ is an event and an `info!` line.
   the script runtime plays them); footsteps by boots weight class; a music folder's tracks via the VFS (`vfs_tracks`); NPC voices (`voice.rs`): INFO selection, idle chatter timing (quiet while a greeting is in progress),
   lip-sync envelope. The greeting itself (when to say Hello, stop, turn) is the walkers'
   (`mw_walkers_bevy/src/greeting.rs`, MA4c2), not `voice.rs`.
-- **Game glue** (`mw_audio_bevy::add`, `lib.rs:83`, called at `mw_exterior_bevy/src/exterior.rs:288`): listener on the
+- **Game glue** (`mw_audio_bevy::add`, `lib.rs:84`, called at `mw_exterior_bevy/src/exterior.rs:288`): listener on the
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
   cell's near level and unloaded with it (`emitter_census` logs counts); music (below); footsteps from clip
   `SoundGen` text keys (graph `footstep` events; walkers and action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`; a swing door's open or close sound on each toggle
@@ -46,8 +46,15 @@ is an event and an `info!` line.
   `StreamMusic` is `MusicPlayer::play_now`: a crossfade, then no mood until the track ends, cannot load, or `clear_now` (a loaded
   game, the main menu, the switch turned off). Speech ducks music in every build. In `dev`, the line is the speaker's `Speaking` too:
   lip sync, and no bark over it.
-- **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:523`): NPC voices (the Hello the walker greeting asks
-  for, spoken by `present_lines` `lib.rs:628`; idle chatter, `SayVoice`, `LipSync`), NPC boots.
+- **Impacts** (`sf_audio_bevy/src/physics.rs`, `mw_audio_bevy/src/impacts.rs`): each contact the physics reports is a hit (or a slide)
+  between two surfaces; `ImpactAudio` drops the soft and the too frequent ones and plays the cue of the pair, else of the thing that
+  moves, else of what it hits, else of `default`. How a surface sounds is a record, `bevyrrowind/base/records/impact_sounds.ron`; what an
+  item is made of too, `item_surfaces.ron`: its own record, then its class (`weapon.longblade`), then `weapon`. The game's items ask
+  `mw_walkers_bevy/src/item_surfaces.rs`, a table made once for all items (surface ids are given out by the app's `Surfaces`); a level's
+  object says `surface: ".."`. Both files are taken live in dev builds, the second for items that come into the world from then on.
+  Walls and floors of the game itself have no surface, so the thing that moves decides. Limp bodies are silent.
+- **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:525`): NPC voices (the Hello the walker greeting asks
+  for, spoken by `present_lines` `lib.rs:630`; idle chatter, `SayVoice`, `LipSync`), NPC boots.
   Without them no NPC greets (nobody can say Hello). Gated until the owner hears them (visual-checks AU-3..AU-5).
 
 ## Bevy features used
@@ -57,13 +64,17 @@ is an event and an `info!` line.
 Volume sliders via the options screen (audio page). Log lines per start/stop; `emitter_census`. No `--off` part for
 audio. `audio.music.battle` (off): battle and death music; `audio.music.{battle_hold_s,crossfade_s,min_hold_s}`. Test scene
 `level-fight-music` (AU-7, AU-8), log line `audio: music <path>`. `audio.script.enabled` (off): what scripts play; log
-`audio: a script says <path>`, `no file` when it is missing. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
+`audio: a script says <path>`, `no file` when it is missing. `audio.impact.enabled` (off): thrown, knocked and dropped things;
+`audio.impact.*`: how hard, how loud, how often. Test scene `level-impact-sounds` (AU-9), log `audio: cue <id> -> <sound>`; a record that
+names a sound the install lacks: `sf.audio.impact names sounds that are not there`. In the game's console: `StreamMusic "Special\MW_Triumph.mp3"`.
 
 ## Known limits
+An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. No slide loop is known yet, so slides are
+silent; a hit's impulse picks no harder sound yet (one per surface).
 Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker away or out of earshot. `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
 A script's line comes from the speaker's feet, as every voice does (OpenMW: its head). Interior `AmbienceLayers` "cell" beds
 are missing (not built, a follow-up); any pack with interiors needs them. Voices are dev-only. No reverb or
 occlusion in the code reviewed here.
 
 ## Specs
-`superfargoth/docs/specs/audio.md` ("Moods", "Scripts"), [ledger](../../ledger/audio.md), `video.md` (movie bus).
+`superfargoth/docs/specs/audio.md` ("Moods", "Scripts", "Impacts"), [ledger](../../ledger/audio.md), `video.md` (movie bus).

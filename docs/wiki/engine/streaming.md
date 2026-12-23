@@ -84,8 +84,10 @@ at once so the load starts, and queues. After the main-thread stages, `drain_pen
 `spawn_into`'s path (`place`; one settle frame after the model is in, outside burst), at most
 `stream.pending_spawns_per_frame` (8, Guess, live) a frame in call order; an entry waits while a stage of its cell
 is in flight, and is dropped (user released, `StreamStats::pending_dropped`) when its cell's near group changed or
-left, the cell's own load holds the id, or no spawner takes the resolved model (a failed load without an uncooked
-hook, warns). The queue is never saved: the caller writes the overlay, so the cell's next load spawns what was
+left, the id is there already (`spawn_into` takes over a queued one), or no spawner takes the resolved model (a failed
+load without an uncooked hook, warns). An activation spawns nothing, so it leaves out what has no entity in the cell
+(`Group::missing`: queued, hidden when the cell came near, or taken out since): it is listed and activated with its
+entity, never active unseen. The queue is never saved: the caller writes the overlay, so the cell's next load spawns what was
 dropped. `prepare` assets are not waited on. Tests: `tests_pending.rs`.
 
 **Hiding a scene-drawn placement (IN38c1).** `Streaming::hide_covered(world, ws, cell, id) -> bool` (`stream.rs`) stops
@@ -95,6 +97,18 @@ and `CellScene::hidden` runs (the scene hook writes the same `PromotePlacement` 
 inactive at once). False and nothing changed for a cell not at Near, a precombine member, an uncovered or already
 promoted/hidden id. The overlay removal is the caller's (the next load reads it). Tests: `tests.rs`
 `hide_covered_*`, `sf_scene_bevy` `residency_tests.rs` `hidden_*`.
+
+**Hidden placements (DQ-7).** `PlacementOverlay::set_disabled(id, true)` (`sf_world/src/overlay.rs`) takes a placement out
+of the world until `false`: saved, not a removal. Its place, state blobs and stamp stay; moving it or a reset never shows
+it; removed wins over hidden. A fetch leaves it out (`apply`), like precombines, the static scene and item bodies, and
+notes it in `HiddenPlacements` (`stream.rs`; may be out of date, the overlay decides); `spawn_into`, `spawn_when_ready` and
+its queue refuse it. A live entity is the caller's. Hide: wait while `in_flight` (true from the start of the fetch, which may
+have read the overlay before), then `despawn_from`, which gives back the placement. Show: `set_disabled(false)`, then `spawn_when_ready` with that
+one, the overlay's `placed` or `HiddenPlacements::get`. Caller: `mw_walkers_bevy/src/hidden.rs` (people and things), in Active cells
+(one in a cell that is only Near stays visible until it is Active). `hide_covered` statics return only when their cell reloads. A
+promotion already waiting for its model still spawns. The scene draws only what it answered to `covered`
+(`SceneCellCx::covered`), so one shown between that and the upload is not drawn twice. Tests: `tests.rs`
+`a_hidden_placement_*`, `an_activation_leaves_out_*`, `sf_scene_bevy` `a_placement_shown_between_*`.
 
 **Worldspace left behind (CW-9, on by default (owner 2026-11-17)).** Indoors the exterior stays resident: the residency-cache ghost
 (`scheduler.rs` `linger`) keeps its full rings while the player stands within 32 m of the way back (a small interior:

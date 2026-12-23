@@ -1709,6 +1709,128 @@ fn despawn_from_lists_out_deactivates_once_and_despawns() {
     assert_eq!((once(&app, id), once(&app, item)), (1, 1));
 }
 
+// -- hidden placements (DQ-7) ----------------------------------------------------------------
+
+/// [`Streaming::spawn_when_ready`] the way a game's exclusive system calls it.
+fn spawn_when_ready(app: &mut App, cell: IVec3, p: IndexedPlacement) -> SpawnWhenReady {
+    let spawners = app.world().resource::<PlacementSpawners>().clone();
+    app.world_mut().resource_scope(|world, mut streaming: Mut<Streaming>| streaming.spawn_when_ready(world, &spawners, &ws(), cell, p))
+}
+
+fn set_disabled(app: &App, id: PlacementId, disabled: bool) {
+    assert!(app.world().resource::<WorldOverlay>().0.write().unwrap().set_disabled(id, disabled));
+}
+
+/// A hidden placement is not in its cell when that loads, no spawn call brings it, and `HiddenPlacements` keeps what the
+/// cell left out: shown again it stands there once, without a reload. A moved one comes back where it was moved to, with
+/// the index's pose of it known. One hidden while it stands there stays away over a reload.
+#[test]
+fn a_hidden_placement_stays_out_of_its_cell_until_it_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, visual, gameplay) = two_cells(dir.path(), StreamingConfig::default(), AWAY_X, AWAY_X);
+    app.init_resource::<Discards>();
+    let (item, crate_) = item_and_crate();
+    let authored = |id| placements().into_iter().find(|p| p.id == id).unwrap();
+    let (home, crate_home) = (authored(item).transform.pos, authored(crate_).transform.pos);
+    let moved_to = crate_home.offset(Vec3::X * 3.0);
+    app.world().resource::<WorldOverlay>().0.write().unwrap().move_to(&authored(crate_), &Location::new(ws(), moved_to), Quat::IDENTITY);
+    set_disabled(&app, item, true);
+    set_disabled(&app, crate_, true);
+    let hidden = |app: &App, id| app.world().resource::<HiddenPlacements>().get(id);
+    assert!(hidden(&app, item).is_none(), "its cell never loaded");
+
+    move_anchor(&mut app, visual, IN_A_X);
+    move_anchor(&mut app, gameplay, IN_A_X);
+    assert_eq!(level_of(&app, CELL_A), Level::Active);
+    assert!(tagged(&mut app, item).is_empty() && tagged(&mut app, crate_).is_empty());
+    let (space, kept) = hidden(&app, item).expect("the fetch left it out");
+    assert_eq!((space, kept.placement.transform.pos), (ws(), home));
+    let (_, kept_crate) = hidden(&app, crate_).expect("the moved one too");
+    assert_eq!(kept_crate.placement.transform.pos, moved_to);
+    assert_eq!(app.world().resource::<AuthoredPoses>().get(crate_).map(|t| t.pos), Some(crate_home));
+
+    let before = entity_count(&mut app);
+    assert_eq!(spawn_into(&mut app, CELL_A, kept.clone()), None);
+    assert_eq!(spawn_when_ready(&mut app, CELL_A, kept.clone()), SpawnWhenReady::Refused);
+    assert_eq!((entity_count(&mut app), app.world().resource::<Streaming>().pending_spawns()), (before, 0));
+
+    set_disabled(&app, item, false);
+    set_disabled(&app, crate_, false);
+    assert_eq!(spawn_when_ready(&mut app, CELL_A, kept.clone()), SpawnWhenReady::Queued);
+    assert_eq!(spawn_when_ready(&mut app, CELL_A, kept_crate), SpawnWhenReady::Queued);
+    settle_steady(&mut app);
+    assert_eq!((tagged(&mut app, item), tagged(&mut app, crate_)), (vec![home], vec![moved_to]));
+    assert!(active_ids(&app, CELL_A).unwrap().contains(&item));
+
+    // Hidden while it stands there: the caller takes it out, a reload does not bring it back, its neighbour stays.
+    set_disabled(&app, item, true);
+    let body = body_of(&mut app, item);
+    assert!(despawn_from(&mut app, CELL_A, item, body).is_some());
+    app.world_mut().resource_mut::<Streaming>().reload_resident();
+    settle_steady(&mut app);
+    assert_eq!((tagged(&mut app, item), tagged(&mut app, crate_)), (vec![], vec![moved_to]));
+    set_disabled(&app, item, false);
+    app.world_mut().resource_mut::<Streaming>().reload_resident();
+    settle_steady(&mut app);
+    assert_eq!(tagged(&mut app, item), [home], "shown while away: the load has it, once");
+}
+
+/// An activation spawns nothing, so it leaves alone what has no entity in its cell: hidden when the cell came near and
+/// shown before it turns Active, or taken out and shown while it was only near. No unseen body, and the show still brings
+/// it.
+#[test]
+fn an_activation_leaves_out_what_has_no_entity_yet() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, visual, gameplay) = two_cells(dir.path(), StreamingConfig::default(), AWAY_X, AWAY_X);
+    app.init_resource::<Discards>();
+    let (item, crate_) = item_and_crate();
+    set_disabled(&app, item, true);
+    move_anchor(&mut app, visual, IN_A_X);
+    assert_eq!(level_of(&app, CELL_A), Level::Near);
+    let placed = app.world().resource::<HiddenPlacements>().get(item).expect("the fetch left it out").1;
+
+    let show_and_activate = |app: &mut App| {
+        set_disabled(app, item, false);
+        move_anchor(app, gameplay, IN_A_X);
+        let ids = active_ids(app, CELL_A).expect("Active");
+        assert!(ids.contains(&crate_) && !ids.contains(&item), "no entity, not active");
+        assert_eq!(spawn_when_ready(app, CELL_A, placed.clone()), SpawnWhenReady::Queued);
+        settle_steady(app);
+        assert_eq!(tagged(app, item).len(), 1);
+        assert_eq!(active_ids(app, CELL_A).unwrap().iter().filter(|id| **id == item).count(), 1);
+    };
+    show_and_activate(&mut app);
+
+    set_disabled(&app, item, true);
+    let body = body_of(&mut app, item);
+    assert!(despawn_from(&mut app, CELL_A, item, body).is_some());
+    move_anchor(&mut app, gameplay, AWAY_X);
+    assert_eq!(level_of(&app, CELL_A), Level::Near);
+    show_and_activate(&mut app);
+}
+
+/// Whoever hides something in a loading cell waits for `in_flight`: it holds from the start of the fetch (which may have
+/// read the overlay already) to the end of the load, so nothing comes in after it.
+#[test]
+fn a_cell_is_in_flight_from_its_fetch_to_the_end_of_its_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, visual, gameplay) = two_cells(dir.path(), StreamingConfig::default(), AWAY_X, AWAY_X);
+    app.world_mut().entity_mut(visual).insert(to_grid(at_x(IN_A_X)));
+    app.world_mut().entity_mut(gameplay).insert(to_grid(at_x(IN_A_X)));
+    let (mut fetching, mut frames) = (0, 0);
+    while level_of(&app, CELL_A) != Level::Active {
+        app.update();
+        let streaming = app.world().resource::<Streaming>();
+        let running: Vec<_> = streaming.scheduler().requests().filter(|r| r.cell == CELL_A && r.running).map(|r| r.stage).collect();
+        assert!(running.is_empty() || streaming.in_flight(&ws(), CELL_A), "{running:?} at work, unseen");
+        fetching += usize::from(running.contains(&sf_world::Stage::Fetch));
+        frames += 1;
+        assert!(frames < 5000, "A never loaded");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(fetching > 0, "a fetch was seen");
+}
+
 /// Refusals change nothing: an unloaded or Near-only cell, an id the list does not hold, an
 /// entity outside the cell, a stage of the cell in flight.
 #[test]

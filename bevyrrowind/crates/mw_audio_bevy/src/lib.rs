@@ -28,6 +28,7 @@
 //!   straight to Done).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
+mod impacts;
 mod music;
 mod script_sound;
 
@@ -112,6 +113,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
                 .before(sf_audio_bevy::AudioSystems),
         );
     if let Some(db) = &db {
+        impacts::add(app, db);
         music::add(app, db, vfs);
         script_sound::add(app, db, vfs);
     }
@@ -772,6 +774,8 @@ pub mod voices {
 
 #[cfg(test)]
 mod music_tests;
+#[cfg(test)]
+mod impacts_tests;
 #[cfg(test)]
 mod script_sound_tests;
 #[cfg(test)]

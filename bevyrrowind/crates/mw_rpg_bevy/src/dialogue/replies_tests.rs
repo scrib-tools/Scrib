@@ -12,10 +12,12 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::{GlobalTransform, Transform};
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_install::MorrowindInstall;
 use mw_rpg::NoSheets;
 use mw_walkers_bevy::greeting::{Greeting, HelloAsk};
+use sf_ai::{CombatConfig, HostileReason, PerceptClock, PerceptTarget};
+use sf_ai_bevy::AiHostilities;
 use sf_character::CharacterState;
 use sf_character_bevy::Character;
 use sf_records::{RecordDb, RecordId};
@@ -212,6 +214,36 @@ fn an_ignored_offer_comes_back_with_the_next_greeting() {
     hello(&mut app, guard);
     assert_eq!(greetings(&app), before + 1, "he still greets");
     assert!(app.world().resource::<ReplyOffers>().is_empty(), "answered: the attach rule's cooldown holds them");
+}
+
+/// BG-377: the replies go on the tick the speaker attacks, a key pressed on it answers nothing, and he offers none while he
+/// fights; somebody calm still does.
+#[test]
+fn an_attack_takes_the_replies_away() {
+    let (mut app, [(a_entity, a), (b_entity, b)]) = app(Arc::new(synthetic()), "dq_guard");
+    app.init_resource::<AiHostilities>().world_mut().resource_mut::<ReplySettings>().gap_s = 0.0;
+    hello(&mut app, a_entity);
+    assert_eq!(offered(&app).0, "guard");
+    let before = app.world().resource::<Rpg>().state.npcs.modifier(a);
+
+    let foe = PerceptTarget::Player(HOST_KEY);
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(a).add(foe, HostileReason::Script, PerceptClock::new(0, 1.0 / 60.0), &CombatConfig::default());
+    pick(&mut app, 1);
+    assert!(app.world().resource::<ReplyOffers>().is_empty());
+    let ends: Vec<_> = app.world().resource::<Seen>().resolved.iter().map(|r| (r.speaker, r.end.clone())).collect();
+    assert_eq!(ends, [(a, ReplyEnd::Cancelled)], "gone without an answer");
+    assert_eq!(app.world().resource::<Rpg>().state.npcs.modifier(a), before, "the key answered nothing");
+
+    // Past the greeting's own gaps.
+    let wait = |app: &mut App| (0..900).for_each(|_| tick(app));
+    wait(&mut app);
+    let said = app.world().resource::<Seen>().lines.len();
+    hello(&mut app, a_entity);
+    assert_eq!(app.world().resource::<Seen>().lines.len(), said + 1, "he says it");
+    assert!(app.world().resource::<ReplyOffers>().is_empty(), "and offers nothing");
+    wait(&mut app);
+    hello(&mut app, b_entity);
+    assert_eq!(app.world().resource::<ReplyOffers>().current(PlayerId::HOST).map(|o| o.speaker), Some(b), "the calm one offers");
 }
 
 /// The first NPC of class Guard placed in Seyda Neen's exterior cells (by record id).

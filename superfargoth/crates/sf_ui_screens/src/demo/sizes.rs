@@ -534,7 +534,7 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
     entries[1].damaged = true;
-    let model = SaveLoadModel { mode, entries, can_delete: true, new_name: name(long, 0, "Save 8") };
+    let model = SaveLoadModel { mode, entries, can_delete: true, new_name: name(long, 0, "Save 8"), ..SaveLoadModel::default() };
     open(w, "saveload", SaveLoadScreen::new(model))
 }
 
