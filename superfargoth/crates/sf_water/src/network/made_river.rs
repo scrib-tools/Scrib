@@ -15,6 +15,9 @@ const BANK: f64 = 4.0;
 const SLOPE: f64 = 0.003;
 /// Metres of river to a rock.
 const ROCKS: f64 = 27.0;
+/// Half the width of the sea's band at the mouth. The world ends with it: a sea behind it would be water that nothing feeds,
+/// there or not by how the solve began.
+const MOUTH: f64 = 2.0;
 
 /// Runs along +x from the pool at the origin to the sea at `length`.
 #[derive(Clone, Copy, Debug)]
@@ -68,7 +71,7 @@ impl River {
                 ground = ground.max(top - 0.3 * p.distance_squared(at) / (radius * radius));
             }
         }
-        (p.x < self.length + 20.0).then_some(ground)
+        (p.x < self.length + MOUTH).then_some(ground)
     }
 
     /// The rocks near `x`: where, radius, top. Every fourth stands out of the water.
@@ -94,7 +97,7 @@ impl River {
     /// The sea, over a mouth whose ends stand on dry ground.
     pub fn outlets(self) -> [Outlet; 1] {
         let y = Self::course(self.length);
-        [Outlet { area: Area::Band { from: DVec2::new(self.length, y - 25.0), to: DVec2::new(self.length, y + 25.0), half_width: 2.0 }, level: Some(0.0) }]
+        [Outlet { area: Area::Band { from: DVec2::new(self.length, y - 25.0), to: DVec2::new(self.length, y + 25.0), half_width: MOUTH }, level: Some(0.0) }]
     }
 
     pub fn solve(self, settings: &NetworkSettings) -> Result<Network, NetworkError> {

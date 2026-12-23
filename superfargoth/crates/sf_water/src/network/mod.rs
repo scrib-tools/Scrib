@@ -480,9 +480,14 @@ impl Network {
     }
 
     fn run(ground: &mut Ground<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
-        let input = ground.input;
         let water = grid::pour(ground, settings)?;
         let (begin, coarse_steps) = coarse::start(ground, water, settings);
+        Ok(Self::run_from(ground, begin, coarse_steps, settings))
+    }
+
+    /// The water at rest on the smallest cells, from `begin` on.
+    fn run_from(ground: &mut Ground<'_>, begin: Begin, coarse_steps: u32, settings: &NetworkSettings) -> Self {
+        let input = ground.input;
         let end = |mut flow: Flow<'_>, done: Done, ground: &Ground<'_>| {
             let grid = flow.grid;
             let (inflow, outflow) = passed(input, &flow, &flow.discharge);
@@ -511,7 +516,7 @@ impl Network {
         let mut out = Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls: Vec::new(), dropped: ground.dropped.iter().map(|d| d.1).collect(), rest };
         let place = |n: Node| DVec2::new(f64::from(n.0), f64::from(n.1)) * out.grid.cell;
         out.falls = falls::falls(&out.grid, &out.water, &out.discharge, out.film, &|n, home| out.sample_from(place(n), home));
-        Ok(out)
+        out
     }
 
     /// Runs the water from `begin` on the cells `ground` is at, until it rests on a grid laid again over itself, `most_rounds`
