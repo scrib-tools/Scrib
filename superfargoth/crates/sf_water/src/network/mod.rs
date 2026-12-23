@@ -9,6 +9,7 @@
 //! stays still over any bed, no depth goes below zero, nothing is lost. We only want the state at rest, so time is a
 //! means: each face takes the step its own current allows, the levels a step that grows without end.
 
+mod carried;
 mod falls;
 pub mod foot;
 pub mod rest;
@@ -46,6 +47,7 @@ use glam::DVec2;
 use serde::{Deserialize, Serialize};
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
+use carried::{Carried, laid};
 use flow::{Change, Flow};
 use falls::{Edge, Kept};
 pub use falls::{Fall, FootPoint, LipEdge, LipPoint};
@@ -462,16 +464,15 @@ impl Network {
     fn run(ground: &mut Ground<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
         let input = ground.input;
         let water = grid::pour(ground, settings)?;
-        let mut still_there: (Map<Node, f64>, Map<Node, DVec2>) = (water, Map::default());
+        let mut still_there = Carried { level: water, ..Carried::default() };
         let mut kept = Kept::default();
-        let mut grid = Grid::new(ground, &mut still_there.0, &still_there.1, &kept, settings);
+        let mut grid = Grid::new(ground, &mut still_there.level, &still_there.current, &kept, settings);
         let (mut steps, mut grids, mut rounds, mut seconds) = (0, 0, 0, STEP_FIRST);
         let (mut levels_first, mut settled, mut last_seen) = (true, false, Verdict::default());
         loop {
             grids += 1;
-            let (level, speed) = laid(&grid, &still_there);
             let source = sources(ground, &grid);
-            let mut flow = Flow::new(&grid, level, speed, source);
+            let mut flow = Flow::new(&grid, laid(&grid, &still_there), source);
             let (mut watch, mut earlier, mut window) = (Watch::new(&flow), None::<Watch>, WATCH);
             let mut change = Change::default();
             let next = loop {
@@ -525,7 +526,7 @@ impl Network {
                     // the grid ends: left out there it comes again, and the grid never grows to let it on.
                     let wet = |i: usize| flow.depth(i) > if fed[i] { 0.0 } else if escapes { settings.film_m } else { f64::MAX };
                     let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
-                    still_there = (grid.refine(&flow.level, wet), grid.refine(&current, wet));
+                    still_there = Carried { level: grid.refine(&flow.level, wet), current: grid.refine(&current, wet), passing: carried::passing(&flow, 1) };
                     if escapes {
                         kept.reached.extend(grid.cells.iter().enumerate().filter(|(i, c)| c.rim && flow.depth(*i) > settings.film_m).map(|(_, c)| c.node));
                     } else {
@@ -533,13 +534,13 @@ impl Network {
                     }
                     kept.drowned.extend(drowned);
                     kept.falling = grid.falls.iter().filter(|(e, f, _)| flow.discharge[*f] != 0.0 && !kept.drowned.contains(e)).map(|f| f.0).collect();
-                    let next = Grid::new(ground, &mut still_there.0, &still_there.1, &kept, settings);
+                    let next = Grid::new(ground, &mut still_there.level, &still_there.current, &kept, settings);
                     if escapes {
                         // Films and what is on its way down shape no grid, but none of it is lost.
                         for (n, level) in grid.refine(&flow.level, |i| flow.depth(i) > 0.0) {
-                            still_there.0.entry(n).or_insert(level);
+                            still_there.level.entry(n).or_insert(level);
                         }
-                        still_there.1 = grid.refine(&current, |_| true);
+                        still_there.current = grid.refine(&current, |_| true);
                     }
                     if at_rest && !escapes {
                         rounds += 1;
@@ -670,31 +671,6 @@ impl Network {
         };
         self.grid.faces.iter().zip(&self.discharge).filter_map(crossing).sum()
     }
-}
-
-/// Levels and speeds of earlier water on a new grid.
-fn laid(grid: &Grid, (level, current): &(Map<Node, f64>, Map<Node, DVec2>)) -> (Vec<f64>, Vec<f64>) {
-    let mut currents = Vec::with_capacity(grid.cells.len());
-    let levels = grid
-        .cells
-        .iter()
-        .map(|c| {
-            let size = 1_i32 << c.level;
-            let nodes = (0..size * size).map(|k| (c.node.0 * size + k % size, c.node.1 * size + k / size));
-            let (mut sum, mut moving, mut wet) = (0.0, DVec2::ZERO, 0.0);
-            for n in nodes {
-                if let Some(&l) = level.get(&n) {
-                    sum += l;
-                    moving += current.get(&n).copied().unwrap_or_default();
-                    wet += 1.0;
-                }
-            }
-            currents.push(if wet > 0.0 { moving / wet } else { DVec2::ZERO });
-            c.held.unwrap_or(if wet > 0.0 { (sum / wet).max(c.bed) } else { c.bed })
-        })
-        .collect();
-    let speeds = grid.faces.iter().map(|f| f64::midpoint(currents[f.a as usize][f.axis], currents[f.b as usize][f.axis])).collect();
-    (levels, speeds)
 }
 
 /// Each inflow over the ground of its area, more where it is lower.

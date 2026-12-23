@@ -201,7 +201,7 @@ fn settings(of: &NetworkSettings) -> Vec<u8> {
 fn solver() -> Digest {
     static SOLVER: OnceLock<Digest> = OnceLock::new();
     *SOLVER.get_or_init(|| {
-        let files: [&[u8]; 6] = [include_bytes!("mod.rs"), include_bytes!("flow.rs"), include_bytes!("grid.rs"), include_bytes!("lu.rs"), include_bytes!("falls.rs"), include_bytes!("save.rs")];
+        let files: [&[u8]; 7] = [include_bytes!("mod.rs"), include_bytes!("carried.rs"), include_bytes!("flow.rs"), include_bytes!("grid.rs"), include_bytes!("lu.rs"), include_bytes!("falls.rs"), include_bytes!("save.rs")];
         Digest::of(&files.map(|f| Digest::of(f).0).concat())
     })
 }
