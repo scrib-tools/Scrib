@@ -17,6 +17,7 @@ use tes3::esp::{
     WeaponType,
 };
 
+use super::item_flags::Heard;
 use super::{GlobalScripts, Rpg, global_scripts, id};
 use crate::inventory::ItemRecords;
 use crate::item_use::{self, UseItemRequest};
@@ -169,6 +170,22 @@ fn a_note_read_from_the_bag_runs_its_script() {
     use_it(&mut app, note);
     assert_eq!((journal(&app), count(&app, "zq_reads")), (1, 2.0), "every reading is heard");
     assert_eq!(app.world().resource::<Opened>().0.len(), 2);
+}
+
+#[test]
+fn a_note_opens_again_while_the_clock_stands() {
+    let mut app = app();
+    let (note, boxed) = (give(&mut app, "zq_note"), give(&mut app, "zq_boxed"));
+    run(&mut app);
+    // The bag is open: no script runs between the two readings.
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    assert_eq!([rpg.item_hears_use(note), rpg.item_hears_use(note)], [Heard::Used; 2], "the game's own flag keeps nothing shut");
+    assert_eq!(rpg.item_hears_use(boxed), Heard::Kept, "the script's does");
+    run(&mut app);
+    assert_eq!((journal(&app), count(&app, "zq_reads")), (1, 1.0));
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    assert!(rpg.script_locals.read_flags.is_empty(), "cleared by its script");
+    assert_eq!(rpg.item_hears_use(note), Heard::Used);
 }
 
 #[test]
