@@ -423,30 +423,3 @@ fn measure_tick_cost() {
         whole.as_secs_f64() * 1e3 / f64::from(n)
     );
 }
-
-/// Without a tick (a save from an open screen): a landing is carried out once with its whole duration in ticks, its
-/// events come with the next tick; a cast waits for that tick.
-#[test]
-fn waiting_commands_are_carried_out_once_without_a_tick() {
-    let mut app = app();
-    let hero = spawn(&mut app, HERO);
-    let cast = EffectOp::Cast { source: "unknown".into(), target: None, rolls: RollSeed(1) };
-    let fortify = [entry("fortify_attr", Some("str"), 1.0, 10.0)].into_iter().collect();
-    app.world_mut().write_message(EffectCommand::new(HERO, vec![cast]));
-    app.world_mut().write_message(EffectCommand::new(HERO, vec![inflict("potion", SourceClass::Consumable, fortify)]));
-    for _ in 0..2 {
-        carry_out_waiting(app.world_mut());
-        assert_eq!(modified(&app, hero, STR), 60.0);
-        let active = &app.world().get::<Effects>(hero).unwrap().active;
-        assert_eq!(active.sources().iter().map(|s| (s.effects[0].elapsed, s.effects[0].duration)).collect::<Vec<_>>(), [(0, Some(60))]);
-        assert!(drain(&mut app).is_empty());
-    }
-    app.update();
-    let told = drain(&mut app);
-    assert!(matches!(told.as_slice(), [EffectEvent::Applied { .. }, EffectEvent::CastFailed { .. }]), "{told:?}");
-    for _ in 1..60 {
-        assert_eq!(modified(&app, hero, STR), 60.0);
-        app.update();
-    }
-    assert_eq!(modified(&app, hero, STR), 50.0, "60 ticks, as without the save");
-}

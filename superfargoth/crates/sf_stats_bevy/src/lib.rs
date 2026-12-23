@@ -22,17 +22,14 @@
 //!
 //! Presentation (HUD, UI) reads sheets and messages in `Update`. [`Stats::apply`] is the
 //! synchronous path for a host step that must read its own write in the same frame (a script,
-//! stats.md "Consumers"); its events go through [`PendingStatEvents`]. [`carry_out_waiting`] runs the waiting commands
-//! while the tick stands (before a save).
+//! stats.md "Consumers"); its events go through [`PendingStatEvents`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_app::{App, FixedFirst, FixedUpdate, Plugin};
-use bevy_ecs::message::{MessageCursor, MessageIterator};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use bevy_log::{error, warn};
+use bevy_log::warn;
 use bevy_time::Time;
 pub use sf_stats;
 use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
@@ -124,64 +121,6 @@ impl StatIndex {
     }
 }
 
-/// How far the commands `M` are carried out. A resource, not the fixed step's own reader: [`carry_out_unread`] goes on
-/// where the step stopped, and the step where that stopped, so each command runs once.
-#[derive(Resource)]
-pub struct CarriedOut<M: Message>(MessageCursor<M>);
-
-impl<M: Message> Default for CarriedOut<M> {
-    fn default() -> Self {
-        Self(MessageCursor::default())
-    }
-}
-
-/// The commands `M` not carried out yet, for the one system that runs them.
-#[derive(SystemParam)]
-pub struct Unread<'w, M: Message> {
-    messages: Res<'w, Messages<M>>,
-    done: ResMut<'w, CarriedOut<M>>,
-}
-
-impl<M: Message> Unread<'_, M> {
-    pub fn read(&mut self) -> MessageIterator<'_, M> {
-        self.done.0.read(&self.messages)
-    }
-
-    pub fn clear(&mut self) {
-        self.done.0.clear(&self.messages);
-    }
-}
-
-/// Lets `run` (the fixed step's own system) carry out the waiting commands that can go `now`, in write order. The
-/// others are written again behind them and wait for the tick.
-pub fn carry_out_unread<M: Message + Clone>(world: &mut World, now: impl Fn(&World, &M) -> bool, run: impl FnOnce(&mut World)) {
-    if !world.contains_resource::<CarriedOut<M>>() {
-        return;
-    }
-    let unread: Vec<M> = world.resource_scope(|world, mut done: Mut<CarriedOut<M>>| done.0.read(world.resource::<Messages<M>>()).cloned().collect());
-    let (now, later): (Vec<M>, Vec<M>) = unread.into_iter().partition(|c| now(world, c));
-    if !now.is_empty() {
-        world.write_message_batch(now);
-        run(world);
-    }
-    world.write_message_batch(later);
-}
-
-/// Carries out the waiting [`StatCommand`]s now, as [`StatSystems::Apply`] would on the next tick, without a tick: for a
-/// save while the tick stands. Their events wait in [`PendingStatEvents`] for the tick. A command whose owner has no
-/// sheet yet waits too.
-pub fn carry_out_waiting(world: &mut World) {
-    carry_out_unread(
-        world,
-        |world, c: &StatCommand| world.resource::<StatIndex>().get(c.owner).is_some(),
-        |world| {
-            if let Err(e) = world.run_system_cached(apply_commands) {
-                error!("stats: the waiting commands did not run: {e}");
-            }
-        },
-    );
-}
-
 /// The stat sets in `FixedUpdate` (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatSystems {
@@ -203,7 +142,6 @@ impl Plugin for SfStatsPlugin {
         app.init_resource::<StatTick>()
             .init_resource::<StatIndex>()
             .init_resource::<PendingStatEvents>()
-            .init_resource::<CarriedOut<StatCommand>>()
             .add_message::<StatCommand>()
             .add_message::<StatMessage>()
             .add_observer(index_insert)
@@ -242,7 +180,7 @@ fn apply_commands(
     rules: Option<Res<StatRules>>,
     tick: Res<StatTick>,
     index: Res<StatIndex>,
-    mut commands: Unread<StatCommand>,
+    mut commands: MessageReader<StatCommand>,
     mut stats: Query<&mut Stats>,
     mut pending: ResMut<PendingStatEvents>,
 ) {

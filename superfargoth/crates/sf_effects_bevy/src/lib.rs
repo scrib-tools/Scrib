@@ -31,8 +31,6 @@
 //! **Saves** (effects.md "Saves"): [`Effects::to_save`] and [`Effects::restore`]; the content
 //! puts the save in its character and NPC records and the counter ([`EffectIds`]) in the world.
 //!
-//! **While the tick stands** (a save from an open screen): [`carry_out_waiting`] runs the waiting commands.
-//!
 //! Presentation (VFX, sounds, HUD icons) reads [`Effects`] and [`EffectMessage`]s in `Update`.
 
 use std::collections::HashMap;
@@ -40,15 +38,15 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_log::{error, warn};
-use bevy_time::{Fixed, Time};
+use bevy_log::warn;
+use bevy_time::Time;
 pub use sf_effects;
 use sf_effects::{
     ActiveSet, ActorRef, EffectCtx, EffectEnv, EffectEvent, EffectIdAlloc, EffectOp, EffectOut,
     EffectRequest, EffectRules, EffectTable, EffectsSave, GameMinutes, SourceRef, SourceTable, SpellBook, WornSource,
 };
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
-use sf_stats_bevy::{CarriedOut, StatCommand, StatSystems, StatTableRes, StatTick, Stats, Unread};
+use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick, Stats};
 
 #[cfg(test)]
 mod tests;
@@ -223,7 +221,6 @@ impl Plugin for SfEffectsPlugin {
             .init_resource::<EffectClock>()
             .init_resource::<EffectIndex>()
             .init_resource::<PendingEffectOut>()
-            .init_resource::<CarriedOut<EffectCommand>>()
             .add_message::<EffectCommand>()
             .add_message::<EffectMessage>()
             .add_message::<EffectRequestMessage>()
@@ -321,7 +318,7 @@ fn run_commands(
     tables: Tables,
     index: Res<EffectIndex>,
     mut ids: ResMut<EffectIds>,
-    mut commands: Unread<EffectCommand>,
+    mut commands: MessageReader<EffectCommand>,
     mut effects: Query<(&mut Effects, Option<&Stats>)>,
     mut pending: ResMut<PendingEffectOut>,
 ) {
@@ -364,35 +361,6 @@ fn run_commands(
             &mut pending.0,
         );
     }
-}
-
-/// Carries out the waiting [`EffectCommand`]s now and the stat ops they give, then the waiting [`StatCommand`]s, as the
-/// next fixed tick would, without a tick (no effect ages): for a save while the tick stands. Events and requests wait in
-/// [`PendingEffectOut`] for the tick. So do a cast and an item's use, whole: they are paid for as they run, and what
-/// leaves the hand needs the tick. A command whose target has no effects yet waits too.
-pub fn carry_out_waiting(world: &mut World) {
-    let now = |world: &World, c: &EffectCommand| {
-        world.resource::<EffectIndex>().get(c.target).is_some()
-            && !c.ops.iter().any(|op| matches!(op, EffectOp::Cast { .. } | EffectOp::UseItem { .. }))
-    };
-    sf_stats_bevy::carry_out_unread(world, now, |world| {
-        // Durations become ticks by the clock's step: outside the fixed schedules it is the frame's (0 while paused).
-        let tick_clock = world.get_resource::<Time<Fixed>>().map(|fixed| {
-            let mut clock = fixed.as_generic();
-            clock.advance_by(fixed.timestep());
-            clock
-        });
-        let frame_clock = tick_clock.map(|clock| std::mem::replace(&mut *world.resource_mut::<Time>(), clock));
-        if let Err(e) = world.run_system_cached(run_commands) {
-            error!("effects: the waiting commands did not run: {e}");
-        }
-        if let Some(clock) = frame_clock {
-            *world.resource_mut::<Time>() = clock;
-        }
-        let ops = std::mem::take(&mut world.resource_mut::<PendingEffectOut>().0.stat_ops);
-        world.write_message_batch(stat_commands(ops));
-    });
-    sf_stats_bevy::carry_out_waiting(world);
 }
 
 /// One fixed tick on every set with timed effects, in owner order. `pub(crate)` for the
