@@ -744,7 +744,7 @@ pub(crate) fn spawn_hud_edit(
         let controls = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(6.0), ..Node::default() };
         let controls = commands.spawn((part("sf-hud-edit-controls"), controls, ChildOf(panel))).id();
         let rows = ROWS.map(|(stop, _)| spawn_row(&mut commands, controls, stop, &labels, &colors)).into();
-        let line = commands.spawn((part("sf-hud-edit-buttons"), Node { column_gap: Val::Px(8.0), ..Node::default() }, ChildOf(controls))).id();
+        let line = commands.spawn((part("sf-hud-edit-buttons"), Node { column_gap: Val::Px(8.0), row_gap: Val::Px(6.0), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..Node::default() }, ChildOf(controls))).id();
         let buttons = BUTTONS.map(|(stop, _)| {
             let (button, _) = spawn_framed_button(&mut commands, Some(line), "sf-hud-edit-button", "", &colors);
             commands.entity(button).insert(HudEditPart::Stop(stop));

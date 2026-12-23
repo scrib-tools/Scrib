@@ -53,7 +53,7 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role, show,
-    spawn_bar, spawn_button, spawn_framed_button, text_px,
+    spawn_bar, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::wear::{self, WearParts, WearStage, WearState};
 use crate::{is_target, screen_of};
@@ -1407,6 +1407,8 @@ pub(crate) fn spawn_inventory(
                 row_gap: Val::Px(8.0),
                 width: text_px(560.0),
                 height: text_px(520.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             },
             &colors,

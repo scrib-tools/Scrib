@@ -17,6 +17,8 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
+At work since 2026-12-23 05:55 UTC. Slice 2 of row 5 is built. Now: the two open points on the HUD edit mode (below), then slice 3.
+
 Row 4 is built; its notes that still hold:
    - A mod cannot patch one part inside a `ui.hud_layout` (dots in the ids split the path): it defines a layout of its own. A mod's own `.ftl` is not read
      by the game (`mw_controls_bevy` `strings`, TODO there), so its labels are the text itself.
@@ -27,15 +29,11 @@ Row 4 is built; its notes that still hold:
      (`sf_ui_screens/src/hud_edit.rs`, the wheel marks the draft again); a layout file that does not read is told to the log only, not to the player.
    - A push cancels the CI run before it, and the Windows tests take about 35 minutes: hold pushes until a run you need has ended.
 1. **Row 5, `DESIGN-SIZES.md`.** Slice 1 (text pass, row `ui.size.text`, books cut for the sheet's font) is built. Left, in order:
-   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, table `scr/demo/sizes.rs`, check `scr/demo/clip.rs`; made-up 20 px sheet, 1920x1080 only). `SIZES_LIST=1 ... tests_sizes --nocapture` prints
-     the list `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored` writes every node's place at 100 %, for a diff before and after. Still faulty, at the size named and every larger one:
-     - `journal`: `sf-journal-tab` and `sf-journal-filter` from 75 % in long words (`flex_wrap` moves them at 100 % in everyday words, so wrap only when the text is larger, or widen the side by `text_px`); `sf-journal-block`
-       from 125 % in everyday words, 13 px below `sf-reader-page-body` (perhaps only the unseen start of the next page, see `mw_boot_bevy` `ui_theme_book_tests.rs`: check before mending).
-     - `sheet`: `sf-sheet-detail` from 100 %, a 400 letter description. `creation text`: `sf-chargen-input` from 75 %, a 60 letter name wraps in a one-line field.
-     - `inventory`, `inventory count`, `container`: `sf-inventory-name` from 75 %, a name wider than its cell; the tooltip has it whole. Mending it changes the picture at 100 %: the owner's call.
-   - **Slice 2, not started:** (a) the same table under the shipped sheets (`morrowind`, `quiet`) in `mw_boot_bevy`: `sizes::check(cases, screen, known, app)` takes any app; give it `sizes::registry()`, `JournalUiPlugin::<DemoWorld>`,
-     `QuestLinePlugin` and wait for the sheet's font. No fault of the game's sheets is known or excluded, their px boxes (`.sf-journal-index`, main menu entry and version) are untouched. (b) 1280x720. (c) A maximum of 96 / 94 % for windows that
-     have none (`trade`, `container`, `inventory`, `service list`): at 150 % trade is 1650x900, too large for 1280x720. (d) `max_width` for the HUD's prompt, list and marks: whole at 1920 in the table, so not changed.
+   - **Slice 2, the clip test and most boxes: built** (`scr/tests_sizes.rs`, `mw_boot_bevy/src/ui_theme_sizes_tests.rs` for the game's sheets, both at 1920x1080 and 1280x720; table
+     `scr/demo/sizes.rs`, check `scr/demo/clip.rs`). `SIZES_LIST=1 ... sizes_tests --nocapture` prints what `KNOWN` should be; `SIZES_PLACES=<folder> ... the_places_at_full_size --ignored`
+     writes every node's place at 100 %, for a diff before and after. The faults left stand in the `KNOWN` lists, each with its reason. In everyday words under the game's sheets: Cancel in the count window
+     (39 px at 100 %, the owner's call) and the composing screen's steps at 75 %.
+   - Not checked: words broken inside, except in the Classic menu; whether the rest window follows the focus when it scrolls; pictures of an install.
    - A second factor (interface scale) goes into `Sizes` and `SIZES` of `scr/demo/sizes.rs`; `Known` holds the text size only.
    - Slices 3 and 4 as designed. In slice 3 `vh` fonts need text x interface in `sf_ui_bevy/src/text_size.rs` `enlarged` and in the measurer. The marker and enemy bar fix for `UiScale` is done already.
    - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`); no `ui.size.interface` yet.

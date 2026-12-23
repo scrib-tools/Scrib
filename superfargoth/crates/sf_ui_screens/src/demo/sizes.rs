@@ -77,8 +77,15 @@ pub const SIZES: &[Sizes] = &[Sizes { text: 100 }, Sizes { text: 75 }, Sizes { t
 /// Frames until a screen stands still after it opens or its size changes.
 const SETTLE_FRAMES: usize = 8; // tunables: const (fixture)
 
-/// A fault still to mend: the case, the node ([`ClipFault::node`]) and the smallest text size it shows at.
-pub type Known = (&'static str, &'static str, u16);
+/// Which words a screen is filled with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Words {
+    Everyday,
+    Long,
+}
+
+/// A fault still to mend: the case, the node ([`ClipFault::node`]), the smallest text size it shows at, and the words it shows in.
+pub type Known = (&'static str, &'static str, u16, Words);
 
 impl SizeCase {
     /// Opens this screen in `app` and gives it time to stand still.
@@ -94,10 +101,10 @@ pub fn check(cases: &[SizeCase], screen: Vec2, known: &[Known], app: impl Fn() -
     let mut wrong = Vec::new();
     let mut seen = Vec::new();
     for case in cases {
-        let mut faults: BTreeMap<(String, Sizes), (bool, ClipFault, usize)> = BTreeMap::new();
-        for long in [false, true] {
+        let mut faults: BTreeMap<(String, Words, Sizes), (ClipFault, usize)> = BTreeMap::new();
+        for words in [Words::Everyday, Words::Long] {
             let mut app = app();
-            case.show(&mut app, long);
+            case.show(&mut app, words == Words::Long);
             if shown_texts(app.world_mut()).is_empty() {
                 wrong.push(format!("{}: no text to check", case.name));
             }
@@ -105,15 +112,15 @@ pub fn check(cases: &[SizeCase], screen: Vec2, known: &[Known], app: impl Fn() -
                 app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(size.text) / 100.0;
                 (0..SETTLE_FRAMES).for_each(|_| app.update());
                 for fault in clip_faults(app.world_mut(), screen) {
-                    faults.entry((fault.node.clone(), *size)).and_modify(|f| f.2 += 1).or_insert((long, fault, 1));
+                    faults.entry((fault.node.clone(), words, *size)).and_modify(|f| f.1 += 1).or_insert((fault, 1));
                 }
             }
         }
-        let known = |node: &str| known.iter().find(|k| k.0 == case.name && k.1 == node).map(|k| k.2);
-        for ((node, size), (long, f, times)) in &faults {
-            seen.push((case.name, node.clone(), size.text));
-            if known(node).is_none_or(|from| size.text < from) {
-                let words = if *long { "long words" } else { "everyday words" };
+        let known = |node: &str, words| known.iter().find(|k| k.0 == case.name && k.1 == node && k.3 == words).map(|k| k.2);
+        for ((node, words, size), (f, times)) in &faults {
+            seen.push((case.name, node.clone(), *words, size.text));
+            if known(node, *words).is_none_or(|from| size.text < from) {
+                let words = if *words == Words::Long { "long words" } else { "everyday words" };
                 wrong.push(format!("{} at {} %, {words}: {node} {:?} by {} in {}, {times} times: {:?}", case.name, size.text, f.kind, f.over, f.inside, f.words));
             }
         }
@@ -121,14 +128,14 @@ pub fn check(cases: &[SizeCase], screen: Vec2, known: &[Known], app: impl Fn() -
     if std::env::var_os("SIZES_LIST").is_some() {
         // The list as it would have to stand now.
         seen.sort_unstable();
-        seen.dedup_by(|a, b| (&a.0, &a.1) == (&b.0, &b.1));
-        for (case, node, from) in &seen {
-            eprintln!("    (\"{case}\", \"{node}\", {from}),");
+        seen.dedup_by(|a, b| (&a.0, &a.1, &a.2) == (&b.0, &b.1, &b.2));
+        for (case, node, words, from) in &seen {
+            eprintln!("    (\"{case}\", \"{node}\", {from}, {words:?}),");
         }
     }
-    for (case, node, from) in known.iter().filter(|k| cases.iter().any(|c| c.name == k.0)) {
-        if !seen.contains(&(*case, (*node).to_owned(), *from)) {
-            wrong.push(format!("{case}: {node} is whole at {from} %, take it off the list"));
+    for (case, node, from, words) in known.iter().filter(|k| cases.iter().any(|c| c.name == k.0)) {
+        if !seen.contains(&(*case, (*node).to_owned(), *words, *from)) {
+            wrong.push(format!("{case}: {node} is whole at {from} % in {words:?} words, take it off the list"));
         }
     }
     wrong
