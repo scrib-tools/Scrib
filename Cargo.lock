@@ -9488,6 +9488,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_gizmos",
  "bevy_log",
+ "bevy_math",
  "bevy_tasks",
  "bevy_time",
  "glam 0.33.12",

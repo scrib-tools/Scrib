@@ -264,7 +264,9 @@ Resources and console commands only; gizmos behind feature `debug`. No Bevy navm
 
 ## Switches and counters
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, failed, loaded, dropped, last ms),
-`nav.draw tiles|paths|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`), tunables `ai.nav.ring.*`,
+`nav.draw tiles|paths|links|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`; `links` = variable `nav.draw.links`,
+the generated links and why there is none elsewhere, `sf_nav_bevy/src/link_view.rs`, levels only: the host gives `NavLinkReports`,
+`mw_exterior_bevy/src/level/nav.rs` `link_reports`), tunables `ai.nav.ring.*`,
 `ai.nav.query.*`, `ai.nav.corridor.*`, `ai.exec.*` (live). Log: `nav ring: N tiles resident in <worldspace> (...)` once
 per worldspace. `ai.select`, `ai.trace`, `ai.tiers`, `ai.stats`, `ai.gizmos` and `ai.near [metres]` (what each actor nearby has noticed, whom and how it fights) work in game on `AiActor` entities.
 `ai.labels` (off; dev builds draw it) puts two lines over every NPC near the camera: what it does -> where, and why

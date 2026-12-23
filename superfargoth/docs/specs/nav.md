@@ -568,6 +568,16 @@ Bevy gizmos, off by default: `nav.draw tiles|links|doors|obstacles|paths <actor>
 `nav.stats` prints tiles resident per class, MiB, queue depth, ms per tick, rebuilds; BRP serves the same as JSON.
 Automated checks use log lines only (no visual judgement by agents). Layers whose slice is not built print it.
 
+**`links`** (`link_view.rs`): the generated links near the camera as arrows (mantle green, vault cyan, drop orange, jump
+magenta), and a red post where the generator looked and made none, with the reason on it within 8 m ("too high", "too deep",
+"no landing"...). A tile stores no reasons, so they come from running its link generation again (`NavBackend::link_report`),
+which needs the tile's geometry: a host that still has it gives `NavLinkReports`. Levels do; the open world does not, and the
+layer says so there. Reports run on the async pool, 2 at a time, nearest first, once per tile until its geometry or the tile
+goes, only while the layer is on. The switch is the variable `nav.draw.links` (a panel can bind it; the command flips it), the
+range `nav.draw.links_range_m` (30 m). One log line per finished batch: `nav.draw links: 7 tiles, 84 links (mantle 40, drop
+44), refused: too high 24, too deep 12; ...`; `nav.stats` ends with the same counts. A reason is per sample and way: a 3 m wall
+is "too high" from below and may carry a drop from above.
+
 ## Co-op and saves (net-ready rules)
 
 1: queries and obstacle updates apply on the fixed tick. 2: nothing reads input. 3: nav state is static data or
