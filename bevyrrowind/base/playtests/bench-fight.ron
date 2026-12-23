@@ -1,0 +1,16 @@
+// Bench: what a fight costs (frame-budget rows FB-2). Its page: target/playtest/bench-fight-1-frames.md; the row of the step `fight` is the number.
+// The fight goes on for 20 s whoever falls; if the player falls first the run is red, and the page still has the seconds until then.
+// Never played yet: written without an install.
+(
+    description: "The player against three for 20 s",
+    start: Level("fight-three"),
+    seed: 1,
+    skill: "careful",
+    travel: Walk,
+    dismiss: ["Ok"],
+    steps: [
+        (do: "wait_for", with: Screen("hud"), limit: 1200),
+        (do: "press", with: Key("gameplay.ready_weapon"), limit: 120),
+        (do: "fight", with: (foe: "elone", for_ticks: Some(1200)), limit: 1260),
+    ],
+)

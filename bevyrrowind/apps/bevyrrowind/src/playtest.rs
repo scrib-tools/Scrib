@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
+use bevy::window::{PresentMode, PrimaryWindow};
+use bevy::winit::{UpdateMode, WinitSettings};
 use mw_game_core::exterior::Settled;
 use mw_install::MorrowindInstall;
 use sf_app_bevy::AppPhase;
-use sf_playtest::{Playthrough, Skill, Start, State as Played};
+use sf_playtest::{About, Playthrough, Skill, Start, State as Played, Target};
 use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
 use sf_playtest_bevy::{Host, Outcome, Play, Playtest, begin};
-use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
+use sf_world_bevy::{ActiveWorldspace, FadeTransition, RevealGate, Streaming};
 
 /// Pages about failed steps, and each playthrough's own user folder.
 const FOLDER: &str = "target/playtest";
@@ -25,17 +27,15 @@ pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: O
     let (vfs, _) = crate::load(&install, false)?;
     let play = Playthrough::read(&vfs, name)?;
     let skill = Skill::read(&vfs, &play.skill)?;
-    if play.start != Start::MainMenu {
-        return Err(format!("{name}: only `start: MainMenu` is played here").into());
-    }
     println!("playtest {name}: {} ({} steps, seed {}, skill {})", play.description, play.steps.len(), play.seed, play.skill);
     let todo = Play { name, play: &play, skill: &skill, reports: Path::new(FOLDER), after: AFTER };
     if let Some(window) = window {
         empty(&user)?;
         return watched(&install, todo, window);
     }
-    let (outcome, _) = todo.run(|| Game { install: &install, user: Some(user.clone()) })?;
+    let (outcome, _) = todo.run(|| Game { install: &install, start: &play.start, user: Some(user.clone()) })?;
     println!("playtest {name}: {outcome}");
+    println!("playtest {name}: what its frames cost the CPU, step by step: {}", todo.frames(false).display());
     if outcome == Outcome::Passed { Ok(()) } else { Err(format!("{name} is red: see {}", todo.report(false).display()).into()) }
 }
 
@@ -50,9 +50,18 @@ fn empty(user: &Path) -> std::io::Result<()> {
     std::fs::write(user.join(mw_exterior_bevy::INTRO_SEEN_FILE), "")
 }
 
-/// The whole game without a window, on its main menu.
+/// The game where a playthrough starts: its main menu, or a test level (`base/levels/`) with the player in it.
+fn options(install: &MorrowindInstall, start: &Start) -> crate::Result<(Arc<sf_vfs::Vfs>, mw_exterior_bevy::exterior::ExteriorOptions)> {
+    match start {
+        Start::MainMenu => crate::play_options(install),
+        Start::Level(level) => crate::level::options(install, level, crate::default_flags()),
+    }
+}
+
+/// The whole game without a window, at the playthrough's start.
 struct Game<'a> {
     install: &'a MorrowindInstall,
+    start: &'a Start,
     /// To be emptied before the first start; what is saved there is there at the next.
     user: Option<PathBuf>,
 }
@@ -62,12 +71,13 @@ impl Host for Game<'_> {
         if let Some(user) = self.user.take() {
             empty(&user).map_err(|e| format!("{}: {e}", user.display()))?;
         }
-        let (vfs, options) = crate::play_options(self.install).map_err(|e| e.to_string())?;
+        let (vfs, options) = options(self.install, self.start).map_err(|e| e.to_string())?;
         let mut app = mw_exterior_bevy::exterior::build(vfs, options, true).map_err(|e| e.to_string())?;
         app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin)
             .insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1))
             // What desktop GPUs take, so the textures load.
             .insert_resource(bevy::image::CompressedImageFormatSupport(bevy::image::CompressedImageFormats::BC))
+            .add_systems(First, unseen)
             .add_systems(Update, settle);
         app.finish();
         app.cleanup();
@@ -81,8 +91,31 @@ impl Host for Game<'_> {
     }
 
     fn loads(&self, world: &World) -> bool {
-        world.get_resource::<State<AppPhase>>().is_some_and(|p| *p.get() == AppPhase::InGame) && !world.contains_resource::<Settled>()
+        loads(world)
     }
+}
+
+/// The world is built, streams in for the first time, or a door's black screen waits for what is behind it.
+fn loads(world: &World) -> bool {
+    match world.get_resource::<State<AppPhase>>().map(State::get) {
+        Some(AppPhase::Loading) => true,
+        Some(AppPhase::InGame) => !world.contains_resource::<Settled>() || world.get_resource::<FadeTransition>().is_some_and(FadeTransition::is_holding),
+        _ => false,
+    }
+}
+
+/// Without a window nobody sees a fade: a travel is over when its place is there. Its patience is counted in the game's time, which runs
+/// ahead of the disk here, so the runner's own (`loads`) takes its place. A new world has the fade's defaults again: each frame.
+fn unseen(fade: Option<ResMut<FadeTransition>>) {
+    if let Some(mut fade) = fade.filter(|f| f.fade_secs > 0.0) {
+        (fade.fade_secs, fade.max_hold_secs) = (0.0, f32::INFINITY);
+    }
+}
+
+/// The frame rate the game is held against: the target lines of the perf panel (F3).
+fn target(world: &World) -> Option<Target> {
+    let [median, p99] = mw_devtools_bevy::perf_panel::target_ms(world)?;
+    Some(Target { median_ms: f64::from(median), p99_ms: f64::from(p99) })
 }
 
 /// The start counts as streamed in once the streaming is idle: the terrain's levels, which the game waits for too, come from a GPU.
@@ -126,30 +159,68 @@ impl Watched {
     }
 }
 
+/// While a playthrough runs no frame waits for the monitor, whatever the settings say; the setting comes back with the person's next change or start.
+fn unpaced(test: Option<Res<Playtest>>, mut windows: Query<&mut bevy::window::Window, With<PrimaryWindow>>) {
+    if test.is_none_or(|t| *t.state() != Played::Running) {
+        return;
+    }
+    for mut window in windows.iter_mut().filter(|w| w.present_mode != PresentMode::AutoNoVsync) {
+        window.present_mode = PresentMode::AutoNoVsync;
+    }
+}
+
 /// In the real window at normal speed. A window can be opened once per process, so a file that quits and starts again ends there.
 fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Result {
-    let (vfs, options) = crate::play_options(install)?;
+    let (vfs, options) = options(install, &todo.play.start)?;
+    let preset = format!("{:?}", options.quality);
     let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
     let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
+    let frames = todo.frames(false);
     let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
     let note = seen.clone();
+    // A page of an older run says nothing about this one, however it ends.
+    for old in [&page, &frames] {
+        _ = std::fs::remove_file(old);
+    }
+    // As a benchmark does (`mw_devtools_bevy::perf`): Bevy holds a window nobody is in at 60 Hz, and vsync measures the monitor.
+    app.insert_resource(WinitSettings { focused_mode: UpdateMode::Continuous, unfocused_mode: UpdateMode::Continuous }).add_systems(First, unpaced);
     app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin).add_systems(Last, move |world: &mut World| {
-        let Some(test) = world.get_resource::<Playtest>() else {
-            // The words and the keys are there once the first screen is.
-            if world.get_resource::<ScreenStackRes>().is_some_and(|s| s.0.input_target().is_some())
+        if !world.contains_resource::<Playtest>() {
+            // The words and the keys are there once the first screen is; a level has none that hears keys, but is there at once.
+            let there = match play.start {
+                Start::MainMenu => world.get_resource::<ScreenStackRes>().is_some_and(|s| s.0.input_target().is_some()),
+                Start::Level(_) => world.contains_resource::<Settled>(),
+            };
+            if there
                 && let Err(e) = begin(world, &play, &skill)
             {
                 eprintln!("playtest {name}: {e}");
                 world.write_message(AppExit::error());
             }
             return;
-        };
+        }
+        let loading = loads(world);
+        world.resource_mut::<Playtest>().set_waits(loading);
+        let test = world.resource::<Playtest>();
         let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };
         let mut was = note.lock().unwrap_or_else(PoisonError::into_inner);
         if *was == now {
             return;
         }
         let ended = now.state != was.state && now.state != Some(Played::Running);
+        // As far as a window goes: a file that starts the game again ends there.
+        if ended || (now.waits_for_a_new_start && !was.waits_for_a_new_start) {
+            let build = if cfg!(debug_assertions) { "dev" } else { "release" };
+            let window = world.try_query_filtered::<&bevy::window::Window, With<PrimaryWindow>>().and_then(|mut q| {
+                q.iter(world).next().map(|w| format!("{} x {} px, {:?}", w.physical_width(), w.physical_height(), w.present_mode))
+            });
+            let how = format!("Played by a {build} build in its window ({}), start preset {preset}, at normal speed", window.unwrap_or_default());
+            let table = test.frames().page(&About { name: &name, seed: play.seed, steps: &play.steps, how: &how, target: target(world) });
+            match frames.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&frames, table)) {
+                Ok(()) => println!("playtest {name}: its frames, step by step: {}", frames.display()),
+                Err(e) => eprintln!("{}: {e}", frames.display()),
+            }
+        }
         *was = now;
         if !ended {
             return;
@@ -195,6 +266,38 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&user).expect("it is there").map(|e| e.expect("an entry").file_name()).collect();
         assert_eq!(left, [mw_exterior_bevy::INTRO_SEEN_FILE], "the saves are gone, and the intro counts as seen");
         assert_eq!(std::fs::read_dir(folder.path()).expect("it is there").count(), 1);
+    }
+
+    /// A new world brings the fade back, and it is off again before the next frame's travel.
+    #[test]
+    fn a_run_nobody_sees_has_no_fades_and_waits_for_the_disk() {
+        let mut app = App::new();
+        app.init_resource::<FadeTransition>().add_systems(First, unseen);
+        for _ in 0..2 {
+            app.update();
+            let fade = app.world().resource::<FadeTransition>();
+            assert_eq!((fade.fade_secs, fade.max_hold_secs), (0.0, f32::INFINITY));
+            FadeTransition::reset(app.world_mut());
+        }
+    }
+
+    /// The game's own setting asks for vsync; while the playthrough runs the window has none.
+    #[test]
+    fn frames_do_not_wait_for_the_monitor_while_it_plays() {
+        let mut app = App::new();
+        app.add_systems(First, unpaced);
+        let window = app.world_mut().spawn((bevy::window::Window { present_mode: PresentMode::Fifo, ..default() }, PrimaryWindow)).id();
+        let mode = |app: &App| app.world().get::<bevy::window::Window>(window).expect("a window").present_mode;
+        app.update();
+        assert_eq!(mode(&app), PresentMode::Fifo, "not without a playthrough");
+        let vfs = sf_vfs::Vfs::builder().mount(sf_vfs::DirSource::scan("base", concat!(env!("CARGO_MANIFEST_DIR"), "/../../base")).expect("the base")).build();
+        app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin);
+        let play = Playthrough::read(&vfs, "bench-fight").expect("the file");
+        let skill = Skill::read(&vfs, &play.skill).expect("the skill");
+        let play = Playthrough { steps: vec![play.steps[0].clone()], ..play };
+        begin(app.world_mut(), &play, &skill).expect("the verb");
+        app.world_mut().run_system_cached(unpaced).expect("it runs");
+        assert_eq!(mode(&app), PresentMode::AutoNoVsync);
     }
 
     #[test]

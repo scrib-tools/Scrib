@@ -25,7 +25,7 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
     let files = vfs(PLAY, SKILL);
     let play = Playthrough::read(&files, "yard").expect("it reads");
     assert_eq!((play.seed, &play.start), (3, &Start::Level("yard".to_owned())));
-    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned() }));
+    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned(), for_ticks: None }));
     assert_eq!(Skill::read(&files, &play.skill).expect("it reads").reaction_ticks, 10);
     assert!(play.steps[0].args::<Skill>().is_err());
 
@@ -94,7 +94,7 @@ fn sight(tick: u32, gap: f32, doing: Doing, since: u32) -> Sight {
 }
 
 fn fight(skill: Skill, seed: u64) -> Fight {
-    Fight::new(FightArgs { foe: "keg".to_owned() }, skill, Dice::new(seed, 0))
+    Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: None }, skill, Dice::new(seed, 0))
 }
 
 /// A foe 1 m away winds up from tick 20 on: the first tick the player steps back.
@@ -346,4 +346,92 @@ fn it_walks_by_the_corners_the_map_gives() {
         nearest = nearest.min(at.distance(CORNER));
     }
     panic!("it stands at {at}");
+}
+
+/// With `for_ticks` a death is not the end: the next of that name, and done when the time is up.
+#[test]
+fn a_fight_for_a_time_goes_on_with_the_next_foe() {
+    let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(100) }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
+    let mut swings = 0;
+    for t in 0..100 {
+        let mut now = sight(t, 0.5, if t < 20 { Doing::Hurt } else { Doing::Dead }, 0);
+        let next = Seen { id: CharacterId(8), gap: 0.6, doing: Doing::Hurt, since: Tick(0), ..now.seen[0].clone() };
+        now.seen.push(next);
+        let (hands, progress) = f.tick(&now);
+        assert_eq!(progress, Progress::Going, "tick {t}");
+        swings += u32::from(t > 25 && hands.held.contains(ActionClass::Light));
+    }
+    assert!(swings > 0, "it swings at the second one");
+    assert_eq!(f.tick(&sight(100, 0.5, Doing::Hurt, 0)).1, Progress::Done);
+}
+
+/// Two parts of a world: a keg far off in the other one, which loads once somebody is there, and a door to it.
+struct Far {
+    here: &'static str,
+    loaded: bool,
+    waits: bool,
+    /// The one side of the keg with a floor, as a step from it.
+    free: Vec3,
+}
+
+impl Land for Far {
+    fn find(&self, name: &str) -> Option<Spot> {
+        let yaw = (name == "door").then_some(1.0);
+        ["keg", "door"].contains(&name).then(|| Spot { space: "barn".to_owned(), at: DVec3::new(100.0, 0.0, 0.0), yaw })
+    }
+    fn here(&self) -> String {
+        self.here.to_owned()
+    }
+    fn waits(&self) -> Option<String> {
+        self.waits.then(|| "the barn to load".to_owned())
+    }
+    fn loaded(&self, _: DVec3) -> bool {
+        self.loaded
+    }
+    fn floor(&self, at: DVec3) -> Option<DVec3> {
+        ((at - DVec3::new(100.0, 0.0, 0.0)).as_vec3().dot(self.free) > 0.9).then_some(at)
+    }
+    fn clear(&self, _: DVec3, _: DVec3) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_jump_goes_to_a_place_that_is_not_loaded_then_beside_its_goal() {
+    let at = |x: f64, z: f64| {
+        let mut s = sight(1, 2.0, Doing::Nothing, 0);
+        s.me.at = DVec3::new(x, 0.0, z);
+        s
+    };
+    let to = |name: &str| JumpTo::new(GoToArgs { to: Place::Thing(name.to_owned()), near: 1.5, by: Vec::new() });
+    let asks = |jump: &mut JumpTo, sight: &Sight, land: &Far| {
+        let mut hands = Hands::default();
+        let progress = jump.tick(sight, land, &mut hands);
+        (progress, hands.jump)
+    };
+    let mut land = Far { here: "yard", loaded: false, waits: false, free: Vec3::Z };
+    let mut keg = to("keg");
+    let (_, first) = asks(&mut keg, &at(0.0, 0.0), &land);
+    assert_eq!(first.map(|s| (s.space, s.at.x, s.yaw)), Some(("barn".to_owned(), 100.0, None)), "to where it is");
+    land.waits = true;
+    assert_eq!(asks(&mut keg, &at(0.0, 0.0), &land), (Progress::Going, None), "one jump, not one a tick");
+    assert_eq!(keg.waits_for(), "the barn to load");
+    (land.here, land.loaded, land.waits) = ("barn", true, false);
+    // It stands in the keg: near enough, but no place to stand.
+    let spot = asks(&mut keg, &at(100.0, 0.0), &land).1.expect("a second one, beside it");
+    let (off, yaw) = ((spot.at - DVec3::new(100.0, 0.0, 0.0)).as_vec3(), spot.yaw.expect("a way to look"));
+    assert!(off.z > 0.9 && off.length() <= 1.5, "where the floor is: {off}");
+    assert!(Vec3::new(yaw.sin(), 0.0, yaw.cos()).dot(-off.normalize()) > 0.99, "it faces the keg");
+    assert_eq!(asks(&mut keg, &at(spot.at.x, spot.at.z), &land), (Progress::Done, None));
+
+    land.free = Vec3::ZERO;
+    let Progress::Failed(why) = asks(&mut to("keg"), &at(200.0, 0.0), &land).0 else { panic!("no floor at all") };
+    assert!(why.contains("no free floor"), "{why}");
+
+    // Behind a door is an exact place, and the end of it.
+    land.here = "yard";
+    let mut door = to("door");
+    assert_eq!(asks(&mut door, &at(0.0, 0.0), &land).1.and_then(|s| s.yaw), Some(1.0));
+    land.here = "barn";
+    assert_eq!(asks(&mut door, &at(100.0, 0.0), &land), (Progress::Done, None));
 }
