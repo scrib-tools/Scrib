@@ -208,6 +208,21 @@ impl Vfs {
         }
     }
 
+    /// The highest version of `path` that `parse` accepts, so one mod's broken file falls back to the file below it.
+    /// Also returns a line per refused version, naming the file and its layer, for the caller to log.
+    pub fn read_parsed<T>(&self, path: &VfsPath, parse: impl Fn(&str) -> Result<T, String>) -> (Option<T>, Vec<String>) {
+        let mut refused = Vec::new();
+        for &index in self.providers(path).iter().rev() {
+            let source = self.source(index);
+            let text = source.read(path).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()));
+            match text.and_then(|t| parse(t.trim_start_matches('\u{feff}'))) {
+                Ok(parsed) => return (Some(parsed), refused),
+                Err(e) => refused.push(format!("{path} ({}) left out: {e}", source.label())),
+            }
+        }
+        (None, refused)
+    }
+
     /// Opens the winning version of `path` ([`VfsSource::open`]).
     pub fn open(&self, path: &VfsPath) -> io::Result<VfsReader> {
         match self.resolve(path) {

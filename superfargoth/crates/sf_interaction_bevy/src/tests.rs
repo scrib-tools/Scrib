@@ -321,7 +321,9 @@ fn def_defaults_are_the_struct_defaults() {
         "interact.fire.spread_checks_per_tick"
     );
     assert_eq!(IMPACT_HURTS_PEOPLE.default_value(), d.impact_hurts_people, "interact.impact.hurts_people");
-    assert_eq!(floats.len() + counts.len() + 7, TUNABLES.len(), "one def per field but tick_hz");
+    assert_eq!(MOTION_ENABLED.default_value(), d.motion_enabled, "interact.motion.enabled");
+    assert!((MOTION_MOVE_S.default_value() - d.motion_move_s).abs() < f32::EPSILON, "interact.motion.move_s");
+    assert_eq!(floats.len() + counts.len() + 9, TUNABLES.len(), "one def per field but tick_hz");
     for (def, field) in floats {
         assert!((def.default_value() - field).abs() < f32::EPSILON, "{}", def.name());
     }

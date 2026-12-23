@@ -91,7 +91,7 @@ impl HotAnimBake {
     /// Fails before baking when the manifest doesn't parse or the library folder is gone (BG-178).
     pub fn rebake(&mut self, vfs: &Arc<Vfs>) -> Result<HotBakeOutcome, String> {
         let start = Instant::now();
-        let sources = AnimSources::local_from_vfs(vfs)?;
+        let sources = AnimSources::edited_from_vfs(vfs)?;
         sources.check_folder(&self.last)?;
         if self.sets.is_none() {
             let db = self.db.as_ref().ok_or("no records to find the actor sets in")?;

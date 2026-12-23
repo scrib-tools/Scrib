@@ -107,7 +107,8 @@ pub struct TalkClosed { pub speaker: ActorKey, pub player: PlayerId, pub cause: 
   `end_closed_talk`, the one close point, sends `TalkClosed { opened: true, cause }` (activation-opened ones with
   `Activate`), so crime sees an arrest the player walked away from with the session still open (crime decides:
   `Resist`, crime.md).
-- `TalkCause::Script` is for `ForceGreeting` (DQ-9, out of this lane's scope): the type is ready, not wired.
+- `TalkCause::Script` is `ForceGreeting`'s (DQ-9; scripting-adapter.md): it waits instead of being refused, so it writes no
+  `TalkRequest`; an arrest of the same frame opens first.
 - **`Alarmed`** (found by DQ-15d): the pursuit arrest greetings ("Pay the court %PCCrimeLevel gold", choices Pay 1 /
   Jail 2 / Resist 3) filter on `Alarmed` 1; the "you turned yourself in" ones (90 % turn-in, choice Pay 5) on
   `PcCrimeLevel` alone. OpenMW 4e718b50 sets a guard alarmed when he starts pursuing (`mwmechanics/actors.cpp`

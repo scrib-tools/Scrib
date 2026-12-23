@@ -6233,6 +6233,7 @@ dependencies = [
  "mw_graphs",
  "mw_install",
  "mw_interaction",
+ "mw_interaction_bevy",
  "mw_physics",
  "mw_player_bevy",
  "mw_records",
@@ -6306,6 +6307,7 @@ dependencies = [
 name = "mw_saves_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",

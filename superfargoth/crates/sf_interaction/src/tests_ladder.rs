@@ -3,11 +3,11 @@
 use glam::Vec3;
 use smallvec::smallvec;
 
-use crate::ladder::{LadderAt, LadderRide, facing, length, nearest_end, point_at};
+use crate::ladder::{ClimbClip, LadderAt, LadderRide, climb_clip, climb_share, facing, length, nearest_end, point_at};
 use crate::{ClipFamily, Entrance, Frame, IkTargets, InteractParams, LadderDef, Occupancy, Side, SlotDef, SlotKind, TagFilter, TagId, VerbDef};
 
 fn bent() -> LadderDef {
-    LadderDef { chain: smallvec![Vec3::ZERO, Vec3::Y * 2.0, Vec3::new(0.0, 2.0, -1.0)], rung_spacing: 0.3 }
+    LadderDef { chain: smallvec![Vec3::ZERO, Vec3::Y * 2.0, Vec3::new(0.0, 2.0, -1.0)], rung_spacing: 0.3, clips: None }
 }
 
 fn slot() -> SlotDef {
@@ -59,4 +59,39 @@ fn points_follow_the_bends_and_ends_are_found() {
     assert_eq!(end(2.0, &[]), None);
     assert_eq!(facing(&slot, &ladder), Vec3::NEG_Z);
     assert_eq!(facing(&SlotDef { entrances: smallvec![slot.entrances[1]], ..slot }, &ladder), Vec3::NEG_Z, "from the top end alone");
+}
+
+/// What the loop climbs.
+const LOOP_M: f32 = 1.1;
+
+#[test]
+fn the_climb_loop_follows_the_metres_up_and_down_and_holds_when_still() {
+    use ClimbClip::{Down, Idle, Up};
+    let (ladder, p) = (bent(), InteractParams { ladder_speed_mps: 1.0, ladder_down_mul: 1.0, ..InteractParams::default() });
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    let mut ride = LadderRide::at_end(&ladder, Side::Bottom);
+    let mut was = Up;
+    let mut step = |ride: &mut LadderRide, input: f32, s: f32| {
+        ride.step(&ladder, input, &p, s);
+        was = climb_clip(was, ride.s_m, ride.speed_mps, LOOP_M, 0.05);
+        (was, climb_share(was, ride.s_m, LOOP_M))
+    };
+    assert_eq!(step(&mut ride, 0.0, 0.1), (Idle, 0.0), "at rest at the foot");
+    let (clip, a) = step(&mut ride, 1.0, 0.55);
+    assert!(clip == Up && near(a, 0.5), "{clip:?} {a}");
+    let (clip, b) = step(&mut ride, 1.0, 0.22);
+    assert!(clip == Up && near(b, 0.7), "{clip:?} {b}");
+    assert_eq!(step(&mut ride, 0.0, 1.0), (Up, b), "still: the same moment of the same loop");
+    let (clip, back) = step(&mut ride, -1.0, 0.22);
+    assert!(clip == Down && near(back, 0.5), "back at 0.55 m, the way down is half through too: {clip:?} {back}");
+    let (_, on) = step(&mut ride, -1.0, 0.11);
+    assert!(near(on, 0.6), "and goes on in its own loop: {on}");
+    assert_eq!(step(&mut ride, 0.0, 1.0), (Down, on));
+    let (_, up) = step(&mut ride, 1.0, 1.1);
+    assert!(near(up, 0.4), "one loop higher, the way up from there: {up}");
+    for (s_m, loop_m) in [(-1e-9, 1.1), (1.1, 1.1), (3.3, 1.1), (1.0, 0.0), (f32::NAN, 1.1)] {
+        for clip in [Up, Down, Idle] {
+            assert!((0.0..1.0).contains(&climb_share(clip, s_m, loop_m)), "{clip:?} {s_m} {loop_m}");
+        }
+    }
 }

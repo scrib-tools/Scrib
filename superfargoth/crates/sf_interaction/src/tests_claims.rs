@@ -575,7 +575,7 @@ fn defs_serde_round_trip_every_slot_kind() {
                 "pull",
             ),
             pose_slot(
-                SlotKind::Ladder(LadderDef { chain: smallvec![Vec3::ZERO, Vec3::new(0.0, 4.0, 0.0)], rung_spacing: 0.3 }),
+                SlotKind::Ladder(LadderDef { chain: smallvec![Vec3::ZERO, Vec3::new(0.0, 4.0, 0.0)], rung_spacing: 0.3, clips: None }),
                 "climb",
             ),
             pose_slot(

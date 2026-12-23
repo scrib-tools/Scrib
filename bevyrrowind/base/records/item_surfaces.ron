@@ -1,0 +1,24 @@
+// What an item is made of (`mw.item.surface`), so that it sounds like it when it hits something: `impact_sounds.ron` says how each surface
+// sounds. The id is one item's own id (`"misc_com_tankard_01"`), or a class of items: `weapon.<skill>` (shortblade, longblade, bluntweapon,
+// axe, spear, marksman), `armor.<light, medium, heavy>`, or `weapon`, `armor`, `clothing`, `potion`, `ingredient`, `book`, `misc`,
+// `apparatus`, `lockpick`, `probe`, `repair`, `light`. The item's own record counts first, then the finer class, then the class; an item
+// with none has the surface `default`. A dev build takes a saved file for the items that come into the world from then on.
+[
+  define(kind: "mw.item.surface", id: "weapon.shortblade", value: (surface: "short_blade")),
+  define(kind: "mw.item.surface", id: "weapon.longblade", value: (surface: "long_blade")),
+  define(kind: "mw.item.surface", id: "weapon.bluntweapon", value: (surface: "blunt")),
+  define(kind: "mw.item.surface", id: "weapon.axe", value: (surface: "blunt")),
+  define(kind: "mw.item.surface", id: "weapon.spear", value: (surface: "spear")),
+  define(kind: "mw.item.surface", id: "weapon.marksman", value: (surface: "bow")),
+  define(kind: "mw.item.surface", id: "armor.light", value: (surface: "light_armor")),
+  define(kind: "mw.item.surface", id: "armor.medium", value: (surface: "medium_armor")),
+  define(kind: "mw.item.surface", id: "armor.heavy", value: (surface: "heavy_armor")),
+  define(kind: "mw.item.surface", id: "clothing", value: (surface: "cloth")),
+  define(kind: "mw.item.surface", id: "potion", value: (surface: "flask")),
+  define(kind: "mw.item.surface", id: "book", value: (surface: "book")),
+  define(kind: "mw.item.surface", id: "ingredient", value: (surface: "ingredient")),
+  define(kind: "mw.item.surface", id: "apparatus", value: (surface: "apparatus")),
+  define(kind: "mw.item.surface", id: "lockpick", value: (surface: "lockpick")),
+  define(kind: "mw.item.surface", id: "probe", value: (surface: "probe")),
+  define(kind: "mw.item.surface", id: "repair", value: (surface: "repair_tool")),
+]
