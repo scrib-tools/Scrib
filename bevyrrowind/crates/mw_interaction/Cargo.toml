@@ -13,6 +13,8 @@ doctest = false
 [dependencies]
 # Slot frames and approach points in the object's frame.
 glam.workspace = true
+# The properties a loose item keeps (`LooseItem::extra`).
+postcard.workspace = true
 serde.workspace = true
 # The def types this adapter fills.
 sf_interaction.workspace = true
@@ -20,6 +22,8 @@ sf_interaction.workspace = true
 sf_ids.workspace = true
 # `RecordId`: the def's base record.
 sf_records.workspace = true
+# `Attrs`: what a stack says of its pieces (`LooseItem::extra`).
+sf_rpg.workspace = true
 # `mw.rules.interaction.sit`, `mw.interact.*` declarations (Bevy-free).
 sf_tunables.workspace = true
 smallvec.workspace = true

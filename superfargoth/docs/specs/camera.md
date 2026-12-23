@@ -105,6 +105,8 @@ one switch covers every device. (decided by the agents, owner to confirm; source
   at the sides, the height stays.
 - **Sensitivity** 0.1x to 5x, step 0.1, default 1x (`OpenMW`'s config comment; its slider starts at 0.2). Mouse and stick apart: `OpenMW` has one.
 - **One invert** for mouse and stick, as `OpenMW`. No horizontal invert.
+- **Zoom on a pad** (2026-12-23; `camera.zoom.tap_s` 0.25 s, `camera.zoom.stick_rate`): one button taps between first and third person (on release)
+  and, held longer, lends the look stick to the zoom; the look holds still from the press. `OpenMW`'s view button, whose triggers zoom.
 - `fov_body` is 59 (was 50 against a `fov_world` of 60 that never reached the lens): the arms keep the size they had at the real 70, at any setting.
 
 One writer of the lens: `CameraSystems::Fov` (`Update`, feature `projection`, on in the workspace) = setting x speed layer

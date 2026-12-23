@@ -14,7 +14,10 @@ doctest = false
 serde.workspace = true
 sf_ids.workspace = true
 sf_records.workspace = true
+# The condition language of `needs` and `when` (magic.md "Conditions").
+sf_rpg.workspace = true
 sf_stats.workspace = true
+sf_tunables.workspace = true
 smallvec = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 

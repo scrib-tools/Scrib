@@ -44,6 +44,7 @@ fn repair_mends_the_item_and_moves_the_gold() {
     assert_eq!(v.order(), [row(hat), row(sword)]);
     let price = v.row(&row(sword)).unwrap().entry.price;
     assert!(price > 0);
+    app.world_mut().resource_mut::<Messages<UiFeelEvent>>().clear();
     // No question: nothing but gold is spent.
     let bought = view(&mut app, screen).activate(&row(sword)).expect("buys at once");
     send(&mut app, screen, bought);
@@ -54,6 +55,15 @@ fn repair_mends_the_item_and_moves_the_gold() {
     let v = view(&mut app, screen);
     let shown = (v.order().to_vec(), v.player_gold());
     assert_eq!(shown, (vec![row(hat)], paid), "it leaves the list, which stays open");
+    let heard: Vec<_> = app.world_mut().resource_mut::<Messages<UiFeelEvent>>().drain().map(|e| (e.action, e.variant)).collect();
+    let [(action, Some(service))] = &heard[..] else { panic!("one sound: {heard:?}") };
+    let mut db = RecordDb::new();
+    sf_ui::motion::register_feel_kind(&mut db).unwrap();
+    let src = db.add_source("base", &[]);
+    let _ = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/self_repair.ron"), sf_records::RecordFormat::Ron).unwrap();
+    let feel = sf_ui::motion::FeelTable::from_db(&db);
+    let sound = |service: &str| feel.resolve(action, Some(service)).sound.map(|s| s.as_str().to_ascii_lowercase());
+    assert_eq!((sound(service), sound("mw.training")), (Some("repair".to_owned()), None));
     // The same press again finds nothing to mend and takes nothing.
     let again = buy_from(&mut app, screen, MwService::Repair, row(sword));
     assert_eq!((refused(&again), gold(&app)), (vec![EntryRefusal::Unknown], paid));

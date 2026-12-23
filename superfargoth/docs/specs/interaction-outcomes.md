@@ -50,6 +50,7 @@ A record kind `sf.interact.outcome`, read by the shell's default step (after scr
 | `noise` | `(reach_m, kind, reveals_maker)` others hear, through the existing noise path |
 | `gives`, `takes`, `stats` | item and amount, stat and amount: names the host resolves |
 | `opens` | a screen of the host's (a station's menu) |
+| `held` | the use goes on (an instrument played) until one of its `adds` goes, or the user does what `until` says: `Move`, `Jump`, `Hit`, all three when not given. Needs a state in `adds` |
 
 States and links are the framework's; everything else goes out as one message `OutcomeRequested` that the host carries out.
 A name the host does not know is a logged data issue, never a crash. Every outcome must have something to notice: an
@@ -89,7 +90,7 @@ A chain of links ends after a tunable number of steps.
 - **Done**: `takes` refused before the use when the bag lacks them, then `takes`, `gives`, `stats` (pools), `say` as a
   toast, `sound` at the object (anyone's use); each refusal's text; states saved to the overlay and restored once per stay; lock
   and user tags in `Vocabulary::owned`; the lock gate before `OutcomeSystems::Gate`.
-- **Not yet**: `opens` (one logged issue per record). `effect` and `clip`: "As built (gesture)" below.
+- `opens`: "As built (screens)" below. `effect` and `clip`: "As built (gesture)" below.
 - **Test level `touch-lab`**: nine objects (four of them IN34's), all of it in `bevyrrowind/base/records/touch.ron`; headless from the key press to the
   exchange (`mw_exterior_bevy` `level::touch_lab_tests`). A price the player cannot pay has no text of its own in the record:
   the game's general one is told.
@@ -110,6 +111,32 @@ A chain of links ends after a tunable number of steps.
   script answers the press and activates it itself shows none either.
 - **Tunables** `mw.use_gesture.*` (times, share of the arm, angles, blends; all guesses) with the switch `enabled`, on.
 - Not built: fingers and palm of the reach, a hand that stays on a lever as it moves, characters.
+
+**As built (screens, 2026-12-23).** `opens` names a screen of the host's. (decided by the agents, owner to confirm)
+- **Who**: only a use by the player's own hand (`by_hand`): `mw_rpg_bevy::use_outcome` writes one `UseScreenAsked { player, screen, target }`.
+  A link's, a script's and anyone else's use opens nothing.
+- **Names**: each screen's own file says its name (`use_outcome::add_screen`) and turns the message into its own: `rest` (`rest.rs`, as a
+  bed: sleep is offered where the place forbids it) and `alchemy` (`alchemy.rs`). An unknown name is one logged issue per record.
+- **The screen's rules stay**: brewing still needs a mortar in the bag, `alchemy.enabled` (off) and no fight; a refusal is a toast. Whether
+  a station brings its own tools is open (owner).
+- **Shown in `touch-lab`**: a mat and a brewing table; only records.
+
+**As built (held, 2026-12-23).** A use that goes on until stopped. (decided by the agents, owner to confirm)
+- **Record**: `verb: "play_on", adds: { "played": UntilRemoved }, held: (until: [Move, Jump, Hit])`. The state says that it goes on:
+  "Stop" is an ordinary second verb that `requires` it and `removes` it; a `Secs` state is a longest time. `held` without
+  `adds` drops the record.
+- **Shell** (`sf_interaction_bevy::held`): `HeldUses`, one per actor and per target (a new one ends the old). Between the choice of
+  a tick's move and the move it ends when a state is gone, the object is unloaded, the user is gone or down, or by `until` (a hit:
+  any forced move, as for a ladder). Its states always go with it; `HeldUseEnded` says why, once.
+- **The stick** counts only once it was at rest since the start (`CharacterParams::deadzone`). Until then the user is held still:
+  pressed while walking up, the use would else end at once, or the player would walk away playing.
+- **Never saved**: `ObjectStates::add_unsaved`; `rest_bytes`, the blob and its change signature leave such a state out. A plain
+  `add` of the same state makes it saved. A state that was there before the use, saved, stays so in a save made meanwhile.
+- **Host**: `OutcomeRequested::held` is a `HoldId`; what shows the use asks `HeldUses` for it each frame, so leaving the world ends it
+  too (no message then). `sound` is a loop at the object that fades out (`mw_rpg_bevy::use_loop`); the gesture's clip loops, or the
+  hand stays (`mw_player_bevy::use_gesture`), and starts again after what had to interrupt it.
+- **Shown in `touch-lab`**: a drumble; only records. Stand-in: its sound (an item sound). No clip of an instrument is known.
+- Not built: characters who play, others who listen (its `noise` is made once, at the start), a camera or body pose of its own.
 
 **As built (IN34, core and shell, 2026-12-22).** Core `sf_interaction::link`, shell `sf_interaction_bevy::link`.
 - **Record**: `define(kind: "sf.interact.link", id: "mill_gate", value: (from: "level:mill/crank", to: ["level:mill/gate"],
@@ -153,8 +180,17 @@ A chain of links ends after a tunable number of steps.
 - **Host**: one `Movers` entry per object (drawn entity, its rest, its body). `level::spawn` gives each hook object without a door slot one.
 - **Tunables**: `interact.motion.enabled` (on; no record of the real game has motions), `interact.motion.move_s` (0.35 s, Guess).
 - **Both ways**: `touch/gate_lever` links the gate back to its lever; the chain ends at a verb no longer offered.
-- **Missing for placements of the game's world**: no host fills `Movers` for them. `FurnitureHook` (`mw_interaction_bevy/src/index.rs`)
-  would hang the visuals under a pivot and list it with its body, and ask for `PromoteToEntity` when the first motion starts.
+- **Placements of the world** (statics, activators, containers whose record has `motions`; `FurnitureHook`, `mw_interaction_bevy/src/index.rs`):
+  visuals under a `MotionPivot`, `Mover::streamed` while resident, the body found once the streaming queue made it; pivot, entry and
+  body in any order. Near but not resident it is drawn as its saved object states have it (`motion::stands`), so nothing jumps; a state
+  another owner keeps (`lit`, `door.open`) is only known on entry. Metres are the model's: a placement twice the size moves twice as far.
+  Not these: items and movable furniture (their body moves them), a def with a door slot, the door and light classes.
+- **Bake**: such a static is an entity (`mw_bake` `scene.rs`, reason `Animated`), and it and such an activator stay out of the near
+  precombine (`far.rs` `moving_objects`, layers added by `adds: true` included). The set is in both fingerprints only when it is not
+  empty, so no `RULES_VERSION` moved and content without motions is not baked again; the first record with motions re-bakes both once.
+- **No object of the real game has `motions` yet**: ids and models need an install to check. Seen by tests on made-up records only.
+- **Live reload**: motions added to a placement that is already loaded have no pivot, and nothing of it moves, until its cell reloads,
+  and until a re-bake where the last one merged it.
 - **Compared** (opened 2026-12-23): Source `func_button` moves between two poses at a speed and returns after `m_flWait`, or stays at -1
   (`game/server/buttons.cpp`, source-sdk-2013): the same two poses, the wait is the state's time here. OpenMW plays a clip of the model
   by a script's `PlayGroup` (`mwscript/animationextensions.cpp`): needs a clip per model. Godot moves such bodies with an

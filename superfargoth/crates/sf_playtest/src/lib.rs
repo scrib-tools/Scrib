@@ -4,8 +4,10 @@
 //! - [`Playthrough`] (`playtests/<name>.ron`): where it starts, its seed, whose [`Skill`] plays, and [`Step`]s. A step names a
 //!   verb, by the name a crate registered it under, with arguments only that verb reads.
 //! - [`Runner`]: which step is on, its limit in ticks, and what it expects at its end.
-//! - [`EventLog`]: hits, deaths and screens. Two runs of one file agree when [`EventLog::difference`] finds none.
-//! - [`Fight`]: the decisions of the verb `fight`: [`Sight`] in, [`Hands`] out, once per tick.
+//! - [`EventLog`]: hits, deaths, screens and their words. Two runs of one file agree when [`EventLog::difference`] finds none.
+//! - [`Report`]: the page about a failed step.
+//! - The decisions of the verbs, once per tick, [`Sight`] in, [`Hands`] out: [`Fight`]; [`GoTo`], [`LookAt`] and [`Use`], which look
+//!   for things through [`Eyes`]; [`Choose`], [`Press`], [`WaitFor`] and [`Ask`] (`save`, `load`), which read the [`Screen`].
 //!
 //! `sf_playtest_bevy` fills the sight from the running game and gives the hands to the player's input.
 
@@ -13,16 +15,22 @@ mod dice;
 mod fight;
 mod file;
 mod log;
+mod report;
 mod run;
+mod screen;
 mod sight;
 mod skill;
 #[cfg(test)]
 mod tests;
+mod walk;
 
 pub use dice::Dice;
 pub use fight::{Fight, FightArgs};
-pub use file::{Expect, FileError, Playthrough, Start, Step};
+pub use file::{Expect, FileError, Playthrough, Start, Step, Words, plain_name};
 pub use log::{Difference, Event, EventLog, What, Who};
+pub use report::Report;
 pub use run::{Failure, Progress, Runner, State};
-pub use sight::{Doing, Hands, Me, Seen, Sight};
+pub use screen::{Ask, AskArgs, Choose, ChooseArgs, Line, Press, PressArgs, Row, Screen, Tap, WaitFor};
+pub use sight::{Doing, Eyes, Hands, Key, Me, Seen, Sight, Way};
 pub use skill::{Defence, How, Skill, Swings};
+pub use walk::{GoTo, GoToArgs, LookAt, LookAtArgs, Place, Use, UseArgs};

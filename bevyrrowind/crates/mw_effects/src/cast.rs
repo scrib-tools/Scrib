@@ -180,12 +180,6 @@ impl Caster<'_> {
             .map_or(0.0, |i| self.sheet.modified(i))
     }
 
-    fn mana(&self) -> f32 {
-        self.sheet
-            .role(Role::Mana)
-            .map_or(0.0, |i| self.sheet.current(i))
-    }
-
     fn fatigue_term(&self, g: &MwGmst) -> f32 {
         self.sheet.role(Role::Stamina).map_or(1.0, |i| {
             fatigue_term(g, self.sheet.current(i), self.sheet.max(i))
@@ -255,12 +249,12 @@ pub fn spell_school(
         .map(|info| info.school.clone())
 }
 
-/// `startSpellCast`'s magicka check, then the plan.
+/// `startSpellCast`'s magicka check (or that of the pool the spell names), then the plan.
 fn ready(q: &CastQuery<'_>, cost: f32, chance: f32) -> CastPlan {
     if q.ready_at.is_some_and(|t| q.tick < t) {
         return CastPlan::Refused(CastFailReason::Recharging);
     }
-    if cost > 0.0 && (Caster { sheet: q.caster }).mana() < cost {
+    if cost > 0.0 && q.paid_from() < cost {
         return CastPlan::Refused(CastFailReason::NoMana);
     }
     CastPlan::Ready {

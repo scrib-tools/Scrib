@@ -134,6 +134,43 @@ fn cues_pick_variants_cap_instances_and_cull_by_distance() {
     assert_eq!(cue_events(&mut app), vec![id("thunder")]);
 }
 
+/// A line somebody waits for starts out of earshot too: silent, it leaves the music alone, and it is heard from near.
+#[test]
+fn a_line_out_of_earshot_starts_silent() {
+    let mut app = app();
+    let mut group = sf_audio::SoundGroup::of([id("rain")]);
+    (group.attenuation, group.bus) = (Some(Attenuation::new(1.0, 10.0)), Bus::Voice);
+    app.world_mut().resource_mut::<AudioCues>().0.insert(id("line"), group);
+    app.world_mut().resource_mut::<AudioDucking>().0.add_rule(sf_audio::DuckRule {
+        trigger: sf_audio::DuckTrigger::Bus(Bus::Voice),
+        target: Bus::Music,
+        depth_db: 8.0,
+        attack_s: 0.25,
+        release_s: 1.0,
+    });
+    let ear = app.world_mut().spawn((SpatialListener::new(0.2), GlobalTransform::default())).id();
+    let far = Vec3::new(50.0, 0.0, 0.0);
+    let speaker = app.world_mut().spawn((Transform::from_translation(far), GlobalTransform::from_translation(far))).id();
+    play(&mut app, "line", SoundAt::Entity(speaker));
+    app.update();
+    assert!(cue_events(&mut app).is_empty(), "any other sound is culled");
+    app.world_mut().write_message(PlayLine(PlaySound { cue: id("line"), at: SoundAt::Entity(speaker) }));
+    app.update();
+    assert_eq!(cue_events(&mut app), vec![id("rain")]);
+    let gain = |app: &mut App| {
+        let ear = app.world().get::<GlobalTransform>(ear).map(GlobalTransform::translation);
+        let mixer = app.world().resource::<AudioMixer>().0.clone();
+        let mut voices = app.world_mut().query::<(&Voice, &SpatialVoice, &GlobalTransform)>();
+        let (v, s, at) = voices.single(app.world()).unwrap();
+        voice_gain(&mixer, v, Some((s, at.translation())), ear)
+    };
+    let music = |app: &App| app.world().resource::<AudioMixer>().0.bus_gain(Bus::Music);
+    assert!(gain(&mut app) <= 0.0 && (music(&app) - 1.0).abs() < 1e-6, "silent, and the music plays on");
+    *app.world_mut().get_mut::<GlobalTransform>(ear).unwrap() = GlobalTransform::from_translation(far);
+    app.update();
+    assert!(gain(&mut app) > 0.0 && music(&app) < 0.9, "heard from near: {}", music(&app));
+}
+
 #[test]
 fn voice_gain_follows_the_distance_curve() {
     let mixer = Mixer::default();

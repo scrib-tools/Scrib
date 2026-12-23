@@ -1,0 +1,35 @@
+// Synthetic test level (docs/specs/test-levels.md): the room for repairing one's own gear (crafting-adapter.md "Repair by the
+// player", scene `level-self-repair`, check SR-1). Meters, y up, x east, z south. A 10 m square room with 3 m walls, the
+// player in the middle in damaged iron, two hammers in the bag. The hammer's "Repair" opens the screen (the scene switches
+// `self_repair.enabled` on).
+// Item ids: `gear-wear.ron` (the iron) and `grip-lab.ron` (the hammer). `level/self_repair_lab_tests.rs` checks them over a
+// real install.
+(
+    name: "self-repair",
+    description: "10 m square room, the player in the middle in damaged iron, with two repair hammers in the bag",
+    weather: Some("clear"),
+    hour: Some(12.0),
+    // Conditions are guesses, low enough to be below the best of each piece; the check over a real install says by how much.
+    player_worn: [
+        (item: "iron longsword", condition: Some(40)),
+        (item: "iron_cuirass", condition: Some(30)),
+        (item: "iron_helmet", condition: Some(20)),
+        (item: "iron boots", condition: Some(10)),
+    ],
+    player_items: [
+        ("hammer_repair", 2),
+    ],
+    cameras: [
+        (name: "room", eye: (0.0, 2.2, 4.0), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (14.0, 14.0))),
+        (name: "wall-north", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, -5.15), material: Grey),
+        (name: "wall-south", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, 5.15), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.3, 3.0, 10.0)), at: (-5.15, 0.0, 0.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.3, 3.0, 10.0)), at: (5.15, 0.0, 0.0), material: Grey),
+    ],
+)

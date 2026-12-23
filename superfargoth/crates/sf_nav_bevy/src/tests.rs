@@ -28,7 +28,7 @@ const H: AgentClassId = AgentClassId(0);
 const L: AgentClassId = AgentClassId(1);
 const GROUND: AreaId = AreaId(1);
 
-fn ws() -> WorldspaceId {
+pub(super) fn ws() -> WorldspaceId {
     WorldspaceId::new("test")
 }
 
@@ -152,7 +152,7 @@ fn bake() -> RecastBackend {
     b
 }
 
-fn app() -> App {
+pub(super) fn app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsolePlugin, NavPlugin));
     #[cfg(feature = "debug")]
@@ -169,7 +169,7 @@ fn app() -> App {
     app
 }
 
-fn run(app: &mut App, line: &str) -> Vec<(Level, String)> {
+pub(super) fn run(app: &mut App, line: &str) -> Vec<(Level, String)> {
     let before = app.world().resource::<DevConsole>().log().lines().len();
     app.world_mut().write_message(ConsoleSubmit::exec(line));
     app.update();
@@ -265,7 +265,8 @@ fn smoke_over_a_test_bake() {
             NavDrawn {
                 tiles: 5,
                 polys,
-                path_points: path.waypoints.len()
+                path_points: path.waypoints.len(),
+                ..NavDrawn::default()
             }
         );
         assert!(drawn.path_points >= 2);
@@ -286,7 +287,6 @@ fn smoke_over_a_test_bake() {
 
     // Layers not built yet name their slice.
     for (layer, slice) in [
-        ("links", "NV9"),
         ("doors", "NV4"),
         ("obstacles", "NV10"),
         ("boundary", "NV7b"),
@@ -383,7 +383,7 @@ fn grid_double_lists_and_draws_its_cells() {
             NavDrawn {
                 tiles: 2,
                 polys: 17,
-                path_points: 0
+                ..NavDrawn::default()
             }
         );
     }

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use glam::{Affine3A, Vec3};
 use sf_character::{
@@ -126,6 +126,8 @@ type SkinTable = [Option<RecordId>; PRT_COUNT];
 /// skin tables at construction.
 pub struct MwActors {
     db: Arc<RecordDb>,
+    /// The records an item is looked up in: `db`, or `db` with the items made in play over it ([`Self::set_items`]).
+    items: RwLock<Arc<RecordDb>>,
     vfs: Arc<Vfs>,
     probe: Box<ModelProbe>,
     slots: SlotRegistry,
@@ -209,6 +211,7 @@ impl MwActors {
         }
         let mut this = Self {
             skins: skin_tables(&db),
+            items: RwLock::new(Arc::clone(&db)),
             db,
             vfs,
             probe,
@@ -224,7 +227,7 @@ impl MwActors {
         let mut wearables = HashMap::new();
         for (id, item) in this.db.iter::<Armor>().map(|(i, a)| (i, Item::Armor(a))).chain(this.db.iter::<Clothing>().map(|(i, c)| (i, Item::Clothing(c)))) {
             for female in [false, true] {
-                wearables.insert(wearable_id(id.as_str(), female), this.wearable(item, female));
+                wearables.insert(wearable_id(id.as_str(), female), this.look(item, female));
             }
         }
         this.wearables = wearables;
@@ -244,6 +247,17 @@ impl MwActors {
 
     pub fn db(&self) -> &RecordDb {
         &self.db
+    }
+
+    /// The records items equipped by hand are looked up in (their weapon type, armour, light), those made in play among them.
+    pub fn items(&self) -> Arc<RecordDb> {
+        Arc::clone(&self.items.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Items are looked up in `items` from now on: [`Self::db`]'s records with those made in play over them. Bodies, races and
+    /// people stay [`Self::db`]'s, and so does the look of every item it has.
+    pub fn set_items(&self, items: Arc<RecordDb>) {
+        *self.items.write().unwrap_or_else(PoisonError::into_inner) = items;
     }
 
     /// Number of part records known (built or not).
@@ -270,7 +284,7 @@ impl MwActors {
     /// female and the item has one, else the male one. Slots without a `BODY`
     /// are reserved (hidden), as are a robe's and a skirt's cover slots, and
     /// the hair under anything on the head.
-    fn wearable(&self, item: Item<'_>, female: bool) -> Wearable {
+    fn look(&self, item: Item<'_>, female: bool) -> Wearable {
         let (layer, reserve): (Layer, &[usize]) = match item {
             Item::Armor(_) => (layer::ARMOR, &[]),
             Item::Clothing(c) => match c.data.clothing_type {
@@ -415,7 +429,7 @@ impl MwActors {
         } else {
             return Err(unknown());
         };
-        Ok(self.held_items(&held::equipped(&self.db, items), female))
+        Ok(self.held_items(&held::equipped(&self.items(), items), female))
     }
 
     /// A loadout as framework held items: models from the VFS (missing
@@ -426,7 +440,7 @@ impl MwActors {
             loadout,
             |mesh| {
                 let path = vfs_model(mesh)?;
-                let mut cache = self.held_models.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut cache = self.held_models.lock().unwrap_or_else(PoisonError::into_inner);
                 let offset = *cache.entry(path.clone()).or_insert_with(|| {
                     self.vfs.contains(&path).then(|| {
                         let probed = (self.probe)(&path).unwrap_or(PartModel::new(false));
@@ -514,12 +528,9 @@ impl MwActors {
     /// Wearable ids for items, ordered so that `resolve` (later wins within a
     /// layer) reproduces the original priority ties (earlier slot wins).
     fn order_worn<'a>(&self, items: impl Iterator<Item = &'a str>, female: bool) -> Vec<WearableRef> {
+        let records = self.items();
         let mut found: Vec<(EquipSlot, RecordId)> = items
-            .filter_map(|id| {
-                let item = Item::find(&self.db, &RecordId::new(id))?;
-                Some((item.slots()[0], wearable_id(item.id(), female)))
-            })
-            .filter(|(_, w)| self.wearables.contains_key(w))
+            .filter_map(|id| Some((Item::find(&records, &RecordId::new(id))?.slots()[0], wearable_id(id, female))))
             .collect();
         found.sort_by_key(|f| std::cmp::Reverse(f.0));
         found.into_iter().map(|(_, w)| w).collect()
@@ -565,8 +576,9 @@ impl PartLookup for MwActors {
         entry.part.get_or_init(|| self.build_part(&entry.source)).as_ref()
     }
 
-    fn wearable(&self, id: &RecordId) -> Option<&Wearable> {
-        self.wearables.get(id)
+    /// The content's from the table; an item made in play is built from its record each time (a few lookups per outfit build).
+    fn wearable(&self, id: &RecordId) -> Option<Cow<'_, Wearable>> {
+        self.wearables.get(id).map(Cow::Borrowed).or_else(|| Some(Cow::Owned(self.look(Item::find(&self.items(), &wearable_item(id))?, id.as_str().ends_with("#f")))))
     }
 }
 
@@ -614,25 +626,52 @@ fn as_person<'a>(npc: &'a Npc, person: Option<&Person>) -> Cow<'a, Npc> {
     Cow::Owned(npc)
 }
 
-/// The person of `race` and sex with the first head and hair a player may have, in id order (a creation
-/// flow that asks for neither).
+/// Which looks a player may pick for a person of a race and sex ([`looks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Head,
+    Hair,
+}
+
+/// A race's own body part that could be a person's `look`: skin, not a vampire's, not a first-person part.
+fn is_look(id: &RecordId, b: &Bodypart, race: &RecordId, look: Look) -> bool {
+    b.data.part == match look { Look::Head => BodypartId::Head, Look::Hair => BodypartId::Hair }
+        && b.data.bodypart_type == BodypartType::Skin
+        && !b.data.vampire
+        && b.race.eq_ignore_ascii_case(race.as_str())
+        && !id.as_str().ends_with("1st")
+}
+
+/// The heads or hairs a player of `race` and sex may pick, in id order. The rule is `OpenMW`'s race dialogue
+/// (`apps/openmw/mwgui/race.cpp` `getBodyParts` @ 5ce1fd4: playable skin of that part, sex and race, no first-person
+/// part), less vampires' parts.
 #[must_use]
-pub fn stock_person(db: &RecordDb, race: &RecordId, female: bool) -> Person {
-    let first = |part: BodypartId| {
-        db.iter::<Bodypart>()
-            .filter(|(id, b)| {
-                b.data.part == part
-                    && b.data.bodypart_type == BodypartType::Skin
-                    && !b.data.flags.contains(BodypartFlags::NOT_PLAYABLE)
-                    && !b.data.vampire
-                    && b.data.flags.contains(BodypartFlags::FEMALE) == female
-                    && b.race.eq_ignore_ascii_case(race.as_str())
-                    && !id.as_str().ends_with("1st")
-            })
-            .map(|(id, _)| id.clone())
-            .min()
+pub fn looks(db: &RecordDb, race: &RecordId, female: bool, look: Look) -> Vec<RecordId> {
+    let mut ids: Vec<RecordId> = db
+        .iter::<Bodypart>()
+        .filter(|(id, b)| is_look(id, b, race, look))
+        .filter(|(_, b)| !b.data.flags.contains(BodypartFlags::NOT_PLAYABLE) && b.data.flags.contains(BodypartFlags::FEMALE) == female)
+        .map(|(id, _)| id.clone())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// The person of `race` and sex with this head and hair. One that is not to be had (nothing picked, another race's, its
+/// mod gone) is the first of [`looks`]. A race without a head for that sex takes any head of its own, the same sex and
+/// playable ones first: nobody goes without one.
+#[must_use]
+pub fn person(db: &RecordDb, race: &RecordId, female: bool, head: Option<&RecordId>, hair: Option<&RecordId>) -> Person {
+    let pick = |look, wanted: Option<&RecordId>| {
+        let all = looks(db, race, female, look);
+        wanted.filter(|w| all.contains(w)).or(all.first()).cloned()
     };
-    Person { race: race.clone(), female, head: first(BodypartId::Head), hair: first(BodypartId::Hair) }
+    let any_head = || {
+        let heads = db.iter::<Bodypart>().filter(|(id, b)| is_look(id, b, race, Look::Head));
+        let key = |b: &Bodypart| (b.data.flags.contains(BodypartFlags::FEMALE) != female, b.data.flags.contains(BodypartFlags::NOT_PLAYABLE));
+        heads.min_by_key(|(id, b)| (key(b), (*id).clone())).map(|(id, _)| id.clone())
+    };
+    Person { race: race.clone(), female, head: pick(Look::Head, head).or_else(any_head), hair: pick(Look::Hair, hair) }
 }
 
 /// Skin parts per (race, female, first person), from `BODY` records of type

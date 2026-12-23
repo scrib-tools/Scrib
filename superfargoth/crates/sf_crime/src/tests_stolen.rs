@@ -157,13 +157,13 @@ fn sell(item: &str, count: u32) -> TradeLine {
 }
 
 fn merchant(actor: ActorKey) -> MerchantView {
-    MerchantView { actor, faction: None }
+    MerchantView { actor, faction: None, keys: Vec::new() }
 }
 
 struct FenceAll;
 impl FenceRules for FenceAll {
-    fn accepts(&self, _m: &MerchantView, _i: &RecordId) -> bool {
-        true
+    fn price_mult(&self, _m: &MerchantView, _i: &RecordId) -> Option<f32> {
+        Some(0.5)
     }
 }
 
@@ -181,7 +181,7 @@ fn the_victim_confiscates_in_both_presets() {
     // The victim's faction counts as the victim.
     let mut g = StolenLedger::default();
     g.record_taken(take("ring", guild(), 1, 0));
-    let m = MerchantView { actor: ActorKey(42), faction: Some(id("fighters guild")) };
+    let m = MerchantView { actor: ActorKey(42), faction: Some(id("fighters guild")), keys: Vec::new() };
     assert!(matches!(
         stolen_veto(&g, &[sell("ring", 1)], |_| 1, &m, &NoFences, VetoPolicy::VictimOnly),
         Err(StolenRefusal::Confiscate(_))

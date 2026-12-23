@@ -1,0 +1,44 @@
+// Synthetic test level (docs/specs/test-levels.md, "Climb lab"; nav.md "Links", check AI-CLIMB): who climbs, who takes the ramp, who stays
+// below. One sort of thing: flat tops, their height a colour, a ramp behind the two high ones.
+//   green    1 m, no ramp      people climb it, a creature has no way up
+//   yellow   2 m, a ramp       people climb it, a creature takes the ramp
+//   orange   3 m, a ramp       too high to climb: everybody takes the ramp; people drop off it
+//   red      5 m, no ramp      nobody gets up
+// The tops stand further apart than anybody jumps, and there is room all round to back off. A climber goes round the three tops
+// (its hours: `ai/labs/climb-lab.ron` and `records/climb_lab.ron`); the creature and the fighter (`hostile`) come for the player.
+// One more top is an object here, and a line in the climber's hours. Controls: `climb-lab.kit.ron` (Insert).
+// Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint center at the bottom.
+(
+    name: "climb-lab",
+    description: "tops at 1, 2 and 3 m and a 5 m pillar, ramps behind the 2 and 3 m ones; a climber on rounds, a creature that cannot climb, a hostile fighter",
+    hour: Some(10.0),
+    weather: Some("clear"),
+    player_held: ["iron longsword"],
+    cameras: [
+        (name: "overview", eye: (0.0, 11.0, 20.0), target: (0.0, 1.0, -1.0)),
+        (name: "ramps", eye: (3.0, 8.0, -18.0), target: (3.0, 1.0, -2.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 12.0)),
+        (name: "climber", at: (-12.0, 1.0, 0.0), yaw: 90.0),
+        // Both face the yellow top and see it. The fighter has a climb as its shortest way there, never a ramp.
+        (name: "creature", at: (-18.0, 0.0, -12.0), yaw: 127.0),
+        (name: "hostile", at: (20.0, 0.0, 9.0), yaw: 292.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (72.0, 56.0))),
+        (name: "top-1m", shape: Box(size: (5.0, 1.0, 5.0)), at: (-12.0, 0.0, 0.0), material: Green),
+        (name: "top-2m", shape: Box(size: (5.0, 2.0, 5.0)), at: (-2.0, 0.0, 0.0), material: Yellow),
+        (name: "ramp-2m", shape: Ramp(width: 2.0, rise: 2.0, angle: 20.0), at: (-2.0, 0.0, -5.247), yaw: 180.0, material: Yellow),
+        (name: "top-3m", shape: Box(size: (5.0, 3.0, 5.0)), at: (9.0, 0.0, 0.0), material: Orange),
+        (name: "ramp-3m", shape: Ramp(width: 2.0, rise: 3.0, angle: 25.0), at: (9.0, 0.0, -5.717), yaw: 180.0, material: Orange),
+        (name: "pillar-5m", shape: Box(size: (3.0, 5.0, 3.0)), at: (17.0, 0.0, 0.0), material: Red),
+    ],
+    actors: [
+        // The climber: a Balmora commoner whose record lets a schedule have it (as in the AI lab).
+        (id: "dralcea arethi", spawn: "climber", ai: true),
+        // Legs only: `records/moves.ron` gives a creature no moves.
+        (id: "nix-hound", spawn: "creature", ai: true, hostile: true),
+        (id: "elone", spawn: "hostile", ai: true, hostile: true),
+    ],
+)

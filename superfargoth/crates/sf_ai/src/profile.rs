@@ -439,6 +439,19 @@ pub struct SightConfig {
     pub peripheral_mul: f32,
     /// Sight gain at full visibility at `near_m`, 1/s (range 0.05-20).
     pub rate: f32,
+    /// A concerned observer this close to a target whose chest and head are covered tries its other points
+    /// ([`crate::RayRequest::partial`]), meters (0 = off; range 0-30).
+    pub partial_m: f32,
+    /// Gain multiplier for a target seen only by such a point, ratio (range 0-1; 0 = off).
+    pub partial_gain: f32,
+}
+
+impl SightConfig {
+    /// Whether an observer tries the points of a half-covered target `dist_m` away.
+    #[must_use]
+    pub fn tries_partial(&self, concerned: bool, dist_m: f32) -> bool {
+        concerned && self.partial_gain > 0.0 && dist_m < self.partial_m
+    }
 }
 
 impl Default for SightConfig {
@@ -460,6 +473,10 @@ impl Default for SightConfig {
             peripheral_mul: 0.35,
             // tunables: const (bound from ai.perception.rate in sf_ai_bevy; Guess)
             rate: 2.0,
+            // tunables: const (bound from ai.perception.partial_m in sf_ai_bevy; Guess)
+            partial_m: 12.0,
+            // tunables: const (bound from ai.perception.partial_gain in sf_ai_bevy; Guess)
+            partial_gain: 0.5,
         }
     }
 }

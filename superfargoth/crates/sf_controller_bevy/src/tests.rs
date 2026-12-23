@@ -807,3 +807,33 @@ fn a_body_that_holds_is_not_pushed_aside() {
     assert!(held < 1e-3, "pushed {held} m off its place");
     assert!(free > 0.1, "control: a standing body steps aside ({free} m)");
 }
+
+/// A walker without avoidance walks 4 m/s-seconds along +X with one blocking body at `other`; where its feet end, and it.
+fn walk_into(other: Vec3, velocity: Vec3) -> (Vec3, Mover) {
+    let mut app = app();
+    app.insert_resource(crate::BlockingBodies(vec![crate::BlockingBody { position: WorldPos::ORIGIN.offset(other), radius: 0.3 }]));
+    let a = walker(&mut app, 0.0, velocity);
+    app.world_mut().entity_mut(a).remove::<Avoider>();
+    for _ in 0..240 {
+        app.update();
+    }
+    let m = app.world_mut().entity_mut(a).take::<Mover>().unwrap();
+    (WorldPos::ORIGIN.delta_f32(m.loco.position), m)
+}
+
+#[test]
+fn a_walker_stops_at_a_blocking_body_and_passes_beside_it() {
+    let (reach, walk) = (MoverParams::default().radius + 0.3, Vec3::X * 1.2);
+    let (free, _) = walk_into(Vec3::Z * 50.0, walk);
+    assert!(free.x > 3.0, "the walk is long enough: {free}");
+    // Straight ahead: stopped at the two radii, and the feed says it stands.
+    let (stopped, m) = walk_into(Vec3::X * 2.0, walk);
+    assert!((2.0 - stopped.x - reach).abs() < 0.02, "stopped at {stopped}");
+    assert!(m.measured.length() < 0.05 && m.loco.moved.translation.with_y(0.0).length() < 1e-3, "it walks on the spot: {}", m.measured);
+    // Off its line: round it.
+    let (past, _) = walk_into(Vec3::new(2.0, 0.0, 0.2), walk);
+    assert!(past.x > 2.5, "stuck at {past}");
+    // Another floor is free, and one that stands still is not pushed out.
+    assert!((walk_into(Vec3::new(2.0, 3.0, 0.0), walk).0 - free).length() < 1e-3);
+    assert!(walk_into(Vec3::X * 0.1, Vec3::ZERO).0.with_y(0.0).length() < 1e-4);
+}

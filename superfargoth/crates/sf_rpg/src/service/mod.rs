@@ -93,6 +93,9 @@ pub struct QuoteLine<'a> {
     pub item: &'a RecordId,
     pub attrs: &'a Attrs,
     pub count: u32,
+    /// Pieces of the same item on the deal's earlier lines of the same side (0 for a line of its own), for a rule that
+    /// prices the first pieces otherwise than the later ones.
+    pub before: u32,
 }
 
 /// A deal's totals, for the haggle rule.
@@ -115,11 +118,13 @@ pub struct HaggleOutcome {
     pub effects: Vec<ServiceEffect>,
 }
 
-/// The adapter's veto of a deal (stolen goods). Carries its own effects (confiscation); the
-/// host closes the session.
+/// The adapter's veto of a deal (stolen goods). Carries its own effects (confiscation).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DealVeto {
     pub reason: LabelRef,
+    /// Whether the provider ends the trade; else the session stays open with its offer, so the player can take the
+    /// refused pieces out and go on.
+    pub closes: bool,
     pub effects: Vec<ServiceEffect>,
 }
 

@@ -25,8 +25,9 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Mat4, Vec2, Vec3};
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
-use bevy_ui::{BackgroundColor, BorderColor, BorderRadius, Node, PositionType, UiRect, UiSystems, UiTargetCamera, Val};
+use bevy_ui::{BackgroundColor, BorderColor, BorderRadius, Node, PositionType, UiRect, UiScale, UiSystems, UiTargetCamera, Val};
 use sf_camera_bevy::PlayerCamera;
+use sf_ui_bevy::HudPart;
 
 use crate::lock::{LockOn, Lockable};
 
@@ -109,6 +110,8 @@ fn spawn_marker(mut commands: Commands) {
     commands.spawn((
         LockMarker,
         Name::new("lock marker"),
+        // The crosshair, moved onto the target: as clear as it.
+        HudPart::new("hud.crosshair"),
         Node { position_type: PositionType::Absolute, ..Node::default() },
         BackgroundColor::default(),
         BorderColor::default(),
@@ -153,7 +156,7 @@ fn style_marker(
 type MarkerQuery = (Entity, &'static mut Node, &'static mut Visibility, Option<&'static UiTargetCamera>);
 
 /// Each frame: the marker on the first player camera's locked target, or hidden (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn place_marker(
     mut commands: Commands,
     style: Res<LockMarkerStyle>,
@@ -163,12 +166,15 @@ fn place_marker(
     targets: Query<(&GlobalTransform, &Lockable)>,
     mut markers: Query<MarkerQuery, With<LockMarker>>,
     mut shown: ResMut<LockMarkerShown>,
+    ui_scale: Option<Res<UiScale>>,
 ) {
+    // `Val::Px` is scaled by it, the projected point is not.
+    let ui_scale = ui_scale.map_or(1.0, |s| s.0);
     let placed = cameras.iter().filter(|c| c.1.is_active).find_map(|(e, camera, view, player)| {
         let (target, lockable) = targets.get(owners.get(player.follow).ok()?.0).ok()?;
         let aim = target.translation() + Vec3::Y * lockable.aim_height;
         let view_point = view.affine().inverse().transform_point3(aim);
-        project_marker(camera.clip_from_view(), view_point, camera.logical_viewport_size()?).map(|p| (e, p))
+        project_marker(camera.clip_from_view(), view_point, camera.logical_viewport_size()?).map(|p| (e, p / ui_scale))
     });
     let mut any = false;
     for (marker, mut node, mut visibility, target_camera) in &mut markers {

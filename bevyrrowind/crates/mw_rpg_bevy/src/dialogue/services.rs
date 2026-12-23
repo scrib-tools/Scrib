@@ -30,8 +30,8 @@
 //!   (here: the session), a failed haggle keeps it open; `haggle` 99-111: a won haggle's
 //!   Mercantile use goes on the player's sheet ([`mw_rpg::mercantile_use`], slice A2b).
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
-//!   negative counts restock): a merchant's stock is seeded from its record on first access, the
-//!   very store a search of its body opens ([`crate::body_loot::seed_body`]). What it wears and the best weapon in
+//!   negative counts restock): a merchant's stock is seeded from its record on first access
+//!   ([`super::shop_stock`]), the very store a search of its body opens. What it wears and the best weapon in
 //!   its hand are not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
 //!   `autoEquipWeapon`, `mwgui/tradeitemmodel.cpp` 182-188, openmw-0.48.0).
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
@@ -49,7 +49,6 @@ use std::borrow::Cow;
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_actors::NPC_KIND;
 use mw_rpg::{
     BarterTerms, Calendar, MwRuleDialogue, MwService, MwServiceRules,
     MwSheets, MwTradeHost, MwView, NoSheets, PartyTerms, PersuaderStats, SpellSale, TrainingSheets,
@@ -76,9 +75,9 @@ use sf_stats_bevy::sf_stats::{CauseKind, IncreaseSource, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick};
 
 use super::persuasion::gmst_text;
+use super::shop_stock::seed_store;
 use super::{DialogueSheets, Rpg, Talk, View, id, player_key};
-use crate::body_loot::body_store;
-use crate::inventory::GOLD;
+use crate::inventory::{GOLD, player_level};
 
 /// Morrowind's trade settings: gold (`gold_001`) is the money, and the player may haggle.
 pub fn trade_config() -> TradeConfig {
@@ -275,11 +274,13 @@ impl Rpg {
         GameTime { day, minute }
     }
 
-    /// The provider's store, seeded from its record on first access ([`crate::body_loot::seed_body`]); `None`: no NPC known here and
-    /// without a store so far. None is made for it: a search of that body would find it empty.
-    pub(super) fn npc_store(&mut self, key: ActorKey) -> Option<&mut CharacterRpg> {
+    /// The provider's store, seeded from its record on first access, its levelled lists at the player's `level` then
+    /// ([`seed_store`]); one that exists is left as it is, a loaded one too. `None`: no NPC known here and without a store so
+    /// far. None is made for it: a search of that body would find it empty.
+    pub(super) fn npc_store(&mut self, key: ActorKey, level: u16) -> Option<&mut CharacterRpg> {
         let Some(actor) = self.content.actors.get(&key) else { return self.state.inventories.get_mut(&key) };
-        Some(body_store(&mut self.state, &self.content.records, key, NPC_KIND, &actor.facts.id))
+        let (records, base) = (&self.content.records, &actor.facts.id);
+        Some(self.state.inventories.entry(key).or_insert_with(|| seed_store(records, base, key, level)))
     }
 
     /// The service context of `talk`'s player with its speaker, now.
@@ -512,12 +513,13 @@ impl Rpg {
             g: &self.script_locals,
             sheets,
         };
-        let rules = MwServiceRules::new(
+        let mut rules = MwServiceRules::new(
             &self.content.records,
             &self.content.gmst,
             &self.content.bound,
             &v,
         );
+        rules.stolen = self.stolen_vet.as_deref();
         let env = TradeEnv {
             ctx: &ctx,
             rules: &rules,
@@ -626,7 +628,7 @@ impl Rpg {
             return;
         }
         // The merchant's stock exists before the session reads it.
-        self.npc_store(ctx.provider);
+        self.npc_store(ctx.provider, player_level(sheets));
         // TODO(co-op): the host's claim table (rpg.md "Co-op"); one conversation for now.
         let mut claims = Conversations::default();
         let _ = claims.claim(ctx.provider, ctx.player);
@@ -751,7 +753,7 @@ impl Rpg {
                 &self.content.bound,
                 &v,
             );
-            // Crime LW-WIRE: the stolen-goods veto at Accept.
+            // Crime LW-WIRE: the stolen-goods veto at Accept, a fence's price at every quote.
             rules.stolen = self.stolen_vet.as_deref();
             let env = TradeEnv {
                 ctx,
@@ -817,15 +819,14 @@ impl Rpg {
             }
             Err(TradeRefusal::Vetoed(veto)) => {
                 self.note_vetoed(id, &veto, sheets);
-                self.sessions.close(id);
                 self.apply_service_effects(talk, ctx, veto.effects, sheets);
             }
             Err(e) => debug!("services: {request:?} refused: {e}"),
         }
     }
 
-    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), before its
-    /// session closes.
+    /// Crime LW-WIRE2: a vetoed deal's lines for the crime host ([`SaleVetoed`]), then the end of
+    /// its session if the veto ends the trade.
     fn note_vetoed(&mut self, id: SessionId, veto: &DealVeto, sheets: &dyn MwSheets) {
         let v = View {
             c: &self.content,
@@ -835,6 +836,9 @@ impl Rpg {
         };
         if let Some(session) = self.sessions.get(id) {
             self.vetoed_sales.push(SaleVetoed::of(session, &v, veto));
+        }
+        if veto.closes {
+            self.sessions.close(id);
         }
     }
 
@@ -847,7 +851,7 @@ impl Rpg {
         sheets: &dyn MwSheets,
     ) {
         for command in settlement.commands {
-            if let Err(e) = self.apply_item_command(command.clone()) {
+            if let Err(e) = self.apply_item_command(command.clone(), sheets) {
                 warn!("services: settling {command:?}: {e}");
             }
         }
@@ -960,12 +964,13 @@ impl Rpg {
             .map_or(0, |g| g.as_f32() as i32)
     }
 
-    /// An item command on the host's inventories (`MoveStack` between two of them).
-    fn apply_item_command(&mut self, command: RpgCommand) -> Result<Vec<RpgEvent>, String> {
+    /// An item command on the host's inventories (`MoveStack` between two of them); an actor's store it is the first to
+    /// need is seeded at the player's level ([`Rpg::npc_store`]).
+    fn apply_item_command(&mut self, command: RpgCommand, sheets: &dyn MwSheets) -> Result<Vec<RpgEvent>, String> {
         let holder = command.holder().ok_or("no holder")?;
         if let Some(to) = command.target() {
             if let Holder::Actor(key) = to {
-                self.npc_store(key);
+                self.npc_store(key, player_level(sheets));
             }
             // Take the source out so both sides can be borrowed; put it back whatever happens.
             let mut source = self.take_character(holder).ok_or("no source")?;
@@ -980,7 +985,7 @@ impl Rpg {
             return result;
         }
         if let Holder::Actor(key) = holder {
-            self.npc_store(key);
+            self.npc_store(key, player_level(sheets));
         }
         self.character_mut(holder)
             .ok_or("no holder")?
@@ -1014,10 +1019,10 @@ impl Rpg {
     }
 
     /// `amount` of the currency leaves the player ([`payment_command`]) into the provider's pool; nothing moves when the
-    /// player does not have it. Whether it was paid.
+    /// player does not have it. Whether it was paid. The command is on the player's own purse: it seeds no store.
     pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) -> bool {
         let pay = payment_command(ctx.player, &trade_config().currency, amount);
-        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
+        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c, &NoSheets)) {
             warn!("services: paying {amount}: {e}");
             return false;
         }
@@ -1115,7 +1120,7 @@ impl Rpg {
                     self.pass_time(hours);
                 }
                 ServiceEffect::SetAttr { holder, stack, key, value } => {
-                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }) {
+                    if let Err(e) = self.apply_item_command(RpgCommand::SetStackAttr { holder, stack, key, value }, sheets) {
                         warn!("services: {stack:?} of {holder:?}: {e}");
                     }
                 }
@@ -1475,7 +1480,7 @@ pub(super) mod tests {
     }
 
     /// Presses Barter and returns the session it opened.
-    fn open_barter(
+    pub(crate) fn open_barter(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1490,7 +1495,7 @@ pub(super) mod tests {
         opened.unwrap_or_else(|| panic!("no session: {events:?}"))
     }
 
-    fn request(
+    pub(crate) fn request(
         rpg: &mut Rpg,
         talk: &mut Talk,
         view: &mut DialogueView,
@@ -1717,10 +1722,10 @@ pub(super) mod tests {
         let mut rpg = Rpg::new(Arc::new(db)).unwrap();
         assert!(rpg.add_actor(PEDDLER, &id("peddler"), "Balmora"));
 
-        rpg.apply_item_command(RpgCommand::AddItem { holder: Holder::Actor(PEDDLER), item: id("misc_bottle"), count: 1, attrs: Attrs::new() }).unwrap();
+        rpg.apply_item_command(RpgCommand::AddItem { holder: Holder::Actor(PEDDLER), item: id("misc_bottle"), count: 1, attrs: Attrs::new() }, &NoSheets).unwrap();
         let bartered = rpg.state.inventories.remove(&PEDDLER).expect("its store");
         let records = rpg.content.records.clone();
-        let searched = body_store(&mut rpg.state, &records, PEDDLER, NPC_KIND, &id("peddler"));
+        let searched = crate::body_loot::body_store(&mut rpg.state, &records, PEDDLER, mw_actors::NPC_KIND, &id("peddler"));
         searched.loadout.add(id("misc_bottle"), 1, Attrs::new()).unwrap();
         assert_eq!(bartered, *searched);
 
@@ -1745,16 +1750,10 @@ pub(super) mod tests {
     struct VetoAll;
 
     impl mw_rpg::StolenVet for VetoAll {
-        fn vet(
-            &self,
-            _: PlayerId,
-            _: ActorKey,
-            _: Option<&RecordId>,
-            _: &[TradeLine],
-            _: &dyn Fn(&RecordId) -> u32,
-        ) -> Result<(), DealVeto> {
+        fn vet(&self, _: &mw_rpg::StolenSale<'_>, _: &[TradeLine]) -> Result<(), DealVeto> {
             Err(DealVeto {
                 reason: LabelRef(id("crime.stolen.confiscate")),
+                closes: true,
                 effects: Vec::new(),
             })
         }
@@ -1908,7 +1907,7 @@ pub(super) mod tests {
     }
 
     /// The host player's and the merchant's sheets: Personality 50 for both.
-    struct TestSheets {
+    pub(crate) struct TestSheets {
         table: MwTable,
         player: Sheet,
         npc: Sheet,
@@ -1928,7 +1927,7 @@ pub(super) mod tests {
         }
     }
 
-    fn test_sheets() -> TestSheets {
+    pub(crate) fn test_sheets() -> TestSheets {
         test_sheets_with(0.0)
     }
 

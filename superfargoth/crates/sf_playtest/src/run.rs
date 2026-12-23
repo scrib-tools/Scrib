@@ -4,7 +4,7 @@ use std::fmt;
 
 use sf_action::Tick;
 
-use crate::{EventLog, Expect, Step};
+use crate::{EventLog, Sight, Step, Words};
 
 /// How far a verb is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ impl fmt::Display for Failure {
     }
 }
 
-/// Steps through a playthrough: whoever has the verbs ticks the one that is on ([`Runner::acting`]) and tells how far it is
+/// Steps through a playthrough, by the player's own clock ([`Sight::tick`]): whoever has the verbs ticks the one that is on ([`Runner::acting`]) and tells how far it is
 /// ([`Runner::advance`]).
 #[derive(Clone, Debug)]
 pub struct Runner {
@@ -55,13 +55,46 @@ pub struct Runner {
 
 impl Runner {
     #[must_use]
-    pub fn new(steps: Vec<Step>) -> Self {
+    pub fn new(mut steps: Vec<Step>, words: Words) -> Self {
+        for step in &mut steps {
+            step.expect = std::mem::take(&mut step.expect).into_iter().map(|e| e.worded(words)).collect();
+        }
         Self { steps, at: 0, began: None, before: 0, done: false, state: State::Running }
     }
 
     #[must_use]
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    /// The step that is on, counted from 0; all of them once it has passed.
+    #[must_use]
+    pub fn step(&self) -> usize {
+        self.at
+    }
+
+    /// All steps.
+    #[must_use]
+    pub fn steps(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// The events before the step that is on.
+    #[must_use]
+    pub fn before(&self) -> usize {
+        self.before
+    }
+
+    /// The verb of a step, counted from 0.
+    #[must_use]
+    pub fn verb(&self, step: usize) -> &str {
+        self.steps.get(step).map_or("", |s| s.verb.as_str())
+    }
+
+    /// The step that is on, or the one that failed.
+    #[must_use]
+    pub fn current(&self) -> Option<&Step> {
+        self.steps.get(self.at)
     }
 
     /// The step whose verb has something to do, counted from 0.
@@ -71,7 +104,8 @@ impl Runner {
     }
 
     /// One tick of the step that is on. `progress` is not looked at once the verb is done.
-    pub fn advance(&mut self, now: Tick, progress: Progress, log: &EventLog) {
+    pub fn advance(&mut self, progress: Progress, sight: &Sight, log: &EventLog) {
+        let now = sight.tick;
         if self.state != State::Running {
             return;
         }
@@ -87,10 +121,7 @@ impl Runner {
                 Progress::Failed(why) => return self.fail(now, why),
             }
         }
-        let missing = step.expect.iter().find(|e| match e {
-            Expect::Died(name) => !log.died(name, self.before),
-            Expect::Screen(name) => !log.open(name),
-        });
+        let missing = step.expect.iter().find(|e| !e.met(sight, log, self.before));
         if self.done && missing.is_none() {
             (self.at, self.began, self.before, self.done) = (self.at + 1, None, log.0.len(), false);
             if self.at == self.steps.len() {
@@ -103,7 +134,11 @@ impl Runner {
         }
     }
 
-    fn fail(&mut self, tick: Tick, why: String) {
+    /// The step that is on fails, for a reason its verb does not know of.
+    pub fn fail(&mut self, tick: Tick, why: String) {
+        if self.state != State::Running {
+            return;
+        }
         let verb = self.steps.get(self.at).map(|s| s.verb.clone()).unwrap_or_default();
         self.state = State::Failed(Failure { step: self.at + 1, verb, tick, why });
     }

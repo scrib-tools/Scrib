@@ -187,16 +187,19 @@ fn persist_actor_poses_writes_a_resident_moved_actor_into_a_copy() {
 }
 
 /// A walker on a lent body, on its way over a ledge when its cell unloads or the game is saved, is kept at the link's
-/// start, not inside the ledge; one over it (here it swims) is kept where it is.
+/// start, not inside the ledge; one over it (here it swims) is kept where it is. So is a fighter in its own body, or in one
+/// a fight took over in the middle of the climb.
 #[test]
-fn a_body_lent_for_a_link_is_kept_at_its_start_until_it_is_over() {
+fn a_body_crossing_a_link_is_kept_at_its_start_until_it_is_over() {
     use sf_action_bevy::ActionBody;
-    use sf_ai_bevy::link_cross::LentBody;
+    use sf_ai_bevy::link_cross::{Crossing, LentBody, LinkCrossSettings};
+    use sf_nav::{CorridorLink, NavLinkId, PolyRef, TraverseKind};
+    use sf_world::Location;
     use sf_controller_bevy::Locomotion;
 
     let home = actor(at(120.0, 10.0), 0.0);
     let (start, inside) = (at(126.0, 10.0), at(131.0, 10.0));
-    for over in [false, true] {
+    for (lent, over) in [(true, false), (true, true), (false, false), (false, true)] {
         let (mut world, e) = world_with_body(start, 1.0);
         let own = world.entity_mut(e).take::<Mover>().unwrap();
         let mut loco = Locomotion::new(inside, 1.0);
@@ -205,7 +208,17 @@ fn a_body_lent_for_a_link_is_kept_at_its_start_until_it_is_over() {
             loco.mode = sf_controller_bevy::MoverMode::Swim { surface: 1.4 };
         }
         let body = ActionBody::new(loco, own.params, WorldPos::ORIGIN);
-        world.entity_mut(e).insert((LentBody(own), body));
+        let link = CorridorLink {
+            id: NavLinkId(1),
+            kind: TraverseKind::Mantle,
+            from: Location::new(ws(), start),
+            to: Location::new(ws(), at(133.0, 10.0)),
+            poly: PolyRef(1),
+        };
+        world.entity_mut(e).insert((Crossing::new(link, &LinkCrossSettings::default().rules, 0.0), body));
+        if lent {
+            world.entity_mut(e).insert(LentBody(own));
+        }
         let hook = ActorPoseHook(Arc::new(Nothing));
         let cell_entity = world.spawn_empty().id();
         let w = ws();
@@ -216,7 +229,7 @@ fn a_body_lent_for_a_link_is_kept_at_its_start_until_it_is_over() {
         hook.deactivate(&mut world, &cx, &home);
         let to = if over { inside } else { start };
         for p in [saved.placed(PlacementId(ID)).unwrap().1.clone(), stored(&world).unwrap().1] {
-            assert!(planar(p.transform.pos, to) < 1e-4, "over {over}: {:?}", p.transform.pos);
+            assert!(planar(p.transform.pos, to) < 1e-4, "lent {lent}, over {over}: {:?}", p.transform.pos);
         }
     }
 }

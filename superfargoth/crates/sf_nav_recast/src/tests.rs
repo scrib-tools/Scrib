@@ -515,7 +515,7 @@ fn sliced_search_equals_one_shot() {
         },
         Goal::Away {
             from: loc(1.0, 0.0, 6.0),
-            min_dist: 9.0,
+            min_dist: 13.0,
         },
         Goal::AnyOf(vec![loc(14.0, 0.0, 14.0), loc(14.0, 0.0, 1.0)]),
     ];
@@ -646,7 +646,8 @@ fn goal_kinds() {
     );
     assert_eq!(away.status, PathStatus::Complete);
     let end = xyz(away.waypoints.last().unwrap());
-    assert!(end.distance(xyz(&from)) >= 6.0 - 0.15, "{end}");
+    let off = end.distance(xyz(&from));
+    assert!((6.0 - 0.15..6.5).contains(&off), "as far as asked, not the middle of a large polygon: {end}");
     assert_sane(&b, &away);
     // Farther than the mesh reaches: the farthest polygon, partial.
     let cornered = path(

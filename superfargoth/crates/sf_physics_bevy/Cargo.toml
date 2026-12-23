@@ -13,7 +13,7 @@ default = []
 # Collider wireframes (`PhysicsDebug`). Needs the app to add Bevy's gizmo plugin.
 debug = ["dep:bevy_gizmos", "dep:bevy_color"]
 # Character capsules, pushes and impacts for `sf_controller_bevy` movers (P5); body proxies (character-shapes S3).
-controller = ["dep:sf_controller_bevy", "dep:sf_ragdoll"]
+controller = ["dep:sf_action_bevy", "dep:sf_controller_bevy", "dep:sf_ragdoll"]
 # Limp ragdolls on characters: `sf_ragdoll` instances, the death handoff, `PhysicsPose` to `sf_anim_bevy` (P7).
 ragdoll = ["dep:sf_ragdoll", "dep:sf_anim", "dep:sf_anim_bevy"]
 
@@ -35,6 +35,8 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 # `TerrainProbe` over the active worldspace's heights (the walkers' ground).
 sf_controller = { workspace = true }
 sf_controller_bevy = { workspace = true, optional = true }
+# Action bodies and movers block each other (`body_block`).
+sf_action_bevy = { workspace = true, optional = true }
 sf_anim = { workspace = true, optional = true }
 sf_anim_bevy = { workspace = true, optional = true }
 sf_coords.workspace = true
@@ -42,6 +44,9 @@ sf_ragdoll = { workspace = true, optional = true }
 # Counters (`physics/...`) when the app runs `SfDiagPlugin`.
 sf_diag_bevy.workspace = true
 sf_physics.workspace = true
+# The live switches of `body_block`.
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 # `TerrainHeightsMap`: the heights terrain chunks are built from.
 sf_terrain_bevy.workspace = true
 sf_world.workspace = true

@@ -10,7 +10,7 @@ use bevy::prelude::MinimalPlugins;
 use bevy::time::{Fixed, Time};
 use bevy_app::App;
 use glam::Vec3;
-use sf_ai::{AwarenessBand, NoiseKindId};
+use sf_ai::{AwarenessBand, NoiseKindId, PerceptTarget};
 use sf_console_bevy::ConsolePlugin;
 use sf_ids::ActorKey;
 use sf_tunables_bevy::{SetBy, SetTunable};
@@ -50,6 +50,43 @@ fn run(app: &mut App, ticks: usize) {
     for _ in 0..ticks {
         step(app);
     }
+}
+
+/// Ticks until `e` is Alerted, up to ten seconds.
+fn alerted(app: &mut App, e: Entity) -> Option<u16> {
+    (1..300u16).find(|_| {
+        step(app);
+        band(app, e) == AwarenessBand::Alerted
+    })
+}
+
+/// BG-378: whoever looks for somebody knows them sooner; nobody else notices anything faster.
+#[test]
+fn a_bounty_hunter_finds_its_quarry_sooner_and_a_villager_notices_as_before() {
+    /// The hunter's and the villager's component and the tunable's value -> ticks to Alerted at 8 m.
+    fn hunt(seeks: Vec<PerceptTarget>, watchful: bool, value: &'static str) -> Option<u16> {
+        let mut app = app(HZ);
+        app.add_plugins((MinimalPlugins, ConsolePlugin));
+        app.insert_resource(Time::<Fixed>::from_hz(HZ));
+        app.world_mut().write_message(SetTunable::new("ai.awareness.sought_alertness", value, SetBy::Console));
+        app.update();
+        let hunter = villager(&mut app, 1);
+        app.world_mut().entity_mut(hunter).insert(AiSeeks(seeks));
+        if watchful {
+            app.world_mut().entity_mut(hunter).insert(AiWatchful);
+        }
+        target(&mut app, Vec3::new(0.0, 0.0, 8.0));
+        alerted(&mut app, hunter)
+    }
+    let quarry = || vec![PLAYER];
+    let watch = hunt(vec![], true, "2").expect("a sentry");
+    let sought = hunt(quarry(), false, "2").expect("its quarry concerns it");
+    println!("8 m, lit: a sentry is alerted after {watch} ticks, one who looks for the target after {sought} (30 Hz)");
+    assert!(sought < watch);
+    assert_eq!(hunt(quarry(), false, "1"), Some(watch), "1 = no faster than a sentry");
+    let other = vec![PerceptTarget::Actor(ActorKey(99))];
+    assert_eq!(hunt(other.clone(), true, "5"), Some(watch), "looking for somebody else changes nothing");
+    assert_eq!(hunt(other, false, "5"), None, "nor makes a lawful player a concern");
 }
 
 #[test]

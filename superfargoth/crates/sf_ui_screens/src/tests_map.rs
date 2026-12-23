@@ -412,7 +412,7 @@ fn the_ring_is_there_only_without_a_mouse() {
     assert!(!shown(&ui, ring), "the mouse again");
     assert_eq!(hint(&ui), mouse);
     // The keyboard's own directions: the device stays the same, the ring comes.
-    ui.world_mut().write_message(UiNavEvent { screen: "lockpick".into(), direction: CompassOctant::East });
+    ui.world_mut().write_message(UiNavEvent { screen: "lockpick".into(), direction: CompassOctant::East, repeated: false });
     ui.frames(2);
     assert_eq!(ui.world().resource::<InputMode>().0, Device::Kbm);
     assert!(shown(&ui, ring));
