@@ -1238,6 +1238,12 @@ mod tests {
         }
     }
 
+    /// The parts are stored in the product: a new one needs a new version, or old bakes never get it (BG-473).
+    #[test]
+    fn new_attack_parts_come_with_a_new_version_of_the_groups() {
+        assert_eq!((AnimGroupsStep.version(), mw_graphs::ATTACK_SUBPARTS.join(" ")), (4, "strike small medium large antic over draw hold loose".into()));
+    }
+
     #[test]
     fn group_rules_cut_sections_and_tails() {
         let g = group();

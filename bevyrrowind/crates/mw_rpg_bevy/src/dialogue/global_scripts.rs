@@ -98,6 +98,9 @@ pub(super) struct ScriptLocals {
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
     pub(super) objects: ObjectLocals,
+    /// Carried books whose `PCSkipEquip` the game set for a reading and whose script has not cleared it since
+    /// ([`super::item_flags`]): not the script's wish to keep the book shut. Not saved.
+    pub(super) read_flags: HashSet<LocalKey>,
     now: Moment,
 }
 
@@ -527,6 +530,7 @@ impl GlobalScripts {
     /// the object copy rebuilt, [`LocalScripts::publish`]).
     fn publish(&mut self, rpg: &mut Rpg, full: bool) {
         self.locals.publish(&self.set, &mut rpg.script_locals.objects, full, self.player);
+        rpg.script_locals.settle_read_flags(full);
         let values = &mut rpg.script_locals.values;
         values.retain(|id, _| self.instances.get(id).is_some());
         for instance in self.instances.iter() {

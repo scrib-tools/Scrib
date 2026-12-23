@@ -10,6 +10,7 @@
 //! 2. Else `OnPCEquip` starts at 0, and becomes 1 once the thing is put on, drunk or used. An ingredient and a repair hammer
 //!    never set it.
 //! 3. A book or note opens and sets **`PCSkipEquip`** to 1, not `OnPCEquip`: a note's script asks for that and clears it.
+//!    Until it does, that 1 is the game's own and keeps nothing shut: the note opens again, also while the bag is open.
 //!
 //! Taken off, by hand or to make room, `OnPCEquip` is 0 again ([`Rpg::items_hear_worn`]).
 //!
@@ -25,6 +26,7 @@ use sf_rpg::StackId;
 use tes3::esp::{Alchemy, Apparatus, Book, MiscItem};
 
 use super::Rpg;
+use super::global_scripts::ScriptLocals;
 use super::local_scripts::PLAYER_HOLDER;
 
 const ON_PC_EQUIP: &str = "onpcequip";
@@ -41,12 +43,26 @@ pub(crate) enum Heard {
     Kept,
 }
 
+impl ScriptLocals {
+    /// `key`'s `PCSkipEquip` is 1.
+    fn skips_use(&self, key: LocalKey) -> bool {
+        self.object_local(key, &RecordId::new(PC_SKIP_EQUIP)).is_some_and(|(_, v)| (v - 1.0).abs() < 0.5)
+    }
+
+    /// After a script tick: a reading's flag its script has cleared is the script's own again. `all`: a new game or a load.
+    pub(super) fn settle_read_flags(&mut self, all: bool) {
+        let mut flags = std::mem::take(&mut self.read_flags);
+        flags.retain(|&key| !all && self.skips_use(key));
+        self.read_flags = flags;
+    }
+}
+
 impl Rpg {
     /// The player uses `stack` from the bag (module docs).
     pub(crate) fn item_hears_use(&mut self, stack: StackId) -> Heard {
         let Some(item) = self.state.pc.loadout.inventory().get(stack).map(|s| s.item.clone()) else { return Heard::Nothing };
         let key = LocalKey::Stack { holder: PLAYER_HOLDER, stack: u64::from(stack.0) };
-        let skip = self.script_locals.object_local(key, &RecordId::new(PC_SKIP_EQUIP)).is_some_and(|(_, v)| (v - 1.0).abs() < 0.5);
+        let skip = self.script_locals.skips_use(key) && !self.script_locals.read_flags.contains(&key);
         self.flag_item(stack, ON_PC_EQUIP, skip);
         if skip {
             return Heard::Kept;
@@ -59,7 +75,13 @@ impl Rpg {
         } else {
             return Heard::Nothing;
         };
-        if self.flag_item(stack, flag, true) { Heard::Used } else { Heard::Nothing }
+        if !self.flag_item(stack, flag, true) {
+            return Heard::Nothing;
+        }
+        if flag == PC_SKIP_EQUIP {
+            self.script_locals.read_flags.insert(key);
+        }
+        Heard::Used
     }
 
     /// The stacks the player wears or holds.
