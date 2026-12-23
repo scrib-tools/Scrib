@@ -48,7 +48,7 @@ fn app() -> App {
     app.add_systems(
         Update,
         |b: Option<Res<Budget>>, mut seen: ResMut<BudgetChanges>| {
-            if let Some(b) = b.filter(|b| b.is_changed()) {
+            if let Some(b) = b.filter(DetectChanges::is_changed) {
                 seen.0.push(b.fade_start);
             }
         },

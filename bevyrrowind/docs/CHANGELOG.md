@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Bare hands break things by Strength and Hand-to-hand, as weapons did already (BG-528); a first-person file the exe cannot read no longer ends the game (BG-534). Headless.
 - 2026-12-23 Owner's faults of the touch lab and the water: Carry picks up the small thing you look at (BG-525), a broken pot leaves shards (BG-527), Medium runs the lighter DLSS network, `water.cascades` for small ripples on Medium, off (BG-523). Tested headless, not run in the game yet.
 - 2026-12-23 First person (BG-529): empty hands show in a sprint only and wider apart; one value calms walking and running, one keeps the view still at a stop, both neutral until measured. Not run in the game yet.
 - 2026-12-23 Preparing the game's data: ends at once when nothing changed (`--full` looks at everything), each source and each cooked model is read once, ground textures at the size the graphics preset loads (`bake --quality`, `terrain.layers.bake_floor_px`). Not timed on a cold bake yet.

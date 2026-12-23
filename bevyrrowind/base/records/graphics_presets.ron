@@ -152,7 +152,7 @@
       "extremely_low": {
         "render.bloom": "industry: UE sg.PostProcessQuality 0 (r.BloomQuality 0); Low already off",
         "render.upscaling": "industry: NVIDIA DLSS programming guide (Performance mode = 50% render scale, the low-end recommendation); UE sg.ResolutionQuality low",
-        "render.dlss.model": "owner: 2026-12-23, as Medium: the same mode and network",
+        "render.dlss.model": "as Medium, whose k the owner saw on 2026-12-23; not seen on this preset",
       },
       "medium": {
         "render.dlss.model": "owner: 2026-12-23: no difference to NVIDIA's own choice (m) in the game; k costs 0.70 ms less at 1440p",
