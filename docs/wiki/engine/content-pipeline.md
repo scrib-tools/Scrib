@@ -65,6 +65,12 @@ dynamic read still match. `Store` (`store.rs:56`): `objects/ab/cdef..`, `traces.
 (`texture.*`), static scene (`scene.cells`, `scene.chains`). Cache root defaults to `<local data dir>/bevyrrowind/bake`.
 It prints a `BakeSummary` and saves the profile manifest.
 
+**Nothing changed.** A bake that ends without a failure keeps a stamp of everything it read (`mw_bake/src/finish.rs` `stamp`:
+profile fingerprint, executable, tunables, animation folders). The next bake ends right after `load_content` when the stamp,
+the manifest, every object and the solved waters are still the same (`sf_bake/src/finish.rs` `Store::last_finish`); else it
+says why it looks. A refusal that fails no bake (a rejected clip, a map) is told again by every skip; a disk error leaves no
+stamp. A new build looks once.
+
 ## Bevy features used
 
 None in the logic crates (Bevy-free by design). Bevy side: `sf_vfs/src/bevy.rs` (asset source for `baked://` and VFS paths),
@@ -72,7 +78,7 @@ None in the logic crates (Bevy-free by design). Bevy side: `sf_vfs/src/bevy.rs` 
 
 ## Switches and counters
 
-`--cache <dir>`; `BakeReport`/`StepStats` (`lib.rs:258,276`) count hits, runs and time per step.
+`--cache <dir>`; `--full` looks at every product though nothing changed; `BakeReport`/`StepStats` (`lib.rs:258,276`) count hits, runs and time per step.
 Re-run bake after changing animation slots or sources.
 
 ## Known limits

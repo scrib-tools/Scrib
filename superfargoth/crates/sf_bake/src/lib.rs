@@ -19,10 +19,12 @@
 //! domain data. Spec: `docs/specs/bake.md`.
 
 mod digest;
+mod finish;
 mod memo;
 mod store;
 
 pub use digest::Digest;
+pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
 pub use memo::{FileHashMemo, StatKey};
 pub use store::{GcReport, Manifest, Store};
 
@@ -152,7 +154,24 @@ pub struct RunCx<'a> {
     dynamic: BTreeMap<Input, Digest>,
 }
 
-impl RunCx<'_> {
+/// Reads products by digest, from any thread ([`RunCx::product_reader`]). It records nothing: ask only for
+/// digests this run got from [`RunCx::product_digest`], or the product has a dependency no trace knows.
+#[derive(Clone, Copy, Debug)]
+pub struct ProductReader<'a>(&'a Store);
+
+impl ProductReader<'_> {
+    pub fn get(&self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
+        Ok(self.0.get(digest)?)
+    }
+}
+
+impl<'a> RunCx<'a> {
+    /// For a step over many products: record each with [`RunCx::product_digest`], then read them in parallel
+    /// here. Both together record what [`RunCx::product`] does.
+    pub fn product_reader(&self) -> ProductReader<'a> {
+        ProductReader(&self.baker.store)
+    }
+
     pub fn read_file(&mut self, path: &str) -> Result<Vec<u8>, BakeError> {
         let input = Input::File(path.to_owned());
         let fp = self.baker.fingerprint(&input, self.chain)?;
@@ -424,6 +443,15 @@ impl Baker {
             })
             .collect();
         Manifest { products }
+    }
+
+    /// Every product that could not be made this session, sorted by key.
+    pub fn failures(&self) -> Vec<(ProductKey, Arc<BakeError>)> {
+        let resolved = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut failed: Vec<_> =
+            resolved.iter().filter_map(|(k, slot)| Some((k.clone(), slot.done.get()?.as_ref().err()?.clone()))).collect();
+        failed.sort_by(|a, b| a.0.cmp(&b.0));
+        failed
     }
 
     pub fn step_stats(&self) -> BTreeMap<&'static str, StepStats> {

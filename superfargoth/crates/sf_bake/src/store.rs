@@ -4,6 +4,7 @@
 //! <root>/objects/ab/cdef…        one product each, named by the blake3 of its contents
 //! <root>/traces.log              how products were made (keys + dynamic inputs), one log per store
 //! <root>/profiles/<p>.manifest   (step, subject) -> object, per mod set
+//! <root>/profiles/<p>.finish     what the last bake without a failure read, for the next to skip (`finish.rs`)
 //! ```
 //!
 //! Objects and manifests are written to a temporary file first and renamed
@@ -237,7 +238,7 @@ impl Store {
         fs::remove_file(log_path).unwrap();
     }
 
-    fn manifest_path(&self, profile: &str) -> PathBuf {
+    pub(crate) fn manifest_path(&self, profile: &str) -> PathBuf {
         self.root.join("profiles").join(format!("{profile}.manifest"))
     }
 
@@ -572,7 +573,7 @@ const TRANSIENT_MAX_SLEEP: Duration = Duration::from_millis(100);
 
 /// Writes through a uniquely named temporary file and renames it into place.
 /// Both steps retry transient Windows lock errors ([`retry_transient`]).
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().expect("store paths have a parent");
     fs::create_dir_all(dir)?;
