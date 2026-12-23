@@ -159,7 +159,8 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
-  Merged 2026-12-23, off: A6 (worn, cast on use, on strike), alchemy (AL-1), spellmaking, gear wear (WR-1). Next: enchanting; travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
+  Merged 2026-12-23, off: A6 (worn, cast on use, on strike), alchemy (AL-1), spellmaking, gear wear (WR-1),
+  repair by the player (SR-1). Merchants sell their levelled lists. Left: owned chests and shelf wares (BG-504); travel's followers and save section. `superfargoth/docs/specs/services.md`, `crafting.md`.
 - [~] 3.5b **Rest and wait**: built, IN-REST and IN-REST-2 wait; left: encounters (BG-332, BG-333). `superfargoth/docs/specs/rest.md`.
 
 ### 5. Your own way

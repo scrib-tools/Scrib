@@ -2,6 +2,11 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 A repair hammer in the bag repairs damaged weapons and armour, on a screen of its own. Off until the owner has seen it (SR-1).
+- 2026-12-23 The talk window can show how much a person likes you. Off until the owner has seen it (DJ-19).
+- 2026-12-23 Merchants sell what their levelled lists give; what they wear is not for sale. A smith's repair is heard.
+- 2026-12-23 Closed screens cost nothing: 85 of their systems no longer start every frame.
+- 2026-12-23 `bevyrrowind bake` ends at once when nothing changed (`--full` looks at everything); ground layer table and pipeline catalog in parallel; sources read once; one texture average for all models (`lod.texture`).
 - 2026-12-23 (O4) A lamp keeps the sums of what stands around it and adds only what changed, where it went through all of it every frame (`sf_sky_bevy` `caster_table.rs`); same result by test, not timed or seen in the game yet.
 - 2026-12-23 Milestones 4 and 5 played in the game step by step: ten lessons, a level gained; a theft before a guard, the arrest, the fine paid and the goods taken. `bevyrrowind/tools/play/m45.py` plays them in one go (passed 18:25); its part `jail` too: 21 days for 2250 gold, out at the prison.
 - 2026-12-23 (O6): lamp shadow faces redrawn in one frame share one render pass instead of one each (`shadow.lamp.atlas.merge_passes`): the worst frame's drawing work for them went from 7.5 to 2.3 ms.

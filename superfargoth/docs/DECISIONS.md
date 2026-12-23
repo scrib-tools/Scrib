@@ -2482,3 +2482,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-23 (decided by the agents, owner to confirm) A merchant's stock agrees with their look: a list the look dressed from gives the same piece, the others roll by merchant and player level. Repairing by hand is refused in a fight.
 - 2026-12-23 (decided by the agents, owner to confirm) A playthrough's one seed sets both the foes' dice and the test player's.
 - 2026-12-23 Optimisation before new features until V1 (owner, 15:45): the frame targets of 2026-12-21, walking and standing.
+- 2026-12-23 (decided by the agents, owner to confirm) In repairing by hand, tools of the same record follow by themselves; a damaged stack mends as one, as at the smith.
+- 2026-12-23 (decided by the agents, owner to confirm) A finished bake is known by a digest of everything it reads and the executable's hash, not by step versions.
