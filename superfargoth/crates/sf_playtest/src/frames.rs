@@ -85,7 +85,9 @@ impl Frames {
             _ = writeln!(page, "\nTarget: median {} ms, p99 {} ms, over the whole run {verdict}. Steps over it: {}.", target.median_ms, target.p99_ms, if slow.is_empty() { "none".to_owned() } else { slow.join(", ") });
         }
         _ = write!(page, "\n| step | does | frames | s | median | p99 | max | stutters | a minute |");
-        STAGES.iter().for_each(|(name, _)| _ = write!(page, " {name} |"));
+        for (name, _) in STAGES {
+            _ = write!(page, " {name} |");
+        }
         page.push_str("\n|---|---|");
         page.push_str(&"---:|".repeat(7 + STAGES.len()));
         page.push('\n');
@@ -150,10 +152,14 @@ mod tests {
     fn every_step_has_its_own_numbers_and_loading_counts_for_none() {
         let mut frames = Frames::default();
         frames.push(None, frame(900.0));
-        (0..100).for_each(|_| frames.push(Some(0), frame(10.0)));
+        for _ in 0..100 {
+            frames.push(Some(0), frame(10.0));
+        }
         // The first frame of the second step is long: it is that step's stutter, compared with the frames before it.
         frames.push(Some(1), frame(40.0));
-        (0..99).for_each(|_| frames.push(Some(1), frame(12.0)));
+        for _ in 0..99 {
+            frames.push(Some(1), frame(12.0));
+        }
         let page = page(&frames, Some(Target { median_ms: 11.0, p99_ms: 13.0 }));
         assert_eq!(cells(&page, "1")[..10], ["1", "press", "100", "1.0", "10.00", "10.00", "10.00", "0", "0.0", "5.00"]);
         let fight = cells(&page, "2");
@@ -170,7 +176,9 @@ mod tests {
     fn a_target_is_met_missed_or_not_to_be_said() {
         let run = |n: usize, ms: f64| {
             let mut frames = Frames::default();
-            (0..n).for_each(|_| frames.push(Some(0), frame(ms)));
+            for _ in 0..n {
+                frames.push(Some(0), frame(ms));
+            }
             page(&frames, Some(Target { median_ms: 11.0, p99_ms: 13.0 }))
         };
         assert!(run(100, 9.0).contains("whole run met. Steps over it: none."));
