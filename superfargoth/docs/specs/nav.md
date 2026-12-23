@@ -199,10 +199,17 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   request, the failed-replan gate re-arms on a tile change), and sliced jobs that visited it restart.
 - **Missing tiles** (NV10c; owner Q1; modded or generated area, a bake older than a mod): the same worker path, at a
   loading screen for the arrival ring, else requested `ai.nav.rebuild.prefetch_m` past the ring's load radius; still
-  missing when needed = `Partial` at its edge, never a main-thread wait. **Disk cache**: key = blake3 over (step
-  version, backend format, class params, the tile's input hashes, overlay entries in its bounds), in the bake store's
-  runtime namespace: a second load hits, any input change misses (LRU cap `ai.nav.rebuild.cache_mib`). A save's
+  missing when needed = `Partial` at its edge, never a main-thread wait. **Disk cache**: a store of its own under the
+  bake store (LRU cap `ai.nav.rebuild.cache_mib`), whose key is the step's own trace (step version, backend format,
+  class params, the digest of every product the tile read): a second load hits, any input change misses. A save's
   changed tiles re-derive the same way on load.
+  *As built (3a, 2026-12-23; the engine only: no queue, no worker, nothing in the game calls it yet).*
+  `sf_nav_bake::TileBuilder` runs the unchanged `nav.tiles` step over a finished bake (`Baker::pin`, bake.md
+  "Execution"): `tile(key)` answers from the bake, then the live store, else builds and stores the tile at once;
+  `status(key)` tells `Nowhere` (no region covers it), `Unbuilt`, `Empty` and `Ready` apart. Both work on the calling
+  thread alone and belong on a worker. The adapter must bake what its source reads at plan time: Morrowind's
+  `mw.nav.space` (extent, water, swim height) and `mw.nav.agents` (each class as baked, links included) and every nav
+  cell. `mw_bake::nav::live::tile_builder` opens it, or says why not (`CannotBuild`: an older bake, another version).
 - **Carving** (TileCache, `carves_nav`): only if NVM measures props blocking what ORCA and the stuck monitor can't
   absorb (old design: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b)).
 - **Net, saves**: host-only, derived: only the cause event replicates; clients keep baked tiles for UI routes; nothing

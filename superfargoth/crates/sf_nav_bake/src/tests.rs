@@ -27,10 +27,10 @@ use crate::{
     NavTileSource, TILES, parse_tile_subject, tile_subject,
 };
 
-const GROUND: AreaId = AreaId(1);
+pub(crate) const GROUND: AreaId = AreaId(1);
 const DOOR: AreaId = AreaId(2);
 const BUCKET: f32 = 10.0;
-const HUMANOID: AgentClassId = AgentClassId(0);
+pub(crate) const HUMANOID: AgentClassId = AgentClassId(0);
 const LARGE: AgentClassId = AgentClassId(1);
 
 // ---- host inputs: an in-memory file system ----
@@ -173,7 +173,7 @@ struct TownSource {
     extent: Vec2,
 }
 
-fn push_quad(input: &mut TileInput, min: Vec2, max: Vec2, y: f32) {
+pub(crate) fn push_quad(input: &mut TileInput, min: Vec2, max: Vec2, y: f32) {
     let base = u32::try_from(input.verts.len()).unwrap();
     input.verts.extend([
         Vec3::new(min.x, y, min.y),
@@ -291,7 +291,7 @@ impl NavGeometrySource for TownSource {
 
 // ---- configuration ----
 
-fn areas() -> AreaTable {
+pub(crate) fn areas() -> AreaTable {
     AreaTable::new(vec![
         AreaDef {
             id: GROUND,
@@ -310,7 +310,7 @@ fn areas() -> AreaTable {
 }
 
 /// Test classes: coarse voxels so debug tests stay quick.
-fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
+pub(crate) fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
     vec![
         BuildConfig {
             class: AgentClass {

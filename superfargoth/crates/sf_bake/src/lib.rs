@@ -14,16 +14,22 @@
 //! - Outputs are stored by content hash and shared across mod sets; each
 //!   profile keeps a [`Manifest`] of the products it uses.
 //!
+//! A finished bake can feed more steps later, off its own store
+//! ([`Baker::pin`]): a game that runs one real step while it plays reads the
+//! bake's products and keeps what it makes in a store of its own.
+//!
 //! The crate is engine-agnostic: hosts supply file and record fingerprints
 //! through [`Inputs`], and steps hold whatever handles they need to read
 //! domain data. Spec: `docs/specs/bake.md`.
 
 mod digest;
 mod memo;
+mod pin;
 mod store;
 
 pub use digest::Digest;
 pub use memo::{FileHashMemo, StatKey};
+pub use pin::NoInputs;
 pub use store::{GcReport, Manifest, Store};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -33,6 +39,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use digest::KeyHasher;
+use pin::Pin;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use store::Trace;
@@ -228,7 +235,7 @@ impl RunCx<'_> {
         let input = Input::Product(ProductKey::new(step, subject));
         let digest = self.baker.fingerprint(&input, self.chain)?;
         self.note(input, digest);
-        Ok(self.baker.store.get(&digest)?)
+        self.baker.read(step, subject, &digest)
     }
 
     fn note(&mut self, input: Input, fp: Digest) {
@@ -246,6 +253,10 @@ pub enum BakeError {
     UnknownStep(String),
     #[error("missing input {0:?}")]
     MissingInput(Input),
+    /// A product of a pinned step ([`Baker::pin`]) that the finished bake did
+    /// not make.
+    #[error("{0}, which is not in the finished bake")]
+    NotInBake(ProductKey),
     #[error("dependency cycle: {0:?}")]
     Cycle(Vec<ProductKey>),
     #[error("{key}: {message}")]
@@ -269,7 +280,11 @@ impl BakeError {
         match self {
             Self::Io(_) | Self::Cycle(_) => false,
             Self::Dependency { source, .. } => source.is_failure(),
-            Self::UnknownStep(_) | Self::MissingInput(_) | Self::Step { .. } | Self::Other(_) => true,
+            Self::UnknownStep(_)
+            | Self::MissingInput(_)
+            | Self::NotInBake(_)
+            | Self::Step { .. }
+            | Self::Other(_) => true,
         }
     }
 }
@@ -368,6 +383,7 @@ pub struct Baker {
     store: Store,
     inputs: Arc<dyn Inputs>,
     steps: HashMap<&'static str, Arc<dyn Step>>,
+    pins: Vec<Pin>,
     resolved: Mutex<HashMap<ProductKey, Arc<Slot>>>,
     stats: Mutex<BTreeMap<&'static str, StepStats>>,
 }
@@ -378,6 +394,7 @@ impl Baker {
             store,
             inputs,
             steps: HashMap::new(),
+            pins: Vec::new(),
             resolved: Mutex::new(HashMap::new()),
             stats: Mutex::new(BTreeMap::new()),
         }
@@ -494,6 +511,9 @@ impl Baker {
             if let Some(&i) = index.get(key) {
                 return Some(i);
             }
+            if self.pinned(key).is_some() {
+                return None;
+            }
             let slot = self.slot(key);
             if slot.done.get().is_some() {
                 return None;
@@ -560,6 +580,9 @@ impl Baker {
             let mut cycle = chain.to_vec();
             cycle.push(key.clone());
             return Err(BakeError::Cycle(cycle));
+        }
+        if let Some(pinned) = self.pinned(key) {
+            return pinned.map(|digest| (digest, Outcome::Hit));
         }
         let slot = self.slot(key);
         self.complete(key, &slot, chain, None).map_err(|source| match &*source {
@@ -646,11 +669,11 @@ impl Baker {
         chain: &[ProductKey],
         prep: Prep,
     ) -> Result<(Digest, Outcome, Duration, u64), BakeError> {
+        let static_key = self.static_key(step, key, chain, &prep)?;
         let plan = match prep {
-            Prep::Override(path, fp) => {
-                let static_key = KeyHasher::new("sf_bake/override/1").str(&path).digest(&fp).finish();
-                if let Some(trace) = self.hit(key, static_key, chain) {
-                    return Ok((trace, Outcome::Override, Duration::ZERO, 0));
+            Prep::Override(path, _) => {
+                if let Some(output) = self.hit(key, static_key, chain) {
+                    return Ok((output, Outcome::Override, Duration::ZERO, 0));
                 }
                 let bytes = self.inputs.read_file(&path)?;
                 let digest = self.store.put(&bytes, step.compress())?;
@@ -659,25 +682,6 @@ impl Baker {
             }
             Prep::Plan(plan) => plan,
         };
-
-        // Sequential on purpose. Scheduled, the planned products are already
-        // finished; inline (a dynamic read, a cycle check), a `par_iter` here
-        // would let this thread steal unrelated work in the middle of a build.
-        let fingerprints: Vec<(Input, Digest)> = plan
-            .inputs
-            .iter()
-            .map(|input| Ok((input.clone(), self.fingerprint(input, chain)?)))
-            .collect::<Result<_, BakeError>>()?;
-
-        let mut h = KeyHasher::new("sf_bake/key/1");
-        h.str(step.id()).u32(step.version()).str(&key.subject);
-        for (name, value) in &plan.params {
-            h.str(name).bytes(value);
-        }
-        for (input, fp) in &fingerprints {
-            h.bytes(&postcard::to_stdvec(input).map_err(|e| BakeError::Other(e.to_string()))?).digest(fp);
-        }
-        let static_key = h.finish();
 
         if let Some(output) = self.hit(key, static_key, chain) {
             return Ok((output, Outcome::Hit, Duration::ZERO, 0));
@@ -691,6 +695,41 @@ impl Baker {
         let digest = self.store.put(&bytes, step.compress())?;
         self.store.save_trace(key, &Trace::new(&key.subject, static_key, dynamic, digest))?;
         Ok((digest, Outcome::Built, run_time, bytes.len() as u64))
+    }
+
+    /// The part of the cache key known before running: the override file, or
+    /// the step, its parameters and its planned inputs.
+    fn static_key(
+        &self,
+        step: &dyn Step,
+        key: &ProductKey,
+        chain: &[ProductKey],
+        prep: &Prep,
+    ) -> Result<Digest, BakeError> {
+        let plan = match prep {
+            Prep::Override(path, fp) => {
+                return Ok(KeyHasher::new("sf_bake/override/1").str(path).digest(fp).finish());
+            }
+            Prep::Plan(plan) => plan,
+        };
+        // Sequential on purpose. Scheduled, the planned products are already
+        // finished; inline (a dynamic read, a cycle check), a `par_iter` here
+        // would let this thread steal unrelated work in the middle of a build.
+        let fingerprints: Vec<(&Input, Digest)> = plan
+            .inputs
+            .iter()
+            .map(|input| Ok((input, self.fingerprint(input, chain)?)))
+            .collect::<Result<_, BakeError>>()?;
+
+        let mut h = KeyHasher::new("sf_bake/key/1");
+        h.str(step.id()).u32(step.version()).str(&key.subject);
+        for (name, value) in &plan.params {
+            h.str(name).bytes(value);
+        }
+        for (input, fp) in fingerprints {
+            h.bytes(&postcard::to_stdvec(input).map_err(|e| BakeError::Other(e.to_string()))?).digest(&fp);
+        }
+        Ok(h.finish())
     }
 
     /// The cached output, if the trace for `key` is still valid.
@@ -717,5 +756,7 @@ fn contained<T>(key: &ProductKey, f: impl FnOnce() -> Result<T, BakeError>) -> R
     })
 }
 
+#[cfg(test)]
+mod pin_tests;
 #[cfg(test)]
 mod tests;

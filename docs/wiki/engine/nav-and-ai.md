@@ -15,7 +15,9 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (worldspace, agent class, region); tiles are DNAV v7; region-local f32 meters; stale refs fail by salt; corridor
   queries in `sf_nav_recast/src/corridor.rs`.
 - **Bake** (`sf_nav_bake`): `nav.tiles` (per tile, reads recorded as dynamic inputs so a moved wall re-bakes only its
-  tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic.
+  tiles; door volumes get own polygons) and `nav.links` (off-mesh links). Backend-agnostic. One tile at a time over a finished
+  bake: `TileBuilder` (`sf_nav_bake/src/builder.rs`), opened by `tile_builder` (`mw_bake/src/nav/live.rs`) from what the bake
+  stored for it (`mw.nav.space`, `mw.nav.agents`, every `mw.nav.cell`); no queue or worker calls it yet.
 - **Morrowind adapter** (`mw_bake/src/nav.rs`): `MwNavSource` feeds the cooked collision of the mover's solid set
   (`is_solid`, `:140`, over `mw_world::source::MOVER_SOLID`: statics, items, doors, containers, activators, generated library rocks; the
   physics hook uses the same list) and baked terrain heights;

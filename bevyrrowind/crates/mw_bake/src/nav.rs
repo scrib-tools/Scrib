@@ -28,10 +28,15 @@
 //!   folded to 64 bits: stable across runs and load orders that keep the reference.
 //! - **Links**: door approach points, the nearest pathgrid node to each door within
 //!   [`APPROACH_RADIUS`] (seamless research §4.11). Pathgrid edges as off-mesh links are NV9.
+//! - **For the running game** ([`live`]): the bake also stores what only its plan knew (extent, water, agents) and every nav
+//!   cell, so a tile it did not make can be built later from the store alone.
 
+pub mod live;
 pub mod routes;
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod live_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +67,7 @@ use sf_terrain::bake::{TILE_STEP, parse_tile_subject, tile_subject};
 use sf_tunables::Tunables;
 use sf_vfs::{Vfs, VfsPath};
 use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, WorldspaceId};
+use live::{AGENTS_STEP, AGENTS_SUBJECT, AgentsStep, SPACE_STEP, SpaceFacts, SpaceStep};
 use tes3::esp::{Cell, GameSetting, GameSettingValue, Landscape};
 
 /// Per-cell placement lists, subject `<x>|<z>|<worldspace>`.
@@ -477,6 +483,17 @@ impl NavWorld {
         self.spaces.keys().cloned().collect()
     }
 
+    /// Every nav cell a tile can read, or that lists something: the cells under each extent, the empty ones too.
+    fn cell_keys(&self) -> Vec<ProductKey> {
+        let of = |(ws, s): (&WorldspaceId, &NavSpace)| {
+            let xs = cell_range(s.min.x, s.max.x, NAV_CELL);
+            let mut cells: BTreeSet<(i32, i32)> = xs.flat_map(|x| cell_range(s.min.y, s.max.y, NAV_CELL).map(move |z| (x, z))).collect();
+            cells.extend(s.cells.keys());
+            cells.into_iter().map(|cell| ProductKey::new(CELL_STEP, cell_subject(ws, cell))).collect::<Vec<_>>()
+        };
+        self.spaces.iter().flat_map(of).collect()
+    }
+
     fn cell_bytes(&self, ws: &WorldspaceId, cell: (i32, i32)) -> Vec<u8> {
         let empty = NavCell::default();
         let c = self.spaces.get(ws).and_then(|s| s.cells.get(&cell)).unwrap_or(&empty);
@@ -551,6 +568,9 @@ impl Step for LinksStep {
 const HEIGHT_BUDGET: usize = 128 << 20;
 const MESH_BUDGET: usize = 128 << 20;
 const CELL_BUDGET: usize = 32 << 20;
+/// The part of those budgets for tiles built one by one around a walker ([`live`]): 16, 16 and 4 MiB hold the ground, the
+/// models and the cells of a few neighbouring tiles.
+const LIVE_SHARE: usize = 8; // tunables: const (the capacity of a cache, no part of any result)
 
 /// Decoded products keyed by their digest, least recently used evicted past a byte budget.
 struct Decoded<T> {
@@ -665,16 +685,21 @@ pub(crate) struct GeometryCache {
 
 impl Default for GeometryCache {
     fn default() -> Self {
-        Self {
-            cells: Decoded::new(CELL_BUDGET),
-            meshes: Decoded::new(MESH_BUDGET),
-            heights: Decoded::new(HEIGHT_BUDGET),
-            stats: StatCounters::default(),
-        }
+        Self::with_share(1)
     }
 }
 
 impl GeometryCache {
+    /// The budgets over `share`.
+    fn with_share(share: usize) -> Self {
+        Self {
+            cells: Decoded::new(CELL_BUDGET / share),
+            meshes: Decoded::new(MESH_BUDGET / share),
+            heights: Decoded::new(HEIGHT_BUDGET / share),
+            stats: StatCounters::default(),
+        }
+    }
+
     /// Product `step`/`subject` decoded, shared when its digest was decoded before.
     fn get<T>(
         &self,
@@ -746,13 +771,22 @@ impl GeometryCache {
 
 /// The Morrowind [`NavGeometrySource`] (module docs).
 pub struct MwNavSource {
-    world: Arc<NavWorld>,
+    /// The plan-time world; `None` over a finished bake.
+    world: Option<Arc<NavWorld>>,
+    spaces: BTreeMap<WorldspaceId, SpaceFacts>,
     cache: GeometryCache,
 }
 
 impl MwNavSource {
     pub fn new(world: Arc<NavWorld>) -> Self {
-        Self { world, cache: GeometryCache::default() }
+        let facts = |(ws, s): (&WorldspaceId, &NavSpace)| (ws.clone(), SpaceFacts::of(s, world.swim_height_scale));
+        let spaces = world.spaces.iter().map(facts).collect();
+        Self { world: Some(world), spaces, cache: GeometryCache::default() }
+    }
+
+    /// Over a finished bake whose `mw.nav.space` products say `spaces` ([`live`]).
+    fn baked(spaces: BTreeMap<WorldspaceId, SpaceFacts>) -> Self {
+        Self { world: None, spaces, cache: GeometryCache::with_share(LIVE_SHARE) }
     }
 
     /// The shared decode's counters so far.
@@ -766,9 +800,11 @@ impl MwNavSource {
         self.cache.clear();
     }
 
-    /// Registers the adapter's own steps (`mw.nav.cell`, `mw.nav.links`).
+    /// Registers the adapter's own steps (`mw.nav.cell`, `mw.nav.links`, `mw.nav.space`); none over a finished bake.
     pub fn register(&self, baker: &mut Baker) {
-        baker.register(CellStep(self.world.clone())).register(LinksStep(self.world.clone()));
+        if let Some(world) = &self.world {
+            baker.register(CellStep(world.clone())).register(LinksStep(world.clone())).register(SpaceStep(world.clone()));
+        }
     }
 }
 
@@ -854,11 +890,8 @@ fn push_water(input: &mut TileInput, b: &NavTileBounds, y: f32) {
 
 impl NavGeometrySource for MwNavSource {
     fn regions(&self, ws: &WorldspaceId) -> Vec<NavRegion> {
-        self.world
-            .spaces
-            .get(ws)
-            .map(|s| vec![NavRegion { region: REGION, origin: REGION_ORIGIN, min: s.min, max: s.max }])
-            .unwrap_or_default()
+        let region = |(min, max)| vec![NavRegion { region: REGION, origin: REGION_ORIGIN, min, max }];
+        self.spaces.get(ws).map(|s| region(s.extent())).unwrap_or_default()
     }
 
     fn tile_input(
@@ -869,10 +902,15 @@ impl NavGeometrySource for MwNavSource {
         bounds: &NavTileBounds,
     ) -> Result<NavTileSource, BakeError> {
         let mut src = NavTileSource::default();
-        let Some(space) = self.world.spaces.get(ws) else { return Ok(src) };
+        let Some(space) = self.spaces.get(ws) else { return Ok(src) };
+        if self.world.is_none() {
+            // Recorded, so a bake with other water or another extent has its tiles built again.
+            cx.product_digest(SPACE_STEP, ws.as_str())?;
+        }
+        let (min, max) = space.extent();
         // Every cell under the bounds inside the region, empty or not, so content arriving in
         // an empty cell later re-bakes this tile.
-        let (lo, hi) = (bounds.min.max(space.min), bounds.max.min(space.max));
+        let (lo, hi) = (bounds.min.max(min), bounds.max.min(max));
         let mut cells = Vec::new();
         if lo.x <= hi.x && lo.y <= hi.y {
             for x in cell_range(lo.x, hi.x, NAV_CELL) {
@@ -915,7 +953,7 @@ impl NavGeometrySource for MwNavSource {
         if let Some(level) = space.water
             && !src.input.tris.is_empty()
         {
-            let swim = level - 0.5 * class.height * (self.world.swim_height_scale + 1.0);
+            let swim = level - 0.5 * class.height * (space.swim_height_scale + 1.0);
             push_water(&mut src.input, bounds, swim);
         }
         src.doors = doors
@@ -1076,8 +1114,8 @@ pub fn nav_world(baker: &Baker, db: &RecordDb, models: &[String]) -> NavWorld {
 }
 
 /// The bake's navmesh pass: after the collision cook and the terrain (their products are this
-/// session's, so tile reads hit). Bakes links, then the tiles of each agent in `db`'s records, timed per agent. An
-/// agent's record that can't be used is a failure of its own name; the others bake.
+/// session's, so tile reads hit). Bakes the links and the lists a tile is built from ([`live`]), then the tiles of each agent
+/// in `db`'s records, timed per agent. An agent's record that can't be used is a failure of its own name; the others bake.
 pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String], setup: NavSetup) -> NavReport {
     let started = Instant::now();
     let world = Arc::new(nav_world(baker, db, models));
@@ -1094,6 +1132,7 @@ fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: Na
     report.doors = world.spaces.values().flat_map(|s| s.cells.values()).flat_map(|c| &c.doors).map(|o| o.id).collect::<BTreeSet<_>>().len();
     report.approaches = world.spaces.values().map(|s| s.links.doors.len()).sum();
     report.world = world.clone();
+    let cells = world.cell_keys();
     let source = Arc::new(MwNavSource::new(world));
     source.register(baker);
     let agents = agents(Some(db));
@@ -1112,6 +1151,7 @@ fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: Na
         }
     };
     let cfg = NavBakeConfig { classes, areas: areas(), backend_tag: sf_nav_recast::BAKE_TAG.into() };
+    baker.register(AgentsStep::new(&cfg));
     let bake = match NavBake::new(source.clone(), Arc::new(backend), cfg) {
         Ok(b) => b,
         Err(e) => {
@@ -1121,8 +1161,14 @@ fn bake_nav_of(baker: &mut Baker, db: &RecordDb, world: Arc<NavWorld>, setup: Na
     };
     bake.register(baker);
     report.prepare = started.elapsed();
-    let links: Vec<ProductKey> = worldspaces.iter().map(|ws| ProductKey::new(sf_nav_bake::LINKS, ws.as_str())).collect();
-    report.failures.extend(baker.bake(&links).failures().map(|(k, e)| (k.clone(), e.clone())));
+    // The links, and what a tile built later needs ([`live`]).
+    let mut lists: Vec<ProductKey> = [sf_nav_bake::LINKS, SPACE_STEP]
+        .iter()
+        .flat_map(|step| worldspaces.iter().map(|ws| ProductKey::new(*step, ws.as_str())))
+        .collect();
+    lists.extend(cells);
+    lists.push(ProductKey::new(AGENTS_STEP, AGENTS_SUBJECT));
+    report.failures.extend(baker.bake(&lists).failures().map(|(k, e)| (k.clone(), e.clone())));
     for Agent { name, build, .. } in agents.list {
         let keys = bake.class_products(&worldspaces, build.class.id);
         let before = baker.step_stats().get(sf_nav_bake::TILES).copied().unwrap_or_default();

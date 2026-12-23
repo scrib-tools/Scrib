@@ -29,9 +29,9 @@ impl Inputs for NoInputs {
     }
 }
 
-const FLOOR: &str = "meshes/floor.nif";
-const WALL: &str = "meshes/wall.nif";
-const DOOR_MODEL: &str = "meshes/door.nif";
+pub(super) const FLOOR: &str = "meshes/floor.nif";
+pub(super) const WALL: &str = "meshes/wall.nif";
+pub(super) const DOOR_MODEL: &str = "meshes/door.nif";
 /// The door leaf's top: no nav geometry may reach it.
 const LEAF_TOP: f32 = 2.2;
 
@@ -66,7 +66,7 @@ fn meshes() -> BTreeMap<&'static str, CollisionMesh> {
     BTreeMap::from([(FLOOR, floor), (WALL, wall), (DOOR_MODEL, door)])
 }
 
-fn bounds_of(m: &str) -> Option<(Vec3, Vec3)> {
+pub(super) fn bounds_of(m: &str) -> Option<(Vec3, Vec3)> {
     let mesh = meshes().remove(m)?;
     let lo = mesh.positions.iter().fold(Vec3::MAX, |a, p| a.min(Vec3::from(*p)));
     let hi = mesh.positions.iter().fold(Vec3::MIN, |a, p| a.max(Vec3::from(*p)));
@@ -88,7 +88,7 @@ impl Step for FakeCollision {
     }
 }
 
-fn placed(id: u128, model: &str, class: PlacementClass, at: Vec3) -> Placement {
+pub(super) fn placed(id: u128, model: &str, class: PlacementClass, at: Vec3) -> Placement {
     Placement {
         id: PlacementId(id),
         base: RecordRef::new("STAT", "x"),
@@ -864,7 +864,7 @@ fn stairs_the_body_can_walk_are_on_the_navmesh() {
 }
 
 /// The shipped move rules, `traversal` in the mantle and vault file's place.
-fn rule_files(traversal: &str) -> Vfs {
+pub(super) fn rule_files(traversal: &str) -> Vfs {
     let files = sf_vfs::MemSource::new("rules").with(sf_action::BASE_RULES_PATH, sf_action::BASE_RULES.as_str());
     Vfs::builder().mount(files.with(sf_action::TRAVERSAL_RULES_PATH, traversal)).build()
 }

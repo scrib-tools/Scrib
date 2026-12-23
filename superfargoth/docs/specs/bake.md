@@ -251,6 +251,11 @@ de-lit, cold 34 s wall (395 CPU-s), warm 0.5 s.
   product's slot is never waited on (the thread builds it itself; `StepStats::duplicates` counts these); inputs are
   fingerprinted sequentially; step memos block only on sequential initializers. Full rule:
   [history](archive/bake-history.md#concurrency-rule-full-text-moved-2026-11-11-bake-policy).
+- **Running a step over a finished bake** (`Baker::pin(steps, manifest, store)`, `sf_bake/src/pin.rs`): every product of
+  those steps comes from that manifest and store, read by object name (its trace log is never opened), and is never
+  produced; one the bake lacks is `BakeError::NotInBake`. The baker's own products and traces go to its own store, with
+  the usual keys, so two processes never write one log. `product_inline` works on the calling thread alone. First user:
+  walking tiles built during play (nav.md "Runtime rebuild").
 - **Determinism.** Same inputs give bit-identical outputs (no hash-map order, fixed-order reductions, no thread-count
   dependence, no timestamps); `verify --sample N` re-runs N cached products and compares.
 - **CLI.** `<game> bake [--profile P] [--step S] [--force] [--verify N] [gc]` from the game binary (adapters must be

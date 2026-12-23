@@ -16,8 +16,12 @@
 //!   ([`sf_nav::RouteGraph`]) from the adapter's [`RouteSource`], on its own [`RouteBake`] (no
 //!   backend needed).
 //!
-//! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool.
+//! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool. A game that builds
+//! single tiles while it runs uses [`TileBuilder`] ([`builder`]).
 
+pub mod builder;
+#[cfg(test)]
+mod builder_tests;
 pub mod links;
 #[cfg(test)]
 mod links_tests;
@@ -27,11 +31,13 @@ mod routes_tests;
 #[cfg(test)]
 mod tests;
 
+pub use builder::{BuiltTile, TileBuilder, TileStatus};
 pub use routes::{
     ROUTES, RouteBake, RouteDoorEnd, RouteInput, RouteInputEdge, RouteInputNode, RouteSource,
     decode_routes, default_route_build_rules, route_build_rules,
 };
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use glam::Vec2;
@@ -134,16 +140,25 @@ impl Shared {
         self.cfg.classes.iter().find(|c| c.class.id == id)
     }
 
+    fn has_tile(&self, key: &TileKey) -> bool {
+        let Some(cfg) = self.class(key.class) else {
+            return false;
+        };
+        let covers = |r: &NavRegion| {
+            let (xs, zs) = tiles_of(r, cfg);
+            r.region == key.region && xs.contains(&key.x) && zs.contains(&key.z)
+        };
+        self.source.regions(&key.ws).iter().any(covers)
+    }
+
     fn tile_keys(&self, ws: &WorldspaceId, cfg: &BuildConfig) -> Vec<TileKey> {
-        let size = cfg.tile_size();
         let mut regions = self.source.regions(ws);
         regions.sort_by_key(|r| r.region);
         let mut keys = Vec::new();
         for r in &regions {
-            let (x0, x1) = tile_range(r.min.x, r.max.x, size);
-            let (z0, z1) = tile_range(r.min.y, r.max.y, size);
-            for x in x0..=x1 {
-                for z in z0..=z1 {
+            let (xs, zs) = tiles_of(r, cfg);
+            for x in xs {
+                for z in zs.clone() {
                     keys.push(TileKey {
                         ws: ws.clone(),
                         class: cfg.class.id,
@@ -169,10 +184,19 @@ impl Shared {
     clippy::cast_possible_truncation,
     reason = "tile indices of a region (≤ 16 km) are small"
 )]
-fn tile_range(min: f32, max: f32, size: f32) -> (i32, i32) {
+fn tile_range(min: f32, max: f32, size: f32) -> RangeInclusive<i32> {
     let lo = (min / size).floor() as i32;
     let hi = ((max / size).ceil() as i32 - 1).max(lo);
-    (lo, hi)
+    lo..=hi
+}
+
+/// The tile columns and rows that cover a region.
+fn tiles_of(r: &NavRegion, cfg: &BuildConfig) -> (RangeInclusive<i32>, RangeInclusive<i32>) {
+    let size = cfg.tile_size();
+    (
+        tile_range(r.min.x, r.max.x, size),
+        tile_range(r.min.y, r.max.y, size),
+    )
 }
 
 fn encode<T: Serialize>(v: &T) -> Result<Vec<u8>, BakeError> {
@@ -248,6 +272,11 @@ impl NavBake {
         self.0
             .class(class)
             .map_or_else(Vec::new, |c| self.0.tile_keys(ws, c))
+    }
+
+    /// Whether `key` is one of [`Self::tile_keys`], without listing them.
+    pub fn has_tile(&self, key: &TileKey) -> bool {
+        self.0.has_tile(key)
     }
 
     /// The products of one class in `worldspaces`: its tiles.
