@@ -101,13 +101,20 @@ fn offer_themes(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>
     }
 }
 
-/// A record's name for the player: its string, else what the record says, a key made readable.
+/// A record's name for the player: its string, else what the record says; only what has the form of a key is made readable.
 pub(crate) fn name(key: &str, words: Option<&Localizer>) -> String {
     match words {
         Some(l) if l.has(key) => l.format(key, None).into_owned(),
-        _ if key.contains(char::is_whitespace) => key.to_owned(),
-        _ => readable(key),
+        _ if is_key(key) => readable(key),
+        _ => key.to_owned(),
     }
+}
+
+/// `theme-quiet`, `hud.tide`, `low_tide`; not `Harbour.` or `3.5m`, which are a text.
+fn is_key(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text.ends_with(|c: char| c.is_ascii_alphanumeric())
+        && text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
 }
 
 /// The name of a stored id no record has, by the string `key`.
@@ -116,4 +123,18 @@ pub(crate) fn missing(id: &str, key: &str, words: Option<&Localizer>) -> String 
     let mut args = FluentArgs::new();
     args.set("name", id.to_owned());
     l.format(key, Some(&args)).into_owned()
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::name;
+
+    #[test]
+    fn a_text_stays_as_it_is_and_a_key_is_made_readable() {
+        for text in ["Harbour.", "3.5m", "Low tide", "v1.2 at dusk", "Ebb", "wait...", ""] {
+            assert_eq!(name(text, None), text);
+        }
+        assert_eq!(name("low_tide", None), "Low tide");
+        assert_eq!(name("hud.tide", None), "Tide");
+    }
 }
