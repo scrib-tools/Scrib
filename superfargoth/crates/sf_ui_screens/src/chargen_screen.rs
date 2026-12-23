@@ -28,6 +28,8 @@ const WINDOW: Vec2 = Vec2::new(1200.0, 640.0); // tunables: const (UI layout siz
 const OPTIONS_WIDTH: f32 = 260.0; // tunables: const (UI layout width, px)
 const FIGURE_WIDTH: f32 = 260.0; // tunables: const (UI layout width, px)
 const PREVIEW_WIDTH: f32 = 300.0; // tunables: const (UI layout width, px)
+/// What the description keeps when large text or a large interface fills the window: the columns beside it give way.
+const DETAIL_MIN_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
 /// The longest text a step takes (characters).
 const TEXT_MAX: usize = 32; // tunables: const (field capacity)
 
@@ -266,7 +268,7 @@ fn column(width: Val) -> Node {
 
 /// The figure's column, no room taken while there is none.
 fn figure_column(shown: bool) -> Node {
-    Node { width: Val::Px(FIGURE_WIDTH), flex_shrink: 0.0, display: if shown { Display::Flex } else { Display::None }, ..Node::default() }
+    Node { width: Val::Px(FIGURE_WIDTH), min_width: Val::Px(0.0), display: if shown { Display::Flex } else { Display::None }, ..Node::default() }
 }
 
 pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ChargenScreen>>) {
@@ -298,15 +300,15 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         // `flex_basis` 0: the body takes what is left of the window, never its content's height.
         let body = commands.spawn((part("sf-chargen-body"), Node { flex_basis: Val::Px(0.0), ..row(1.0) }, ChildOf(window))).id();
         let entries = commands
-            .spawn((part_as("sf-chargen-entries", role::BOX), Node { flex_shrink: 0.0, ..column(text_px(OPTIONS_WIDTH)) }, ScrollArea, ChildOf(body)))
+            .spawn((part_as("sf-chargen-entries", role::BOX), Node { min_width: Val::Px(0.0), ..column(text_px(OPTIONS_WIDTH)) }, ScrollArea, ChildOf(body)))
             .id();
         let text_box = |commands: &mut Commands, name, node| {
             let holder = commands.spawn((part_as(name, role::BOX), node, ScrollArea, ChildOf(body))).id();
             commands.spawn((label("sf-chargen-text", "", &colors), ChildOf(holder))).id()
         };
-        let detail = text_box(&mut commands, "sf-chargen-detail", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..column(Val::Auto) });
+        let detail = text_box(&mut commands, "sf-chargen-detail", Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: text_px(DETAIL_MIN_WIDTH), ..column(Val::Auto) });
         let figure = commands.spawn((part("sf-chargen-figure"), figure_column(false), ChildOf(body))).id();
-        let preview = text_box(&mut commands, "sf-chargen-preview", Node { flex_shrink: 0.0, ..column(text_px(PREVIEW_WIDTH)) });
+        let preview = text_box(&mut commands, "sf-chargen-preview", Node { min_width: Val::Px(0.0), ..column(text_px(PREVIEW_WIDTH)) });
         let footer = commands.spawn((part("sf-chargen-footer"), Node { justify_content: JustifyContent::SpaceBetween, ..row(0.0) }, ChildOf(window))).id();
         let note = commands.spawn((label("sf-chargen-note", "", &colors), ChildOf(footer))).id();
         let confirm = commands.spawn((framed_button("sf-chargen-confirm", "", &colors), ChargenPart::Confirm, ChildOf(footer))).id();
