@@ -1,6 +1,7 @@
 //! Magic as text files (magic.md "Record formats"): the records `sf.effects.effect`, `sf.effects.word` and
 //! `sf.effects.spell`, and [`MagicTables`], what a load makes of them. A bad record is left out and named; the rest loads.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,7 @@ use sf_stats::{StatKey, StatKind, StatTable};
 
 use crate::book::SourceDef;
 use crate::casting::Casting;
-use crate::def::{ArgKind, Archetype, EffectDef, EffectFlags, EffectKey, EffectTable, StackPolicy, StatTarget, Tag};
+use crate::def::{ArgKind, ArgRef, Archetype, EffectDef, EffectFlags, EffectKey, EffectTable, StackPolicy, StatTarget, Tag};
 use crate::facts::Conditions;
 use crate::settings::Limits;
 use crate::trigger::{Toward, When};
@@ -98,6 +99,9 @@ pub enum Word {
     /// What it does: an effect with its numbers.
     Does {
         effect: String,
+        /// What the effect acts on, when it leaves that to its entry: `Stat("a.stat")` or `Record("a_record")`.
+        #[serde(default)]
+        arg: Option<ArgRef>,
         #[serde(default)]
         magnitude: (f32, f32),
         #[serde(default)]
@@ -250,15 +254,58 @@ impl MagicTables {
                 Err(message) => issues.push(issue::<WordData>(db, WORD_RECORD, id, message)),
             }
         }
+        // A spell comes before those named like what it releases (`<spell>/then`), whose name it takes; told in file order.
+        let mut spells: Vec<_> = db.iter::<SpellData>().enumerate().collect();
+        spells.sort_by_key(|(_, (id, _))| id.as_str().len());
+        let (mut compiled, mut released) = (BTreeMap::new(), BTreeSet::new());
+        for (at, (id, data)) in spells {
+            let made = if released.contains(id) {
+                Err("another spell releases a sentence of this name; give this one another id".to_owned())
+            } else {
+                check_spell(data, stats).and_then(|()| compile(id, data, &words, &table, limits).map_err(|i| i.message))
+            };
+            released.extend(made.iter().flat_map(|made| &made[1..]).map(|s| s.id.clone()));
+            compiled.insert(at, (id, made));
+        }
         let mut sources = Vec::new();
-        for (id, data) in db.iter::<SpellData>() {
-            let made = check_spell(data, stats).and_then(|()| compile(id, data, &words, &table, limits).map_err(|i| i.message));
+        for (id, made) in compiled.into_values() {
             match made {
                 Ok(made) => sources.extend(made),
                 Err(message) => issues.push(issue::<SpellData>(db, SPELL_RECORD, id, message)),
             }
         }
         (Self { effects, words, sources }, issues)
+    }
+
+    /// Leaves out what the game has already: an effect it has, and a whole spell when it has the spell's id or that of a
+    /// sentence it releases.
+    pub fn refuse_taken(&mut self, db: &RecordDb, effect: impl Fn(&EffectKey) -> bool, source: impl Fn(&RecordId) -> bool) -> Vec<MagicIssue> {
+        let mut issues = Vec::new();
+        self.effects.retain(|def| {
+            let taken = effect(&def.key);
+            if taken {
+                let message = "the game has one of this name; give this one another id".to_owned();
+                issues.push(issue::<EffectData>(db, EFFECT_RECORD, &RecordId::new(def.key.as_str()), message));
+            }
+            !taken
+        });
+        let mut left = std::mem::take(&mut self.sources).into_iter().peekable();
+        while let Some(first) = left.next() {
+            let mut spell = vec![first];
+            // A sentence that was released comes right behind the one whose trigger names it.
+            while let Some(next) = left.next_if(|next| spell[spell.len() - 1].triggers.iter().any(|t| t.then == next.id)) {
+                spell.push(next);
+            }
+            let id = &spell[0].id;
+            match spell.iter().find(|s| source(&s.id)) {
+                None => self.sources.extend(spell),
+                Some(taken) => {
+                    let which = if taken.id == *id { "one of this name".to_owned() } else { format!("a `{}`, which this one releases", taken.id) };
+                    issues.push(issue::<SpellData>(db, SPELL_RECORD, id, format!("the game has {which}; give this one another id")));
+                }
+            }
+        }
+        issues
     }
 }
 
@@ -272,7 +319,24 @@ fn stat_there(field: &str, key: &StatKey, stats: &StatTable) -> Result<(), Strin
     stats.idx(key).map(|_| ()).ok_or_else(|| format!("{field}: there is no stat `{key}`"))
 }
 
+/// A number that is there and not below 0.
+fn not_below_0(field: &str, v: f32) -> Result<(), String> {
+    if v.is_finite() && v >= 0.0 { Ok(()) } else { Err(format!("{field}: must be 0 or more, not {v}")) }
+}
+
+fn over_0(field: &str, v: f32) -> Result<(), String> {
+    if v.is_finite() && v > 0.0 { Ok(()) } else { Err(format!("{field}: must be over 0, not {v}")) }
+}
+
+fn all_not_below_0(fields: &[(&str, f32)]) -> Result<(), String> {
+    fields.iter().try_for_each(|(field, v)| not_below_0(field, *v))
+}
+
 fn effect(id: &RecordId, data: &EffectData, stats: &StatTable) -> Result<EffectDef, String> {
+    not_below_0("base_cost", data.base_cost)?;
+    if data.does.stat_target() == Some(&StatTarget::Arg) && !matches!(data.arg, ArgKind::Stat(_)) {
+        return Err("does: leaves its stat to whoever uses the effect; say of which group, as `arg: Stat(\"<group>\")`".to_owned());
+    }
     if let Some(StatTarget::Fixed(key)) = data.does.stat_target() {
         stat_there("does", key, stats)?;
     }
@@ -296,29 +360,69 @@ fn effect(id: &RecordId, data: &EffectData, stats: &StatTable) -> Result<EffectD
 
 fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Result<(), String> {
     let known = |effect: &str| effects.get(&EffectKey::new(effect)).ok_or_else(|| format!("effect `{effect}` is not defined"));
+    all_not_below_0(&[("cost", data.cost), ("cost_times", data.cost_times)])?;
     match &data.word {
         Word::Travels { casting, .. } => casting.as_ref().map_or(Ok(()), check_casting),
-        Word::Does { effect, .. } => known(effect).map(|_| ()),
-        Word::Changes { .. } => Ok(()),
-        Word::Then { effect, on, when, .. } => {
+        Word::Does { effect, arg, magnitude: (low, high), duration_s, area_m } => {
+            all_not_below_0(&[("magnitude", *low), ("magnitude", *high), ("duration_s", *duration_s), ("area_m", *area_m)])?;
+            if low > high {
+                return Err(format!("magnitude: goes from {low} down to {high}; the lower one comes first"));
+            }
+            check_arg(effect, known(effect)?, arg.as_ref(), stats)
+        }
+        Word::Changes { what, .. } => what.iter().try_for_each(|change| {
+            not_below_0("times", change.times)?;
+            if change.plus.is_finite() { Ok(()) } else { Err(format!("plus: must be a number, not {}", change.plus)) }
+        }),
+        Word::Then { effect, duration_s, on, to, when, chance, cooldown_s } => {
+            over_0("duration_s", *duration_s)?;
+            not_below_0("cooldown_s", *cooldown_s)?;
+            if !(0.0..=1.0).contains(chance) {
+                return Err(format!("chance: must be from 0 to 1, not {chance}"));
+            }
             if known(effect)?.archetype != Archetype::Mark {
                 return Err(format!("effect `{effect}` is no `Mark`; the effect of a `Then` word only stands there while it waits"));
             }
             on.check()?;
+            if matches!((on, to), (When::Every(_), Toward::Other)) {
+                return Err("to: with `Every` there is no `Other`; say `Me`".to_owned());
+            }
             Conditions::parse(when, Some(stats)).map(|_| ()).map_err(|e| format!("when{e}"))
         }
     }
 }
 
-fn check_casting(casting: &Casting) -> Result<(), String> {
-    match casting {
-        Casting::Held { every_s, .. } if *every_s <= 0.0 => Err("casting: `every_s` must be over 0".to_owned()),
-        _ => Ok(()),
+/// The argument of a `Does` word is of the kind its effect asks for.
+fn check_arg(effect: &str, def: &EffectDef, arg: Option<&ArgRef>, stats: &StatTable) -> Result<(), String> {
+    match (&def.arg, arg) {
+        (ArgKind::None, None) | (ArgKind::Record(_), Some(ArgRef::Record(_))) => Ok(()),
+        (ArgKind::None, Some(_)) => Err(format!("arg: effect `{effect}` takes none; leave it out")),
+        (ArgKind::Stat(group), Some(ArgRef::Stat(key))) => {
+            stat_there("arg", key, stats)?;
+            if stats.idx(key).is_some_and(|i| stats.def(i).group != *group) {
+                return Err(format!("arg: `{key}` is not of the group `{group}`, on which effect `{effect}` acts"));
+            }
+            Ok(())
+        }
+        (ArgKind::Stat(group), _) => Err(format!("arg: effect `{effect}` acts on a stat of the group `{group}`; name it, as `arg: Stat(\"<stat>\")`")),
+        (ArgKind::Record(kind), _) => Err(format!("arg: effect `{effect}` acts on a record of the kind `{kind}`; name it, as `arg: Record(\"<record>\")`")),
     }
+}
+
+fn check_casting(casting: &Casting) -> Result<(), String> {
+    let done = match casting {
+        Casting::Instant => Ok(()),
+        Casting::WindUp { seconds, .. } => not_below_0("`seconds`", *seconds),
+        Casting::Held { wind_up_s, every_s, longest_s, .. } => {
+            not_below_0("`wind_up_s`", *wind_up_s).and(over_0("`every_s`", *every_s)).and(over_0("`longest_s`", *longest_s))
+        }
+    };
+    done.map_err(|e| format!("casting: {e}"))
 }
 
 fn check_spell(data: &SpellData, stats: &StatTable) -> Result<(), String> {
     data.casting.as_ref().map_or(Ok(()), check_casting)?;
+    all_not_below_0(&[("cost", data.cost.unwrap_or_default()), ("cooldown_s", data.cooldown_s)])?;
     if let Some(key) = &data.skill {
         stat_there("skill", key, stats)?;
     }

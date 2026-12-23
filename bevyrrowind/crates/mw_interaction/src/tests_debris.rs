@@ -4,7 +4,8 @@
 use glam::Vec3;
 use sf_records::RecordId;
 
-use crate::breakable::{BreakClass as C, Breakable, destructible_def};
+use crate::break_class::tests::class;
+use crate::breakable::{Breakable, destructible_def};
 use crate::debris::{ShellPiece, debris_set, shell_pieces};
 use crate::tunables::{BreakParams, DebrisParams};
 
@@ -39,7 +40,7 @@ fn assert_inside(pieces: &[ShellPiece], half: Vec3) {
 fn crate_cuts_eight_disjoint_planks() {
     let p = DebrisParams::default();
     let half = Vec3::splat(0.5);
-    let pieces = shell_pieces(half, C::Crate, &p);
+    let pieces = shell_pieces(half, class("crate").pieces, &p);
     assert_eq!(pieces.len(), 8);
     // Face order -x +x -z +z (one strip each: 4 each, trimmed to 1), -y +y (two strips each).
     let faces: Vec<(usize, bool)> = pieces.iter().map(|q| (normal_axis(q), q.local[normal_axis(q)] > 0.0)).collect();
@@ -65,7 +66,7 @@ fn crate_cuts_eight_disjoint_planks() {
 fn pot_cuts_five_without_lid() {
     let p = DebrisParams::default();
     let half = Vec3::new(0.1, 0.15, 0.1);
-    let pieces = shell_pieces(half, C::Pottery, &p);
+    let pieces = shell_pieces(half, class("pottery").pieces, &p);
     assert_eq!(pieces.len(), 5);
     assert!(pieces.iter().all(|q| !(normal_axis(q) == 1 && q.local.y > 0.0)), "a lid: {pieces:?}");
     for q in &pieces {
@@ -78,7 +79,7 @@ fn pot_cuts_five_without_lid() {
 #[test]
 fn sack_keeps_whole_faces() {
     // Long faces that would cut into strips in wood stay whole scraps in cloth.
-    let pieces = shell_pieces(Vec3::new(0.3, 0.6, 0.3), C::Sack, &DebrisParams::default());
+    let pieces = shell_pieces(Vec3::new(0.3, 0.6, 0.3), class("sack").pieces, &DebrisParams::default());
     assert_eq!(pieces.len(), 5);
     assert_disjoint(&pieces);
 }
@@ -86,29 +87,29 @@ fn sack_keeps_whole_faces() {
 #[test]
 fn masses_are_density_times_volume() {
     let p = DebrisParams::default();
-    for (class, density) in [(C::Crate, 500.0), (C::Barrel, 500.0), (C::Urn, 2000.0), (C::Glass, 2500.0), (C::Sack, 300.0)] {
-        for q in shell_pieces(Vec3::new(0.4, 0.5, 0.3), class, &p) {
+    for (name, density) in [("crate", 500.0), ("barrel", 500.0), ("urn", 2000.0), ("glass", 2500.0), ("sack", 300.0)] {
+        for q in shell_pieces(Vec3::new(0.4, 0.5, 0.3), class(name).pieces, &p) {
             let volume = 8.0 * q.half.x * q.half.y * q.half.z;
-            assert!((q.mass - density * volume).abs() <= 1e-4 * q.mass.max(1.0), "{class:?} {q:?}");
+            assert!((q.mass - density * volume).abs() <= 1e-4 * q.mass.max(1.0), "{name} {q:?}");
         }
     }
     // A tuned density reaches its material only.
     let heavy = DebrisParams { clay: crate::tunables::ShellMaterial { density_kg_m3: 4000.0, ..p.clay }, ..p };
-    let (a, b) = (shell_pieces(Vec3::splat(0.2), C::Urn, &p), shell_pieces(Vec3::splat(0.2), C::Urn, &heavy));
+    let (a, b) = (shell_pieces(Vec3::splat(0.2), class("urn").pieces, &p), shell_pieces(Vec3::splat(0.2), class("urn").pieces, &heavy));
     assert!((b[0].mass - 2.0 * a[0].mass).abs() < 1e-4, "{a:?} {b:?}");
-    assert_eq!(shell_pieces(Vec3::splat(0.2), C::Crate, &p), shell_pieces(Vec3::splat(0.2), C::Crate, &heavy));
+    assert_eq!(shell_pieces(Vec3::splat(0.2), class("crate").pieces, &p), shell_pieces(Vec3::splat(0.2), class("crate").pieces, &heavy));
 }
 
 #[test]
 fn same_input_same_output_and_set_names() {
     let p = DebrisParams::default();
-    for class in [C::Crate, C::Barrel, C::Urn, C::Sack, C::Pottery, C::Glass] {
+    for name in ["crate", "barrel", "urn", "sack", "pottery", "glass"] {
         let half = Vec3::new(0.35, 0.45, 0.25);
-        assert_eq!(shell_pieces(half, class, &p), shell_pieces(half, class, &p), "{class:?}");
-        assert!(shell_pieces(half, class, &p).len() <= p.pieces_max as usize, "{class:?}");
+        assert_eq!(shell_pieces(half, class(name).pieces, &p), shell_pieces(half, class(name).pieces, &p), "{name}");
+        assert!(shell_pieces(half, class(name).pieces, &p).len() <= p.pieces_max as usize, "{name}");
     }
     assert_eq!(debris_set(&RecordId::new("Contain_Crate_01")), RecordId::new("mw_debris:contain_crate_01"));
-    let d = destructible_def(&RecordId::new("contain_crate_01"), Breakable { class: C::Crate, spills: true }, &BreakParams::default())
+    let d = destructible_def(&RecordId::new("contain_crate_01"), &Breakable { class: class("crate"), spills: true }, &BreakParams::default())
         .expect("a def");
     assert_eq!(d.stages[0].debris.as_slice(), &[RecordId::new("mw_debris:contain_crate_01")]);
 }

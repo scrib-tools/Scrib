@@ -142,6 +142,8 @@ mod tests_held;
 #[cfg(test)]
 mod tests_hearing_reach;
 #[cfg(test)]
+mod tests_idle;
+#[cfg(test)]
 mod tests_input;
 #[cfg(test)]
 mod tests_light;
@@ -168,6 +170,7 @@ use mw_player_bevy::{Focus, UsePresses};
 use sf_bake::{Manifest, Store};
 use sf_interaction::InteractableDef;
 use sf_interaction_bevy::{
+    FurnitureRested, PendingUses,
     DestroySystems, DoorSystems, InteractionCommits, InteractionDataChanged, InteractionPlugin, InteractionSystems, LightSystems,
 };
 use sf_physics_bevy::PhysicsSystems;
@@ -235,6 +238,20 @@ pub fn add(app: &mut App, store: &Store, manifest: &Manifest) {
     add_with_defs(app, load_defs(store, manifest));
 }
 
+/// What this frame's cells brought into the index, one line per cell and kind.
+fn log_indexed(bash: Option<ResMut<bash::BashLog>>, furniture: ResMut<index::IndexLog>, doors: ResMut<door::SwingDoorLog>, lights: ResMut<light::LightLog>) {
+    bash::log_indexed(bash);
+    index::log_indexed(furniture);
+    door::log_indexed(doors);
+    light::log_indexed(lights);
+}
+
+/// Somebody's use waits for the gates (`ActivationSystems::Gates`).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn uses_wait(pending: Res<PendingUses>) -> bool {
+    !pending.uses().is_empty()
+}
+
 /// Adds the interaction shell with `defs` (module docs). Needs `sf_script_bevy::ScriptsPlugin`
 /// (the scripts answer every activation) and, for the player parts, `mw_player_bevy::add`.
 pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
@@ -245,7 +262,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     let sit = app.add_tunable(&mw_interaction::tunables::SIT).id();
     let snuff = app.add_tunable(&mw_interaction::tunables::SNUFF).id();
     let bash = app.add_tunable(&mw_interaction::tunables::BASH).id();
-    app.insert_resource(BashSwitch(bash)).add_systems(Update, bash::log_indexed);
+    app.insert_resource(BashSwitch(bash));
     breakable::bind_settings(app);
     app.add_systems(FixedUpdate, breakable::sync_rules.run_if(resource_changed::<BreakSettings>).before(DestroySystems::Damage))
         .add_systems(FixedUpdate, breakable::save_rest.after(DestroySystems::Damage));
@@ -263,7 +280,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .init_resource::<light::DarkMaterials>()
         .add_observer(light::forget_anchor)
         .add_systems(PostStartup, light::hook_spawners)
-        .add_systems(Update, (light::sync_snuff.run_if(tunable_changed(snuff)), light::log_indexed))
+        .add_systems(Update, light::sync_snuff.run_if(tunable_changed(snuff)))
         .add_systems(Update, (light::follow_changes, light::apply_anchors).chain().after(LightSystems))
         .init_resource::<ResidentFurniture>()
         .init_resource::<index::IndexLog>()
@@ -279,8 +296,8 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
         .add_systems(RunFixedMainLoop, input::latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
         .add_systems(FixedUpdate, input::list_open.after(InteractionSystems::Focus))
         .add_systems(PostStartup, (index::hook_spawners, door::hook_spawners))
-        .add_systems(FixedUpdate, index::follow_rested.after(sf_interaction_bevy::FurnitureSystems::Rest))
-        .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), index::log_indexed, door::log_indexed, input::player_user))
+        .add_systems(FixedUpdate, index::follow_rested.after(sf_interaction_bevy::FurnitureSystems::Rest).run_if(on_message::<FurnitureRested>))
+        .add_systems(Update, (index::sync_sit.run_if(tunable_changed(sit)), log_indexed, input::player_user))
         .add_message::<sf_physics_bevy::CarryInput>()
         .add_systems(Update, carry::hide_focus.in_set(FocusUpdate).after(mw_player_bevy::FocusRay).before(input::prompt))
         .add_systems(Update, input::prompt.in_set(FocusUpdate).after(mw_player_bevy::FocusRay))

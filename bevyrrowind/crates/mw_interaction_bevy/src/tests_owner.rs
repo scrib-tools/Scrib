@@ -13,7 +13,7 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, Quat, Vec3};
 use mw_interaction::owner::{OwnerCounts, change_owner};
 use mw_interaction::breakable::kind;
-use mw_interaction::{BreakClass, Breakable};
+use mw_interaction::Breakable;
 use sf_interaction::{CHANGE_DESTROYED, CHANGE_OPENED, CHANGE_SNUFFED, ChangeOwner, TagId, VERB_OPEN};
 use sf_interaction_bevy::{
     ChangeOwners, Destroyed, InteractionTick, LightChanged, PropDamage, UseApproved, WorldChangeSystems, WorldChanged,
@@ -32,6 +32,13 @@ use crate::owner::insert_records;
 use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::{door, residency as door_residency, ws};
 use crate::BreakablesTable;
+
+/// A class of the shipped records.
+fn class(name: &str) -> Arc<mw_interaction::BreakClass> {
+    let (classes, issues) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    assert!(issues.is_empty(), "{issues:?}");
+    classes.get(name).cloned().expect("a shipped class")
+}
 
 const FILE: &str = "test";
 const NPC: u32 = 1;
@@ -102,7 +109,7 @@ fn furniture_residency(app: &mut App, placement: &IndexedPlacement) {
 fn owned_refs_own_their_changes_also_after_their_cell_unloaded() {
     let mut app = app();
     app.init_resource::<KinematicPlacements>().init_resource::<WorldOverlay>().init_resource::<Seen>();
-    let table = BTreeMap::from([(RecordId::new(CRATE_BASE), Breakable { class: BreakClass::Crate, spills: true })]);
+    let table = BTreeMap::from([(RecordId::new(CRATE_BASE), Breakable { class: class("crate"), spills: true })]);
     app.insert_resource(BreakablesTable(Arc::new(table)));
     app.add_systems(FixedUpdate, see.after(WorldChangeSystems));
 

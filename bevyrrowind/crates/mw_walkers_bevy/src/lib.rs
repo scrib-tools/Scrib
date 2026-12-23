@@ -62,6 +62,7 @@ pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod mannerism;
+mod mesh_memo;
 pub mod moves;
 pub mod nav;
 pub mod noise_emitters;

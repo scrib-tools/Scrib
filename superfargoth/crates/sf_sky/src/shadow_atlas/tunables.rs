@@ -197,6 +197,13 @@ pub const SLOPE_BIAS_MAX_TEXELS: Def<f32> = def!(float "shadow.lamp.bias.slope_m
     .help("Largest slope term of the lamp shadow bias, in texels of the tile (grazing receivers)")
     .group(Group::Shadows);
 
+/// `shadow.lamp.atlas.merge_passes`: the lamp shadow faces redrawn in a frame share one render pass
+/// per atlas texture (off: a compute and a render pass per face). Same picture either way.
+pub const MERGE_PASSES: Def<bool> = def!(bool "shadow.lamp.atlas.merge_passes" = true)
+    .help("Lamp shadow faces redrawn in one frame share one render pass per atlas (off: one each). Same picture")
+    .source(Source::Measured("2026-12-23 Balmora walk, Medium: worst encode of a frame 7.5 -> 2.3 ms; docs/ledger/perf.md"))
+    .group(Group::Shadows);
+
 /// `shadow.lamp.fixture_out`: a lamp's own model (its cage, candle, torch head) is left out of
 /// its own shadow and the near plane comes down to `shadow.lamp.near_m`; the light keeps its depth
 /// bias in meters (BG-79: the spawn near plane, 0.25 m, erased every caster that close). Also on
@@ -243,10 +250,12 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SLOPE_BIAS_MAX_TEXELS,
     &NEAR_M,
     &FIXTURE_OUT,
+    &MERGE_PASSES,
 ];
 
 /// Shadow atlas policy configuration (one field per tunable except [`ENABLED`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "independent switches, one field per tunable")]
 pub struct ShadowAtlasConfig {
     /// Requested side length of the static shadow atlas in pixels.
     pub static_size_px: u32,
@@ -290,6 +299,8 @@ pub struct ShadowAtlasConfig {
     pub near_m: f32,
     /// The lamp's own model out of its shadow, [`Self::near_m`] (also on under `texel_bias`).
     pub fixture_out: bool,
+    /// Faces redrawn in one frame share a pass per atlas.
+    pub merge_passes: bool,
 }
 
 impl Default for ShadowAtlasConfig {
@@ -317,6 +328,7 @@ impl Default for ShadowAtlasConfig {
             slope_bias_max_texels: SLOPE_BIAS_MAX_TEXELS.default_value(),
             near_m: NEAR_M.default_value(),
             fixture_out: FIXTURE_OUT.default_value(),
+            merge_passes: MERGE_PASSES.default_value(),
         }
     }
 }
@@ -346,6 +358,7 @@ impl ShadowAtlasConfig {
             slope_bias_max_texels: t.read(t.id_of(&SLOPE_BIAS_MAX_TEXELS)?),
             near_m: t.read(t.id_of(&NEAR_M)?),
             fixture_out: t.read(t.id_of(&FIXTURE_OUT)?),
+            merge_passes: t.read(t.id_of(&MERGE_PASSES)?),
         })
     }
 

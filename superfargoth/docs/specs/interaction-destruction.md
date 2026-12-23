@@ -124,6 +124,18 @@ adapter fills: `(kind, material) -> factor`, default 1; the framework never name
 amounts. Dropped: unknown placement, `gone`, factor <= 0, and every kind but `DAMAGE_SCRIPT` (`TagId::of("script")`)
 on an `ignore_external` def (Bethesda's flag: only a quest breaks it).
 
+**Whose the spill is (C14), as built.** A spilled piece belongs to whom the container belonged: the host tells the pieces, crime gives each the
+container's ownership (`ObjectLaws::pass_on`, saved as a change without a base). What a player put in is not told.
+
+**Blows (C14), as built.** `sf_interaction_bevy` `blow.rs` (`physics`): a `Blow { id, amount, kind, culprit, rays, radius, way }` on
+every tick a weapon can hit; each ray is a sphere cast, the first body stops it; one `PropDamage` per `BlowId` and object, and a
+`BlowLanded` (point, normal, material) for its look and sound (the host's: a record per material name in `sf.fx.surface` and
+`sf.audio.impact`; where the swing's wall ray meets the same fixed body, the object's effect stands alone). `BlowWay::Swing` also meets what stands low under the way: at most
+`interact.blow.low_m` (m, 0-3, `Guess` 1.6, 0 = off) below it, within its reach, nothing between it and the hilt (a level swing at
+1.25 m passes 0.45 m over a 0.8 m crate). `BlowWay::Flight` (for what flies) is spent on the first object: the host writes one from tick to tick
+over the whole flight, for a flight passes light loose things and only its end is a hit in combat. Written by who knows the weapon, from combat's `BladeSwept`
+(`sf_combat_bevy` `swing_path.rs`). Person hits are untouched. Only registered destructibles (a swing at a locked door is no bash).
+
 **Order** (`FixedUpdate`, host, `DestroySystems::{Damage, Release}` chained after `InteractionSystems::Apply`):
 
 1. **Damage**: the tick's `PropDamage`s sorted by a total key (placement, then kind, culprit, `amount`, `point` and
@@ -191,8 +203,8 @@ sf_interaction_bevy --features physics`, all plain ones in group [1]). Every cli
 - **Cap**: at most `interact.debris.awake_max` pieces alive in the client's active space; spawning past it starts the
   fade of the oldest first (the newest break is where the player looks), never refuses a break.
 - **Fade**: a piece starts fading when `PhysicsWorld::is_sleeping` or `interact.debris.fade_s` after spawn, whichever
-  first, leaves the simulation (its body removed: the cap bounds bodies, BG-142), then scales to zero where it stopped
-  over `interact.debris.shrink_s` and despawns.
+  first, leaves the simulation (its body removed: the cap bounds bodies, BG-142), then sinks where it stopped by its
+  own height over `interact.debris.sink_s`, its size kept, and despawns.
 
 **Reuse check.** Bevy 0.20: buffered `Message`s (send order, readable from `FixedUpdate`, several readers) carry
 every step, as `IndexChange` and `LightChanged` do; observers and `EntityEvent` need a target entity, and a static
@@ -212,7 +224,7 @@ the variant is our stage swap, the groups our tier 2 clusters (IN12); their brea
 (U: API summary via search, page not read in full)
 [3] https://docs.sollumz.org/documentation/fragments.yft (modding docs; U: search summary, page not read in full)
 
-**Tunables added**: `interact.debris.shrink_s` (s, 0.5, 0.1-3, Guess; Industry: Chaos scale on removal [2];
+**Tunables added**: `interact.debris.sink_s` (s, 0.5, 0.1-3, Guess; Chaos scales on removal [2], the owner wants the size kept, BG-155;
 Presentation), declared by IN1c with `awake_max` and `fade_s` (already in interaction.md's table).
 
 **Tests.** IN1b: core `break_seed` exact (fixed values, differs per stage and tick); headless exact: one hit crosses
@@ -283,6 +295,10 @@ velocity -> an awake body with that velocity; no blob -> asleep (unchanged); the
    reference at once, as blob v2). Live: `spawn_when_ready` into the item's cell.
 4. Take (`apply_takes`): a loose item with a `mw.loose` blob gives its count and health attr instead of `RefCounts` and
    empty attrs; the overlay forgets the blob with the spawned placement (`PlacementOverlay::remove`).
+
+**What the player would miss is kept** (C14, 2026-12-23): no piece of it is lost at step 2 and its placement has no reset stamp, as
+the player's own drops. That is what a player put in (by item and container, saved), what the content names (scripts, a dialogue
+line's item condition, the item's own script; money excepted), a record made in play, a stack with a property of its own.
 
 Tunables (adapter, `mw.rules.interaction.break_spill_*`, all Guess, set from the owner's "a vaporised crate leaves
 little"): `loss_knee` (ratio, 0.5, 0-4: an ordinary smash loses nothing), `loss_span` (ratio, 2.0, 0.1-8), `loss_max`
@@ -620,7 +636,7 @@ seeds), shell `tests_destroy.rs` (8).
 { shape, local, mass }`), `DebrisPiece` + `DebrisFading`, `DebrisSystems::{Fade, Spawn}` after `Release` and
 `PhysicsSystems::Step`, run only with `Physics` + `PhysicsFocus`. Launch = `set_velocity` (exact speed whatever the mass
 clamp) away from the hit along `dir`, `interact.debris.{speed_mps, spread}` (new, Guess) jitter from
-`splitmix64(seed ^ rank)`. Cap counts pieces not fading (a shrinking piece keeps its body for `shrink_s`); a tick past
+`splitmix64(seed ^ rank)`. Cap counts pieces not fading (a fading piece has no body, IN44b); a tick past
 the cap keeps its newest pieces. Pieces carry `CellCoord` + `Transform` (physics write-back); the game's sets and mesh
 hook are not built yet, so the game shows no debris. Tests `tests_debris.rs` (4 headless).
 

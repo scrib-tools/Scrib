@@ -33,16 +33,17 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
+use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_effects::{MwEffectGmst, MwEffects, MwModernEffectRules};
 use mw_game_core::player::PlayerCharacter;
 use sf_character_bevy::CharacterPlacement;
 use sf_effects_bevy::sf_effects::{
-    EffectCtx, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectsSave, GameMinutes,
-    SourceDef, SourceTable,
+    EffectCtx, EffectDef, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectTable, EffectsSave,
+    GameMinutes, Limits, MagicTables, SourceDef, SourceTable, refuse_rings,
 };
 use sf_effects_bevy::{
     EffectClock, EffectIds, EffectRulesRes, EffectSystems, EffectTableRes, Effects, LoadTables,
-    SfEffectsPlugin, SourceTableRes, stat_commands,
+    SfEffectsPlugin, SourceTableRes, WordLimits, stat_commands,
 };
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
@@ -51,6 +52,7 @@ use sf_world::PlacementOverlay;
 use tes3::esp::Spell;
 
 use crate::dialogue::Rpg;
+use crate::stats::MwStats;
 
 /// Owner name of the per-placement effects blob (`PlacementOverlay::set_state`): a postcard
 /// [`EffectsSave`].
@@ -68,10 +70,17 @@ pub struct MwEffectsRes(pub Arc<MwEffects>);
 #[derive(Resource, Clone, Copy)]
 pub struct MwEffectGmstRes(pub MwEffectGmst);
 
-/// The sources of the content's own spells, as the game started with them. [`SourceTableRes`] is these and the spells made
-/// in play ([`show_made_spells`]).
+/// What [`SourceTableRes`] is made of: the content's own spells, those made of words ([`read_words`]), and the ones made in
+/// play ([`show_made_spells`]).
 #[derive(Resource)]
-struct ContentSources(Arc<SourceTable>);
+struct ContentSources {
+    own: Arc<SourceTable>,
+    /// `own` and the spells made of words.
+    all: Arc<SourceTable>,
+    made: Vec<SourceDef>,
+    /// What the words were read from last.
+    words: Option<(Limits, MagicTables)>,
+}
 
 /// Re-registered modifiers: `(owner, op, cause)`.
 pub type Modifiers = Vec<(StatOwner, StatOp, Cause)>;
@@ -109,7 +118,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
     crate::worn::add(app, db, &fx, gmst);
     let sources = Arc::new(sources);
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
-        .insert_resource(ContentSources(sources.clone()))
+        .insert_resource(ContentSources { own: sources.clone(), all: sources.clone(), made: Vec::new(), words: None })
         .insert_resource(SourceTableRes(sources))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
         .insert_resource(MwEffectGmstRes(gmst))
@@ -117,32 +126,58 @@ pub fn add(app: &mut App, db: &RecordDb) {
             &MwModernEffectRules::default(),
         ))))
         .add_systems(FixedUpdate, feed_clock.after(sf_sky_bevy::SkySystems::Clock).before(EffectSystems::Commands));
+    app.add_systems(PreUpdate, read_words.run_if(words_changed));
+    read_words(app.world_mut());
     crate::cast::add(app);
 }
 
-/// The spells made in play are `made` from now on, and no others: each a source under its record's id (the record's own `id`
-/// is empty, `created.rs`), ahead of a content spell of the same id. Built whole each time, so that a load leaves none of
-/// the last game's behind. Called by [`crate::created`] as it hands out the records: on a load that is before the
-/// characters, whose book drops a spell the table lacks (`sf_effects::save`).
-pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
-    let (Some(content), Some(fx), Some(gmst)) =
-        (world.get_resource::<ContentSources>(), world.get_resource::<MwEffectsRes>(), world.get_resource::<MwEffectGmstRes>())
+fn words_changed(content: Res<ContentSources>, limits: Res<WordLimits>, live: Option<Res<LiveRecords>>) -> bool {
+    content.words.as_ref().is_none_or(|(was, _)| *was != limits.0) || live.is_some_and(|l| l.is_changed())
+}
+
+/// The effects and spells of the text files (`sf.effects.*`) join the content's own tables, at the start and again when
+/// the records or the limits of a sentence change. What the content has already keeps its name.
+fn read_words(world: &mut World) {
+    let live = world.get_resource::<LiveRecords>().map(|l| l.0.clone());
+    let Some(db) = live.or_else(|| world.get_resource::<MwStats>().map(|s| s.db.clone())) else { return };
+    let (Some(stats), Some(fx)) = (world.get_resource::<StatTableRes>().map(|t| t.0.clone()), world.get_resource::<MwEffectsRes>().map(|f| f.0.clone()))
     else {
         return;
     };
-    let sources = if made.is_empty() {
-        content.0.clone()
-    } else {
-        let mut defs: Vec<SourceDef> = content.0.defs().iter().filter(|d| made.iter().all(|(id, _)| *id != d.id)).cloned().collect();
-        for (id, spell) in made {
-            let (mut source, notes) = mw_effects::map_spell(&fx.0, &gmst.0, spell);
-            if !notes.is_empty() {
-                warn!("the spell {id} made in play lost something to the content: {notes:?}");
-            }
-            source.id = id.clone();
-            defs.push(source.source_def(&fx.0));
+    let limits = world.resource::<WordLimits>().0;
+    let Some(mut content) = world.get_resource_mut::<ContentSources>() else { return };
+    let (mut magic, mut issues) = MagicTables::build(&db, &stats, &limits);
+    let own = content.own.clone();
+    issues.extend(magic.refuse_taken(&db, |key| fx.table().get(key).is_some(), |id| own.get(id).is_some()));
+    let same = content.words.as_ref().map_or(magic == MagicTables::default(), |(_, was)| *was == magic);
+    let defs: Vec<EffectDef> = fx.table().defs().map(|(_, d)| d.clone()).chain(magic.effects.iter().cloned()).collect();
+    let mut all: Vec<SourceDef> = own.defs().iter().chain(&magic.sources).cloned().collect();
+    issues.extend(refuse_rings(&mut all));
+    for issue in &issues {
+        warn!("magic: {}: {issue}", if issue.by.is_empty() { "content" } else { &issue.by });
+    }
+    content.words = Some((limits, magic));
+    if same {
+        return;
+    }
+    match (SourceTable::new(all), EffectTable::new(defs)) {
+        (Ok(sources), Ok(effects)) => {
+            content.all = Arc::new(sources);
+            world.insert_resource(EffectTableRes(Arc::new(effects)));
+            show_sources(world);
         }
-        match SourceTable::new(defs) {
+        (sources, effects) => error!("magic: the words are left out: {:?} {:?}", sources.err(), effects.err()),
+    }
+}
+
+/// [`SourceTableRes`] from [`ContentSources`]: a spell made in play stands ahead of a content one of the same id.
+fn show_sources(world: &mut World) {
+    let Some(content) = world.get_resource::<ContentSources>() else { return };
+    let sources = if content.made.is_empty() {
+        content.all.clone()
+    } else {
+        let theirs = content.all.defs().iter().filter(|d| content.made.iter().all(|m| m.id != d.id));
+        match SourceTable::new(theirs.chain(&content.made).cloned().collect()) {
             Ok(table) => Arc::new(table),
             Err(e) => {
                 error!("the spells made in play are no sources: {e:?}");
@@ -153,6 +188,26 @@ pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
     if world.get_resource::<SourceTableRes>().is_none_or(|now| !Arc::ptr_eq(&now.0, &sources)) {
         world.insert_resource(SourceTableRes(sources));
     }
+}
+
+/// The spells made in play are `made` from now on, and no others: each a source under its record's id (the record's own `id`
+/// is empty, `created.rs`), ahead of a content spell of the same id. Built whole each time, so that a load leaves none of
+/// the last game's behind. Called by [`crate::created`] as it hands out the records: on a load that is before the
+/// characters, whose book drops a spell the table lacks (`sf_effects::save`).
+pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
+    let (Some(fx), Some(gmst)) = (world.get_resource::<MwEffectsRes>(), world.get_resource::<MwEffectGmstRes>()) else { return };
+    let mut defs = Vec::new();
+    for (id, spell) in made {
+        let (mut source, notes) = mw_effects::map_spell(&fx.0, &gmst.0, spell);
+        if !notes.is_empty() {
+            warn!("the spell {id} made in play lost something to the content: {notes:?}");
+        }
+        source.id = id.clone();
+        defs.push(source.source_def(&fx.0));
+    }
+    let Some(mut content) = world.get_resource_mut::<ContentSources>() else { return };
+    content.made = defs;
+    show_sources(world);
 }
 
 /// `EffectClock` = the game clock in whole minutes (see the module docs).
@@ -522,6 +577,20 @@ pub mod test_records {
     /// ([`NPC_SPELL`]) a new player does not learn, and [`NPC`].
     pub fn spell_db(creatures: &[(&str, u32)]) -> Arc<RecordDb> {
         build(creatures, true)
+    }
+
+    /// [`spell_db`] with a rat, the shipped words and spells, how a bolt flies, and `more` files after them.
+    pub fn words_db(more: &[&str]) -> Arc<RecordDb> {
+        let mut shared = build(&[("rat", 200)], true);
+        let db = Arc::get_mut(&mut shared).expect("not shared yet");
+        sf_effects_bevy::sf_effects::register_kinds(db).expect("the magic kinds register");
+        let shipped = mw_base::GAME.text("records/magic_words.ron");
+        for (n, file) in std::iter::once(&*shipped).chain(more.iter().copied()).enumerate() {
+            let src = db.add_source(format!("words-{n}"), &[]);
+            let outcome = sf_records::apply_record_file(db, src, file, sf_records::RecordFormat::Ron).expect("the file reads");
+            assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        }
+        shared
     }
 
     /// [`spell_db`] plus the shipped groups of the magic window and `more`.

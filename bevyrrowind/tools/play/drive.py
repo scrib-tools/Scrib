@@ -92,10 +92,19 @@ def shot(name):
     time.sleep(1)
 
 
+class Failed(Exception):
+    """A failed step of a run that goes on (`KEEP_GOING`)."""
+
+
+KEEP_GOING = []  # not empty: a failed step raises `Failed` and the game stays open
+
+
 def step(what, ok, info='', stop_on_fail=True):
     """Prints PASS or FAIL. A fail takes a picture, prints the texts on screen and ends the run with exit code 1."""
     print(time.strftime('%T'), 'PASS' if ok else 'FAIL', what, info, flush=True)
     if not ok:
+        if stop_on_fail and KEEP_GOING:
+            raise Failed(what)
         shot('fail')
         print(words()[:40], flush=True)
         if stop_on_fail:

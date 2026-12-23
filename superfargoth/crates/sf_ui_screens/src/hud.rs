@@ -390,6 +390,11 @@ pub fn heading_label(degrees: f32) -> String {
     format!("{} {:03.0}", POINTS[point], d.floor())
 }
 
+/// Run condition: a HUD is new, or its parts were made anew (`HudParts::fill_again`).
+pub(crate) fn to_fill(huds: Query<&HudParts>) -> bool {
+    huds.iter().any(|hud| hud.shown.is_none() || hud.marks_shown.is_none())
+}
+
 /// [`HudView`] (and the prompt glyph's device, pad family and keymap) → the HUD's nodes, only
 /// when something changed.
 #[allow(clippy::too_many_arguments)]

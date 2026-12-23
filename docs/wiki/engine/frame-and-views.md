@@ -88,7 +88,9 @@ and `BEVYRROWIND_NO_GPU_TIMERS=1` (bench without `RenderDiagnosticsPlugin`: ever
 switches (diagnostics and process wiring, read once at startup), not tunables (tunables T4).
 
 Tunables (T5a): `render.upscaling` (`off|taa|auto|native|dlaa|quality|balanced|performance|ultra-performance`; `--dlss` at
-`CommandLine`, alias `BEVYRROWIND_DLSS`; F4 sets it at the console layer) into `UpscalingSetting`; `render.bloom` and
+`CommandLine`, alias `BEVYRROWIND_DLSS`; F4 sets it at the console layer) into `UpscalingSetting`; `render.dlss.model`
+(`default|e|f|j|k|l|m`: which DLSS network runs, NVIDIA's own pick per mode by default; rebuilds the context live) into
+`DlssModel`; `render.bloom` and
 `render.bloom.intensity` (`--off bloom`) on `ViewQualityCamera` views. Prepasses and MSAA follow their consumers live
 (`sf_sky_bevy/src/quality.rs` `prepasses_follow_consumers`): depth + motion vectors for contact shadows, GTAO or a temporal
 resolve, normals for GTAO, MSAA off under GTAO or TAA/DLSS, else the view's `ViewPrepassBase` (`--prepass`); skipped on the
@@ -99,7 +101,7 @@ Schedule executors (perf pass 2026-12-06): `app.executor.single.{pre_update,upda
 (`sf_app_bevy/src/executors.rs`, added in `mw_exterior_bevy/src/exterior.rs` after `phase::add`). Headless: 384 small systems
 cost 0.52 us each under the multithreaded executor, 0.05 single-threaded (`measure_small_system_schedules`).
 
-Render-thread fixes (perf render pass 2026-12-06): particles upload only the span their emitters wrote this frame (`mw_assets::particles::ParticleUpload`; the `ShaderBuffer` asset carries the whole buffer only when it grows); GPU light clustering keeps each view's buffers across frames (vendored `bevy_pbr` `cluster/gpu.rs`, live `render.cluster.keep_gpu_buffers`, off = stock). Render-app trace slicing: `bevyrrowind/tools/trace_render.py` (hand-off per frame, Render sets by the stage marks).
+Render-thread fixes (perf render pass 2026-12-06): particles upload only the runs their emitters wrote this frame, runs less than `mw.particles.upload_gap` particles apart joined (`mw_assets::particles::ParticleUpload`; the `ShaderBuffer` asset carries the whole buffer only when it grows); GPU light clustering keeps each view's buffers across frames (vendored `bevy_pbr` `cluster/gpu.rs`, live `render.cluster.keep_gpu_buffers`, off = stock). Render-app trace slicing: `bevyrrowind/tools/trace_render.py` (hand-off per frame, Render sets by the stage marks).
 
 ## Known limits
 

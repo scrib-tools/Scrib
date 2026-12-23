@@ -180,6 +180,11 @@ impl ReaderState {
             .map_or(0, |p| p.view_count(self.page_view))
     }
 
+    /// The scrolled node (scroll layout).
+    pub fn viewport(&self) -> Option<Entity> {
+        self.chrome.as_ref()?.viewport
+    }
+
     pub fn page_view(&self) -> PageView {
         self.page_view
     }

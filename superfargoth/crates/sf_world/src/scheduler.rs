@@ -1110,6 +1110,24 @@ impl Scheduler {
         self.products.get_mut(&id).is_some_and(|p| p.fetched(tile, attach))
     }
 
+    /// What `tile` was waiting for exists now: a held tile joins the attach queue, as if its fetch had
+    /// just found it. False when it isn't held (dropped meanwhile).
+    pub fn product_late(&mut self, id: ProductId, tile: &ProductTile) -> bool {
+        self.products.get_mut(&id).is_some_and(|p| p.late(tile))
+    }
+
+    /// How urgent `tile` was in its worldspace's last plan: the class of the anchor nearest to it (0 gameplay, 1 door
+    /// prefetch, 3 a worldspace just left) and its distance in meters. Order by it, the smallest first.
+    pub fn product_rank(&self, id: ProductId, tile: &ProductTile) -> Option<(u8, f32)> {
+        self.products.get(&id).and_then(|p| p.rank(tile))
+    }
+
+    /// Changes whenever product `id` was planned again in any worldspace (an anchor in another tile), so only then can a
+    /// [`Self::product_rank`] have changed.
+    pub fn product_plans(&self, id: ProductId) -> u64 {
+        self.products.get(&id).map_or(0, GridProduct::plans)
+    }
+
     /// Runs product `id`'s attaches ([`Stage::Activate`]) or detaches ([`Stage::Deactivate`]) in
     /// what is left of that stage's budget this frame, with [`Scheduler::run_stage`]'s rule (an
     /// item starts only while the frame's usage is under the limit), except that one item always

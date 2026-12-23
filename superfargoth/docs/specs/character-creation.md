@@ -89,6 +89,7 @@ A column of the screen shows the body of the picks, in New Game and over a runni
 - **Framing** is data: `inv.framing` rows with the slot `chargen_<step id>`, else `chargen` (whole body). Shipped: `head` and `hair`
   frame the head. Their numbers are guesses until seen.
 - **Clothes:** the `player` record's own in New Game (what a new game wears), the worn ones over a running game; empty hands.
+  Never what fills or hides the head or hair slot (a helmet, a hood): those are being picked. The living body keeps it on.
 - **Over a running game** the living body no longer follows the picks, only the figure does: nothing to put back on leaving.
   (decided by the agents, owner to confirm: one picture in both cases, and the living body was mostly behind the window)
 - **Not built:** turning the body by drag (the inventory has no such mechanism), the graph's idle gestures, blinking.

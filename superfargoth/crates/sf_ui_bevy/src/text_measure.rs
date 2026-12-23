@@ -27,12 +27,14 @@ use bevy_text::{
     TextFont, TextPipeline, TextSpan,
 };
 use bevy_ui::widget::Text;
-use bevy_ui::{ComputedUiRenderTargetInfo, Display, Node};
+use bevy_ui::{ComputedUiRenderTargetInfo, Display, Node, UiScale};
 use parley::PositionedLayoutItem;
 use sf_ui::{
     Align, ImageRef, Inline, LineMetrics, OBJECT_REPLACEMENT, Paragraph, RunStyle, Size,
     TextMeasure,
 };
+
+use crate::text_size::missed_by_ui_scale;
 
 /// Line breaking for documents: at word boundaries, inside a word only when
 /// it is longer than the line (CSS `overflow-wrap: anywhere`), so long words
@@ -126,6 +128,7 @@ pub fn spawn_sheet_probe(commands: &mut Commands, body: Entity) {
 pub struct SheetFonts<'w, 's> {
     probes: Query<'w, 's, (&'static SheetProbe, &'static ComputedUiRenderTargetInfo)>,
     fonts: Query<'w, 's, &'static TextFont>,
+    scale: Option<Res<'w, UiScale>>,
 }
 
 impl SheetFonts<'_, '_> {
@@ -133,9 +136,10 @@ impl SheetFonts<'_, '_> {
     pub fn of(&self, body: Entity) -> SheetFont {
         let Ok((probe, target)) = self.probes.get(body) else { return SheetFont::default() };
         let Ok([a, b]) = self.fonts.get_many(probe.0) else { return SheetFont::default() };
+        let interface = missed_by_ui_scale(a.font_size, self.scale.as_ref().map_or(1.0, |s| s.0));
         SheetFont {
             font: (a.font == b.font).then(|| a.font.clone()),
-            size: (a.font_size == b.font_size).then(|| a.font_size.eval(target.logical_size(), RemSize::default())),
+            size: (a.font_size == b.font_size).then(|| a.font_size.eval(target.logical_size(), RemSize::default()) * interface),
             weight: (a.weight == b.weight).then_some(a.weight),
             style: (a.style == b.style).then_some(a.style),
         }

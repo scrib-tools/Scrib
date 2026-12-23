@@ -195,7 +195,7 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
         })
         .expect("a prop role the cup's class fills");
     // BG-218: no breakable class, so a drop (the put-down lets go above the floor, BG-215) never breaks it.
-    assert_eq!(mw_interaction::breakable::class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
+    assert_eq!(mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]).0.class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
     let sf_level::Shape::Box { size } = table.shape else { panic!("the table is a box") };
     assert!((table.at.y + size.y - 0.8).abs() < 1e-4, "table top at 0.80 m");
@@ -271,7 +271,7 @@ fn assert_walks(level: &Level, walks: &[(&str, Vec3, Vec3)]) {
     let ws = crate::level::worldspace(&level.name);
     let dir = tempfile::tempdir().unwrap();
     let nav = crate::level::nav::build(level, &[], &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
-    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
+    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::base_classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let at = |v: Vec3| Location::new(ws.clone(), WorldPos::from_f64(v.as_dvec3()));
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);

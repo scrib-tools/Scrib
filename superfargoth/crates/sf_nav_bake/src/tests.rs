@@ -16,21 +16,21 @@ use sf_bake::{BakeError, Baker, Digest, Inputs, ProductKey, RunCx, StepStats, St
 use sf_coords::WorldPos;
 use sf_nav::{
     AgentClass, AgentClassId, AreaDef, AreaId, AreaTable, AreaVolume, BakedTile, BuildConfig,
-    CoarseGraph, CoarseNodeKind, DoorApproach, MAX_CLASSES, NavBackend, NavDoorId, NavLinks,
+    DoorApproach, MAX_CLASSES, NavBackend, NavDoorId, NavLinks,
     PolyFlags, TileInput,
 };
 use sf_nav_recast::{BAKE_TAG, RecastBackend, RecastConfig};
 use sf_world::{Location, WorldspaceId};
 
 use crate::{
-    COARSE, DoorVolume, NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds,
-    NavTileSource, TILES, coarse_subject, parse_tile_subject, tile_subject,
+    DoorVolume, NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds,
+    NavTileSource, TILES, parse_tile_subject, tile_subject,
 };
 
-const GROUND: AreaId = AreaId(1);
+pub(crate) const GROUND: AreaId = AreaId(1);
 const DOOR: AreaId = AreaId(2);
 const BUCKET: f32 = 10.0;
-const HUMANOID: AgentClassId = AgentClassId(0);
+pub(crate) const HUMANOID: AgentClassId = AgentClassId(0);
 const LARGE: AgentClassId = AgentClassId(1);
 
 // ---- host inputs: an in-memory file system ----
@@ -173,7 +173,7 @@ struct TownSource {
     extent: Vec2,
 }
 
-fn push_quad(input: &mut TileInput, min: Vec2, max: Vec2, y: f32) {
+pub(crate) fn push_quad(input: &mut TileInput, min: Vec2, max: Vec2, y: f32) {
     let base = u32::try_from(input.verts.len()).unwrap();
     input.verts.extend([
         Vec3::new(min.x, y, min.y),
@@ -291,7 +291,7 @@ impl NavGeometrySource for TownSource {
 
 // ---- configuration ----
 
-fn areas() -> AreaTable {
+pub(crate) fn areas() -> AreaTable {
     AreaTable::new(vec![
         AreaDef {
             id: GROUND,
@@ -310,7 +310,7 @@ fn areas() -> AreaTable {
 }
 
 /// Test classes: coarse voxels so debug tests stay quick.
-fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
+pub(crate) fn classes(cs_humanoid: f32, cells: u16) -> Vec<BuildConfig> {
     vec![
         BuildConfig {
             class: AgentClass {
@@ -480,7 +480,6 @@ fn subjects_round_trip() {
     };
     assert_eq!(tile_subject(&key), "1/3/-4/7/a/b");
     assert_eq!(parse_tile_subject(&tile_subject(&key)), Some(key));
-    assert_eq!(coarse_subject(&WorldspaceId::new("a/b"), HUMANOID), "0/a/b");
 }
 
 #[test]
@@ -505,7 +504,9 @@ fn rerun_is_a_full_cache_hit() {
         );
     }
     assert_eq!(stats(&second, TILES).hits, 10);
-    assert_eq!(stats(&second, COARSE).hits, 2);
+    // Nothing but the tiles and the links is baked.
+    assert_eq!(stats(&second, crate::LINKS).hits, 1);
+    assert_eq!(keys.len(), 10 + 1);
 }
 
 /// The humanoid class with links up to a mantle of `top` m.
@@ -595,47 +596,6 @@ fn each_doorway_has_its_own_polygons() {
     let ids: Vec<NavDoorId> = rig.town.doors.iter().map(|d| NavDoorId(d.id)).collect();
     assert_eq!(per_door.keys().copied().collect::<Vec<_>>(), ids);
     assert!(per_door.values().all(|p| !p.is_empty()));
-
-    // The coarse graph places each door's approach point.
-    let coarse: CoarseGraph = postcard::from_bytes(&product(
-        &baker,
-        &ProductKey::new(COARSE, coarse_subject(&rig.town.ws, HUMANOID)),
-    ))
-    .unwrap();
-    assert!(coarse.unplaced.is_empty(), "{:?}", coarse.unplaced);
-    let placed: Vec<NavDoorId> = coarse
-        .nodes
-        .iter()
-        .filter_map(|n| match n.kind {
-            CoarseNodeKind::Door(d) => Some(d),
-            CoarseNodeKind::Entrance(_) => None,
-        })
-        .collect();
-    assert_eq!(placed, ids);
-
-    // Sanity on the stub graph: the four ground tiles join across their shared sides, and every
-    // door node reaches an entrance of its tile.
-    let cross = coarse
-        .edges
-        .iter()
-        .filter(|e| coarse.nodes[e.a as usize].tile != coarse.nodes[e.b as usize].tile)
-        .count();
-    assert!(cross >= 4, "{cross} cross-tile edges");
-    assert!(
-        coarse
-            .edges
-            .iter()
-            .all(|e| e.a < e.b && e.cost.is_finite() && e.cost >= 0.0)
-    );
-    for (i, n) in coarse.nodes.iter().enumerate() {
-        if matches!(n.kind, CoarseNodeKind::Door(_)) {
-            let i = u32::try_from(i).unwrap();
-            assert!(
-                coarse.edges.iter().any(|e| e.a == i || e.b == i),
-                "door node {i} has no edge"
-            );
-        }
-    }
 }
 
 #[test]
@@ -755,15 +715,4 @@ fn measure_bake_per_class() {
             cpu / f64::from((after.built - before.built).max(1)),
         );
     }
-    let coarse: CoarseGraph = postcard::from_bytes(&product(
-        &baker,
-        &ProductKey::new(COARSE, coarse_subject(&rig.town.ws, HUMANOID)),
-    ))
-    .unwrap();
-    println!(
-        "humanoid coarse graph: {} nodes, {} edges, {} unplaced doors",
-        coarse.nodes.len(),
-        coarse.edges.len(),
-        coarse.unplaced.len()
-    );
 }

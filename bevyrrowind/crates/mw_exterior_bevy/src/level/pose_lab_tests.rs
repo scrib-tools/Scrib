@@ -470,7 +470,7 @@ fn the_level_navmesh_routes_round_the_lab_chair() {
     assert_eq!(solids.len(), level.placed.len(), "every piece is solid");
     let dir = tempfile::tempdir().unwrap();
     let nav = crate::level::nav::build(&level, &solids, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
-    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
+    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::base_classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
     let at = |v: Vec3| Location::new(ws.clone(), WorldPos::from_f64(v.as_dvec3()));

@@ -13,7 +13,7 @@ use bevy_time::{Real, Time};
 use bevy_audio::SpatialListener;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_audio::{
-    ContactSample, IMPACT_COOLDOWN_S, IMPACT_ENABLED, IMPACT_FULL_SPEED, IMPACT_MAX_PER_TICK, IMPACT_MIN_SPEED, IMPACT_MIN_VOLUME,
+    ContactSample, IMPACT_BLOW_NS, IMPACT_BLOW_VOLUME, IMPACT_COOLDOWN_S, IMPACT_ENABLED, IMPACT_FULL_SPEED, IMPACT_MAX_PER_TICK, IMPACT_MIN_SPEED, IMPACT_MIN_VOLUME,
     IMPACT_OVERRIDE_RATIO, IMPACT_SLIDE_FADE_S, IMPACT_SLIDE_FULL, IMPACT_SLIDE_HOLD_S, IMPACT_SLIDE_MIN, IMPACT_SLIDE_MIN_LEVEL,
     ImpactAudio, SlideChange,
 };
@@ -42,6 +42,8 @@ pub(crate) fn add(app: &mut App) {
     let _ = app
         .add_tunable(&IMPACT_MAX_PER_TICK)
         .bind_resource(|c: &mut ContactAudio, v| c.0.params.max_per_tick = usize::try_from(v).unwrap_or(1));
+    let _ = app.add_tunable(&IMPACT_BLOW_NS).bind_resource(|c: &mut ContactAudio, v| c.0.params.blow_ns = v);
+    let _ = app.add_tunable(&IMPACT_BLOW_VOLUME).bind_resource(|c: &mut ContactAudio, v| c.0.params.blow_volume = v);
     let _ = app.add_tunable(&IMPACT_SLIDE_MIN).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_min = v);
     let _ = app.add_tunable(&IMPACT_SLIDE_FULL).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_full = v);
     let _ = app.add_tunable(&IMPACT_SLIDE_MIN_LEVEL).bind_resource(|c: &mut ContactAudio, v| c.0.params.slide_min_level = v);
