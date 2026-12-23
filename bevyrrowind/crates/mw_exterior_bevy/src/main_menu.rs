@@ -345,7 +345,7 @@ fn host_main_menu(
                 info!("main menu: load (the save list over the menu)");
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
             }
-            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref()),
+            OPTIONS => crate::pause_menu::open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_FRONTEND),
             QUIT => {
                 info!("main menu: quit");
                 exit.write(AppExit::Success);

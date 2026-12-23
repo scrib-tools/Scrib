@@ -159,6 +159,8 @@ pub struct ExteriorOptions {
     /// game builds it (`phase.rs`, `main_menu.rs`). Dev runs (`view`, `scene`) leave it off and
     /// go straight to loading.
     pub start_in_main_menu: bool,
+    /// The main menu's options offer "Prepare again" (`prepare_again.rs`): the run has no command, so its start again is the game's.
+    pub prepare_again: bool,
     /// `Morrowind.ini` `[Movies]` names: the menu backdrop video (and later the intro videos).
     pub movies: crate::main_menu::MenuMovies,
     /// `Morrowind.ini` `[Weather]` day ([`crate::ai_ambient::day_cycle`]): when torches and street lamps light
@@ -923,6 +925,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         Err(e) => warn!("display page: {e}"),
     }
     crate::pause_menu::add(&mut app, options.actors.as_deref());
+    if options.prepare_again {
+        crate::prepare_again::add(&mut app);
+    }
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });

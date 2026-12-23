@@ -276,6 +276,11 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 
 **Making screen** (alchemy, off with `alchemy.enabled`): `sf_ui_screens::craft_screen` is generic (a list of items, places, result lines, a name field, an amount, Make, Close; the app fills `CraftScreenModel`, the screen sends `CraftIntent`); the host is `mw_rpg_bevy::alchemy_screen` over `crate::alchemy`'s session. The screen and the session end together: a session without its screen on the stack is closed (`follow`), so Back needs no handling. A name field reads its typing only once the model has reached it (`CraftScreenParts::seen`), or the empty new field would count as an emptied name. A press focuses its part (`on_craft_press`): a text field sends no `Activate` on a click.
 
+**An action in the options** (`ui.setting` with `kind: Action`): a row with its label and description and no value; pad, keys or a click send
+`OptionsChange::Activate(<key>)` (`sf_ui_screens/src/options.rs`), and the app does what the key stands for. The options opened from the main menu and
+from the pause menu tell their phase (`mw_exterior_bevy/src/pause_menu.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
+game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), with the trait `setup` that only a run without a command sets.
+
 **The first start** (opened by a start without a command, `bevyrrowind/apps/bevyrrowind/src/setup_window.rs`; Morrowind's half: `mw_boot_bevy` `first_start.rs`, `setup_app.rs`, `base/records/setup_steps.ron`; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
 (`sf_ui/src/setup.rs` `SetupStepDef`: a `Folder` with what it holds (`holds`: any, `every`: all), or `Work` over a verb the host registers, with its stages and weights), so one more is a file.
 `SetupRun` checks and runs them (work and looks on threads, choices in a file of the player's, `own_file.rs`); `progress.rs` `Progress` is what a worker counts into,

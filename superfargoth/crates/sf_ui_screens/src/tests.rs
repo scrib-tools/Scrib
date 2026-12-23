@@ -2706,6 +2706,10 @@ mod options_footer;
 #[path = "tests_options_apply.rs"]
 mod options_apply;
 
+/// Rows that do something and hold no value.
+#[path = "tests_options_action.rs"]
+mod options_action;
+
 #[path = "tests_stock_words.rs"]
 mod stock_words;
 

@@ -199,6 +199,8 @@ set-autosave-rest = Autosave on Rest
 set-autosave-rest-desc = Saves when you finish resting or waiting.
 set-autosave-exit = Save on Quit
 set-autosave-exit-desc = Saves when you quit or go back to the main menu.
+set-prepare-again = Prepare the world again
+set-prepare-again-desc = The game closes and starts again on the screen that prepares the world. There you can have it all looked over: what is missing, or was made from files that have changed since, is made anew; the rest is kept. You can also stop, or start without it: what is prepared now stays usable.
 load-player-unread = This version cannot read your character's name and race. They stay in your saves.
 
 ## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
@@ -955,7 +957,7 @@ setup-stopped-note = It goes on where it stopped. What is finished stays.
 setup-changed-title = Your mods have changed
 setup-changed-note = Only what the change touches is prepared again.
 setup-again-title = Prepare again
-setup-again-note = Everything is looked over. What is missing or no longer right is made anew; the rest stays.
+setup-again-note = Everything is looked over. What is missing, or was made from files that have changed since, is made anew; the rest stays.
 setup-looked-at = It was not found. Looked at:
 setup-place = { $origin }: { $path }
 setup-place-own = Your own choice: { $path }

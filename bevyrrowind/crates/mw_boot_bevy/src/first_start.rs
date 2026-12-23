@@ -255,6 +255,12 @@ pub fn ask_restart(setup: Setup, folder: Option<&Path>) {
     *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some(args);
 }
 
+/// What [`restart`] will start this program with.
+#[must_use]
+pub fn next_start() -> Option<Vec<OsString>> {
+    NEXT.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 /// The last thing `main` does: starts the program again if that was asked for, and does not wait for it.
 ///
 /// # Errors

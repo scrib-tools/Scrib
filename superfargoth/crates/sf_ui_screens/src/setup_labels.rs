@@ -79,7 +79,7 @@ impl Default for SetupLabels {
             changed_title: "Your mods have changed".into(),
             changed_note: "Only what the change touches is prepared again.".into(),
             again_title: "Prepare again".into(),
-            again_note: "Everything is looked over. What is missing or no longer right is made anew; the rest stays.".into(),
+            again_note: "Everything is looked over. What is missing, or was made from files that have changed since, is made anew; the rest stays.".into(),
             looked_at: "It was not found. Looked at:".into(),
             place: "{origin}: {path}".into(),
             place_own: "Your own choice: {path}".into(),

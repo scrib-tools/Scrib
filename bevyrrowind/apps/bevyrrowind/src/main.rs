@@ -849,6 +849,7 @@ impl ViewFlags {
             level: None,
             worldgen: None,
             start_in_main_menu: false,
+            prepare_again: false,
             movies: mw_exterior_bevy::main_menu::MenuMovies::from_ini(|key| install.ini.as_ref().and_then(|ini| ini.get("Movies", key))),
             day_cycle: mw_exterior_bevy::ai_ambient::day_cycle(mw_weather::ambient::day_times(install.ini.as_ref())),
             bodies: self.bodies,
@@ -1481,7 +1482,8 @@ fn start(morrowind: Option<&std::path::Path>, setup: Setup) -> Result {
 /// arrival marker of [`START_CELL`]'s door into the exterior (feet on it, facing its heading),
 /// under the main menu (`mw_exterior_bevy::main_menu`) until New game.
 fn play(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>) -> Result {
-    let (vfs, options) = play_options(install, content)?;
+    let (vfs, mut options) = play_options(install, content)?;
+    options.prepare_again = true;
     mw_exterior_bevy::exterior::run(vfs, options)
 }
 

@@ -244,7 +244,7 @@ fn host_pause_menu(
                     warn!("pause menu: no app phases, no main menu to return to");
                 }
             }
-            PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref()),
+            PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_IN_GAME),
             PauseChoice::HudLayout => open_hud_edit(&mut commands, &mut stack, &registry),
             // Resume: the screen has closed itself.
             PauseChoice::Resume => {}
@@ -314,18 +314,20 @@ fn host_death_main_menu(
 }
 
 /// Opens the options screen on top (its Back returns to the menu under it), unless it is open.
-/// The pause menu and the main menu (`main_menu.rs`) both open it here.
+/// The pause menu and the main menu (`main_menu.rs`) both open it here; `phase` says which, for the rows' conditions.
 pub(crate) fn open_options(
     commands: &mut Commands,
     stack: &mut ScreenStackRes,
     registry: &UiRegistryRes,
     store: Option<&UiSettingsStore>,
     localizer: Option<&UiLocalizer>,
+    phase: &str,
 ) {
     if stack.0.is_open(OPTIONS) {
         return;
     }
-    let model = OptionsModel::from_settings(&registry.0, store.map(|s| &s.0), localizer.map(|l| &l.0));
+    let mut model = OptionsModel::from_settings(&registry.0, store.map(|s| &s.0), localizer.map(|l| &l.0));
+    model.set_condition_context(Some(phase), None);
     commands.spawn((UiScreenRoot(OPTIONS.into()), OptionsScreen::new(model)));
     if let Err(e) = stack.0.push(&registry.0, OPTIONS) {
         warn!("options: {e:?}");
@@ -338,6 +340,7 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
     for issue in profile.map(|p| store.load_from(p)).unwrap_or_default() {
         warn!("settings: {issue:?}");
     }
+    crate::prepare_again::not_offered(&mut store);
     UiSettingsStore(store)
 }
 
@@ -368,7 +371,8 @@ fn host_options(
     };
     for event in events.read() {
         match &event.change {
-            OptionsChange::Back => {}
+            // Each action has a reader of its own (`prepare_again.rs`).
+            OptionsChange::Back | OptionsChange::Activate(_) => {}
             OptionsChange::Set(key, value) => {
                 let Some(store) = store.as_mut() else {
                     warn!("options: no settings store, {key} not kept");

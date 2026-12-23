@@ -1,4 +1,4 @@
-# Handoff of the menu lane (2026-12-23, 00:25 UTC)
+# Handoff of the menu lane (2026-12-23)
 
 Built, all behind options with today's look as the default, none seen running:
 - Row 1, main menu: `ui.main_menu.look`.
@@ -17,7 +17,7 @@ Built, all behind options with today's look as the default, none seen running:
 - After `cargo test --no-run` run the test programs side by side (from the crate's folder); loop a test 50 times with `xargs -P4` when it waits for files: that found two flaky ones.
 
 ## Next, in order
-State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; slice 1 of the first start is built, slice 2 lacks the Options row (below); no session at work.
+State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 to 3 of row 5 are built; the first start is built, both slices; no session at work.
 **First: the first start** (`claude/orders`, `docs/briefs/lanes/menu.md`; READY by 2026-12-24 20:00 Bangkok). Design: `bevyrrowind/docs/specs/setup.md`; sketch `docs/reviews/first-start-2026-12-23.html`.
 - **Slice 1 is built** (83f9a8866, aece8ccd4): `sf_ui` `progress.rs`, `setup.rs`, `setup_folders.rs`; `sf_ui_screens` `setup_screen.rs`, `setup_run.rs`, `setup_labels.rs`. No host opens it yet.
   - A host: `sf_ui::setup::setup_steps(&db)`; `SetupRun::start(SetupPlan { steps, places, verbs, choices, rules })`, verbs by `SetupVerbs::default().with(name, check, action)`; `Finished` at once = no screen.
@@ -26,18 +26,21 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
     `sf_ui::progress::PROGRESS_TUNABLES` in the `CATALOG`, perhaps `.sf-setup*` rules in the sheets.
   - Never run: drive letters on Windows, pasting, a real drop from the system, a real mouse hit.
 - **Slice 2, the real steps.** Built: the framework's repairs, the bake's progress and stop, **b** (records, words, verb, remembered folder, accepted failure) and the library half of **c**.
-  Left: d.
   - Built: `mw_boot_bevy/src/first_start.rs` (`Setup {Look, Again, Skip}` with `parse`, `remember_folder`, `plan`, `Prepared::take`, `restart_args`, `ask_restart`, `restart`), `setup_app.rs` (`add_source`, `add`,
     `SetupEnded`), `base/records/setup_steps.ron`, `ui.screen` `setup`, `setup-*` words, `mw_install::remember` + `Origin::Remembered`, `SetupVerbs::made_from` + `SetupChoices.accepted`. Tests: `first_start_tests.rs`, `setup_app_tests.rs`.
   - **c is wired** (`main.rs` `start`, `setup_window.rs`): `--setup look|again|skip`, hidden; `restart()` after `crash::end()`.
   - Not checked for c: that the window exits while the worker thread still runs (products are written whole); keys, pad and mouse in a real window (the headless test presses Enter only).
-  - **d. Options, "Prepare again", not begun.** `SettingKind::Action` rows are skipped (`options.rs:471`). The row's event calls `ask_restart(Setup::Again, None)` and exits. Simplest: offered only from the main menu's Options, where nothing is
-    unsaved. `restart_args` keeps a command such as `view`: offer it only in a run without one. The words `setup-again-*` are there.
+  - **d is built**: the row `setup.again` (`base/ui/options.ron`), generic action rows in `sf_ui_screens/src/options.rs`, `mw_exterior_bevy/src/prepare_again.rs`. Main menu's Options only, in a run without a command. A damaged
+    product file is not noticed by a bake (`Store::contains` looks for the file only). Not seen running: the real restart of the program.
   - When `night/batch8-more` comes in: `bake::run` gets `full` and `ground` beside `progress`, and an early return "nothing to do"; "Prepare again" must pass `full: true`. `load_content` returns a struct.
     The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
   - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` prints the seconds of each phase, take them from there.
   - The setup app takes no settings of the player's (text size, theme): the shipped values only.
-Then the everyday faults of slice 3, slice 4, row 6.
+Then, in this order: the everyday faults of slice 3, row 6 (the modders' page), slice 4. Neither of the first two is begun; read for them, not tried:
+  - The options' arrow: the window is 720 px wide at least (`OPTIONS_FRAME` in `options.rs`, 60 % of the width, 720 to 1280), and on 1280x720 at interface 150 the screen is 1200 px wide, so it is 720 there. A `min` width of
+    about 800 should give the row the 53 px; 1920x1080 at 100 % has 1152 and does not move. 1280x720 at 100 % would go from 768 to 800.
+  - The HUD editor's buttons: `sf-hud-edit-buttons` wraps (`hud_edit.rs:748`) inside `sf-hud-edit-panel`; the second line hangs out. Not diagnosed.
+  - The journal block at 150/150 (`journal.rs:781`): 2 px, the page is art of a fixed size. Not diagnosed.
 From the review of 08:06 UTC: what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
