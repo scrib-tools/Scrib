@@ -25,6 +25,22 @@ fn camera_row(app: &mut App, level: &sf_level::Level) {
     });
 }
 
+/// A button whose action starts with this runs the rest as a line of the game's console, scripts' commands too: what a scene
+/// makes happen that way is in its file alone.
+const CONSOLE: &str = "console ";
+
+/// Registers the action of every [`CONSOLE`] button of `kit`.
+pub(crate) fn console_rows(app: &mut App, kit: &Kit) {
+    for row in kit.rows() {
+        let Row::Button { action, .. } = row else { continue };
+        let Some(line) = action.strip_prefix(CONSOLE).map(str::to_owned) else { continue };
+        app.kit_action(action, move |world, _| match world.write_message(sf_console_bevy::ConsoleSubmit::exec(line.clone())) {
+            Some(_) => line.clone(),
+            None => "no console in this run".to_owned(),
+        });
+    }
+}
+
 /// The foam pictures the water found, named without the extension (what `water.foam.texture` takes).
 pub(crate) fn foam_options(world: &World) -> Vec<String> {
     let Some(files) = world.get_resource::<sf_water_bevy::foam::WaterFoamFiles>() else { return Vec::new() };
@@ -60,6 +76,7 @@ pub fn add(app: &mut App, level: Option<&str>) {
             {
                 camera_row(app, &lvl);
             }
+            console_rows(app, &kit);
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));

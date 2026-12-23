@@ -44,9 +44,9 @@ pub struct CombatSheet {
 }
 
 impl CombatSheet {
-    /// A link to `owner`'s sheet, for tests that skip the linking system.
-    #[cfg(test)]
-    pub(crate) fn of(owner: StatOwner) -> Self {
+    /// A link to `owner`'s sheet, not refreshed yet.
+    #[must_use]
+    pub const fn of(owner: StatOwner) -> Self {
         Self { owner, written: None }
     }
 }
@@ -121,7 +121,7 @@ fn link_sheets(
             dressed.of(e).and_then(|(d, _)| sheets.get(d).ok()).map(|s| s.owner)
         };
         if let Some(owner) = owner {
-            commands.entity(e).try_insert(CombatSheet { owner, written: None });
+            commands.entity(e).try_insert(CombatSheet::of(owner));
         }
     }
 }

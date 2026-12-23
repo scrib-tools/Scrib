@@ -347,6 +347,11 @@ impl Host for ScriptHost<'_> {
         true
     }
 
+    /// No self: nobody speaks.
+    fn say_done(&mut self, target: &AstTarget) -> bool {
+        self.bind(target, "SayDone").is_none_or(|t| self.run.say_done(&t))
+    }
+
     fn stream_music(&mut self, file: &str) -> bool {
         self.run.stream_music(file);
         true

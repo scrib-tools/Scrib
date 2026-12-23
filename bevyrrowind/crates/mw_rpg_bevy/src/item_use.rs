@@ -8,10 +8,13 @@
 //!   rolls; a draw above the chance has no effect ([`IngredientFizzled`], `sNotifyMessage50`). The sound is `Swallow`.
 //!   There is no Alchemy experience from eating: `OpenMW` has no such path either.
 //!
+//! - **Brew** (`crate::alchemy`): Use on an alchemy tool opens the brewing session, while it is switched on.
+//!
 //! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
 //!   paper doll, `mwgui/inventorywindow.cpp:463-483, 705-720` @ 4e718b5); Use on an equipped
 //!   stack takes it off (modern toggle, SkyUI/Cyberpunk; `OpenMW` takes off by picking it up).
+//!   A broken weapon or piece of armour is refused (`sInventoryMessage1`, `crate::wear::is_broken`).
 //!   What the player holds in the hands (carried right, then left) is written to the avatar's
 //!   `EquippedHeld` ([`hold_equipped`]), the seam `mw_actors_bevy::held` reads, so a drawn
 //!   weapon is the equipped one. What is worn everywhere else goes to the avatar's
@@ -68,15 +71,16 @@ use mw_game_core::player::PlayerAvatar;
 use sf_character_bevy::{Character, CharacterSystems};
 use mw_rpg::{MwEquipRules, MwSlot};
 use sf_rpg::Loadout;
-use tes3::esp::{Alchemy, Book, Ingredient};
+use tes3::esp::{Alchemy, Apparatus, Book, Ingredient};
 
+use crate::alchemy::{AlchemyDoor, AlchemyOpen};
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
 use crate::reading::{ReadFrom, ReadOpen};
 use crate::stats::MwStats;
 
-/// Morrowind's equip rules over the item records, built once (`add`).
+/// Morrowind's equip rules over the item records, those made in play too (`crate::created` builds it again).
 #[derive(Resource)]
 pub struct PcEquip(pub MwEquipRules);
 
@@ -131,6 +135,7 @@ pub fn add(app: &mut App) {
         .add_message::<ItemUsed>()
         .add_message::<IngredientFizzled>()
         .add_message::<ReadOpen>()
+        .add_message::<AlchemyOpen>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
         .add_systems(
@@ -199,6 +204,7 @@ pub fn apply_item_use(
     mut used: MessageWriter<ItemUsed>,
     mut fizzled: MessageWriter<IngredientFizzled>,
     mut reads: MessageWriter<ReadOpen>,
+    mut door: AlchemyDoor,
     stats: Option<Res<MwStats>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut screens: Query<&mut InventoryScreen>,
@@ -275,7 +281,20 @@ pub fn apply_item_use(
             reads.write(ReadOpen { item, from: ReadFrom::Bag });
             continue;
         }
+        if door.enabled() && records.0.get::<Apparatus>(&item).is_some() {
+            let outcome = door.open(request.player);
+            answer(request, outcome);
+            continue;
+        }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
+            let loadout = &rpg.state.pc.loadout;
+            // Taking a broken piece off stays allowed.
+            if !loadout.is_equipped(request.stack) && loadout.inventory().get(request.stack).is_some_and(|s| crate::wear::is_broken(&records.0, s)) {
+                debug!("use {item}: broken, not equipped");
+                let why = crate::dialogue::gmst_text(&records.0, "sInventoryMessage1", "inventory-refuse-broken");
+                answer(request, InventoryOutcome::Refused(why));
+                continue;
+            }
             match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack, request.slot.as_ref())) {
                 Some(Ok(on)) => {
                     info!("use {item}: {}", if on { "equipped" } else { "taken off" });

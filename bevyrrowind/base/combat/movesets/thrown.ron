@@ -1,0 +1,38 @@
+// The sheet of throwing weapons (C8b; superfargoth combat-delivery.md "Ranged sheet"): hold an attack to draw back, let go to throw
+// the weapon in the hand; the next piece of the stack is in it when the throw has ended. The row `thrown` in `weapon_classes.ron`
+// plays it while `mw.combat.ranged.enabled` is on.
+// Times are the `ThrowWeapon` keys (Min / Max Attack 0.133 / 0.200 s, Release 0.333 s, so 0.133 s into the loose), re-cooked at load
+// from the baked clips' own (`mw_combat::windows::cook_shot`). Everything else is a guess to tune.
+(
+    id: "thrown",
+    // As the bow: rolls, the drink, casts and reactions are the sword's.
+    include: [(
+        sheet: "sword_1h",
+        moves: ["roll", "roll_mid", "roll_heavy", "roll_fat", "backstep", "backstep_fat", "use", "cast_self", "cast_touch", "cast_target"],
+        reactions: true,
+    )],
+    rig: "humanoid",
+    defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
+    // It strikes nobody: the segment is only what a combatant must have.
+    weapon: (socket: "weapon", segment: ((0.0, 0.0, -0.08), (0.0, 0.0, -0.77)), radius: 0.08),
+    moves: {
+        // Hold to draw back, let go to throw. `commit`: a click throws too, at `min` and worth `floor` of a full throw: its 0.133 s
+        // is longer than a finger stays on the button. A dodge breaks it off and keeps the piece; Guard does not (it aims).
+        "draw": (
+            category: Attack, classes: [Light, Heavy], from: [Any], rank: 10,
+            slots: ["shoot.thrown.draw", "shoot.thrown.hold"], draw: (min: 0.133, full: 0.2, floor: 0.5, loose: "loose", commit: true),
+            move_scale: 0.6, layer: Upper,
+            windows: [Accept([Dodge], 0.0, End), Cancel([Dodge], 0.0, End)],
+        ),
+        "loose": (
+            category: Attack, classes: [],
+            slots: ["shoot.thrown.loose"], move_scale: 0.6, layer: Upper,
+            windows: [
+                Accept([Light, Heavy, Dodge], 0.0, End),
+                Cancel([Dodge], 0.5, End), Cancel([Light, Heavy], 0.266, End), Cancel([Move], 0.666, End),
+            ],
+            hits: [(source: Shot, window: (0.133, End), mv: 1.0, stamina: 12.0, guard_damage: 24.0, kind: "shot", tier: Small, stop: 0.05)],
+        ),
+    },
+    costs: (jump: 10.0, sprint_per_s: 11.0),
+)

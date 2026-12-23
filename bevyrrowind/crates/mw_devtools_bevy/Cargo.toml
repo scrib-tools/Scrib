@@ -100,6 +100,7 @@ sf_texture.workspace = true
 # console.rs: the `tex` texture viewer (registered render targets in a screen corner).
 sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
+sf_audio.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
 sf_lod_bevy.workspace = true
@@ -122,6 +123,7 @@ mw_player_bevy.workspace = true
 sf_death_bevy.workspace = true
 sf_save_bevy.workspace = true
 sf_rockgen_bevy.workspace = true
+sf_scatter_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # live_ab.rs `surface` switch: it writes `SurfaceSettings`.
 sf_picture_bevy.workspace = true

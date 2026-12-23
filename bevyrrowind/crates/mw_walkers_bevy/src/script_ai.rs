@@ -31,9 +31,9 @@
 //!
 //! Ours: `OpenMW` reads -1 only once the death animation finished; we read it from the death
 //! itself (our death clip hands the body to the ragdoll after `crate::physics::DEATH_HANDOFF`). A bodiless push
-//! keeps no extras (a script wander's idle table): a respawn rebuilds only the record
-//! directives' extras (`crate::directives::extras_of`), as for any script directive across a
-//! cell unload. `OpenMW` saves `mDone` / `mLastAiPackage`; so do we: `mw_saves_bevy` writes
+//! keeps no extras (a script wander's idle table): a respawn rebuilds only the record directives' extras
+//! (`crate::directives::extras_of`), as for any script directive across a cell unload. The end point of a
+//! script's follow is kept in [`FollowEnds`], with a body or without. `OpenMW` saves `mDone` / `mLastAiPackage`; so do we: `mw_saves_bevy` writes
 //! [`AiRuns`] as section `mw/ai_runs` (`MA2c3b`).
 
 use std::collections::BTreeMap;
@@ -53,6 +53,7 @@ use tes3::esp::AiPackage;
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing, SpawnedActors};
+use crate::follow_ends::FollowEnds;
 use crate::physics::Dead;
 use crate::walkers::ActorSpace;
 
@@ -174,6 +175,7 @@ pub(crate) fn apply_script_pushes(
         Option<&mut DirectiveDrive>,
     )>,
     placed: Query<(&Character, &CharacterPlacement)>,
+    mut ends: Option<ResMut<FollowEnds>>,
 ) {
     if pushes.is_empty() {
         return;
@@ -224,6 +226,9 @@ pub(crate) fn apply_script_pushes(
             }
         };
         spec.source = DirectiveSource::Script;
+        if let Some(ends) = ends.as_deref_mut() {
+            ends.settle(push.actor, Some(stack));
+        }
         let id = stack.push(spec, now, &policy, &mut events);
         if let Some(store) = logical.as_deref_mut() {
             // AI10c2: a tier-0 actor takes the push up on the next tier-0 step.
@@ -233,7 +238,17 @@ pub(crate) fn apply_script_pushes(
             Some((_, _, _, _, _, extras, drive)) => (drive.as_deref_mut(), extras.as_mut()),
             None => (None, None),
         };
-        follow_renewals(&policy, drive, extras.as_deref_mut(), stack);
+        let renewed = follow_renewals(&policy, drive, extras.as_deref_mut(), stack);
+        if let Some(ends) = ends.as_deref_mut() {
+            ends.pushed(push.actor, &renewed, stack);
+        }
+        let extra = match (extra, ends.as_deref_mut()) {
+            (PackageExtra::FollowUntil(end), Some(ends)) => {
+                ends.insert(push.actor, id, end);
+                PackageExtra::None
+            }
+            (extra, _) => extra,
+        };
         if let Some(extras) = extras {
             extras.0.retain(|(d, _)| stack.get(*d).is_some());
             if extra != PackageExtra::None {

@@ -10,7 +10,7 @@ doctest = false
 
 [features]
 default = []
-# Writes the comfort FOV into the camera's `Projection` (pulls bevy_camera: assets, meshes, images).
+# Writes the field of view (the setting, wider with speed) into the camera's `Projection` (pulls bevy_camera: assets, meshes, images).
 projection = ["dep:bevy_camera"]
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6): the rig math lives in `sf_camera`, the body and the

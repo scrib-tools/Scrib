@@ -39,8 +39,8 @@ pub use mgef::{
     weakness_effect,
 };
 pub use source::{
-    Affliction, FOOT_M, IngredientUse, MapNote, MwEffectGmst, MwSource, Recharge, SourceFlags, bolt_speed_units, effect_cost, ingredient_chance, map_effects, map_ingredient, map_potion,
-    map_spell, spell_cost,
+    Affliction, EffectCostMethod, FOOT_M, IngredientUse, MapNote, MwEffectGmst, MwSource, Recharge, SourceFlags, bolt_speed_units, effect_cost, effect_cost_by,
+    ingredient_chance, map_effects, map_ingredient, map_potion, map_spell, spell_cost,
 };
 pub use stats::MAGNITUDE_STAT_EFFECTS;
 

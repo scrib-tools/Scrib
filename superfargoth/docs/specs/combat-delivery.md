@@ -189,6 +189,25 @@ game sheet draws yet and nothing launches a shot.
     keeps its aim until it has left. The camera stays out through the loose, so it does not swing between two quick shots.
   - Reticle: a ring at the screen's centre in both views, closing in with the draw (held time over full time), another colour at full draw. Drawing at a
     locked target the ring stays in the centre as the gauge and the dot is on the target, where the arrow goes. Look speed is not slowed.
+- **Crossbow** (S6, first part, 2026-12-22; decided by the agents, owner to confirm; never seen): `crossbow.ron`, a class row and the record `bolt`,
+  behind the same switch; off, it swings as the sword does. Always at full strength: its least and full draw are one key, 0.2 s in.
+  - `draw.commit`: a click shoots once at `min`, however early it was let go; held, it aims until let go. A click made just before the draw may start
+    counts too. The button lost to a menu, or a load even after a click, drops the draw and keeps the bolt.
+  - `draw.reload` (2.5 s): from the moment the shot leaves, the draw's buttons are refused for that sheet; it runs on through dodges and weapon
+    swaps; a load clears it (`FightState` is not saved), as does a new body. A press during the reload is dropped, not kept for its end.
+  - The ring shows the reload closing in, aiming or not, then vanishes, or stays closed in the full colour while aiming.
+  - Guesses: the 2.5 s, the bolt's flight (the arrow's numbers), stamina and slowdown (the bow's). No source was opened for how games let a crossbow
+    be held or clicked, nor for a reload that starts by itself. The clip's own reload motion in the loose is unchecked on an install.
+- **Throwing weapons** (S6, second part, 2026-12-22; decided by the agents, owner to confirm; never seen): `thrown.ron`, a class row and the record
+  `thrown`, behind the same switch; off, they swing as the sword does. The class row's `own_ammo` makes the held weapon its own ammunition.
+  - Hold draws, letting go throws. A click throws too (`commit`), at the least draw and half strength: that draw is 0.133 s, longer than a quick
+    click, which would often do nothing. So letting go never keeps the piece; a dodge, a lost button (menu) or a load does.
+  - One piece leaves the main hand's stack at the release. A weapon swapped in during the draw is not thrown, and nothing is spent. After the last
+    piece the hands are bare and the default class plays once the throw has ended, also when another stack of the same weapon is in the pack.
+  - Damage: launcher and ammunition are the same record, so its range counts twice. Speed: `fThrownWeaponMinSpeed` to `MaxSpeed` (fallback 300 and
+    1000 units/s, 4.3 to 14.3 m/s; not checked on an install), unless the projectile record has its own.
+  - The hand's prop, and the first-person arms' copy, is hidden from the release until the throw's move ends or the next draw starts.
+  - Guesses: `floor` 0.5, gravity 0.2 (an arrow has 0.35), stamina, slowdown, 0.4 s between throws. It flies as an arrow does, no spin.
 - Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
@@ -299,6 +318,50 @@ Classic content may set melee `spare_allies: false`.
 
 ## Ranged fighters (C8e)
 
+**As built, framework part** (S8 slices 1-2, 2026-12-22; decided by the agents, owner to confirm; never seen):
+- **Switch**: a fighter shoots only with a `sf_combat_bevy::npc_shot::Launcher` (the host's: speed, gravity, drag, life, muzzle height)
+  and a tactics row whose move has a `draw`; either missing, nothing changes. The launcher gone in mid-draw drops the draw.
+- **Shot**: always full strength: held to `full` + `settle_s`, then the release edge. `Command.aim` is written on every tick of
+  draw and loose; a target that dies or is lost during the draw ends it, during the loose the shot flies where it was aimed.
+- **Token**: held from the press to the tick the shot leaves; a draw broken off gives it back at once; none is asked for in a
+  reload. A row's `chain` back to its draw shoots on under one token (`max_chain`), unless the draw reloads.
+- **Place**: it stands where it is, `band_margin_m` inside the row's `band` (which a shooting row must have): nearer backs off, further
+  closes in, waiting or not. Out of the solver's reach it closes in. It stands still while it draws.
+- **Aim**: `sf_combat::lead` at the middle of the body as `Seen` shows it late, moved on by the delay, plus `shot_error`: uniform
+  within C6c's magnitude, sideways and up, one roll per draw; its size follows the target's speed.
+- **Read by others**: a draw, and a loose until its shot leaves, is `TargetPhase::Casting`, then `Recovery`; no `Swing`.
+- **In the game, first part** (S8 slice 3, 2026-12-22; decided by the agents, owner to confirm; never seen): behind `mw.combat.ranged.npc.enabled` (off;
+  needs `mw.combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
+  sheet of its own and a file `combat/tactics/<sheet>.ron`; a launcher also needs a `Quiver { ammo, left }` that fits. Else the sword's sheet, as before.
+  - `mw_rpg_bevy/src/shot.rs` serves player and fighters: the shooter's own stats, an NPC's piece from its quiver, never the player's pack.
+  - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion, is not in the corpse's loot and is not saved.
+  - **Skill**: `bow.ron` and `crossbow.ron` leave it to `combat.npc.skill.default` (0.5): +-3 degrees on a standing target, about 0.8 m at 15 m.
+  - **Scene** `level-archer` (CB-28): a level's spawn point says what its sparring partner `carries`.
+  - **People of the world** (S8 slice 5, 2026-12-23; decided by the agents, owner to confirm; never seen; behind the same two switches):
+    what the host gave a person to hold, else the roll its body is dressed from, decides its class; `Quiver` = that roll's real
+    count of the best fitting ammunition, or of the thrown weapon. Rolled once, when it begins to fight: demotion gives nothing back,
+    streaming out and in fills it again (accepted). `AiCombatReach` makes the AI's ring the band's far edge less `band_margin_m` (bow
+    29 m): there a walker becomes a fighter. Gone when the quiver is empty or a switch goes off. Melee people have none, as before.
+    `tactics/thrown.ron`: 3 to 14 m, 2 s between throws (guesses).
+  - **The weapon shows** (S8 slice 5, first part, 2026-12-23; decided by the agents, owner to confirm; never seen; no switch, melee and
+    creatures too): in the hand from a fighter's first target to its demotion, a corpse keeps it. No draw clip plays yet.
+- **Line** (S8 slice 4, 2026-12-23; decided by the agents, owner to confirm; never seen): `sf_combat_bevy/src/shot_line.rs`, run by
+  `SfProjectilePlugin`, writes `ShotLine { to, world, ally }` every `los_every_ticks`, staggered by id. Straight from muzzle to core, as
+  thick as the shot; allies are the very bodies a flight can hit, bystanders too. No line known or not clear: no draw, it comes closer.
+  Blocked in the draw it holds on up to `lost_hold_s` (1 s): behind the world it then shoots where it last aimed with a clear line, behind
+  an ally it dodges out to one side, arrow kept. Without the breath for a dodge the draw lapses. Accepted: what steps in is noticed up
+  to 6 ticks late, and in the loose (0.1 to 0.2 s) not at all; at the near edge of its band a blocked archer stands (no slots, AI36).
+- **Hand to hand** (S8 slice 6, 2026-12-23; decided by the agents, owner to confirm; never seen; behind the same two switches), `fighter_arms.rs`:
+  - **When**: nothing left it can shoot; or its target nearer than `mw.combat.ranged.npc.melee_m` (3 m) for `.melee_s` (1.5 s). Back to the
+    launcher, with something left to shoot, once the target has been beyond the band's near edge + `band_margin_m` (bow 7 m, never
+    less than `melee_m` + that margin) for as long, or is gone. Never in a move of its sheet. All guesses: OpenMW compares the
+    weapons' ratings and counts a launcher as ranged only while the enemy is out of its own reach (`weaponpriority.cpp:47-58`, ca5e2576).
+  - **What**: the best weapon of its record's roll that does not shoot, and a shield if a hand is free; else bare hands. A sparring partner: bare hands.
+  - **How**: `EquippedHeld` on its character, as the player's equipment, so look, blade and numbers follow; taken off, the record's own look is
+    back. `PutAway` remembers the launcher. The AI's ring follows what is in its hand, so it changes only with the weapon.
+  - **After**: demotion gives the launcher back; a corpse holds what it held last. Accepted: a light it carries stays, but dusk in
+    the middle of such a fight lights none; a searched corpse shows its record's weapon.
+
 - **Band**: ranged picker rows (combat-npc.md "Move picker") use `band: (min_m, max_m)` from the projectile's reach
   envelope; inside `min_m` the row is illegal and the fighter backs off (`Wait { ring_m: min_m + ring_margin_m }`) or a
   melee row wins.
@@ -344,7 +407,7 @@ All `Guess` unless noted; projectile speeds, drag, radii and areas are content d
 - Area and beam: `.area.los` (bool, true), `.area.los_lift_m` (m, 0-1, 0.3), `.area.max_candidates` (count, 8-128, 32), `.touch.reach_m` (m, 0.5-3,
   1.5), `.beam.rate_hz` (Hz, 2-30, 10; specs may override).
 - Ranged AI: `.ranged.los_every_ticks` (ticks, 1-30, 6), `.ranged.lead_iters` (count, 1-5, 3), `.ranged.lead_min_frac` (0-1,
-  0.3), `.ranged.ally_clear_m` (m, 0-1, 0.4), `.ranged.big_area_m` (m, 1-10, 4).
+  0.3), `.ranged.ally_clear_m` (m, 0-2, 0.4), `.ranged.lost_hold_s` (s, 0-5, 1), `.ranged.big_area_m` (m, 1-10, 4).
 - `.coop_friendly_fire` (bool, false; Owner 2026-11-26 Q4).
 
 ## Net / co-op

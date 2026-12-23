@@ -496,8 +496,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
 - **Not done**: a vault onto
   a floor more than a step lower or higher; `GridBackend` links. The body is the default mover (gravity 9.81).
 
-**As built, NV9a, corridor and operator** (decided by the agents, owner to confirm). No game body uses it yet: walkers
-have no action body on a link and their queries do not opt in.
+**As built, NV9a, corridor and operator** (decided by the agents, owner to confirm).
 - **Corridor** (`sf_nav_bevy::NavCorridor`): within `ai.nav.link.reach_m` of a link's start it holds (`at_link()`): no
   steering, no path request, a new goal waits. State on the component, not events, so no message can be lost when the body
   changes owner. `answer_link(Done | Failed(why))` ends it; `link_lost()` says the tile went or the link was disabled. As
@@ -506,6 +505,9 @@ have no action body on a link and their queries do not opt in.
 - **Costs per query** (`QueryFilter::links`): `ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m on top of the link's
   length, infinite bars a kind for that mover; failures (`sf_nav::LinkFails`) add per link and actor. No re-bake, no area
   ids: a live tunable and a mover's own abilities both change it.
+- **Who may** (`LinkCosts::limits`, `sf_nav::LinkLimits`; decided by the agents, owner to confirm): highest mantle, deepest
+  drop, longest jump (start to landing, as the operator measures it), vault yes or no (a link has no wall height). Rows
+  `sf.ai.moves_of` (`sf_ai::MovesOf`): the first host key with a row decides alone, no row is no move.
 - **Operator** (`sf_ai::link_cross`, `sf_ai_bevy::link_cross`): on an `ActionBody` it writes commands only (stick, Up for a
   mantle or vault so a refusal is no hop, Jump after a run-up), checks that a traversal rule began, waits for the ground
   and checks the landing. `sf_action_bevy::Operated` marks the body; combat's NPC driver leaves its command alone.
@@ -517,7 +519,16 @@ have no action body on a link and their queries do not opt in.
   is stopped at the nearest clear place between the move's two ends (`sf_controller::clear_of_walls`: a sweep from each end
   towards it), the drawn body glides after it, and a body falling with an edge under a part of it rolls off that edge, sideways at most as far as it falls in the tick. In
   the mover, so the player's own mantle has it too. The claim is freed when the body stands again, or at once if it died.
-- **Not done**: the walker borrowing an action body and the switch that opts walkers in.
+- **Bodies nobody takes over** (`CorridorBody::crosses_links` false; `NavBody`, a fighter walked by its routine): their paths
+  keep to the ground whatever the filter says; one that becomes such a body at a link, or on a way over one, asks a new path.
+- **A walker's loan** (`LentBody`; the game's `link_bodies.rs`): a walker at a link gets an action body for that link; its own
+  mover waits in the component, its corridor, goal and routine stay on it, and it is given back when it stands or swims again. The AI
+  treats it as a walker: no engagement, no hostility. A fight that begins keeps the body (as a fighter's, its goal then lost).
+- **A loan that ends early**: the walkers' processing range puts a lent body to sleep like a mover (its space is no longer
+  the active one, its cells unload), and one that finds no place to stand for `ai.nav.link.loan_s` counts as a failed link. In
+  the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
+- **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
+- **Not done**: a fighter crosses no link, and one whose space is no longer the active one is not put to sleep.
 
 **Interaction links (NV9c).** A ladder def (IN43, Bottom and Top entrances) becomes a two-way `Ladder` link between
 the approach points, from the cooked defs the adapter places (`links()`); its `WorldChange` flips it like a door.
@@ -528,7 +539,7 @@ the approach points, from the cooked defs the adapter places (`links()`); its `W
 `ai.nav.link.jump_margin` 0.2, `ai.nav.link.drop_margin` 0.05 (0-1). Crossing: `ai.nav.link.start_s` 0.25 s (0.05-5),
 `ai.nav.link.presses` 2 (1-10), `ai.nav.link.line_up_m` 0.12 m (0.01-1), `ai.nav.link.run_up_m` 2 m (0-10),
 `ai.nav.link.land_m` 1 m (0.1-5), `ai.nav.link.wait_s` 8 s (0-60), `ai.nav.link.wait_back_m` 1.5 m (0-10),
-`ai.nav.link.clearance_m` 1 m (0-10), `ai.nav.link.body_wait_s` 2 s (0-60); the corridor's `ai.nav.link.reach_m` and
+`ai.nav.link.clearance_m` 1 m (0-10), `ai.nav.link.body_wait_s` 2 s (0-60), `ai.nav.link.loan_s` 8 s (1-60); the corridor's `ai.nav.link.reach_m` and
 `ai.nav.link.cost_{vault,mantle,drop,jump}_m` 4, 8, 4, 8 m.
 
 ## Doors

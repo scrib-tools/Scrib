@@ -1,6 +1,6 @@
 //! CB-26 is reachable (scene `level-archery`): the real level file, spawned the way the game spawns it, on real physics, with
-//! the game's own pack, draw, aim and flight. No install: the bow's and the arrows' records are made up under the level's ids,
-//! the bow's clips have a made-up length; [`real_install_the_ranges_ids_are_what_they_should_be`] checks the ids.
+//! the game's own pack, draw, aim and flight. No install: the weapons' records are made up under the level's ids,
+//! their clips have a made-up length; [`real_install_the_ranges_ids_are_what_they_should_be`] checks the ids.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +18,7 @@ use mw_player_bevy::{PLAYER_CHARACTER, PlayerClips, rules_with_rigs};
 use mw_rpg_bevy::dialogue::Rpg;
 use mw_rpg_bevy::effects::test_records::spell_db;
 use mw_rpg_bevy::inventory::ItemRecords;
+use mw_rpg_bevy::item_use::UseItemRequest;
 use mw_rpg_bevy::shot::ShotsInFlight;
 use mw_rpg_bevy::shot_look::ArrowLook;
 use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, PlayerId, RuleKey};
@@ -44,12 +45,20 @@ const LEVEL: &str = "archery";
 /// Past `min` and `full` of the made-up draw, ticks.
 const A_FULL_DRAW: usize = 90;
 
+/// The level's weapons and ammunition in its file's order: what is equipped, then the first of what is in the pack.
+const KINDS: [WeaponType; 5] = [WeaponType::MarksmanBow, WeaponType::Arrow, WeaponType::MarksmanCrossbow, WeaponType::Bolt, WeaponType::MarksmanThrown];
+
+fn weapons(level: &Level) -> impl Iterator<Item = (&str, WeaponType)> {
+    level.player_equipped.iter().chain(&level.player_items).map(|(id, _)| id.as_str()).zip(KINDS)
+}
+
 #[derive(Resource, Default)]
 struct Ends(Vec<(Option<Entity>, WorldPos)>);
 
 struct Range {
     app: App,
     body: Entity,
+    avatar: Entity,
     camera: Entity,
     near: Entity,
 }
@@ -58,13 +67,13 @@ fn level() -> Level {
     crate::level::find(LEVEL).expect("the level loads").1
 }
 
-/// The records behind the level's bow and arrows, and how the game's arrows fly.
-fn records(level: &Level) -> Arc<sf_records::RecordDb> {
+/// Made-up records of `weapons`, and how the game's shots fly.
+pub(super) fn records<'a>(weapons: impl Iterator<Item = (&'a str, WeaponType)>) -> Arc<sf_records::RecordDb> {
     let mut db = Arc::try_unwrap(spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
     let src = db.add_source("archery", &[]);
-    for ((id, _), weapon_type) in level.player_equipped.iter().zip([WeaponType::MarksmanBow, WeaponType::Arrow]) {
+    for (id, weapon_type) in weapons {
         let data = WeaponData { weapon_type, chop_min: 1, chop_max: 5, ..Default::default() };
-        db.define(src, RecordId::new(id), Weapon { id: id.clone(), data, ..Default::default() }).unwrap();
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
     }
     let flights = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/projectiles.ron"), RecordFormat::Ron).unwrap();
     assert!(flights.errors.is_empty(), "{:?}", flights.errors);
@@ -74,11 +83,43 @@ fn records(level: &Level) -> Arc<sf_records::RecordDb> {
 /// The level with the switch as the scene sets it, the player where the camera drops them, bow out, looking as it looks.
 fn range() -> Range {
     let level = level();
-    let ws = worldspace(LEVEL);
-    let db = records(&level);
+    let mut app = game(&level, records(weapons(&level)));
+    app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "true".to_owned(), SetBy::Console));
+    let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+    let start = level.cameras[0].eye;
+    let stand = |at: Vec3, yaw: f32| ActionBody::new(Locomotion::new(WorldPos::from_f64(at.as_dvec3()), yaw), MoverParams::default(), WorldPos::ORIGIN);
+    let who = |id| ActionCharacter::new(id, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let feet = Vec3::new(start.x, 0.0, start.z);
+    let input = PlayerInput::new(PlayerId::new(0).unwrap());
+    let body = app.world_mut().spawn((PlayerBody, who(PLAYER_CHARACTER), stand(feet, std::f32::consts::PI), input, Transform::IDENTITY)).id();
+    let avatar = app.world_mut().spawn((PlayerAvatar, Character::record("NPC_", RecordId::new("player")), ChildOf(body))).id();
+    let p = MoverParams::default();
+    let fighter = mw_combat::fighter(CharacterId(7), &sheet, 100.0, 100.0, (p.radius, p.height), true);
+    let near = level.spawn("near").expect("a first target").at;
+    let near = app.world_mut().spawn((who(CharacterId(7)), stand(near, 0.0), Combatant::new(fighter), Transform::IDENTITY)).id();
+    let camera = app.world_mut().spawn((PlayerCamera::new(body), Transform::default())).id();
+
+    open(&mut app, &level);
+    let mut range = Range { app, body, avatar, camera, near };
+    range.look(level.cameras[0].target - start);
+    // What is in the hands reaches the avatar; its model needs an install.
+    range.hold(&level.player_equipped[0].0);
+    range.ticks(3);
+    *range.app.world_mut().get_mut::<Stance>(range.body).unwrap() = Stance::Drawn;
+    range.ticks(30);
+    range
+}
+
+/// The game's combat, pack, shots and panel over `level`, not opened yet: who stands there comes first.
+pub(super) fn game(level: &Level, db: Arc<sf_records::RecordDb>) -> App {
+    let ws = worldspace(&level.name);
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
     let clips = PlayerClips::default();
-    let bow = sf_combat::compile(&clips.files.sheet(&clips.files.movesets["bow"]).unwrap(), &|_| Some(1.4)).unwrap();
+    // Every row with the sheet its clips would give.
+    let own = |name: &str| sf_combat::compile(&clips.files.sheet(&clips.files.movesets[name]).unwrap(), &|_| Some(1.4)).unwrap();
+    let rows = clips.files.classes.rows();
+    let classes: Vec<_> = rows.map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { own(&row.sheet) } else { sheet.clone() }, clips: StanceClips::default() }).collect();
+    let launchers: Vec<_> = classes.iter().filter(|c| c.row.launcher()).map(|c| c.sheet.clone()).collect();
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::input::InputPlugin, EnhancedInputPlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -93,39 +134,30 @@ fn range() -> Range {
         .init_resource::<Ends>()
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
         .add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
-        .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), std::slice::from_ref(&bow)));
+        .insert_resource(rules_with_rigs(&clips.files, &[], Some(&sheet), &launchers));
     combat::add(&mut app, Some(sheet.clone()), &clips);
-    app.world_mut().resource_mut::<CombatData>().movesets.insert(bow.clone());
-    let rows = clips.files.classes.rows();
-    let classes = rows.map(|row| ArmedClass { row: row.clone(), sheet: if row.launcher() { bow.clone() } else { sheet.clone() }, clips: StanceClips::default() });
-    let classes = classes.collect();
+    for s in launchers {
+        app.world_mut().resource_mut::<CombatData>().movesets.insert(s);
+    }
+    combat::load_class_tactics(&mut app, &classes, &clips.files);
     app.insert_resource(PlayerCombat { sheet: Some(sheet.clone()), classes });
     defense::systems(&mut app, DefenseRecords::new(db.clone(), EquipRules::from_db(&db), 1.0));
     app.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(ItemRecords(db));
     mw_rpg_bevy::item_use::add(&mut app);
-    super::pack::add(&mut app, &level);
-    super::known::add(&mut app, &level);
-    super::sparring_drinks::add(&mut app, &level);
-    let kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
-    app.insert_resource(ActiveKit { scene: "level-archery".into(), kit }).add_plugins(ScenekitPlugin);
+    super::pack::add(&mut app, level);
+    super::known::add(&mut app, level);
+    super::sparring_drinks::add(&mut app, level);
+    let kit = crate::level::kit::find(&level.name).expect("the kit parses").expect("the level has a kit");
+    app.insert_resource(ActiveKit { scene: format!("level-{}", level.name), kit }).add_plugins(ScenekitPlugin);
     app.add_systems(Update, |mut m: MessageReader<ProjectileEnded>, mut e: ResMut<Ends>| e.0.extend(m.read().map(|e| (e.hit, e.ended.at))));
     app.finish();
     app.cleanup();
-    app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "true".to_owned(), SetBy::Console));
+    app
+}
 
-    let start = level.cameras[0].eye;
-    let stand = |at: Vec3, yaw: f32| ActionBody::new(Locomotion::new(WorldPos::from_f64(at.as_dvec3()), yaw), MoverParams::default(), WorldPos::ORIGIN);
-    let who = |id| ActionCharacter::new(id, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
-    let feet = Vec3::new(start.x, 0.0, start.z);
-    let input = PlayerInput::new(PlayerId::new(0).unwrap());
-    let body = app.world_mut().spawn((PlayerBody, who(PLAYER_CHARACTER), stand(feet, std::f32::consts::PI), input, Transform::IDENTITY)).id();
-    let avatar = app.world_mut().spawn((PlayerAvatar, Character::record("NPC_", RecordId::new("player")), ChildOf(body))).id();
-    let p = MoverParams::default();
-    let fighter = mw_combat::fighter(CharacterId(7), &sheet, 100.0, 100.0, (p.radius, p.height), true);
-    let near = level.spawn("near").expect("a first target").at;
-    let near = app.world_mut().spawn((who(CharacterId(7)), stand(near, 0.0), Combatant::new(fighter), Transform::IDENTITY)).id();
-    let camera = app.world_mut().spawn((PlayerCamera::new(body), Transform::default())).id();
-
+/// `level` opens: spawned as the game spawns it, its bodies solid.
+pub(super) fn open(app: &mut App, level: &Level) {
+    let ws = worldspace(&level.name);
     let setup = LevelSetup {
         level: Arc::new(level.clone()),
         worldspace: ws.clone(),
@@ -141,19 +173,6 @@ fn range() -> Range {
     let mut physics = app.world_mut().resource_mut::<Physics>();
     physics.worlds.set_active(Some(ws));
     physics.worlds.active_world_mut().expect("the level's bodies").refresh_queries();
-    let mut range = Range { app, body, camera, near };
-    range.look(level.cameras[0].target - start);
-    // What is in the hands reaches the avatar; its model needs an install.
-    let held = range.app.world().get::<EquippedHeld>(avatar).expect("the avatar holds what is equipped").0.clone();
-    assert_eq!(held, [level.player_equipped[0].0.clone()]);
-    let mut character = range.app.world_mut().get_mut::<Character>(avatar).unwrap();
-    let Character::Record { state, .. } = &mut *character else { unreachable!() };
-    let model = sf_vfs::VfsPath::new("a.nif").unwrap();
-    state.held = Some(vec![HeldItem { item: RecordId::new(&held[0]), model, hand: Hand::Main, drawn: None, sheathed: None, light: None }]);
-    range.ticks(3);
-    *range.app.world_mut().get_mut::<Stance>(range.body).unwrap() = Stance::Drawn;
-    range.ticks(30);
-    range
 }
 
 impl Range {
@@ -161,6 +180,23 @@ impl Range {
         for _ in 0..n {
             self.app.update();
         }
+    }
+
+    /// The avatar holds `weapon` because it is equipped; its stand-in model with it.
+    fn hold(&mut self, weapon: &str) {
+        assert_eq!(self.app.world().get::<EquippedHeld>(self.avatar).expect("the avatar holds what is equipped").0, [weapon]);
+        let mut character = self.app.world_mut().get_mut::<Character>(self.avatar).unwrap();
+        let Character::Record { state, .. } = &mut *character else { unreachable!() };
+        let model = sf_vfs::VfsPath::new("a.nif").unwrap();
+        state.held = Some(vec![HeldItem { item: RecordId::new(weapon), model, hand: Hand::Main, drawn: None, sheathed: None, light: None }]);
+    }
+
+    /// `item` used in the inventory, as a click there does.
+    fn pick(&mut self, item: &str) {
+        let id = RecordId::new(item);
+        let stack = self.app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().iter().find(|s| s.item == id).unwrap_or_else(|| panic!("no {item} in the pack")).id;
+        self.app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+        self.ticks(3);
     }
 
     /// The player's camera along `to`, settled.
@@ -201,6 +237,7 @@ fn the_bow_and_its_arrows_are_equipped_and_the_draw_is_offered() {
     let world = range.app.world();
     let (kit, tunables, actions) = (&world.resource::<ActiveKit>().kit, world.resource::<sf_tunables_bevy::Tunables>(), world.resource::<sf_scenekit_bevy::KitActions>());
     kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row of the panel is bound");
+    kit.check_options(|o| actions.has_options(o)).expect("and its choices offer something");
 }
 
 /// From the start view, untouched, the arrow hits the first target; turned to the wall it ends there and hits nobody.
@@ -213,6 +250,54 @@ fn from_the_start_view_the_arrow_hits_the_first_target_and_beside_it_the_wall() 
     range.look(wall - level.spawn("start").expect("a start").at);
     let (hit, at) = range.shoot();
     assert!(hit.is_none() && (at - wall).z.abs() < 0.3 && at.y > 0.5, "{hit:?} at {at}");
+}
+
+/// From the pack: the crossbow is offered no arrow, with the bolts it shoots; then the knives, which need nothing else. Each hits the
+/// first target from the start view, and the bow does again after them.
+#[test]
+fn the_player_changes_to_the_crossbow_and_the_knives_and_each_hits() {
+    let mut range = range();
+    let level = level();
+    let ids: Vec<&str> = weapons(&level).map(|(id, _)| id).collect();
+    let [bow, arrows, crossbow, bolts, knives] = ids[..] else { panic!("{ids:?}") };
+    let ready = |r: &Range| r.app.world().get::<ReadiedShot>(r.body).unwrap().ammo.clone();
+    range.pick(crossbow);
+    range.hold(crossbow);
+    range.ticks(30);
+    assert_eq!(ready(&range), None);
+    for (pick, held, shoots) in [(bolts, crossbow, bolts), (knives, knives, knives), (bow, bow, arrows)] {
+        range.pick(pick);
+        if shoots == arrows {
+            range.pick(arrows);
+        }
+        range.hold(held);
+        range.ticks(30);
+        assert_eq!(ready(&range), Some(RecordId::new(shoots)));
+        assert_eq!(range.shoot().0, Some(range.near), "{shoots}");
+    }
+}
+
+/// The panel's row offers the three weapons by name, shows the one in hand, and takes another with the ammunition it shoots.
+#[test]
+fn the_panel_changes_the_weapon_and_its_ammunition() {
+    use sf_scenekit_bevy::sf_scenekit::KitValue;
+
+    use crate::level::pack;
+    let mut range = range();
+    let level = level();
+    let ids: Vec<&str> = weapons(&level).map(|(id, _)| id).collect();
+    let [bow, arrows, crossbow, bolts, knives] = ids[..] else { panic!("{ids:?}") };
+    let offered: Vec<String> = pack::weapons(range.app.world()).into_iter().map(|(_, name, _)| name).collect();
+    assert_eq!(offered.iter().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), [bow, crossbow, knives].into());
+    for (weapon, shoots) in [(crossbow, bolts), (knives, knives), (bow, arrows)] {
+        let i = offered.iter().position(|o| o == weapon).unwrap();
+        pack::take(range.app.world_mut(), Some(KitValue::Index(i)));
+        range.ticks(3);
+        range.hold(weapon);
+        range.ticks(30);
+        assert_eq!(range.app.world().get::<ReadiedShot>(range.body).unwrap().ammo, Some(RecordId::new(shoots)));
+        assert_eq!(pack::in_hand(range.app.world()), Some(KitValue::Index(i)));
+    }
 }
 
 /// The player starts on `start`, under the first camera, the targets are where the check says, and the scene has the switch on.
@@ -230,17 +315,21 @@ fn the_scene_opens_the_range_with_the_bow_on() {
     assert!(scene.contains("level: \"archery\"") && scene.contains("\"mw.combat.ranged.enabled=true\"") && !scene.contains("camera:"));
 }
 
-/// Over the real install: bow, arrows, potion and targets are records of their kind.
+/// Over the real install: weapons, ammunition, potion and targets are records of their kind.
 #[test]
-#[ignore = "real install: the level's record ids"]
+#[ignore = "real install: the record ids of this level and of `archer`"]
 fn real_install_the_ranges_ids_are_what_they_should_be() {
     let content = mw_testkit::vanilla().expect("a Morrowind install");
     let level = level();
-    for ((id, _), kind) in level.player_equipped.iter().zip([WeaponType::MarksmanBow, WeaponType::Arrow]) {
+    assert_eq!(weapons(&level).count(), KINDS.len());
+    for (id, kind) in weapons(&level) {
         assert_eq!(content.db.get::<Weapon>(&RecordId::new(id)).unwrap_or_else(|| panic!("no {id}")).data.weapon_type, kind, "{id}");
     }
-    for (id, _) in &level.player_items {
+    for (id, _) in &level.player_items[KINDS.len() - level.player_equipped.len()..] {
         assert!(content.db.get::<Alchemy>(&RecordId::new(id)).is_some(), "{id}");
+    }
+    for (id, kind) in super::archer_tests::carried(&super::archer_tests::level()) {
+        assert_eq!(content.db.get::<Weapon>(&RecordId::new(id)).unwrap_or_else(|| panic!("no {id}")).data.weapon_type, kind, "{id}");
     }
     for a in &level.actors {
         assert!(content.db.get::<Npc>(&RecordId::new(&a.id)).is_some(), "{}", a.id);

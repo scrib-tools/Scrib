@@ -164,7 +164,7 @@ fn a_record_wander_alone_runs_unchanged() {
 
 /// The engine position `at` in Morrowind units (engine `(x, y, z)` is units `(x, -z, y)`).
 #[allow(clippy::cast_possible_truncation)]
-fn units(at: WorldPos) -> [f32; 3] {
+pub(super) fn units(at: WorldPos) -> [f32; 3] {
     let p = at.to_f64();
     [(p.x / UNIT_METERS_F64) as f32, (-p.z / UNIT_METERS_F64) as f32, (p.y / UNIT_METERS_F64) as f32]
 }

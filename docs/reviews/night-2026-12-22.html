@@ -30,11 +30,17 @@
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
 <li><b>Meet people on every floor.</b> Stairs that rise at 45 degrees are now on their walking map (BG-407). The scripted player used it to walk down them; a person following you up them was not tried.</li>
 <li><b>Walk</b> with Caps Lock held.</li>
+<li><b>Drink a potion in the bag and save there:</b> after loading, the effect is still there. Before, bottle and effect were both gone.</li>
+<li><b>No safe spot on a table or crate:</b> a fighter strikes as high as their weapon goes. People in a fight now hold the weapon they fight with.</li>
+<li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
 <h2>Tested, not yet tried in the game</h2>
 <ul>
 <li>Follow a quest: "Track this quest" in the journal.</li>
+<li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
+<li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
+<li>People follow you or attack when a quest says so.</li>
 <li>Books lying in the world open with E and have a Take button.</li>
 <li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
 <li>Your own footsteps, by the boots you wear.</li>
@@ -74,11 +80,12 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
+<li><b>Bows, crossbows and throwing do not work yet with the real game data:</b> their nine animations are missing (BG-473). They are switched off.</li>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage the script won it twice in a row; with the flat 10 it has not.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is usually lost.</b> With real weapon damage switched on, a scripted player won it once and then failed four times in a row. In the last two tries only one of the player's four swings hit. The cause is not known yet (BG-456).</li>
 <li><b>Walking through Balmora stutters:</b> about 35 slow frames a minute on High at 1440p, the worst 42 ms (BG-356). Most of the cause is not known.</li>
-<li>Guards can be slow to notice you (BG-378), nobody flees (BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
+<li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
 </ul>
 <h2>Decisions taken for you</h2>
 <ul>
@@ -92,5 +99,5 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Blocked</h2>
-<p>Nothing.</p>
+<p>The laptop ran on battery from 09:26 on 23 December, so no game run and no frame rate measurement since then. The batch with the work of eleven helpers is built but not in the main version yet: it first needs one run in the real game.</p>
 </body></html>

@@ -6,17 +6,23 @@
 //! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
 //! none of whose effects is built, one the caster is refused. Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
+//!
+//! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
+//! they cost (`items: [Charge]`, `[Piece]`), one row per stack: the charge left of the full one, or how many there are.
+//! The pick is [`PickItem`], which puts on what must be worn. Listed as `OpenMW` lists them (`ca5e2576`
+//! `apps/openmw/mwgui/spellmodel.cpp` 108-165); not as there: scrolls stand apart, and one not worn is not quiet.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
-use mw_effects::{MwEffects, effect_label, flag};
+use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
 use mw_game_core::player::HOST_KEY;
-use sf_effects_bevy::sf_effects::page::{BookSection, arrange};
-use sf_effects_bevy::sf_effects::{ArgRef, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
+use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
+use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectEntry, EffectTable, Range, SourceClass, SourceDef, SourceTable};
 use sf_effects_bevy::{EffectIndex, EffectTableRes, Effects, SourceTableRes};
 use sf_records::{RecordDb, RecordFormat, RecordId};
+use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
@@ -24,9 +30,11 @@ use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, Shee
 use tes3::esp::Spell;
 
 use crate::cast::bolts::BoltSettings;
-use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, reason_key};
+use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
+use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_as, leaves_by, reason_key};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
+use crate::inventory::ItemRecords;
 use crate::stats::MwStats;
 
 /// The window's screen id.
@@ -35,16 +43,17 @@ pub const MAGIC: &str = "magic";
 /// The screens' file in the game's base.
 const FILE: &str = "ui/screens.ron";
 
+/// Before the stack in an item row's key. No record's id has an upper case letter, so it is no spell's.
+const ITEM_KEY: &str = "ITEM ";
+
 /// Opens the window (the pause menu's entry).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MagicOpen;
 
 /// Registers the host (without effects nothing opens).
 pub fn add(app: &mut App) {
-    app.add_message::<MagicOpen>().add_message::<PickSpell>();
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    app.add_message::<MagicOpen>().add_message::<PickSpell>().add_message::<PickItem>();
+    add_screens(app);
     let ready = resource_exists::<UiRegistryRes>
         .and_then(resource_exists::<ScreenStackRes>)
         .and_then(resource_exists::<MwStats>)
@@ -54,11 +63,18 @@ pub fn add(app: &mut App) {
         Update,
         (
             open.before(ScreenSystems::Spawn),
-            pick.after(ScreenSystems::Input).before(keep_ready),
+            pick.after(ScreenSystems::Input).before(wear_picked).before(keep_ready),
             refresh.after(ScreenSystems::Input).after(keep_ready).before(ScreenSystems::Sync),
         )
             .run_if(ready),
     );
+}
+
+/// The game's own screens, known to the UI (again: the same ones).
+pub(crate) fn add_screens(app: &mut App) {
+    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+        registry.0.extend_screens(&screens());
+    }
 }
 
 /// The screens of [`FILE`].
@@ -92,22 +108,34 @@ fn open(
 }
 
 /// A chosen row is picked; one that cannot be cast yet says so and changes nothing. The window stays open.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn pick(
     mut chosen: MessageReader<SheetRowChosen>,
     sources: Option<Res<SourceTableRes>>,
+    items: CastItems,
     bolts: Res<BoltSettings>,
     localizer: Option<Res<UiLocalizer>>,
     mut toasts: Option<ResMut<Toasts>>,
     mut picks: MessageWriter<PickSpell>,
+    mut item_picks: MessageWriter<PickItem>,
 ) {
     for row in chosen.read().filter(|m| m.screen.as_str() == MAGIC) {
+        if let Some(stack) = row.key.strip_prefix(ITEM_KEY) {
+            let Some(item) = stack.parse().ok().and_then(|n| items.get(StackId(n))) else { continue };
+            let effects = &item.magic.source.effects;
+            if leaves_by(effects, bolts.enabled).is_some() {
+                item_picks.write(PickItem(item.stack.id));
+            } else if let Some(toasts) = toasts.as_mut() {
+                toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(effects), &[]));
+            }
+            continue;
+        }
         let id = RecordId::new(&row.key);
         let Some(def) = sources.as_ref().and_then(|s| s.0.get(&id)) else { continue };
         if leaves_as(def, bolts.enabled).is_some() {
             picks.write(PickSpell(id));
         } else if let Some(toasts) = toasts.as_mut() {
-            toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(def), &[]));
+            toasts.push(say(localizer.as_deref().map(|l| &l.0), not_offered(&def.effects), &[]));
         }
     }
 }
@@ -118,6 +146,7 @@ fn pick(
 pub(crate) struct SpellTexts<'w> {
     stats: Option<Res<'w, MwStats>>,
     live: Option<Res<'w, mw_boot_bevy::hot_reload::LiveRecords>>,
+    records: Option<Res<'w, ItemRecords>>,
     sources: Option<Res<'w, SourceTableRes>>,
     defs: Option<Res<'w, EffectTableRes>>,
     fx: Option<Res<'w, MwEffectsRes>>,
@@ -130,7 +159,8 @@ impl SpellTexts<'_> {
     pub(crate) fn page(&self) -> Option<Page<'_>> {
         let stats = self.stats.as_deref()?;
         Some(Page {
-            db: self.live.as_ref().map_or(&*stats.db, |l| &*l.0),
+            // The start's own content (`stats.db`) lacks the spells made in play.
+            db: self.live.as_ref().map(|l| &*l.0).or(self.records.as_ref().map(|r| &*r.0)).unwrap_or(&stats.db),
             l: self.localizer.as_deref().map(|l| &l.0),
             stats,
             sources: &self.sources.as_ref()?.0,
@@ -148,27 +178,38 @@ fn refresh(
     index: Option<Res<EffectIndex>>,
     books: Query<&Effects>,
     plans: Plans,
+    items: CastItems,
     readied: Res<Readied>,
     mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
 ) {
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == MAGIC) {
         let Some(book) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| books.get(e).ok()) else { continue };
         let Some(page) = texts.page() else { continue };
-        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources);
-        let row = |id: &RecordId| page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id)));
+        let bag = items.iter().map(|i| (i, if i.charge().is_some() { ItemUse::Charge } else { ItemUse::Piece }));
+        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources, bag);
+        let row = |listed: &Listed<CastItem>| match listed {
+            Listed::Source(id) => page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id))),
+            Listed::Item(item) => Some(page.item_row(item, items.name(&item.stack.item), plans.item_refused(book, item), readied.item == Some(item.stack.id))),
+        };
         let model = page.model(&sections, row);
         if screen.model != model {
             let first = screen.model == SheetScreenModel::default();
             screen.model = model;
-            if let Some(source) = readied.source.as_ref().filter(|_| first) {
-                screen.focus_key(source.as_str());
+            let in_use = readied.item.map(item_key).or_else(|| readied.source.as_ref().map(ToString::to_string));
+            if let Some(key) = in_use.filter(|_| first) {
+                screen.focus_key(&key);
             }
         }
     }
 }
 
+/// The key of an item's row.
+fn item_key(stack: StackId) -> String {
+    format!("{ITEM_KEY}{}", stack.0)
+}
+
 /// A Fluent text with its values, else the key.
-fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+pub(crate) fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
     let mut fluent = FluentArgs::new();
     for (k, v) in args {
         fluent.set(*k, v.clone());
@@ -176,25 +217,52 @@ fn say(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) 
     l.map_or_else(|| key.to_owned(), |l| l.format(key, Some(&fluent)).into_owned())
 }
 
+/// `text` without the invisible marks Fluent puts around the parts of a sentence: for a name that is kept in a record.
+pub(crate) fn unmarked(mut text: String) -> String {
+    text.retain(|c| !matches!(c, '\u{2068}' | '\u{2069}'));
+    text
+}
+
 /// A number for a text, to a tenth.
-fn number(v: f32) -> FluentValue<'static> {
+pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
 }
 
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
-fn not_offered(def: &SourceDef) -> &'static str {
-    if def.effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
+fn not_offered(effects: &[EffectEntry]) -> &'static str {
+    if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
 }
 
-/// Nothing `def` does is built.
-fn nothing(def: &SourceDef, defs: &EffectTable) -> bool {
-    def.effects.iter().all(|e| defs.get(&e.effect).is_none())
+/// Nothing `effects` do is built.
+fn nothing(effects: &[EffectEntry], defs: &EffectTable) -> bool {
+    effects.iter().all(|e| defs.get(&e.effect).is_none())
 }
 
 /// Why nothing would come of casting `def`, whoever casts it: a text's key. Also what a seller goes by
 /// (`dialogue/services.rs`).
 pub(crate) fn idle(def: &SourceDef, defs: &EffectTable, bolts: bool) -> Option<&'static str> {
-    if leaves_as(def, bolts).is_none() { Some(not_offered(def)) } else { nothing(def, defs).then_some("magic-no-effect") }
+    if def.is_castable() { idle_by(&def.effects, defs, bolts) } else { Some(not_offered(&def.effects)) }
+}
+
+/// As [`idle`], for what an item casts.
+fn idle_by(effects: &[EffectEntry], defs: &EffectTable, bolts: bool) -> Option<&'static str> {
+    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
+}
+
+/// [`idle`] in the running game.
+pub(crate) fn idle_of(texts: &SpellTexts, def: &SourceDef) -> Option<&'static str> {
+    let page = texts.page()?;
+    idle(def, page.defs, page.bolts)
+}
+
+/// What casting `def` costs and its chance in percent, as a row says it: a refused plan names no cost, so the content's own;
+/// no chance when it never fails.
+pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32>) {
+    let (cost, chance) = match plan {
+        Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
+        _ => (def.cost.unwrap_or(0.0), 1.0),
+    };
+    (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
 }
 
 /// What the rows are read against.
@@ -209,31 +277,32 @@ pub(crate) struct Page<'a> {
 }
 
 impl Page<'_> {
-    fn model(&self, sections: &[(&BookSection, Vec<RecordId>)], row: impl Fn(&RecordId) -> Option<SheetRow>) -> SheetScreenModel {
+    fn model<K>(&self, sections: &[(&BookSection, Vec<Listed<K>>)], row: impl Fn(&Listed<K>) -> Option<SheetRow>) -> SheetScreenModel {
         let mut columns: Vec<Vec<SheetSectionView>> = Vec::new();
         let mut last = None;
-        for (section, ids) in sections {
+        for (section, listed) in sections {
             if last.replace(section.column) != Some(section.column) {
                 columns.push(Vec::new());
             }
             if let Some(column) = columns.last_mut() {
-                column.push(SheetSectionView { title: text(self.db, self.l, &section.title, &[]), rows: ids.iter().filter_map(&row).collect() });
+                column.push(SheetSectionView { title: text(self.db, self.l, &section.title, &[]), rows: listed.iter().filter_map(&row).collect() });
             }
         }
         let about = if columns.is_empty() { say(self.l, "spell-none", &[]) } else { String::new() };
         SheetScreenModel { heading: say(self.l, "magic-title", &[]), about, columns }
     }
 
+    /// What the player calls the spell `id`.
+    pub(crate) fn name(&self, id: &RecordId) -> String {
+        self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
+    }
+
     fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
-        let name = self.db.get::<Spell>(&def.id).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| def.id.to_string());
-        // A refused plan names no cost: the content's own.
-        let (cost, chance) = match plan {
-            Some(CastPlan::Ready { cost, chance, .. }) => (cost, if def.flags.always_succeeds { 1.0 } else { chance }),
-            _ => (def.cost.unwrap_or(0.0), 1.0),
-        };
+        let name = self.name(&def.id);
+        let (cost, percent) = shown(def, plan);
         let cost_shown = ("cost", FluentValue::from(f64::from(cost.round())));
-        let value = if chance < 1.0 {
-            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from((chance.max(0.0) * 100.0).floor())))])
+        let value = if let Some(percent) = percent {
+            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from(percent)))])
         } else if def.class == SourceClass::Power && cost <= 0.0 {
             String::new()
         } else {
@@ -244,26 +313,61 @@ impl Page<'_> {
             _ => None,
         };
         let why = idle(def, self.defs, self.bolts).or(refused);
-        SheetRow { name, value, detail: self.lines(def, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        SheetRow { name, value, detail: self.lines(&def.effects, why, false).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
     }
 
-    /// `why` it is quiet, then a line per effect.
-    fn lines(&self, def: &SourceDef, why: Option<&str>) -> Vec<String> {
-        let nothing = nothing(def, self.defs);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(def.effects.iter().map(|e| self.effect(e, nothing))).collect()
+    /// The row of an item cast by hand, refused for `refused`.
+    fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> SheetRow {
+        let effects = &item.magic.source.effects;
+        let value = match item.charge() {
+            Some(left) => self.charge(left, item.magic.max_charge),
+            None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
+        };
+        let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
+        SheetRow { name, value, detail: self.lines(effects, why, false).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+    }
+
+    /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
+    fn charge(&self, left: f32, full: f32) -> String {
+        let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
+        say(self.l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
+    }
+
+    /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
+    /// when it keeps one, then a line per effect. What it does while worn has no time and nobody it is cast on (`OpenMW`
+    /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`).
+    pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs) -> String {
+        let how = match magic.trigger {
+            EnchantTrigger::Once => "item-magic-once",
+            EnchantTrigger::OnStrike => "item-magic-strike",
+            EnchantTrigger::OnUse => "item-magic-use",
+            EnchantTrigger::Constant => "item-magic-constant",
+        };
+        let mut how = say(self.l, how, &[]);
+        if let Some(left) = charge_of(magic, attrs) {
+            how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
+        }
+        let effects = &magic.source.effects;
+        let why = nothing(effects, self.defs).then_some("magic-no-effect");
+        let lines = self.lines(effects, why, magic.trigger == EnchantTrigger::Constant);
+        std::iter::once(how).chain(lines).collect::<Vec<_>>().join("\n")
+    }
+
+    /// `why` it is quiet, then a line per effect. `worn`: they last while the item is on.
+    fn lines(&self, effects: &[EffectEntry], why: Option<&str>, worn: bool) -> Vec<String> {
+        let nothing = nothing(effects, self.defs);
+        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, worn))).collect()
     }
 
     /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
     /// row says that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(def, None).join("\n"))
+        self.sources.get(spell).map(|def| self.lines(&def.effects, None, false).join("\n"))
     }
 
-    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
-    /// that nothing comes of the spell.
-    fn effect(&self, e: &EffectEntry, all_nothing: bool) -> String {
+    /// What an effect is called, with the skill or attribute it works on.
+    pub(crate) fn effect_name(&self, e: &EffectEntry) -> String {
         let info = self.fx.info_by_key(&e.effect);
-        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
         // The label's own key means the game has no text for it.
         let label = info.and_then(|i| effect_label(i.index)).unwrap_or_default();
         let mut name = text(self.db, self.l, label, &[]);
@@ -278,6 +382,15 @@ impl Page<'_> {
             };
             name = say(self.l, "magic-effect-stat", &[("effect", name.into()), ("stat", stat.into())]);
         }
+        name
+    }
+
+    /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
+    /// that nothing comes of the spell. `worn`: no time and nobody to name.
+    pub(crate) fn effect(&self, e: &EffectEntry, all_nothing: bool, worn: bool) -> String {
+        let info = self.fx.info_by_key(&e.effect);
+        let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
+        let mut name = self.effect_name(e);
         if !all_nothing && self.defs.get(&e.effect).is_none() {
             name = say(self.l, "magic-effect-nothing", &[("effect", name.into())]);
         }
@@ -289,6 +402,9 @@ impl Page<'_> {
             } else {
                 say(self.l, "magic-effect-points", &[("points", number(high))])
             });
+        }
+        if worn {
+            return parts.join(", ");
         }
         if has(flag::NO_DURATION) && e.duration > 0.0 {
             parts.push(say(self.l, "magic-effect-seconds", &[("seconds", number(e.duration))]));
@@ -308,4 +424,4 @@ impl Page<'_> {
 
 #[cfg(test)]
 #[path = "magic_window_tests.rs"]
-mod tests;
+pub(crate) mod tests;

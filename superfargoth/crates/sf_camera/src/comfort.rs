@@ -26,7 +26,7 @@ pub struct ComfortSettings {
     /// Auto-recentre behind travel and framed cameras; off by default (framed cameras then fall
     /// back to look limits only).
     pub auto_camera: bool,
-    /// Vertical FOV of the world camera and of the first-person body, degrees.
+    /// Vertical FOV of the world camera and of the first-person body, degrees ([`crate::player::FOV_DEG`]).
     pub fov_world: f32,
     /// The view model's (first-person arms and held items, first-person.md "View model").
     pub fov_body: f32,
@@ -48,8 +48,8 @@ impl Default for ComfortSettings {
             shake_strength: 1.0,
             head_bob: false,
             auto_camera: false,
-            fov_world: 60.0,
-            fov_body: 50.0,
+            fov_world: crate::player::FOV_DEG.default_value(),
+            fov_body: 59.0,
             view_model: false,
             view_model_depth: 0.8,
             centre_dot: false,
