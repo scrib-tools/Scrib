@@ -17,12 +17,18 @@ use sf_ui_bevy::{Device, InputMode, UiScreenRoot};
 
 use crate::{LayerKind, UiCssPlugin, UiCssReport, UiCssSheets, UiCssSourcePlugin};
 
-fn app(content: &Dir) -> App {
+fn source(content: &Dir) -> AssetSourceBuilder {
     let dir = content.clone();
+    AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: dir.clone() }))
+}
+
+fn app(content: &Dir) -> App {
+    app_from(source(content), AssetPlugin::default())
+}
+
+fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
     let mut app = App::new();
-    app.add_plugins(UiCssSourcePlugin::new(AssetSourceBuilder::new(move || {
-        Box::new(MemoryAssetReader { root: dir.clone() })
-    })))
+    app.add_plugins(UiCssSourcePlugin::new(source))
     .insert_resource(PickingSettings {
         is_enabled: false,
         ..default()
@@ -32,13 +38,14 @@ fn app(content: &Dir) -> App {
             task_pool_options: TaskPoolOptions::with_num_threads(1),
         },
         bevy::time::TimePlugin,
-        AssetPlugin::default(),
+        assets,
         WindowPlugin::default(),
         ImagePlugin::default(),
         TextureAtlasPlugin,
         TextPlugin,
         (InputPlugin, PickingPlugin, InteractionPlugin, UiPlugin),
         UiCssPlugin,
+        sf_ui_bevy::HudLayoutPlugin,
     ))
     .init_resource::<ManualTextureViews>()
     .init_resource::<InputFocus>()
@@ -271,4 +278,67 @@ fn a_theme_over_its_base_restyles_live_and_leaves_nothing() {
         };
         assert!(run_until(&mut app, |app| seen(app) == Some(want)), "{theme}: {:?}", seen(&mut app));
     }
+}
+
+/// The theme's file is saved while the player has moved a part: the part takes the theme's new size and stays where they put it,
+/// and it stands where the theme now says once they reset it.
+#[test]
+fn a_part_the_player_moved_stays_there_when_the_theme_is_saved() {
+    use bevy::asset::io::{AssetSourceEvent, AssetWatcher};
+    use bevy::camera::{ComputedCameraValues, RenderTargetInfo, Viewport};
+    use sf_ui::hud_layout::{Anchor9, HudPlace};
+    use sf_ui_bevy::{HudLayout, HudPart};
+    struct Watched;
+    impl AssetWatcher for Watched {}
+
+    let sheet = |left: u32, width: u32| format!("#target {{ position: absolute; left: {left}px; top: 10px; width: {width}px; height: 20px; }}");
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("theme.css"), &sheet(10, 40));
+    let (give, saved) = std::sync::mpsc::channel();
+    let watched = source(&content).with_watcher(move |events| {
+        give.send(events).unwrap();
+        Some(Box::new(Watched))
+    });
+    let mut app = app_from(watched, AssetPlugin { watch_for_changes_override: Some(true), ..default() });
+    app.insert_resource(mods(&[("zoo", "theme.css")]));
+    let physical_size = UVec2::new(1280, 720);
+    app.world_mut().spawn((
+        Camera2d,
+        Camera {
+            computed: ComputedCameraValues { target_info: Some(RenderTargetInfo { physical_size, scale_factor: 1.0 }), ..default() },
+            viewport: Some(Viewport { physical_size, ..default() }),
+            ..default()
+        },
+    ));
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_hud_kinds(&mut db).unwrap();
+    let base = db.add_source("zoo", &[]);
+    let row = r#"[define(kind: "ui.hud_part", id: "hud.tide", value: ())]"#;
+    assert!(sf_records::apply_record_file(&mut db, base, row, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    app.world_mut().resource_mut::<HudLayout>().set_records(&db);
+    let screen = spawn_screen(&mut app);
+    let part = app.world().get::<Children>(screen).unwrap()[0];
+    app.world_mut().entity_mut(part).insert(HudPart::new("hud.tide"));
+    let node = |app: &App| app.world().get::<Node>(part).unwrap().clone();
+    assert!(run_until(&mut app, |app| node(app).left == Val::Px(10.0)), "{:?}", node(&app));
+
+    let place = HudPlace { anchor: Some(Anchor9::TopLeft), offset: Some((200.0, 100.0)), ..default() };
+    app.world_mut().resource_mut::<HudLayout>().set_player(sf_ui::HudLayoutDef { parts: [("hud.tide".to_owned(), place)].into(), ..default() });
+    (0..5).for_each(|_| app.update());
+    let moved = node(&app);
+    assert!(matches!(moved.left, Val::Px(x) if x > 100.0), "{moved:?}");
+
+    content.insert_asset_text(Path::new("theme.css"), &sheet(30, 60));
+    for events in saved.try_iter() {
+        events.try_send(AssetSourceEvent::ModifiedAsset("theme.css".into())).unwrap();
+    }
+    assert!(run_until(&mut app, |app| node(app).width == Val::Px(60.0)), "never read again: {:?}", node(&app));
+    (0..5).for_each(|_| app.update());
+    let now = node(&app);
+    assert_eq!((now.left, now.top), (moved.left, moved.top));
+
+    app.world_mut().resource_mut::<HudLayout>().set_player(sf_ui::HudLayoutDef::default());
+    (0..5).for_each(|_| app.update());
+    let own = node(&app);
+    assert_eq!((own.left, own.top), (Val::Px(30.0), Val::Px(10.0)));
 }
