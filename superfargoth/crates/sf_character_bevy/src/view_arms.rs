@@ -144,6 +144,11 @@ pub(crate) fn request_arms(
     }
 }
 
+/// Whether arms are being built or wait for their uploads (a host keeps them dressed all the time).
+pub(crate) fn arms_in_work(arms: Query<(), Or<(With<ArmsBuild>, With<ArmsPending>)>>) -> bool {
+    !arms.is_empty()
+}
+
 /// Finished builds uploaded, and settled ones put on.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // a system's parameters
 pub(crate) fn finish_arms(
