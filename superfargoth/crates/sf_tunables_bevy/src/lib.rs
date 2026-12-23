@@ -451,23 +451,22 @@ fn register_or_check(tunables: &mut Tunables, def: &dyn AnyDef) -> Option<Tunabl
 
 /// One [`TunableBuilder::bind_resource`] binding: copies its tunable into `R` when the value's
 /// generation is not the one it last applied (never applied: due).
-type ResourceBind<R> = Box<dyn for<'w> FnMut(&sf_tunables::Tunables, &mut Mut<'w, R>) + Send + Sync>;
+type ResourceBind<R> = Box<dyn for<'w> FnMut(&sf_tunables::Tunables, &mut ResMut<'w, R>) + Send + Sync>;
 
 /// Every binding into resource `R`, in registration order.
 #[derive(Resource)]
 struct ResourceBinds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(Vec<ResourceBind<R>>);
 
 /// Runs `R`'s bindings if `R` exists, and says whether it does. `R` is marked changed only by a binding that applies.
-fn run_resource_binds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(world: &mut World, tunables: &sf_tunables::Tunables) -> bool {
-    if !world.contains_resource::<R>() {
-        return false;
+fn run_resource_binds<R: Resource<Mutability = bevy_ecs::component::Mutable>>(
+    tunables: Res<Tunables>,
+    target: Option<ResMut<R>>,
+    mut binds: ResMut<ResourceBinds<R>>,
+) -> bool {
+    let Some(mut target) = target else { return false };
+    for bind in &mut binds.bypass_change_detection().0 {
+        bind(&tunables, &mut target);
     }
-    world.resource_scope(|world, mut binds: Mut<ResourceBinds<R>>| {
-        let mut target = world.resource_mut::<R>();
-        for bind in &mut binds.bypass_change_detection().0 {
-            bind(tunables, &mut target);
-        }
-    });
     true
 }
 
@@ -482,27 +481,29 @@ struct BoundResources {
 
 struct BoundResource {
     resource: TypeId,
-    run: fn(&mut World, &sf_tunables::Tunables) -> bool,
+    exists: fn(&World) -> bool,
+    /// [`run_resource_binds`], never scheduled.
+    run: Box<dyn System<In = (), Out = bool>>,
     /// A binding was added, or a value changed while the resource did not exist: due as soon as it does.
     waiting: bool,
 }
 
-/// Runs the bindings of every resource type after a change of the store, and those that wait for their resource.
+/// Runs the bindings of every resource type after a change of the store, and those that wait for their resource. Never through
+/// `resource_scope`: putting a resource back marks it changed (`bevy_ecs` 0.20.1), and much waits for a change of [`Tunables`].
 fn run_all_resource_binds(world: &mut World) {
-    if !world.contains_resource::<Tunables>() {
+    let Some(revision) = world.get_resource::<Tunables>().map(|t| t.revision()) else { return };
+    let bound = world.resource::<BoundResources>();
+    let changed = bound.revision != revision;
+    if !changed && !bound.list.iter().any(|b| b.waiting && (b.exists)(world)) {
         return;
     }
-    world.resource_scope(|world, mut bound: Mut<BoundResources>| {
-        let bound = bound.bypass_change_detection();
-        world.resource_scope(|world, tunables: Mut<Tunables>| {
-            let changed = std::mem::replace(&mut bound.revision, tunables.revision()) != tunables.revision();
-            for b in &mut bound.list {
-                if changed || b.waiting {
-                    b.waiting = !(b.run)(world, &tunables);
-                }
-            }
-        });
-    });
+    let mut list = std::mem::take(&mut world.resource_mut::<BoundResources>().list);
+    for b in list.iter_mut().filter(|b| changed || b.waiting) {
+        b.waiting = !b.run.run((), world).unwrap_or(false);
+    }
+    let mut bound = world.resource_mut::<BoundResources>();
+    bound.list = list;
+    bound.revision = revision;
 }
 
 /// Binds a registered tunable ([`TunablesAppExt::add_tunable`]).
@@ -549,11 +550,10 @@ impl<T: Type + Sync + Send> TunableBuilder<'_, T> {
             }
         } else {
             world.insert_resource(ResourceBinds::<R>(Vec::new()));
-            world.resource_mut::<BoundResources>().list.push(BoundResource {
-                resource: TypeId::of::<R>(),
-                run: run_resource_binds::<R>,
-                waiting: true,
-            });
+            let mut run = Box::new(IntoSystem::into_system(run_resource_binds::<R>));
+            run.initialize(world);
+            let exists = World::contains_resource::<R>;
+            world.resource_mut::<BoundResources>().list.push(BoundResource { resource: TypeId::of::<R>(), exists, run, waiting: true });
         }
         self.app.world_mut().resource_mut::<ResourceBinds<R>>().0.push(bind);
         self
