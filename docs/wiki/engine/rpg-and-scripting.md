@@ -218,6 +218,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   used, 0 when it comes off or makes room; a book sets `PCSkipEquip` instead, so a note's script journals on that one. A script that
   sets `PCSkipEquip` keeps the use: only `OnPCEquip` is set. The script runs at the next tick, so after a menu that stops the clock. Not heard:
   a use in the world, the last drink of a potion (gone before its script runs, as OpenMW).
+  The 1 a reading sets is not the script's wish until the script has cleared it, so a note opens again in the same open bag.
+- **What a dropped thing's script remembers** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_memory.rs`): its locals that are not 0
+  lie in the world with it, by name, as the overlay blob `mw.script_locals` of its placement, and go back into the stack the take
+  makes (its own; taking a worn one off can still merge it into a like one, and a split starts at 0). A thing the world was built with hands over its placed script's locals. Lost
+  still: what goes into a chest or is sold.
 - **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
   look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
   (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in
