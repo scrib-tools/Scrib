@@ -39,6 +39,13 @@ impl CounterStat {
             Self::Max => Some(Stat::Max),
         }
     }
+
+    fn of(self, counter: &CounterSummary) -> Option<f64> {
+        match self.per_frame() {
+            None => counter.total,
+            Some(stat) => counter.per_frame.map(|s| s.get(stat)),
+        }
+    }
 }
 
 /// A condition a run must meet. Frame times are in milliseconds. A gate
@@ -76,6 +83,14 @@ pub enum Gate {
     /// A counter's stat at most `max` (in the counter's unit).
     MaxCounter {
         counter: String,
+        stat: CounterStat,
+        max: f64,
+    },
+    /// The sum of several counters' stats at most `max`: one line of a frame budget. A counter that was never reported
+    /// counts as 0 and is named (a pass that is off); with none of them reported the gate fails.
+    MaxSum {
+        line: String,
+        counters: Vec<String>,
         stat: CounterStat,
         max: f64,
     },
@@ -204,12 +219,10 @@ impl Gate {
                 }
                 None => no_frames(),
             },
+            Gate::MaxSum { line, counters: of, stat, max } => max_sum(counters, line, of, *stat, *max),
             Gate::MaxCounter { counter, stat, max } => {
                 let summary = counters.get(counter);
-                let v = summary.and_then(|c| match stat.per_frame() {
-                    None => c.total,
-                    Some(stat) => c.per_frame.map(|s| s.get(stat)),
-                });
+                let v = summary.and_then(|c| stat.of(c));
                 match (summary, v) {
                     (Some(c), Some(v)) => (
                         Some(v),
@@ -254,6 +267,17 @@ fn counter_worst_over_median(
         }
         _ => (None, false, format!("counter `{counter}` has no per-frame values")),
     }
+}
+
+fn max_sum(counters: &BTreeMap<String, CounterSummary>, line: &str, of: &[String], stat: CounterStat, max: f64) -> (Option<f64>, bool, String) {
+    let found: Vec<(&String, Option<f64>)> = of.iter().map(|name| (name, counters.get(name).and_then(|c| stat.of(c)))).collect();
+    let absent: Vec<&str> = found.iter().filter(|(_, v)| v.is_none()).map(|(name, _)| name.as_str()).collect();
+    if absent.len() == of.len() {
+        return (None, false, format!("{line}: none of its counters was reported: {}", absent.join(", ")));
+    }
+    let sum: f64 = found.iter().filter_map(|(_, v)| *v).sum();
+    let note = if absent.is_empty() { String::new() } else { format!(" (not reported: {})", absent.join(", ")) };
+    (Some(sum), sum <= max, format!("{line}: {stat:?} {sum:.3}, limit {max}{note}"))
 }
 
 fn max_stutters(

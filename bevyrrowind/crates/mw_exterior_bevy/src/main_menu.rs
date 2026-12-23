@@ -980,9 +980,9 @@ pub(crate) mod tests {
                 // The cascade reads the windows' messages.
                 app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
                 mw_boot_bevy::ui_theme::add(app, &db);
-                app.add_systems(PreStartup, move |mut tunables: ResMut<sf_tunables_bevy::Tunables>| {
-                    let _ = sf_tunables_bevy::presets::reload_mod_values(&mut tunables, &db, &[]);
-                });
+                // As `quality_presets::apply` does; a value waits for a tunable that is registered later.
+                let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+                let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db);
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
                 if look != "classic" {

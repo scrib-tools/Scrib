@@ -32,7 +32,11 @@ a console and BRP for agents.
 - **Perf suite** (`apps/bevyrrowind/src/perf/cli.rs`): `perf list | args | sweep | suite | trace | spikes | nsys`.
   `SCENARIOS` (`:25`: `balmora`, `balmora_walk`, `balmora_night`, ...) run with `--repeat N`; results under
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
-  from the repo root. Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+  from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
+  `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
+  that ran and changed nothing, and those that mark something every frame. Over the whole game: `mw_exterior_bevy` `still_world`
+  (`--features bevy/debug`, ignored: a measurement).
 - **Dev tools** (`mw_devtools_bevy`, `lib.rs:1`): `live_ab` (A/B keys and one-line overlay, `view`/`scene` only; F1 help, F3 perf panel below;
   help), `console` (backquote; game commands, other lines run as MWScript), `remote` (BRP, feature `remote` inside
   `dev`, never release), `pipeline_watch` (logs pipelines still compiling; a draw with a pending pipeline is skipped),

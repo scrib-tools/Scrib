@@ -49,6 +49,8 @@ mod hud_edit_reach_tests;
 #[cfg(test)]
 mod fixed_schedule_tests;
 #[cfg(test)]
+mod still_world_tests;
+#[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]
 mod npc_slots_reach_tests;

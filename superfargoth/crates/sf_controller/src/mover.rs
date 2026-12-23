@@ -71,7 +71,7 @@ pub const EDGE_SLIDE: Def<bool> = def!(bool "move.edge_slide.enabled" = true)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The mover's tunables, for the game catalog.
+/// The mover's tunables, for the game catalog ([`EDGE_SLIDE`] is in the list of its reader, `sf_physics_bevy::body_block`).
 pub const MOVER_TUNABLES: &[&dyn AnyDef] = &[&CRUSH_DEPTH_M, &SWIM_RISE_MPS, &SWIM_SPEED_SCALE];
 
 /// Shape and tuning of one character's mover. Defaults are generic

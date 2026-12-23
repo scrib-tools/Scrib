@@ -171,11 +171,16 @@ line (or a `perf suite` line for restart-only work), named in the commit that tu
 enables it, or any `sg.*` level at High or Medium does, or a base mod override does. Opt-in work may land unmeasured; work with no
 switch cannot pass.
 
-**Enforcement.** (1) Budgets as data: per-scenario, per-preset bench files (`exterior_balmora.high.json`, `.medium.json`) with
-`max_counter` gates (`superfargoth/crates/sf_diag/src/gate.rs:48`) on `render/<pass>/elapsed_gpu` and `stage/main/<stage>`.
-(2) A census with a ratchet, `tools/feature-cost-census.mjs --check`, shaped like `tools/tunables-census.mjs --check`: every
-`def!(bool ...)`/`def!(choice ...)` that is on by default (133 `def!(bool` today) needs a cost ledger line or
-`// cost: none (<reason>)`; CI fails when the count without one grows past `tools/feature-cost-baseline.json`. CI needs no GPU.
+**Enforcement** (built 2026-12-23, never run on a graphics card). (1) Budgets as data: `bevyrrowind/benchmarks/budget.high.json` and
+`budget.medium.json`, one `max_sum` gate per line of §2 (the sum of its passes' medians) plus the floors of §1. A scenario names them
+(`"budgets": { "high": "budget.high.json", .. }`: `exterior_balmora`, `_walk`, `exterior_seyda_neen`), and a run gets those of the
+`sf.graphics_preset` it ends at, beside the scenario's own gates; `custom` gets none. One file per preset, not per scenario and preset
+as first planned, so a budget line stands once. A pass that reports nothing counts as 0 and is named; a line with no timer at all
+fails. No gate: the untimed line and the small passes. The budgets are targets, so today's runs fail several of them.
+(2) `node tools/feature-cost-census.mjs --check`, in the `policy` job: a `def!(bool ..)` / `def!(choice ..)` that is on in the game (its
+default, the base mod, or a Medium or High preset) needs a line in `docs/ledger/` with its full name and a number of ms, or
+`// cost: none (<reason>)` at its declaration. The 108 of 2026-12-23 without one are named in `tools/feature-cost-baseline.json`, which
+may only shrink. The job only reports it until version 1 (2026-12-25), so that branches begun earlier still merge.
 
 ## 6. The nightly check
 
@@ -197,8 +202,7 @@ got slower. **No build, no second checkout.**
   last night's exe and this one interleaved (ABAB), then appended to `docs/bugs.md` "Diagnostics, perf, gates" with both exes'
   commits as the suspect range, and written to `.sessions/NIGHTLY.md`, which a second SessionStart hook (beside
   `tools/wiki-check.mjs drift --brief`, `.claude/settings.json`) prints at every session start.
-- **Missing**: the script and the scheduler entry; per-arm exe in `perf suite` (until then two interleaved invocations); per-preset
-  gate files; a 0.5 ms absolute tolerance (`sf_diag/src/report.rs` `Tolerance` defaults to 10 % and 0.25 ms); the scenario list
+- **Missing**: the script and the scheduler entry; per-arm exe in `perf suite` (until then two interleaved invocations); a 0.5 ms absolute tolerance (`sf_diag/src/report.rs` `Tolerance` defaults to 10 % and 0.25 ms); the scenario list
   as data (today Rust, `bevyrrowind/apps/bevyrrowind/src/perf/cli.rs:30-120`).
 - **Later**: the plain engine sample (no Morrowind data) becomes the first nightly scene; the Morrowind scenes become a second tier.
 
