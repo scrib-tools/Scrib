@@ -83,6 +83,8 @@ pub struct ScreenColors {
     pub ink: Color,
     pub better: Color,
     pub worse: Color,
+    /// Said of what taking would steal: the prompt's words, a container's heading and its Take all.
+    pub owned: Color,
     /// Over the land of a map nobody explored yet; opaque.
     pub map_cover: Color,
     /// A pin the player put on the map.
@@ -116,6 +118,7 @@ impl Default for ScreenColors {
             ink: Color::srgb(0.08, 0.08, 0.1),
             better: Color::srgb(0.5, 0.84, 0.65),
             worse: Color::srgb(1.0, 0.58, 0.52),
+            owned: Color::srgb(1.0, 0.45, 0.38),
             map_cover: Color::srgb(0.89, 0.82, 0.66),
             map_pin: Color::srgb(0.69, 0.17, 0.13),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),

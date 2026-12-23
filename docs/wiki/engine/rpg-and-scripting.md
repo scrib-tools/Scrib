@@ -20,8 +20,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   messages in, every cue with `event.choice = 0` as OpenMW's `say`; the walkers' Hello asks as a `bark.greet` cue
   answered that tick), facts from its own view, then per line the subtitle toast, the INFO result script as the
   speaker and `BarkLine`/`BarkCut` out; `mw_audio_bevy::voices` (dev) turns idle chatter and `SayVoice` into cues and
-  plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). No AI flee/combat or crime witness
-  emitter exists yet (AI30, LW9a): they write `BarkCue`.
+  plays lines (`BarkPresenter`; it reports ends with `BarkQueue::finished`). A crime's witnesses cue
+  through `sf_crime_bevy/src/say.rs`; nobody flees yet, so nobody sends a combat flight cue (AI37).
   Exchanges (DQ-45a, `sf_rpg::exchange`, spec dialogue-exchanges.md): a `ChatCue { a, b, concept }` starts a two-NPC
   chain of `chat.*` queries through `then` (`Listener` swaps roles), paced on the host from `LineTiming`; each line holds
   its speaker in the `BarkQueue` (`hold`; an urgent bark cuts it, `BarkTick.cut_held`, then `ExchangeRunner::cancel`).
@@ -77,7 +77,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   check's option leave the list and a failed one `Locked { failed }` until its retry rule reopens it.
   Outcomes (DQ-41c): picking a check option returns `OptionPicked.check`; the host runs `checks::resolve`, then
   `DialogueSession::answer_check` answers through `check.<id>.pass/.fail` (`event.margin`). An answering rule's
-  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes) follow its line as `DialogueOutput::Effect` for the host
+  `effects` (`DialogueEffect`: disposition, stat, fact, gold, topic, item: a negative count takes, quest stage) follow its line as `DialogueOutput::Effect` for the host
   to apply. After an NPC line the host calls `options::passives` for the player's skill interjections
   (`passive.<concept>`, at most `dialogue.passive.max`), shown as `DialogueOutput::Interjection`.
   Window (DQ-42): the host turns `options()` into `sf_rpg_ui::option_row`s (`[Persuasion 35/40]`, `[Failed]`,
@@ -131,12 +131,17 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
-  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`); strikes
-  and living NPCs' worn items do nothing yet.
+  every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
+  in play too (`worn::follow_records`, called by `created.rs`); living NPCs' worn items do nothing yet.
+- **The dead stay dead**: an op with cause `Effect` never raises a health pool depleted before the tick's commands, or by another cause
+  (`sf_stats/src/ops.rs` `apply_within`, `Life`). Death by effects is the health after all of them (`sf_stats_bevy` `apply_commands`): a fortify that ends and starts again in one tick kills nobody.
 - **Items cast by hand** (`mw_rpg_bevy/src/cast/items.rs`, switch `magic.items.enabled`, off): `PickItem` or the next-spell
   key puts a cast-on-use item (worn first) or a scroll in `Readied.item`; the cast move sends `EffectOp::UseItem`, and its
   `ItemUsed` event spends `mw.charge` on the stack or the scroll. `refill` gives charge back by the game clock. The magic
-  window does not list them yet.
+  window lists them ([ui-and-menus](ui-and-menus.md)).
+- **Weapons that cast when they strike** (`mw_rpg_bevy/src/cast/strikes.rs`, switch `magic.strikes.enabled`, off): each
+  `HitLanded` pays the weapon's charge and lands its entries on attacker and victim one tick later (`lands`, also the door for
+  arrows). A living NPC's charge is a `StrikeCharge` on its body until its corpse is searched, not saved.
 - **MWScript** (`mw_script`): lexer, lenient parser, resolver; each leniency is a named `Rule`, a script with an
   Error is inert. Native interpreter `interp.rs` walks the AST over a `Host`; step-limited. A Luau emitter (`emit.rs`)
   exists, superseded (DQ-1 2026-11-25: interpreter + one game API; deletion is its own slice).
@@ -152,7 +157,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
-  (`dialogue/script_audio.rs`); nothing plays those two yet (BG-146).
+  (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).
+  `SayDone` (`dialogue/script_lines.rs`): 0 while a line of the speaker waits to be sent or audio's `ScriptLines` holds the
+  speaker, else 1. OpenMW does not count a line whose file still loads; we do, or a speech would cut its own line.
 - **Luau** (`sf_script`, `sf_script_bevy`): one sandboxed state per mod, memory/CPU limits, fault isolation,
   timers, snapshots; `ScriptSlot` systems `Input`/`Update`/`Ui` (`sf_script_bevy/src/lib.rs`). `mw_scripts_bevy::add`
   (`exterior.rs:551`) creates contexts per mod, script handles for placements (`HANDLE_CLASSES`: statics, items, doors, lights, actors, containers, activators), and door activation.
@@ -183,7 +190,7 @@ Test scene: `level-gear-wear` (WR-1).
 
 **Skill use (S9)**: `mw_player_bevy/src/skill_use.rs` (`combat_uses`, `movement_uses`, `raise_toasts`, FixedUpdate): the player's hits, held blows, blows taken, run/swim seconds and jumps push `StatOp::UseSkill` (a blow taken trains armour only when it dealt damage); `mw_stats::OpenMwSkillUse` does progress, raise and the level tally; a raise pushes the `skill-raised` toast. Elsewhere: falls (`mw_rpg_bevy/src/fall.rs` `player_falls`: on the player body's `Land`, `sf_action` `BodyMemory::fall_height` in units into `mw_stats::fall_outcome`, OpenMW's GMST rule: health `PoolAdjust` and `Acrobatics_Fall` 1 when within acrobatics x fatigue term; knockdown not built, BG-345), spell casts (`mw_rpg_bevy::cast::spell_skill_uses`), Security from the crime host's `LockSkillUsed` (`mw_crime_bevy::security_uses`), Sneak (`mw_player_bevy/src/sneak_use.rs` `sneak_uses`, after the AI sight: OpenMW's `fSneakUseDelay` timer over observers within `fSneakUseDist`; an observer's `sf_ai` meter says noticed (band Alerted, or any recent contact of an unconcerned observer) or avoided (a contact within `skill_use.sneak_contact_s` of a concerned one below Alerted); `mw_ai::awareness_check` is not called). 
 
-**Who the player is**: `PlayerIdentity` (`mw_rpg_bevy/src/chargen.rs`: name, race, sex, class, birthsign), saved with the character (`PlayerExt` v3). A new game takes the defaults of the flow record `sf.chargen.flow` `new_game` (`base/records/chargen.ron`, the quick start; framework half `sf_rpg/src/chargen.rs`) and builds sheet and book from them (`mw_stats::chargen_ops`, `stats.rs` `new_player`); `apply_identity` replaces the living character; console `chargen [field value]`. New Game asks first: `mw_rpg_bevy/src/chargen_screen.rs` hosts the flow on `sf_ui_screens/src/chargen_screen.rs` (`OpenChargen` → `ChargenConfirmed`; the preview is `stats::preview`, the same start code; the flow's `skip` turns it off). No flow, an unknown id, or an older save: the `player` record. The body and the talk follow it: `chargen.rs` `show_identity` writes `CharacterState::person` on the avatar (`mw_actors` `stock_person`: that race and sex with the first playable head and hair; skeleton, first-person arms and height come from the race) and `Rpg::set_player_identity` gives dialogue the name, race, class and sex.
+**Who the player is**: `PlayerIdentity` (`mw_rpg_bevy/src/chargen.rs`: name, race, sex, class, birthsign), saved with the character (`PlayerExt`, since v3). A new game takes the defaults of the flow record `sf.chargen.flow` `new_game` (`base/records/chargen.ron`, the quick start; framework half `sf_rpg/src/chargen.rs`) and builds sheet and book from them (`mw_stats::chargen_ops`, `stats.rs` `new_player`); `apply_identity` replaces the living character; console `chargen [field value]`. New Game asks first: `mw_rpg_bevy/src/chargen_screen.rs` hosts the flow on `sf_ui_screens/src/chargen_screen.rs` (`OpenChargen` → `ChargenConfirmed`; the preview is `stats::preview`, the same start code; the flow's `skip` turns it off). No flow, an unknown id, or an older save: the `player` record. The body and the talk follow it: `chargen.rs` `show_identity` writes `CharacterState::person` on the avatar (`mw_actors` `stock_person`: that race and sex with the first playable head and hair; skeleton, first-person arms and height come from the race) and `Rpg::set_player_identity` gives dialogue the name, race, class and sex.
 
 **Level-up (BG-340)**: `mw_rpg_bevy/src/level_up.rs`. `LevelUpState` reads ready from the player's sheet each frame (`LevelingModel::ready`); the offer rule `sf_rpg::level_up` (`LevelOfferRule`) says where it is taken: tunables `level.offer.menu` (on), `level.offer.sleep`, `level.offer.wait` (off; sleep on + menu off = OpenMW) and `level.cue` (quiet mark + one toast), base mod values in `base/records/tunables.ron`. `LevelUpAsk` (menu, `RestEnded` Slept/Waited, `OfferTrigger::Asked` from any system) becomes `LevelUpOffered` when the rule allows; the screen's Confirm sends `LevelUpChosen` -> `StatOp::LevelUp` (Morrowind's 3 picks, x2-x5 by tally). `fill_tally` is the scene panel's debug fill. Spec `superfargoth/docs/specs/stats.md` "Level-up offer".
 
@@ -219,7 +226,9 @@ the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, 
 `mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
 load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
 owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
-(`apply_takes`, the container window's moves and Take all) write `inventory::ItemsTaken`, forwarded as `ItemTaken`; and
+(`apply_takes`, the container window's moves and Take all; one `take_verdict` decides the theft and says it before: the prompt, the
+window through `mw_crime_bevy` `say_owned`, a book page's Take) write `inventory::ItemsTaken`, forwarded as `ItemTaken` (a container's
+contents come from its placement, `TakenSource::of_store`: no owner on record = free; a searched body's from its actor); and
 the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept.
 `mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label
 `mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
@@ -249,7 +258,9 @@ line; `tell_bounty` toasts. The framework acts on it (`sf_crime_bevy/src/pursuit
 `ArrestRequest::Confront`; a resisted arrest or kill on sight = the guards fight. A `Pardon`, and an arrest
 for as long as it is open, calm everyone the crime made fight (BG-383); a dead player leaves `CrimeView`, so nobody charges or
 arrests it and an open arrest is dismissed. A non-guard's report
-arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). Not applied: disposition, barks, flight.
+arrives after `crime.report.arrive_s` unless it dies (scaffold until AI22 walks it). A witness whose `Response::say` names a
+concept cues it at `Reaction` with `event.offence` (`sf_crime_bevy/src/say.rs`; Morrowind's are `bark.thief`, `bark.intruder`, the
+ids its Voice topics compile to). Not applied: disposition, flight.
 
 The crime record (LW17, `sf_rpg_ui::crime_record`) turns a `PlayerLaw` and the game's bounty per jurisdiction into
 `BountyRow`s and per-crime `CrimeRow`s (offence, item, place, reporters, charged/held/paid) for the stats screen and the

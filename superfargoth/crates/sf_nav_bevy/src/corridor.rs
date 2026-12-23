@@ -13,7 +13,7 @@ use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::{
     AgentClassId, CorridorConfig, CorridorLink, Goal, LinkCosts, LinkFailRules, LinkFails, NavError,
-    PathCorridor, PathPriority, PathQuery, PathStatus, QueryFilter, RequestId, TraverseKind,
+    PathCorridor, PathPriority, PathQuery, PathStatus, PolyFlags, QueryFilter, RequestId, TraverseKind,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -224,6 +224,16 @@ impl Default for NavCorridorSettings {
     }
 }
 
+/// The feet and limits of a body that walks its [`NavCorridor`] without a [`Mover`] (an action character's): whoever walks it
+/// writes this before [`crate::NavSystems::Corridor`] each tick and takes it off when the walk ends. The [`MoveIntent`] is
+/// written as for a mover, and whoever steers the body reads it there. Nobody carries it over a link, so its paths keep to
+/// the ground ([`CorridorBody::crosses_links`]).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct NavBody {
+    pub position: WorldPos,
+    pub params: MoverParams,
+}
+
 /// Why a body did not cross a link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LinkFailure {
@@ -286,6 +296,8 @@ pub struct NavCorridor {
     mesh_changed_since_request: bool,
     waits: Option<LinkWait>,
     fails: LinkFails,
+    /// The body does not cross links ([`CorridorBody::crosses_links`]): no path is asked over one.
+    grounded: bool,
 }
 
 impl NavCorridor {
@@ -305,6 +317,7 @@ impl NavCorridor {
             mesh_changed_since_request: false,
             waits: None,
             fails: LinkFails::default(),
+            grounded: false,
         }
     }
 
@@ -330,6 +343,34 @@ impl NavCorridor {
         self.arrived = false;
         self.failed = None;
         self.follower.set_corridor_corners(&[], true);
+    }
+
+    /// Moves the goal (someone it walks after) and asks for a path there, walking on along the corridor it has until
+    /// that path is in (as Detour's crowd does with a moved target). Without a corridor in the goal's worldspace, or
+    /// while another path is still asked for, this is [`Self::set_goal`].
+    pub fn move_goal(&mut self, goal: Location) {
+        let walks_on = self.pending.is_none() && !self.arrived && self.worldspace == goal.worldspace;
+        let Some(corridor) = self.corridor.as_mut().filter(|_| walks_on) else {
+            self.set_goal(goal);
+            return;
+        };
+        corridor.mark_needs_replan();
+        self.goal = Some(goal);
+        self.failed = None;
+    }
+
+    /// Other rules for the ways it may take: a path found or asked for under the old ones is asked for again. One it
+    /// waits at a link of is kept until the answer.
+    pub fn set_filter(&mut self, filter: QueryFilter) {
+        if self.filter == filter {
+            return;
+        }
+        self.filter = filter;
+        self.pending = None;
+        self.failed = None;
+        if self.waits.is_none() {
+            self.corridor = None;
+        }
     }
 
     /// Clears the active goal and stops following.
@@ -387,6 +428,9 @@ impl NavCorridor {
     /// The actor's filter with what links cost it now.
     fn query_filter(&self, settings: &NavCorridorSettings) -> QueryFilter {
         let mut f = self.filter.clone();
+        if self.grounded {
+            f.exclude |= PolyFlags::LINK;
+        }
         if f.uses_links() {
             for kind in TraverseKind::ALL {
                 f.links.set_kind(kind, f.links.of_kind(kind) + settings.link_costs.of_kind(kind));
@@ -394,6 +438,23 @@ impl NavCorridor {
             self.fails.add_to(&mut f.links, &settings.link_fails);
         }
         f
+    }
+
+    /// Whether the body crosses links from now on. One that no longer does leaves the link it waits at, and a way that may
+    /// lead over one: it asks for another.
+    fn set_grounded(&mut self, grounded: bool, queries: &mut NavQueries) {
+        if self.grounded == grounded {
+            return;
+        }
+        self.grounded = grounded;
+        if grounded && self.filter.uses_links() {
+            self.waits = None;
+            self.corridor = None;
+            self.failed = None;
+            if let Some(id) = self.pending.take() {
+                queries.cancel(id);
+            }
+        }
     }
 
     /// Queues a path from `from` to the goal, replacing the actor's other requests.
@@ -485,7 +546,8 @@ fn drive_corridors(
     meshes: Option<Res<NavMeshes>>,
     mut queries: Option<ResMut<NavQueries>>,
     mut debug_paths: Option<ResMut<NavDebugPaths>>,
-    mut movers: Query<(&Mover, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
+    mut movers: Query<(AnyOf<(&Mover, &NavBody)>, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
+    mut lent: Query<&mut NavCorridor, (Without<Mover>, Without<NavBody>)>,
 ) {
     let Some(meshes) = meshes else { return };
     let Some(ref mut queries) = queries else {
@@ -500,19 +562,31 @@ fn drive_corridors(
     };
     let dt = ctrl.map_or(raw_dt, |c| raw_dt.min(c.max_dt));
 
-    for (mover, mut intent, mut nav, dormant, held) in &mut movers {
+    for (body, mut intent, mut nav, dormant, held) in &mut movers {
+        let (position, params, crosses_links) = match body {
+            (Some(m), _) => (m.loco.position, &m.params, true),
+            (None, Some(b)) => (b.position, &b.params, false),
+            (None, None) => unreachable!("`AnyOf` matches at least one"),
+        };
         if mesh_changed && !nav.mesh_changed_since_request {
             nav.mesh_changed_since_request = true;
         }
         let body = CorridorBody {
-            position: mover.loco.position,
-            params: &mover.params,
+            position,
+            params,
             inactive: dormant || held,
+            crosses_links,
         };
         let out =
             step_corridor(&body, &mut nav, dt, &settings, &*meshes.0, queries, debug_paths.as_deref_mut());
         if let Some(out) = out {
             intent.0 = out;
+        }
+    }
+    // A body another owner moves over a link: whether the link is still there.
+    for mut nav in &mut lent {
+        if nav.at_link().is_some() {
+            settle_link(&mut nav, &*meshes.0, queries, &settings);
         }
     }
 }
@@ -524,10 +598,13 @@ pub struct CorridorBody<'a> {
     pub params: &'a MoverParams,
     /// Asleep or held by another owner: nothing is steered or asked.
     pub inactive: bool,
+    /// Somebody takes this body over the links its filter lets it use ([`NavCorridor::at_link`]). If not, its paths keep to
+    /// the ground, whatever the filter says.
+    pub crosses_links: bool,
 }
 
 /// Steps one corridor by a tick: what its body should do, `None` to leave the body's intent alone.
-/// [`NavCorridorPlugin`] runs it for every [`Mover`]; the owner of another kind of body calls it.
+/// [`NavCorridorPlugin`] runs it for every [`Mover`] and [`NavBody`]; the owner of another kind of body calls it.
 pub fn step_corridor(
     body: &CorridorBody,
     nav: &mut NavCorridor,
@@ -539,6 +616,7 @@ pub fn step_corridor(
 ) -> Option<LocomotionIntent> {
     const IDLE: Option<LocomotionIntent> = Some(LocomotionIntent::IDLE);
     nav.fails.tick(dt);
+    nav.set_grounded(!body.crosses_links, queries);
     if !settle_link(nav, backend, queries, settings) {
         return if body.inactive { None } else { IDLE };
     }

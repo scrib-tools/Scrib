@@ -22,7 +22,7 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::object_use::{ObjectUse, PropMotion, Then};
 use sf_physics_bevy::sf_physics::{BodyId, BodyKind};
 use sf_physics_bevy::{Holder, ItemPivot, Physics, PhysicsStreaming, PhysicsSystems};
-use sf_world::{Placement, PlacementId, WorldspaceId};
+use sf_world::{Placement, PlacementId, PlacementOverlay, WorldspaceId};
 use sf_world_bevy::{AuthoredPoses, WorldOverlay};
 
 use crate::InteractionSettings;
@@ -62,7 +62,12 @@ pub fn stored(overlay: &WorldOverlay, id: PlacementId) -> Option<WorldTransform>
 
 /// `id` belongs at `pose` from now on.
 pub fn store(overlay: &WorldOverlay, id: PlacementId, pose: &WorldTransform) {
-    overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).set_state(id, HOME_STATE_OWNER, encode(pose));
+    store_in(&mut overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner), id, pose);
+}
+
+/// [`store`] in an overlay the caller holds (a save's copy).
+pub(crate) fn store_in(overlay: &mut PlacementOverlay, id: PlacementId, pose: &WorldTransform) {
+    overlay.set_state(id, HOME_STATE_OWNER, encode(pose));
 }
 
 /// How far a piece that only slid may be turned, radians.

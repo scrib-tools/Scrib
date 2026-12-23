@@ -86,6 +86,8 @@ impl Default for CharacterPhysics {
 #[derive(Message, Clone, Debug)]
 pub struct ImpactOnCharacter {
     pub entity: Entity,
+    /// The body that hit, in the active world (it may be gone by now); `None`: no body (a test's blow).
+    pub by: Option<BodyId>,
     /// Impact momentum, N·s ([`sf_physics::impact_impulse`]).
     pub impulse: f32,
     pub point: WorldPos,
@@ -427,12 +429,12 @@ fn impacts(
     }
     let by_body: HashMap<BodyId, Entity> = map.0.iter().map(|(e, c)| (c.id, *e)).collect();
     for e in &events.0 {
-        let PhysicsEvent::Hit { target, impulse, point, direction, .. } = *e else { continue };
+        let PhysicsEvent::Hit { target, by, impulse, point, direction } = *e else { continue };
         if impulse < settings.impact_threshold {
             continue;
         }
         if let Some(&entity) = by_body.get(&target) {
-            out.write(ImpactOnCharacter { entity, impulse, point, direction, shape: None });
+            out.write(ImpactOnCharacter { entity, by: Some(by), impulse, point, direction, shape: None });
             stats.impacts += 1;
         }
     }

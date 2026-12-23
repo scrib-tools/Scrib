@@ -45,10 +45,14 @@
 //! - `BEVYRROWIND_AUTO` ([`Auto`]): scripted kills, throws and screenshots
 //!   for agents verifying without a keyboard.
 //! - Library rocks (`rockgen/<class>/<index>` ids, RG-P5b): [`add_rock_shapes`] answers them from the variant hulls.
+//! - Stand-in trees (`standin/<species>` ids): [`add_plant_shapes`] answers them with their trunks.
 
 #[path = "physics_rocks.rs"]
 mod rocks;
 pub use rocks::{add_rock_shapes, rock_shape, rock_shapes};
+#[path = "physics_plants.rs"]
+mod plants;
+pub use plants::{add_plant_shapes, plant_shapes};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -126,7 +130,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .add_message::<Kill>()
         .add_message::<sf_character_bevy::death::CharacterDied>()
         .insert_resource(Auto::from_env())
-        .add_systems(PostStartup, hook)
+        .add_systems(PostStartup, hook.in_set(PhysicsHooked))
         .init_resource::<FpsCap>()
         // Carried items are drawn against the camera's final pose of the frame (S2-a).
         .configure_sets(PostUpdate, sf_physics_bevy::PhysicsSystems::HeldPoses.after(sf_camera_bevy::CameraSystems::Rig))
@@ -703,22 +707,21 @@ pub(crate) fn carry_commands(
     use sf_action::ActionClass;
     for (e, h, mut character, held, gated) in &mut bodies {
         let gates = held.filter(|_| h.carrier.held().is_some()).map(|p| p.gates);
-        let speed = gates.map_or(1.0, |g| g.speed_mul);
-        match (gated, (speed - 1.0).abs() > 1e-6) {
-            (None, true) => {
-                let p = &mut character.params;
-                let base = GatedProfiles([p.normal, p.sneak, p.free_run]);
+        // What it holds slows it by its carry class, and a dragged thing by its weight too.
+        let speed = gates.map_or(1.0, |g| g.speed_mul) * h.speed_scale();
+        let applied = gated.map_or(1.0, |g| g.speed);
+        if (speed - applied).abs() > 1e-6 {
+            let p = &mut character.params;
+            let base = gated.map_or([p.normal, p.sneak, p.free_run], |g| g.base);
+            [p.normal, p.sneak, p.free_run] = base;
+            if (speed - 1.0).abs() > 1e-6 {
                 for profile in [&mut p.normal, &mut p.sneak, &mut p.free_run] {
                     profile.speed_scale *= speed;
                 }
-                commands.entity(e).insert(base);
-            }
-            (Some(base), false) => {
-                let p = &mut character.params;
-                [p.normal, p.sneak, p.free_run] = base.0;
+                commands.entity(e).insert(GatedProfiles { base, speed });
+            } else {
                 commands.entity(e).remove::<GatedProfiles>();
             }
-            _ => {}
         }
         if h.carrier.held().is_none() {
             continue;
@@ -746,7 +749,11 @@ type CarryBody<'a> = (Entity, &'a Holder, &'a mut ActionCharacter, Option<&'a He
 
 /// A carry-gated character's mode profiles before [`carry_commands`] scaled their speed.
 #[derive(Component, Clone, Copy, Debug)]
-pub struct GatedProfiles(pub [sf_action::ModeProfile; 3]);
+pub struct GatedProfiles {
+    pub base: [sf_action::ModeProfile; 3],
+    /// The factor on them now.
+    pub speed: f32,
+}
 
 /// Logs grab results; a drag slows the camera by the holder's speed scale.
 #[allow(clippy::needless_pass_by_value)]
@@ -876,6 +883,11 @@ impl ItemContent for MwItems {
         self.holds.wait().supports.contains(&placement.id.0)
     }
 }
+
+/// `PostStartup`: the spawners have their physics hook. What must sit outside it (a gate that also keeps a placement
+/// from being solid) comes after.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PhysicsHooked;
 
 /// Wraps the spawners `exterior.rs` built (Startup) with the physics hook:
 /// statics, doors and items; among the lights, the carryable ones.

@@ -12,18 +12,23 @@ mod fight;
 mod foes;
 mod hud;
 mod items;
+mod jobs;
 mod list;
+mod menu;
 mod people;
 mod player;
+mod save;
 mod talk;
 mod tunables;
 mod usable;
 mod view;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
+use sf_app_bevy::{AppPhase, AppPhasePlugin};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
 use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
@@ -39,10 +44,12 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 use fight::Fights;
+use talk::Known;
 
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
 pub use hud::HudPlugin;
+pub use jobs::Jobs;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use people::{People, Person, Standing};
 pub use player::Player;
@@ -55,30 +62,49 @@ pub use view::ViewPlugin;
 pub struct ActiveLevel(pub Level);
 
 /// The sample's simulation and camera (module docs). Needs Bevy's time and input plugins.
-pub struct SamplePlugin(Mutex<Option<Parts>>);
+pub struct SamplePlugin {
+    parts: Mutex<Option<Parts>>,
+    saves: Option<PathBuf>,
+    menu: bool,
+}
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Fights);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights);
 
 impl SamplePlugin {
     /// # Errors
-    /// The controls, the level, what people say or how one fights names something that isn't there; the message names it.
+    /// The controls, the level, what people say or what a job asks for or how one fights names something that isn't there; the message names it.
     pub fn new(mut content: Content) -> Result<Self, String> {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
         player::start(&content.level)?;
         let people = people::people(&content.records);
         let fights = Fights::read(&content.moves, &content.records)?;
-        items::check(&content.level, &content.items, &people, fights.creatures())?;
-        let lines = Lines::read(&content.records, &content.items, &content.strings)?;
-        Ok(Self(Mutex::new(Some((content, keymap, people, lines, fights)))))
+        items::check(&content.level, &content.records, &content.items, &people, fights.creatures())?;
+        let jobs = Jobs::read(&content.records, &content.strings)?;
+        let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
+        let lines = Lines::read(&content.records, &known, &content.strings)?;
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights))), saves: None, menu: false })
+    }
+
+    /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
+    #[must_use]
+    pub fn saving_in(self, folder: impl Into<PathBuf>) -> Self {
+        Self { saves: Some(folder.into()), ..self }
+    }
+
+    /// Opens on the main menu instead of in the level. Needs [`Self::saving_in`], whose engine starts a new game, and [`HudPlugin`].
+    #[must_use]
+    pub fn with_menu(self) -> Self {
+        Self { menu: true, ..self }
     }
 }
 
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
-        let taken = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, fights) = taken.expect("a plugin builds once");
+        let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let (content, keymap, people, lines, jobs, fights) = taken.expect("a plugin builds once");
         app.add_plugins((
+            AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
             TunablesPlugin,
             EnhancedInputPlugin,
             PhysicsPlugin::default(),
@@ -90,8 +116,12 @@ impl Plugin for SamplePlugin {
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
+        jobs::add(app, jobs);
         doors::add(app);
         fights.add(app);
+        if let Some(folder) = &self.saves {
+            save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
+        }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
         let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));

@@ -274,3 +274,36 @@ fn a_v1_overlay_loads_with_no_deltas() {
     let v9 = V1 { header: codec::Header::with_version(*b"SFWO", 9), ..v1 };
     assert!(PlacementOverlay::from_bytes(&postcard::to_stdvec(&v9).unwrap()).is_err());
 }
+
+/// An overlay from before a removal dropped the earlier stamp: a used and taken object's `State` stamp goes on load, a
+/// break's stamp, a standing object's and a taken one's other classes stay.
+#[test]
+fn an_older_overlay_loses_the_state_stamp_of_what_was_taken() {
+    let (taken, broken, open, late) = (PlacementId(1), PlacementId(2), PlacementId(3), PlacementId(4));
+    let mut o = PlacementOverlay::new();
+    for id in [taken, broken, late] {
+        o.remove(id);
+    }
+    // What `remove` then left behind, as its bytes had it.
+    o.mark(taken, ResetClass::State, 10);
+    o.mark(broken, ResetClass::Broken, 20);
+    o.mark(open, ResetClass::State, 30);
+    o.mark(late, ResetClass::Burnt, 40);
+    let back = PlacementOverlay::from_bytes(&o.to_bytes()).unwrap();
+    assert!(back.is_removed(taken) && back.delta(taken).is_none(), "taken for good");
+    for id in [broken, open, late] {
+        assert_eq!(back.delta(id), o.delta(id));
+    }
+}
+
+/// An object moved or used (stamped) and then taken stays taken; a removal stamped afterwards (a break) keeps its stamp.
+#[test]
+fn a_removal_drops_the_stamp_of_an_earlier_change() {
+    let mut o = PlacementOverlay::new();
+    let jug = placement("jug", DVec3::new(1.0, 0.0, 1.0), None, PlacementClass::Dynamic);
+    o.mark(jug.id, ResetClass::State, 10);
+    o.remove(jug.id);
+    assert!(o.is_removed(jug.id) && o.delta(jug.id).is_none());
+    assert!(o.mark_change(jug.id, ResetClass::Broken, 20));
+    assert_eq!(o.delta(jug.id), Some(Delta { class: ResetClass::Broken, born_ms: 20 }));
+}

@@ -246,6 +246,10 @@ fn def_defaults_are_the_struct_defaults() {
         (&IMPACT_SPEED_MIN_MPS, d.impact_speed_min_mps),
         (&IMPACT_IMPULSE_MIN_NS, d.impact_impulse_min_ns),
         (&IMPACT_DAMAGE_PER_NS, d.impact_damage_per_ns),
+        (&IMPACT_BODY_SPEED_MIN_MPS, d.impact_body_speed_min_mps),
+        (&IMPACT_BODY_IMPULSE_MIN_NS, d.impact_body_impulse_min_ns),
+        (&IMPACT_BODY_DAMAGE_PER_NS, d.impact_body_damage_per_ns),
+        (&IMPACT_BODY_DAMAGE_MAX, d.impact_body_damage_max),
         (&NOISE_MIN_SPEED_MPS, d.noise_min_speed_mps),
         (&NOISE_REF_SPEED_MPS, d.noise_ref_speed_mps),
         (&NOISE_SPEED_MUL_MAX, d.noise_speed_mul_max),
@@ -286,6 +290,11 @@ fn def_defaults_are_the_struct_defaults() {
         (&ACTIVITY_WAY_MAX_S, d.activity_way_max_s),
         (&ACTIVITY_APART_M, d.activity_apart_m),
         (&HOME_NEAR_M, d.home_near_m),
+        (&LADDER_SPEED_MPS, d.ladder_speed_mps),
+        (&LADDER_DOWN_MUL, d.ladder_down_mul),
+        (&LADDER_ENTER_S, d.ladder_enter_s),
+        (&LADDER_EXIT_S, d.ladder_exit_s),
+        (&LADDER_END_M, d.ladder_end_m),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];
@@ -299,6 +308,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&PLACE_FLOOR_TRIES, d.place_floor_tries),
         (&DEBRIS_BREAKS_PER_TICK, d.debris_breaks_per_tick),
         (&FOCUS_LIST_WARN_ROWS, d.focus_list_warn_rows),
+        (&LINK_MAX_STEPS, d.link_max_steps),
     ];
     assert_eq!(DEBRIS_AWAKE_MAX.default_value(), u32::from(d.debris_awake_max), "interact.debris.awake_max");
     assert_eq!(RULES_EVALS_PER_TICK.default_value(), u32::from(d.rules_evals_per_tick), "interact.rules.evals_per_tick");
@@ -310,7 +320,8 @@ fn def_defaults_are_the_struct_defaults() {
         u32::from(d.fire_spread_checks_per_tick),
         "interact.fire.spread_checks_per_tick"
     );
-    assert_eq!(floats.len() + counts.len() + 6, TUNABLES.len(), "one def per field but tick_hz");
+    assert_eq!(IMPACT_HURTS_PEOPLE.default_value(), d.impact_hurts_people, "interact.impact.hurts_people");
+    assert_eq!(floats.len() + counts.len() + 7, TUNABLES.len(), "one def per field but tick_hz");
     for (def, field) in floats {
         assert!((def.default_value() - field).abs() < f32::EPSILON, "{}", def.name());
     }

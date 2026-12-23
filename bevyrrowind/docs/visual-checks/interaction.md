@@ -79,6 +79,46 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status (2026-12-07, wt/reach-place): awaiting owner. Needs a dev build of that branch and a re-bake (`bevyrrowind bake`: the humanoid graph gained the full-body hand IK). Watch the log for `npc use: ... cannot reach` (a refused pick-up names its numbers).
 - **PASS (owner 2026-12-07, e8133681):** the round run from the activity record, "everything is exactly as before" (the tankard and chair scene approved earlier that day). Live log: two full rounds, each `is over: done`, no refusal. The start view has the player between the camera and the table.
 
+### IN-TOUCH: Touch lab, objects that do what their record says, also to each other (`owner_launch.sh scene level-touch-lab --sound`; IN49b, IN34)
+- Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 10 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
+- Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
+- Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: the gate opens and closes, the bell rings?
+- Known, not part of this check: grey shapes, the hand (IN-GESTURE); the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
+### IN-GESTURE: The hand goes to what the player uses (`owner_launch.sh scene level-touch-lab`; IN49)
+- Kind: test scene `level-touch-lab`, as IN-TOUCH, particles on. Before: a `bevyrrowind bake` (new clips `use.interact`, `use.pick_up_low`); without it those uses show the hand reach and one `use gesture:` warning each.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (a tap on the bell asks for one gesture, the button's bell for none), `mw_player_bevy` `use_gesture` (hand, clip, what wins over it).
+- Do: use the objects in both views, weapon away and drawn. Crate, basin (drink) and cookpot play a clip, the others get the hand; the shrine has an effect. Switch and times are on the panel (Insert).
+- Ask (yes/no): (1) Does your hand go to what you use? (2) Is it quick enough not to be in the way? (3) Do drinking, taking from the crate and cooking look like what they are?
+- Known, not part of this check: no finger pose; the kneeling clip moves the upper body only.
+- Status: awaiting owner (2026-12-23; never run in the game).
+
+### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
+- Kind: test scene `level-touch-lab`; the ladder (yellow, orange posts) stands behind the row, north of the basin, against a dark platform 3.2 m high.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_ladder_is_climbed_up_and_down_and_let_go` (the shipped level and records, the prompt at the foot and from the top, a tap, forward, back, a jump).
+- Do: `E` at the foot, forward to the top; look down at the ladder's upper edge, `E`, back to the ground; again, and jump halfway.
+- Ask (yes/no): (1) Do you get on, up and down without a fight with the controls? (2) Is the speed right, up and down? (3) Do you fall when you jump off halfway?
+- Known, not part of this check: no climbing animation, the body slides up in its standing pose; a drawn weapon stays drawn.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
+### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
+- Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
+- Reachable (headless): `mw_interaction_bevy` `tests_furniture_carry` (the shipped records, taps of the interact buttons: chair carried, put down, at rest, saved, its seat moved; table dragged; counter refused); the slower walk `mw_walkers_bevy` `physics_carry_tests`. Not run on real data: the pieces' real shapes, and the table's height in the level is a guess.
+- Do: aim at the chair and take the **Move** action (second key, `Q`; `E` stays Sit), walk, `E` to let go, sit on it. The same with the stool, the bench and the table, then try the counter.
+- Ask (yes/no): (1) Do the stool and the chair come up in front of you and stay where you put them? (2) Do the bench and the table drag along the floor, and do you walk slower with them? (3) Is it clear why the counter does not move? (4) Can you sit on the chair and the bench at their new places?
+- Known, not part of this check: no hands on the piece and no drag animation; a chair can be thrown with the attack button; things on a dragged table slide or fall.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
+### IN-THROW: A thrown thing hurts whom it hits (`owner_launch.sh scene level-perception-throw`; IN36)
+- Kind: test scene `level-perception-throw`, noon, clear, `interact.impact.hurts_people` on (off in the game until this look). A guard; a bottle, a cup and a bucket on the ground on his right.
+- Reachable (headless): `mw_exterior_bevy` `level::throw_tests` (the shipped level: the things lie within a throw of him, an average throw of each is over the gates); the grab, throw and strike `sf_interaction_bevy` `tests_strike`; health and blame `mw_rpg_bevy` `struck`. Not run on real data: the guard's reaction, and Carry on these three items.
+- Do: aim at the bottle and take the **Carry** action, stand about 2 m from the guard, throw with the attack button. Then carry the bucket and push it against him without throwing.
+- Ask (yes/no): (1) Does the guard lose health and turn on you when the bottle hits him? (2) Does nothing happen when you only push the bucket against him? (3) Is the loss (about 4 points a throw) right for a bottle?
+- Known, not part of this check: no hit sound or stagger of its own; the 5 kg crates offer no Carry, and an average throw of one (1.2 m/s) would not hurt.
+- Status: awaiting owner (2026-12-22; never run in the game).
+
 ### IN-60: The round after an interruption (`owner_launch.sh scene level-object-use`; home poses)
 - Kind: test scene `level-object-use` (dev build), noon, clear. Kit key (`levels/object-use.kit.ron`): `Alt+5` starts the NPC's round again. Game keys: `F` draws and puts away the weapon (or fists).
 - Built: a chair left out by an interrupted NPC, or a cup it dropped, goes back where it belongs in its next round.

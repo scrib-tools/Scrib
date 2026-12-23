@@ -4,20 +4,21 @@
 //! `isAggressive` with the `engageCombat` gates) and who has noticed the player (its awareness band is
 //! `Alerted`, the sight check passed) becomes hostile to the player with [`HostileReason::Rating`]. `AI15c`'s fighter
 //! glue then makes it engage. Modern and Classic rules share this rule (bandits, creatures and daedra are hostile by
-//! content intent); only the flight differs, and morale (bravery from the Flee rating, `MA4f`'s `wants_to_flee`) waits
-//! for `AI37a`, so nothing here reads Flee.
+//! content intent). Who runs instead is [`crate::flee_rating`]'s; an actor in flight from the player is not made hostile again.
 //!
 //! - **On watch** ([`watch_whom_it_would_fight`]): sight and footsteps of a target an actor has no concern about never
 //!   raise its awareness, so an actor that would attack the player from where it stands is [`AiWatchful`] ([`Aggressive`]
 //!   marks the ones this rule put on watch; a guard's own watch is not touched).
 //! - **Fighters**: an actor near a drawn weapon is an action character without a `Mover`; the rule reads either body.
 //! - **Input**: [`FightSetting`], put on a placed actor by [`crate::walkers`]'s `attach` from its record (`AiData`
-//!   Fight, creature or NPC, the record's disposition as a start). The game's modified Fight (scripts' `SetFight`,
-//!   persuasion) lives in the stats sheet; reading it here is left (the record is the base value).
+//!   Fight, creature or NPC, the record's disposition as a start). From then on the RPG layer keeps
+//!   [`FightSetting::fight`] at the *modified* Fight of the actor's stats sheet (scripts' `SetFight` and `ModFight`, a
+//!   taunt; [`FightSetting::flee`] at its Flee), in [`FightSettingSystems`], so whom a script angers is put on watch and attacks on sight, a creature too.
+//!   The sheets apply their commands later in the tick than sight runs, so a change counts from the next tick on.
 //! - **Disposition**: an NPC's is its *derived* disposition toward the player, a creature's is 50, as `OpenMW`'s
 //!   aggression check reads it (`apps/openmw/mwmechanics/combat.cpp` `getFightTerm`, called by `isAggressive`, master
 //!   34994ca6: `isNpc() ? getDerivedDisposition(actor) : 50`, clamped 0..=100). The RPG layer keeps
-//!   [`FightSetting::disposition`] derived each tick before [`FightSightSystems`] (`mw_rpg_bevy` `fight_disposition`):
+//!   [`FightSetting::disposition`] derived each tick in [`FightSettingSystems`] (`mw_rpg_bevy` `fight_disposition`):
 //!   race, Personality, faction standing, bounty and `ModDisposition` count, so a town NPC with a low record value
 //!   and a well-liked player does not attack on sight.
 //! - **Gates not modelled yet**: followers and escorts (`observer_player_side`), a magically hidden player, a dead
@@ -30,7 +31,7 @@ use mw_ai::settings::{EngageGates, FightGmst, FightInput, aggro_distance_units, 
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiHostilities, AiPerceptClock, AiPerceptionSystems, AiWatchful, Perceivable,
+    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiFlight, AiHostilities, AiPerceptClock, AiPerceptionSystems, AiWatchful, Perceivable,
     PerceivablePose,
 };
 use sf_controller_bevy::Mover;
@@ -39,11 +40,14 @@ use sf_coords::WorldPos;
 use crate::physics::Dead;
 use crate::walkers::WalkerContent;
 
-/// An actor's record values the on-sight rule reads.
+/// What the on-sight rule reads of an actor.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FightSetting {
-    /// AIDT Fight, 0..=255 as the ESM stores it.
+    /// The Fight rating: the record's at spawn (AIDT, 0..=255 as the ESM stores it), then the modified one of the
+    /// actor's stats sheet, which the RPG layer writes (module docs, "Input"); a script may take it out of that range.
     pub fight: i32,
+    /// The Flee rating ([`crate::flee_rating`]): the record's at spawn, then the sheet's modified one, as Fight.
+    pub flee: i32,
     /// The disposition toward the player, 0..=100 (a creature counts as 50): the record's value at spawn, then the
     /// derived one the RPG layer writes (module docs, "Disposition").
     pub disposition: i32,
@@ -58,21 +62,27 @@ pub struct FightSetting {
 pub struct Aggressive;
 
 /// An actor's body: a walker's mover, or a fighter's action body.
-type Body = (Option<&'static Mover>, Option<&'static ActionBody>);
+pub(crate) type Body = (Option<&'static Mover>, Option<&'static ActionBody>);
 
-fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Option<WorldPos> {
+pub(crate) fn feet((mover, action): (Option<&Mover>, Option<&ActionBody>)) -> Option<WorldPos> {
     mover.map(|m| m.loco.position).or_else(|| action.map(|a| a.loco.position))
 }
 
-/// The on-sight rule's system: what writes [`FightSetting`] runs before it.
+/// What writes [`FightSetting`]: before the rule puts anyone on watch, so before the tick's sight checks.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FightSettingSystems;
+
+/// The on-sight rule's verdict: after sight, before the combat drive.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FightSightSystems;
 
 /// Adds the on-sight rule, after sight and before the combat drive reads the hostilities.
 pub fn add(app: &mut App) {
     app.configure_sets(FixedUpdate, FightSightSystems.after(AiPerceptionSystems::Sight).before(AiCombatSystems))
-        .add_systems(FixedUpdate, watch_whom_it_would_fight.before(AiPerceptionSystems::Sight))
+        .configure_sets(FixedUpdate, FightSettingSystems.before(AiPerceptionSystems::Sight))
+        .add_systems(FixedUpdate, watch_whom_it_would_fight.after(FightSettingSystems).before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
+    crate::flee_rating::add(app);
 }
 
 /// One actor's on-sight verdict toward the player at `distance_units`, `noticed` its sight check passed.
@@ -131,7 +141,7 @@ fn hostile_on_sight(
     mut hostilities: ResMut<AiHostilities>,
     mut gmst: Local<Option<FightGmst>>,
     players: Query<(&Perceivable, &PerceivablePose)>,
-    actors: Query<(&AiActor, &AiAwareness, Body, &FightSetting), Without<Dead>>,
+    actors: Query<(&AiActor, &AiAwareness, Body, &FightSetting, Option<&AiFlight>), Without<Dead>>,
 ) {
     let Some((target, pose)) = players.iter().find(|(p, _)| matches!(p.target, PerceptTarget::Player(_))).map(|(p, pose)| (p.target, pose))
     else {
@@ -139,8 +149,8 @@ fn hostile_on_sight(
     };
     let gmst = *gmst.get_or_insert_with(|| content.as_ref().map_or_else(FightGmst::default, |c| FightGmst::from_db(&c.db)));
     let now = clock.clock();
-    for (actor, meter, body, setting) in &actors {
-        if meter.0.band(target) != AwarenessBand::Alerted || hostilities.hostile(actor.0, target) {
+    for (actor, meter, body, setting, flight) in &actors {
+        if flight.is_some_and(|f| f.flees(target)) || meter.0.band(target) != AwarenessBand::Alerted || hostilities.hostile(actor.0, target) {
             continue;
         }
         let Some(at) = feet(body) else { continue };

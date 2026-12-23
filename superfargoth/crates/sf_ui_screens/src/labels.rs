@@ -79,6 +79,10 @@ pub struct ScreenLabels {
     /// `container-take-all`, `container-take-count`, `container-inventory`: the container
     /// screen's take-all button, its "how many?" dialog and the player pane's heading.
     pub take_all: String,
+    /// `container-take-all-owned`, `container-owned`: the same button and the heading (`{name}` replaced by the title) where
+    /// taking is a theft.
+    pub take_all_owned: String,
+    pub container_owned: String,
     pub take_count: String,
     pub inventory: String,
     /// `saveload-save-title`, `saveload-load-title`: the save/load screen's heading.
@@ -202,6 +206,8 @@ impl Default for ScreenLabels {
             wear_nothing: s("Nothing to wear here"),
             inventory_empty: s("Nothing here"),
             take_all: s("Take all"),
+            take_all_owned: s("Steal all"),
+            container_owned: s("{name} (owned)"),
             take_count: s("How many?"),
             inventory: s("Inventory"),
             save_title: s("Save game"),

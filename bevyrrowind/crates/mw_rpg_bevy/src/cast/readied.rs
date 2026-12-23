@@ -20,6 +20,7 @@ use bevy_enhanced_input::prelude::ActionEvents;
 use bevy_log::info;
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
+use mw_effects::MwEnchantment;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_player_bevy::combat::{NextSpell, ReadiedCast};
 use mw_walkers_bevy::physics::Dead;
@@ -167,7 +168,7 @@ pub fn leaves_as(def: &SourceDef, bolts: bool) -> Option<&'static str> {
 
 /// As [`leaves_as`], for a source's entries.
 #[must_use]
-pub(super) fn leaves_by(effects: &[EffectEntry], bolts: bool) -> Option<&'static str> {
+pub(crate) fn leaves_by(effects: &[EffectEntry], bolts: bool) -> Option<&'static str> {
     if !bolts && effects.iter().all(|e| e.range == Range::Target) {
         return None;
     }
@@ -239,21 +240,26 @@ impl Plans<'_, '_> {
         Some(rules.0.cast.plan(&query))
     }
 
-    /// Why `item`'s magic would not go off now (the step weighs it the same way at the release).
-    pub(crate) fn item_refused(&self, fx: &Effects, item: &CastItem) -> Option<CastFailReason> {
-        let (defs, rules, charge) = (self.defs.as_ref()?, self.rules.as_ref()?, item.charge()?);
-        let sheet = self.index.as_ref().and_then(|i| self.sheets.get(i.get(fx.owner)?).ok()).zip(self.table.as_ref());
-        let source = &item.magic.source;
+    /// The charge one use of `magic` by `user` takes; `None`: no rules.
+    pub(super) fn charge_cost(&self, user: StatOwner, magic: &MwEnchantment) -> Option<f32> {
+        let (defs, rules) = (self.defs.as_ref()?, self.rules.as_ref()?);
+        let sheet = self.index.as_ref().and_then(|i| self.sheets.get(i.get(user)?).ok()).zip(self.table.as_ref());
+        let source = &magic.source;
         let query = ItemQuery {
             defs: &defs.0,
             source: &source.id,
             entries: &source.effects,
             cost: source.cost,
-            capacity: Some(item.magic.max_charge),
+            capacity: Some(magic.max_charge),
             user: sheet.map(|(s, table)| s.sheet.view(&table.0)),
             skill: None,
         };
-        (charge < rules.0.items.charge_cost(&query)).then_some(CastFailReason::NoCharge)
+        Some(rules.0.items.charge_cost(&query))
+    }
+
+    /// Why `item`'s magic would not go off now (the step weighs it the same way at the release).
+    pub(crate) fn item_refused(&self, fx: &Effects, item: &CastItem) -> Option<CastFailReason> {
+        (item.charge()? < self.charge_cost(fx.owner, item.magic)?).then_some(CastFailReason::NoCharge)
     }
 }
 
@@ -416,7 +422,7 @@ fn cast_sound(entries: &[EffectEntry], fx: &MwEffectsRes) -> Option<RecordId> {
     Some(if own.is_empty() { RecordId::new(&format!("{} cast", info.school.as_str())) } else { RecordId::new(own) })
 }
 
-fn say(l: Option<&UiLocalizer>, key: &str, name: Option<&str>) -> String {
+pub(super) fn say(l: Option<&UiLocalizer>, key: &str, name: Option<&str>) -> String {
     let mut args = FluentArgs::new();
     if let Some(name) = name {
         args.set("name", FluentValue::from(name.to_owned()));

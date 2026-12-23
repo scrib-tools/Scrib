@@ -83,7 +83,7 @@ use crate::reading::{ReadFrom, ReadOpen};
 use crate::self_repair::{RepairDoor, RepairOpen};
 use crate::stats::MwStats;
 
-/// Morrowind's equip rules over the item records, built once (`add`).
+/// Morrowind's equip rules over the item records, those made in play too (`crate::created` builds it again).
 #[derive(Resource)]
 pub struct PcEquip(pub MwEquipRules);
 

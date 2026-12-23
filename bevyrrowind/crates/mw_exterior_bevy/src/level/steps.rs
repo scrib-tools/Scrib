@@ -433,8 +433,8 @@ mod tests {
         let scaled = root_pose(anchor, Vec3::new(1.1, 1.0, 1.1), (Vec3::new(0.0, 0.0, 1.0), 0.0));
         assert!((anchor.pos.delta_f32(scaled.pos) - Vec3::X * 1.1).length() < 1e-5);
         let half = Quat::from_rotation_y(PI);
-        let north = sf_level::Spawn { name: "n".into(), at: Vec3::ZERO, yaw: 0.0 };
-        let south = sf_level::Spawn { name: "s".into(), at: Vec3::ZERO, yaw: 180.0 };
+        let north = sf_level::Spawn { name: "n".into(), at: Vec3::ZERO, yaw: 0.0, carries: Vec::new() };
+        let south = sf_level::Spawn { name: "s".into(), at: Vec3::ZERO, yaw: 180.0, carries: Vec::new() };
         let forward = |a: Anchor| Quat::from_rotation_y(a.yaw) * Vec3::Z;
         assert!((forward(Anchor::of_spawn(&north, half)) - Vec3::NEG_Z).length() < 1e-5, "yaw 0 faces -z");
         assert!((forward(Anchor::of_spawn(&south, half)) - Vec3::Z).length() < 1e-5, "yaw 180 faces +z");

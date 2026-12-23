@@ -412,7 +412,7 @@ fn the_desk_lists_refuses_and_plans_by_the_shipped_profile() {
         now: sf_ids::GameInstant(0),
         tick: 3,
         time_scale: 30.0,
-        followers: &[],
+        followers: super::desk::Followers::default(),
         terms,
         gmst: &gmst,
         follower_pricing: FollowerPricing::OpenMw,
@@ -441,4 +441,47 @@ fn the_desk_lists_refuses_and_plans_by_the_shipped_profile() {
     // The operator dies: the same profile refuses its rows.
     assert!(desk.book.set_operator(&stop, |o| o.status = OperatorStatus::Vacant { since: sf_ids::GameInstant(0) }));
     assert_eq!(label(desk.entries(carter, &call(&rich))), refused("travel-refused-operator-absent"));
+}
+
+/// The fare counts who comes along: one who never goes inside is no passenger to a hall, but one to the open country.
+#[test]
+fn the_fare_and_the_passengers_go_by_where_the_route_lands() {
+    use super::desk::{DeskCall, Followers, TravelDesk};
+    use mw_stats::MwGmst;
+    use crate::services::{BarterTerms, FollowerPricing};
+    use sf_travel::{RideId, TravelEffect};
+
+    let places = vec![("Cellar", true, vec![at("carter", 1, [10.0, 10.0, 0.0])]), ("Hall", true, vec![])];
+    let npcs = vec![npc("carter", "Caravaner", &[("", [80_010.0, 10.0, 0.0]), ("Hall", [10.0, 10.0, 0.0])])];
+    let (desk, _) = TravelDesk::new(&world("[]", places, npcs), &TravelOptions::default(), TravelParams::default());
+    let carter = sf_rpg::ActorKey(mw_world::ids::placement_id(FILE, 1).0);
+    let gmst = MwGmst::vanilla();
+    let facts = Facts { gold: 1000, hunted: false };
+    let call = |followers| DeskCall {
+        player: sf_rpg::PlayerId::HOST,
+        now: sf_ids::GameInstant(0),
+        tick: 3,
+        time_scale: 30.0,
+        followers,
+        terms: BarterTerms { merchant_is_creature: true, ..BarterTerms::default() },
+        gmst: &gmst,
+        follower_pricing: FollowerPricing::OpenMw,
+        facts: &facts,
+    };
+    let friends = [sf_rpg::ActorKey(7), sf_rpg::ActorKey(8)];
+    let with = call(Followers { outside: &friends, inside: &friends[..1] });
+    let alone = desk.entries(carter, &call(Followers::default()));
+    let together = desk.entries(carter, &with);
+    assert_eq!(alone.len(), 2);
+    let mut passengers = Vec::new();
+    for (alone, together) in alone.iter().zip(&together) {
+        assert_eq!(alone.id, together.id);
+        let plan = desk.plan(carter, &together.id, RideId(0), &with).expect("sold at the price shown");
+        assert_eq!(plan.effects[0], TravelEffect::Pay { amount: together.price });
+        let Some(TravelEffect::Teleport { to, with_followers: true, followers, .. }) = plan.effects.get(2) else { panic!("{plan:?}") };
+        assert_eq!(together.price, alone.price * (1 + i64::try_from(followers.len()).unwrap()), "a fare per head");
+        passengers.push((to.at.worldspace == mw_world::ids::exterior(), followers.clone()));
+    }
+    passengers.sort();
+    assert_eq!(passengers, [(false, friends[..1].to_vec()), (true, friends.to_vec())]);
 }

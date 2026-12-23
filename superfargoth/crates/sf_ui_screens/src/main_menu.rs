@@ -11,15 +11,28 @@
 //! returns to it. Back otherwise does nothing (the top level), unless the model names a
 //! [`MainMenuModel::back`] entry: Back then chooses it as a confirm on it would.
 //!
+//! The menu has one of two looks ([`MainMenuLook`], [`MainMenuScreen::with_look`]), its id a class on the root for the theme.
+//! Entries, choices and the question are the same in both.
+//!
 //! An entry may carry art ([`MainMenuImages`]: normal, over, pressed, as `OpenMW`'s
-//! `ImageButton`): the screen then shows the image instead of the label and swaps it on hover
-//! or visible focus (over) and while pressed; an entry without art shows its label, so a game
+//! `ImageButton`): the screen then shows the image instead of the label and swaps it when lit
+//! (over) and while pressed; an entry without art shows its label, so a game
 //! fills the slot only when its art exists and a missing file never hides an entry. An optional
 //! version text sits apart from the column (the theme places it).
 //!
-//! Parts: `sf-main-menu`, `-background`, `-title-image`, `-title`, `-entries`, `-entry` (with
-//! the entry's id, `image` while it shows art and `disabled` as classes), `-entry-image`,
-//! `-version`, `-confirm`, `-confirm-text`, `-confirm-choices`, `-yes`, `-no`.
+//! **Classic:** every entry under the pointer is lit, and the focused one while focus is visible (pad or keys); the pointer
+//! moves no focus. No mark, second line, picture or scrim, whatever the model says.
+//!
+//! **Modern:** one entry is lit, whatever the device: a moving pointer takes the focus to the entry under it
+//! (a mouse at rest never does), and the focused entry has the class `focused` and shows its marker.
+//! An entry may have a second line ([`MainMenuEntry::detail`]) and a picture ([`MainMenuEntry::picture`]) that shows, apart
+//! from the column, only while the entry is lit. Entries may come late: until the player has moved or chosen, a new model
+//! puts the focus on its first enabled entry; after that the focus is the player's and stays. `-scrim` lies between whatever is
+//! behind the menu and its text; the theme gives it a colour.
+//!
+//! Parts: `sf-main-menu`, `-background`, `-scrim`, `-title-image`, `-title`, `-entries`, `-entry` (with
+//! the entry's id, `image` while it shows art, `focused` and `disabled` as classes), `-marker`,
+//! `-entry-image`, `-detail`, `-picture`, `-version`, `-confirm`, `-confirm-text`, `-confirm-choices`, `-yes`, `-no`.
 
 use std::collections::HashMap;
 
@@ -28,11 +41,13 @@ use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy_math::CompassOctant;
+use bevy_picking::events::PointerMove;
 use bevy_picking::hover::Hovered;
 use bevy_text::TextColor;
 use bevy_ui::Pressed;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::Activate;
+use sf_ui::MainMenuLook;
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
 };
@@ -40,7 +55,7 @@ use sf_ui_css::UiClass;
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::widgets::{Question, ScreenColors, button, label, part, relabel, set_disabled, show};
+use crate::widgets::{Question, ScreenColors, button, label, part, part_as, relabel, set_disabled, show};
 use crate::{is_target, on_target, screen_of};
 
 /// An entry's art, one image per state, drawn stretched to the entry's image part (sized by
@@ -48,7 +63,7 @@ use crate::{is_target, on_target, screen_of};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MainMenuImages {
     pub normal: Handle<Image>,
-    /// Hovered, or focused while focus is visible (pad or keys).
+    /// Lit: focused by the pointer, the keys or the pad (modern); hovered, or focused while focus is visible (classic).
     pub over: Handle<Image>,
     /// Held down by the pointer.
     pub pressed: Handle<Image>,
@@ -86,6 +101,10 @@ pub struct MainMenuEntry {
     pub enabled: bool,
     /// Art shown instead of the label; none: the label.
     pub images: Option<MainMenuImages>,
+    /// A second, smaller line under the label (already localized; empty: none), in the modern look.
+    pub detail: String,
+    /// Shown while the entry is lit in the modern look, drawn over the picture part as the theme sizes it.
+    pub picture: Option<Handle<Image>>,
 }
 
 impl MainMenuEntry {
@@ -95,7 +114,21 @@ impl MainMenuEntry {
             label: label.into(),
             enabled: true,
             images: None,
+            detail: String::new(),
+            picture: None,
         }
+    }
+
+    #[must_use]
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = detail.into();
+        self
+    }
+
+    #[must_use]
+    pub fn picture(mut self, picture: Option<Handle<Image>>) -> Self {
+        self.picture = picture;
+        self
     }
 
     /// Shows `images` instead of the label (none: the label).
@@ -210,9 +243,12 @@ pub enum MainMenuFocus {
 #[require(Node, UiOwnsFocus, UiHandlesBack)]
 pub struct MainMenuScreen {
     pub model: MainMenuModel,
+    look: MainMenuLook,
     focus: MainMenuFocus,
     /// The quit question is up.
     asking: bool,
+    /// The player has moved the focus or chosen: a new model no longer moves it.
+    touched: bool,
 }
 
 impl MainMenuScreen {
@@ -221,6 +257,22 @@ impl MainMenuScreen {
             model,
             ..Self::default()
         }
+    }
+
+    /// Its look, fixed once the screen is drawn. To change it, replace the root by a new one with this screen under the other
+    /// look: focus and question go along.
+    #[must_use]
+    pub fn with_look(mut self, look: MainMenuLook) -> Self {
+        self.look = look;
+        self
+    }
+
+    pub fn look(&self) -> MainMenuLook {
+        self.look
+    }
+
+    fn modern(&self) -> bool {
+        self.look == MainMenuLook::Modern
     }
 
     pub fn focus(&self) -> &MainMenuFocus {
@@ -302,11 +354,16 @@ pub struct MainMenuParts {
     background: Entity,
     title_image: Entity,
     title: Entity,
+    picture: Entity,
     version: Entity,
     entries: KeyedChildren<String>,
     order: Vec<String>,
-    /// What each entry shows: enabled, label, art.
-    shown: HashMap<String, (bool, String, Option<MainMenuImages>)>,
+    /// What each entry shows.
+    shown: HashMap<String, MainMenuEntry>,
+    /// The entry with the class `focused` (modern).
+    lit: Option<String>,
+    /// What the picture part shows.
+    pictured: Option<Handle<Image>>,
     seen: Option<MainMenuModel>,
     /// Quit: yes, no.
     question: Question,
@@ -335,6 +392,11 @@ impl MainMenuParts {
         self.title
     }
 
+    /// The lit entry's picture.
+    pub fn picture(&self) -> Entity {
+        self.picture
+    }
+
     pub fn version(&self) -> Entity {
         self.version
     }
@@ -357,9 +419,9 @@ impl MainMenuParts {
     }
 }
 
-/// The entry's classes: `sf-main-menu-entry <id> [image] [disabled]` (an id that is not a
+/// The entry's classes: `sf-main-menu-entry <id> [image] [focused] [disabled]` (an id that is not a
 /// valid class name is left out).
-fn entry_class(id: &str, enabled: bool, image: bool) -> UiClass {
+fn entry_class(id: &str, enabled: bool, image: bool, lit: bool) -> UiClass {
     let mut out = String::from("sf-main-menu-entry");
     if !id.is_empty() && !id.contains(char::is_whitespace) {
         out.push(' ');
@@ -368,17 +430,24 @@ fn entry_class(id: &str, enabled: bool, image: bool) -> UiClass {
     if image {
         out.push_str(" image");
     }
+    if lit {
+        out.push_str(" focused");
+    }
     if !enabled {
         out.push_str(" disabled");
     }
     UiClass::new(out)
 }
 
-/// On an entry button: its art and its image part (the label is the button's first child).
+/// On an entry button: its art and its parts (the label is the button's first child).
 #[derive(Component, Debug)]
 pub struct MainMenuEntryArt {
     image: Entity,
+    marker: Entity,
+    detail: Entity,
     images: Option<MainMenuImages>,
+    /// Lit by the focus alone; else by hover or visible focus.
+    one_focus: bool,
     /// The state last drawn (over, pressed); none: redraw.
     drawn: Option<(bool, bool)>,
 }
@@ -387,6 +456,16 @@ impl MainMenuEntryArt {
     /// The entry's image part.
     pub fn image(&self) -> Entity {
         self.image
+    }
+
+    /// Shown while the entry is lit.
+    pub fn marker(&self) -> Entity {
+        self.marker
+    }
+
+    /// The second line.
+    pub fn detail(&self) -> Entity {
+        self.detail
     }
 }
 
@@ -406,11 +485,11 @@ pub(crate) fn spawn_main_menu(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    roots: Query<Entity, Added<MainMenuScreen>>,
+    roots: Query<(Entity, &MainMenuScreen), Added<MainMenuScreen>>,
 ) {
-    for root in &roots {
+    for (root, screen) in &roots {
         commands.entity(root).insert((
-            part("sf-main-menu"),
+            part_as("sf-main-menu", screen.look.id()),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
@@ -441,6 +520,20 @@ pub(crate) fn spawn_main_menu(
                 ChildOf(root),
             ))
             .id();
+        if screen.modern() {
+            commands.spawn((
+                part("sf-main-menu-scrim"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Node::default()
+                },
+                ChildOf(root),
+            ));
+        }
         let title_image = commands
             .spawn((
                 image_part(
@@ -461,6 +554,23 @@ pub(crate) fn spawn_main_menu(
                     display: Display::None,
                     ..Node::default()
                 },
+                ChildOf(root),
+            ))
+            .id();
+        // Out of the column's flow, bottom-right above the version, unless the theme says otherwise.
+        let picture = commands
+            .spawn((
+                image_part(
+                    "sf-main-menu-picture",
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(8.0),
+                        bottom: Val::Px(40.0),
+                        width: Val::Px(320.0),
+                        height: Val::Px(180.0),
+                        ..Node::default()
+                    },
+                ),
                 ChildOf(root),
             ))
             .id();
@@ -512,10 +622,13 @@ pub(crate) fn spawn_main_menu(
             background,
             title_image,
             title,
+            picture,
             version,
             entries: KeyedChildren::new(list),
             order: Vec::new(),
             shown: HashMap::new(),
+            lit: None,
+            pictured: None,
             seen: None,
             question,
         });
@@ -548,9 +661,8 @@ type EntryArtState = (
     Option<&'static Children>,
 );
 
-/// Entry art: the image for the entry's state (pressed, else hovered or visibly focused: over,
-/// else normal) on its image part, the label hidden while art shows; an entry without art shows
-/// its label. Writes only when the state or the art changes.
+/// Entry art: the image for the entry's state (pressed, else lit: over, else normal) on its
+/// image part, the label hidden while art shows; an entry without art shows its label. Writes only when the state or the art changes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn main_menu_entry_art(
     mut commands: Commands,
@@ -564,11 +676,17 @@ pub(crate) fn main_menu_entry_art(
 ) {
     let visible = visible.is_some_and(|v| v.0);
     for (entity, mut art, hovered, pressed, children) in &mut entries {
-        // A screen that is not the input target shows no hover or press (a modal over it).
+        // A screen that is not the input target lights nothing and shows no press (a modal over it).
         let target = on_target(entity, &parents, &roots, &stack);
         let pressed = pressed && target;
-        let over = target
-            && (hovered.is_some_and(Hovered::get) || (visible && focus.get() == Some(entity)));
+        let focused = focus.get() == Some(entity);
+        let hovered = hovered.is_some_and(Hovered::get);
+        let lit = if art.one_focus {
+            focused
+        } else {
+            hovered || (visible && focused)
+        };
+        let over = target && lit;
         let state = (over, pressed);
         if art.drawn == Some(state) {
             continue;
@@ -606,6 +724,8 @@ pub(crate) fn sync_main_menu(
     for (root, mut screen, mut parts) in &mut screens {
         let parts = &mut *parts;
         let colors = &*colors;
+        let modern = screen.modern();
+        let mut relight = false;
         if parts.seen.as_ref() != Some(&screen.model) {
             let model = screen.model.clone();
             let seen = parts.seen.take();
@@ -664,9 +784,38 @@ pub(crate) fn sync_main_menu(
                             ChildOf(entry),
                         ))
                         .id();
+                    let marker = commands
+                        .spawn((
+                            image_part(
+                                "sf-main-menu-marker",
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    width: Val::Px(3.0),
+                                    height: Val::Percent(100.0),
+                                    ..Node::default()
+                                },
+                            ),
+                            BackgroundColor(colors.accent),
+                            ChildOf(entry),
+                        ))
+                        .id();
+                    let detail = commands
+                        .spawn((
+                            label("sf-main-menu-detail", "", colors),
+                            Node {
+                                display: Display::None,
+                                ..Node::default()
+                            },
+                            ChildOf(entry),
+                        ))
+                        .id();
                     commands.entity(entry).insert(MainMenuEntryArt {
                         image,
+                        marker,
+                        detail,
                         images: None,
+                        one_focus: modern,
                         drawn: None,
                     });
                     entry
@@ -677,25 +826,32 @@ pub(crate) fn sync_main_menu(
                 let Some(entry) = model.entry(id) else {
                     continue;
                 };
-                let now = (entry.enabled, entry.label.clone(), entry.images.clone());
-                if parts.shown.get(id) == Some(&now) {
+                if parts.shown.get(id) == Some(entry) {
                     continue;
                 }
-                parts.shown.insert(id.clone(), now);
+                parts.shown.insert(id.clone(), entry.clone());
                 let Some(button) = parts.entries.get(id) else {
                     continue;
                 };
                 set_disabled(&mut commands, button, !entry.enabled);
-                commands.entity(button).insert(entry_class(
-                    id,
-                    entry.enabled,
-                    entry.images.is_some(),
-                ));
                 let images = entry.images.clone();
+                let detail = if modern {
+                    entry.detail.clone()
+                } else {
+                    String::new()
+                };
                 commands.queue(move |world: &mut World| {
-                    if let Some(mut art) = world.get_mut::<MainMenuEntryArt>(button) {
-                        art.images = images;
-                        art.drawn = None;
+                    let Some(mut art) = world.get_mut::<MainMenuEntryArt>(button) else {
+                        return;
+                    };
+                    art.images = images;
+                    art.drawn = None;
+                    let line = art.detail;
+                    if let Some(mut node) = world.get_mut::<Node>(line) {
+                        show(&mut node, !detail.is_empty());
+                    }
+                    if let Some(mut text) = world.get_mut::<Text>(line) {
+                        text.0 = detail;
                     }
                 });
                 relabel(
@@ -713,6 +869,10 @@ pub(crate) fn sync_main_menu(
                 screen.asking = false;
             }
             parts.seen = Some(model);
+            relight = true;
+            if !screen.touched && !screen.asking {
+                screen.focus = MainMenuFocus::Start;
+            }
         }
 
         // Focus: the question takes it; otherwise an enabled entry.
@@ -726,6 +886,42 @@ pub(crate) fn sync_main_menu(
         };
         if next != screen.focus {
             screen.focus = next;
+        }
+
+        let lit = match &screen.focus {
+            MainMenuFocus::Entry(id) if modern => Some(id.clone()),
+            _ => None,
+        };
+        if relight || lit != parts.lit {
+            for (id, entry) in &parts.shown {
+                let Some(button) = parts.entries.get(id) else {
+                    continue;
+                };
+                let on = lit.as_ref() == Some(id);
+                commands.entity(button).insert(entry_class(
+                    id,
+                    entry.enabled,
+                    entry.images.is_some(),
+                    on,
+                ));
+                commands.queue(move |world: &mut World| {
+                    let marker = world
+                        .get::<MainMenuEntryArt>(button)
+                        .map(MainMenuEntryArt::marker);
+                    if let Some(mut node) = marker.and_then(|m| world.get_mut::<Node>(m)) {
+                        show(&mut node, on);
+                    }
+                });
+            }
+            let picture = lit
+                .as_ref()
+                .and_then(|id| parts.shown.get(id))
+                .and_then(|e| e.picture.clone());
+            if picture != parts.pictured {
+                set_image(&mut commands, &mut nodes, parts.picture, picture.as_ref());
+                parts.pictured = picture;
+            }
+            parts.lit = lit;
         }
 
         let question = if screen.asking {
@@ -760,6 +956,7 @@ pub(crate) fn main_menu_input(
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
     for (entity, root, mut screen) in &mut screens {
         for nav in navs.iter().filter(|n| n.screen == root.0) {
+            screen.touched = true;
             let next = screen.step(nav.direction);
             if next != screen.focus {
                 screen.focus = next;
@@ -769,6 +966,7 @@ pub(crate) fn main_menu_input(
             if action.action != UiAction::Back {
                 continue;
             }
+            screen.touched = true;
             if screen.asking {
                 screen.answer();
                 continue;
@@ -780,6 +978,42 @@ pub(crate) fn main_menu_input(
                 out.write(MainMenuEvent { screen: entity, id });
             }
         }
+    }
+}
+
+/// Modern look: a moving pointer takes the focus to the entry under it; a mouse at rest (the menu opens under it, the keys move on)
+/// takes nothing.
+pub(crate) fn on_main_menu_point(
+    moved: On<PointerMove>,
+    kinds: Query<&MainMenuPart>,
+    parents: Query<&ChildOf>,
+    roots: Query<&UiScreenRoot>,
+    stack: Res<ScreenStackRes>,
+    mut screens: Query<&mut MainMenuScreen>,
+) {
+    let Ok(kind) = kinds.get(moved.entity) else {
+        return;
+    };
+    if !on_target(moved.entity, &parents, &roots, &stack) {
+        return;
+    }
+    let Some(mut screen) = screen_of(moved.entity, &parents, |e| screens.contains(e))
+        .and_then(|e| screens.get_mut(e).ok())
+        .filter(|s| s.modern())
+    else {
+        return;
+    };
+    let at = match kind {
+        MainMenuPart::Yes if screen.asking => MainMenuFocus::Confirm(0),
+        MainMenuPart::No if screen.asking => MainMenuFocus::Confirm(1),
+        MainMenuPart::Entry(id) if !screen.asking && screen.model.is_enabled(id) => {
+            MainMenuFocus::Entry(id.clone())
+        }
+        _ => return,
+    };
+    if screen.focus != at || !screen.touched {
+        screen.touched = true;
+        screen.focus = at;
     }
 }
 
@@ -805,6 +1039,7 @@ pub(crate) fn on_main_menu_part(
     let Ok(mut screen) = screens.get_mut(entity) else {
         return;
     };
+    screen.touched = true;
     let chosen = match kind {
         MainMenuPart::Yes if screen.asking => {
             screen.answer();

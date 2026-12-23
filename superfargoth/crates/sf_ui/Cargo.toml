@@ -10,6 +10,8 @@ doctest = false
 
 [dependencies]
 fluent-bundle.workspace = true
+# A picture's size from its header (`backdrop.rs`).
+imagesize.workspace = true
 indexmap.workspace = true
 serde.workspace = true
 sf_mods.workspace = true

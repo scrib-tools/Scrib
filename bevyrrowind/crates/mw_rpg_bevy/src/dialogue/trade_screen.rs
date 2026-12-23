@@ -30,6 +30,7 @@ use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::{TradePane, TradeView};
 use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
+use sf_ui_inventory::ItemCatalog;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{
     DialogueScreen, ScreenSystems, ServiceIntent, ServiceScreenEvent, TradeScreen,
@@ -39,6 +40,7 @@ use super::services::{ServiceEventMessage, TradeQuotes, send_service_events, tra
 use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue};
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::{PcSlots, container_view, player_view};
+use crate::item_magic::ItemMagic;
 
 /// The trade screen's id (`SCREENS` in `dialogue.rs`).
 pub const TRADE_SCREEN: &str = "trade";
@@ -105,19 +107,20 @@ fn host_trade(
     }
 }
 
-/// A new trade view over session `session` with `provider`, synced and priced; `None` without
-/// the provider's store or the session.
+/// A new trade view over session `session` with `provider`, its stacks described by `items`, synced and priced; `None`
+/// without the provider's store or the session.
 pub fn trade_view(
     rpg: &Rpg,
     records: &ItemRecords,
+    items: &dyn ItemCatalog,
     slots: &PcSlots,
     session: SessionId,
     provider: ActorKey,
     quotes: TradeQuotes,
 ) -> Option<TradeView> {
     let store = rpg.state.inventories.get(&provider)?;
-    let stock = container_view(records, &slots.0, provider, store);
-    let mine = player_view(records, &slots.0, &rpg.state.pc);
+    let stock = container_view(&records.0, items, &slots.0, provider, store);
+    let mine = player_view(&records.0, items, &slots.0, &rpg.state.pc);
     let mut view = TradeView::new(session, stock, mine, &trade_config(), quotes.money);
     view.set_prices(TradePane::Provider, quotes.provider);
     view.set_prices(TradePane::Player, quotes.player);
@@ -129,7 +132,7 @@ fn refresh(
     screen: &mut TradeScreen,
     open: OpenTrade,
     rpg: &Rpg,
-    records: &ItemRecords,
+    items: &dyn ItemCatalog,
     slots: &PcSlots,
     sheets: &DialogueSheets,
     tick: u64,
@@ -137,11 +140,11 @@ fn refresh(
     if let Some(store) = rpg.state.inventories.get(&open.provider) {
         screen
             .view
-            .sync(TradePane::Provider, &store.loadout, &slots.0, records);
+            .sync(TradePane::Provider, &store.loadout, &slots.0, items);
     }
     screen
         .view
-        .sync(TradePane::Player, &rpg.state.pc.loadout, &slots.0, records);
+        .sync(TradePane::Player, &rpg.state.pc.loadout, &slots.0, items);
     if let Some(quotes) = rpg.trade_quotes(open.session, sheets, tick) {
         screen.view.set_prices(TradePane::Provider, quotes.provider);
         screen.view.set_prices(TradePane::Player, quotes.player);
@@ -164,8 +167,10 @@ fn trade_events(
     mut screens: Query<(&mut TradeScreen, &OpenTrade)>,
     sheets: DialogueSheets,
     tick: Option<Res<StatTick>>,
+    magic: ItemMagic,
 ) {
     let tick = tick_of(tick.as_deref());
+    let items = magic.over(&*records);
     let mut changed = rpg.is_changed();
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
         match &event.kind {
@@ -192,7 +197,7 @@ fn trade_events(
                 }
                 let view = rpg
                     .trade_quotes(*session, &sheets, tick)
-                    .and_then(|q| trade_view(&rpg, &records, &slots, *session, event.provider, q));
+                    .and_then(|q| trade_view(&rpg, &records, &items, &slots, *session, event.provider, q));
                 let Some(view) = view else {
                     warn!(
                         "trade: {session:?} with {:?} has no session or store",
@@ -234,7 +239,7 @@ fn trade_events(
     }
     if changed {
         for (mut screen, open) in &mut screens {
-            refresh(&mut screen, *open, &rpg, &records, &slots, &sheets, tick);
+            refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick);
         }
     }
 }

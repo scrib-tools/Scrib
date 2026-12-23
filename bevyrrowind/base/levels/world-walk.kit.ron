@@ -1,0 +1,23 @@
+// A generated world on foot (WG-G1, sf_worldgen's worldgen-scatter.md "As built"; `scene world-walk`). A change reloads the
+// cells around the player at once: things vanish and come back. Another seed is another bake (`--seed N`).
+Kit(
+  title: "Generated world",
+  sections: [
+    ( name: "World", rows: [
+      Readout( id: "world", label: "World", action: "worldgen.world" ),
+      Slider( id: "density", label: "Density", tunable: "scatter.density", min: 0, max: 1, step: 0.05 ),
+      Toggle( id: "rocks", label: "Rocks", tunable: "scatter.show.rocks" ),
+      Toggle( id: "canopy", label: "Trees", tunable: "scatter.show.canopy" ),
+      Toggle( id: "understorey", label: "Shrubs", tunable: "scatter.show.understorey" ),
+      Toggle( id: "ground", label: "Ground plants", tunable: "scatter.show.ground" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WG-G1", look_for: "walk from the start to the nearest trees, then to a cliff and to the shore; the plants' shapes are stand-ins, judge where things stand", questions: [
+      "Do the trees stand together as woods with edges and clearings, not spread evenly?",
+      "Do rocks lie where they belong (more under cliffs), in clearly different sizes?",
+      "Is everything on the ground: nothing floating, buried or in the water?",
+      "Would you walk on to see what is behind the next ridge?",
+    ]),
+  ],
+)

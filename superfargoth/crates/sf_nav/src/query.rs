@@ -123,7 +123,8 @@ impl SliceBudget {
 pub enum PathStatus {
     Complete,
     /// The goal is unreachable: the path ends at the visited polygon closest to it (Detour's
-    /// `DT_PARTIAL_RESULT`; for [`Goal::Away`], the farthest from the threat).
+    /// `DT_PARTIAL_RESULT`; for [`Goal::Away`], the farthest from the threat, the start when none is
+    /// farther).
     Partial,
 }
 

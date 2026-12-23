@@ -83,7 +83,7 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (152)
+### Awaiting owner (153)
 
 GF-4 | run 3 2026-12-15: dots gone, blue near and far, no jump; FAILED on fog; fix built (same fog as the land, Fog glow slider), awaiting owner run 4 | [rendering](visual-checks/rendering.md) | The Ghostfence glows blue on its own, near and far; no dots without a source (BG-292, BG-294): `scene ghostfence-far`, panel (Insert) emitter switch, Forcefield nits, floor and tint sliders, fog switch (2026-12-15)
 EM-1 | works, values later (owner 2026-12-14: classes = classic at start values, sliders drive flames to white, nothing wrongly blown out) | [rendering](visual-checks/rendering.md) | Emitter classes: `scene emitters-census-fire` first (fire, sparks, candles), then `emitters-balmora-night`; Alt+5 classic/classes, flame and glow sliders; do flames glow hot, smoke stay as before, lanterns stay lit by day
@@ -113,6 +113,8 @@ WA-26 | passed 2026-12-15 | [terrain-water](visual-checks/terrain-water.md) | Ca
 WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
+AU-8 | awaiting owner | [audio](visual-checks/audio.md) | What a script plays is heard: a line from its speaker, a track over the fight's music (scene level-fight-music, with sound)
+AU-7 | awaiting owner | [audio](visual-checks/audio.md) | Battle music starts and ends with a fight, the death music plays once (scene level-fight-music, with sound)
 PH-18 | awaiting owner | [physics](visual-checks/physics.md) | objects bump into the player (player capsule, slice 11), props stay still on room entry (slice 12), carry vs own capsule; Census Office, player mode (2026-11-29)
 WA-18 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Swimming at the Seyda Neen docks (SW-1..SW-12): `scene wa-seyda-swim`, F11; dive Ctrl / rise Space / let go floats up, breath bar + drowning, climb out at the dock lip, Swift Swim + Water Breathing potions via console (2026-11-28)
 PH-17 | awaiting owner | [physics](visual-checks/physics.md) | movement + carry feel after physics-before-movers reorder (IN11b), Seyda Neen day (2026-11-25)
@@ -140,6 +142,7 @@ RG-9b | awaiting owner | [worldgen](visual-checks/worldgen.md) | rock lab typolo
 TN-1 | awaiting owner | [worldgen](visual-checks/worldgen.md) | Balmora 2.0 medina: Hlaalu buildings, walls and arches from the settlement tool on the 10x terrain (`x10s-b2`), no grading yet (2026-11-24)
 TN-3 | works (tweaks later) | [worldgen](visual-checks/worldgen.md) | Balmora 2.0 on `x10hs-b2w`: low shores (height curve), Hlaalu culture pack, kit house per MU building, town streets, temporary garden trees (2026-11-24)
 TN-4 | pass (owner 2026-11-26) | [worldgen](visual-checks/worldgen.md) | Regional roads meet Balmora 2.0's streets on `x10hs-b2w`: cut at the first town street and snapped onto it, no doubled ribbon, no gap; the 4 m road meeting a ~2 m lane accepted for now (2026-11-26)
+WG-G1 | awaiting owner | [worldgen](visual-checks/worldgen.md) | a world from one text recipe and a seed, on foot: its own rocks and stand-in plants, density and layer switches on the panel (`world-walk`) (2026-12-22)
 WG-E2 | partial (owner 2026-11-27: 1-2 yes, 3-4 unclear, 5 unseen; floating trunk mushrooms) | [worldgen](visual-checks/worldgen.md) | scatter v2 forest structure on `x10hs-b2w-e2` (after `wt/ecosystems` merges): stands, clearings at roads and towns, size spread, understorey layers (built 2026-11-27, `worldgen-scatter.md`)
 WG-E3 | awaiting owner | [worldgen](visual-checks/worldgen.md) | scatter v2 rocks on `x10hs-b2w-e2` (after `wt/ecosystems` merges + a bake): size spread, talus fans and outcrop debris, rocks seated, 18 rock classes by place and regime, pack models beside generated library rocks (built 2026-11-27, `worldgen-scatter.md` Rocks, `rockgen.md` (e), (f))
 WG-P-look | planned (after WG-P3b) | [worldgen](visual-checks/worldgen.md) | generated wilderness sites: fitting ground, nothing floating or buried, enough to find between towns, natural clearings; contents next? (specced 2026-11-26, `sites.md`)
@@ -258,6 +261,11 @@ IN-60 | normal round better after the jolt fixes (owner 2026-12-08: "yeah it's b
 IN-REST | awaiting owner | [interaction](visual-checks/interaction.md) | Rest and wait: the pause menu's Rest / Wait entry or a bed's Sleep opens the screen; hours, fade, clock, refusals (rest.md)
 IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The player's cell: Wait only inside a no-sleep interior (Balmora, Guild of Mages), Rest again outside (BG-331)
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
+IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
+IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
+IN-LADDER | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the ladder behind the row, up onto the platform, down again, a jump halfway (IN43)
+IN-MOVE | awaiting owner | [interaction](visual-checks/interaction.md) | Furniture lab `level-furniture-lab`: a stool and a chair carried, a bench and a table dragged, a bar counter too heavy, each with the Move action; they stay where they are let go and can be sat on there
+IN-THROW | awaiting owner | [interaction](visual-checks/interaction.md) | Thrown things hurt `level-perception-throw`: a bottle, a cup and a bucket to throw at a guard; he loses health and turns on the player (IN36)
 IN-LIFE | PASS (owner 2026-12-08; a shield clips the face in a yawn: BG-261) | [interaction](visual-checks/interaction.md) | Street life `level-street-life`: six NPCs make everyday gestures that fit the weather, the hour, a fire and a roof (Alt+5 weather, Alt+6 hour, Alt+7 gestures off / on)
 LW-7 | PASS 2026-12-01 (Q4 not tried; BG-152, BG-153 seen) | [crime](visual-checks/crime.md) | Stolen goods: a held Take of an item Arrille owns files a theft; Arrille refuses to buy it back and takes it; an honest item still sells (LW-WIRE, LW-WIRE2; 2026-12-01)
 LW-8 | PASS 2026-12-01 | [crime](visual-checks/crime.md) | Arrest in Balmora: with a console bounty a guard offers pay / jail / resist; paying takes gold, jail fades to the prison and releases; a Sadrith Mora guard ignores Balmora's bounty (LW14b, LW15b; 2026-12-01)
@@ -265,10 +273,11 @@ PM-1 | confirmed with follow-up (2026-10-30: mouse sliders, mute icon, Main menu
 SV-7 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A save shows a picture of the place you stood in, without menus, and saving does not hitch (release start, console `set save.thumbnail.on on`)
 SV-6 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A damaged save: Continue goes past it and says so, Load offers another (release start, one save file cut short)
 SV-5 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Automatic saves by time, door and rest, and their four Gameplay options (release start)
+CR-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | After a crash the main menu says once where the report is; the report names nobody (`cargo dev`, console `crash.test`, start again)
 SV-4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Saves titled by the town, region or house you stand in (release start)
 SV-3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Save on quit: Quit, Main menu and the window's X save first, Continue resumes there (release start)
 SV-2 | confirmed with follow-up (2026-10-30: thumbnails missing) | [player-ui](visual-checks/player-ui.md) | Save/load screens from the pause menu (save, overwrite, load, delete)
-MM-1 | confirmed with follow-up (2026-11-11: flow works; look crude, text over grey boxes, not Morrowind/OpenMW) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
+MM-1 | awaiting owner (new look 2026-12-22; flow confirmed 2026-11-11) | [player-ui](visual-checks/player-ui.md) | Release start: intro logos, main menu with no world behind it, New game
 OP-1 | confirmed with follow-up (2026-11-11: works; a plain list, needs real widget art); S2b1 description pane awaiting owner | [player-ui](visual-checks/player-ui.md) | Options rows: mouse-drag sliders, checkboxes (S2a, PM-1 follow-up)
 OP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Display page: windowed, size, 15 s back by itself, kept over a restart, vsync; the game itself, Options > Display (2026-12-22)
 LK-1 | owner: issues (submenus overlap) | [player-ui](visual-checks/player-ui.md) | Look pass L1: OpenMW frames on windows, boxes, framed buttons
@@ -308,7 +317,8 @@ AL-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Brewing a potion
 SPM-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Having a spell made: effects, which attribute, range, strength, duration, area, price, name, Buy (scene level-spellmaking, 2026-12-23)
 WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
-CB-26 | awaiting owner | [combat](visual-checks/combat.md) | The bow: arrow along its flight, held pose, where it lands, drink and casts beside it (scene level-archery, 2026-12-22)
+CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)
+CB-28 | awaiting owner | [combat](visual-checks/combat.md) | An enemy who shoots: seeing the draw in time, its aim, its body, what it does close by (scene level-archer, 2026-12-22)
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)

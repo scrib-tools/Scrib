@@ -43,7 +43,7 @@ use sf_character::{Hand, HeldItem, HeldLight, Mount};
 use mw_rpg::{LevelledRoll, initial_items};
 use sf_ids::ActorKey;
 use sf_records::{RecordDb, RecordId};
-use tes3::esp::{Armor, ArmorType, BipedObjectType, Bodypart, Cell, CellFlags, Light, LightFlags, SkillId, Weapon, WeaponType};
+use tes3::esp::{Armor, ArmorType, BipedObjectType, Bodypart, Cell, CellFlags, Light, LightFlags, Npc, SkillId, Weapon, WeaponType};
 
 /// Attach bones of the humanoid skeletons (and of weapon-carrying creatures).
 pub mod bone {
@@ -424,6 +424,33 @@ pub fn inventory_stacks<'s>(db: &RecordDb, base: &RecordId, inventory: impl Into
         .enumerate()
         .flat_map(|(index, (count, item))| initial_items(db, &RecordId::new(item), count, seed.player_level, &mut seed.roll(base, index)))
         .collect()
+}
+
+/// What `npc`'s inventory holds once its levelled lists roll with `seed`.
+pub fn npc_items(db: &RecordDb, npc: &Npc, seed: LevelledSeed) -> Vec<RecordId> {
+    inventory_items(db, &RecordId::new(&npc.id), npc.inventory.iter().map(|(count, id)| (*count, id.as_str())), seed)
+}
+
+/// [`npc_items`] with each item's count.
+pub fn npc_stacks(db: &RecordDb, npc: &Npc, seed: LevelledSeed) -> Vec<(RecordId, u32)> {
+    inventory_stacks(db, &RecordId::new(&npc.id), npc.inventory.iter().map(|(count, id)| (*count, id.as_str())), seed)
+}
+
+/// The weapon, shield or light `npc` holds, its levelled lists rolled with `seed`. The look and whoever asks what it fights with
+/// read the same roll here.
+pub fn npc_loadout<'a>(db: &'a RecordDb, npc: &Npc, ctx: HeldContext, seed: LevelledSeed) -> Loadout<'a> {
+    let items = npc_items(db, npc, seed);
+    let items: Vec<&str> = items.iter().map(RecordId::as_str).collect();
+    auto_held(db, &items, &crate::equip::npc_skills(db, npc), ctx)
+}
+
+/// What `npc` takes up instead of a bow, a crossbow or something to throw: [`npc_loadout`] in a fight, of the same roll, as if it
+/// carried none of those. No weapon: bare hands.
+pub fn npc_melee_loadout<'a>(db: &'a RecordDb, npc: &Npc, seed: LevelledSeed) -> Loadout<'a> {
+    let shoots = |id: &RecordId| db.get::<Weapon>(id).is_some_and(|w| weapon_skill(w.data.weapon_type) == SkillId::Marksman);
+    let items = npc_items(db, npc, seed);
+    let items: Vec<&str> = items.iter().filter(|id| !shoots(id)).map(RecordId::as_str).collect();
+    auto_held(db, &items, &crate::equip::npc_skills(db, npc), HeldContext { dark: false, in_combat: true })
 }
 
 /// The items entry `index` of `base`'s inventory (`count` of `item`) gives: [`mw_rpg::initial_items`]

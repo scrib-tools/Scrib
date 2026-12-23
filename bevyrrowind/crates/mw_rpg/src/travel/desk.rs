@@ -14,6 +14,7 @@ use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal, EntryState, LabelRef, 
 use sf_rpg::{ActorKey, PlayerId};
 use sf_travel::{
     BuyerView, CALLER_SERVICE, GateFacts, GateProfile, PlanError, PlanRequest, ProfileGate, Quote, QuoteCtx, Refusal, RideId,
+    RouteRef,
     StopKey, TravelBook, TravelParams, TravelPlan, TravelRules, gate_profile, plan_instant,
 };
 
@@ -24,6 +25,13 @@ use crate::services::{BarterTerms, FollowerPricing, PartyTerms};
 /// Prefix of a refusal's Fluent key: `<prefix><reason>`; an adapter gate's key is the prefix and its id, dots as dashes.
 pub const REFUSED_PREFIX: &str = "travel-refused-";
 
+/// The actors that travel with the buyer: by where the route lands, for some never go inside.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Followers<'a> {
+    pub outside: &'a [ActorKey],
+    pub inside: &'a [ActorKey],
+}
+
 /// The facts of one call: who buys, when, with whom, on which terms.
 pub struct DeskCall<'a> {
     pub player: PlayerId,
@@ -31,8 +39,7 @@ pub struct DeskCall<'a> {
     pub tick: u64,
     /// The game clock's scale (route time).
     pub time_scale: f32,
-    /// The actors that travel with the buyer. Empty where the host has no follower query: nobody moves, nobody pays.
-    pub followers: &'a [ActorKey],
+    pub followers: Followers<'a>,
     pub terms: BarterTerms,
     pub gmst: &'a MwGmst,
     pub follower_pricing: FollowerPricing,
@@ -121,11 +128,18 @@ impl TravelDesk {
         self.names.get(&(from.clone(), to.clone())).map(String::as_str)
     }
 
-    fn with_ctx<T>(&self, call: &DeskCall<'_>, f: impl FnOnce(&QuoteCtx<'_>) -> T) -> T {
+    /// Who comes along on `route`.
+    fn followers<'a>(&self, route: RouteRef, call: &DeskCall<'a>) -> &'a [ActorKey] {
+        let exterior = mw_world::ids::exterior();
+        let inside = self.book.landing(route).is_some_and(|to| to.at.worldspace != exterior);
+        if inside { call.followers.inside } else { call.followers.outside }
+    }
+
+    fn with_ctx<T>(&self, call: &DeskCall<'_>, followers: &[ActorKey], f: impl FnOnce(&QuoteCtx<'_>) -> T) -> T {
         f(&QuoteCtx {
             now: call.now,
             time_scale: call.time_scale,
-            followers: u32::try_from(call.followers.len()).unwrap_or(u32::MAX),
+            followers: u32::try_from(followers.len()).unwrap_or(u32::MAX),
             params: &self.params,
             rules: &self.rules,
             gate: &ProfileGate { profile: &self.profile, facts: call.facts },
@@ -136,7 +150,18 @@ impl TravelDesk {
     /// `provider`'s destinations now, refused ones included.
     #[must_use]
     pub fn quotes(&self, provider: ActorKey, call: &DeskCall<'_>) -> Vec<Quote> {
-        self.stop_of(provider).map_or_else(Vec::new, |from| self.with_ctx(call, |cx| self.book.destinations(from, cx)))
+        let Some(from) = self.stop_of(provider) else { return Vec::new() };
+        let all = call.followers.outside;
+        let mut quotes = self.with_ctx(call, all, |cx| self.book.destinations(from, cx));
+        for q in &mut quotes {
+            let who = self.followers(q.route, call);
+            if who.len() != all.len()
+                && let Some(again) = self.with_ctx(call, who, |cx| self.book.quote_route(from, q.route, cx))
+            {
+                *q = again;
+            }
+        }
+        quotes
     }
 
     /// The service list's rows: one per destination, keyed by its stop.
@@ -152,8 +177,9 @@ impl TravelDesk {
     pub fn plan(&self, provider: ActorKey, row: &EntryId, ride: RideId, call: &DeskCall<'_>) -> Result<TravelPlan, EntryRefusal> {
         let quotes = self.quotes(provider, call);
         let quote = quotes.iter().find(|q| q.to.0 == row.0).ok_or(EntryRefusal::Unknown)?;
-        let req = PlanRequest { player: call.player, tick: call.tick, ride_id: ride, followers: call.followers };
-        self.with_ctx(call, |cx| plan_instant(&self.book, cx, quote, &req)).map_err(|e| match e {
+        let followers = self.followers(quote.route, call);
+        let req = PlanRequest { player: call.player, tick: call.tick, ride_id: ride, followers };
+        self.with_ctx(call, followers, |cx| plan_instant(&self.book, cx, quote, &req)).map_err(|e| match e {
             PlanError::Refused(Refusal::CannotAfford) => EntryRefusal::TooExpensive,
             PlanError::Refused(why) => EntryRefusal::Refused(refusal_label(&why)),
             PlanError::Stale | PlanError::Gone => EntryRefusal::Unknown,

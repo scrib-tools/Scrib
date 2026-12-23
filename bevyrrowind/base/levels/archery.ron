@@ -1,15 +1,16 @@
-// Synthetic test level (docs/specs/test-levels.md): the player's bow (superfargoth combat-delivery.md "Ranged sheet"; visual
-// check CB-26). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn
+// Synthetic test level (docs/specs/test-levels.md): the player's bow, crossbow and throwing knives (superfargoth combat-delivery.md
+// "Ranged sheet"; visual check CB-26). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn
 // `start`) looking level down the range: the first target stands 5 m ahead, straight in line, the others 15 and 40 m ahead
 // a little to the left, a wall 5 m ahead to the right. Open with `bevyrrowind scene level-archery`.
 (
     name: "archery",
-    description: "60 m floor; the player with a bow and arrows equipped, living targets 5, 15 and 40 m ahead, one wall beside the line of fire",
+    description: "60 m floor; the player with a bow and arrows equipped, a crossbow, bolts and throwing knives in the pack, living targets 5, 15 and 40 m ahead, one wall beside the line of fire",
     weather: Some("clear"),
-    // Bow, arrows, potion and spell: the test over a real install checks that each has a record of its kind.
+    // Weapons, ammunition, potion and spell: the test over a real install checks that each has a record of its kind.
     player_equipped: [("long bow", 1), ("iron arrow", 200)],
-    // For "do the drink and the casts still look right": the quick item (panel, "Drink") and X.
-    player_items: [("p_restore_health_s", 5)],
+    // To change to on the panel ("In hand") or in the inventory: crossbow and bolts, or the knives alone.
+    // The potion is for "do the drink and the casts still look right": the quick item (panel, "Drink") and X.
+    player_items: [("steel crossbow", 1), ("iron bolt", 200), ("iron throwing knife", 50), ("p_restore_health_s", 5)],
     player_known: ["fireball"],
     cameras: [
         (name: "range", eye: (0.0, 1.6, 25.0), target: (0.0, 1.6, 15.0)),

@@ -20,7 +20,7 @@ use sf_coords::WorldPos;
 use crate::*;
 
 /// Three light attacks and their reactions on synthetic slots (move time, s).
-const SHEET: &str = r#"(
+pub(crate) const SHEET: &str = r#"(
     id: "app_sword",
     rig: "test",
     defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
@@ -68,6 +68,9 @@ const CLIPS: &[(&str, f32)] = &[
     ("react.app.small.front", 0.4),
     ("react.app.medium.front", 0.6),
     ("dodge.app.roll", 1.0),
+    ("shoot.app.draw", 1.0),
+    ("shoot.app.hold", 1.0),
+    ("shoot.app.loose", 1.0),
 ];
 
 /// The roll's root track: 3 m straight ahead over its clip, easing in and out (a roll ends at rest).
@@ -143,7 +146,7 @@ pub(crate) struct Log(pub(crate) Vec<HitLanded>);
 
 /// The attacker mashes Light until `light3` plays, then idles (NPC fighters write their own).
 #[allow(clippy::needless_pass_by_value)]
-fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter, Without<npc::NpcEngage>>, mut seen: Local<bool>) {
+pub(crate) fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter, Without<npc::NpcEngage>>, mut seen: Local<bool>) {
     for mut c in &mut chars {
         let mut cmd = Command::empty(tick.0);
         if c.id == ATTACKER {
@@ -165,7 +168,12 @@ fn log(mut hits: MessageReader<HitLanded>, mut out: ResMut<Log>) {
 pub(crate) struct Sheet(pub(crate) CompiledSheet);
 
 pub(crate) fn app() -> App {
-    let sheet = sf_combat::load(SHEET, &clip_len).expect("sheet loads");
+    app_with(SHEET)
+}
+
+/// The harness with this sheet.
+pub(crate) fn app_with(sheet: &str) -> App {
+    let sheet = sf_combat::load(sheet, &clip_len).expect("sheet loads");
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
     sheet.add_rules(&mut rules, &Origin::Mod("test".into()));

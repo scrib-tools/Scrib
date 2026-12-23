@@ -12,8 +12,8 @@
 //!   `GetSoundPlaying` / `CellChanged` guards, [`loop_script`]). Named scaffold: removed when the
 //!   script runtime plays `PlayLoopSound3D*` itself.
 //! - Footsteps: vanilla picks the sound by the boots' armour weight class ([`Footwear`]).
-//! - Music: `Music/Explore` and `Music/Battle` as playlists, listed through the VFS so mods add
-//!   tracks ([`playlists`]); the battle rule is [`MusicMood`].
+//! - Music: a folder's tracks, listed through the VFS so mods add some ([`vfs_tracks`]). Which folders and when: the
+//!   `sf.audio.music` records (`base/records/music.ron`).
 //! - NPC voices ([`voice`]): voice INFOs picked with `mw_rpg`'s filters, idle chatter
 //!   timing (the greeting is the walkers', `mw_walkers_bevy::greeting`), the lip-sync envelope; every INFO sound is a Voice-bus cue.
 
@@ -309,68 +309,29 @@ pub fn stride_m(speed_mps: f32) -> f32 {
     0.7 + 0.4 * t
 }
 
-/// Music playlist tags and their folders.
-pub const MUSIC_DIRS: [(&str, &str); 2] = [("explore", "Music/Explore"), ("battle", "Music/Battle")];
-
-/// The playlists: each folder's mp3/wav files from `list` (VFS paths, sorted).
-pub fn playlists(list: impl Fn(&str) -> Vec<String>) -> Vec<(&'static str, Vec<String>)> {
-    MUSIC_DIRS
-        .iter()
-        .map(|(tag, dir)| {
-            let mut tracks: Vec<String> = list(dir)
-                .into_iter()
-                .filter(|p| {
-                    std::path::Path::new(p)
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("wav"))
-                })
-                .collect();
-            tracks.sort();
-            (*tag, tracks)
+/// The tracks in the folder `dir` of `vfs`: its mp3 and wav files, sorted.
+pub fn vfs_tracks(vfs: &sf_vfs::Vfs, dir: &str) -> Vec<String> {
+    let plays = |p: &str| std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("wav"));
+    let mut tracks: Vec<String> = vfs
+        .read_dir(dir)
+        .into_iter()
+        .filter_map(|e| match e {
+            sf_vfs::DirEntry::File(p) => Some(p.as_str().to_owned()),
+            sf_vfs::DirEntry::Dir(_) => None,
         })
-        .collect()
+        .filter(|p| plays(p))
+        .collect();
+    tracks.sort();
+    tracks
 }
 
-/// [`playlists`] over a VFS.
-pub fn vfs_playlists(vfs: &sf_vfs::Vfs) -> Vec<(&'static str, Vec<String>)> {
-    playlists(|dir| {
-        vfs.read_dir(dir)
-            .into_iter()
-            .filter_map(|e| match e {
-                sf_vfs::DirEntry::File(p) => Some(p.as_str().to_owned()),
-                sf_vfs::DirEntry::Dir(_) => None,
-            })
-            .collect()
-    })
+/// The file a sound path names, as mp3 or wav whatever the path says (Bethesda turned files into mp3 and left the names).
+pub fn vfs_file(vfs: &sf_vfs::Vfs, raw: &str) -> Option<String> {
+    let path = sf_vfs::VfsPath::new(raw).ok()?;
+    vfs.resolve_preferring(&path, &["mp3", "wav"]).map(|(p, _)| p.as_str().to_owned())
 }
 
 /// [`build`] over a VFS (wav or mp3 alternates, as the weather bank).
 pub fn vfs_sounds(db: &RecordDb, vfs: &sf_vfs::Vfs) -> MwSounds {
-    build(db, |raw| {
-        let path = sf_vfs::VfsPath::new(raw).ok()?;
-        vfs.resolve_preferring(&path, &["mp3", "wav"]).map(|(p, _)| p.as_str().to_owned())
-    })
-}
-
-/// The vanilla-like battle music rule: battle while any hostile is in combat with the player,
-/// held `battle_hold_s` after the last one stops, else explore. The combat flag is a hook the
-/// combat systems set (Phase 3); until then it stays false and music explores.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MusicMood {
-    pub battle_hold_s: f32,
-    since_combat_s: f32,
-}
-
-impl Default for MusicMood {
-    fn default() -> Self {
-        Self { battle_hold_s: 5.0, since_combat_s: f32::INFINITY }
-    }
-}
-
-impl MusicMood {
-    /// Advances by `dt` with this frame's combat flag; returns the playlist tag to request.
-    pub fn update(&mut self, dt: f32, hostile_in_combat: bool) -> &'static str {
-        self.since_combat_s = if hostile_in_combat { 0.0 } else { self.since_combat_s + dt.max(0.0) };
-        if self.since_combat_s <= self.battle_hold_s { "battle" } else { "explore" }
-    }
+    build(db, |raw| vfs_file(vfs, raw))
 }

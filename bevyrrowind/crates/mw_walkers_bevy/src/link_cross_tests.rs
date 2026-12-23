@@ -25,6 +25,7 @@ use sf_ids::{ActorKey, GameInstant};
 use sf_nav::{GridBackend, GridCell, GridConfig, LinkSide, PolyFlags};
 use sf_nav_bevy::NavMeshes;
 use sf_sky_bevy::GameClock;
+use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{
     IndexParams, IndexedPlacement, Level, LinkId, Location, MemoryIndex, Partition, Placement, PlacementClass, PlacementFlags, PlacementId,
     RecordRef, RingConfig, RingRadii, SchedulerConfig, WorldspaceId,
@@ -42,29 +43,29 @@ use crate::logical::Tier0Transitions;
 use crate::poses::{ActorPoseHook, ResidentActors};
 use crate::walkers::ActorSpace;
 
-const PARTITION: Partition = Partition::STREAMING;
+pub(crate) const PARTITION: Partition = Partition::STREAMING;
 /// The walker, indexed in the exterior at x = 124 m (its door's front).
-const ID: PlacementId = PlacementId(42);
-const HOME_X: f64 = 124.0;
+pub(crate) const ID: PlacementId = PlacementId(42);
+pub(crate) const HOME_X: f64 = 124.0;
 /// A stander that gives the interior its cell.
 const FILLER: PlacementId = PlacementId(50);
 /// Anchor x with no exterior content within any ring.
 const AWAY_X: f64 = 5000.0;
 
-fn outside() -> WorldspaceId {
-    WorldspaceId::new("test_exterior")
+pub(crate) fn outside() -> WorldspaceId {
+    mw_world::ids::exterior()
 }
 
-fn inside() -> WorldspaceId {
+pub(crate) fn inside() -> WorldspaceId {
     WorldspaceId::new("test_interior")
 }
 
-fn out_at(x: f64) -> WorldPos {
+pub(crate) fn out_at(x: f64) -> WorldPos {
     WorldPos::from_f64(DVec3::new(x, 0.0, 60.0))
 }
 
 /// The interior end of the door: 4 m into the room.
-fn arrive() -> Location {
+pub(crate) fn arrive() -> Location {
     Location::new(inside(), WorldPos::from_f64(DVec3::new(4.0, 0.0, 4.0)))
 }
 
@@ -123,10 +124,10 @@ fn navmesh() -> NavMeshes {
     NavMeshes(Box::new(backend))
 }
 
-struct Scene {
-    app: App,
+pub(crate) struct Scene {
+    pub(crate) app: App,
     /// The exterior's visual and gameplay anchors.
-    outside: [Entity; 2],
+    pub(crate) outside: [Entity; 2],
     /// The walker's cell.
     a: IVec3,
 }
@@ -142,9 +143,16 @@ fn index_of(ws: WorldspaceId, params: &IndexParams, placements: Vec<Placement>, 
 /// the bodiless chain, as the game orders them (`cross_bodies` after the drive, the chain on the
 /// next tick's step).
 fn scene(interior_active: bool) -> Scene {
+    scene_with(interior_active, &[])
+}
+
+/// [`scene`] with more people in the exterior, each at its x.
+pub(crate) fn scene_with(interior_active: bool, more: &[(PlacementId, f64)]) -> Scene {
     let params = IndexParams { far_min_radius: f32::MAX, ..IndexParams::default() };
     let mut index = MemoryIndex::new();
-    index_of(outside(), &params, vec![actor(ID, out_at(HOME_X))], &mut index);
+    let mut people = vec![actor(ID, out_at(HOME_X))];
+    people.extend(more.iter().map(|(id, x)| actor(*id, out_at(*x))));
+    index_of(outside(), &params, people, &mut index);
     index_of(inside(), &params, vec![actor(FILLER, WorldPos::from_f64(DVec3::new(2.0, 0.0, 2.0)))], &mut index);
 
     let ring = RingRadii::new(20.0, 30.0);
@@ -153,7 +161,7 @@ fn scene(interior_active: bool) -> Scene {
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), TimePlugin, AssetPlugin::default(), MeshPlugin))
         .init_asset::<StandardMaterial>()
-        .add_plugins(WorldStreamingPlugin { config })
+        .add_plugins((WorldStreamingPlugin { config }, TunablesPlugin))
         .insert_resource(WorldIndexSource(Arc::new(index)))
         .insert_resource(ActiveWorldspace(Some(outside())))
         .insert_resource(GameClock::new(GameInstant::ZERO, 1.0))
@@ -188,7 +196,7 @@ fn scene(interior_active: bool) -> Scene {
 }
 
 /// Frames until streaming stayed idle for 10 in a row (async IO needs real time).
-fn settle_steady(app: &mut App) {
+pub(crate) fn settle_steady(app: &mut App) {
     let mut idle = 0;
     for frame in 0..20_000 {
         app.update();

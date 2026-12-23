@@ -206,7 +206,12 @@ struct SeaPlaneScaffold;
 /// # Errors
 /// As [`build`].
 pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::error::Error>> {
-    build(vfs, options, false)?.run();
+    // A bench or a screenshot that fails is a failed measurement, not a crash.
+    let played = options.perf.bench.is_none() && options.screenshot.is_none();
+    let exit = build(vfs, options, false)?.run();
+    if played {
+        crate::crash_report::ended(&exit);
+    }
     Ok(())
 }
 
@@ -247,7 +252,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // The log plugin first: it installs the tracing subscriber, and a system's trace spans are made when the
     // system is added (`bevy_ecs` `SystemMeta::new`). Every system added before it (characters, animation,
     // walkers: all above `DefaultPlugins` here) had dead spans and was missing from every trace (2026-11-22).
-    app.add_plugins(bevy::log::LogPlugin::default());
+    // Its extra layer keeps the last lines for a crash report.
+    app.add_plugins(bevy::log::LogPlugin { custom_layer: sf_diag_bevy::crash::log_layer, ..default() });
     let render = options.render;
     mw_environment_bevy::render::RenderSettings::init(&mut app);
     mw_game_core::shipped_errors(&mut app);
@@ -888,12 +894,18 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::bash::add(&mut app);
     // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
     mw_rpg_bevy::wear::add(&mut app);
+    // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
+    mw_rpg_bevy::use_outcome::add(&mut app);
+    // IN36: a thrown or falling thing hurts whom it hits (`interact.impact.hurts_people`, off).
+    mw_rpg_bevy::struck::add(&mut app);
     mw_rpg_bevy::inventory_ui::add(&mut app, options.open_ui.as_deref() == Some(mw_rpg_bevy::inventory_ui::SCREEN));
     let map = options.actors.as_ref().filter(|_| mapped).and_then(|db| mw_rpg_bevy::map_ui::MapData::load(db, &options.store, &manifest));
     mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
     crate::leave::add(&mut app, options.start_in_main_menu);
+    // A crash's report, and what the next start says of it (`crash_report.rs`; after `DefaultPlugins`, whose panic hook it goes before).
+    crate::crash_report::add(&mut app, options.start_in_main_menu);
     // The Display page (`display_page.rs`) first, for its place before Graphics; the release start opens the window as saved.
     match crate::display_page::plugin(&vfs, options.start_in_main_menu && perf.resolution.is_none()) {
         Ok(page) => _ = app.add_plugins(page),
@@ -903,13 +915,14 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Its Advanced page (`advanced_page.rs`, MF-6): the player's feature switches, generated once every
     // plugin registered them; the saved picks apply at start on interactive runs, as the graphics levels.
     app.add_plugins(crate::advanced_page::AdvancedPagePlugin { apply_saved: options.menu_graphics && !bench });
+    if !options.menu_graphics || bench {
+        app.insert_resource(mw_rpg_bevy::player_options::IgnoreKeptOptions);
+    }
     // Video players (video.md): the intro videos and the main menu's backdrop video.
     app.add_plugins(sf_video_bevy::VideoPlugin);
     // The release start's main menu (`main_menu.rs`; after the pause menu, whose clock it shares),
     // over the backdrop the ini names.
-    app.insert_resource(crate::main_menu::MenuBackdropCandidates(crate::main_menu::backdrop_candidates(
-        options.movies.options_menu.as_deref(),
-    )));
+    app.insert_resource(crate::menu_backdrop::MenuBackdrops::new(options.actors.as_deref(), &options.movies));
     crate::main_menu::add(&mut app, options.start_in_main_menu);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
@@ -917,14 +930,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);
+    sf_save_bevy::SaveAppExt::on_load_reset(&mut app, mw_interaction_bevy::object_states::forget_restored);
     // ROADMAP 2.1: the player character, orbit camera and activation focus (`player.rs`).
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
     // The sword sheet, sparring schedule and move rules, through the VFS (a mod's layer wins; base content slice 4).
-    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs).unwrap_or_else(|e| {
-        error!("player files: {e}; the shipped base files are used");
-        mw_player_bevy::PlayerFiles::from_base()
-    }));
+    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs));
     let clips = player_clips(&options.store, &manifest, options.actors.as_deref(), &files);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
     // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).
@@ -1228,6 +1239,7 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     view_quality: sf_sky_bevy::ViewQualityParam,
     terrain_world: Option<Res<TerrainWorld>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
 ) {
     let entry = registry.ensure(&mut commands, &start.worldspace);
     let (cell, mut transform) = to_grid(WorldPos::from_f64(start.eye));
@@ -1251,7 +1263,8 @@ fn setup(
         // those meshes drew depth only (walls missing for seconds, SH-17).
         bevy::camera::Hdr,
         Projection::Perspective(PerspectiveProjection {
-            fov: 70f32.to_radians(),
+            // The player's setting from the first frame; `PlayerCamera` follows it live.
+            fov: mw_player_bevy::player_view::fov_deg(tunables.as_deref()).to_radians(),
             near: 0.1,
             far: 60_000.0,
             ..PerspectiveProjection::default()

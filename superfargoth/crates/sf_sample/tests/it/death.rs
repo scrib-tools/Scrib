@@ -36,7 +36,7 @@ impl Run {
 }
 
 /// The level with the start this far in front of the brute, the stone at the start's feet and the post beside it.
-fn at_the_brute(gap: f32) -> Content {
+pub(super) fn at_the_brute(gap: f32) -> Content {
     let z = gap - 22.0;
     let mut text = BASE.text("assets/levels/start.ron");
     for (from, to) in [

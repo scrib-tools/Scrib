@@ -9,8 +9,9 @@
 //! Per fixed tick ([`StatSystems`] in `FixedUpdate`, chained):
 //! 1. `FixedFirst`: [`StatTick`] advances (the tick events carry).
 //! 2. [`StatSystems::Apply`]: every [`StatCommand`] written since the last tick is applied in
-//!    write order, one `sf_stats::apply` call per command (atomic per command, stats.md
-//!    "Operations"). A command for an owner without a sheet is dropped with a warning.
+//!    write order, one `sf_stats::apply_within` call per command (atomic per command, stats.md
+//!    "Operations"); an owner's death is judged after all of them. A command for an owner without a sheet is dropped
+//!    with a warning.
 //! 3. [`StatSystems::Combat`]: the content's combat glue (vitals differences back, stats.md
 //!    "Consumers"); empty here. The content orders it after its combat step and orders
 //!    `Apply` before its vitals refresh.
@@ -28,11 +29,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_app::{App, FixedFirst, FixedUpdate, Plugin};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_time::Time;
 pub use sf_stats;
-use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
+use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Life, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
 
 #[cfg(test)]
 mod tests;
@@ -91,6 +93,13 @@ impl StatCommand {
     pub fn new(owner: StatOwner, cause: CauseKind, ops: Vec<StatOp>) -> Self {
         Self { owner, cause, source: None, ops }
     }
+
+    /// The commands no fixed tick has applied yet, in write order (it stands while a screen is open): a save keeps them.
+    #[must_use]
+    pub fn waiting(world: &World) -> Vec<Self> {
+        let (Some(read), Some(all)) = (world.get_resource::<StatCommandsRead>(), world.get_resource::<Messages<Self>>()) else { return Vec::new() };
+        read.0.clone().read(all).cloned().collect()
+    }
 }
 
 /// A sheet change, published in [`StatSystems::Events`].
@@ -121,6 +130,10 @@ impl StatIndex {
     }
 }
 
+/// How far the fixed tick has read the [`StatCommand`]s.
+#[derive(Resource, Default)]
+struct StatCommandsRead(MessageCursor<StatCommand>);
+
 /// The stat sets in `FixedUpdate` (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatSystems {
@@ -142,6 +155,7 @@ impl Plugin for SfStatsPlugin {
         app.init_resource::<StatTick>()
             .init_resource::<StatIndex>()
             .init_resource::<PendingStatEvents>()
+            .init_resource::<StatCommandsRead>()
             .add_message::<StatCommand>()
             .add_message::<StatMessage>()
             .add_observer(index_insert)
@@ -174,29 +188,46 @@ fn advance_tick(mut tick: ResMut<StatTick>) {
     tick.0 = tick.0.wrapping_add(1);
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn apply_commands(
     table: Option<Res<StatTableRes>>,
     rules: Option<Res<StatRules>>,
     tick: Res<StatTick>,
     index: Res<StatIndex>,
-    mut commands: MessageReader<StatCommand>,
+    commands: Res<Messages<StatCommand>>,
+    mut read: ResMut<StatCommandsRead>,
     mut stats: Query<&mut Stats>,
     mut pending: ResMut<PendingStatEvents>,
 ) {
     let (Some(table), Some(rules)) = (table, rules) else {
-        commands.clear();
+        read.0.clear(&commands);
         return;
     };
-    for c in commands.read() {
+    let mut lives: HashMap<StatOwner, Life> = HashMap::new();
+    let first = pending.0.len();
+    for c in read.0.read(&commands) {
         let Some(mut s) = index.get(c.owner).and_then(|e| stats.get_mut(e).ok()) else {
             warn!("stats: command for {:?}, which has no sheet; dropped", c.owner);
             continue;
         };
         let cause = Cause { kind: c.cause, source: c.source, tick: tick.0 };
-        let rejected = s.apply(&table.0, &rules.0, &c.ops, cause, &mut pending.0);
+        let s = &mut *s;
+        let life = lives.entry(s.owner).or_insert_with(|| Life::of(&table.0, &s.sheet));
+        let ctx = ApplyCtx { owner: s.owner, cause, inputs: &s.inputs };
+        let rejected = sf_stats::apply_within(&table.0, &rules.0, &mut s.sheet, &c.ops, &ctx, life, &mut pending.0);
         if rejected > 0 {
             warn!("stats: {rejected} of {} ops for {:?} rejected", c.ops.len(), c.owner);
+        }
+    }
+    // A pool a later command brought back was not depleted, and one that fell twice was once: by the last.
+    let mut told = Vec::new();
+    for i in (first..pending.0.len()).rev() {
+        let StatEvent::Depleted { owner, pool, .. } = pending.0[i] else { continue };
+        let still = index.get(owner).and_then(|e| stats.get(e).ok()).is_some_and(|s| s.view(&table.0).is_depleted(pool));
+        if still && !told.contains(&(owner, pool)) {
+            told.push((owner, pool));
+        } else {
+            pending.0.remove(i);
         }
     }
 }

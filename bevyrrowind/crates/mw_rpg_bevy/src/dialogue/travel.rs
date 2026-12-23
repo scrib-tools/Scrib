@@ -12,7 +12,8 @@
 //!   move that never starts costs nothing), `SkipClock` rests the player and skips the clock at full black, `Cancelled`
 //!   refuses the row. Between departure and arrival `GetPCTraveling` reads 1.
 //!
-//! Followers stay behind (the game has no follower query yet). A player some loaded actor fights is hunted ([`keep_hunted`]);
+//! Who follows the player comes along and is paid for ([`keep_company`]): the same people a load door takes
+//! (`mw_walkers_bevy::follow_doors`), counted while the talk runs. A player some loaded actor fights is hunted ([`keep_hunted`]);
 //! an operator who is dead or hostile is not read yet ([`Facts`]).
 
 use bevy_app::prelude::*;
@@ -22,9 +23,10 @@ use bevy_math::Vec3;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::HOST_KEY;
-use mw_rpg::travel::desk::{DeskCall, REFUSED_PREFIX, TravelDesk};
+use mw_rpg::travel::desk::{DeskCall, Followers, REFUSED_PREFIX, TravelDesk};
 use mw_rpg::travel::{MwTravelParams, TravelOptions};
 use mw_rpg::{BarterTerms, FollowerPricing, MwSheets, MwTradeHost};
+use mw_walkers_bevy::follow_doors::{TravelCompany, travel_company};
 use sf_ai::PerceptTarget;
 use sf_ai_bevy::AiCombat;
 use sf_records::RecordId;
@@ -40,7 +42,7 @@ use sf_ui_bevy::ScreenStackRes;
 
 use super::service_list_screen::host_list;
 use super::services::{advance_sky, event, send_service_events};
-use super::{Rpg, View, end_closed_talk, host_dialogue, id, player_key};
+use super::{ActiveTalk, Rpg, View, end_closed_talk, host_dialogue, id, player_key};
 use crate::inventory::GOLD;
 
 /// What a desk is built with; another value builds another desk.
@@ -66,6 +68,8 @@ pub(super) struct TravelCounter {
     time_scale: f32,
     /// An actor fights the host's player now.
     hunted: bool,
+    /// Who comes along with the host's player.
+    company: TravelCompany,
 }
 
 /// The gates' facts. TODO(travel-adapter.md "Gates (TV10)"): an operator who is hostile or dead, read from the AI;
@@ -127,7 +131,7 @@ impl Rpg {
             now: self.clock.unwrap_or_default(),
             tick,
             time_scale: self.travel.time_scale,
-            followers: &[],
+            followers: Followers { outside: &self.travel.company.outside, inside: &self.travel.company.inside },
             terms: v.barter_terms(player, provider).unwrap_or(base_price),
             gmst: &self.content.gmst,
             follower_pricing: FollowerPricing::default(),
@@ -207,7 +211,7 @@ pub(super) fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (keep_desk, keep_hunted).before(host_dialogue),
+            (keep_desk, keep_hunted, travel_company.pipe(keep_company).run_if(resource_exists::<ActiveTalk>)).before(host_dialogue),
             answer_trips.after(TravelSystems).after(host_dialogue).before(end_closed_talk).before(advance_sky),
             start_asked.after(answer_trips).after(host_list).before(send_service_events),
         ),
@@ -220,6 +224,13 @@ pub(super) fn keep_hunted(mut rpg: ResMut<Rpg>, fights: Query<&AiCombat>) {
     let hunted = fights.iter().any(|f| f.target.target == PerceptTarget::Player(HOST_KEY));
     if rpg.travel.hunted != hunted {
         rpg.bypass_change_detection().travel.hunted = hunted;
+    }
+}
+
+/// Whom the trips take along and charge for.
+fn keep_company(In(company): In<TravelCompany>, mut rpg: ResMut<Rpg>) {
+    if rpg.travel.company != company {
+        rpg.bypass_change_detection().travel.company = company;
     }
 }
 

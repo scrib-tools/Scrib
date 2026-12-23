@@ -165,7 +165,7 @@ fn a_travel_resets_while_the_screen_is_black() {
     app.update();
     took_reset(&mut app, camera);
     let to = Location::new(ws, sf_coords::WorldPos::ORIGIN);
-    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: bevy_math::Quat::IDENTITY, reload: false });
+    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: bevy_math::Quat::IDENTITY, reload: false, party: false });
     let (mut black, mut started) = (0, false);
     for _ in 0..2000 {
         app.update();

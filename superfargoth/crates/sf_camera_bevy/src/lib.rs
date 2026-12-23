@@ -35,7 +35,7 @@ use bevy_app::{App, Plugin, PostUpdate, RunFixedMainLoop, RunFixedMainLoopSystem
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::system::SystemParam;
-use bevy_enhanced_input::prelude::{ActionEvents, ActionValue, Actions};
+use bevy_enhanced_input::prelude::{ActionEvents, ActionValue, Actions, EnhancedInputSystems};
 use bevy_math::{IVec3, Quat, Vec2, Vec3};
 use bevy_time::{Time, Virtual};
 use bevy_transform::TransformSystems;
@@ -58,7 +58,9 @@ pub use sf_camera::edges::TUNABLES as EDGE_TUNABLES;
 pub use sf_camera::eye::TUNABLES as EYE_TUNABLES;
 /// The first-person feel layers' tunables (`camera.fp.feel.*`), for the host to register.
 pub use sf_camera::feel::TUNABLES as FEEL_TUNABLES;
-pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, spawn_camera_actions};
+/// The player's own view settings (`camera.look.*`, `camera.fov_deg`), for the host to register.
+pub use sf_camera::player::TUNABLES as PLAYER_VIEW_TUNABLES;
+pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, LookDevice, LookInput, spawn_camera_actions};
 
 /// The shell's sets (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,6 +69,9 @@ pub enum CameraSystems {
     Look,
     /// `PostUpdate`: the rig, collision and shake to the camera's transform.
     Rig,
+    /// `Update` (feature `projection`): the field of view to the camera's projection, which `PostUpdate` reads. A host
+    /// that writes [`ComfortSettings::fov_world`] does it before.
+    Fov,
 }
 
 /// The player camera. `G` is the ground probe resource the arm is cast against (the same one
@@ -85,6 +90,8 @@ impl<G> Default for SfCameraPlugin<G> {
 impl<G: GroundProbe + Resource> Plugin for SfCameraPlugin<G> {
     fn build(&self, app: &mut App) {
         app.add_message::<CameraShake>()
+            .init_resource::<LookInput>()
+            .add_systems(bevy_app::PreUpdate, input::apply_look_input.before(EnhancedInputSystems::Update))
             .configure_sets(
                 RunFixedMainLoop,
                 CameraSystems::Look.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop).after(ActionSystems::Gather),
@@ -96,7 +103,7 @@ impl<G: GroundProbe + Resource> Plugin for SfCameraPlugin<G> {
             .add_systems(RunFixedMainLoop, (follow_move_look, update_look).chain().in_set(CameraSystems::Look))
             .add_systems(PostUpdate, update_rig::<G>.in_set(CameraSystems::Rig));
         #[cfg(feature = "projection")]
-        app.add_systems(PostUpdate, apply_fov.in_set(CameraSystems::Rig).after(update_rig::<G>));
+        app.add_systems(bevy_app::Update, apply_fov.in_set(CameraSystems::Fov)).add_observer(hand_back_fov);
     }
 }
 
@@ -401,7 +408,7 @@ impl PlayerCamera {
     }
 
     /// How much wider the first-person view is now, as a share of its width (the speed layer; below 0 narrower, aiming); 0
-    /// in third person. The host puts it on its projection ([`sf_camera::feel::widened`]).
+    /// in third person. On the projection with [`ComfortSettings::fov_world`] (feature `projection`).
     pub fn fov_widening(&self) -> f32 {
         self.aiming.widening(self.feel.widening())
     }
@@ -726,15 +733,29 @@ fn update_rig<G: GroundProbe + Resource>(
     }
 }
 
-/// Comfort FOV onto a perspective projection.
+/// The one writer of a player camera's field of view: the setting, wider by the speed layer of the last frame's rig
+/// and narrower while aiming ([`PlayerCamera::fov_widening`], 0 in third person). A zoom goes in here too, never onto the projection.
 #[cfg(feature = "projection")]
 fn apply_fov(mut cameras: Query<(&PlayerCamera, &mut bevy_camera::Projection)>) {
     for (cam, mut projection) in &mut cameras {
-        if let bevy_camera::Projection::Perspective(p) = &mut *projection {
-            let fov = cam.settings.fov_world.to_radians();
-            if (p.fov - fov).abs() > 1e-6 {
-                p.fov = fov;
-            }
-        }
+        set_fov(&mut projection, sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening()));
+    }
+}
+
+/// A camera handed back (no player any more) keeps the setting, without the speed layer.
+#[cfg(feature = "projection")]
+fn hand_back_fov(removed: On<Remove<PlayerCamera>>, mut cameras: Query<(&PlayerCamera, &mut bevy_camera::Projection)>) {
+    if let Ok((cam, mut projection)) = cameras.get_mut(removed.entity) {
+        set_fov(&mut projection, cam.settings.fov_world.to_radians());
+    }
+}
+
+/// Written only where it differs: a changed projection is worked out again.
+#[cfg(feature = "projection")]
+fn set_fov(projection: &mut Mut<'_, bevy_camera::Projection>, fov: f32) {
+    if matches!(&**projection, bevy_camera::Projection::Perspective(p) if p.fov.to_bits() != fov.to_bits())
+        && let bevy_camera::Projection::Perspective(p) = &mut **projection
+    {
+        p.fov = fov;
     }
 }
