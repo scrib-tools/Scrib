@@ -36,11 +36,7 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
     The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
   - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` prints the seconds of each phase, take them from there.
   - The setup app takes no settings of the player's (text size, theme): the shipped values only.
-Then, in this order: the everyday faults of slice 3, row 6 (the modders' page), slice 4. Neither of the first two is begun; read for them, not tried:
-  - The options' arrow: the window is 720 px wide at least (`OPTIONS_FRAME` in `options.rs`, 60 % of the width, 720 to 1280), and on 1280x720 at interface 150 the screen is 1200 px wide, so it is 720 there. A `min` width of
-    about 800 should give the row the 53 px; 1920x1080 at 100 % has 1152 and does not move. 1280x720 at 100 % would go from 768 to 800.
-  - The HUD editor's buttons: `sf-hud-edit-buttons` wraps (`hud_edit.rs:748`) inside `sf-hud-edit-panel`; the second line hangs out. Not diagnosed.
-  - The journal block at 150/150 (`journal.rs:781`): 2 px, the page is art of a fixed size. Not diagnosed.
+Then, in this order: row 6 (the modders' page), slice 4. Neither is begun.
 From the review of 08:06 UTC: what other lanes meet
 at a merge is listed there (new labels need a row in `sf_ui_screens/src/stock_words.rs`).
 
@@ -58,7 +54,9 @@ Row 4 is built; its notes that still hold:
      (39 px at 100 %, the owner's call) and the composing screen's steps at 75 %.
    - Not checked: words broken inside, except in the Classic menu; whether the rest window follows the focus when it scrolls; pictures of an install.
    - **Slice 3, the interface size: built** (`uib/interface_size.rs`, `ui.size.interface`). Its faults stand in the lists `RESIZED` and `RESIZED_SMALLEST` beside `KNOWN`, their reasons read
-     from the check's output, not diagnosed. Everyday words, to mend first: the options row's arrow (`sf-options-more`, 39 to 53 px) and the HUD editor's buttons (36 to 49 px) on 1280x720, a journal block (2 px) at 150/150.
+     from the check's output, not diagnosed. The three in everyday words are mended:
+     the options row's controls go below a label with less than 160 px beside them (names stood letter under letter on 1280x720 at 100 % too); the HUD editor's buttons
+     stand apart by margins (a `column_gap` broke the line by a rounding error); a journal page counts a block's height as drawn, rounded up. Long words left: `sf-journal-block` at 150/150, off the screen.
      Not tried: a real slider drag in the options screen (the wait is tested with a made-up drag).
    - **Slice 4 as designed, not started.** At 150/150 on 1920x1080: Carry's tab words 5 px and facts 101 px, Wear's money 312 px and weight 111 px; Modern main menu in long words from 100/150.
    - Different from the design: the row is a `Float` in percent, not a `Choice` (no words per step, a mod widens it by its `max`).

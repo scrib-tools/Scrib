@@ -103,6 +103,9 @@ pub const OPTIONS_FRAME: WindowFrame =
 /// one line, so a value change never resizes its row.
 const VALUE_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
 
+/// The room a row's label asks for beside the controls (px); with less left, the controls go on a line below it.
+const LABEL_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
+
 /// How a row edits its value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OptionKind {
@@ -1424,22 +1427,23 @@ fn spawn_row(
     labels: &ScreenLabels,
     colors: &ScreenColors,
 ) -> (Entity, RowParts) {
-    let row_node = commands
-        .spawn((
-            button("sf-options-row", row.label.clone(), colors),
-            OptionsPart::Row(row.key.clone()),
-        ))
-        .insert(Node {
+    let (row_node, text) = spawn_button(commands, None, "sf-options-row", row.label.clone(), colors);
+    commands.entity(row_node).insert((
+        OptionsPart::Row(row.key.clone()),
+        Node {
             padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
             column_gap: Val::Px(16.0),
+            row_gap: Val::Px(4.0),
+            flex_wrap: FlexWrap::Wrap,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::SpaceBetween,
             ..Node::default()
-        })
-        .id();
+        },
+    ));
     if row.kind == OptionKind::Action {
         return (row_node, RowParts::default());
     }
+    commands.entity(text).insert(Node { flex_basis: text_px(LABEL_WIDTH), flex_grow: 1.0, ..Node::default() });
     // The label is the button's first child (relabelled in place); the controls follow it.
     let controls = commands
         .spawn((
@@ -1447,6 +1451,8 @@ fn spawn_row(
             Node {
                 column_gap: Val::Px(8.0),
                 align_items: AlignItems::Center,
+                // On a line of their own that is still too short, the slider gives way.
+                min_width: Val::Px(0.0),
                 ..Node::default()
             },
             ChildOf(row_node),
@@ -1473,13 +1479,7 @@ fn spawn_row(
             .id()
     });
     let less = checkbox.is_none().then(|| {
-        let (less, _) = spawn_button(
-            commands,
-            Some(controls),
-            "sf-options-less",
-            &labels.prev,
-            colors,
-        );
+        let (less, _) = spawn_button(commands, Some(controls), "sf-options-less", &labels.prev, colors);
         commands
             .entity(less)
             .insert(OptionsPart::Less(row.key.clone()));
@@ -1505,13 +1505,7 @@ fn spawn_row(
         made
     });
     let arrows = less.map(|less| {
-        let (more, _) = spawn_button(
-            commands,
-            Some(controls),
-            "sf-options-more",
-            &labels.next,
-            colors,
-        );
+        let (more, _) = spawn_button(commands, Some(controls), "sf-options-more", &labels.next, colors);
         commands
             .entity(more)
             .insert(OptionsPart::More(row.key.clone()));
