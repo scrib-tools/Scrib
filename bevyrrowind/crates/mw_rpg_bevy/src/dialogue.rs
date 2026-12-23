@@ -124,7 +124,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, start_calendar, trade_config};
+pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -1179,7 +1179,7 @@ impl Rpg {
             let store = crate::inventory::container_store(&mut self.state, &self.content.records, key, record, crate::inventory::player_level(sheets));
             return Some((Holder::Actor(key), store));
         }
-        Some((Holder::Actor(key), self.npc_store(key)))
+        Some((Holder::Actor(key), self.npc_store(key)?))
     }
 
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/
@@ -1210,6 +1210,10 @@ impl Rpg {
             ResultEffect::AddItem { target, item, count } => {
                 if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
                     let _ = inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() });
+                } else if let Some(key) = target_key(self, &target) {
+                    // Nobody the talk knows (a creature): what it is given is kept, without what its record carries.
+                    let given = RpgCommand::AddItem { holder: Holder::Actor(key), item, count, attrs: Attrs::new() };
+                    let _ = self.state.inventories.entry(key).or_default().apply(given);
                 }
             }
             // `RemoveItem` removes what there is (no error past zero).

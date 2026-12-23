@@ -10,8 +10,8 @@
 //! - **The store** is the body's actor store, `RpgState::inventories` under its placement id (the key dialogue,
 //!   services and containers use; saved by `mw_saves_bevy` `MwRpgSave`, untouched by cell streaming). First
 //!   opened, it is seeded from the record ([`seed_body`], `mw_actors::body::body_inventory`: levelled lists rolled
-//!   as the look rolls them, the worn and held items equipped); a store that already exists (a merchant's) is
-//!   kept. `OpenMW`: a corpse's search shows its `ContainerStore` (apps/openmw/mwclass/npc.cpp 798-845,
+//!   as the look rolls them, the worn and held items equipped), as a merchant's is when somebody barters with it
+//!   (`dialogue/services.rs`); a store that already exists is kept. `OpenMW`: a corpse's search shows its `ContainerStore` (apps/openmw/mwclass/npc.cpp 798-845,
 //!   creature.cpp 441-458, commit 4e718b50).
 //! - **No crime**: the crime host reads dead bodies as `ActorTargetState::Dead` (`mw_crime_bevy`), and `sf_crime`'s
 //!   `StandardUse` lets a dead actor's things go free (`OpenMW` containeritemmodel.cpp 256-258).
@@ -32,12 +32,12 @@ use bevy_log::prelude::*;
 use mw_actors::body::body_inventory;
 use mw_actors_bevy::held::EquippedHeld;
 use mw_interaction::{DefaultAction, runs_default};
-use mw_rpg::{MwEquipRules, MwSlot, worn_items};
+use mw_rpg::{MwEquipRules, MwSlot, record_entry_stack, worn_items};
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{ActorKey, Attrs, CharacterRpg, Loadout, PlayerId};
+use sf_rpg::{ActorKey, CharacterRpg, Loadout, PlayerId};
 use sf_script_bevy::{PLAYER, ScriptSlot};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
@@ -169,14 +169,15 @@ pub fn body_store<'a>(state: &'a mut RpgState, db: &RecordDb, key: ActorKey, kin
     state.inventories.entry(key).or_insert_with(|| seed_body(db, kind, id))
 }
 
-/// A body's store from its record (`mw_actors::body::body_inventory`): every stack (gold as `Gold_001`), its worn
-/// and held items equipped (Morrowind's slot choice, `MwEquipRules::equip`).
+/// An actor's store from its record (`mw_actors::body::body_inventory`): every stack (gold as `Gold_001`, a pile that
+/// restocks marked), its worn and held items equipped (Morrowind's slot choice, `MwEquipRules::equip`).
 #[must_use]
 pub fn seed_body(db: &RecordDb, kind: &str, id: &RecordId) -> CharacterRpg {
     let mut store = CharacterRpg::default();
     let Some(body) = body_inventory(db, kind, id) else { return store };
     for (item, count) in &body.stacks {
-        let _ = store.loadout.add(gold_as_001(item), *count, Attrs::new());
+        let (count, attrs) = record_entry_stack(*count);
+        let _ = store.loadout.add(gold_as_001(item), count, attrs);
     }
     let rules = MwEquipRules::from_records(db);
     for item in body.worn.iter().chain(&body.held) {

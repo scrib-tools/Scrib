@@ -79,7 +79,7 @@ use tes3::esp::{
 };
 
 use crate::dialogue::{Rpg, RpgState, WorldSheets};
-use mw_rpg::{LevelledRoll, MwSheets, initial_items};
+use mw_rpg::{ATTR_RESTOCK, LevelledRoll, MwSheets, initial_items};
 use mw_scripts_bevy::ActivePlacements;
 
 /// What activating a record does.
@@ -463,8 +463,8 @@ fn holder_mut(state: &mut RpgState, holder: Holder) -> Option<&mut CharacterRpg>
 }
 
 /// Moves `count` pieces of `stack` from `from` to `to` (the container window's Move): they
-/// leave the stack (`Loadout::take`, attributes kept) and join an identical stack of `to` or
-/// start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
+/// leave the stack (`Loadout::take`, attributes kept but the restocking mark, which is the pile's) and join an
+/// identical stack of `to` or start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
 /// add (count overflow) gives the pieces back to `from`. Returns the item and count that moved.
 pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId, count: u32) -> Option<(RecordId, u32)> {
     if from == to || holder_mut(state, to).is_none() {
@@ -472,7 +472,9 @@ pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId
     }
     let taken = holder_mut(state, from)?.loadout.take(stack, count).ok()?;
     let item = gold_as_001(&taken.item);
-    let command = RpgCommand::AddItem { holder: to, item, count: taken.count, attrs: taken.attrs.clone() };
+    let mut attrs = taken.attrs.clone();
+    attrs.remove(&RecordId::new(ATTR_RESTOCK));
+    let command = RpgCommand::AddItem { holder: to, item, count: taken.count, attrs };
     let target = holder_mut(state, to).expect("checked above");
     if let Err(e) = target.apply(command) {
         warn!("move {}: {e:?}", taken.item);

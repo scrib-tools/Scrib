@@ -1,4 +1,4 @@
-//! What a dead body carries (interaction-adapter.md "Activation per record class": Search; interaction.md
+//! What an actor carries, a merchant's stock and a dead body's things alike (interaction-adapter.md "Activation per record class": Search; interaction.md
 //! "Crosshair loot"): the inventory store a search opens, seeded from the actor's record with the same
 //! levelled rolls ([`LevelledSeed::BY_RECORD`]) and the same automatic choices the look dresses from
 //! (`MwActors::default_equipment`, `npc_loadout`, `creature_loadout`), so the body wears and holds exactly
@@ -16,8 +16,8 @@ use crate::{CREATURE_KIND, NPC_KIND};
 /// A body's inventory: every stack, and which of them it wears and holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BodyInventory {
-    /// Item and count, in record order (levelled lists rolled).
-    pub stacks: Vec<(RecordId, u32)>,
+    /// Item and count, in record order (levelled lists rolled); a count below 0 is a pile that restocks.
+    pub stacks: Vec<(RecordId, i32)>,
     /// The armour and clothing it wears (`default_equipment`).
     pub worn: Vec<RecordId>,
     /// What it holds: the weapon, then a shield or light (`npc_loadout` / `creature_loadout`, default context).

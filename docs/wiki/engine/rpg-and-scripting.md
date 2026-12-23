@@ -107,7 +107,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Entity` in saves).
 - **Morrowind RPG** (`mw_rpg`, Bevy-free, ported from OpenMW): dialogue DB from DIAL/INFO, filters and text macros
   (`MwDialogueRules`), result scripts (`MwResults`, `runner.rs:113`), barter, disposition, persuasion, training,
-  repair, services, equip slots. `mw_stats`: stat table from attributes and SKIL, GMST, sheet init, `openmw_rules`, faction
+  repair, services, equip slots. One store per NPC (`RpgState::inventories`), seeded from its record by whoever comes first, barter,
+  a script or a search (`mw_rpg_bevy/src/body_loot.rs` `body_store`): levelled lists rolled, worn things and the best weapon equipped
+  and so not for sale, restocking piles marked (`ATTR_RESTOCK`; what leaves the pile drops the mark). `mw_stats`: stat table from attributes and SKIL, GMST, sheet init, `openmw_rules`, faction
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
   over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal
