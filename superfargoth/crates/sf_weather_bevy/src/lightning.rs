@@ -607,13 +607,26 @@ pub fn draw_bolts(
         }
         return;
     }
-    let Some((camera, at)) = cameras.iter().find(|(c, _)| c.is_active) else { return };
+    let camera = cameras.iter().find(|(c, _)| c.is_active);
     let outdoors = is_outdoors(precip.as_deref());
     let pool = &mut *pool;
     if outdoors && !pool.outdoors {
         pool.warm = WARM_FRAMES;
+        pool.hidden = false;
     }
     pool.outdoors = outdoors;
+    let Some((camera, at)) = camera else {
+        // Indoors the host may take the camera away first: the pool is put away without it, and then rests.
+        if !outdoors {
+            pool.slots = Default::default();
+            pool.warm = 0;
+            pool.hidden = true;
+            for (.., mut vis) in &mut parts {
+                vis.set_if_neq(Visibility::Hidden);
+            }
+        }
+        return;
+    };
     let warm = pool.warm > 0;
     pool.warm = pool.warm.saturating_sub(1);
 
