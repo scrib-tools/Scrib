@@ -133,7 +133,7 @@ impl Perf {
         let resolution = flags.resolution.or(bench.map(|_| DEFAULT_RESOLUTION));
         let bench = match bench {
             Some(path) => {
-                let mut scenario = Scenario::from_json(&std::fs::read_to_string(path)?)?;
+                let mut scenario = Scenario::load(path)?;
                 adjust(&mut scenario);
                 let specs = flip_ab::specs(scenario.ab.as_ref(), &flags.ab, flags.ab_phase_s, flags.ab_phases, flags.ab_settle_s)?;
                 let ab = flip_ab::schedules(&specs, &flags.set)?;
@@ -531,6 +531,27 @@ pub fn render_size() -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every benchmark file loads, and the three of the frame budget have a gate per line at High and Medium.
+    #[test]
+    fn the_benchmark_files_load_with_their_budgets() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks");
+        let is_json = |p: &Path| p.extension().is_some_and(|e| e == "json");
+        let files = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path());
+        let mut budgeted = 0;
+        for path in files.filter(|p| is_json(p) && !p.file_name().unwrap().to_string_lossy().starts_with("budget.")) {
+            let scenario = Scenario::load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            if scenario.budgets.is_empty() {
+                continue;
+            }
+            budgeted += 1;
+            let own = scenario.gates_at(Some("custom")).len();
+            for level in ["high", "medium"] {
+                assert_eq!(scenario.gates_at(Some(level)).len() - own, 17, "{} at {level}: two floors, ten GPU lines, five of the main thread", path.display());
+            }
+        }
+        assert_eq!(budgeted, 3);
+    }
 
     #[test]
     fn env_flags_are_on_only_for_explicit_yes_values() {

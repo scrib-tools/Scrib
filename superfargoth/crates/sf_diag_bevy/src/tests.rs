@@ -71,6 +71,8 @@ fn path_scenario(gates: Vec<sf_diag::Gate>) -> Scenario {
         spike_factor: 1.5,
         tolerance: Tolerance::default(),
         ab: None,
+        budgets: Default::default(),
+        level_gates: Default::default(),
     }
 }
 

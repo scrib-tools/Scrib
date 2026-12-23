@@ -187,6 +187,8 @@ fn main() {
             spike_factor: 1.5,
             tolerance: sf_diag_bevy::sf_diag::Tolerance::default(),
             ab: None,
+            budgets: Default::default(),
+            level_gates: Default::default(),
         };
         let plugin = sf_diag_bevy::SfDiagPlugin::new(sf_diag_bevy::DiagSettings {
             output_dir: PathBuf::from("diag"),

@@ -359,6 +359,7 @@ fn frame_boundary(
     store: Option<Res<DiagnosticsStore>>,
     scenario: Option<ResMut<DiagScenario>>,
     views: Option<Res<DiagViews>>,
+    tunables: Option<Res<sf_tunables_bevy::Tunables>>,
     mut pose: ResMut<FlyThroughPose>,
     mut seen: Local<HashMap<String, Instant>>,
     entities: Query<()>,
@@ -441,7 +442,9 @@ fn frame_boundary(
         sf_diag::pacing::derive_work(recorder);
         sf_diag::pacing::derive_work(warmup);
         let wall = (wall_start.unwrap_or_default(), sf_diag::suite::unix_now());
-        let finished = finish(run.scenario(), (recorder, warmup), view_table, wall, &settings);
+        // The budget of the quality level the run ended at (none for hand-picked settings).
+        let level = tunables.and_then(|t| Some(t.get(t.id(sf_tunables::presets::GRAPHICS_PRESET.name())?).to_string()));
+        let finished = finish(run.scenario(), (recorder, warmup), view_table, wall, &settings, level.as_deref());
         if finished.passed() {
             log::info!("{}", finished.report.summary());
         } else {
@@ -502,11 +505,12 @@ fn finish(
     views: &ViewTable,
     (wall_start, wall_end): (f64, f64),
     settings: &DiagSettings,
+    level: Option<&str>,
 ) -> DiagReport {
     let mut report = Report::build(
         &scenario.name,
         recorder,
-        &scenario.gates,
+        &scenario.gates_at(level),
         scenario.spike_factor,
         settings.meta.clone(),
     );

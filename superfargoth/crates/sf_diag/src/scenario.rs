@@ -1,6 +1,9 @@
 //! Scenarios: warm up, then measure for a time, a frame count, or along a
 //! camera path.
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 
 use crate::DiagError;
@@ -61,6 +64,22 @@ pub struct Scenario {
     /// whole schedule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ab: Option<crate::flip_ab::AbSpec>,
+    /// The frame budget per quality level: the level's name to a [`LevelBudget`] file beside this one, so several
+    /// scenarios share it. [`Scenario::load`] reads them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub budgets: BTreeMap<String, PathBuf>,
+    /// The gates of the files in `budgets`.
+    #[serde(skip)]
+    pub level_gates: BTreeMap<String, Vec<Gate>>,
+}
+
+/// A file of [`Scenario::budgets`]: what a frame may cost at one quality level.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelBudget {
+    /// Where the numbers come from.
+    pub source: String,
+    pub gates: Vec<Gate>,
 }
 
 fn positive(value: f64) -> bool {
@@ -74,6 +93,25 @@ fn default_spike_factor() -> f64 {
 impl Scenario {
     pub fn from_json(text: &str) -> Result<Self, DiagError> {
         Ok(serde_json::from_str(text)?)
+    }
+
+    /// Reads a scenario file and the budgets it names.
+    pub fn load(path: &Path) -> Result<Self, DiagError> {
+        let mut scenario = Self::from_json(&std::fs::read_to_string(path)?)?;
+        for (level, file) in &scenario.budgets {
+            let file = path.with_file_name(file);
+            let invalid = |e: &dyn std::fmt::Display| DiagError::Scenario(format!("`{}`: budget {}: {e}", scenario.name, file.display()));
+            let text = std::fs::read_to_string(&file).map_err(|e| invalid(&e))?;
+            let budget: LevelBudget = serde_json::from_str(&text).map_err(|e| invalid(&e))?;
+            scenario.level_gates.insert(level.clone(), budget.gates);
+        }
+        Ok(scenario)
+    }
+
+    /// The gates of a run at quality level `level`: the scenario's own and that level's budget, if it has one.
+    pub fn gates_at(&self, level: Option<&str>) -> Vec<Gate> {
+        let budget = level.and_then(|l| self.level_gates.get(l));
+        self.gates.iter().chain(budget.into_iter().flatten()).cloned().collect()
     }
 
     /// Measures `seconds` of the scenario: a duration is replaced; a path ends at the first keyframe that is at least

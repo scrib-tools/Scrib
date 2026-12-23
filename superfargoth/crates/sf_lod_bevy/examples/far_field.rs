@@ -559,6 +559,8 @@ fn scenario(name: &str, towns: &[DVec3]) -> Scenario {
         spike_factor: 1.5,
         tolerance: default(),
         ab: None,
+        budgets: Default::default(),
+        level_gates: Default::default(),
     }
 }
 
