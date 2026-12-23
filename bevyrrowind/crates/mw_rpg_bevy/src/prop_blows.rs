@@ -5,7 +5,7 @@
 //!   `mw.combat.weapon_damage.enabled` says: that switch is about people), times the row's motion value. Bare hands:
 //!   `mw.rules.interaction.bash_fist_force` times it. A creature: its record's attack, even odds inside the range.
 //! - **Kind**: [`weapon_kind`] (blunt or blade); no weapon is `hand`. What each does to a material: `DestructionRules`.
-//! - **Culprit**: the attacker's [`InteractionUser`]; an NPC that uses nothing has none.
+//! - **Culprit**: the attacker's [`InteractionUser`]; an NPC or a creature that uses nothing is named by the owner of its sheet.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -17,8 +17,9 @@ use mw_player_bevy::defense::{DefenseRecords, attack_stats};
 use mw_player_bevy::vitals::CombatSheet;
 use sf_combat_bevy::Combatant;
 use sf_combat_bevy::swing_path::{BladeSwept, SwingPathPlugin, SwingPathSystems};
-use sf_interaction_bevy::sf_interaction::TagId;
-use sf_interaction_bevy::{Blow, BlowId, BlowSystems, InteractionUser};
+use sf_interaction_bevy::sf_interaction::{TagId, UserKey};
+use sf_interaction_bevy::{Blow, BlowId, BlowSystems, BlowWay, InteractionUser};
+use sf_stats_bevy::sf_stats::StatOwner;
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
 use tes3::esp::Weapon;
 
@@ -59,8 +60,12 @@ fn swings(
             Some((own.damage(s.kind, 0.5)?, kind::HAND)) // tunables: const (the middle of its range)
         };
         let (worth, kind) = armed().or_else(natural).unwrap_or((bash.0.fist_force, kind::HAND));
+        let culprit = user.map(|u| u.user).or(match link.map(|l| l.owner) {
+            Some(StatOwner::Actor(key)) => Some(UserKey::Actor(key)),
+            _ => None,
+        });
         let id = BlowId { by: s.attacker.to_bits(), nr: u64::from(s.swing.0), part: s.hit };
-        out.write(Blow { id, amount: worth * s.mv * s.strength, kind, culprit: user.map(|u| u.user), rays: s.rays.clone(), radius: s.radius });
+        out.write(Blow { id, amount: worth * s.mv * s.strength, kind, culprit, rays: s.rays.clone(), radius: s.radius, way: BlowWay::Swing });
     }
 }
 

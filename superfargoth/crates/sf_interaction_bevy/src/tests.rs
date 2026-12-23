@@ -262,6 +262,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&BASH_WINDUP_S, d.bash_windup_s),
         (&BASH_RECOVER_S, d.bash_recover_s),
         (&BASH_REACH_M, d.bash_reach_m),
+        (&BLOW_LOW_M, d.blow_low_m),
         (&USE_GRIP_BLEND_S, d.use_grip_blend_s),
         (&USE_KEEP_MAX_WRIST_DEG, d.use_keep_max_wrist_deg),
         (&USE_DROP_VELOCITY_MUL, d.use_drop_velocity_mul),

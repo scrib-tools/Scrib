@@ -124,9 +124,11 @@ adapter fills: `(kind, material) -> factor`, default 1; the framework never name
 amounts. Dropped: unknown placement, `gone`, factor <= 0, and every kind but `DAMAGE_SCRIPT` (`TagId::of("script")`)
 on an `ignore_external` def (Bethesda's flag: only a quest breaks it).
 
-**Blows (C14), as built (melee).** `sf_interaction_bevy` `blow.rs` (`physics`): a `Blow { id, amount, kind, culprit, rays, radius }` on
+**Blows (C14), as built (melee).** `sf_interaction_bevy` `blow.rs` (`physics`): a `Blow { id, amount, kind, culprit, rays, radius, way }` on
 every tick a weapon can hit; each ray is a sphere cast, the first body stops it; one `PropDamage` per `BlowId` and object, and a
-`BlowLanded` (point, normal, material) for its look. Written by who knows the weapon, from combat's `BladeSwept`
+`BlowLanded` (point, normal, material) for its look. `BlowWay::Swing` also meets what stands low under the way: at most
+`interact.blow.low_m` (m, 0-3, `Guess` 1.6, 0 = off) below it, within its reach, nothing between it and the hilt (a level swing at
+1.25 m passes 0.45 m over a 0.8 m crate). `BlowWay::Flight` (for what flies; no writer yet) is spent on the first object. Written by who knows the weapon, from combat's `BladeSwept`
 (`sf_combat_bevy` `swing_path.rs`). Person hits are untouched. Only registered destructibles (a swing at a locked door is no bash).
 
 **Order** (`FixedUpdate`, host, `DestroySystems::{Damage, Release}` chained after `InteractionSystems::Apply`):

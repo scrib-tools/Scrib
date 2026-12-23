@@ -247,7 +247,7 @@ pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
 pub use focus::{FocusCandidates, FocusOwnedSystems, FocusState, InteractInput, InteractionCommits, PlayerFocus, TakeOffences};
 pub use forget::forget_world;
 #[cfg(feature = "physics")]
-pub use blow::{BLOW_LAYERS, Blow, BlowId, BlowLanded, BlowSystems};
+pub use blow::{BLOW_LAYERS, Blow, BlowId, BlowLanded, BlowSystems, BlowWay};
 #[cfg(feature = "physics")]
 pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
 pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
@@ -593,6 +593,10 @@ pub const BASH_REACH_M: Def<f32> = gp(def!(float "interact.bash.reach_m" = 2.0)
     .range(0.5, 4.0)
     .unit(Unit::Meters)
     .help("A pending blow lands only with the user's feet within this of the target point (IN37b)"));
+pub const BLOW_LOW_M: Def<f32> = gp(def!(float "interact.blow.low_m" = 1.6)
+    .range(0.0, 3.0)
+    .unit(Unit::Meters)
+    .help("How far below the way of a swing a breakable object is still met; 0 = only on the way itself (C14)"));
 pub const USE_GRIP_BLEND_S: Def<f32> = gp(def!(float "interact.use.grip_blend_s" = 0.15)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
@@ -783,6 +787,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &BASH_WINDUP_S,
     &BASH_RECOVER_S,
     &BASH_REACH_M,
+    &BLOW_LOW_M,
     &USE_GRIP_BLEND_S,
     &USE_KEEP_MAX_WRIST_DEG,
     &USE_DROP_VELOCITY_MUL,
@@ -1143,6 +1148,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, BASH_WINDUP_S, |p, v| p.bash_windup_s = v);
     bind!(app, BASH_RECOVER_S, |p, v| p.bash_recover_s = v);
     bind!(app, BASH_REACH_M, |p, v| p.bash_reach_m = v);
+    bind!(app, BLOW_LOW_M, |p, v| p.blow_low_m = v);
     bind!(app, USE_GRIP_BLEND_S, |p, v| p.use_grip_blend_s = v);
     bind!(app, USE_KEEP_MAX_WRIST_DEG, |p, v| p.use_keep_max_wrist_deg = v);
     bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);

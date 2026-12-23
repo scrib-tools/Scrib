@@ -142,6 +142,8 @@ pub struct InteractParams {
     pub bash_recover_s: f32,
     /// A pending blow lands only when the user's feet are within this of the target point, m (range 0.5-4).
     pub bash_reach_m: f32,
+    /// How far below the way of a swing an object before the fighter is still met, m; 0 = only on the way itself (range 0-3, `C14`).
+    pub blow_low_m: f32,
     /// A use's grip IK and finger pose blend in over this after `attach` / contact, s (range 0-1, OU2).
     pub use_grip_blend_s: f32,
     /// Most a `keep` rule turns the holding hand, deg (range 0-120, OU2).
@@ -365,6 +367,8 @@ impl Default for InteractParams {
             bash_recover_s: 1.0,
             // tunables: const (bound from interact.bash.reach_m in sf_interaction_bevy (IN37b); Guess)
             bash_reach_m: 2.0,
+            // tunables: const (bound from interact.blow.low_m in sf_interaction_bevy (C14); Guess: a hilt at the shoulder to the floor)
+            blow_low_m: 1.6,
             // tunables: const (bound from interact.use.grip_blend_s in sf_interaction_bevy (OU2); Guess)
             use_grip_blend_s: 0.15,
             // tunables: const (bound from interact.use.keep_max_wrist_deg in sf_interaction_bevy (OU2); Guess)

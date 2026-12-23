@@ -100,3 +100,15 @@ fn a_maul_takes_few_blows_a_knife_more_and_fists_most() {
     let [maul, knife, fists] = [Some("t_maul"), Some("t_knife"), None].map(swings_to_break);
     assert!(maul <= 4 && maul < knife && knife < fists, "{maul} {knife} {fists}");
 }
+
+#[test]
+fn a_fighter_that_uses_nothing_is_named_by_its_sheet() {
+    let (mut app, who) = yard(Some("t_maul"));
+    let key = sf_rpg::ActorKey(77);
+    app.world_mut().entity_mut(who).remove::<InteractionUser>().insert(CombatSheet::of(StatOwner::Actor(key)));
+    let rays = vec![(WorldPos::ORIGIN.offset(Vec3::Y * 0.5), Vec3::Z * 1.5)];
+    app.world_mut().write_message(BladeSwept { attacker: who, swing: Tick(1), mov: RuleKey::of("t"), hit: 0, kind: sf_action::TagId::of("chop"), mv: 1.0, strength: 1.0, rays, radius: 0.05 });
+    app.world_mut().run_schedule(FixedUpdate);
+    let blows: Vec<_> = app.world_mut().resource_mut::<Messages<Blow>>().drain().collect();
+    assert!(blows.len() == 1 && blows[0].culprit == Some(UserKey::Actor(key)), "{blows:?}");
+}

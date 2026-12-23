@@ -16,7 +16,7 @@ const OAK: TagId = TagId::of("t.oak");
 fn strike(app: &mut bevy_app::App, nr: u64, amount: f32, ticks: usize) {
     for _ in 0..ticks {
         let rays = vec![(WorldPos::ORIGIN.offset(Vec3::Y * 0.5), Vec3::Z * 1.5)];
-        app.world_mut().write_message(Blow { id: BlowId { by: 1, nr, part: 0 }, amount, kind: CLUB, culprit: WHO, rays, radius: 0.05 });
+        app.world_mut().write_message(Blow { id: BlowId { by: 1, nr, part: 0 }, amount, kind: CLUB, culprit: WHO, rays, radius: 0.05, way: BlowWay::Swing });
         frame(app, 1);
     }
 }
@@ -75,4 +75,70 @@ fn a_wall_before_it_keeps_the_blow_off_and_a_light_pot_takes_it() {
     frame(&mut app, 1);
     strike(&mut app, 2, 8.0, 1);
     assert!(!live(&app, POT));
+}
+
+/// Ticks of a blow whose way is level, `up` above the floor and `reach` long.
+fn level(app: &mut bevy_app::App, nr: u64, up: f32, reach: f32, way: BlowWay) {
+    let rays = vec![(WorldPos::ORIGIN.offset(Vec3::Y * up), Vec3::Z * reach)];
+    app.world_mut().write_message(Blow { id: BlowId { by: 1, nr, part: 0 }, amount: 8.0, kind: CLUB, culprit: WHO, rays, radius: 0.05, way });
+    frame(app, 1);
+}
+
+#[test]
+fn a_level_swing_over_a_low_crate_and_a_pot_on_the_floor_meets_them_unless_the_tunable_says_no() {
+    let mut app = with_crate();
+    register_of(&mut app, POT, 20.0, None);
+    let pot = body(&mut app, dynamic(Vec3::new(0.05, 0.12, 0.5), ShapeRef::Sphere(0.12), Layer::DEBRIS, 0.5));
+    place(&mut app, POT, pot);
+    frame(&mut app, 1);
+    app.world_mut().resource_mut::<InteractionSettings>().0.blow_low_m = 0.0;
+    level(&mut app, 1, 1.3, 1.5, BlowWay::Swing);
+    assert_eq!((health(&app, CRATE), health(&app, POT)), (15.0, 20.0), "the way alone passes over both");
+    app.world_mut().resource_mut::<InteractionSettings>().0.blow_low_m = 1.6;
+    level(&mut app, 2, 1.3, 1.5, BlowWay::Flight);
+    assert_eq!((health(&app, CRATE), health(&app, POT)), (15.0, 20.0), "nor does what flies come down");
+    level(&mut app, 3, 1.3, 0.7, BlowWay::Swing);
+    assert_eq!((health(&app, CRATE), health(&app, POT)), (15.0, 12.0), "the crate is out of reach");
+    level(&mut app, 4, 1.3, 1.5, BlowWay::Swing);
+    assert_eq!((health(&app, CRATE), health(&app, POT)), (7.0, 4.0));
+}
+
+#[test]
+fn what_stands_behind_beside_or_under_a_lid_is_not_met_low() {
+    let mut app = app();
+    register_of(&mut app, POT, 20.0, None);
+    let set = |app: &mut bevy_app::App, at: Vec3| {
+        let pot = body(app, dynamic(at, ShapeRef::Sphere(0.12), Layer::DEBRIS, 0.5));
+        place(app, POT, pot);
+        frame(app, 1);
+        pot
+    };
+    let away = |app: &mut bevy_app::App, id| app.world_mut().resource_mut::<Physics>().world_mut(&crate::tests_impact::ws()).unwrap().remove(id);
+    for (nr, at) in [Vec3::new(0.0, 0.12, -0.5), Vec3::new(0.5, 0.12, 0.8)].into_iter().enumerate() {
+        let pot = set(&mut app, at);
+        level(&mut app, nr as u64, 1.3, 1.5, BlowWay::Swing);
+        away(&mut app, pot);
+    }
+    assert_eq!(health(&app, POT), 20.0);
+    let table = body(&mut app, BodyDesc::fixed(at(Vec3::new(0.0, 0.7, 0.9)), ShapeRef::Box(Vec3::new(0.6, 0.02, 0.6)), Layer::STATIC));
+    set(&mut app, Vec3::new(0.0, 0.12, 1.0));
+    level(&mut app, 7, 1.3, 1.5, BlowWay::Swing);
+    assert_eq!(health(&app, POT), 20.0, "under the table");
+    away(&mut app, table);
+    level(&mut app, 8, 1.3, 1.5, BlowWay::Swing);
+    assert_eq!(health(&app, POT), 12.0);
+}
+
+#[test]
+fn what_flies_is_spent_on_the_first_object() {
+    let mut app = with_crate();
+    register_of(&mut app, POT, 2.0, None);
+    let pot = body(&mut app, dynamic(Vec3::new(0.0, 0.5, 0.5), ShapeRef::Sphere(0.1), Layer::DEBRIS, 0.5));
+    place(&mut app, POT, pot);
+    frame(&mut app, 1);
+    for _ in 0..3 {
+        level(&mut app, 1, 0.5, 1.5, BlowWay::Flight);
+    }
+    assert!(!live(&app, POT));
+    assert_eq!(health(&app, CRATE), 15.0, "the pot took it");
 }

@@ -88,6 +88,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `destructible_def` + material to the furniture def or a slotless def (kept indexed with sitting off), then sends
   `DestructRest` from overlay owner `destruct`; `DestructionRules` = `damage_rules(BreakSettings)` live; standing
   `DestructChanged` saved to the overlay (a removing state writes none). Dev build: `Delete` breaks the focus.
+- **Blows (C14).** `sf_combat_bevy/src/swing_path.rs` tells every open blade row's way (`BladeSwept`); `mw_rpg_bevy/src/prop_blows.rs`
+  makes it a `Blow` (weapon record's damage, else fists; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
+  `sf_interaction_bevy/src/blow.rs` casts it, also down to what stands low before the fighter (`interact.blow.low_m`), and writes one
+  `PropDamage` per blow and object plus `BlowLanded` (no reader yet). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`.
 - **Breaking out.** `mw_rpg_bevy/src/breakable.rs` (IN38b2) on each removing `Destroyed` after `Release`:
   `remove_broken` -> `ActivePlacements::remove_live` (`mw_scripts_bevy/src/lib.rs`: hooks, overlay removal, the
   container's `LiveRoot` visuals; containers are live there since IN38b2) plus an item's `ItemPivot`, or overlay
