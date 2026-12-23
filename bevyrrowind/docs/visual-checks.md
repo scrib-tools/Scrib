@@ -314,6 +314,7 @@ RO-22 | awaiting owner | [rendering](visual-checks/rendering.md) | Near/far hand
 CB-24 | awaiting owner | [combat](visual-checks/combat.md) | Player death: the lethal hit, the third-person death view, the death screen and its load (scene level-sparring, 2026-12-18)
 MAP-P1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Pins on the map: right click, or A in the ring at the middle; again to remove (view "Seyda Neen", M, needs a baked map, 2026-12-22)
 AL-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Brewing a potion from the bag: ingredients, places, what it does, chance, name, amount (scene level-alchemy, 2026-12-22)
+SR-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Repairing your own gear with a hammer from the bag: damaged pieces with condition, the tool's uses, the result of a try (scene level-self-repair, 2026-12-23)
 SPM-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Having a spell made: effects, which attribute, range, strength, duration, area, price, name, Buy (scene level-spellmaking, 2026-12-23)
 WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)

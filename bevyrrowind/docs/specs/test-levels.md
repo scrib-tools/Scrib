@@ -676,6 +676,12 @@ Scene `level-spellmaking` (`levels/spellmaking.ron` + `.kit.ron`): the brewing r
 5,000 gold and knows a Fire Damage, a Fortify Attribute and a Restore Health spell (`player_known`). `spellmaking.enabled` is on in the
 scene and on the panel, `magic.bolt.enabled` in the scene. Proof: `level/spellmaking_lab_tests.rs`.
 
+## Repair room (2.7 RP3, 2026-12-23; awaiting owner, SR-1)
+
+Scene `level-self-repair` (`levels/self-repair.ron` + `.kit.ron`): the brewing room with the player in damaged iron (`player_worn`: sword 40,
+cuirass 30, helmet 20, boots 10; guesses) and two hammers in the bag. `self_repair.enabled` is on in the scene and on the panel.
+A bag item has no condition in a level, so the damaged pieces are worn. Proof: `level/self_repair_lab_tests.rs`.
+
 ## Worn-out gear (BG-395, 2026-12-22; awaiting owner, WR-1)
 
 Scene `level-gear-wear` (`levels/gear-wear.ron` + `.kit.ron`): a 24 m floor, the sparring partner 3 m ahead, the player in iron that is nearly

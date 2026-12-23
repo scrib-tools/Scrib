@@ -1207,6 +1207,15 @@
             checks: ["SPM-1"],
         ),
         (
+            name: "level-self-repair",
+            level: "self-repair",
+            hour: 12.0,
+            description: "Greybox room for repairing one's own gear: the player in damaged iron (sword, cuirass, helmet, boots) with two repair hammers in the bag, repairing switched on (camera: room; open the bag, the hammer's Repair; Insert kit panel: Repair with a hammer on / off)",
+            look_for: "the hammer's Repair opens a screen with the damaged pieces, their condition as number and line, and the hammer's uses and quality; each try says what came of it and takes one use; a whole piece leaves the list; a used-up hammer is replaced by the second",
+            flags: ["--set", "self_repair.enabled=true"],
+            checks: ["SR-1"],
+        ),
+        (
             name: "level-gear-wear",
             level: "gear-wear",
             hour: 10.0,

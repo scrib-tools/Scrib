@@ -42,7 +42,7 @@ fn level() -> Level {
     crate::level::find(LEVEL).expect("the level loads").1
 }
 
-fn db() -> Arc<RecordDb> {
+pub(super) fn db() -> Arc<RecordDb> {
     let mut db = Arc::into_inner(mw_rpg_bevy::effects::test_records::db(&[])).expect("unshared");
     let src = db.add_source("gear", &[]);
     let mut sword = Weapon { id: SWORD.into(), ..Default::default() };
