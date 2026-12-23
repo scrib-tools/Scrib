@@ -86,6 +86,7 @@ pub mod perception;
 pub mod personal_space;
 #[cfg(feature = "debug")]
 mod perception_gizmos;
+mod rest;
 pub mod schedule;
 pub mod sight;
 pub mod slots;
@@ -203,6 +204,8 @@ mod light_tests;
 mod link_cross_tests;
 #[cfg(test)]
 mod logical_tests;
+#[cfg(test)]
+mod rest_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(all(test, feature = "debug"))]
