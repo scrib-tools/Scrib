@@ -113,7 +113,7 @@ The player can: make a character, wake up in the world, save, quit, come back to
   Merged 2026-12-22: save on quit, saves named by place, autosave options (SV-3 to SV-5 wait); damaged save fallback, thumbnails (off) and the
   headless "leave, come back" test (SV-6, SV-7 wait). Left: the owner's own "leave, come back" pass.
 - [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
-  MF-5 Apply/Revert and the S3 display page merged 2026-12-23 (OP-2 waits). Left: S5 pages, more player rows, monitor choice, frame cap, UI scale.
+  MF-5 Apply/Revert and the S3 display page merged 2026-12-23 (OP-2 waits). Page order as records and the monitor choice merged 2026-12-23. Left: more player rows, frame cap, UI scale.
 - [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
 
 ### 2. A job from start to finish
@@ -121,7 +121,8 @@ The player can: make a character, wake up in the world, save, quit, come back to
 The player can: get a quest, find the way with journal and map, solve it, get paid.
 
 - [~] 2.4 **Dialogue, journal, quests** (steps 7, 8): one more quest walked end to end, BG-130's locked option. Following a quest merged 2026-12-23, its HUD line off (DJ-17). Scripts answer a use, followers walk, people attack (batch 4).
-  Scripts answer a use and scripted beds offer sleep, merged 2026-12-23.
+  Scripts answer a use, scripted beds offer sleep, people speak first, scripts hide and show people and things (DQ-7, DQ-9), merged 2026-12-23.
+  Left: names for doors, items, lights and activators without a script; quest notices are off (DJ-18).
   `docs/roadmaps/dialogue-quests.md`.
 - [~] CHAIN-5 **Map screen** (step 17): `sf_map_bevy` into the game, bake, reveal, pins. Rows MAP2b, MAP3a-c, MAP5 in
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
@@ -144,7 +145,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
 - [~] CHAIN-2b **GPU particles** on `bevy_hanabi` (owner 2026-12-06; un-parked 2026-12-22; goes to the first lane that is free): built, off (`fx.enabled`): spells, hits on bodies and walls, splashes, level `level-particles` (FX-1, awaiting owner). Left: the look, the cost, surface names in the collision bake.
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [~] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
-  owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage behind `mw.combat.weapon_damage.enabled`, off.
+  owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage (`mw.combat.weapon_damage.enabled`) is on since 2026-12-23.
   Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Left: sticking arrows, sound, a draw clip, the look.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
@@ -246,7 +247,7 @@ seam, shore last (owner). Swimming is built. MWSE-water-volumes is one of the re
 - [~] 3.4 **Character checks**: CH-1, CH-3, SB-5, AL-9, PL-3 wait; player IK P-IK3, P-IK4, P-IK6 after 3.4c.
 - [~] 3.8 **Clip factory**: no generation for now (owner: logic before more clips). `docs/roadmaps/anim.md`.
 - [~] 3.11 **World interactivity**: IN0 core, IN1 crates break. `superfargoth/docs/specs/interaction.md`.
-  IN49a and b, levers and links (IN34), ladders (IN43), furniture (IN6) and hurting throws (IN36, both off) merged 2026-12-23, scene `level-touch-lab`. Left: first records for real objects.
+  IN49a and b, levers and links (IN34), ladders (IN43), furniture (IN6) and hurting throws (IN36, both off) merged 2026-12-23, scene `level-touch-lab`; levers, buttons and the bell move. Left: first records for real objects.
 - [p] 3.11b **NPC life**: stopped by the owner 2026-12-09. `docs/roadmaps/life.md`.
 - [ ] Skin shading: one research pass first. Full row. Particles on `bevy_hanabi`: CHAIN-2b, section 3.
 - [~] **Groundcover**: blades accepted and on; the rest of its build plan in `superfargoth/docs/specs/groundcover.md`.

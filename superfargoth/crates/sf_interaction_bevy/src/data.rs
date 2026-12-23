@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use sf_interaction::{InteractableDef, Links, Outcome, Outcomes, TagId};
+use sf_interaction::{InteractableDef, Links, Motion, Outcome, Outcomes, TagId};
 use sf_interaction::data::{Bindings, DataIssue, DefData, Layer, ObjectFacts, ResolvedDef, Vocabulary, compile, last_source, overlay, overlay_keyed, slot_keys};
 use sf_records::{RecordDb, RecordId};
 
@@ -185,6 +185,19 @@ impl InteractionData {
         // The layer applied last is the strongest.
         let layers = self.bindings.added(&facts).rev().chain(self.layer_for(&facts));
         self.outcomes.resolve(verb, &facts, layers)
+    }
+
+    /// How an object with `def` moves with its states, in name order: its layers' motions, the later layer's winning a name.
+    #[must_use]
+    pub fn motions(&self, def: &InteractableDef) -> Vec<Motion> {
+        let only_record = || ObjectFacts { record: def.id.clone(), model: None, class: TagId::default() };
+        let facts = self.facts.get(&def.id).cloned().unwrap_or_else(only_record);
+        let layers = self.layer_for(&facts).into_iter().chain(self.bindings.added(&facts));
+        let mut by_name = std::collections::BTreeMap::new();
+        for (name, motion) in layers.filter_map(|id| self.layers.get(id)).flat_map(|l| &l.motions) {
+            by_name.insert(name, motion.as_ref());
+        }
+        by_name.into_values().flatten().cloned().collect()
     }
 
     /// The valid outcomes.

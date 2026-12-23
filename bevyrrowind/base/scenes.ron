@@ -1172,6 +1172,15 @@
             checks: ["AU-7", "AU-8"],
         ),
         (
+            name: "level-impact-sounds",
+            level: "impact-sounds",
+            hour: 12.0,
+            description: "Greybox for the sounds of things that hit something: a table with four things to carry and throw, a wall to throw them at, a wooden and a metal box on a plinth, other kinds of items in the bag (camera: behind; Insert kit panel: on / off, how soft and how loud)",
+            look_for: "the log says `audio: cue item book down ...` when the book lands, another sound for each kind of thing, nothing once all lies still",
+            flags: ["--weather", "clear", "--set", "audio.impact.enabled=true"],
+            checks: ["AU-9"],
+        ),
+        (
             name: "level-particles",
             level: "particles",
             hour: 19.0,

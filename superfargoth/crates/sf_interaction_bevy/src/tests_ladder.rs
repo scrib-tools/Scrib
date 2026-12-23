@@ -75,10 +75,12 @@ fn app(z: f32) -> (App, Entity) {
         .with("loco.move", SlotInfo::looping())
         .with("air.fall", SlotInfo::looping())
         .with("air.jump", SlotInfo::once(0.3))
+        .with("hurt", SlotInfo::once(0.3))
         .with("air.land.normal", SlotInfo::once(0.25))
         .with("air.land.hard", SlotInfo::once(0.5));
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
+    rules.add_ron(&Origin::Mod("test".into()), r#"[(id: "hurt", kind: Forced, category: Forced, slots: ["hurt"])]"#);
     app.add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin, InteractionPlugin, SfActionPlugin::<Loft>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
@@ -217,5 +219,28 @@ fn a_ladder_a_world_or_a_place_that_goes_frees_the_climber() {
         assert!(free(&app, e) && feet(&app, e).y.abs() < 0.02, "{i}: {}", feet(&app, e));
         assert_eq!(feet(&app, e).x > 8.0, i == 2, "{i}: a teleport stays where it went");
         assert!(app.world().resource::<LadderUses>().get(ME).is_none());
+    }
+}
+
+/// A blow (its reaction, a stagger's or a death's, is a forced move) and the host's word for a death without one.
+#[test]
+fn a_blow_or_the_hosts_word_lets_go() {
+    for blow in [true, false] {
+        let (mut app, e) = on(1.0);
+        app.world_mut().resource_mut::<Keys>().0 = Vec2::NEG_Y;
+        frames(&mut app, 75);
+        app.world_mut().resource_mut::<Keys>().0 = Vec2::ZERO;
+        app.world_mut().write_message(LetGoOfLadder { entity: Entity::PLACEHOLDER });
+        frames(&mut app, 3);
+        assert!(!free(&app, e) && feet(&app, e).y > 1.3, "someone else's word is not for it");
+        if blow {
+            let hurt = sf_action::Forced { rule: RuleKey::of("hurt"), side: 0 };
+            app.world_mut().get_mut::<ActionCharacter>(e).expect("one").state.forced = Some(hurt);
+        } else {
+            app.world_mut().write_message(LetGoOfLadder { entity: e });
+        }
+        frames(&mut app, 60);
+        assert!(free(&app, e) && feet(&app, e).y.abs() < 0.02, "{blow}: {}", feet(&app, e));
+        assert_eq!(told(&mut app)[1..], [LadderStep::LetGo(if blow { LetGo::Struck } else { LetGo::Host })]);
     }
 }

@@ -1,6 +1,6 @@
 # Playtest: a test player inside the game
 
-Status: **spec, 2026-12-23; nothing built.** Crates (planned): `sf_playtest` (no Bevy: step format, runner), `sf_playtest_bevy`
+Status: **PT-1 built, 2026-12-23: `fight` runs headless in the sample and repeats; the other verbs are next.** Crates: `sf_playtest` (no Bevy: files, runner, log, `fight`), `sf_playtest_bevy`
 (the test player on the fixed tick), an adapter in `bevyrrowind/`. Replaces `bevyrrowind/tools/play/*.py` once PT-4 stands.
 
 ## Why
@@ -66,14 +66,40 @@ So the player and its step format are ours; everything under them exists.
 
 ## Repeatability comes first
 
-Nobody has measured whether two runs with one seed agree. Known suspects, from reading: streaming and assets finish in real time; budgets by
-`Instant::now` (`mw_rpg_bevy` `barks.rs:328`, `exchanges.rs:348`); unordered systems; physics. PT-1 finds out. The bar is the same
-events in the same order (hits, deaths, screens), not the same bits: the project does not aim for bit-exact simulation (`net.md`). If
-streaming is the cause, the runner holds the tick while the world loads, as a player waits for a loading screen.
+The bar is the same events in the same order (hits, deaths, screens), not the same bits: the project does not aim for bit-exact
+simulation (`net.md`). The log also compares tick and damage, which is stricter.
+
+**Measured 2026-12-23: in the sample, runs with one seed agree**, event for event, with the same ticks and damage
+(`cargo test -p sf_sample --test it playtest::`, 4-core Linux, one binary). Varied: twice in one process (`careful` and `careless`), beside 8
+spinning threads (twice the cores) and the other tests, and in two further processes. Another seed gives another log, so the comparison can fail.
+Not covered: another machine, compiler or OS; a navmesh; streaming; any game but the sample. Suspects there, from reading only: streaming and
+assets finish in real time; budgets by `Instant::now` (`mw_rpg_bevy` `barks.rs:328`, `exchanges.rs:348`); unordered systems. If streaming is the
+cause, the runner holds the tick while the world loads, as a player waits for a loading screen.
+
+- `TimeUpdateStrategy::FixedTimesteps(1)`: one tick per update.
+- The player looks and presses in `FixedPreUpdate`, hits and deaths are read in `FixedLast`: no order against gameplay is left open.
+- **One seed varies both** (decided by the agents, owner to confirm): `begin` sets `NpcTuning.seed` and the player's own dice (salted, one row per
+  step) from it. A foe that always does the same would be learned by heart. The AI's search has its own seed (actor and tick), so it repeats too.
+
+**First win rates** (20 seeds, `how_often_each_skill_wins`): `careful` 20 of 20 (95 % interval 84 to 100 %), 3 to 6 blows taken; `careless` 20 of 20, 0
+to 2 taken. So the sample's brute is no test of skill: swinging without pause keeps it from striking, and waiting costs more. All numbers in both skills are guesses.
+
+## As built (PT-1)
+
+- A step is `(do: "<verb>", with: (<the verb's own fields>), expect: [Died("..."), Screen("...")], limit: <ticks>)`; `skill` and `seed` stand at the
+  top. `with` stays raw text until the verb reads it, so a game's verb brings its own fields. All are read before the first tick.
+- `App::add_verb(name, make)` registers a verb; it gets the `Sight` and a read-only `&World`, and moves only the `Hands`.
+- Seen: characters in the view's cone and range (from the skill), nothing solid between the heads. Where they are is known at once, what they do after the
+  reaction time.
+- `InputTaken` (`sf_action_bevy`) keeps the devices off the player's sampler, else an idle mouse lets go every button each frame. While the player's
+  controls are off (dead, a talk), the hands do nothing.
+- Defences: `StepBack` and `Guard`. The sample's player has no guard, so `Guard` is only unit-tested, as is the lock-on. No dodge yet (PT-2).
+- Waiting, the player gives no ground: the first version backed off from the brute until both fell off the level.
+- The fixed tick stands still under a screen that pauses the game, and so does the runner: `choose` (PT-3, PT-5) needs a second place to run.
 
 ## Slices
 
-- **PT-1** The test player and `fight` in a synthetic level, headless: one fight, the same seed twice, events compared; then 20 seeds, win rate
+- **PT-1** (built) The test player and `fight` in a synthetic level, headless: one fight, the same seed twice, events compared; then 20 seeds, win rate
   printed. Proves the approach or kills it cheaply.
 - **PT-2** The cave duel of `m3.py` on PT-1, and with it the cause of BG-456.
 - **PT-3** `go_to`, `use`, `choose`, `wait_for`; milestone 1 (new game, save, quit, continue) as a file.

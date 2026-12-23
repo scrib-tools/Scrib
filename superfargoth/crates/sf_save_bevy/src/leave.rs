@@ -217,7 +217,7 @@ fn go(world: &mut World, to: LeaveTo, save: LeaveSave) {
 /// its cut, a refused autosave's retry and a waiting leave (one to the desktop goes on without a save). A save being
 /// written has its snapshot and is finished, without a picture that is not here yet. Queued saves the player asked for are answered [`SaveError::Cancelled`];
 /// automatic saves and loads end silently: their hosts go with the world, and the next world must not read an answer
-/// meant for the last one. The app refuses saves itself while no world runs ([`SaveGate::refuse`]).
+/// meant for the last one. The app refuses saves itself while no world runs ([`SaveGate::end_game`]).
 pub fn abandon_session(world: &mut World) {
     let Some(mut runner) = world.remove_resource::<Runner>() else { return };
     for req in std::mem::take(&mut runner.saves) {

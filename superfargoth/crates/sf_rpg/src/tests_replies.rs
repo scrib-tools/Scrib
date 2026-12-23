@@ -24,7 +24,7 @@ const GUARD: ActorKey = ActorKey(7);
 const OTHER: ActorKey = ActorKey(8);
 
 fn params() -> ReplyParams {
-    ReplyParams { max: 3, window_ticks: 50, gap_ticks: 200, leave_m: 15.0 }
+    ReplyParams { max: 3, window_ticks: 50, gap_ticks: 200, leave_m: 15.0, talk_m: 6.0 }
 }
 
 fn id(s: &str) -> RecordId {
@@ -97,6 +97,8 @@ fn mem() -> DialogueMemory {
 struct World {
     actors: BTreeMap<ActorKey, f32>,
     session: bool,
+    /// Who fights the player.
+    hostile: Option<ActorKey>,
 }
 
 impl World {
@@ -115,6 +117,9 @@ impl ReplyHost for World {
     }
     fn session_open(&self, _: PlayerId) -> bool {
         self.session
+    }
+    fn hostile(&self, s: ActorKey, _: PlayerId) -> bool {
+        self.hostile == Some(s)
     }
 }
 
@@ -181,7 +186,7 @@ impl Rig {
 
     fn pick(&mut self, offer: u32, value: i32, now: u64) -> Result<crate::replies::ReplyStep, PickRejected> {
         let cmd = ReplyCommand::Pick { player: PlayerId::HOST, offer, value };
-        self.offers.pick(&cmd, &self.db, &mut self.mem, DialogueTick(now))
+        self.offers.pick(&cmd, &self.world, &self.db, &mut self.mem, DialogueTick(now))
     }
 
     fn tick(&mut self, now: u64) -> Vec<crate::replies::ReplyStep> {
@@ -261,12 +266,17 @@ fn an_offer_without_an_answer_comes_back_with_the_next_greeting() {
 }
 
 #[test]
-fn refused_with_a_session_open_in_the_gap_beyond_reach_or_under_an_equal_offer() {
+fn refused_with_a_session_open_in_a_fight_in_the_gap_beyond_reach_or_under_an_equal_offer() {
     let greet = line(GUARD, BarkUrgency::Greet, Some("guard"));
 
     let mut r = Rig::new();
     r.world.session = true;
     assert_eq!(r.offer(&greet, 100), Err(ReplyRefused::SessionOpen));
+
+    let mut r = Rig::new();
+    r.world.hostile = Some(GUARD);
+    assert_eq!(r.offer(&greet, 100), Err(ReplyRefused::Hostile));
+    r.offer(&line(OTHER, BarkUrgency::Greet, Some("guard")), 100).expect("somebody calm still offers");
 
     let mut r = Rig::new();
     r.world = World::default().at(GUARD, 15.5);
@@ -351,6 +361,22 @@ fn talk_open_asks_the_host_for_a_session_without_a_cue() {
     assert_eq!(step.resolved.end, ReplyEnd::Picked(id("talk")));
 }
 
+/// BG-153: from too far away the window does not open; the offer stays, and so do the replies one can call out.
+#[test]
+fn talk_open_needs_the_speaker_in_talking_range() {
+    let mut r = Rig::new();
+    let offer = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer").id;
+    r.world.actors.insert(GUARD, 6.1);
+    assert_eq!(r.pick(offer, 2, 101), Err(PickRejected::TooFar));
+    r.world.actors.insert(GUARD, 5.9);
+    assert!(r.pick(offer, 2, 102).expect("near again").open_talk);
+
+    let mut r = Rig::new();
+    let offer = r.offer(&line(GUARD, BarkUrgency::Greet, Some("guard")), 100).expect("offer").id;
+    r.world.actors.insert(GUARD, 12.0);
+    assert!(r.pick(offer, 0, 101).is_ok());
+}
+
 #[test]
 fn timeout_on_at_tick_and_not_before_is_ignored_with_a_cue() {
     let mut r = Rig::new();
@@ -405,6 +431,13 @@ fn each_cancel_reason_ends_without_a_cue() {
     r.offer(&greet, 100).expect("offer");
     r.world.session = true;
     cancelled(r.tick(101));
+    // The speaker attacks the player; somebody else's fight changes nothing.
+    let mut r = Rig::new();
+    r.offer(&greet, 100).expect("offer");
+    r.world.hostile = Some(OTHER);
+    assert!(r.tick(101).is_empty(), "not the speaker");
+    r.world.hostile = Some(GUARD);
+    cancelled(r.tick(102));
     // The speaker's line was cut, or an interrupt involves it.
     let mut r = Rig::new();
     r.offer(&greet, 100).expect("offer");

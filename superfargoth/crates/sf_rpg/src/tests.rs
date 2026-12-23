@@ -267,6 +267,33 @@ fn quest_stages_and_flags() {
     round_trip(&q);
 }
 
+/// A reader that kept the number looks again after a change and after a load, and not otherwise.
+#[test]
+fn a_revision_moves_with_the_content_only() {
+    let mut world = WorldRpg::default();
+    let mut seen = Vec::new();
+    let mut moved = |world: &WorldRpg| {
+        let now = (world.quests.revision(), world.journal.revision());
+        let new = !seen.contains(&now);
+        seen.push(now);
+        new
+    };
+    let stage = |stage, entry| RpgCommand::SetStage { quest: id("q"), stage, flags: StageFlags::default(), entry };
+    assert!(moved(&world));
+    world.apply(stage(10, None)).unwrap();
+    assert!(moved(&world));
+    world.apply(stage(10, None)).unwrap();
+    world.apply(RpgCommand::AddTopic(id("t"))).unwrap();
+    assert!(!moved(&world), "the same stage again, a topic");
+    world.apply(stage(10, Some(draft("q10", 1)))).unwrap();
+    assert!(moved(&world), "an entry");
+    let copy = world.clone();
+    assert!(!moved(&copy));
+    let read: WorldRpg = postcard::from_bytes(&postcard::to_allocvec(&world).unwrap()).unwrap();
+    assert_eq!(read, world);
+    assert!(moved(&read), "a loaded world is another one");
+}
+
 #[test]
 fn journal_order_and_queries() {
     let mut j = Journal::default();

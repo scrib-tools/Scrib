@@ -1,7 +1,7 @@
 //! The options (settings) screen (ui.md "Screens": settings + keybinds + mod settings) over the
 //! registry's `ui.setting` records: [`OptionsModel::from_settings`] groups them into pages (the
-//! record's `page`, else the owning mod's id, in first-definition order, so the framework's
-//! audio page comes first), each row a toggle, a choice or a slider (int or float) at the
+//! record's `page`, else the owning mod's id; in the order of the `ui.option_page` records, then
+//! those without one in first-definition order), each row a toggle, a choice or a slider (int or float) at the
 //! store's current value. Text settings have no editor here and are left out.
 //!
 //! A row that acts at once is not applied here: a change updates the row it shows and goes out as an
@@ -33,9 +33,9 @@
 //! left empty goes with it); one whose `enabled_if` fails is disabled, its `disabled_reason` in
 //! the pane. Conditions read the rows' current values (re-applied the frame the model changes:
 //! [`OptionsModel::refresh`], run by the screen's sync), other settings as the store held them
-//! when the model was built, and the phase and platform traits of
-//! [`OptionsModel::set_condition_context`]; nothing reports those yet, so until the app sets
-//! them a `phase` or `trait` condition holds. Rows sort within their page by group (in order of
+//! when the model was built, the platform traits the app told the store
+//! ([`SettingsStore::set_trait`]) and the phase of [`OptionsModel::set_condition_context`]; a
+//! `phase` or `trait` nobody reported holds. Rows sort within their page by group (in order of
 //! first appearance), then `order` (none counts as 0), then load order. `format`: `percent`
 //! (0..1 as 0..100 %), `ms` (" ms"), `x` ("1.5x"); `raw` (the default) keeps the plain number,
 //! a 0..1 float slider still reading as a percentage.
@@ -57,7 +57,7 @@
 
 mod apply;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
@@ -383,8 +383,10 @@ pub struct OptionsModel {
     outside: Vec<(String, SettingValue)>,
     /// The menu phase conditions see; `None`: unknown, a `phase` condition holds.
     phase: Option<String>,
-    /// The platform traits present; `None`: unknown, a `trait` condition holds.
+    /// The platform traits present; `None`: those the store knows about.
     traits: Option<Vec<String>>,
+    /// The store's traits ([`SettingsStore::traits`]); one missing is unknown, its condition holds.
+    store_traits: BTreeMap<String, bool>,
 }
 
 impl OptionsModel {
@@ -505,6 +507,8 @@ impl OptionsModel {
                 }),
             }
         }
+        // Stable: pages without a record come last, in first-definition order.
+        pages.sort_by_key(|p| registry.option_page(&p.id).map_or((true, 0), |page| (false, page.def.order)));
         Self::with_rules(pages, rules, store)
     }
 
@@ -536,6 +540,7 @@ impl OptionsModel {
             pages,
             rules,
             outside,
+            store_traits: store.map(|s| s.traits().clone()).unwrap_or_default(),
             ..Self::default()
         };
         model.refresh();
@@ -544,7 +549,7 @@ impl OptionsModel {
 
     /// Sets the menu phase ([`sf_ui::PHASE_FRONTEND`], [`sf_ui::PHASE_IN_GAME`]) and the
     /// platform traits (`dlss`, `rt`, ...) the conditions read, and re-applies them. `None`
-    /// leaves that input unknown: its conditions hold.
+    /// leaves the phase unknown (its conditions hold) and the traits to the store.
     pub fn set_condition_context(&mut self, phase: Option<&str>, traits: Option<&[&str]>) {
         self.phase = phase.map(str::to_owned);
         self.traits = traits.map(|t| t.iter().map(|s| (*s).to_owned()).collect());
@@ -622,9 +627,10 @@ impl OptionsModel {
         }
         let value = |key: &str| values.get(key).map(|v| (*v).clone());
         let traits = |t: &str| {
-            self.traits
-                .as_ref()
-                .is_none_or(|have| have.iter().any(|h| h == t))
+            match &self.traits {
+                Some(have) => have.iter().any(|h| h == t),
+                None => self.store_traits.get(t).copied().unwrap_or(true),
+            }
         };
         let phase = self.phase.as_deref();
         let holds = |conds: &[Condition]| {

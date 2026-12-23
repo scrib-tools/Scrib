@@ -8,7 +8,8 @@
 //! - **Golden saves**: `tests/golden/s2.sfsave`, the canonical played yard written by S2
 //!   (`sf/character` v1, `sf/weather` v1), and `tests/golden/character-v2.sfsave` (`sf/weather`
 //!   v1), `weather-v2.sfsave`, `character-v3.sfsave` and `character-v4.sfsave` (`sf/character` v2,
-//!   v3 and v4; `sf/clock` v1 in all of them), must keep
+//!   v3 and v4; `sf/clock` v1 in all of them), `clock-v2.sfsave` and `overlay-v2.sfsave` (`sf/overlay`
+//!   v1 and v2), must keep
 //!   loading (through migration) into the same state; [`CURRENT`], the same yard
 //!   at the current versions, must also re-save to the same raw section bytes. Released goldens
 //!   are never re-blessed.
@@ -322,11 +323,15 @@ fn load_golden(golden: &Path, dir: &Path, migrated: &[(sf_save::SectionKey, u32,
     raw_sections(&again.path)
 }
 
-/// The golden save at the current versions (the yard re-written when `sf/clock` went to v2).
-const CURRENT: &str = "overlay-v2.sfsave";
+/// The golden save at the current versions (the yard re-written when `sf/overlay` went to v3).
+const CURRENT: &str = "overlay-v3.sfsave";
 
 fn overlay_step() -> (sf_save::SectionKey, u32, u32) {
-    (sections::key(sections::OVERLAY), 1, sections::OVERLAY_VERSION)
+    overlay_step_from(1)
+}
+
+fn overlay_step_from(from: u32) -> (sf_save::SectionKey, u32, u32) {
+    (sections::key(sections::OVERLAY), from, sections::OVERLAY_VERSION)
 }
 
 fn weather_step() -> (sf_save::SectionKey, u32, u32) {
@@ -419,6 +424,20 @@ fn the_clock_v2_golden_save_loads_through_the_overlay_step() {
     assert!(old.exists(), "the clock-v2 golden is released: never re-bless it");
     let current = golden_save(CURRENT, dir.path());
     assert_eq!(load_golden(&old, dir.path(), &[overlay_step()]), raw_sections(&current));
+}
+
+/// The `sf/overlay` v2 golden (a save from before hidden placements) loads through the overlay step with nothing hidden
+/// and re-saves to exactly the current golden's sections.
+#[test]
+fn the_overlay_v2_golden_save_loads_with_nothing_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = data_dir("golden").join("overlay-v2.sfsave");
+    assert!(old.exists(), "the overlay-v2 golden is released: never re-bless it");
+    let current = golden_save(CURRENT, dir.path());
+    assert_eq!(load_golden(&old, dir.path(), &[overlay_step_from(2)]), raw_sections(&current));
+    let f = SaveFile::open(std::fs::read(&old).unwrap()).unwrap();
+    let was: OverlaySave = sf_save::decode(&f.raw(&sections::key(sections::OVERLAY)).unwrap()).unwrap();
+    assert_eq!(was.overlay.disabled().count(), 0);
 }
 
 /// The current golden ([`CURRENT`]) loads without migration and re-saves byte for byte.

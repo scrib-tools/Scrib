@@ -50,7 +50,7 @@ pub(crate) const HOME_X: f64 = 124.0;
 /// A stander that gives the interior its cell.
 const FILLER: PlacementId = PlacementId(50);
 /// Anchor x with no exterior content within any ring.
-const AWAY_X: f64 = 5000.0;
+pub(crate) const AWAY_X: f64 = 5000.0;
 
 pub(crate) fn outside() -> WorldspaceId {
     mw_world::ids::exterior()
@@ -209,7 +209,7 @@ pub(crate) fn settle_steady(app: &mut App) {
     panic!("streaming never stayed idle");
 }
 
-fn move_outside_anchors(s: &mut Scene, x: f64) {
+pub(crate) fn move_outside_anchors(s: &mut Scene, x: f64) {
     for anchor in s.outside {
         s.app.world_mut().entity_mut(anchor).insert(to_grid(out_at(x)));
     }

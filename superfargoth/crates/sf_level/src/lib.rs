@@ -427,7 +427,7 @@ pub struct Object {
     /// Whether it gets a static collider.
     #[serde(default = "yes")]
     pub collide: bool,
-    /// What its static collider is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
+    /// What its collider or its body is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
     #[serde(default)]
     pub surface: Option<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
@@ -467,8 +467,8 @@ impl Object {
     /// What is wrong with `surface`.
     fn surface_problems(&self) -> impl Iterator<Item = &'static str> {
         let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
-        let nowhere = self.surface.is_some() && (!self.collide || self.dynamic.is_some());
-        [(empty, "empty surface"), (nowhere, "a surface needs a static collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+        let nowhere = self.surface.is_some() && !self.collide && self.dynamic.is_none();
+        [(empty, "empty surface"), (nowhere, "a surface needs a collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
     }
 
     /// What is wrong with `held` (its holder: [`Level::problems`]).

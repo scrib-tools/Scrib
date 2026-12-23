@@ -20,6 +20,7 @@ use crate::door::DOOR_OPEN;
 use crate::fire::{BURNING, CHARRED};
 use crate::light::{LIT, LightDef};
 use crate::link::LinkData;
+use crate::motion::{Motion, MotionData};
 use crate::outcome::OutcomeData;
 
 /// Record kind of a def layer ([`DefData`]).
@@ -153,6 +154,8 @@ pub struct DefData {
     /// The object's `sf.interact.prop_class` (object use, OU3): what its uses and grips are. Not part of the
     /// def: a layer with only this keeps the code default.
     pub prop_class: Option<String>,
+    /// How the object moves with its states ([`crate::motion`]). Not part of the def, as `prop_class`.
+    pub motions: BTreeMap<String, Option<MotionData>>,
 }
 
 /// What a binding matches: exactly one key (an `sf.interact.outcome` may have none).
@@ -504,6 +507,8 @@ pub struct Layer {
     pub destructible: Option<DestructibleDef>,
     /// The object's prop class record (object use; resolved by the shell, not overlaid on the def).
     pub prop_class: Option<RecordId>,
+    /// (name, motion or removal), in name order; resolved by the shell as `prop_class`.
+    pub motions: Vec<(String, Option<Motion>)>,
 }
 
 /// A validated slotless verb entry.
@@ -687,6 +692,17 @@ pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer,
         let grips = cd.grips.iter().copied().collect();
         Some(CarryDef { grips, class: cd.class.clone(), relocatable: cd.relocatable, pairs_with })
     });
+    let mut motions = Vec::new();
+    for (name, motion) in &data.motions {
+        let field = format!("motions.{name}");
+        if !c.key(&field, name) {
+            continue;
+        }
+        match motion {
+            None => motions.push((name.clone(), None)),
+            Some(m) => motions.extend(crate::motion::compile(&mut c, &field, m).map(|m| (name.clone(), Some(m)))),
+        }
+    }
     let layer = Layer {
         replace: data.replace,
         material,
@@ -696,6 +712,7 @@ pub fn compile(record: &RecordId, data: &DefData, vocab: &Vocabulary) -> (Layer,
         carry,
         destructible: data.destructible.clone(),
         prop_class: data.prop_class.as_deref().map(RecordId::new),
+        motions,
     };
     (layer, c.issues)
 }

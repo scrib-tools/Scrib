@@ -83,8 +83,8 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Kind: test scene `level-touch-lab`, noon, clear, sound on; the player starts in front of the row, west to east: rusty lever, button, bell, supply crate, basin, cookpot, shrine, lever, gate. Proof in `last.log`: `level touch-lab: ... 10 to aim at`, nine `level interaction point ...: touch/... indexed`, and no `sf.interact.outcome touch/` or `interact: link touch/` warning.
 - Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests` (the shipped level, records and texts, the game's focus ray and prompt, taps of both keys, then the bag, the pools, the messages and the sounds asked for; the gate's body and mesh after the lever, and after a load).
 - Do: aim at the basin and press the second key (`Q`) with an empty bag; `E` on the supply crate; `Q` on the basin again; `E` on the cookpot; run until tired, then `E` on the basin; `E` twice on the shrine; `E` on the bell, wait until it is still, then `E` on the button; `E` on the lever, watch the gate, `E` again; `E` on the rusty lever. Saving `base/records/touch.ron` in a dev build changes them while it runs.
-- Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: the gate opens and closes, the bell rings?
-- Known, not part of this check: grey shapes, the hand (IN-GESTURE); the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; levers and button are blocks that do not move themselves; the gate can also be opened by hand, and the lever does not follow it then.
+- Ask (yes/no): (1) Does each object show its name and what you can do with it when you aim at it? (2) Is it clear after each use what happened (message, sound, items in the bag)? (3) Is it clear why a use was refused (no bottle, no ingredients, praying twice, the rusty lever)? (4) Do the lever and the button do what you expect: they and the bell move, the gate follows its lever and the lever its gate?
+- Known, not part of this check: grey shapes, the hand (IN-GESTURE); the sounds are Morrowind's own item sounds as stand-ins; the bell offers nothing for the 4 s it rings; the crate never runs out; the bell swings without a clapper. Moving parts: switch and time on the panel (Insert).
 - Status: awaiting owner (2026-12-22; never run in the game).
 
 ### IN-GESTURE: The hand goes to what the player uses (`owner_launch.sh scene level-touch-lab`; IN49)
@@ -96,12 +96,12 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status: awaiting owner (2026-12-23; never run in the game).
 
 ### IN-LADDER: The player climbs a ladder (`owner_launch.sh scene level-touch-lab`; IN43)
-- Kind: test scene `level-touch-lab`; the ladder (yellow, orange posts) stands behind the row, north of the basin, against a dark platform 3.2 m high.
-- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_ladder_is_climbed_up_and_down_and_let_go` (the shipped level and records, the prompt at the foot and from the top, a tap, forward, back, a jump).
-- Do: `E` at the foot, forward to the top; look down at the ladder's upper edge, `E`, back to the ground; again, and jump halfway.
-- Ask (yes/no): (1) Do you get on, up and down without a fight with the controls? (2) Is the speed right, up and down? (3) Do you fall when you jump off halfway?
-- Known, not part of this check: no climbing animation, the body slides up in its standing pose; a drawn weapon stays drawn.
-- Status: awaiting owner (2026-12-22; never run in the game).
+- Kind: test scene `level-touch-lab`; the ladder (yellow, orange posts) stands behind the row, north of the basin, against a dark platform 3.2 m high. Before: a `bevyrrowind bake` (new clips `traverse.ladder.up`, `.down`, `.idle`); without it the body slides up standing and one `ladder:` warning says so.
+- Reachable (headless): `mw_exterior_bevy` `level::touch_lab_tests::the_ladder_is_climbed_up_and_down_and_let_go` (the shipped level and records, the prompt at the foot and from the top, a tap, forward, back, a jump, the weapon asked away); `mw_player_bevy` `ladder_climb` (the climb follows the metres, F, a death).
+- Do: draw the weapon (`F`), `E` at the foot, stop halfway, forward to the top; look down at the ladder's upper edge, `E`, back to the ground; again, and jump halfway.
+- Ask (yes/no): (1) Do you get on, up and down without a fight with the controls? (2) Is the speed right, up and down? (3) Does the body climb (moves with you, still when you stop), with the weapon away? (4) Do you fall when you jump off halfway?
+- Known, not part of this check: hands do not meet the rungs exactly; no clip for getting on and off; stopped halfway the pose is frozen.
+- Status: awaiting owner (2026-12-23; never run in the game).
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
 - Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.

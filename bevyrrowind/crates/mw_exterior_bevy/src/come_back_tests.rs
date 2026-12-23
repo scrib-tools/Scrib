@@ -18,7 +18,7 @@ use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_rpg::NoSheets;
 use mw_rpg_bevy::chargen::PlayerIdentity;
 use mw_rpg_bevy::created::{CreatedRecords, get_or_create};
-use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg};
+use mw_rpg_bevy::dialogue::{GlobalScripts, RegionCell, Rpg, restore_greetings};
 use mw_rpg_bevy::effects::test_records;
 use mw_walkers_bevy::follow_ends::FollowEnds;
 use mw_walkers_bevy::script_ai::{AiPackageKind, AiRun, AiRuns};
@@ -220,6 +220,9 @@ pub(crate) fn play(app: &mut App) {
         assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");
         rpg.services.purses.insert(MILLER, Purse { gold: 137, last_restock: sf_rpg::GameTime { day: 2, minute: 615 } });
     });
+
+    // `mw/greetings`: a script sent the miller to talk to the player.
+    restore_greetings(w, vec![MILLER]);
 
     // `sf/overlay`: one thing taken, one moved, one with a state of its own.
     {

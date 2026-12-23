@@ -455,6 +455,8 @@ mod tests {
         let rules = openmw_rules(&t, &MwGmst::vanilla());
         let mut app = App::new();
         add_ui_router(&mut app);
+        // The tests count the fixed ticks by hand: on the wall clock a slow frame would run one more.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::ZERO));
         app.add_plugins(SfStatsPlugin)
             .add_message::<ServiceEventMessage>()
             .add_message::<crate::dialogue::SaleVetoed>()
