@@ -22,6 +22,7 @@ bevy_mesh.workspace = true
 bevy_pbr.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+bevy_ui.workspace = true
 bevy_window = { workspace = true, features = ["std"] }
 # What the body does (hit, down, falling, in the water, a weapon drawn).
 sf_action.workspace = true

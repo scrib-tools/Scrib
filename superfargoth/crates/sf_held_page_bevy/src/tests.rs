@@ -47,6 +47,11 @@ const SCREENS: &str = r#"
 kind = "ui.screen"
 id = "slate-screen"
 value = { layer = "Menu", implementation = { Template = "slate" } }
+
+[[define]]
+kind = "ui.screen"
+id = "question"
+value = { layer = "Modal", implementation = { Template = "question" } }
 "#;
 
 #[derive(Resource)]
@@ -367,6 +372,54 @@ fn the_settings_follow_their_tunables() {
     tunables.set_noted(id, sf_tunables_bevy::Value::Float(0.5), sf_tunables_bevy::SetBy::Console, None).unwrap();
     run.frames(2);
     assert!((run.app.world().resource::<HeldPageSettings>().min_page_luminance - 0.5).abs() < 1e-6);
+}
+
+/// A thing carried runs no use (the player's): the hands are full all the same, and it is left alone.
+#[test]
+fn hands_that_carry_something_take_no_page() {
+    let mut run = app();
+    let cup = run.app.world_mut().spawn_empty().id();
+    run.app.world_mut().entity_mut(run.holder).insert((HeldProp { prop: cup, class: None, gates: default() }, HeldAttach(None)));
+    assert!(run.take().is_none());
+    run.frames(5);
+    assert_eq!(run.app.world().get::<HeldAttach>(run.holder), Some(&HeldAttach(None)), "the cup stays where its carrier has it");
+    run.app.world_mut().entity_mut(run.holder).remove::<HeldProp>();
+    assert!(run.take().is_some(), "put down");
+}
+
+/// What is before the page on the window has the mouse: a box that asks something, and a tool's panel where it is.
+#[test]
+fn the_mouse_is_the_windows_where_something_is_before_the_page() {
+    let mut run = app();
+    run.take().unwrap();
+    run.frames(60);
+    let at = Vec2::new(300.0, 130.0);
+    let is_on_page = |run: &Run| run.app.world().resource::<PagePointer>().at().is_some();
+    let ask = |run: &mut Run, open: bool| {
+        run.app.world_mut().resource_scope(|world, registry: Mut<UiRegistryRes>| {
+            let stack = &mut world.resource_mut::<ScreenStackRes>().0;
+            if open { stack.push(&registry.0, "question").map(|_| ()).unwrap() } else { assert!(stack.close("question")) }
+        });
+    };
+    ask(&mut run, true);
+    run.click(at);
+    assert!(!is_on_page(&run) && run.sheet().is_some(), "the page stays in the hands under the box");
+    assert_eq!(run.app.world().resource::<Pressed>().0, 0);
+    ask(&mut run, false);
+    run.click(at);
+    assert!(is_on_page(&run));
+    assert_eq!(run.app.world().resource::<Pressed>().0, 1);
+
+    let node = Node { position_type: PositionType::Absolute, width: px(400), height: px(200), ..default() };
+    let panel = run.app.world_mut().spawn((node, CoversPages)).id();
+    run.frames(2);
+    run.click(at);
+    assert_eq!((is_on_page(&run), run.app.world().resource::<Pressed>().0), (false, 1), "on the panel");
+    run.click(Vec2::new(450.0, 300.0));
+    assert_eq!((is_on_page(&run), run.app.world().resource::<Pressed>().0), (true, 2), "beside it");
+    run.app.world_mut().despawn(panel);
+    run.click(at);
+    assert_eq!(run.app.world().resource::<Pressed>().0, 3);
 }
 
 /// Something else is in the hands: no page, and that use goes on.

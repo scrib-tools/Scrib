@@ -14,7 +14,7 @@ use sf_held_page_bevy::{HeldPagePlugin, HeldPageSystems, HolderStruck, PageInHan
 use sf_interaction_bevy::{ActiveUse, HolderBones, ObjectUser, UseClock};
 use sf_physics_bevy::HeldAttach;
 
-pub use sf_held_page_bevy::TUNABLES;
+pub use sf_held_page_bevy::{CoversPages, TUNABLES};
 
 /// On a body whose [`HeldHost`] a page brought.
 #[derive(Component)]
