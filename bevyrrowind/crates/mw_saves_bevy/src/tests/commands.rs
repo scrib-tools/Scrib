@@ -156,7 +156,7 @@ fn what_waits_for_the_tick_when_a_save_is_made_is_in_it() {
     stand_still(&mut app);
     let might = EffectEntry { effect: EffectKey::new("FortifyAttribute"), arg: Some(ArgRef::Stat("strength".into())), range: Range::OnSelf, area: 0.0, duration: 60.0, magnitude: (10.0, 10.0) };
     let drink = EffectOp::Inflict {
-        source: SourceRef { record: RecordId::new(test_records::FORTIFY_STRENGTH_POTION), item: None },
+        source: SourceRef { record: RecordId::new(FORTIFY_STRENGTH_POTION), item: None },
         class: SourceClass::Consumable,
         caster: None,
         entries: std::iter::once(might).collect(),
