@@ -231,8 +231,7 @@ overrides are saved; the rebinding sample offers swap on duplicates).
 - **Text size, as built 2026-12-23** (decided by the agents, owner to confirm): `ui.size.text` (0.75 to 1.5 in quarters, a slider in
   percent, Options > Interface > Text size) goes on every text in one pass (`sf_ui_bevy/src/text_size.rs`), whoever wrote its
   font and in whatever unit. It is lent after the sheets and taken back in `First`, so code and sheets only see a text's own
-  size; no widget multiplies by itself. `RemSize` follows, for boxes that hold text (none is in `rem` yet, so text can be cut at
-  125 % and 150 %). At 1 nothing is written. The interface scale (`UiScale`) is a separate option, not built.
+  size; no widget multiplies by itself. `RemSize` follows, for boxes that hold text. At 1 nothing is written. The interface scale (`UiScale`) is a separate option, not built.
 - **Boxes for text, as built 2026-12-23**: lengths of windows, columns and message boxes are `widgets::text_px` (rem), exact at 100 %. The clip test
   (`sf_ui_screens/src/tests_sizes.rs`, table `demo::sizes`, check `demo::clip`) runs every screen at 75, 100, 125 and 150 % on 1920x1080 under a
   made-up 20 px sheet. Left on its list: names in the item windows' cells (the tooltip has them whole), the journal's tabs, filters and
