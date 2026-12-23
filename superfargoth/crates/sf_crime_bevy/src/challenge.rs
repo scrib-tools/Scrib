@@ -229,6 +229,12 @@ pub struct ChallengeSessions {
 }
 
 impl ChallengeSessions {
+    /// Nobody works at a lock.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+
     /// The session open on `object`.
     #[must_use]
     pub fn on(&self, object: PlacementId) -> Option<&Session> {
