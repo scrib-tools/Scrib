@@ -11,7 +11,8 @@
 //!   [`Rpg::service_request`] with the conversation, as `host_dialogue` routes the dialogue's.
 //! - **Events out** ([`trade_events`]): `TradeQuoted`, `TradeRefused`, `TradeDone` and
 //!   `PurseRestocked` feed the view (`TradeView::apply_event`); both panes re-sync and are
-//!   re-priced when the RPG state changes (staging, a settled deal, a script).
+//!   re-priced when the RPG state changes (staging, a settled deal, a script). The columns also follow what the prices
+//!   hang on without it: both sheets' skill, luck, personality and breath ([`BarterTerms`], compared every frame).
 //! - **Vetoes** ([`tell_vetoes`]): the reason's Fluent text (its label with `-` for `.`) shows on the deal bar, and the
 //!   offer stays; a veto that ends the trade (stolen goods back at their owner) shows it as a toast, the bar being gone.
 //! - **Close**: an accepted deal closes the session (`OpenMW` `TradeWindow::onOfferButtonClicked`
@@ -27,6 +28,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
+use mw_rpg::BarterTerms;
 use sf_rpg::service::{ServiceEventKind, ServiceShape, SessionId, TradeRefusal};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::{TradePane, TradeView};
@@ -169,6 +171,7 @@ fn trade_events(
     sheets: DialogueSheets,
     tick: Option<Res<StatTick>>,
     magic: ItemMagic,
+    mut terms: Local<Option<BarterTerms>>,
 ) {
     let tick = tick_of(tick.as_deref());
     let items = magic.over(&*records);
@@ -244,6 +247,19 @@ fn trade_events(
             refresh(&mut screen, *open, &rpg, &items, &slots, &sheets, tick, switched);
         }
     }
+    let now = screens.iter().next().and_then(|(_, open)| rpg.barter_terms_with(open.provider, &sheets));
+    if *terms == now {
+        return;
+    }
+    *terms = now;
+    for (mut screen, open) in &mut screens {
+        let Some(quotes) = rpg.trade_quotes(open.session, &sheets, tick) else { continue };
+        for (pane, prices) in [(TradePane::Provider, quotes.provider), (TradePane::Player, quotes.player)] {
+            if prices.iter().any(|&(stack, price)| screen.view.price(pane, stack) != price) {
+                screen.view.set_prices(pane, prices);
+            }
+        }
+    }
 }
 
 /// Why the provider vetoed the host player's deal, in the player's language (module docs).
@@ -293,7 +309,7 @@ mod tests {
     use sf_ui_screens::{DialogueRequestEvent, DialogueScreen};
 
     use super::super::services::tests::{
-        MERCHANT, PLAYER, SELLER, barter, count, records, stack_of,
+        MERCHANT, PLAYER, SELLER, barter, count, records, stack_of, test_sheets_with,
     };
     use super::super::{add_ui_router, end_closed_talk};
     use super::*;
@@ -302,6 +318,11 @@ mod tests {
     /// An app with the dialogue's and the trade screen's host systems, the player (100 gold, a
     /// spoon) talking to the merchant.
     fn app() -> (App, Entity) {
+        app_with(|_| {})
+    }
+
+    /// [`app`] with what `more` adds before it is finished.
+    fn app_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
         let db = Arc::new(records(None));
         let mut rpg = Rpg::new(db.clone()).unwrap();
         assert!(rpg.add_actor(MERCHANT, &RecordId::new("arrille"), "Balmora"));
@@ -330,6 +351,7 @@ mod tests {
                 (host_dialogue, end_closed_talk, send_service_events).chain(),
             );
         add(&mut app);
+        more(&mut app);
         let screen = app
             .world_mut()
             .spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view)))
@@ -450,6 +472,49 @@ mod tests {
                 .iter()
                 .all(|r| r.blocked.is_none())
         );
+    }
+
+    /// Both price columns follow the sheets while the window is open, though a sheet does not mark `Rpg` as changed; with
+    /// the sheets at rest the view is not written.
+    #[test]
+    fn open_prices_follow_the_sheets_and_rest_with_them() {
+        use mw_game_core::player::HOST_KEY;
+        use sf_stats_bevy::sf_stats::{Inputs, StatOwner};
+        use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
+        #[derive(Resource, Default)]
+        struct Written(u32);
+        let (mut app, dialogue) = app_with(|app| {
+            app.add_plugins(SfStatsPlugin);
+        });
+        let [poor, skilled] = [0.0, 80.0].map(test_sheets_with);
+        let gmst = mw_stats::MwGmst::vanilla();
+        let table = Arc::new(poor.table);
+        let rules = StatRules(Arc::new(mw_stats::openmw_rules(&table, &gmst)));
+        let db = app.world().resource::<ItemRecords>().0.clone();
+        app.insert_resource(StatTableRes(Arc::new(table.table.clone())))
+            .insert_resource(rules)
+            .insert_resource(crate::stats::MwStats { table, gmst, db })
+            .init_resource::<Written>()
+            .add_systems(Last, |q: Query<(), Changed<TradeScreen>>, mut n: ResMut<Written>| n.0 += u32::from(!q.is_empty()));
+        let pc = Inputs { is_player: true, ..Inputs::default() };
+        let player = app.world_mut().spawn(Stats::new(StatOwner::Player(HOST_KEY), poor.player, pc)).id();
+        app.world_mut().spawn(Stats::new(StatOwner::Actor(MERCHANT), poor.npc, Inputs::default()));
+        app.update();
+        let (screen, _) = open_trade(&mut app, dialogue);
+        let prices = |app: &mut App| {
+            [TradePane::Provider, TradePane::Player].map(|p| rows(view(app, screen), p).iter().map(|r| r.2.unwrap()).sum::<i64>())
+        };
+        let before = prices(&mut app);
+        app.update();
+        app.world_mut().resource_mut::<Written>().0 = 0;
+        for _ in 0..100 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Written>().0, 0, "a hundred frames with nothing changed");
+        app.world_mut().get_mut::<Stats>(player).unwrap().sheet = skilled.player;
+        app.update();
+        let after = prices(&mut app);
+        assert!(after[0] < before[0] && after[1] >= before[1], "a better trader pays less and gets no less: {before:?} {after:?}");
     }
 
     /// A crime host stand-in: the spoon is stolen, from this merchant when `.0`.

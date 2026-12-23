@@ -505,6 +505,11 @@ impl Rpg {
         self.sessions.get(id)
     }
 
+    /// What the prices between the host player and `provider` hang on, now ([`MwTradeHost::barter_terms`]).
+    pub(super) fn barter_terms_with(&self, provider: ActorKey, sheets: &dyn MwSheets) -> Option<BarterTerms> {
+        View { c: &self.content, s: &self.state, g: &self.script_locals, sheets }.barter_terms(PlayerId::HOST, provider)
+    }
+
     /// What the trade screen shows of open session `id` besides its panes (TR2): the
     /// provider's money and both price columns ([`pane_prices`]: the provider's stock on the
     /// buy side, the player's items on the sell side), quoted with `sheets` at tick `tick`.
@@ -1945,9 +1950,9 @@ pub(super) mod tests {
 
     /// The host player's and the merchant's sheets: Personality 50 for both.
     pub(crate) struct TestSheets {
-        table: MwTable,
-        player: Sheet,
-        npc: Sheet,
+        pub(crate) table: MwTable,
+        pub(crate) player: Sheet,
+        pub(crate) npc: Sheet,
     }
 
     impl MwSheets for TestSheets {
@@ -1969,7 +1974,7 @@ pub(super) mod tests {
     }
 
     /// [`test_sheets`] with the player's base Mercantile at `mercantile`.
-    fn test_sheets_with(mercantile: f32) -> TestSheets {
+    pub(crate) fn test_sheets_with(mercantile: f32) -> TestSheets {
         let table = MwTable::with_skills(std::array::from_fn(|_| SkillInfo {
             governing: 0,
             specialization: 0,
