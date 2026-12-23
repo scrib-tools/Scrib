@@ -19,13 +19,29 @@ pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
     explicit.or_else(mw_bake::default_cache_root).ok_or_else(|| "no local data directory; pass --cache".into())
 }
 
-/// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`).
+/// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`). `full`: look at every
+/// product even when nothing changed since the last finished bake ([`mw_bake::finish`]).
 #[allow(clippy::too_many_lines)]
-pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables) -> Result {
+pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tunables::Tunables, full: bool) -> Result {
     let started = Instant::now();
     let root = cache_root(cache)?;
     let (vfs, content, fingerprint, textures) = crate::mods::load_content(install, false)?;
     let loaded = started.elapsed();
+    let store = Store::open(&root)?;
+    let profile = mw_bake::profile_name(install);
+    // The user's animation libraries (animation-sources.md): optional, BYO. The slot manifest comes
+    // through the VFS (MQ21: a mod or loose `animation/sources.ron` replaces the shipped one). A
+    // missing library folder the last bake used fails here, before anything is written (BG-178).
+    let anim_sources = mw_bake::sources::AnimSources::local_from_vfs(&vfs)?;
+    anim_sources.check_folder(&store.load_manifest(&profile)?)?;
+    let stamp = mw_bake::finish::executable().and_then(|exe| mw_bake::finish::stamp(install, sf_bake::Digest(fingerprint), exe, tunables, &anim_sources));
+    let mut finishing = mw_bake::finish::Finishing::new(&store, &profile, stamp);
+    // The ragdoll table is printed by a full look only.
+    let full = full || std::env::var_os("BEVYRROWIND_RAGDOLL_REPORT").is_some();
+    if let Some(said) = finishing.nothing_to_do(full, || started.elapsed())? {
+        println!("{said}");
+        return Ok(());
+    }
     let mut models = mw_bake::referenced_models(&content.db);
     // Mesh fields no importer handles (vanilla has "Add World Art").
     let importers = mw_bake::importers();
@@ -36,8 +52,6 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     }
     let paths: Vec<String> = models.keys().cloned().collect();
 
-    let store = Store::open(&root)?;
-    let profile = mw_bake::profile_name(install);
     println!("baking {} models and the exterior for profile {profile} into {}", paths.len(), root.display());
     // Texture sources (textures-adapter.md §8): which VFS sources read with a non-default profile.
     for (source, pack) in textures.assigned() {
@@ -54,11 +68,6 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     let (layer_normals, layer_arms) = layers.companion_counts();
     let layer_count = layers.len();
     let extra: Vec<_> = world::source_tile_fingerprints(&terrain).into_iter().chain(layers.fingerprints()).collect();
-    // The user's animation libraries (animation-sources.md): optional, BYO. The slot manifest comes
-    // through the VFS (MQ21: a mod or loose `animation/sources.ron` replaces the shipped one). A
-    // missing library folder the last bake used fails here, before anything is written (BG-178).
-    let anim_sources = mw_bake::sources::AnimSources::local_from_vfs(&vfs)?;
-    anim_sources.check_folder(&store.load_manifest(&profile)?)?;
     let anim_sources = Arc::new(anim_sources);
     let inputs = Arc::new(
         VfsInputs::new(vfs.clone(), install, root.join("filehash.memo"))
@@ -111,7 +120,7 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
     // cannot bake is reported, never a failed bake (the game starts without one).
     let mut manifest = baker.manifest();
-    let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None);
+    let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None, &mut finishing.left);
     if let Some(m) = &map {
         manifest.merge(m);
     }
@@ -120,15 +129,34 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     let waters = Instant::now();
     mw_bake::water::register(&mut baker, &db, nav.world.clone());
     let baker = Arc::new(baker);
-    let solids = |ws: &str| sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), |e| eprintln!("what stands in the water, {e}; left out"));
+    let unsolid: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let solids = |ws: &str| {
+        let unsolid = unsolid.clone();
+        sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), move |e| {
+            eprintln!("what stands in the water, {e}; left out");
+            unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
+        })
+    };
     let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
-    sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| match &a.network {
-        Ok(n) => println!(
-            "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
-            n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
-        ),
-        Err(e) => eprintln!("water {id}: no water, {e:?}; the world keeps its own"),
+    sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| {
+        finishing.left.passing.extend(a.trouble.iter().map(|t| format!("water {id}: {t}")));
+        match &a.network {
+            Ok(n) => println!(
+                "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
+                n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
+            ),
+            Err(e) => {
+                eprintln!("water {id}: no water, {e:?}; the world keeps its own");
+                finishing.left.lasting.push(format!("water {id}: no water, {e:?}"));
+            }
+        }
     });
+    // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
+    finishing.left.products(&baker);
+    let refused: Vec<String> = baker.failures().into_iter().filter(|(k, _)| k.step == sf_water::solids::STEP).map(|(k, _)| format!("{}: ", k.subject)).collect();
+    let unsolid = std::mem::take(&mut *unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    finishing.left.passing.extend(unsolid.into_iter().filter(|e| !refused.iter().any(|k| e.starts_with(k))));
+    finishing.left.lasting.extend(textures.warnings.iter().map(|w| format!("texture profile: {w}")));
     // The tiles of solids the solves asked for: the game lays the same ones on its ground.
     manifest.merge(&baker.manifest());
     let save = Instant::now();
@@ -315,11 +343,13 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>, tunables: &sf_tun
     if scripts.errors() > 0 {
         errors.push(format!("{} legacy script products failed to translate or compile", scripts.errors()));
     }
+    // The very last act: from here the next bake may find nothing to do.
+    finishing.end(!errors.is_empty())?;
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ").into()) }
 }
 
 /// Bakes the map layers the records name (every `sf.map.layer`), each in its own style, reading `read` through `manifest` and
-/// writing `write`. Returns the map steps' manifest; prints the report. `pictures`: where to put the assembled images.
+/// writing `write`. Returns the map steps' manifest; prints the report, `left` keeps what did not bake. `pictures`: where to put the assembled images.
 fn map_part(
     db: &Arc<sf_records::RecordDb>,
     read: &Store,
@@ -327,6 +357,7 @@ fn map_part(
     manifest: &sf_bake::Manifest,
     inputs: Arc<dyn sf_bake::Inputs>,
     pictures: Option<&std::path::Path>,
+    left: &mut sf_bake::Leftovers,
 ) -> Option<sf_bake::Manifest> {
     use mw_bake::map::{ProductView, assemble_image, bake_map, write_png};
     let layers: Vec<sf_map::MapLayerId> = db.iter::<sf_map::MapLayer>().map(|(id, _)| sf_map::MapLayerId(id.clone())).collect();
@@ -359,14 +390,18 @@ fn map_part(
                     merged.merge(&r.manifest);
                 }
             }
-            Err(e) => eprintln!("map {}: not baked: {e}", layer.0.as_str()),
+            Err(e) => {
+                eprintln!("map {}: not baked: {e}", layer.0.as_str());
+                left.error(&format!("map {}: not baked", layer.0.as_str()), &e);
+            }
         }
     }
     Some(merged)
 }
 
 /// `bevyrrowind bake --only-map`: the map alone. The profile's store (`cache`) is only read; the map goes into `map_out`
-/// (default: the same store, whose profile manifest then lists the new map products, so the game finds them).
+/// (default: the same store, whose profile manifest then lists the new map products, so the game finds them; another map
+/// ends the last bake's finish, which names its manifest: [`sf_bake::Look::Manifest`]).
 pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Option<PathBuf>, map_png: Option<PathBuf>) -> Result {
     let root = cache_root(cache)?;
     let (vfs, content, _, _) = crate::mods::load_content(install, false)?;
@@ -382,7 +417,7 @@ pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Opti
     // The memo of file hashes goes beside the map products, never over the profile's own.
     let inputs = Arc::new(VfsInputs::new(vfs, install, write_root.join("filehash.memo")).with_records(db.clone()));
     let pictures = map_png.or_else(|| separate.then(|| write_root.join("pictures")));
-    let map = map_part(&db, &read, &write, &manifest, inputs.clone(), pictures.as_deref());
+    let map = map_part(&db, &read, &write, &manifest, inputs.clone(), pictures.as_deref(), &mut sf_bake::Leftovers::default());
     inputs.save()?;
     let Some(map) = map.filter(|m| !m.products.is_empty()) else {
         return Err("no map baked".into());
