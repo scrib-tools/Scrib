@@ -9,8 +9,9 @@
 //!   [`BarkLine`] for a player may open an offer ([`ReplyOffers::offer`] with [`MwFacts`] on the
 //!   host's view); [`ReplyCommand`]s pick (memory, the pack's disposition effect as
 //!   `ModDisposition`, the outcome cue on the bark queue, or `talk.open`); a cut line cancels the
-//!   speaker's offer; [`ReplyOffers::tick`] ends offers that ran out, were walked away from, lost
-//!   their speaker or met an open dialogue window. Every end is a [`ReplyResolved`] message (AI50).
+//!   speaker's offer; before that, [`ReplyOffers::tick`] ends offers that ran out, were walked away from, lost
+//!   their speaker or met an open dialogue window, and those of someone who now fights the player (BG-377: a key on
+//!   that tick answers nothing). Every end is a [`ReplyResolved`] message (AI50).
 //! - **`talk.open`** becomes an [`OpenTalk`] message the `Update` schedule turns into the dialogue
 //!   window, as activating the NPC would.
 //! - **Input.** The keymap actions `quick_replies/reply_1..4` (keyboard `1`-`4`, pad D-pad left,
@@ -18,7 +19,7 @@
 //!   has an offer, above on-foot and below the UI, consuming their inputs (so toggle-view and
 //!   use-secondary on the D-pad pause meanwhile).
 //!
-//! Not yet: interrupts (combat, crime) cancel through `sf_rpg::interrupt` once a game trigger
+//! Not yet: interrupts (a crime, somebody else's fight) cancel through `sf_rpg::interrupt` once a game trigger
 //! calls it (DQ-31c); the Classic preset (no offers) once a rules preset exists. The HUD panel
 //! is fed by `reply_panel.rs` (DQ-39d).
 
@@ -28,6 +29,7 @@ use bevy_enhanced_input::prelude::*;
 use bevy_log::{debug, warn};
 use bevy_time::{Fixed, Time};
 use mw_rpg::MwFacts;
+use sf_ai_bevy::AiHostilities;
 use sf_records::RecordId;
 use sf_rpg::barks::{BarkCut, BarkLine, BarkQueue};
 use sf_rpg::replies::{self as r, PickRejected, ReplyCommand, ReplyEnd, ReplyHost, ReplyOffers, ReplyParams, ReplyResolved, ReplyStep};
@@ -39,6 +41,7 @@ use sf_ui::{ActionDef, ActionRef, Keymap};
 use sf_ui_bevy::{ScreenStackRes, UiKeymap, UiRegistryRes, keymap_bindings};
 
 use super::barks::{BarkWorld, Host, fixed_hz, run_barks};
+use super::in_combat::fights_player;
 use super::walk_away::LeaveRange;
 use super::{ActiveTalk, DialogueSheets, Rpg, View, menu_open, open_dialogue};
 
@@ -116,6 +119,7 @@ pub(crate) fn add_host(app: &mut App) {
 struct Replies<'a> {
     host: &'a Host,
     session: bool,
+    hostilities: Option<&'a AiHostilities>,
 }
 
 impl ReplyHost for Replies<'_> {
@@ -134,6 +138,11 @@ impl ReplyHost for Replies<'_> {
     fn session_open(&self, _player: PlayerId) -> bool {
         self.session
     }
+
+    /// TODO(co-op): per player; the host's player only today.
+    fn hostile(&self, speaker: ActorKey, _player: PlayerId) -> bool {
+        fights_player(self.hostilities, speaker)
+    }
 }
 
 impl Rpg {
@@ -151,7 +160,7 @@ impl Rpg {
         let effects = rules.db.rule(idx).effects.clone();
         let Some(base) = self.content.actors.get(&resolved.speaker).map(|a| a.facts.id.clone()) else { return };
         let ctx = ConversationCtx { player: resolved.player, speaker: resolved.speaker, speaker_base: base, choice: None };
-        self.apply_dialogue_effects(&ctx, &effects, sheets);
+        let _ = self.apply_dialogue_effects(&ctx, &effects, sheets);
     }
 }
 
@@ -185,6 +194,7 @@ fn run_replies(
     (settings, talk_range, fixed, tick): (Res<ReplySettings>, Res<LeaveRange>, Res<Time<Fixed>>, Res<DialogueTick>),
     world: BarkWorld,
     active: Option<Res<ActiveTalk>>,
+    hostilities: Option<Res<AiHostilities>>,
     sheets: DialogueSheets,
     (mut lines, mut cuts, mut picks): (MessageReader<BarkLine>, MessageReader<BarkCut>, MessageReader<ReplyCommand>),
     (mut out, mut open): (MessageWriter<ReplyResolved>, MessageWriter<OpenTalk>),
@@ -205,13 +215,15 @@ fn run_replies(
         return;
     }
     let host = world.host();
-    let replies = Replies { host: &host, session: active.is_some() };
+    let replies = Replies { host: &host, session: active.is_some(), hostilities: hostilities.as_deref() };
     let mut steps = Vec::new();
     {
         let rpg = &*rpg;
         let v = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sheets };
         let rules = &rpg.content.dialogue.rules;
         let facts = MwFacts::new(rules, &v);
+        // First: an offer that ends on this tick takes no answer on it.
+        steps.extend(offers.tick(now, &replies, &rules.db, &facts));
         for line in &lines {
             match offers.offer(line, &replies, &rules.db, &facts, &mem, now) {
                 Ok(opened) => {
@@ -230,7 +242,6 @@ fn run_replies(
                 Err(why) => warn!("quick replies: pick refused: {why:?}"),
             }
         }
-        steps.extend(offers.tick(now, &replies, &rules.db, &facts));
     }
     for step in steps {
         settle(step, &mut rpg, &sheets, &mut queue, &mut open, &mut out);

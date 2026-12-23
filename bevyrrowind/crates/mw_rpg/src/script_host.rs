@@ -56,6 +56,8 @@ pub enum ScriptReport {
     EmptyShowMap { script: String },
     /// The script reads its object's uses, but `missing` does not run yet: the object keeps its default use.
     UseKept { script: String, missing: String },
+    /// `Enable`, `Disable` or `GetDisabled` of a name nothing in the world answers to: nothing done.
+    NamesNothing { script: String, function: String, name: String },
 }
 
 impl fmt::Display for ScriptReport {
@@ -73,6 +75,7 @@ impl fmt::Display for ScriptReport {
             Self::UseKept { script, missing } => {
                 write!(f, "local script {script}: {missing} not implemented yet, so using its object does the default")
             }
+            Self::NamesNothing { script, function, name } => write!(f, "script {script}: {function}: {name} names nothing"),
         }
     }
 }
@@ -165,6 +168,18 @@ impl<'a> ScriptHost<'a> {
                 self.self_target.clone()
             }
         }
+    }
+
+    /// [`Self::bind`] for `Enable`, `Disable` and `GetDisabled`; a name nothing answers to is reported.
+    fn hides(&mut self, target: &AstTarget, function: &str) -> Option<Target> {
+        let bound = self.bind(target, function)?;
+        if let Target::Actor(name) = &bound
+            && self.run.names_nothing(&bound)
+        {
+            let name = name.to_string();
+            self.reports.push(ScriptReport::NamesNothing { script: self.script.clone(), function: function.to_owned(), name });
+        }
+        Some(bound)
     }
 
     /// Where a variable lives, with the speaker's (a bare name nobody resolved) as the self's.
@@ -442,6 +457,25 @@ impl Host for ScriptHost<'_> {
         let bed = matches!(target, AstTarget::Explicit(_)) || self.self_target.is_some();
         self.run.show_rest_menu(bed);
         Some(())
+    }
+
+    fn force_greeting(&mut self, target: &AstTarget) -> Option<()> {
+        if let Some(t) = self.bind(target, "ForceGreeting") {
+            self.run.force_greeting(&t);
+        }
+        Some(())
+    }
+
+    fn set_enabled(&mut self, target: &AstTarget, on: bool) -> Option<()> {
+        if let Some(t) = self.hides(target, if on { "Enable" } else { "Disable" }) {
+            self.run.set_enabled(&t, on);
+        }
+        Some(())
+    }
+
+    /// No self: nothing is hidden.
+    fn disabled(&mut self, target: &AstTarget) -> Option<bool> {
+        Some(self.hides(target, "GetDisabled").is_some_and(|t| self.run.disabled(&t)))
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

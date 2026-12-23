@@ -68,6 +68,8 @@ def stop():
 
 def start(user_data, *args):
     """Starts the dev build on its own user data and waits until it answers."""
+    global _player
+    _player = None  # an entity number of the process before is something else in this one
     os.makedirs(user_data, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     log = ROOT / 'bevyrrowind/target/run_dev.err.log'

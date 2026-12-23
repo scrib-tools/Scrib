@@ -11,6 +11,7 @@ mod items;
 mod job;
 mod menu;
 mod save;
+mod playtest;
 mod start;
 mod talk;
 mod use_objects;
@@ -47,6 +48,15 @@ impl Run {
 
     /// On the main menu, or in the level.
     fn opened(content: Content, folder: Option<&std::path::Path>, menu: bool) -> Self {
+        Self::built(content, folder, menu, |_| {})
+    }
+
+    /// `more` adds to the app before its first frame.
+    fn with(content: Content, more: impl FnOnce(&mut App)) -> Self {
+        Self::built(content, None, false, more)
+    }
+
+    fn built(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         let styles = content.styles();
         let mut game = SamplePlugin::new(content).expect("the files are sound");
@@ -60,6 +70,7 @@ impl Run {
             .add_plugins((AssetPlugin::default(), WindowPlugin::default(), ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
             .add_plugins((game, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));
+        more(&mut app);
         app.finish();
         app.cleanup();
         app.update();

@@ -140,4 +140,22 @@ A chain of links ends after a tunable number of steps.
   tables, called by `teardown.rs`) drops every table and unread message at once; a level's objects are indexed anew with the next
   world. A save loaded in place: `forget_restored` stops saving what still stands, the cells and the level's objects
   (`sf_level_bevy::points::reload`) go out and in again, and the unload's blob says so (`ObjectStatesChanged::unload`).
-- Not built: a delay, a target shut by hand telling its lever, `WorldChange` `Switched`; no link in the real game's data yet.
+- Not built: a delay, `WorldChange` `Switched`; no link in the real game's data yet.
+
+**As built (motion, 2026-12-23).** A used object moves with its states. Core `sf_interaction::motion`, shell
+`sf_interaction_bevy::motion` (`physics`). (decided by the agents, owner to confirm)
+- **Data**: `motions` of an `sf.interact.def`, by name: `"tilt": Some((while: (all: ["thrown"]), turn: Some((axis: (1.0, 0.0, 0.0),
+  degrees: 40.0)), about: (0.0, 0.0, 0.0), in_s: Some(0.3)))`; also `move: Some((x, y, z))` and `swing: Some((axis, degrees, hz,
+  fade_s))`. A field, not a record kind: bindings, layers and patches of the def apply as they are. One bad motion is one issue.
+- **At once** when the object enters the index or its saved state is put back, and after a data rebuild; a swing found so is still.
+- **The body** stays while the object moves, then is put where it stands, once no character is in the way. It pushes and carries
+  nothing; what must do that is a door slot.
+- **Host**: one `Movers` entry per object (drawn entity, its rest, its body). `level::spawn` gives each hook object without a door slot one.
+- **Tunables**: `interact.motion.enabled` (on; no record of the real game has motions), `interact.motion.move_s` (0.35 s, Guess).
+- **Both ways**: `touch/gate_lever` links the gate back to its lever; the chain ends at a verb no longer offered.
+- **Missing for placements of the game's world**: no host fills `Movers` for them. `FurnitureHook` (`mw_interaction_bevy/src/index.rs`)
+  would hang the visuals under a pivot and list it with its body, and ask for `PromoteToEntity` when the first motion starts.
+- **Compared** (opened 2026-12-23): Source `func_button` moves between two poses at a speed and returns after `m_flWait`, or stays at -1
+  (`game/server/buttons.cpp`, source-sdk-2013): the same two poses, the wait is the state's time here. OpenMW plays a clip of the model
+  by a script's `PlayGroup` (`mwscript/animationextensions.cpp`): needs a clip per model. Godot moves such bodies with an
+  `AnimatableBody3D` that pushes (`doc/classes/AnimatableBody3D.xml`): here only doors do.

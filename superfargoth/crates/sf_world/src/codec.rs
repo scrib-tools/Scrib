@@ -22,8 +22,9 @@ use crate::{CellDirectory, Partition, Placement, PlacementClass, PlacementFlags,
 const PAGE_MAGIC: [u8; 4] = *b"SFWP";
 const DIR_MAGIC: [u8; 4] = *b"SFWD";
 pub(crate) const OVERLAY_MAGIC: [u8; 4] = *b"SFWO";
-/// The overlay's own format version: v2 adds the reset deltas (`IN15a`); v1 still loads.
-pub(crate) const OVERLAY_VERSION: u16 = 2;
+/// The overlay's own format version: v2 adds the reset deltas (`IN15a`), v3 the hidden placements (DQ-7); older
+/// ones still load.
+pub(crate) const OVERLAY_VERSION: u16 = 3;
 const VERSION: u16 = 1;
 
 #[derive(Debug, thiserror::Error)]
