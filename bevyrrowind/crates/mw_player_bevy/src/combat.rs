@@ -828,36 +828,38 @@ pub fn fit_blades(
     points: Option<Res<HeldPoints>>,
     data: Res<CombatData>,
     mut fits: ResMut<BladeFits>,
-    held: Query<(Entity, Ref<sf_character_bevy::HeldProps>, Option<&ChildOf>)>,
-    mut combatants: Query<&mut Combatant>,
+    held: Query<Ref<sf_character_bevy::HeldProps>>,
+    mut combatants: Query<(Entity, &mut Combatant, Option<&Children>)>,
 ) {
     let Some(points) = points else { return };
     let BladeFits { fits, worn } = &mut *fits;
     worn.retain(|&e, _| combatants.contains(e));
-    for (entity, props, parent) in &held {
-        let owner = if combatants.contains(entity) { entity } else if let Some(p) = parent.filter(|p| combatants.contains(p.parent())) { p.parent() } else { continue };
-        let Ok(mut c) = combatants.get_mut(owner) else { continue };
-        let moveset = c.fighter.moveset;
-        if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
-            continue;
-        }
-        let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
-        worn.insert(owner, moveset);
-        let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
-        let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
-        let weapon = main.map_or(sheet, |item| {
-            *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
-                let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
-                if let Some(id) = fitted {
-                    info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
-                } else {
-                    info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
-                }
-                w
-            })
-        });
-        if c.fighter.weapon != weapon {
-            c.fighter.weapon = weapon;
+    // The combatants, not the holders: a street holds things, a handful fight.
+    for (owner, mut c, children) in &mut combatants {
+        for holder in std::iter::once(owner).chain(children.into_iter().flat_map(|c| c.iter())) {
+            let Ok(props) = held.get(holder) else { continue };
+            let moveset = c.fighter.moveset;
+            if !props.is_changed() && worn.get(&owner) == Some(&moveset) {
+                continue;
+            }
+            let Some(sheet) = data.movesets.sheets.get(&moveset).map(|s| s.weapon) else { continue };
+            worn.insert(owner, moveset);
+            let items: Vec<sf_character::HeldItem> = props.props.iter().map(|p| p.item.clone()).collect();
+            let main = items.iter().find(|h| h.hand == sf_character::Hand::Main && h.drawn.is_some()).cloned();
+            let weapon = main.map_or(sheet, |item| {
+                *fits.entry((moveset, format!("{}|{}", item.item, item.model))).or_insert_with(|| {
+                    let (w, fitted) = held_blade(sheet, std::slice::from_ref(&item), &*points.0);
+                    if let Some(id) = fitted {
+                        info!("combat: blade of {id} ({}): tip {:.2} m (sheet {:.2} m)", item.model, w.tip(), sheet.tip());
+                    } else {
+                        info!("combat: {} has no blade past the hand; the sheet's ({:.2} m)", item.model, sheet.tip());
+                    }
+                    w
+                })
+            });
+            if c.fighter.weapon != weapon {
+                c.fighter.weapon = weapon;
+            }
         }
     }
 }
