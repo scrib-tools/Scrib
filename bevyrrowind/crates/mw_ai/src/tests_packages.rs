@@ -193,6 +193,11 @@ fn follow_with_and_without_cell() {
     let PackageExtra::FollowUntil(end) = &out.directives[1].extra else { panic!("no end") };
     assert_at(end, &interior("Arrille's Tradehouse"), [1.0, 2.0, 3.0]);
     assert_eq!(out.directives[2].extra, PackageExtra::None);
+    // Told inside a room without a cell named: the point is outside.
+    let inside = PackageCtx { home: Location::new(interior("Arrille's Tradehouse"), home().pos), ..ctx(&r) };
+    let out = directives(&[follow("player", "", [10.0, 20.0, 30.0])], &inside);
+    let PackageExtra::FollowUntil(end) = &out.directives[0].extra else { panic!("no end") };
+    assert_at(end, &exterior(), [10.0, 20.0, 30.0]);
 }
 
 #[test]

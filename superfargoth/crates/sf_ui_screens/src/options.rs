@@ -40,7 +40,7 @@
 //! (0..1 as 0..100 %), `ms` (" ms"), `x` ("1.5x"); `raw` (the default) keeps the plain number,
 //! a 0..1 float slider still reading as a percentage.
 //!
-//! Widgets (`bevy_ui_widgets`): a slider row's bar is a [`Slider`] (drag the thumb or the
+//! Widgets (`bevy_ui_widgets`): a slider row's bar is a [`Slider`](bevy_ui_widgets::Slider) (drag the thumb or the
 //! track, click the track to jump; the value snaps to the row's step grid and goes out as a
 //! `Set` like a step), a toggle row's box a [`Checkbox`]; both follow the model (a step moves
 //! the thumb, a flip checks the box) and carry `InteractionDisabled` on a disabled row.
@@ -68,8 +68,7 @@ use bevy_text::{TextColor, TextLayout};
 use bevy_ui::prelude::*;
 use bevy_ui::Checked;
 use bevy_ui_widgets::{
-    Activate, Checkbox, ScrollArea, Slider, SliderOrientation, SliderRange, SliderStep,
-    SliderThumb, SliderValue, TrackClick, ValueChange,
+    Activate, Checkbox, ScrollArea, SliderRange, SliderStep, SliderValue, ValueChange,
 };
 use sf_ui::records::{SettingApply, SettingDef, SettingKind, ValueFormat};
 use sf_ui::{Condition, Localizer, SettingValue, SettingsStore, UiRegistry};
@@ -83,15 +82,13 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     Question, ScreenColors, StatBar, WindowFrame, button, classes, framed_button, framed_window,
-    label, part, part_as, relabel, role, set_disabled, show, spawn_bar, spawn_button,
+    label, part, part_as, relabel, role, set_disabled, show, spawn_button,
+    spawn_slider, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
 /// Steps of a float slider whose record gives no step.
 pub const DEFAULT_FLOAT_STEPS: f64 = 20.0;
-
-/// The slider thumb's width (px); it travels the track less its width, so it never overhangs.
-const THUMB_WIDTH: f32 = 10.0;
 
 /// The description pane's width (px); its height is the body's (the window's frame).
 const PANE_WIDTH: f32 = 280.0;
@@ -955,7 +952,7 @@ impl OptionsScreen {
     }
 }
 
-/// On a slider row's [`Slider`]: the setting it edits.
+/// On a slider row's [`Slider`](bevy_ui_widgets::Slider): the setting it edits.
 #[derive(Component, Clone, Debug)]
 pub(crate) struct OptionsSlider(String);
 
@@ -988,7 +985,7 @@ struct RowParts {
     value: Entity,
     /// Left, right (sliders and choices; a toggle has its checkbox instead).
     arrows: Option<[Entity; 2]>,
-    /// A slider row's [`Slider`] (also its [`StatBar`]) and thumb.
+    /// A slider row's [`Slider`](bevy_ui_widgets::Slider) (also its [`StatBar`]) and thumb.
     slider: Option<(Entity, Entity)>,
     /// A toggle row's [`Checkbox`].
     checkbox: Option<Entity>,
@@ -1099,12 +1096,12 @@ impl OptionsParts {
         self.row_parts.get(key).and_then(|p| p.arrows)
     }
 
-    /// A slider row's [`Slider`] (`bevy_ui_widgets`).
+    /// A slider row's [`Slider`](bevy_ui_widgets::Slider) (`bevy_ui_widgets`).
     pub fn slider(&self, key: &str) -> Option<Entity> {
         self.row_parts.get(key).and_then(|p| p.slider).map(|(s, _)| s)
     }
 
-    /// A slider row's thumb ([`SliderThumb`]).
+    /// A slider row's thumb ([`SliderThumb`](bevy_ui_widgets::SliderThumb)).
     pub fn thumb(&self, key: &str) -> Option<Entity> {
         self.row_parts.get(key).and_then(|p| p.slider).map(|(_, t)| t)
     }
@@ -1485,7 +1482,10 @@ fn spawn_row(
         ))
         .id();
     let slider = row.fraction().zip(row.slider()).map(|((current, max), widget)| {
-        spawn_slider(commands, controls, &row.key, (current, max), widget, colors)
+        let bar = StatBar { current, max, kind: "setting".into() };
+        let made = spawn_slider(commands, controls, ["sf-options-slider", "sf-options-thumb"], bar, widget, colors);
+        commands.entity(made.0).insert(OptionsSlider(row.key.clone()));
+        made
     });
     let arrows = less.map(|less| {
         let (more, _) = spawn_button(
@@ -1509,76 +1509,6 @@ fn spawn_row(
             checkbox,
         },
     )
-}
-
-/// A slider row's bar as a [`Slider`]: the [`StatBar`] track (its fill shows the value), a
-/// travel node inset by the thumb's width, and the [`SliderThumb`] in it (slider.rs: the
-/// widget measures the thumb and reduces the travel by it). Returns the slider and the thumb.
-fn spawn_slider(
-    commands: &mut Commands,
-    controls: Entity,
-    key: &str,
-    (current, max): (f32, f32),
-    (range, step, value): (SliderRange, SliderStep, SliderValue),
-    colors: &ScreenColors,
-) -> (Entity, Entity) {
-    let slider = spawn_bar(
-        commands,
-        controls,
-        "sf-options-slider",
-        StatBar {
-            current,
-            max,
-            kind: "setting".into(),
-        },
-        colors,
-    );
-    commands.entity(slider).insert((
-        Slider {
-            // Click the track to jump there (the settings-slider norm), then drag on.
-            track_click: TrackClick::Snap,
-            orientation: SliderOrientation::Horizontal,
-        },
-        range,
-        step,
-        value,
-        OptionsSlider(key.to_owned()),
-    ));
-    let travel = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(THUMB_WIDTH),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..Node::default()
-            },
-            ChildOf(slider),
-        ))
-        .id();
-    let thumb = commands
-        .spawn((
-            part("sf-options-thumb"),
-            SliderThumb,
-            Node {
-                position_type: PositionType::Absolute,
-                left: thumb_left(range, value),
-                top: Val::Px(-4.0),
-                width: Val::Px(THUMB_WIDTH),
-                height: Val::Px(18.0),
-                ..Node::default()
-            },
-            BackgroundColor(colors.text),
-            ChildOf(travel),
-        ))
-        .id();
-    (slider, thumb)
-}
-
-/// The thumb's offset in its travel node.
-fn thumb_left(range: SliderRange, value: SliderValue) -> Val {
-    Val::Percent(range.thumb_position(value.0).clamp(0.0, 1.0) * 100.0)
 }
 
 /// The row widgets `sync_options` writes: bars, slider values, thumbs, checkbox states.

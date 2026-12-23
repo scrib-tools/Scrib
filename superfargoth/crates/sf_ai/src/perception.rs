@@ -739,6 +739,15 @@ impl AwarenessMeter {
         })
     }
 
+    /// Forgets `target` outright, a notify about it still on its way included (a fight called off, a flight that
+    /// ended: no search, no reaction is left of it). True if there was anything.
+    pub fn forget(&mut self, target: PerceptTarget) -> bool {
+        let before = self.entries.len() + self.pending.len();
+        self.entries.retain(|e| e.target != target);
+        self.pending.retain(|p| p.notify.about != target);
+        self.entries.len() + self.pending.len() != before
+    }
+
     fn hear(&mut self, cfg: &AwarenessConfig, noise: &HeardNoise, now: PerceptClock) -> StimulusOutcome {
         if !valid(noise.loudness_m) || !valid(noise.distance_m) || !valid_pos(noise.at) {
             return StimulusOutcome::Invalid;

@@ -283,6 +283,7 @@ impl Host<'_> {
             // No sheets in this host: stat functions never write.
             ResultEffect::Stats { .. } => unreachable!("no sheets"),
             ResultEffect::Ai { .. } => unreachable!("no AI package functions in these results"),
+            ResultEffect::Fight { .. } => unreachable!("no fight orders in these results"),
         }
     }
 }

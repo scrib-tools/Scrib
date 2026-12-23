@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Main menu sketch</title>
+<style>
+:root{--ink:#f1e8d2;--quiet:#a99f88;--accent:#c9a45c;--ground:#0f0e0c}
+*{box-sizing:border-box}
+body{margin:0;background:#1c1b19;color:#ddd;font:16px/1.5 Georgia,serif;padding:16px}
+p,.bar{max-width:1100px;margin:0 auto 12px}
+.bar button{font:15px system-ui;padding:6px 12px;margin:0 6px 6px 0;background:#2c2a27;color:#eee;border:1px solid #555;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.screen{container-type:size;position:relative;width:100%;max-width:1100px;aspect-ratio:16/9;margin:0 auto 12px;overflow:hidden;background:var(--ground)}
+.bg{position:absolute;inset:0;background:radial-gradient(90% 80% at 75% 35%,#3a3125 0,#1b1814 55%,#0f0e0c 100%)}
+.screen.mod .bg{background:linear-gradient(#6d86a0,#c7a883 55%,#4b4438 56%,#1d1a16)}
+.scrim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,9,8,.88),rgba(10,9,8,.55) 32%,transparent 60%)}
+.col{position:absolute;left:8.9cqh;bottom:5cqh}
+.e{display:block;position:relative;background:none;border:0;padding:0 0 0 2.4cqh;text-align:left;font:3.7cqh/5.55cqh Georgia,serif;color:var(--quiet);cursor:pointer}
+.e.f{color:var(--ink)}
+.e.f::before{content:"";position:absolute;left:0;top:1cqh;height:3.6cqh;width:.4cqh;background:var(--accent)}
+.d{display:block;font-size:2.6cqh;line-height:3.4cqh;color:var(--quiet);padding-bottom:1.6cqh}
+.pic{position:absolute;right:8.9cqh;bottom:5cqh;width:42cqh;aspect-ratio:16/9;background:linear-gradient(#7d8b93,#59604f 60%,#33352a);border:.2cqh solid #5a4d33}
+.v{position:absolute;right:3cqh;top:3cqh;font-size:2cqh;color:var(--quiet)}
+.hide{display:none}
+</style></head><body>
+<p>A sketch of the layout, not a picture of the game: the font, colours and pictures here are stand-ins. Hover, or use up and down.</p>
+<div class="bar" id="bar"><button data-k="save">A save exists</button><button data-k="mod">A mod's picture is installed</button><button data-k="pic">The save has a picture</button></div>
+<div class="screen" id="s" tabindex="0"><div class="bg"></div><div class="scrim"></div><div class="v">version</div>
+<div class="pic" id="pic"></div><div class="col" id="col"></div></div>
+<p>Continue is first and already chosen when a save exists. Without a save, Continue and Load Game are not there. With no mod picture, the background is drawn from the theme's colours.</p>
+<script>
+const on={save:true,mod:false,pic:true};let at=0;const s=document.getElementById('s');
+function list(){return on.save?['Continue','New Game','Load Game','Options','Quit']:['New Game','Options','Quit']}
+function draw(){const l=list();at=Math.min(at,l.length-1);const c=document.getElementById('col');c.replaceChildren();
+l.forEach((t,i)=>{const b=document.createElement('button');b.tabIndex=-1;b.className='e'+(i===at?' f':'');b.textContent=t;b.onmouseenter=()=>{if(at!==i){at=i;draw()}};
+if(t==='Continue'){const d=document.createElement('span');d.className='d';d.textContent='Harbour gate, day 12, 4 p.m. Played 3 h 20 min';b.append(d)}c.append(b)});
+s.classList.toggle('mod',on.mod);document.getElementById('pic').classList.toggle('hide',!(on.save&&on.pic&&l[at]==='Continue'));
+document.querySelectorAll('#bar button').forEach(b=>b.setAttribute('aria-pressed',on[b.dataset.k]))}
+document.querySelectorAll('#bar button').forEach(b=>b.onclick=()=>{on[b.dataset.k]=!on[b.dataset.k];at=0;draw()});
+addEventListener('keydown',e=>{const n=list().length;if(e.key==='ArrowDown')at=Math.min(at+1,n-1);else if(e.key==='ArrowUp')at=Math.max(at-1,0);else return;e.preventDefault();draw()});
+draw();
+</script></body></html>

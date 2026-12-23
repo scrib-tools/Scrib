@@ -25,6 +25,7 @@ pub mod feel;
 pub mod hud;
 mod fighter;
 mod hitstop;
+pub mod lead;
 pub mod lean;
 pub mod lint;
 pub mod item_use;
@@ -47,7 +48,7 @@ pub mod tokens;
 
 pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};
 pub use feel::{FeelPatch, HIT_FEEL_KIND, FeelTuning, HitFeel, HitFeelDef, HitFeelRowDef, HitFeelTable, Rumble, ThudTuning};
-pub use fighter::{Defense, FightState, Fighter, Offense, Pool, Probe, SwingState, Vitals};
+pub use fighter::{Defense, FightState, Fighter, Offense, Pool, Probe, Reload, SwingState, Vitals};
 pub use hitstop::{HitStop, ticks};
 pub use item_use::{UseKind, UseRun, UseTuning};
 pub use lean::{Lean, LeanDef, leaned};
@@ -67,9 +68,10 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
     &item_use::SPEND_ON_START,
     &lean::ENABLED, &lean::RATE, &lock::VIEW_BACK, &lock::STEP_INSET_M,
+    &lead::LEAD_ITERS, &lead::LEAD_MIN_FRAC, &lead::SETTLE_S, &lead::LOST_HOLD_S, &lead::LOS_EVERY_TICKS, &lead::ALLY_CLEAR_M,
     &lint::LIGHT_S, &lint::HEAVY_S,
     &load::MEDIUM, &load::HEAVY, &load::OVER,
-    &npc::MEMORY_LEN, &npc::REPEAT_MULT, &npc::PUNISH_MULT, &npc::PUNISH_SLOW_MULT, &npc::HABIT_DECAY_S, &npc::HABIT_MIN, &npc::RING_MARGIN_M, &npc::REACH_INSET_M, &npc::DUELIST_STRAFE, &npc::TURN_LIMIT_DEG,
+    &npc::MEMORY_LEN, &npc::REPEAT_MULT, &npc::PUNISH_MULT, &npc::PUNISH_SLOW_MULT, &npc::HABIT_DECAY_S, &npc::HABIT_MIN, &npc::RING_MARGIN_M, &npc::REACH_INSET_M, &npc::HEIGHT_REACH_M, &npc::BAND_MARGIN_M, &npc::DUELIST_STRAFE, &npc::TURN_LIMIT_DEG,
     &npc_react::DELAY_FLOOR_S, &npc_react::DELAY_MAX_S, &npc_react::PARRY_JITTER_MAX_S, &npc_react::PARRY_JITTER_MIN_S, &npc_react::SKILL_DEFAULT, &npc_react::AIM_BASE_DEG, &npc_react::AIM_PER_MPS_DEG, &npc_react::AIM_MAX_DEG,
     &projectile::MAX_LIVE,
     &poise::PER_MV, &poise::REGEN_DELAY, &poise::REGEN_PER_S, &poise::BROKEN_S, &poise::KNOCKDOWN_OVERFLOW,

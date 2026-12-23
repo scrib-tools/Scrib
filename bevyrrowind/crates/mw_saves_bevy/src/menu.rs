@@ -45,7 +45,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use sf_calendar::CalendarView;
 use sf_records::RecordDb;
-use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, delete, list_worlds, newest_first, read_meta};
+use sf_save_bevy::sf_save::{ContainerError, SaveMeta, SaveReason, SlotDir, SlotEntry, delete, list_worlds, newest_first, parse_file_name, read_meta};
 use sf_save_bevy::{LoadError, LoadRequest, LoadSource, PassedOver, VerifyDone, VerifyRequest, SaveConfig, SaveDisplay, SaveDone, SaveGate, SavePictures, SaveRequest, SaveSession, SaveStorage};
 use sf_sky_bevy::{GameClock, GameInstant, SkyConfig};
 use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
@@ -194,11 +194,7 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
     };
     match &e.meta {
         Ok(meta) => {
-            view.title = if meta.location_label.is_empty() {
-                tr(l, "saves-untitled", &[("n", FluentValue::from(e.sequence))])
-            } else {
-                meta.location_label.clone()
-            };
+            view.title = title(l, meta, e.sequence);
             view.subtitle = subtitle(l, cal, meta);
         }
         Err(why) => {
@@ -215,6 +211,19 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
         }
     }
     view
+}
+
+/// A listed save's title: its place, or its number without one.
+fn title(l: Option<&Localizer>, meta: &SaveMeta, n: u64) -> String {
+    if meta.location_label.is_empty() { tr(l, "saves-untitled", &[("n", FluentValue::from(n))]) } else { meta.location_label.clone() }
+}
+
+/// The save at `path` in one line for a menu's Continue, worded as the list words it: place, in-game date, time played.
+pub fn continue_line(l: Option<&Localizer>, cal: Option<&CalendarView>, path: &Path, meta: &SaveMeta) -> String {
+    let cal = cal.unwrap_or_else(|| default_calendar());
+    // The list numbers a save by its file.
+    let n = parse_file_name(path).map_or(meta.sequence, |(n, _)| n);
+    [Some(title(l, meta, n)), Some(default_name(l, cal, meta.game_days)), played(l, meta)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// A save in a sentence: its place and in-game date, or its kind and number when even those do not read.
@@ -265,11 +274,14 @@ pub(crate) fn subtitle(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMet
     if let Some(level) = meta.character_level {
         parts.push(tr(l, "saves-level", &[("level", FluentValue::from(level))]));
     }
-    if meta.play_time_ms > 0 {
-        parts.push(tr(l, "saves-played", &[("time", FluentValue::from(time_played(l, meta.play_time_ms / 1000)))]));
-    }
+    parts.extend(played(l, meta));
     parts.push(tr(l, "saves-stamp", &[("date", FluentValue::from(utc_stamp(meta.wall_clock)))]));
     parts.join(" · ")
+}
+
+/// "Played 1 h 2 min", for a save that counted any.
+fn played(l: Option<&Localizer>, meta: &SaveMeta) -> Option<String> {
+    (meta.play_time_ms > 0).then(|| tr(l, "saves-played", &[("time", FluentValue::from(time_played(l, meta.play_time_ms / 1000)))]))
 }
 
 /// `key` with `args`; the key itself without strings (headless).

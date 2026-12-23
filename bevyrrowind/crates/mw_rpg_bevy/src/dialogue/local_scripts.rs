@@ -943,6 +943,28 @@ mod tests {
         assert_eq!(f64::from(global(app.world().resource::<Rpg>(), "dq_count")), ran);
     }
 
+    /// The hook the followers' door party asks (`mw_walkers_bevy::follow_doors`).
+    #[test]
+    fn an_actors_local_stayoutside_keeps_it_out_live_or_parked() {
+        use bevy_app::App;
+        use mw_walkers_bevy::follow_doors::StaysOutside;
+
+        let mut db = records();
+        let src = db.add_source("mod", &[]);
+        let text = "Begin dq_obj\nshort stayoutside\nset stayoutside to 1\nEnd\n";
+        db.define(src, id("dq_obj"), Script { id: "dq_obj".into(), text: text.into(), ..Default::default() }).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        let mut app = App::new();
+        super::super::global_scripts::add(&mut app, &mut rpg);
+        let ask = |app: &App, placement: u128| (app.world().resource::<StaysOutside>().0)(app.world(), ActorKey(placement));
+        assert!(!ask(&app, placement(NEAR)), "it never ran");
+        tick_at(&mut rpg, &mut app.world_mut().resource_mut::<GlobalScripts>(), RegionCell::Exterior(0, 0));
+        assert!(ask(&app, placement(NEAR)));
+        assert!(!ask(&app, placement(9)), "no script");
+        tick_at(&mut rpg, &mut app.world_mut().resource_mut::<GlobalScripts>(), RegionCell::Exterior(9, 9));
+        assert!(ask(&app, placement(NEAR)), "its locals are parked, not lost");
+    }
+
     #[test]
     fn a_disabled_reference_keeps_running() {
         let (mut rpg, mut scripts) = new_game();

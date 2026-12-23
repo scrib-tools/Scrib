@@ -138,6 +138,119 @@ fn a_theft_a_guard_sees_raises_the_bounty_and_an_unseen_one_does_not() {
     assert!(committed[0].0 == MwOffence::Theft.id() && committed[0].1 > 0, "{committed:?}");
 }
 
+/// The whole way from the take to the words: somebody's goods taken in front of a townsperson, the assessment, the cue, and
+/// the Voice line the dialogue rules find for it. Made-up records; the game's own barks host.
+#[test]
+fn a_seen_theft_cues_the_thief_line_under_the_id_the_dialogue_rules_know() {
+    use bevy_transform::components::{GlobalTransform, Transform};
+    use sf_character_bevy::{Character, CharacterPlacement};
+    use sf_rpg::barks::{BarkCue, BarkLine};
+    use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, Npc};
+
+    #[derive(Resource, Default)]
+    struct Heard(Vec<BarkCue>, Vec<BarkLine>);
+    const SHELF: PlacementId = PlacementId(5);
+    let id = RecordId::new;
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    db.define(src, id("zorp baker"), Npc { id: "zorp baker".into(), ..Npc::default() }).unwrap();
+    db.define(src, id("thief"), Dialogue { id: "thief".into(), dialogue_type: DialogueType2::Voice, ..Dialogue::default() }).unwrap();
+    let mut line = DialogueInfo { id: "z1".into(), text: "My zorps!".into(), ..DialogueInfo::default() };
+    (line.data.speaker_rank, line.data.player_rank) = (-1, -1);
+    let line_id = mw_rpg::response_id("thief", "z1");
+    db.define(src, line_id.clone(), line).unwrap();
+
+    let (mut app, me) = field();
+    let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+    assert!(rpg.add_actor(CITIZEN, &id("zorp baker"), ""));
+    app.insert_resource(rpg).init_resource::<Heard>();
+    mw_rpg_bevy::dialogue::barks::add(&mut app);
+    app.add_systems(FixedUpdate, |mut cues: MessageReader<BarkCue>, mut lines: MessageReader<BarkLine>, mut heard: ResMut<Heard>| {
+        heard.0.extend(cues.read().cloned());
+        heard.1.extend(lines.read().cloned());
+    });
+    app.world_mut().entity_mut(me).insert(GlobalTransform::default());
+    let baker = person(&mut app, CITIZEN, -4.0, false);
+    let at = Transform::from_xyz(0.0, 0.0, -4.0);
+    let placed = CharacterPlacement(PlacementId(CITIZEN.0));
+    app.world_mut().entity_mut(baker).insert((Character::record("npc", id("zorp baker")), placed, at, GlobalTransform::from(at)));
+    let law = sf_crime::ObjectLaw { ownership: sf_crime::Ownership { owner: Owner::Actor(ActorKey(77)), lifted_by: None }, ..Default::default() };
+    app.world_mut().resource_mut::<ObjectLaws>().insert_base(SHELF, law);
+    run(&mut app, 2);
+
+    // Nobody's goods: not a word.
+    let take = |from: u128| ItemsTaken { player: PlayerId::HOST, from: TakenSource::Placement(PlacementId(from)), item: id("zorp"), count: 1 };
+    app.world_mut().write_message(take(6));
+    run(&mut app, 5);
+    assert!(app.world().resource::<Heard>().0.is_empty());
+
+    app.world_mut().write_message(take(SHELF.0));
+    // The queue may put a pick off by a tick on a busy machine.
+    run(&mut app, 30);
+    let Heard(cues, lines) = app.world().resource::<Heard>();
+    assert_eq!(cues.iter().map(|c| (c.speaker, c.concept.as_str())).collect::<Vec<_>>(), [(CITIZEN, mw_crime::BARK_THIEF)]);
+    assert_eq!(mw_rpg::voice_concept("thief"), id(mw_crime::BARK_THIEF));
+    assert_eq!(mw_rpg::voice_concept("intruder"), id(mw_crime::BARK_INTRUDER));
+    assert_eq!(lines.iter().map(|l| (l.speaker, l.line.response.clone())).collect::<Vec<_>>(), [(CITIZEN, line_id)]);
+}
+
+/// `AI37`: two townspeople with full Alarm see the player strike a third. By the record all would attack; the timid one runs, the
+/// one that freezes stands, the bold one fights, and a guard comes whatever its temperament. With flight off all three fight.
+#[test]
+fn a_timid_witness_with_full_alarm_flees_where_a_bold_one_fights() {
+    assert_eq!(full_alarm_witnesses(true), ([true, false, false], [false, true, false]));
+}
+
+#[test]
+fn with_flight_off_every_witness_with_full_alarm_fights() {
+    assert_eq!(full_alarm_witnesses(false), ([true; 3], [false; 3]));
+}
+
+/// Which of a bold, a timid and a frozen witness is hostile, and which runs.
+fn full_alarm_witnesses(flight: bool) -> ([bool; 3], [bool; 3]) {
+    const BOLD: ActorKey = ActorKey(30);
+    const TIMID: ActorKey = ActorKey(40);
+    const FROZEN: ActorKey = ActorKey(50);
+    struct Town([(ActorKey, sf_ai::TemperamentId); 3]);
+    impl sf_ai::RelationOf for Town {
+        fn relation(&self, _: ActorKey, _: &sf_ai::Concern) -> sf_ai::ConcernRelation {
+            sf_ai::ConcernRelation::Stranger
+        }
+
+        fn temperament(&self, observer: ActorKey) -> Option<sf_ai::TemperamentId> {
+            self.0.iter().find(|(k, _)| *k == observer).map(|(_, t)| *t)
+        }
+    }
+    let (mut app, me) = field();
+    // The temperament rules load in the startup schedules this harness does not run.
+    if app.world().resource::<sf_ai_bevy::AiConcernRules>().0.temperaments().id("flee").is_none() {
+        app.update();
+    }
+    let id = |app: &App, name: &str| app.world().resource::<sf_ai_bevy::AiConcernRules>().0.temperaments().id(name).expect("shipped");
+    let town = Town([(BOLD, id(&app, "fight")), (TIMID, id(&app, "flee")), (FROZEN, id(&app, "freeze"))]);
+    app.insert_resource(sf_ai_bevy::AiRelations(Box::new(town)));
+    app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>().enabled = flight;
+    let victim = person(&mut app, CITIZEN, -2.0, false);
+    let people = [BOLD, TIMID, FROZEN].map(|key| {
+        let e = person(&mut app, key, -4.0, false);
+        let nature = mw_walkers_bevy::fight_sight::FightSetting { fight: 60, flee: 0, disposition: 50, npc: true, ignore_height: false };
+        app.world_mut().entity_mut(e).insert((MwPerson { alarm: 100, guard: false }, nature));
+        e
+    });
+    let guard = person(&mut app, GUARD, -5.0, true);
+    run(&mut app, 60);
+    hit(&mut app, victim, me);
+    run(&mut app, 3);
+    let w = app.world();
+    let target = PerceptTarget::Player(PlayerKey(1));
+    let hostile = [BOLD, TIMID, FROZEN].map(|k| w.resource::<AiHostilities>().hostile(k, target));
+    let runs = people.map(|e| w.get::<sf_ai_bevy::AiFlight>(e).is_some_and(|f| f.flees(target)));
+    assert!(w.get::<sf_ai_bevy::AiFlight>(guard).is_none());
+    assert!(w.resource::<CrimePursuits>().chasing(GUARD).is_some(), "the guard comes");
+    (hostile, runs)
+}
+
 #[test]
 fn switched_off_nobody_reacts() {
     let (mut app, me) = field();

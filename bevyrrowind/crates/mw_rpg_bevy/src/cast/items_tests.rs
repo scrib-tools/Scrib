@@ -17,7 +17,7 @@ use sf_combat_bevy::{CastCue, CastMoment};
 use sf_effects_bevy::sf_effects::{CastFailReason, EffectOp};
 use sf_effects_bevy::{EffectCommand, Effects};
 use sf_sky_bevy::GameClock;
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, Loadout, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp};
 use sf_stats_bevy::{StatCommand, StatTableRes};
@@ -36,10 +36,10 @@ use crate::inventory::{ItemRecords, TakeKind, TakeRequest, apply_takes};
 use crate::item_use::UseItemRequest;
 
 /// Fortify Strength 7 on self, 20 charge of 50 a use before the skill.
-const RING: &str = "test_band_used";
+pub(crate) const RING: &str = "test_band_used";
 /// Fortify Strength 9 on self, cast once.
-const SCROLL: &str = "test_scroll";
-const MAX: f32 = 50.0;
+pub(crate) const SCROLL: &str = "test_scroll";
+pub(crate) const MAX: f32 = 50.0;
 
 struct Rig {
     app: App,
@@ -47,10 +47,8 @@ struct Rig {
     hero: Entity,
 }
 
-/// A player with an empty book.
-fn rig(on: bool) -> Rig {
-    let mut db = crate::effects::test_records::spell_db(&[]);
-    let d = Arc::get_mut(&mut db).expect("not shared yet");
+/// [`RING`] and [`SCROLL`] with their magic.
+pub(crate) fn define_items(d: &mut RecordDb) {
     let src = d.add_source("magic items", &[]);
     for (item, enchant_type, strength) in [(RING, EnchantType::CastWhenUsed, 7), (SCROLL, EnchantType::CastOnce, 9)] {
         let ench = format!("{item}_e");
@@ -70,6 +68,34 @@ fn rig(on: bool) -> Rig {
     let data = ClothingData { clothing_type: ClothingType::Ring, ..ClothingData::default() };
     d.define(src, RecordId::new(RING), Clothing { id: RING.into(), enchanting: format!("{RING}_e"), data, ..Clothing::default() }).unwrap();
     d.define(src, RecordId::new(SCROLL), Book { id: SCROLL.into(), enchanting: format!("{SCROLL}_e"), ..Book::default() }).unwrap();
+}
+
+/// The bag's hosts over `db`, with [`define_items`] in it.
+pub(crate) fn add_bag(app: &mut App, db: Arc<RecordDb>) {
+    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db.clone()));
+    crate::created::add(app, db);
+    crate::item_use::add(app);
+    app.insert_resource(sf_world_bevy::WorldOverlay::default());
+}
+
+/// Where the player stands.
+pub(crate) fn stand(app: &mut App) -> Entity {
+    let at = sf_coords::WorldPos::ORIGIN;
+    let stands = sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(at, 0.0), sf_controller::MoverParams::default(), at);
+    app.world_mut().spawn((PlayerBody, stands)).id()
+}
+
+/// Sets `magic.items.enabled`.
+pub(crate) fn switch(app: &mut App, on: bool) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.id("magic.items.enabled").expect("registered");
+    t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
+}
+
+/// A player with an empty book.
+fn rig(on: bool) -> Rig {
+    let mut db = crate::effects::test_records::spell_db(&[]);
+    define_items(Arc::get_mut(&mut db).expect("not shared yet"));
     let mut clock = GameClock::default();
     // Only skipped time passes: the refill is exact.
     clock.paused = true;
@@ -79,17 +105,13 @@ fn rig(on: bool) -> Rig {
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .insert_resource(clock);
     crate::stats::add(&mut app, Some(db.clone()));
-    app.insert_resource(Rpg::new(db.clone()).expect("rpg host")).insert_resource(ItemRecords(db));
-    crate::item_use::add(&mut app);
-    app.insert_resource(sf_world_bevy::WorldOverlay::default());
+    add_bag(&mut app, db);
     app.init_resource::<ActivePlacements>().init_resource::<sf_world_bevy::PlacementSpawners>();
     app.add_message::<TakeRequest>().add_message::<crate::inventory::ItemsTaken>().add_message::<crate::inventory::ContainerOpened>();
     app.add_systems(bevy_app::Update, apply_takes);
     app.update();
     let hero = player(&mut app);
-    let at = sf_coords::WorldPos::ORIGIN;
-    let stands = sf_action_bevy::ActionBody::new(sf_controller::Locomotion::new(at, 0.0), sf_controller::MoverParams::default(), at);
-    let body = app.world_mut().spawn((PlayerBody, stands)).id();
+    let body = stand(&mut app);
     let forget = app.world().get::<Effects>(hero).unwrap().book.known().iter().map(|id| EffectOp::Forget { source: id.clone() }).collect();
     app.world_mut().write_message(EffectCommand::new(HERO, forget));
     let mut rig = Rig { app, body, hero };
@@ -105,9 +127,7 @@ impl Rig {
     }
 
     fn switch(&mut self, on: bool) {
-        let mut t = self.app.world_mut().resource_mut::<Tunables>();
-        let id = t.id("magic.items.enabled").expect("registered");
-        t.set_text(id, if on { "true" } else { "false" }).expect("a switch value");
+        switch(&mut self.app, on);
         self.run();
     }
 
@@ -186,6 +206,60 @@ fn a_chosen_ring_is_worn_cast_spent_refused_and_refilled() {
     assert_eq!((r.charge(ring), r.item()), (Some(left + 6.0), Some(ring)));
     r.wait(24 * 60);
     assert_eq!((r.charge(ring), r.variant()), (None, Some(TagId::of("self"))), "full is no attribute, and it casts again");
+}
+
+/// While playing nothing is skipped: the clock goes on by itself, and each game minute gives its two seconds' worth.
+#[test]
+fn charge_comes_back_minute_by_minute_while_playing() {
+    let mut r = rig(true);
+    let ring = r.give(RING, 1);
+    r.pick(ring);
+    r.cast();
+    let spent = r.charge(ring).expect("spent");
+    let advance = |time: Res<Time<Fixed>>, mut clock: ResMut<GameClock>| clock.advance(time.delta());
+    r.app.add_systems(bevy_app::FixedUpdate, advance.in_set(sf_sky_bevy::SkySystems::Clock));
+    r.app.world_mut().resource_mut::<GameClock>().paused = false;
+    let mut seen = vec![spent];
+    // 10 s of play at 60 ticks a second, and a few ticks for the first minute's start.
+    for _ in 0..610 {
+        r.app.update();
+        let now = r.charge(ring).expect("not full yet");
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+    }
+    assert_eq!(seen.len(), 6, "once a game minute: {seen:?}");
+    for pair in seen.windows(2) {
+        assert!((pair[1] - pair[0] - 0.1).abs() < 1e-3, "2 s at 0.05 a second: {seen:?}");
+    }
+    r.app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
+    for _ in 0..240 {
+        r.app.update();
+    }
+    assert_eq!(r.charge(ring), seen.last().copied(), "nothing while the game is paused");
+}
+
+/// An enchantment made in play: its item is cast, costs its charge, and is gone with the game it was made in.
+#[test]
+fn a_ring_enchanted_in_play_is_cast_and_spent() {
+    let mut r = rig(true);
+    let (base, cost) = (r.strength(), r.cost());
+    let db = r.app.world().resource::<ItemRecords>().0.clone();
+    let mut magic = db.get::<Enchanting>(&RecordId::new(&format!("{RING}_e"))).unwrap().clone();
+    (magic.effects[0].min_magnitude, magic.effects[0].max_magnitude) = (13, 13);
+    let ench = crate::created::get_or_create(r.app.world_mut(), "ENCH", "enchantment", &magic).unwrap();
+    let item = Clothing { enchanting: ench.as_str().into(), ..db.get::<Clothing>(&RecordId::new(RING)).unwrap().clone() };
+    let item = crate::created::get_or_create(r.app.world_mut(), "CLOT", "ring", &item).unwrap();
+    let ring = r.give(item.as_str(), 1);
+    r.pick(ring);
+    assert!(r.bag().is_equipped(ring), "choosing puts it on");
+    r.cast();
+    assert_eq!((r.strength(), r.charge(ring)), (base + 13.0, Some(MAX - cost)));
+    r.wait(24 * 60);
+    assert_eq!(r.charge(ring), None, "it refills");
+    crate::created::replace(r.app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+    r.run();
+    assert_eq!((r.item(), r.variant()), (None, None), "another game's records");
 }
 
 #[test]

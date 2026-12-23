@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_time::Time;
@@ -158,6 +159,13 @@ impl EffectCommand {
     pub fn new(target: ActorRef, ops: Vec<EffectOp>) -> Self {
         Self { target, ops }
     }
+
+    /// The commands no fixed tick has run yet, in write order (it stands while a screen is open): a save keeps them.
+    #[must_use]
+    pub fn waiting(world: &World) -> Vec<Self> {
+        let (Some(read), Some(all)) = (world.get_resource::<EffectCommandsRead>(), world.get_resource::<Messages<Self>>()) else { return Vec::new() };
+        read.0.clone().read(all).cloned().collect()
+    }
 }
 
 /// An effect event, published in [`EffectSystems::Out`].
@@ -193,6 +201,10 @@ impl EffectIndex {
     }
 }
 
+/// How far the fixed tick has read the [`EffectCommand`]s.
+#[derive(Resource, Default)]
+struct EffectCommandsRead(MessageCursor<EffectCommand>);
+
 /// The effect sets in `FixedUpdate` (see the crate docs).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectSystems {
@@ -221,6 +233,7 @@ impl Plugin for SfEffectsPlugin {
             .init_resource::<EffectClock>()
             .init_resource::<EffectIndex>()
             .init_resource::<PendingEffectOut>()
+            .init_resource::<EffectCommandsRead>()
             .add_message::<EffectCommand>()
             .add_message::<EffectMessage>()
             .add_message::<EffectRequestMessage>()
@@ -318,16 +331,17 @@ fn run_commands(
     tables: Tables,
     index: Res<EffectIndex>,
     mut ids: ResMut<EffectIds>,
-    mut commands: MessageReader<EffectCommand>,
+    commands: Res<Messages<EffectCommand>>,
+    mut read: ResMut<EffectCommandsRead>,
     mut effects: Query<(&mut Effects, Option<&Stats>)>,
     mut pending: ResMut<PendingEffectOut>,
 ) {
     let (Some(defs), Some(stats)) = (&tables.defs, &tables.stats) else {
-        commands.clear();
+        read.0.clear(&commands);
         return;
     };
     let (tick, dt) = (tables.tick.0, tables.time.delta_secs());
-    for c in commands.read() {
+    for c in read.0.read(&commands) {
         let Some((mut fx, sheet)) = index.get(c.target).and_then(|e| effects.get_mut(e).ok())
         else {
             warn!(

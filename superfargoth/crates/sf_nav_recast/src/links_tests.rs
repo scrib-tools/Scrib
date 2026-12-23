@@ -193,6 +193,39 @@ fn a_query_pays_for_links_by_kind_and_for_single_ones() {
 }
 
 #[test]
+fn a_mover_crosses_only_what_its_limits_reach() {
+    use sf_nav::LinkLimits;
+    let all = LinkLimits { mantle_m: 9.0, drop_m: 9.0, jump_m: 9.0, vault: true };
+    let crosses = |s: &Soup, kind: Kind, (from, to): (Location, Location), limits: LinkLimits| {
+        let b = load_row(s, &only(kind), 1);
+        let mut f = filter().with_links();
+        f.links.limits = Some(limits);
+        assert!(!f.links.is_free());
+        let r = b.find_path_now(PathQuery::new(H, from, Goal::Point(to), f)).unwrap();
+        let link = r.polys.iter().find_map(|&p| b.poly_link(p));
+        assert_eq!(link.is_some(), r.status == PathStatus::Complete);
+        link
+    };
+    let (low, high) = (loc(1.0, 0.0, 4.0), loc(7.0, 1.0, 4.0));
+    let (up, down) = ((low.clone(), high.clone()), (high, low));
+    let over = (loc(1.0, 0.0, 4.0), loc(7.0, 0.0, 4.0));
+    // A ledge 1 m up and down, a gap whose link is measured first.
+    let leap = crosses(&gap(1.0), Kind::Jump, over.clone(), all).expect("a jump");
+    let leap = (leap.b.x - leap.a.x).hypot(leap.b.z - leap.a.z);
+    assert!(leap > 1.0, "{leap}");
+    for (reach, ok) in [(-0.01, false), (0.01, true)] {
+        let l = LinkLimits { mantle_m: 1.0 + reach, ..LinkLimits::NONE };
+        assert_eq!(crosses(&ledge(1.0), Kind::Mantle, up.clone(), l).is_some(), ok, "mantle {reach}");
+        let l = LinkLimits { drop_m: 1.0 + reach, ..LinkLimits::NONE };
+        assert_eq!(crosses(&ledge(1.0), Kind::Drop, down.clone(), l).is_some(), ok, "drop {reach}");
+        let l = LinkLimits { jump_m: leap + reach, ..LinkLimits::NONE };
+        assert_eq!(crosses(&gap(1.0), Kind::Jump, over.clone(), l).is_some(), ok, "jump {reach}");
+        let l = LinkLimits { vault: ok, ..LinkLimits::NONE };
+        assert_eq!(crosses(&wall(1.0, 0.3), Kind::Vault, over.clone(), l).is_some(), ok, "vault {ok}");
+    }
+}
+
+#[test]
 fn vault_limits_hold_to_a_centimetre_or_two() {
     let c = only(Kind::Vault);
     for (h, depth, vaults) in [

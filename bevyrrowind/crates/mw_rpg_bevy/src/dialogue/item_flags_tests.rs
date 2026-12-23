@@ -9,16 +9,19 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
+use mw_rpg::MwSlot;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, PlayerId, StackId};
 use tes3::esp::{
-    Book, Clothing, ClothingType, Dialogue, DialogueInfo, DialogueType2, GlobalValue, GlobalVariable, MiscItem, Script,
+    Book, Clothing, ClothingType, Dialogue, DialogueInfo, DialogueType2, GlobalValue, GlobalVariable, MiscItem, Script, Weapon,
+    WeaponType,
 };
 
 use super::{GlobalScripts, Rpg, global_scripts, id};
 use crate::inventory::ItemRecords;
 use crate::item_use::{self, UseItemRequest};
 use crate::reading::ReadOpen;
+use crate::wear::Piece;
 
 /// A note's: it asks for `PCSkipEquip`, as a book's use sets that one.
 const NOTE: &str = "Begin zq_note_s
@@ -94,6 +97,9 @@ fn records() -> RecordDb {
         robe.data.clothing_type = ClothingType::Robe;
         db.define(src, id(coat), robe).unwrap();
     }
+    let mut blade = Weapon { id: "zq_blade".into(), script: "zq_hood_s".into(), ..Default::default() };
+    (blade.data.weapon_type, blade.data.health) = (WeaponType::LongBladeOneHand, 10);
+    db.define(src, id("zq_blade"), blade).unwrap();
     let dial = Dialogue { id: "zq_job".into(), dialogue_type: DialogueType2::Journal, ..Default::default() };
     let mut info = DialogueInfo { id: "zq_job10".into(), text: "The note asks me to come.".into(), ..Default::default() };
     info.data.disposition = 10;
@@ -205,6 +211,21 @@ fn a_thing_taken_off_or_replaced_clears_its_flag() {
     let coat = give(&mut app, "zq_coat");
     use_it(&mut app, coat);
     assert_eq!((worn(&app), count(&app, "zq_flag"), count(&app, "zq_equips")), (vec![coat], 0.0, 1.0), "it made room");
+}
+
+/// The last point of a weapon in a fight or on a door (`wear.rs`): it comes off by itself.
+#[test]
+fn a_thing_that_breaks_clears_its_flag() {
+    let mut app = app();
+    let blade = give(&mut app, "zq_blade");
+    use_it(&mut app, blade);
+    assert_eq!((worn(&app), count(&app, "zq_flag")), (vec![blade], 1.0));
+    let db = app.world().resource::<ItemRecords>().0.clone();
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    let piece = Piece::at(&rpg.state.pc, &db, MwSlot::CarriedRight).expect("in the hand");
+    assert!(piece.wear(&mut rpg, 10).is_some(), "it broke");
+    run(&mut app);
+    assert_eq!((worn(&app), count(&app, "zq_flag")), (vec![], 0.0));
 }
 
 #[test]

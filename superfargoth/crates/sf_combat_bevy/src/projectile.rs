@@ -3,7 +3,7 @@
 //! - **In**: [`LaunchProjectile`]; [`ClearProjectiles`] ends every flight, launches of the same tick included (the host
 //!   sends it for another place or a load).
 //! - **Tick**, after [`CombatSystems::Step`]: [`CombatSystems::Launch`] takes the messages, [`CombatSystems::Targets`]
-//!   is the host's (what else can be hit, [`ProjectileTargets`]; it runs only while something flies),
+//!   is the host's (what else can be hit, [`ProjectileTargets`]; it runs only while something flies or a [`crate::shot_line`] is due),
 //!   [`CombatSystems::Delivery`] steps every flight against the bodies and the ground probe `G`.
 //! - **Targets**: every [`ActionBody`] but the dead and those the host lists in `skip`, and the host's `extra` bodies
 //!   (characters outside the action layer). An entity that is both is one target, its action body.
@@ -24,12 +24,14 @@ use bevy_ecs::prelude::*;
 use sf_action::{CharacterId, HitMask, TICK_HZ};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::area::{self, Reach};
+use sf_combat::lead::{ALLY_CLEAR_M, LOS_EVERY_TICKS};
 use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target};
 use sf_combat::HurtShape;
 use sf_controller::{GroundProbe, ProbeQuery, TickPose};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::shot_line::{self, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant};
 
 /// Puts a projectile in the air on this tick's [`CombatSystems::Launch`]; its token comes from [`ProjectileTokens`].
@@ -143,15 +145,25 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
             .init_resource::<ProjectileTokens>()
             .init_resource::<ProjectileSettings>()
             .init_resource::<ProjectileTargets>()
+            .init_resource::<ShotLineSettings>()
             .add_message::<LaunchProjectile>()
             .add_message::<ClearProjectiles>()
             .add_message::<ProjectileSpawned>()
             .add_message::<ProjectileEnded>()
             .configure_sets(FixedUpdate, (CombatSystems::Step, CombatSystems::Launch, CombatSystems::Targets, CombatSystems::Delivery, CombatSystems::Apply).chain())
-            .configure_sets(FixedUpdate, CombatSystems::Targets.run_if(in_flight))
+            .configure_sets(FixedUpdate, CombatSystems::Targets.run_if(in_flight.or_else(shot_line::due)))
             .add_systems(FixedUpdate, launch.in_set(CombatSystems::Launch))
-            .add_systems(FixedUpdate, step::<G>.in_set(CombatSystems::Delivery).run_if(in_flight));
+            .add_systems(FixedUpdate, step::<G>.in_set(CombatSystems::Delivery).run_if(in_flight))
+            .add_systems(
+                FixedUpdate,
+                (shot_line::forget, shot_line::look::<G>.run_if(shot_line::due), shot_line::drop_targets)
+                    .chain()
+                    .after(CombatSystems::Targets)
+                    .before(CombatSystems::Delivery),
+            );
         let _ = app.add_tunable(&MAX_LIVE).bind_resource(|s: &mut ProjectileSettings, v| s.max_live = v);
+        let _ = app.add_tunable(&LOS_EVERY_TICKS).bind_resource(|s: &mut ShotLineSettings, v| s.every_ticks = v);
+        let _ = app.add_tunable(&ALLY_CLEAR_M).bind_resource(|s: &mut ShotLineSettings, v| s.ally_clear_m = v);
         let _ = app.add_tunable(&area::LOS).bind_resource(|s: &mut ProjectileSettings, v| s.area_los = v);
         let _ = app.add_tunable(&area::LOS_LIFT_M).bind_resource(|s: &mut ProjectileSettings, v| s.area_los_lift_m = v);
         let _ = app.add_tunable(&area::MAX_CANDIDATES).bind_resource(|s: &mut ProjectileSettings, v| s.area_max_candidates = v);

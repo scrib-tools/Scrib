@@ -144,6 +144,8 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
             }
         }
         DialogueEffect::Learn(topic) => Some(ResultEffect::AddTopic(topic.clone())),
+        // The journal table has the entry and says which stage finishes; it only raises.
+        DialogueEffect::Stage { quest, stage, finish: _ } => Some(ResultEffect::Journal { quest: quest.clone(), index: *stage }),
     }
 }
 

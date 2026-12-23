@@ -12,8 +12,10 @@ mod attenuation;
 mod footsteps;
 mod group;
 mod impacts;
+mod mood;
 mod music;
 mod rng;
+mod settings;
 pub mod surf;
 mod volume;
 
@@ -22,8 +24,10 @@ pub use attenuation::{Attenuation, Rolloff};
 pub use footsteps::{Foot, FootstepMap, StrideTimer};
 pub use group::{Cue, CueBank, SoundGroup, Variant};
 pub use impacts::{ContactSample, ImpactAudio, ImpactCues, ImpactFrame, ImpactMap, ImpactParams, ImpactPlay, SlideChange};
-pub use music::{MUSIC_FADE_S, MusicCommand, MusicPlayer, MusicVoiceId};
+pub use mood::{MUSIC_KIND, MoodWhen, MusicFacts, MusicMood, MusicMoods, register_kinds};
+pub use music::{MusicCommand, MusicPlayer, MusicVoiceId};
 pub use rng::Rng;
+pub use settings::{MUSIC_BATTLE, MUSIC_BATTLE_HOLD_S, MUSIC_CROSSFADE_S, MUSIC_MIN_HOLD_S, SCRIPT_SOUND, TUNABLES};
 pub use volume::{
     BusVolume, DuckRule, DuckTrigger, Ducker, VOLUME_RANGE_DB, VOLUME_TAPER, VolumeSettings, db_to_gain, gain_to_db,
     gain_to_slider, slider_to_db, slider_to_gain,

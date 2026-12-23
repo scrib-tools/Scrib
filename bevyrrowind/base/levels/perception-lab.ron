@@ -106,6 +106,10 @@
         (id: "imperial guard", spawn: "guard-impacts", watchful: true),
     ],
     placed: [
+        // Beside the impacts guard, to pick up and throw (IN36): only an item offers Carry, the crates do not.
+        (name: "throw-bottle", id: "misc_com_bottle_01", at: (2.2, 0.0, 40.0)),
+        (name: "throw-cup", id: "misc_com_redware_cup", at: (2.2, 0.0, 40.5)),
+        (name: "throw-bucket", id: "misc_com_bucket_01", at: (2.2, 0.0, 41.0)),
         // Hooks 3 m up (the lantern hangs below). Light lane: two lamps 1.5 m east of the lane, 6 and
         // 10 m ahead of the guard.
         (id: "light_de_streetlight_01", at: (-46.5, 3.0, -6.0)),

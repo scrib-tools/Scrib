@@ -1,0 +1,24 @@
+// Synthetic test level (docs/specs/test-levels.md): one enemy who shoots (superfargoth combat-delivery.md "Ranged fighters
+// (C8e)"; visual check CB-28). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn `start`)
+// looking at `sparring-archer`, a sparring partner (mw_player_bevy `dummy.rs`) 15 m ahead with the bow and the arrows its spawn point
+// `carries`; nothing stands between them. The wall is 2 m ahead to the right: a step behind it is out of its sight, but the archer does not look
+// yet, it shoots into the wall. Open with `bevyrrowind scene level-archer`.
+(
+    name: "archer",
+    description: "60 m floor; the player with a sword, a sparring partner with a bow and 60 arrows 15 m ahead on open ground, one wall to hide behind",
+    weather: Some("clear"),
+    player_held: ["iron longsword"],
+    cameras: [
+        (name: "start", eye: (0.0, 1.6, 15.0), target: (0.0, 1.3, 0.0)),
+        (name: "side", eye: (-10.0, 2.0, 8.0), target: (0.0, 1.0, 7.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 15.0)),
+        // In hand first, then what it shoots. Another weapon with its ammunition is another line here.
+        (name: "sparring-archer", at: (0.0, 0.0, 0.0), yaw: 180.0, carries: [("long bow", 1), ("iron arrow", 60)]),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 60.0))),
+        (name: "wall", shape: Box(size: (3.0, 2.5, 0.3)), at: (3.0, 0.0, 13.0), material: Grey, surface: "stone"),
+    ],
+)

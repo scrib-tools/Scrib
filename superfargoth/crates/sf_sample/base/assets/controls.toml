@@ -12,4 +12,6 @@ sprint = { kbm = ["key:ShiftLeft"], gamepad = ["pad:East"] }
 use = { kbm = ["key:KeyE"], gamepad = ["pad:West"] }
 items = { kbm = ["key:KeyI"], gamepad = ["pad:North"] }
 attack = { kbm = ["mouse:Left"], gamepad = ["pad:RightTrigger"] }
+quicksave = { kbm = ["key:F5"] }
+quickload = { kbm = ["key:F9"] }
 walk = { kbm = ["key:CapsLock"] }

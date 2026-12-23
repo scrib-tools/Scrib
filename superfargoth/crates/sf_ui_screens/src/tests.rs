@@ -1226,6 +1226,7 @@ fn inventory_tooltip_follows_focus_with_comparison() {
     assert!(screen.compare.is_some());
     let text = ui.text_of(tooltip);
     assert!(text.contains("blade 4"), "{text}");
+    assert!(text.contains("\none-handed\n"), "its text on lines of its own: {text}");
     assert!(text.contains("damage"), "{text}");
 }
 
@@ -1362,6 +1363,40 @@ fn container_lists_both_panes_and_moves_whole_stacks() {
             .0
             .is_open("container")
     );
+}
+
+/// What taking would steal is said in words and marked for the theme, and only while it holds.
+#[test]
+fn an_owned_container_says_so_and_offers_to_steal_all() {
+    let (mut ui, root) = open_container();
+    let said = |ui: &Ui| {
+        let parts = container(ui, root).1;
+        let class = |e: Entity| ui.world().get::<sf_ui_css::UiClass>(e).unwrap().0.split(' ').any(|c| c == "owned");
+        let words = [parts.title(ContainerSide::Container), parts.take_all_text()].map(|e| ui.text_of(e));
+        (words, class(parts.pane(ContainerSide::Container)), class(parts.take_all()))
+    };
+    let (plain, pane, button) = said(&ui);
+    assert!(!pane && !button && plain[1] == "Take all", "{plain:?}");
+    ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = true;
+    ui.frames(2);
+    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true, true));
+    ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = false;
+    ui.frames(2);
+    assert_eq!(said(&ui), (plain, false, false));
+}
+
+#[test]
+fn a_container_with_a_limit_shows_what_it_holds_of_it() {
+    let (mut ui, root) = open_container();
+    let said = |ui: &Ui| ui.text_of(container(ui, root).1.capacity_text());
+    assert_eq!(said(&ui), "", "no limit, nothing said");
+    let held = {
+        let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+        screen.container.set_capacity(Some(300.0));
+        screen.container.encumbrance().carried
+    };
+    ui.frames(2);
+    assert_eq!(said(&ui), format!("Weight {held:.0}/300"));
 }
 
 #[test]
@@ -2451,11 +2486,15 @@ fn collect_main_menu(mut events: MessageReader<MainMenuEvent>, mut out: ResMut<M
 }
 
 fn open_main_menu(model: MainMenuModel) -> (Ui, Entity) {
+    open_main_menu_as(sf_ui::MainMenuLook::default(), model)
+}
+
+fn open_main_menu_as(look: sf_ui::MainMenuLook, model: MainMenuModel) -> (Ui, Entity) {
     let mut ui = Ui::with(|app| {
         app.init_resource::<MainMenuChoices>()
             .add_systems(Update, collect_main_menu.after(ScreenSystems::Sync));
     });
-    let root = ui.open("main_menu", MainMenuScreen::new(model));
+    let root = ui.open("main_menu", MainMenuScreen::new(model).with_look(look));
     ui.frames(2);
     (ui, root)
 }
@@ -4474,6 +4513,10 @@ mod wear_drag;
 
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
+#[path = "tests_craft.rs"]
+mod tests_craft;
+#[path = "tests_compose.rs"]
+mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
 #[path = "tests_sheet.rs"]

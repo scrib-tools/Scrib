@@ -1,6 +1,6 @@
 //! Items whose magic is cast by hand (effects-adapter.md "As built (A6, items cast by hand)"): an enchantment "cast on
 //! use", and a scroll's "cast once". Off (`magic.items.enabled`, the default until the owner has tried it) none can be
-//! chosen and no charge moves.
+//! chosen.
 //!
 //! - **Chosen** ([`PickItem`], and the next-spell key): it takes the spell's place in [`Readied`]. One that can be worn
 //!   is put on first and stays chosen only while worn. Not saved: after a load the book's selected spell is ready.
@@ -9,7 +9,7 @@
 //! - **Spent** ([`spend`]): the outcome takes the charge off that one piece (`mw.charge` on its stack, absent = full;
 //!   the rest of the stack splits off), or uses up the scroll, and trains Enchant, never a school.
 //! - **Refilled** ([`refill`]): every item in the player's bag, worn or not, by `fMagicItemRechargePerSecond` per second
-//!   of play. Read off the game clock at its own speed, so rest, waiting and travel count as `OpenMW` counts them.
+//!   of play, while this switch or the strikes' ([`super::strikes`]) is on. Read off the game clock at its own speed, so rest, waiting and travel count as `OpenMW` counts them.
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` `apps/openmw/`: `mwmechanics/spellcasting.cpp`
 //! `CastSpell::cast` (item) 221-320; `mwmechanics/recharge.cpp` `rechargeItem` 23-37, called for the player's bag by
@@ -31,7 +31,7 @@ use mw_rpg::ATTR_CHARGE;
 use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp, GameMinutes, ItemKey, RollSeed};
 use sf_effects_bevy::{EffectClock, EffectCommand, EffectMessage, EffectSystems};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::{AttrValue, EquipRules, InventoryError, ItemStack, Loadout, PlayerId, StackId};
+use sf_rpg::{AttrValue, Attrs, EquipRules, InventoryError, ItemStack, Loadout, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatTableRes, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -39,6 +39,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, d
 use tes3::esp::{Armor, Book, Clothing, Weapon};
 
 use super::readied::{Readied, keep_ready, leaves_by};
+use super::strikes::StrikeSettings;
 use crate::breakable::charge_left;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
@@ -46,7 +47,7 @@ use crate::item_use::{PcEquip, UseItemRequest, apply_item_use};
 use crate::worn::Enchantments;
 
 pub const ENABLED: Def<bool> = def!(bool "magic.items.enabled" = false)
-    .help("Items with a cast-on-use enchantment and scrolls can be chosen and cast like a spell; off: none can, and charge stands still")
+    .help("Items with a cast-on-use enchantment and scrolls can be chosen and cast like a spell; off: none can")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -110,10 +111,12 @@ pub(super) fn add(app: &mut App) {
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut ItemSettings, v| s.enabled = v);
 }
 
-/// Another character's bag is in place (a load): its stacks are not the ones chosen, and its clock is another.
+/// Another character's bag is in place (a load): its stacks are not the ones chosen, its clock is another, and
+/// a spell switch still on its way was not for its book.
 pub(crate) fn forget(world: &mut World) {
     if let Some(mut readied) = world.get_resource_mut::<Readied>() {
         readied.forget_item();
+        readied.forget_switch();
     }
     if let Some(mut refill) = world.get_resource_mut::<Refill>() {
         refill.since = None;
@@ -142,7 +145,7 @@ pub(crate) struct CastItem<'a> {
 impl CastItem<'_> {
     /// The charge left; `None`: it keeps none and is used up instead.
     pub fn charge(&self) -> Option<f32> {
-        (self.magic.trigger != EnchantTrigger::Once).then(|| charge_left(&self.stack.attrs).unwrap_or(self.magic.max_charge))
+        charge_of(self.magic, &self.stack.attrs)
     }
 }
 
@@ -173,6 +176,11 @@ impl CastItems<'_> {
         self.get(stack.id).filter(|i| i.at_hand).or_else(|| self.iter().find(|i| i.at_hand && i.stack.is_same_kind(&stack.item, &stack.attrs)))
     }
 
+    /// The spell `id` for the player, one made in play too; `None` without a record.
+    pub fn spell_name(&self, id: &RecordId) -> Option<String> {
+        self.records.as_ref()?.0.get::<tes3::esp::Spell>(id).map(|s| s.name.clone())
+    }
+
     /// Its name for the player.
     pub fn name(&self, item: &RecordId) -> String {
         self.records.as_ref().and_then(|r| item_name(&r.0, item)).unwrap_or_else(|| item.to_string())
@@ -180,8 +188,13 @@ impl CastItems<'_> {
 }
 
 /// The enchantment of `item`, mapped.
-fn magic_of<'a>(db: &RecordDb, table: &'a BTreeMap<RecordId, MwEnchantment>, item: &RecordId) -> Option<&'a MwEnchantment> {
+pub(crate) fn magic_of<'a>(db: &RecordDb, table: &'a BTreeMap<RecordId, MwEnchantment>, item: &RecordId) -> Option<&'a MwEnchantment> {
     table.get(&mw_effects::item_enchantment(db, item)?)
+}
+
+/// The charge left in a piece with `attrs`; `None`: this magic keeps none (used up at once, or on while worn).
+pub(crate) fn charge_of(magic: &MwEnchantment, attrs: &Attrs) -> Option<f32> {
+    matches!(magic.trigger, EnchantTrigger::OnStrike | EnchantTrigger::OnUse).then(|| charge_left(attrs).unwrap_or(magic.max_charge))
 }
 
 /// The name of an item that can carry an enchantment.
@@ -195,7 +208,7 @@ fn item_name(db: &RecordDb, item: &RecordId) -> Option<String> {
 
 /// A pick asks for what is not worn to be put on, before the bag is used this frame; [`hold_choice`] sees what came of it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn wear_picked(mut picks: MessageReader<PickItem>, items: CastItems, mut readied: ResMut<Readied>, mut wear: MessageWriter<UseItemRequest>) {
+pub(crate) fn wear_picked(mut picks: MessageReader<PickItem>, items: CastItems, mut readied: ResMut<Readied>, mut wear: MessageWriter<UseItemRequest>) {
     let Some(item) = picks.read().last().and_then(|p| items.get(p.0)) else { return };
     if items.at_hand(item.stack).is_none() {
         wear.write(UseItemRequest { player: PlayerId::HOST, stack: item.stack.id, slot: None });
@@ -322,15 +335,16 @@ fn play_seconds(minutes: u64, time_scale: f32) -> f32 {
 /// Charge comes back, once per game minute (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn refill(
-    items: (Res<ItemSettings>, Option<Res<Enchantments>>, Option<Res<ItemRecords>>),
+    (items, strikes): (Res<ItemSettings>, Res<StrikeSettings>),
+    content: (Option<Res<Enchantments>>, Option<Res<ItemRecords>>),
     clock: Res<EffectClock>,
     game: Option<Res<sf_sky_bevy::GameClock>>,
     rpg: Option<ResMut<Rpg>>,
     mut refill: ResMut<Refill>,
     mut readied: ResMut<Readied>,
 ) {
-    let (settings, Some(table), Some(records)) = items else { return };
-    let now = settings.enabled.then_some(clock.0);
+    let (Some(table), Some(records)) = content else { return };
+    let now = (items.enabled || strikes.enabled).then_some(clock.0);
     if refill.since == now {
         return;
     }

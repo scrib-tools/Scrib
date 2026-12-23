@@ -44,21 +44,21 @@ fn give(app: &mut App, avatar: Entity, item: &str) {
     state.held = Some(vec![held]);
 }
 
-/// Every type plays the sword's sheet but the bow with `mw.combat.ranged.enabled` on; the bow's own sheet needs its clips.
+/// Every type plays the sword's sheet but the launchers with `mw.combat.ranged.enabled` on; their own sheets need their clips.
 #[test]
-fn the_shipped_classes_cover_every_weapon_type_and_only_the_bow_leaves_the_sword_sheet() {
+fn the_shipped_classes_cover_every_weapon_type_and_only_launchers_leave_the_sword_sheet() {
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(1.0)).unwrap();
     let clips = |slots: Vec<String>| PlayerClips { slots: slots.iter().map(|s| tests_combat::stance_clip(s, 1.0, "x", 0.1)).collect(), ..PlayerClips::default() };
     let combat = PlayerCombat::new(Some(sheet.clone()), &clips(player_slots()), &mw_combat::windows::WindowParams::default());
     let words: Vec<&str> = std::iter::once("none").chain(TYPES.map(defense::type_word)).collect();
     assert_eq!(words.iter().collect::<std::collections::BTreeSet<_>>(), WEAPON_TYPES.iter().collect(), "the file's words are the record types");
-    for (ranged, own) in [(false, vec![]), (true, vec!["bow"])] {
+    for (ranged, own) in [(false, vec![]), (true, vec!["bow", "crossbow", "thrown"])] {
         let of = |w: &str| &combat.classes[combat.class_of(w, ranged)];
         assert_eq!(words.iter().copied().filter(|w| of(w).sheet.key != sheet.key).collect::<Vec<_>>(), own, "ranged {ranged}");
         assert_eq!(words.iter().copied().filter(|w| of(w).shoots()).collect::<Vec<_>>(), own, "ranged {ranged}");
     }
     assert!(combat.class_of("long_blade_1h", false) > 0 && combat.class_of("bow", false) == 0, "off, bows take the default row");
-    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow"]);
+    assert_eq!(combat.class_sheets().iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bow", "crossbow", "thrown"]);
 }
 
 /// A row `zorp` for bows, its sheet and clips made up: the bow plays them, the blade the default; a change waits for
@@ -202,4 +202,31 @@ fn a_launcher_sheet_brings_its_includes_and_its_keys() {
     let broken = PlayerClips { files: Arc::new(broken), ..clips };
     let combat = PlayerCombat::new(Some(sword.clone()), &broken, &mw_combat::windows::WindowParams::default());
     assert_eq!(combat.classes[combat.class_of("bow", true)].sheet.key, sword.key);
+}
+
+/// A fighter that swings by the default sheet and is handed a weapon of a class of its own ends that swing first.
+#[test]
+fn a_fighter_handed_another_weapon_in_a_swing_ends_the_swing() {
+    let compile = |text: &str| sf_combat::load(text, &|_: &str| Some(1.0)).unwrap();
+    let sword = compile(&mw_combat::SWORD_1H);
+    let zorp = compile(&mw_combat::SWORD_1H.replacen("id: \"sword_1h\"", "id: \"zorp\"", 1));
+    let rows = WeaponClasses { default: PlayerFiles::from_base().classes.default, ..WeaponClasses::from_ron(r#"(classes: { "zorp": (types: ["bow"], sheet: "zorp", draw: "a", sheathe: "b") })"#).unwrap() };
+    let classes = rows.rows().zip([&sword, &zorp]).map(|(row, sheet)| combat::ArmedClass { row: row.clone(), sheet: sheet.clone(), clips: combat::StanceClips::default() }).collect();
+    let mut book = sf_combat_bevy::npc::TacticsBook::default();
+    book.insert(&zorp, sf_combat::npc::Tactics::from_ron(r#"(sheet: "zorp", geometry: (arc_deg: 20.0), rows: [(move: "light1")])"#).unwrap());
+    let mut app = App::new();
+    app.insert_resource(PlayerCombat { sheet: Some(sword.clone()), classes }).init_resource::<combat::CombatTuning>().insert_resource(book);
+    app.add_systems(Update, fighter_arms::arm_fighters);
+    let id = CharacterId(9);
+    let mut who = ActionCharacter::new(id, ActionState::new(sword.rule_key("light1")), CharacterParams::default());
+    who.state.mode.moveset = Some(sword.key);
+    let fighter = mw_combat::fighter(id, &sword, 10.0, 10.0, (0.3, 1.8), true);
+    let body = app.world_mut().spawn((who, Combatant::new(fighter), npc_fighters::NpcFighter::default())).id();
+    hold(&mut app, body, "zorp_bow");
+    let sheet = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.moveset;
+    app.update();
+    assert_eq!(sheet(&app), sword.key, "in the swing");
+    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state.mov = RuleKey::of("loco");
+    app.update();
+    assert_eq!(sheet(&app), zorp.key, "after it");
 }
