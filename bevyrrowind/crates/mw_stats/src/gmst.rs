@@ -129,6 +129,8 @@ gmsts! {
     potion_t1_mag_mult: "fPotionT1MagMult" = 1.5,
     potion_t1_dur_mult: "fPotionT1DurMult" = 0.5,
     wort_chance_value: "fWortChanceValue" = 15.0,
+    // Spellmaking (`mw_crafting::spellmaking`), from the same file (line 1812).
+    spell_making_value_mult: "fSpellMakingValueMult" = 7.0,
 }
 
 /// One GMST as a number (`None` when absent or a string).

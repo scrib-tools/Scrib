@@ -141,6 +141,15 @@ SOFTWARE.
 - Ported into: `bevyrrowind/crates/mw_crafting/src/alchemy.rs` (the game; Rust, f32 arithmetic in OpenMW's order, the
   differences in the file's header).
 
+## OpenMW (spellmaking)
+
+- Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:
+  `apps/openmw/mwgui/spellcreationdialog.cpp` (the known effects, a new entry and its limits, the cost and the price,
+  `onBuyButtonClicked`'s refusals) and `apps/openmw/mwmechanics/spellutil.cpp` (`calcEffectCost`, `PlayerSpell`).
+- Licence: GPL-3.0, as for "OpenMW (book markup)". Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_crafting/src/spellmaking.rs` and `bevyrrowind/crates/mw_effects/src/source.rs`
+  (the game; Rust, f32 arithmetic in OpenMW's order, the differences in the first file's header).
+
 ## OpenMW (weather ambient by time of day)
 
 - Source: https://github.com/OpenMW/openmw, commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`:

@@ -47,8 +47,8 @@ value), APPA (type, quality), ALCH, ENCH (type, cost, charge, flags, effects), S
 
 ### Shared pieces
 
-**Effect cost methods** (`spellutil.cpp` 42-84). Extend `mw_effects::effect_cost` (only `GameSpell` today,
-`source.rs` 214) with `EffectCostMethod { GameSpell, PlayerSpell, GameEnchantment, GamePotion }`:
+**Effect cost methods** (`spellutil.cpp` 42-84). `mw_effects::effect_cost_by` takes an `EffectCostMethod`: `GameSpell`,
+`PlayerSpell` and `GameEnchantment` are built, `GamePotion` is not:
 
 ```text
 mag = hasMag ? (min,max) : (1,1);  clamp both to >= 1 for GameSpell and PlayerSpell only
@@ -142,6 +142,15 @@ flags and effects (239-281; content records skipped, 256). OpenMW picks one of s
 Eating an ingredient is effects-adapter "Potion use" (`spellutil.cpp` 176-223, skill `UseIngredient`).
 
 ### Spellmaking (`mw.spellmaking`)
+
+**As built (A3 rules, 2026-12-23; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_crafting/src/spellmaking.rs`,
+plain functions without `sf_crafting`; the draft is a list of `tes3` effects: `known_effects`, `add_effect`, `next_range`,
+`asked`, `change`, `spell_cost`, `price_base`, `refusal`, `spell_record`. The cost per effect is
+`mw_effects::effect_cost_by(EffectCostMethod::PlayerSpell, ..)`. Choices: a new entry has the first range its effect allows
+of self, touch and target; an effect no range allows is not offered; an effect that takes a skill or an attribute may be in
+a spell more than once, also with the same one (as OpenMW), any other once (`sOnetypeEffectMessage`); the ninth effect is
+refused (`sNotifyMessage28`); raising the lowest magnitude raises the highest, which stops at the lowest; a name of blanks
+only is no name. No game code uses it yet.
 
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).
@@ -247,7 +256,7 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 | `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
 | `fWortChanceValue` | reveal step | 15 (`defaultgmsts.cpp`, ca5e2576) |
 | `fEffectCostMult` | effect cost (in `MwEffectGmst`) | 0.5 |
-| `fSpellMakingValueMult` | spellmaking price | 3 (U) |
+| `fSpellMakingValueMult` | spellmaking price | 7 (`defaultgmsts.cpp` 1812, ca5e2576) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |
 | `iSoulAmountForConstantEffect`, `fSoulgemMult` | Constant threshold, gem capacity | U (~400, ~0.4) |

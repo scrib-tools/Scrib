@@ -37,6 +37,28 @@ pub struct EffectUse {
     pub arg: EffectArg,
 }
 
+impl EffectUse {
+    /// It as an entry of an effect list: on self, every number 0. `None` for an effect, skill or attribute Morrowind
+    /// does not have.
+    pub(crate) fn entry(self) -> Option<Effect> {
+        let (skill, attribute) = match self.arg {
+            EffectArg::None => (SkillId2::None, AttributeId2::None),
+            EffectArg::Skill(s) => (SkillId2::try_from(s).ok()?, AttributeId2::None),
+            EffectArg::Attribute(a) => (SkillId2::None, AttributeId2::try_from(a).ok()?),
+        };
+        Some(Effect {
+            magic_effect: EffectId2::try_from(i16::try_from(self.effect).ok()?).ok()?,
+            skill,
+            attribute,
+            range: EffectRange::OnSelf,
+            area: 0,
+            duration: 0,
+            min_magnitude: 0,
+            max_magnitude: 0,
+        })
+    }
+}
+
 /// The effect in `ingredient`'s place `i` (0 to 3); `None` for an empty place or an effect the content does not have.
 #[must_use]
 pub fn effect_at(fx: &MwEffects, ingredient: &Ingredient, i: usize) -> Option<EffectUse> {
@@ -245,21 +267,7 @@ pub fn potion_record(name: &str, ingredients: &[&Ingredient], potion: &PotionOut
 }
 
 fn effect_record(e: &PotionEffect) -> Option<Effect> {
-    let (skill, attribute) = match e.key.arg {
-        EffectArg::None => (SkillId2::None, AttributeId2::None),
-        EffectArg::Skill(s) => (SkillId2::try_from(s).ok()?, AttributeId2::None),
-        EffectArg::Attribute(a) => (SkillId2::None, AttributeId2::try_from(a).ok()?),
-    };
-    Some(Effect {
-        magic_effect: EffectId2::try_from(i16::try_from(e.key.effect).ok()?).ok()?,
-        skill,
-        attribute,
-        range: EffectRange::OnSelf,
-        area: 0,
-        duration: e.duration,
-        min_magnitude: e.magnitude,
-        max_magnitude: e.magnitude,
-    })
+    Some(Effect { duration: e.duration, min_magnitude: e.magnitude, max_magnitude: e.magnitude, ..e.key.entry()? })
 }
 
 /// Which of `looks` a potion has: always the same for the same name, weight, value and effects. The arithmetic is
