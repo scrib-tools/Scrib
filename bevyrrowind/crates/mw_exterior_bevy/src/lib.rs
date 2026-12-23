@@ -10,6 +10,7 @@ pub mod ai_concerns;
 pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
+mod console_names;
 mod crash_report;
 pub mod exposure;
 pub mod exterior;

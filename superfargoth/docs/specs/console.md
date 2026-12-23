@@ -225,3 +225,14 @@ container, door, light, activator, listed breakable). A level's own objects: `Bo
 other statics (the static scene draws them; record and placement are printed), things without collision, the player.
 Tests: `overlay::tests` (an uploaded mesh, a click through a real `Window` and `Camera`, nearest wins), `tests_console_pick`.
 **Nobody has seen it in the running game yet.**
+
+**Names from files (2026-12-24, ROADMAP 1.13).** A game's or a mod's own words for commands are records, not Rust: kind
+`sf.console.alias`, id = the name (one word, any case), `(runs: "<one command or variable, with arguments>")`; what is typed
+after the name follows it. `Console::set_aliases` replaces the whole list and returns what it refused and why (a name already
+taken, nothing or several commands to run, no such command with "did you mean"); the rest works. One level: a name can't run
+another. Looked up after commands and variables, before the fallback language; offered by completion, explained by `help <name>`.
+The game applies the loaded profile's at `PostStartup`, when every command is registered, and again when a record file is saved
+(dev builds; a file that can't be read changes nothing): `mw_exterior_bevy/src/console_names.rs`. Morrowind's names:
+`bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`).
+`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: god mode, AI off, map fog off
+(`tgm`, `tai`, `tfow`); the plan is `docs/briefs/lane-tools/ROW4-PLAN.md`.

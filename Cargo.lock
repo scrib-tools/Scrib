@@ -5995,6 +5995,7 @@ dependencies = [
  "sf_base",
  "sf_calendar",
  "sf_combat",
+ "sf_console",
  "sf_crime",
  "sf_effects",
  "sf_emitters",
@@ -8927,6 +8928,7 @@ dependencies = [
 name = "sf_console"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sf_tunables",
  "thiserror 2.0.21",
 ]

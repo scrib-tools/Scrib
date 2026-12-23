@@ -210,6 +210,22 @@ fn run_console(world: &mut World) {
     });
 }
 
+/// Replaces the names from files ([`Console::set_aliases`]): call it once every plugin has
+/// registered its commands, and again when the files change. The refused ones are returned and
+/// written to the console as warnings.
+pub fn set_console_aliases(
+    world: &mut World,
+    list: impl IntoIterator<Item = (String, String)>,
+) -> Vec<String> {
+    with_console(world, |console, _| {
+        let refused = console.set_aliases(list);
+        for line in &refused {
+            console.log_mut().warn(line);
+        }
+        refused
+    })
+}
+
 /// Every tunable change of the frame (the tunables plugin reports them) as a console message.
 fn forward_changes(
     mut changes: MessageReader<TunableChanged>,

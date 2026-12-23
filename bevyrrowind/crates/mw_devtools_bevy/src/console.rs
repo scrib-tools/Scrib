@@ -92,13 +92,13 @@ impl Plugin for ConsoleWiring {
 }
 
 /// Vanilla console functions the result runner can't run (they need the world, not the RPG
-/// state): `ToggleCollision` / `TCL` and `CenterOnCell` / `COC`. Console commands, so they win
-/// over the `MWScript` fallback and complete like the other commands.
+/// state): `ToggleCollision` and `CenterOnCell`. Console commands, so they win over the `MWScript`
+/// fallback and complete like the other commands. Morrowind's short forms and its names for what the
+/// framework's console does are records ([`console_names`]).
 fn register_cheats(app: &mut App) {
     app.add_systems(Update, feed_no_clip_look);
     app.add_console_command(
         CommandSpec::new("togglecollision")
-            .alias("tcl")
             .help("No-clip for the player (ToggleCollision): fly where the camera looks, through geometry, no gravity"),
         |inv| {
             let text = toggle_collision(inv.ctx)?;
@@ -108,7 +108,6 @@ fn register_cheats(app: &mut App) {
     );
     app.add_console_command(
         CommandSpec::new("centeroncell")
-            .alias("coc")
             .help(
                 "Travels to a cell (CenterOnCell): an interior by name (its first door's arrival marker), \
                  an exterior by cell or region name, or grid `x y` (the square's centre, on the ground)",
@@ -371,6 +370,13 @@ fn center_on_cell(world: &mut World, cell: &str) -> Result<String, String> {
         .ok_or("no traveler camera in this run")?;
     world.write_message(sf_world_bevy::StartTravel { traveler: cam, ..travel }).ok_or("door travel isn't running")?;
     Ok(text)
+}
+
+/// The names for commands in `db` (`sf.console.alias` records: `bevyrrowind/base/records/console_aliases.ron`, any mod's), for
+/// [`sf_console_bevy::set_console_aliases`].
+pub fn console_names(db: &sf_records::RecordDb) -> Vec<(String, String)> {
+    use sf_console_bevy::sf_console::AliasRecord;
+    db.iter::<AliasRecord>().map(|(id, record)| (id.as_str().to_owned(), record.runs.clone())).collect()
 }
 
 /// Lines no command or variable claims run as `MWScript` through the dialogue's result runner
@@ -789,6 +795,10 @@ pub(crate) mod tests {
         register(&mut app);
         register_mwscript(&mut app);
         register_cheats(&mut app);
+        let shipped = console_names(mw_environment_bevy::shadow_tunables::base_records());
+        assert!(shipped.iter().any(|(name, _)| name == "coe"), "the shipped names: {shipped:?}");
+        let refused = sf_console_bevy::set_console_aliases(app.world_mut(), shipped);
+        assert_eq!(refused, Vec::<String>::new(), "every shipped name runs something of this console");
         app
     }
 
@@ -889,7 +899,7 @@ pub(crate) mod tests {
             let travels = app.world().resource::<Messages<sf_world_bevy::StartTravel>>();
             travels.get_cursor().read(travels).last().cloned().unwrap_or_else(|| panic!("{line}: {:?}", log(app)))
         };
-        for (line, (x, y)) in [("coc balmora", (-3.0, -2.0)), ("COC -2 -9", (-2.0, -9.0))] {
+        for (line, (x, y)) in [("coc balmora", (-3.0, -2.0)), ("COC -2 -9", (-2.0, -9.0)), ("coe -2 -9", (-2.0, -9.0)), ("CenterOnExterior -3, -2", (-3.0, -2.0))] {
             let sent = travel(&mut app, line);
             assert_eq!((sent.traveler, sent.to.worldspace.as_str()), (cam, mw_world::ids::EXTERIOR), "{line}");
             let centre = mw_world::convert::world_pos([x * 8192.0 + 4096.0, y * 8192.0 + 4096.0, 0.0]);
@@ -911,6 +921,11 @@ pub(crate) mod tests {
         run(&mut app, "AddItem \"gold_001\" 2");
         let gold = RecordId::new("gold_001");
         assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.pc.loadout.count(&gold), 7, "{:?}", log(&app));
+        // `set <name> to <value>`: a script's global goes to the script, a variable of ours stays ours.
+        let flag = RecordId::new("zz_flag");
+        app.world_mut().resource_mut::<mw_rpg_bevy::dialogue::Rpg>().state.globals.insert(flag.clone(), 0.0);
+        run(&mut app, "set zz_flag to 3");
+        assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.globals.get(&flag), Some(&3.0), "{:?}", log(&app));
         run(&mut app, "FooBar 1");
         // `off` is a console command: it wins over MWScript.
         run(&mut app, "off terrain");
