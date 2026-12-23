@@ -16,6 +16,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **CSS**: `sf_ui_css` is the only crate linking `bevy_flair`. `UiCssSourcePlugin` (`plugin.rs:36`, before
   `AssetPlugin`) and `UiCssPlugin`; `compose.rs:80` builds one root sheet per (theme, preset, mod set): framework,
   preset, theme, one layer per mod, player sheet. Screen roots get `preset-*`, `theme-*`, `input=kbm|gamepad` classes.
+- **Text size** (`ui.size.text`, Options > Interface): one pass over every `TextFont`, `sf_ui_bevy/src/text_size.rs` `enlarge_text`
+  (`PostUpdate`, set `UiTextSizeSystems`, after the sheets, before Bevy measures) and `restore_text` (`First`). Never multiply a font by `text_scale` yourself: only a
+  measurer that predicts the drawn size does. A box that holds text is `sf_ui_screens/src/widgets.rs` `text_px(px)` (rem, follows `RemSize`), never
+  `Val::Px`; a label whose words may be long takes `breaks_words()` beside it (buttons have it).
+- **Clip test**: `sf_ui_screens/src/tests_sizes.rs` opens every screen of the table `demo::sizes` (a new screen gets a row there) at 75 to 150 % in everyday
+  and long words; `demo::clip` `clip_faults` finds text cut, spilled or off the screen. `KNOWN` names the faults left. It does not see text over text.
+- **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
 - **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
   text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
@@ -28,6 +35,18 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   screen shows a new language only where it reads its labels each frame (questions, values); buttons and titles made at opening wait for the next one.
 - **Morrowind theme**: `mw_boot_bevy/src/ui_theme.rs:121` `add` selects `theme-morrowind`; sheet =
   `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`:88`, `:106`).
+- **Themes**: `ui.theme` records of every loaded mod (the game's: `bevyrrowind/base/records/ui_themes.ron`), taken by `mw_boot_bevy/src/ui_theme.rs` `add`
+  (`UiRegistry::set_looks`; again after a saved record file in dev builds). `based_on` puts the base's sheets first in the same layer
+  (`UiRegistry::theme_chain`); an unknown base or a circle is left out and warned once. The pick is `ui.theme.active`
+  (Options, Interface): `sf_ui_screens/src/theme.rs` `ThemePlugin` writes `UiSettings::theme`, offers the choices (`options_from: "ui.themes"`) and
+  turns the framework's focus ring off for a theme with `shows_focus`. An id nobody defines shows the game's own (`sf.tunable` record) and stays
+  stored. A mod's `[ui] styles` sheets come from `mw_boot_bevy::mods::ui_sheets`. `ThemeDef::fonts`, `icons`, `sounds`, `presets` have no reader.
+- **The theme `quiet`** (off by default): `bevyrrowind/base/ui/themes/quiet/theme.css` on top of the game's sheet; served at `ui/themes/quiet/theme.css` because
+  the base folder is mounted whole, so one more theme is a sheet there plus a record. No frames, book, scroll or worn-mark art: plates, inward outlines (no
+  room taken), gradients; the page text boxes keep the base's sizes. A picture of the base goes with `-bevy-image: initial` (`background-image: none` sets
+  nothing in bevy_flair 0.9). `styles_loading` in a record gives the loading screen the sheet (`theme.rs` `style_loading`); without it the sheet's `.sf-loading*`
+  rules reach nothing. Still pictures: item icons until the drawn item is ready, pictures in books, videos, the main menu's own looks.
+- **The game's sheet**: `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`ui_theme.rs` `tokens`) and the packed frames (`FRAMES_IMPORT`).
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
   (main menu, no world), Loading, Playing (`phase.rs:67`). Release start (no subcommand) goes Frontend; `view`/`scene`
   skip to Loading.
@@ -95,6 +114,27 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
+- **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
+  `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
+  settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and
+  `unfade_parts` (`First`) multiply colours. A part nobody arranges is never written. `HudBoxes::drawn(id)` gives its box. The game
+  loads the records in `mw_player_bevy/src/hud.rs` `add_layout`. A point projected into `Val::Px` is divided by `UiScale`.
+  - *Player's file* (`sf_ui/src/hud_file.rs`): `<profiles>/<profile>.hud.ron`, one `HudLayoutDef` in the words of the records.
+    Read when `UiProfile` arrives or names another file (`load_player`), written only by `HudLayout::keep(layout, profile)`
+    (temporary file, then rename). One that does not read is left alone; `keep` moves it to `<profile>.hud.broken.ron` first.
+  - *Setting* `ui.hud.layout` (row in `bevyrrowind/base/ui/options.ron`): the `ui.hud_layout` under the player's own. The record
+    gone: the game's own (`sf.tunable`), else the parts' defaults (`HudLayout::chosen`). `sf_ui_screens/src/hud_layouts.rs`
+    offers the records as `hud.layouts`, a missing one marked.
+  - *A part a record makes* (`sf_ui_screens/src/hud_shown.rs`): a `ui.hud_part` with `shows` (`Mark`, `Bar`, `Text`, `Image`) gets
+    a node `.sf-hud-part.<id, dots as dashes>` under each HUD root, made and taken away by `sync_shown_parts` as `HudLayout`
+    changes (`HudParts::shown_part(id)`). `sync_hud` and `sync_hud_marks` fill it and leave its bar or mark out of the common
+    column. `label` and `sample` are for the edit mode. A mod's own `.ftl` is not read by the game.
+  - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
+    the record `hud_edit` (`bevyrrowind/base/ui/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
+    back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
+    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
+    Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
   the HUD root (a foreign child of `sf-hud-marks` is dropped by `KeyedChildren::sync`). The game writes `QuestLineView` and
   counts `changes` up for news; `quests.hud.*` say when it shows (`sf_rpg_ui/src/tracked_line.rs`). Off in the game (DJ-17).

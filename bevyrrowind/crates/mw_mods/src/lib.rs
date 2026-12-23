@@ -128,6 +128,8 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
+    sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
+    sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
     sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
@@ -592,6 +594,10 @@ impl ContentAdapter for MwAdapter {
         register_hit_feel_kind(db).expect("hit feel kind registers once");
         // What may lie behind the main menu (`ui.backdrop`; any mod may add or patch them, menus.md section 2).
         sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
+        // The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; any mod may add or patch them, ui.md "HUD layout").
+        sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
+        // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
+        sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch

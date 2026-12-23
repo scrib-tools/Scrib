@@ -37,11 +37,17 @@
 //! - [`apply_level`], [`derived_level`] and [`sync_driver`]: `ui.setting_preset`
 //!   levels behind a Choice driver that reads "custom" when no level matches
 //!   (menus.md "Settings v2").
+//! - [`hud_edit`]: the player's changes to the HUD's layout before they are kept, and their undo;
+//! - [`hud_layout`]: the HUD's parts and arrangements as records, and where a part stands (ui.md "HUD layout");
+//!   [`hud_file`]: the player's own on disk.
 //! - [`display`]: the Display page's records and rules, and the plan from the player's choice to window changes (menus.md §6).
 
 pub mod backdrop;
 mod conditions;
 pub mod display;
+pub mod hud_file;
+pub mod hud_edit;
+pub mod hud_layout;
 mod ids;
 mod input;
 mod keymap;
@@ -59,7 +65,9 @@ mod registry;
 mod rich_text;
 pub mod scroll;
 mod settings;
+mod sizes;
 mod stack;
+mod theme;
 mod view_model;
 mod virtual_list;
 
@@ -67,6 +75,10 @@ mod virtual_list;
 mod tests;
 #[cfg(test)]
 mod tests_backdrop;
+#[cfg(test)]
+mod tests_hud_edit;
+#[cfg(test)]
+mod tests_hud_layout;
 #[cfg(test)]
 mod tests_list;
 #[cfg(test)]
@@ -80,6 +92,8 @@ mod tests_notify;
 #[cfg(test)]
 mod tests_text;
 #[cfg(test)]
+mod tests_theme;
+#[cfg(test)]
 mod tests_settings_v2;
 #[cfg(test)]
 mod tests_presets;
@@ -90,6 +104,9 @@ mod tests_settings_trial;
 
 pub use conditions::{Condition, PHASE_FRONTEND, PHASE_IN_GAME, SettingValueMatch, evaluate};
 pub use main_menu::{MAIN_MENU_LOOK, MAIN_MENU_TUNABLES, MAIN_MENU_WAIT_S, MainMenuLook};
+pub use hud_edit::HudEdit;
+pub use hud_file::{HudFileError, hud_layout_path, read_hud_layout, write_hud_layout};
+pub use hud_layout::{HUD_LAYOUT_ACTIVE, HUD_LAYOUTS, HUD_TUNABLES, HudLayoutDef, HudPartDef, HudPlace, HudShown, HudShows, register_hud_kinds};
 pub use backdrop::{
     BACKDROP_TUNABLES, BackdropDef, BackdropFile, BackdropKind, BackdropMode, backdrops, contain_size,
     cover_size, fit_backdrop, pick_backdrop, picture_size, shown_aspect,
@@ -118,7 +135,7 @@ pub use paginate::{
 };
 pub use presets::{CUSTOM_LEVEL, PresetError, apply_level, derived_level, sync_driver};
 pub use rebind::{CAPTURE_TIMEOUT, CaptureFrame, RebindEvent, Rebinder};
-pub use records::{Covers, Layer, register_kinds};
+pub use records::{Covers, Layer, register_kinds, register_look_kinds};
 pub use registry::{Def, Severity, UiConflict, UiRegistry};
 pub use rich_text::{
     Align, Block, ImageRef, Inline, OBJECT_REPLACEMENT, Paragraph, Rgba8, RichDoc, RunStyle,
@@ -129,5 +146,7 @@ pub use settings::{
     audio_volume_key,
 };
 pub use stack::{OpenScreen, ScreenStack, StackError};
+pub use sizes::{SIZE_TUNABLES, TEXT_SIZE};
+pub use theme::{THEME_ACTIVE, THEME_TUNABLES, THEMES};
 pub use view_model::{UiValue, ViewModel};
 pub use virtual_list::{ListFrame, RowBinding, VirtualList};

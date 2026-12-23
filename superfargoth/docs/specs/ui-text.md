@@ -57,7 +57,9 @@ Non-goals: an HTML engine, editing, floats, tables, columns, hyphenation.
 
 - `trait TextMeasure { fn lines(&mut self, &Paragraph, width) -> Vec<LineMetrics { range, height }>;
   fn image_size(&mut self, &ImageRef) -> Size }`. Lines are contiguous and cover the flattened text; an
-  empty paragraph is one blank line. All scaling (UI scale, text scale) lives in the measurer: the
+  empty paragraph is one blank line. A style sheet's inherited font wins over `RichTextTheme` on the drawn spans, so two unseen
+  spans per page body (`SheetProbe`) tell what the sheet writes on all of them and the measurer uses that (`SheetFonts`,
+  2026-12-23); a rule for one kind of block only is not seen. All scaling (UI scale, text scale) lives in the measurer: the
   paginator works in its units.
 - `PageFormat { width, height: Option<f32> (None = scroll), block_gap, orphans, widows }`;
   `PageFormat::page(w, h)` (orphans = widows = 2, the CSS default), `PageFormat::scroll(w)`.

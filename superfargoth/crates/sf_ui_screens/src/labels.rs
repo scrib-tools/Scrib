@@ -103,8 +103,8 @@ pub struct ScreenLabels {
     pub confirm_delete: String,
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
-    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`, `pause-main-menu`,
-    /// `pause-quit`: its entries.
+    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`,
+    /// `pause-hud-layout`, `pause-main-menu`, `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
     pub pause_character: String,
@@ -114,6 +114,7 @@ pub struct ScreenLabels {
     pub pause_save: String,
     pub pause_load: String,
     pub options: String,
+    pub pause_hud_layout: String,
     pub main_menu: String,
     pub quit: String,
     /// `pause-confirm-quit`, `pause-no`: the question before quitting.
@@ -230,6 +231,7 @@ impl Default for ScreenLabels {
             pause_save: s("Save game"),
             pause_load: s("Load game"),
             options: s("Options"),
+            pause_hud_layout: s("HUD layout"),
             main_menu: s("Main menu"),
             quit: s("Quit"),
             confirm_quit: s("Quit the game? Unsaved progress will be lost."),
