@@ -154,6 +154,27 @@
     verb: "stop_playing", def: Some("touch/drumble"), removes: ["played"],
   )),
 
+  // A board to knock on: it is heard, and it shakes under the knuckles. Not offered again while it still shakes.
+  define(kind: "sf.interact.verb", id: "knock", value: (label: "Knock", priority: 1)),
+  define(kind: "sf.interact.def", id: "touch/knocking_board", value: (verbs: {
+    "knock": Some((requires: Some((none: ["knocked"])))),
+  }, motions: {
+    "shake": Some((while: (all: ["knocked"]), swing: Some((axis: (1.0, 0.0, 0.0), degrees: 3.0, hz: 6.0, fade_s: 0.2)), out_s: Some(0.1))),
+  })),
+  define(kind: "sf.interact.outcome", id: "touch/knocking_board_knock", value: (
+    verb: "knock", def: Some("touch/knocking_board"),
+    adds: { "knocked": Secs(0.8) }, noise: Some((reach_m: 15.0)), sound: Some("Item Misc Up"),
+  )),
+  // Water to wash in: someone who just washed there is told so.
+  define(kind: "sf.interact.verb", id: "wash", value: (label: "Wash", priority: 1)),
+  define(kind: "sf.interact.def", id: "touch/wash_stand", value: (verbs: { "wash": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/wash_stand_wash", value: (
+    verb: "wash", def: Some("touch/wash_stand"),
+    needs: [(tags: (none: ["washed_at"]), say: "touch-wash-stand-clean")],
+    adds: { "washed_at": Secs(20.0) },
+    sound: Some("Item Potion Down"), say: Some("touch-wash-stand-washed"),
+  )),
+
   // What acts on what: `level:<level>/<object's name in the level file>`, or `ref:<content file>#<index>` for a
   // reference of the game's world.
   define(kind: "sf.interact.link", id: "touch/lever_gate", value: (

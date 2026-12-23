@@ -402,6 +402,8 @@ object-touch-stuck-lever = Rusty lever
 object-touch-mat = Sleeping mat
 object-touch-brewing-table = Brewing table
 object-touch-drumble = Drumble
+object-touch-knocking-board = Knocking board
+object-touch-wash-stand = Wash stand
 touch-bell-rung = The bell rings out.
 touch-supplies-taken = You take a bottle, scrib jelly and bonemeal.
 touch-basin-drunk = Cool water. You feel less tired.
@@ -409,6 +411,8 @@ touch-basin-filled = You fill the bottle.
 touch-cookpot-cooked = The brew thickens into a potion.
 touch-shrine-prayed = You feel blessed.
 touch-shrine-blessed = You are still blessed. Come back later.
+touch-wash-stand-washed = You wash your hands and face.
+touch-wash-stand-clean = You have only just washed.
 touch-stuck-lever-stuck = The lever has rusted in place. It does not move.
 
 ## Notices while leaving (mw_exterior_bevy leave.rs).

@@ -287,6 +287,31 @@ fn the_shrine_says_why_it_does_not_bless_twice() {
     assert_eq!(noticed(&mut app), notice("You are still blessed. Come back later.", None));
 }
 
+#[test]
+fn the_board_is_knocked_on_and_the_stand_washes_once() {
+    let mut app = lab();
+    face(&mut app, "knocking board");
+    assert_eq!(prompt(&app), offers("Knock", "Knocking board", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), (vec![], vec![RecordId::new("Item Misc Up").as_str().to_owned()]));
+    assert_eq!(prompt(&app), None, "it still shakes");
+    let mut widest = 0.0_f32;
+    for _ in 0..90 {
+        app.update();
+        widest = widest.max(off(&mut app, "knocking board")[0].abs());
+    }
+    assert!((0.5..=3.0).contains(&widest), "{widest}");
+    stands(&mut app, "knocking board", [0.0; 3]);
+    assert_eq!(prompt(&app), offers("Knock", "Knocking board", None), "still again");
+
+    face(&mut app, "wash stand");
+    assert_eq!(prompt(&app), offers("Wash", "Wash stand", None));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You wash your hands and face.", Some("Item Potion Down")));
+    tap(&mut app, false);
+    assert_eq!(noticed(&mut app), notice("You have only just washed.", None));
+}
+
 fn gate_id() -> PlacementId {
     link_names::names(&shipped()).find(|(n, _)| n == "level:touch-lab/gate").expect("the gate has a name").1
 }
