@@ -76,6 +76,16 @@ pub enum Expect {
     Screen(String),
     /// These words stand somewhere on the screen, in a line of their own or within one: a key of the player's language, or the words.
     Says(String),
+    /// The player stands in the world and lives.
+    Alive,
+    /// The player is in this part of the world, as the game names it.
+    In(String),
+    /// So many there are of something the game can count, by the game's name for it.
+    Is(String, i64),
+    /// No more than so many.
+    AtMost(String, i64),
+    /// So many more than when the step began (fewer: below 0).
+    Gained(String, i64),
     Not(Box<Self>),
 }
 
@@ -90,6 +100,26 @@ impl Expect {
         }
     }
 
+    /// What the game must count for it.
+    #[must_use]
+    pub fn counted(&self) -> Option<&str> {
+        match self {
+            Self::Is(what, _) | Self::AtMost(what, _) | Self::Gained(what, _) => Some(what),
+            Self::Not(what) => what.counted(),
+            _ => None,
+        }
+    }
+
+    /// Whether it asks in which part of the world the player is.
+    #[must_use]
+    pub fn asks_where(&self) -> bool {
+        match self {
+            Self::In(_) => true,
+            Self::Not(what) => what.asks_where(),
+            _ => false,
+        }
+    }
+
     /// Whether it is so. `before`: the events before the step.
     #[must_use]
     pub fn met(&self, sight: &Sight, log: &EventLog, before: usize) -> bool {
@@ -97,6 +127,11 @@ impl Expect {
             Self::Died(name) => log.died(name, before),
             Self::Screen(name) => sight.screen.open.contains(name),
             Self::Says(words) => sight.screen.says(words),
+            Self::Alive => sight.me.alive,
+            Self::In(place) => sight.here == *place,
+            Self::Is(what, n) => sight.counts.get(what).is_some_and(|c| c.now == *n),
+            Self::AtMost(what, n) => sight.counts.get(what).is_some_and(|c| c.now <= *n),
+            Self::Gained(what, n) => sight.counts.get(what).is_some_and(|c| c.now.saturating_sub(c.before) == *n),
             Self::Not(what) => !what.met(sight, log, before),
         }
     }

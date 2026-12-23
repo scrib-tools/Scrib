@@ -44,7 +44,7 @@ use sf_combat::npc::TargetPhase;
 use sf_combat_bevy::npc::{NpcTuning, phase_of};
 use sf_combat_bevy::{CombatData, Combatant, CombatantDied, HitLanded, LockOwner};
 use sf_controller::{GroundProbe, ProbeQuery};
-use sf_playtest::{Choose, ChooseArgs, Dice, Doing, EventLog, Frames, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Spot, Travel, Sight, Skill, State, Step, What, Who, Words};
+use sf_playtest::{Choose, ChooseArgs, Count, Dice, Doing, EventLog, Expect, Frames, Hands, Me, Playthrough, Progress, Report, Runner, Seen, Spot, Travel, Sight, Skill, State, Step, What, Who, Words};
 use sf_diag_bevy::{DiagCounters, FramePhasePlugin};
 use sf_ui_bevy::UiLocalizer;
 
@@ -141,7 +141,7 @@ pub struct Guide {
 }
 
 /// How the game takes the player somewhere in one step (`travel: Jump`): the path its doors and fast travel take, so the place loads, its
-/// scripts run and who follows comes. The one thing of the test player that changes the world, and only [`jump`] calls it.
+/// scripts run and who follows comes. It changes the world, as [`Rule`] does, and only [`deeds`] calls the two.
 #[derive(Resource, Clone, Copy)]
 pub struct Jumps {
     /// Where somebody, something or a place of this name is, near or far, loaded or not: who is there in the flesh first.
@@ -153,6 +153,26 @@ pub struct Jumps {
     /// What the arrival still waits for, in words; `None`: nothing.
     pub waits: fn(&World) -> Option<String>,
     pub go: fn(&mut World, &Spot),
+}
+
+/// What the player could count in this game ([`Expect::Is`], [`Expect::Gained`]): coins, the dead, how far a job is in the journal.
+#[derive(Resource, Clone, Copy)]
+pub struct Tally {
+    /// How many there are now; before a game has begun, 0.
+    ///
+    /// # Errors
+    /// The game has no such thing to count.
+    pub count: fn(&World, &str) -> Result<i64, String>,
+}
+
+/// How somebody dies in this game without a fight (`kill` with `by: Rule`), by the path a death takes there, so that whatever hears of deaths hears of it.
+/// Beside [`Jumps`] the only thing of the test player that changes the world.
+#[derive(Resource, Clone, Copy)]
+pub struct Rule {
+    /// The nearest of this name who lives, where the player is; nobody there yet: nothing.
+    pub kill: fn(&mut World, &str),
+    /// How many of this name have died so far.
+    pub dead: fn(&World, &str) -> i64,
 }
 
 /// The buttons this game hears from the keymap itself and not from its player's input, each as `<context>.<action>`: the test player
@@ -242,7 +262,7 @@ impl Playtest {
         (self.ended, self.again, self.owed) = (false, true, Duration::ZERO);
         self.meter.breaks();
         self.keys = keys::Keys::default();
-        self.sight = Sight { tick: self.sight.tick, ..Sight::default() };
+        self.sight = Sight { tick: self.sight.tick, counts: std::mem::take(&mut self.sight.counts), ..Sight::default() };
         seed_foes(world, self.seed);
         world.insert_resource(self);
     }
@@ -303,6 +323,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         make(&Make { step, skill, travel: play.travel, dice: Dice::new(play.seed, i as u64), words: &words, world: world_now }).map_err(at)
     };
     let verbs = play.steps.iter().enumerate().map(make).collect::<Result<_, _>>()?;
+    let counts = counted(world_now, play)?;
     let runner = Runner::new(play.steps.clone(), &words);
     let dismiss = play.dismiss.iter().map(|k| words(k)).collect();
     let tick = world.get_resource::<ActionTick>().map_or_else(Tick::default, |t| t.0);
@@ -311,7 +332,7 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         runner,
         verbs,
         skill: skill.clone(),
-        sight: Sight { tick, ..Sight::default() },
+        sight: Sight { tick, counts, ..Sight::default() },
         hands: Hands::default(),
         log: EventLog::default(),
         keys: keys::Keys::default(),
@@ -326,6 +347,38 @@ pub fn begin(world: &mut World, play: &Playthrough, skill: &Skill) -> Result<(),
         meter: frames::Meter::default(),
     });
     Ok(())
+}
+
+/// What the steps' conditions want counted, with what there is of it now.
+fn counted(world: &World, play: &Playthrough) -> Result<BTreeMap<String, Count>, String> {
+    let mut counts = BTreeMap::new();
+    for (i, step) in play.steps.iter().enumerate() {
+        let waits = (step.verb == verbs::WAIT_FOR).then(|| step.args::<Expect>().ok()).flatten();
+        for expect in step.expect.iter().chain(&waits) {
+            let at = |e: &str| format!("step {} ({}): {expect:?}: {e}", i + 1, step.verb);
+            if expect.asks_where() && !world.contains_resource::<Jumps>() {
+                return Err(at("this game does not say where the player is"));
+            }
+            if let Some(what) = expect.counted() {
+                let tally = world.get_resource::<Tally>().ok_or_else(|| at("this game counts nothing"))?;
+                let now = (tally.count)(world, what).map_err(|e| at(&e))?;
+                counts.insert(what.to_owned(), Count { now, before: now });
+            }
+        }
+    }
+    Ok(counts)
+}
+
+/// Counts anew what the steps ask for, and where the player is.
+fn count(world: &World, sight: &mut Sight) {
+    if let Some(tally) = world.get_resource::<Tally>() {
+        for (what, count) in &mut sight.counts {
+            count.now = (tally.count)(world, what).unwrap_or(count.now);
+        }
+    }
+    if let Some(jumps) = world.get_resource::<Jumps>() {
+        sight.here = (jumps.here)(world);
+    }
 }
 
 fn seed_foes(world: &mut World, seed: u64) {
@@ -361,7 +414,7 @@ impl<G: GroundProbe + Resource> Plugin for PlaytestPlugin<G> {
         let plays = |test: Option<Res<Playtest>>| test.is_some_and(|t| !t.waits);
         app.init_schedule(PlayerTick)
             .add_systems(First, frames::measure.run_if(begun))
-            .add_systems(PlayerTick, (look::<G>, act, press, jump).chain())
+            .add_systems(PlayerTick, (look::<G>, act, press, deeds).chain())
             .add_systems(FixedPreUpdate, (|world: &mut World| world.run_schedule(PlayerTick)).run_if(plays))
             .add_systems(PreUpdate, (paused.run_if(plays), keys::type_keys).chain().before(InputSystems).run_if(begun))
             .add_systems(FixedLast, blows.run_if(begun))
@@ -401,7 +454,7 @@ fn look<G: GroundProbe + Resource>(
 ) {
     let test = &mut *test;
     let typing = test.keys.typing;
-    test.sight = Sight { tick: test.sight.tick.next(), screen: std::mem::take(&mut test.sight.screen), typing, ..Sight::default() };
+    test.sight = Sight { tick: test.sight.tick.next(), screen: std::mem::take(&mut test.sight.screen), counts: std::mem::take(&mut test.sight.counts), typing, ..Sight::default() };
     let Some((me, can_lock)) = players.iter().next() else { return };
     let (Ok((_, mine, body, fighter, _)), Some(camera)) = (bodies.get(me), cameras.iter().find(|c| c.follow == me)) else { return };
     let look = camera.look();
@@ -466,6 +519,7 @@ fn act(world: &mut World) {
     world.resource_scope(|world, mut test: Mut<Playtest>| {
         let Playtest { runner, verbs, sight, hands, log, keys, again, dismiss, box_up, .. } = &mut *test;
         *hands = Hands::default();
+        count(world, sight);
         if box_up.is_none() && runner.acting().is_some() {
             let up = dismiss.iter().find(|w| sight.screen.rows.iter().any(|r| !r.greyed && r.words.contains(*w)));
             *box_up = up.map(|w| Choose::new(&ChooseArgs { row: w.clone() }, &str::to_owned));
@@ -499,6 +553,7 @@ fn act(world: &mut World) {
             let verb = runner.verb(step).to_owned();
             info!("playtest: step {} ({verb}) done at tick {}", step + 1, sight.tick.0);
             log.push(sight.tick, What::Step { step: step + 1, verb });
+            sight.counts.values_mut().for_each(|c| c.before = c.now);
         }
         if *runner.state() != before && *runner.state() == State::Passed {
             info!("playtest: passed at tick {}", sight.tick.0);
@@ -507,8 +562,13 @@ fn act(world: &mut World) {
     });
 }
 
-/// The one place that writes the world: the step's wish to be elsewhere goes to the game.
-fn jump(world: &mut World) {
+/// The one place that writes the world: the step's wish that somebody dies, or to be elsewhere, goes to the game.
+fn deeds(world: &mut World) {
+    let doomed = world.resource_mut::<Playtest>().hands.kill.take();
+    if let Some((name, rule)) = doomed.zip(world.get_resource::<Rule>().copied()) {
+        info!("playtest: {name:?} dies by rule");
+        (rule.kill)(world, &name);
+    }
     let Some(spot) = world.resource_mut::<Playtest>().hands.jump.take() else { return };
     let Some(jumps) = world.get_resource::<Jumps>().copied() else { return };
     info!("playtest: a jump to {spot:?}");

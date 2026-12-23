@@ -27,6 +27,8 @@ bevy_transform = { workspace = true, features = ["std"] }
 bevy_ui.workspace = true
 glam.workspace = true
 log.workspace = true
+# The arguments of the verbs that live here.
+serde.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_camera.workspace = true

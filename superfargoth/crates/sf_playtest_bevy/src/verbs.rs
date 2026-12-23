@@ -6,12 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_transform::components::GlobalTransform;
 use bevy_ui::Node;
 use glam::{DVec3, Vec2, Vec3};
+use serde::Deserialize;
+use sf_action::Tick;
 use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls};
 use sf_coords::WorldPos;
 use sf_controller::{GroundProbe, ProbeQuery, forward};
 use sf_playtest::{Ask, Choose, Eyes, Fight, GoTo, Hands, JumpTo, Land, LookAt, Press, PressArgs, Progress, Sight, Skill, Spot, Travel, Use, WaitFor};
 
-use crate::{Guide, Jumps, Now, PlaytestAppExt, Verb, keys};
+use crate::{Guide, Jumps, Now, PlaytestAppExt, Rule, Verb, keys};
 
 /// Nobody trips over what is lower than this, m.
 const STEP_M: f32 = 0.4; // tunables: const (what the engine's mover climbs without a jump)
@@ -29,6 +31,59 @@ const FLAT: f32 = 0.7; // tunables: const (45 degrees: nobody is put on a steepe
 
 /// The verb that waits until the game has ended itself and stands there anew: [`crate::Play`] does the building.
 pub(crate) const START_AGAIN: &str = "start_again";
+
+/// Its condition may ask the game to count something ([`crate::Tally`]).
+pub(crate) const WAIT_FOR: &str = "wait_for";
+/// The end of `kill`; no file says it.
+const FALLS: &str = "falls";
+/// Until a death by rule is asked for again, ticks.
+const AGAIN_TICKS: u32 = 60; // tunables: const (whoever is only being dressed, or stands on ground that still loads, is there a second later)
+
+/// `with: (who: "<name>", near: <m>, by: Rule)`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KillArgs {
+    who: String,
+    near: f32,
+    #[serde(default)]
+    by: By,
+}
+
+/// How somebody dies.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+enum By {
+    /// At once: for what comes of a death.
+    #[default]
+    Rule,
+    /// By the verb `fight`, with what is in the hand: where the fight is the point.
+    Fight,
+}
+
+/// The second half of `kill` with `by: Rule`: until the game counts one more dead.
+struct Falls {
+    who: String,
+    before: Option<i64>,
+    asked: Option<Tick>,
+}
+
+impl Verb for Falls {
+    fn tick(&mut self, now: &Now, hands: &mut Hands) -> Progress {
+        let Some(rule) = now.world.get_resource::<Rule>() else { return Progress::Failed("this game has no death by rule".to_owned()) };
+        let dead = (rule.dead)(now.world, &self.who);
+        if dead > *self.before.get_or_insert(dead) {
+            return Progress::Done;
+        }
+        if self.asked.is_none_or(|at| now.sight.tick.since(at) >= AGAIN_TICKS) {
+            self.asked = Some(now.sight.tick);
+            hands.kill = Some(self.who.clone());
+        }
+        Progress::Going
+    }
+
+    fn waits_for(&self) -> String {
+        format!("a living {:?} here to die", self.who)
+    }
+}
 
 struct StartAgain;
 
@@ -209,11 +264,21 @@ pub(crate) fn add<G: GroundProbe + Resource>(app: &mut bevy_app::App) {
         } else {
             Box::new(Walks::<G, _>(GoTo::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))
         }))
+        .add_verb("kill", |m| {
+            let a: KillArgs = m.step.args()?;
+            let to = ("go_to", format!("(to: Thing({:?}), near: {:?})", a.who, a.near));
+            if a.by == By::Fight {
+                return m.chain(&[to, ("fight", format!("(foe: {:?})", a.who))]);
+            }
+            m.world.get_resource::<Rule>().ok_or("this game has no death by rule: say `by: Fight`")?;
+            m.chain(&[to, (FALLS, format!("{:?}", a.who))])
+        })
+        .add_verb(FALLS, |m| Ok(Box::new(Falls { who: m.step.args()?, before: None, asked: None })))
         .add_verb("look_at", |m| Ok(Box::new(Walks::<G, _>(LookAt::new(m.step.args()?, m.skill.clone()), m.skill.clone(), PhantomData))))
         .add_verb("use", |m| Ok(Box::new(Walks::<G, _>(Use::new(m.step.args()?, m.skill.clone(), m.words)?, m.skill.clone(), PhantomData))))
         .add_verb(START_AGAIN, |m| m.step.args::<()>().map(|()| Box::new(StartAgain) as Box<dyn Verb>))
         .add_verb("choose", |m| Ok(Box::new(Choose::new(&m.step.args()?, m.words))))
-        .add_verb("wait_for", |m| Ok(Box::new(WaitFor::new(m.step.args()?, m.words))))
+        .add_verb(WAIT_FOR, |m| Ok(Box::new(WaitFor::new(m.step.args()?, m.words))))
         .add_verb("press", |m| {
             let what: PressArgs = m.step.args()?;
             if let PressArgs::Key(action) = &what {

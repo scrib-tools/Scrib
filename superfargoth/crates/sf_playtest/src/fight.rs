@@ -19,14 +19,17 @@ const STILL_M: f32 = 0.15; // tunables: const (a hand's width: else the stick fl
 /// The view is on somebody within this, radians.
 pub(crate) const ON_IT: f32 = 0.2; // tunables: const (inside any lock-on's cone)
 
+/// Nobody left in view for so long: the fight is over, ticks.
+const EMPTY_TICKS: u32 = 240; // tunables: const (a full look round at the slowest turn a skill has, and a little)
+
 /// `with: (foe: "<name>")`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FightArgs {
     /// The foe by its name; of several, the nearest.
     pub foe: String,
-    /// Fights on for so many ticks against everybody of that name, one after the other, and is done then, whoever lives. None: until the first of
-    /// them is dead.
+    /// Fights on for so many ticks against everybody of that name, one after the other, and is done then or once nobody of them is left. If none was seen at
+    /// all, it fails. None: until the first of them is dead.
     #[serde(default)]
     pub for_ticks: Option<u32>,
 }
@@ -56,12 +59,14 @@ pub struct Fight {
     next_press: Option<Tick>,
     aim_error: f32,
     began: Option<Tick>,
+    /// When a living foe was last in view, in a fight for a time.
+    saw: Option<Tick>,
 }
 
 impl Fight {
     #[must_use]
     pub fn new(args: FightArgs, skill: Skill, dice: Dice) -> Self {
-        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0, began: None }
+        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0, began: None, saw: None }
     }
 
     /// One tick: what the hands do, and how far the fight is.
@@ -71,8 +76,14 @@ impl Fight {
             return (hands, Progress::Failed("the player died".to_owned()));
         }
         if let Some(most) = self.args.for_ticks {
-            if sight.tick.since(*self.began.get_or_insert(sight.tick)) >= most {
-                return (hands, Progress::Done);
+            if sight.seen.iter().any(|s| s.name == self.args.foe && s.doing != Doing::Dead) {
+                self.saw = Some(sight.tick);
+            }
+            let up = sight.tick.since(*self.began.get_or_insert(sight.tick)) >= most;
+            match self.saw {
+                None if up => return (hands, Progress::Failed(format!("no {:?} came into view in {most} ticks: there was no fight", self.args.foe))),
+                Some(saw) if up || sight.tick.since(saw) >= EMPTY_TICKS => return (hands, Progress::Done),
+                _ => {}
             }
             // The one it was at is dead or out of sight: whoever is nearest now.
             if self.foe.is_some() && !sight.seen.iter().any(|s| Some(s.id) == self.foe && s.doing != Doing::Dead) {

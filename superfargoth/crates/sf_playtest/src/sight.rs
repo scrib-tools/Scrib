@@ -1,5 +1,7 @@
 //! What a person at the screen sees in one tick, and what their hands do.
 
+use std::collections::BTreeMap;
+
 use glam::{DVec3, Vec2, Vec3};
 use sf_action::{CharacterId, ClassSet, LockRequest, Tick, ViewDir};
 
@@ -14,8 +16,20 @@ pub struct Sight {
     /// The characters in view, the dead ones too, by id.
     pub seen: Vec<Seen>,
     pub screen: Screen,
+    /// What the steps ask the game to count ([`crate::Expect::Is`], [`crate::Expect::Gained`]), by name.
+    pub counts: BTreeMap<String, Count>,
+    /// The part of the world the player is in, as the game names it; `""` in a game with one.
+    pub here: String,
     /// A key the hands pressed is not up yet, or [`Self::screen`] was read before it was: what stands there is old.
     pub typing: bool,
+}
+
+/// How many there are of something the player could count: coins in the bag, the dead, how far a job is in the journal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Count {
+    pub now: i64,
+    /// When the step began.
+    pub before: i64,
 }
 
 /// What a walker looks for: asked only by the verbs that walk, since it costs more than a glance.
@@ -93,6 +107,8 @@ pub struct Hands {
     pub key: Option<Key>,
     /// No device can do this: the player is taken there by the host (`travel: Jump`).
     pub jump: Option<Spot>,
+    /// No device can do this either: somebody of this name dies by the game's rule, without a fight (`kill` with `by: Rule`).
+    pub kill: Option<String>,
 }
 
 /// A key, by what the player's keymap calls it: which one it is on the keyboard is the player's setting.

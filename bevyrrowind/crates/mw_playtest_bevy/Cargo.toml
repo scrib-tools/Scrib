@@ -14,12 +14,15 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std"] }
 glam.workspace = true
-# The camera that travels, and a reference's id.
+# The camera that travels, and a reference's id; the bag, the journal and the dead; how somebody dies.
 mw_game_core.workspace = true
+mw_rpg_bevy.workspace = true
+mw_walkers_bevy.workspace = true
 mw_world.workspace = true
 serde.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
+sf_combat_bevy.workspace = true
 sf_coords.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
@@ -27,6 +30,7 @@ sf_nav_bevy.workspace = true
 sf_physics_bevy.workspace = true
 sf_playtest.workspace = true
 sf_playtest_bevy.workspace = true
+sf_records.workspace = true
 sf_save_bevy.workspace = true
 # Doors between places, and where the player is.
 sf_world.workspace = true

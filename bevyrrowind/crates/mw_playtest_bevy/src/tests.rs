@@ -128,6 +128,8 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     // Behind the door, with whoever follows, by the camera that travels.
     let door = (jumps.find)(app.world(), "door:zz barn").expect("the door");
     assert_eq!((door.space.as_str(), door.at.x), ("zz barn", 31.0));
+    let metres = |what: &str| (app.world().resource::<sf_playtest_bevy::Tally>().count)(app.world(), what).expect("it is measured");
+    assert_eq!((metres("metres:door:zz barn"), metres("metres:door:zz yard"), metres("metres:zz smith")), (20, i64::MAX, i64::MAX));
     (jumps.go)(app.world_mut(), &door);
     let sent: Vec<_> = app.world_mut().resource_mut::<Messages<StartTravel>>().drain().collect();
     let [travel] = &sent[..] else { panic!("{sent:?}") };
@@ -137,4 +139,50 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     assert_eq!((jumps.waits)(app.world()), None);
     app.insert_resource(FadeTransition::begun());
     assert_eq!((jumps.waits)(app.world()).as_deref(), Some("the fade"));
+}
+
+/// Made-up people in the flesh: one who walks is killed as the console does it, a fighter as one whose health ran out, the dead not again, and nobody
+/// in another place. A count has a kind the game knows.
+#[test]
+fn a_death_by_rule_takes_the_nearest_who_lives() {
+    use bevy_ecs::message::Messages;
+    use bevy_ecs::prelude::*;
+    use bevy_transform::components::{GlobalTransform, Transform};
+    use mw_walkers_bevy::physics::{Dead, Kill};
+    use sf_action_bevy::{ActionBody, PlayerControls};
+    use sf_combat_bevy::CombatantDied;
+    use sf_coords::WorldPos;
+    use sf_playtest_bevy::{Rule, Tally};
+    use sf_world::WorldspaceId;
+    use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
+
+    let yard = WorldspaceId::new("zz yard");
+    let mut app = app();
+    app.add_message::<Kill>().add_message::<CombatantDied>().insert_resource(ActiveWorldspace(Some(yard.clone())));
+    app.init_resource::<WorldspaceRegistry>();
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &yard).root;
+    let at = |x: f32| GlobalTransform::from(Transform::from_xyz(x, 0.0, 0.0));
+    let body = || ActionBody::new(sf_controller::Locomotion::new(WorldPos::ORIGIN, 0.0), sf_controller::MoverParams::default(), WorldPos::ORIGIN);
+    let player = app.world_mut().spawn((PlayerControls, body(), at(0.0))).id();
+    let rat = |app: &mut App, x: f32| app.world_mut().spawn((Name::new("zz rat"), at(x), ChildOf(root))).id();
+    let (dead, near, far) = (rat(&mut app, 1.0), rat(&mut app, 2.0), rat(&mut app, 3.0));
+    app.world_mut().entity_mut(dead).insert(Dead);
+    app.world_mut().spawn((Name::new("zz rat"), at(0.5)));
+    let (rule, tally) = (*app.world().resource::<Rule>(), *app.world().resource::<Tally>());
+    let dies = |app: &mut App| {
+        (rule.kill)(app.world_mut(), "zz rat");
+        let killed: Vec<_> = app.world_mut().resource_mut::<Messages<Kill>>().drain().map(|k| k.root).collect();
+        let fought: Vec<_> = app.world_mut().resource_mut::<Messages<CombatantDied>>().drain().map(|d| (d.who, d.killer)).collect();
+        (killed, fought)
+    };
+    assert_eq!(dies(&mut app), (vec![near], vec![]));
+    app.world_mut().entity_mut(near).insert(Dead);
+    app.world_mut().entity_mut(far).insert(body());
+    assert_eq!(dies(&mut app), (vec![], vec![(far, Some(player))]));
+    app.world_mut().entity_mut(far).insert(Dead);
+    assert_eq!(dies(&mut app), (vec![], vec![]), "all dead");
+
+    let count = |what: &str| (tally.count)(app.world(), what);
+    assert_eq!(count("bag:zz coin"), Ok(0), "no game yet");
+    assert!(count("purse:zz coin").unwrap_err().contains("journal:") && count("zz coin").is_err());
 }
