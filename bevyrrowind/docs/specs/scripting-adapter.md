@@ -383,7 +383,7 @@ Today, by family:
 | `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
 | `Enable`/`Disable`, positions, `PlaceAtPC`/`PlaceItem` | not bound | DQ-7 |
 | `Journal`/`SetJournalIndex`/`GetJournalIndex`/`AddTopic` | live in results (DJ-1 verified) | scripts: DQ-4 |
-| `AddItem`/`RemoveItem`/`GetItemCount` | live in results and console | scripts: DQ-4 |
+| `AddItem`/`RemoveItem`/`GetItemCount` | live in results, console and scripts; a levelled list gives what it rolls, a gold pile is coins (`dialogue/script_items.rs`) | an unknown id is added as named (OpenMW reports it) |
 | `MessageBox` | results: formatted, buttons parsed (modal untested); `GetButtonPressed` not bound | DQ-8 |
 | `Choice`, `Goodbye`, `ModDisposition`/`SetDisposition` | live in results | outside results, `GetDisposition`: DQ-9 |
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |

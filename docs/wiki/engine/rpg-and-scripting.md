@@ -153,6 +153,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `Rpg::text_for`). `Rpg::apply` expands a `MessageBox` when it queues it (its globals are that moment's); a book's text at
   opening (`reading.rs`). The key words (`^ActionJump`) last, from the keymap in use (`dialogue/key_words.rs`; one more word:
   a line there). Not done: key words in what people say.
+- **What a script gives** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/script_items.rs`, OpenMW `5ce1fd46`): `AddItem` of a levelled list
+  adds what the list rolls at the player's level, on the player, an NPC or a chest; two in one minute roll apart. A gold pile is one coin a
+  piece in `AddItem`, `RemoveItem` and `GetItemCount` (`mw_rpg::gold_as_001`), also in a fresh chest. A dialogue `Item` filter counts the id as
+  written. Not seen in the same run: the count of what a list gave.
 - **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
   look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
   (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in

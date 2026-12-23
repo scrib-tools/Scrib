@@ -106,6 +106,9 @@ mod pin;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
+mod script_items;
+#[cfg(test)]
+mod script_items_tests;
 #[cfg(test)]
 mod script_text_tests;
 mod script_uses;
@@ -331,6 +334,8 @@ pub struct Rpg {
     events: Vec<ResultEffect>,
     /// Journal entries written outside a conversation, not told yet ([`notices`]; not saved).
     journal_added: Vec<RpgEvent>,
+    /// Levelled lists scripts gave since the start, so two in one minute roll apart ([`script_items`]; not saved).
+    lists_rolled: u64,
     /// The player is told what a quest did: tunable `mw.quest.notices`, bound live by [`add`].
     pub show_quest_notices: bool,
     /// Sheet changes result scripts asked for (stats.md S7), sent as `StatCommand`s by
@@ -791,6 +796,7 @@ impl Rpg {
             clock_calendar: false,
             calendar: None,
             journal_added: Vec::new(),
+            lists_rolled: 0,
             show_quest_notices: notices::NOTICES.default_value(),
             show_persuasion_odds: persuasion::SHOW_ODDS.default_value(),
             words: words::DialogueWords::default(),
@@ -1224,13 +1230,18 @@ impl Rpg {
                 events.extend(self.state.world.apply(MwDialogue::set_journal_index(&quest, index)).unwrap_or_default());
             }
             ResultEffect::AddTopic(t) => events.extend(self.state.world.apply(RpgCommand::AddTopic(t)).unwrap_or_default()),
+            // A levelled list gives what it rolls ([`script_items`]).
             ResultEffect::AddItem { target, item, count } => {
+                let given = self.script_gives(target_key(self, &target), &item, count, crate::inventory::player_level(sheets));
                 if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
+                    for (item, count) in given {
+                        events.extend(inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() }).unwrap_or_default());
+                    }
                 }
             }
             // `RemoveItem` removes what there is (no error past zero).
             ResultEffect::RemoveItem { target, item, count } => {
+                let item = mw_rpg::gold_as_001(&item);
                 if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
                     let count = count.min(u32::try_from(inv.loadout.count(&item)).unwrap_or(u32::MAX));
                     if count > 0 {
