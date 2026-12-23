@@ -1,0 +1,58 @@
+// The hours of the climber in the climb lab (levels/climb-lab.ron; docs/specs/test-levels.md "Climb lab"), named by
+// ai/labs/climb-lab.ron: round the green, yellow and orange top, half an hour at each (a minute at the game's own speed), all day. A stop
+// is absolute metres in the level's worldspace, off the middle of the top so that whoever stands there has room.
+// One more stop is a line here.
+[
+  define(kind: "sf.ai.schedule", id: "climb.rounds", value: (
+    windows: [
+      (from: "00:00", to: "00:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "00:30", to: "01:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "01:00", to: "01:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "01:30", to: "02:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "02:00", to: "02:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "02:30", to: "03:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "03:00", to: "03:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "03:30", to: "04:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "04:00", to: "04:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "04:30", to: "05:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "05:00", to: "05:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "05:30", to: "06:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "06:00", to: "06:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "06:30", to: "07:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "07:00", to: "07:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "07:30", to: "08:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "08:00", to: "08:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "08:30", to: "09:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "09:00", to: "09:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "09:30", to: "10:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "10:00", to: "10:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "10:30", to: "11:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "11:00", to: "11:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "11:30", to: "12:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "12:00", to: "12:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "12:30", to: "13:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "13:00", to: "13:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "13:30", to: "14:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "14:00", to: "14:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "14:30", to: "15:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "15:00", to: "15:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "15:30", to: "16:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "16:00", to: "16:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "16:30", to: "17:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "17:00", to: "17:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "17:30", to: "18:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "18:00", to: "18:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "18:30", to: "19:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "19:00", to: "19:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "19:30", to: "20:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "20:00", to: "20:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "20:30", to: "21:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "21:00", to: "21:30", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "21:30", to: "22:00", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "22:00", to: "22:30", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+      (from: "22:30", to: "23:00", place: At((worldspace: "level/climb-lab", pos: [9.0, 3.0, 1.5])), act: Stay(radius_m: 0.5)), // orange
+      (from: "23:00", to: "23:30", place: At((worldspace: "level/climb-lab", pos: [-12.0, 1.0, 1.5])), act: Stay(radius_m: 0.5)), // green
+      (from: "23:30", to: "00:00", place: At((worldspace: "level/climb-lab", pos: [-3.5, 2.0, 1.5])), act: Stay(radius_m: 0.5)), // yellow
+    ],
+  )),
+]

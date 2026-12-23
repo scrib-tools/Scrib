@@ -262,6 +262,15 @@ are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, 
 - A level's navmesh has its `placed` solids cut out, as a town's bake does, chairs too (`level::nav::solids`, BG-249).
 - Test: `level::village_tests::the_village_loads_and_its_people_choose`.
 
+## Climb lab (NV9, 2026-12-23; awaiting owner, AI-CLIMB)
+
+Scene `level-climb` (`levels/climb-lab.ron` + `.kit.ron`, no keys): tops of 1 m (green, no ramp), 2 m (yellow, ramp) and 3 m (orange,
+ramp), a 5 m pillar (red), 72 x 56 m of floor. Links are on in every level (nav.md "Links"). A climber goes round the three tops, a new one
+every half hour (a minute at the game's own speed): `ai/labs/climb-lab.ron` names it, `records/climb_lab.ron` has the stops, fixed places
+(`At((worldspace: "level/climb-lab", pos: [x, y, z]))`). Two actors are `hostile`: a creature, which has no moves (`records/moves.ron`) and
+takes the ramp or gives up, and a fighter, who stands where its shortest way is a climb. One more top is an object and a line in the hours.
+Proof: `level/climb_lab_tests.rs`, on the level's own tiles; the cast's records need an install (`#[ignore]`d there).
+
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 
 `levels/turns.ron` + `.kit.ron`, scene `level-turns` (cameras `row`, `feet`), owner check ANIM-22: NPCs turning on their spot with the

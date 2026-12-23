@@ -1726,6 +1726,17 @@
             flags: ["--weather", "clear", "--set", "ai.labels=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5", "--set", "crime.report.walk=true"],
             checks: ["AI-21", "AI-18", "AI-20"],
         ),
+        // ---- Climb lab (levels/climb-lab.ron, NV9; controls levels/climb-lab.kit.ron) ----
+        (
+            name: "level-climb",
+            level: "climb-lab",
+            camera: "overview",
+            hour: 10.0,
+            description: "Climb lab (NV9): tops at 1 m (green), 2 m (yellow) and 3 m (orange), ramps behind the high two, a 5 m pillar (red); a climber on rounds, a creature that cannot climb, a hostile fighter; morning, clear. Opens on the free camera, F11 puts the player under it",
+            look_for: "people climb and drop, the creature takes the ramp or gives up below",
+            flags: ["--weather", "clear"],
+            checks: ["AI-CLIMB"],
+        ),
         (
             name: "level-water-fog",
             level: "water-lab",
