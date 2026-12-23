@@ -49,6 +49,13 @@ pub struct StageCopySystems;
 
 type Part = (With<Mesh3d>, With<MeshMaterial3d<StandardMaterial>>, Without<ViewCopy>);
 
+/// Whether a character is on the stage, or left it this frame (its copies and its double still have to go).
+pub(crate) fn stage_in_use(staged: Query<(), With<OnStage>>, mut gone: RemovedComponents<OnStage>) -> bool {
+    // Read every frame: one that left while another stays must not count again later.
+    let left = gone.read().count() > 0;
+    left || !staged.is_empty()
+}
+
 /// Every mesh of a staged character has its copy; the copies of a character that left the stage go.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn sync_stage_copies(

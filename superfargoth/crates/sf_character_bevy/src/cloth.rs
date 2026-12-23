@@ -146,13 +146,25 @@ pub(crate) fn apply_cloth_settings(settings: Res<ClothSettings>, mut animators: 
     }
 }
 
+/// Whether there is cloth to pose, or the counters still name some that is gone.
+pub(crate) fn has_cloth(joints: Query<(), With<ClothJoint>>, stats: Res<ClothStats>) -> bool {
+    !joints.is_empty() || stats.parts > 0
+}
+
 /// Poses the lattice joint entities from their animator's `ClothLattice` op.
 pub(crate) fn write_cloth_joints(animators: Query<&Animator>, mut joints: Query<(&ClothJoint, &mut Transform)>, mut stats: ResMut<ClothStats>) {
+    // The joints of one body come one after another: its animator is looked up once for all of them.
+    let mut body = None;
     for (joint, mut transform) in &mut joints {
-        let Ok(animator) = animators.get(joint.body) else { continue };
-        if !animator.posed() {
-            continue;
-        }
+        let animator = match body {
+            Some((of, animator)) if of == joint.body => animator,
+            _ => {
+                let animator = animators.get(joint.body).ok().filter(|a| a.posed());
+                body = Some((joint.body, animator));
+                animator
+            }
+        };
+        let Some(animator) = animator else { continue };
         let Some(run) = animator.instance.cloth().get(usize::from(joint.cloth)) else { continue };
         let i = usize::from(joint.particle);
         let (Some(&p), Some(&r)) = (run.positions().get(i), run.rotations().get(i)) else { continue };
