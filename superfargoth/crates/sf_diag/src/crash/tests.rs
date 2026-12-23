@@ -87,6 +87,30 @@ fn an_error_end_is_told_and_settings_change_what_is_written() {
 }
 
 #[test]
+fn a_report_whose_names_are_locked_waits_once_and_names_nobody() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut scrub = Scrub::default();
+    scrub.name("Tolvane");
+    // No marker, so no log writer that wants the same lock.
+    let run = Crash::open(CrashConfig { scrub, marked: false, ..config(dir.path()) });
+    (0..20).for_each(|i| run.log_line(&format!("Tolvane's line {i}")));
+    let held = lock(&run.scrub);
+    let start = std::time::Instant::now();
+    let report = run.write("Tolvane broke it", Some(&Backtrace::force_capture())).expect("still a report");
+    let took = start.elapsed();
+    drop(held);
+    assert!(took < LOCK_WAIT * 3, "{took:?}");
+    let text = fs::read_to_string(report).unwrap();
+    assert!(text.contains("Game 1.0") && text.contains(LOCKED), "{text}");
+    for secret in ["Tolvane", "broke it", "line 1", "crash.rs"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+    }
+    // The lock is free again: the next one is whole.
+    let text = fs::read_to_string(run.write("Tolvane broke it", None).unwrap()).unwrap();
+    assert!(text.contains("<user> broke it") && !text.contains("Tolvane"), "{text}");
+}
+
+#[test]
 fn only_the_newest_reports_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     (1..=8).for_each(|i| fs::write(dir.path().join(format!("crash-2020010{i}-000000-1.txt")), "x").unwrap());

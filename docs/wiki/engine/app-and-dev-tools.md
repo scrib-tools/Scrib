@@ -113,7 +113,7 @@ F3 cycles off / compact / full (top right); console/BRP `flip perfpanel`. Number
 marker and streams its log there; after a run that never ended cleanly the next such start says once, over the main menu, where
 the report is (`mw_exterior_bevy/src/crash_report.rs`, text `crash-report-found`). A native crash leaves only its last log lines.
 `sf_diag_bevy/src/crash.rs` holds the log layer, the GPU line and `diag.crash.enabled | keep | log_lines | max_panics`. Leave the
-process with `crash::exit`, never `std::process::exit`, or the next start calls it a crash. Try it: dev build, console
+process with `crash::exit`, never `std::process::exit`, or the next start calls it a crash; a first Ctrl+C in the terminal is a clean end (`ended`). Try it: dev build, console
 `crash.test`, start again. What each kind of death leaves, and the decisions: the spec's "Crash report".
 
 ## Bevy features used

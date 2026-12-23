@@ -334,6 +334,7 @@ calls `crash::install` first in `main`, `crash::end` on every clean way out and 
 |---|---|
 | A panic on any thread | The whole report, written by the hook before the unwinding |
 | An error exit that is no panic: Bevy answers a lost GPU or a wgpu error with `AppExit::error()` | A report with the last log lines and no backtrace (`Crash::fail`). **Never seen happen**: no GPU was lost while testing. A driver that takes the process with it is the next row |
+| Ctrl+C in the terminal: Bevy ends the app with exit code 130 | Nothing: a clean end. The host takes that code out before it calls `Crash::fail` |
 | A native crash (access violation, stack overflow, driver fault, out of memory), an abort, a kill, a power cut | **No hook runs.** The next start makes a report from the marker and the streamed log: version, GPU, last lines, no reason and no backtrace. It cannot tell these apart. The last moment's lines can be missing |
 | A hang | Nothing until the player kills it, then the row above |
 
@@ -342,7 +343,7 @@ a separate feature, not started. A backtrace of a build without symbols (`dist`)
 
 **Scrubbing** (`crash/scrub.rs`): known folders become labels (`<home>`, `<user data>`, `<game data>`, ...), whatever the
 slashes, escapes or case; any other absolute path keeps its last two parts; user and host names go wherever they stand as a
-word. Command line and environment are never written. What it cannot know: a name the log prints without a path (a
+word. The hook waits once for the names; if another thread keeps them, the report has its head and no text of the run. Command line and environment are never written. What it cannot know: a name the log prints without a path (a
 character's), so a log line must not name one.
 
 **Decisions** (decided by the agents, owner to confirm)

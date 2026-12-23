@@ -239,7 +239,7 @@ impl Crash {
     }
 
     fn clean(&self, text: &str) -> String {
-        lock_soon(&self.scrub).map_or_else(|| "(not written: the names to take out were locked)".into(), |s| s.clean(text))
+        clean(lock_soon(&self.scrub).as_deref(), text)
     }
 
     /// The run is over because of an error that was no panic (a lost GPU).
@@ -263,30 +263,44 @@ impl Crash {
             return None;
         }
         state.panics += 1;
+        // Once for the whole report: a wait per line would hold up the hook for minutes.
+        let scrub = lock_soon(&self.scrub);
+        let scrub = scrub.as_deref();
         let (_, _, _, h, m, s) = utc(SystemTime::now());
         let mut text = String::new();
         if state.panics == 1 {
             text.push_str(&self.header);
             text.push_str(&state.notes);
             let lines: Vec<Arc<str>> = lock_soon(&self.log.0).map(|l| l.lines.iter().cloned().collect()).unwrap_or_default();
-            let _ = write!(text, "\n{h:02}:{m:02}:{s:02} UTC {}\nLast log lines:\n", self.clean(what));
-            for line in lines {
-                let _ = writeln!(text, "{}", self.clean(&line));
+            let _ = write!(text, "\n{h:02}:{m:02}:{s:02} UTC {}\nLast log lines:\n", clean(scrub, what));
+            if scrub.is_none() {
+                let _ = writeln!(text, "{LOCKED}");
+            }
+            for line in lines.iter().filter(|_| scrub.is_some()) {
+                let _ = writeln!(text, "{}", clean(scrub, line));
             }
         } else {
-            let _ = write!(text, "\n{h:02}:{m:02}:{s:02} UTC, number {} of this run: {}", state.panics, self.clean(what));
+            let _ = write!(text, "\n{h:02}:{m:02}:{s:02} UTC, number {} of this run: {}", state.panics, clean(scrub, what));
         }
         let path = self.report();
         fs::create_dir_all(&self.dir).ok()?;
         let mut file = OpenOptions::new().create(true).append(true).open(&path).ok()?;
         file.write_all(text.as_bytes()).ok()?;
         if let Some(trace) = trace {
-            let _ = file.write_all(format!("\nBacktrace:\n{}\n", self.clean(&trace.to_string())).as_bytes());
+            let _ = file.write_all(format!("\nBacktrace:\n{}\n", clean(scrub, &trace.to_string())).as_bytes());
         }
         let _ = file.sync_data();
         prune(&self.dir, state.settings.keep);
         Some(path)
     }
+}
+
+/// Stands for a text whose names could not be taken out.
+const LOCKED: &str = "(not written: the names to take out were locked)";
+
+/// `text` without the names; without the names to look for, nothing of it.
+fn clean(scrub: Option<&Scrub>, text: &str) -> String {
+    scrub.map_or_else(|| LOCKED.into(), |s| s.clean(text))
 }
 
 /// The log writer: woken by each line, so a process that dies without a word loses at most the lines of the last moment.
