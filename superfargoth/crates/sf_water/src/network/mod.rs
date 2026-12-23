@@ -524,7 +524,7 @@ impl Network {
     #[allow(clippy::too_many_lines)] // one loop: grid, steps, verdict
     fn stage<R>(ground: &mut Ground<'_>, begin: Begin, settings: &NetworkSettings, most_rounds: u32, end: impl FnOnce(Flow<'_>, Done, &Ground<'_>) -> R) -> (Grid, R) {
         let input = ground.input;
-        let Begin { water: mut still_there, mut seconds, mut levels_first } = begin;
+        let Begin { water: mut still_there, mut seconds, mut levels_first, calm } = begin;
         let mut kept = Kept::default();
         let mut grid = Grid::new(ground, &mut still_there.level, &still_there.current, &kept, settings);
         let (mut steps, mut grids, mut rounds) = (0, 0, 0);
@@ -554,7 +554,7 @@ impl Network {
                 } else {
                     seconds = (seconds / STEP_GROWTH).max(STEP_FIRST);
                 }
-                if levels_first || seconds < 0.1 * STEP_LAST {
+                if levels_first || seconds < 0.1 * STEP_LAST || steps <= calm {
                     watch = Watch::new(&flow);
                 } else {
                     watch.add(&flow);
@@ -717,11 +717,13 @@ struct Begin {
     seconds: f64,
     /// The first steps leave inertia out: for a guess without speeds.
     levels_first: bool,
+    /// Steps before the water is watched for its rest: 0 for a guess, whose own way to the long steps is long enough.
+    calm: u32,
 }
 
 impl Begin {
     fn cold(level: Map<Node, f64>) -> Self {
-        Self { water: Carried { level, ..Carried::default() }, seconds: STEP_FIRST, levels_first: true }
+        Self { water: Carried { level, ..Carried::default() }, seconds: STEP_FIRST, levels_first: true, calm: 0 }
     }
 }
 

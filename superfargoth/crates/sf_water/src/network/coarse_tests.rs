@@ -6,7 +6,7 @@ use sf_tunables::presets::{RecordValue, TunableRecord, apply_mod_values};
 
 use super::made_river::River;
 use super::grid::{self, Ground};
-use super::{Area, Begin, Inflow, Network, NetworkInput, NetworkSettings, Outlet};
+use super::{Area, Begin, Inflow, Network, NetworkInput, NetworkSettings, Outlet, coarse};
 
 /// How far two solves of one water are apart. Levels and currents where both are wet, by area.
 #[derive(Debug)]
@@ -173,14 +173,16 @@ fn numbers(name: &str, or: &[f64]) -> Vec<f64> {
     std::env::var(name).map_or_else(|_| or.to_vec(), |v| v.split(',').filter(|n| !n.trim().is_empty()).map(|n| n.trim().parse().expect("a number")).collect())
 }
 
-/// The river from its poured guess, with another first step of the levels.
-fn cold_from(river: River, first_step: f64, settings: &NetworkSettings) -> Network {
+/// The river begun as `settings` say, and run on as `on` says, from what `change` makes of the beginning.
+fn run_on(river: River, settings: &NetworkSettings, on: &NetworkSettings, change: impl FnOnce(&mut Begin) + Send) -> Network {
     let (inflows, outlets, bed) = (River::inflows(), river.outlets(), |p| river.ground(p));
     let input = NetworkInput { ground: &bed, inflows: &inflows, outlets: &outlets, pools: &[] };
     let solve = || {
         let mut ground = Ground::new(&input, settings.cell_m);
         let water = grid::pour(&mut ground, settings).expect("a way out");
-        Network::run_from(&mut ground, Begin { seconds: first_step, ..Begin::cold(water) }, 0, settings)
+        let (mut begin, coarse_steps) = coarse::start(&mut ground, water, settings);
+        change(&mut begin);
+        Network::run_from(&mut ground, begin, coarse_steps, on)
     };
     rayon::ThreadPoolBuilder::new().num_threads(settings.threads).build().expect("threads").install(solve)
 }
@@ -195,26 +197,47 @@ fn measure_starts_apart() {
     let (river, cell_m) = (River { length: numbers("NETWORK_LENGTH", &[350.0])[0] }, numbers("NETWORK_CELLS", &[0.5])[0]);
     let set = NetworkSettings { cell_m, threads: 4, steps: 20_000, coarse_starts: 0, ..NetworkSettings::default() };
     let strictly = |set: NetworkSettings| NetworkSettings { rest_m_per_min: 0.1 * set.rest_m_per_min, rest_share: 0.999, ..set };
-    let run = |set: NetworkSettings| river.solve(&set).expect("a way out");
+    let run = |set: NetworkSettings| {
+        let clock = std::time::Instant::now();
+        (river.solve(&set).expect("a way out"), clock.elapsed().as_secs_f64())
+    };
     let (cold, strict) = (run(set), run(strictly(set)));
-    let tell = |name: &str, other: &Network, seconds: f64| {
+    let tell = |name: &str, (other, seconds): &(Network, f64)| {
         let off = river.sections().map(|(a, b, due)| (other.through(a, b) - due).abs()).into_iter().fold(0.0, f64::max);
         println!("APART {name}: {seconds:.1} s, settled {}, {} steps after {} coarse, sections off by {off:.1e}", other.rest.settled, other.rest.steps, other.rest.coarse_steps);
-        for (from, against) in [("cold", &cold), ("strict", &strict)] {
+        for (from, against) in [("cold", &cold.0), ("strict", &strict.0)] {
             let apart = apart(other, against);
             println!("APART   from {from}: {apart:.5?}, misses {:?}", missed(&apart, cell_m, fast_limit(river)));
         }
     };
-    tell("cold", &cold, 0.0);
-    tell("cold, strict", &strict, 0.0);
-    tell("cold, courant 0.6", &run(NetworkSettings { courant: 0.6, ..set }), 0.0);
-    tell("cold, courant 0.8", &run(NetworkSettings { courant: 0.8, ..set }), 0.0);
-    tell("cold, first step 20 s", &cold_from(river, 20.0, &set), 0.0);
+    tell("cold", &cold);
+    tell("cold, strict", &strict);
+    tell("cold, courant 0.6", &run(NetworkSettings { courant: 0.6, ..set }));
+    tell("cold, courant 0.8", &run(NetworkSettings { courant: 0.8, ..set }));
+    tell("cold, first step 20 s", &(run_on(river, &set, &set, |begin| begin.seconds = 20.0), 0.0));
     for coarse_starts in numbers("NETWORK_STARTS", &[1.0, 2.0]).into_iter().map(|n| n as u32) {
         let set = NetworkSettings { coarse_starts, ..set };
-        let clock = std::time::Instant::now();
-        let water = run(set);
-        tell(&format!("{coarse_starts} coarse"), &water, clock.elapsed().as_secs_f64());
-        tell(&format!("{coarse_starts} coarse, strict"), &run(strictly(set)), 0.0);
+        tell(&format!("{coarse_starts} coarse"), &run(set));
+        tell(&format!("{coarse_starts} coarse, strict"), &run(strictly(set)));
+    }
+}
+
+/// How the water goes on moving on its first fine grid after a coarse start, and after the cold one: cut off after so many
+/// steps, against the same start run to the strict rest. Watched from the first step on, without `calm`: a coarse start's windows
+/// then end at these steps (its first grid lasts 16). `NETWORK_LENGTH`, `NETWORK_STARTS`, `NETWORK_STEPS`.
+#[test]
+#[ignore = "measurement: how a made-up river drifts to its rest"]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn measure_drift_to_rest() {
+    let river = River { length: numbers("NETWORK_LENGTH", &[350.0])[0] };
+    for coarse_starts in numbers("NETWORK_STARTS", &[0.0, 1.0, 2.0]).into_iter().map(|n| n as u32) {
+        let set = NetworkSettings { cell_m: 0.5, threads: 4, coarse_starts, rest_m_per_min: 0.001, rest_share: 0.999, steps: 20_000, ..NetworkSettings::default() };
+        let rest = run_on(river, &set, &set, |begin| begin.calm = 0);
+        println!("DRIFT {coarse_starts} coarse, strict rest after {} steps, {} grids", rest.rest.steps, rest.rest.grids);
+        for steps in numbers("NETWORK_STEPS", &[66.0, 111.0, 178.0, 278.0, 428.0]).into_iter().map(|n| n as u32) {
+            let water = run_on(river, &set, &NetworkSettings { steps, ..set }, |begin| begin.calm = 0);
+            let apart = apart(&water, &rest);
+            println!("DRIFT   {steps} steps after {} coarse: current {:.4?}, level {:.5?}", water.rest.coarse_steps, apart.current, apart.level);
+        }
     }
 }

@@ -18,6 +18,10 @@ const FLOODED: f64 = 2.0; // tunables: const (maths: a guard)
 const PARTS: f64 = 0.71; // tunables: const (maths: geometry)
 /// Coarse cells the handed water may run on over lower ground beside it.
 const BESIDE: u32 = 2; // tunables: const (maths: a bank the coarse mean had hidden)
+/// Steps of the smallest cells after a coarse start before they are watched. Its levels are right at once, so the test of rest
+/// passes while the currents still turn: with this many they come at least about as near to their last state as
+/// the cold start's (`measure_drift_to_rest`).
+const CALM: u32 = 130; // tunables: const (maths: only ever later at rest)
 
 /// What the fine grid begins with, and the coarse steps it took. `water`: the first guess on the fine cells.
 pub(super) fn start(ground: &mut Ground<'_>, water: Map<Node, f64>, settings: &NetworkSettings) -> (Begin, u32) {
@@ -31,7 +35,7 @@ pub(super) fn start(ground: &mut Ground<'_>, water: Map<Node, f64>, settings: &N
         ground.dropped.clone_from(&dropped);
     }
     ground.set_step(0);
-    (begin.unwrap_or_else(|| Begin::cold(water)), steps)
+    (begin.map_or_else(|| Begin::cold(water), |begin| Begin { calm: CALM, ..begin }), steps)
 }
 
 /// The water of the cells at `step` for the next finer ones.
@@ -91,5 +95,5 @@ fn down(flow: &Flow<'_>, ground: &Ground<'_>, film: f64, seconds: f64) -> (Vec<(
             water.current.insert(n, current);
         }
     }
-    (from, Begin { water, seconds, levels_first: false })
+    (from, Begin { water, seconds, levels_first: false, calm: 0 })
 }
