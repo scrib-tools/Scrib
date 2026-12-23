@@ -1,6 +1,6 @@
 # Night audit 00:50, 2026-12-24
 
-Read-only, de1bd5478 to 8b2458a37 (`night/batch8`). Logs read 00:50 to 00:55.
+Read-only, de1bd5478 to 8b2458a37 (`night/batch8`).
 
 **Verdict.** The night at last ran something: two first jobs passed, two cave fights lost. But the bench every audit
 since 18:30 asked for started at 00:50 without DLSS, and `main` has not moved since batch 6 while three batches pile up
@@ -55,5 +55,3 @@ Player:
 
 Stop: new lanes into batch 9 before #34 is on `main`; rule-debt refactors until V1; fights beyond the six armed;
 audits before a bench with DLSS has a number.
-
-Estimate unchanged: High can meet its four numbers; Medium will not reach 11.1 ms by the 25th.
