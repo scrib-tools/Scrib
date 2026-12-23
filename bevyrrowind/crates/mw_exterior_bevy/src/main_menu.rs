@@ -95,9 +95,15 @@ pub fn add(app: &mut App, open: bool) {
     let _ = app.add_tunable(&sf_ui::MAIN_MENU_LOOK).bind_resource(|l: &mut Look, v| l.0 = MainMenuLook::from_id(v));
     crate::menu_backdrop::add(app);
     crate::menu_saves::add(app);
-    // The new-game baseline: the content's pristine state, before any world exists (New game).
+    // The new-game baseline: the content's pristine state, before any world exists (New game), with whom and what the
+    // skipped character generation hides: no frame may have run yet.
     // The save/load screen over the front end hands its Load choices back (`load_chosen`).
-    app.add_systems(OnEnter(AppPhase::Frontend), (sf_save_bevy::capture_baseline, open_main_menu, defer_loads).chain())
+    app.add_systems(OnEnter(AppPhase::Frontend), (
+        mw_rpg_bevy::dialogue::sync_overlay.run_if(resource_exists::<mw_rpg_bevy::dialogue::Rpg>),
+        sf_save_bevy::capture_baseline,
+        open_main_menu,
+        defer_loads,
+    ).chain())
         .add_systems(OnExit(AppPhase::Frontend), |mut commands: Commands| commands.remove_resource::<DeferLoads>())
         .add_systems(
             Update,
@@ -560,6 +566,46 @@ pub(crate) mod tests {
                 );
             extra(app);
         })
+    }
+
+    /// A new game has hidden whom the skipped character generation's last lines hide, with no frame before the menu.
+    #[test]
+    fn a_new_game_hides_whom_the_skipped_chargen_hides() {
+        use mw_rpg_bevy::dialogue::{GlobalScripts, Rpg};
+        use sf_records::RecordId;
+        use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, Npc, Reference};
+        const OFFICER: &str = "chargen captain";
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, RecordId::new(OFFICER), Npc { id: OFFICER.into(), ..Default::default() }).unwrap();
+        let mut cell = Cell::default();
+        cell.references.insert((0, 1), Reference { mast_index: 0, refr_index: 1, id: OFFICER.into(), ..Reference::default() });
+        db.define(src, mw_records::keys::exterior((0, 0)), cell).unwrap();
+        let dial = Dialogue { id: "duties".into(), dialogue_type: DialogueType2::Topic, ..Dialogue::default() };
+        let mut info = DialogueInfo { id: "d1".into(), speaker_id: OFFICER.into(), script_text: "Disable".into(), ..DialogueInfo::default() };
+        info.data.speaker_rank = -1;
+        info.data.player_rank = -1;
+        db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
+        db.define(src, RecordId::new("duties"), dial).unwrap();
+        let mut rpg = Rpg::new(std::sync::Arc::new(db)).unwrap();
+        let scripts = GlobalScripts::new_game(&mut rpg);
+        rpg.skip_chargen();
+
+        let root = temp_root("chargen-hides");
+        let mut app = release_with(&root, |app| {
+            app.insert_resource(scripts).insert_resource(rpg);
+        });
+        let officer = mw_world::ids::placement_id("test", 1);
+        let hidden = |app: &App| app.world().resource::<sf_world_bevy::WorldOverlay>().0.read().unwrap().is_disabled(officer);
+        assert!(hidden(&app));
+        // A game played and left, as after Main menu from the pause menu.
+        app.world().resource::<sf_world_bevy::WorldOverlay>().0.write().unwrap().set_disabled(officer, false);
+        choose(&mut app, NEW_GAME);
+        frames(&mut app, 2);
+        assert_eq!(phase(&app), AppPhase::Loading);
+        assert!(hidden(&app));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn fade_secs(app: &App) -> f32 {

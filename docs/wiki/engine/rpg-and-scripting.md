@@ -167,7 +167,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
   runs on. A name nothing answers to is logged once: scripted references, people, creatures, containers and every base
   that a script or a line's result calls something on have one (`ScriptRefs::build`, `ObjectLocals::resolve`). A new game without character generation keeps those of its last lines and applies them once, when
-  the world's overlay is there (`Rpg::skip_chargen` -> `sync_overlay`); a load before that voids them.
+  the world's overlay is there (`Rpg::skip_chargen` -> `sync_overlay`); a load before that voids them. The main menu runs that sync
+  before it captures its new-game baseline (`main_menu.rs`), so New Game has them too.
   - **Live, people and things:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
     `settle_toggled` (`FixedLast`) makes the body agree with the overlay and keeps the id until it does. Out: fights end
     once (`ScriptFight::Stop`), `Streaming::despawn_from`, `forget_hidden` (tier 0). In: `spawn_when_ready` at the overlay's

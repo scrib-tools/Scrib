@@ -2257,9 +2257,11 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
     }
 }
 
-/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]).
+/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]), and
+/// does the new game's own hiding there the first time. A front end runs it before it captures its new-game baseline, or
+/// the baseline has nobody hidden.
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
+pub fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
     if let Some(overlay) = overlay
         && !Arc::ptr_eq(&overlay.0, &rpg.content.overlay.0)
     {
