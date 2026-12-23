@@ -41,7 +41,7 @@ screen and Continue.
   ([frame-and-views](frame-and-views.md#a-picture-of-the-view)); without a renderer there is no source. When no save `waits_for(id)` it gives up.
   A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
   IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
-  empty frame.
+  empty frame; switched off, the rows have no frame (`SaveLoadModel::pictures`).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
@@ -56,7 +56,9 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
-  menus; Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)), and the main menu asks the same check for the line under it ([ui-and-menus](ui-and-menus.md)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
+  menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); damage behind the
+  head is marked later (`checks.rs`: whole files through `sf_save::is_damaged` on the IO pool, top row first, one at a time, a verdict
+  kept per path, `save_id` and file date while the screen is open; locked or newer: no mark); Continue = `LoadSource::Newest` ([below](#a-save-that-does-not-load)), and the main menu asks the same check for the line under it ([ui-and-menus](ui-and-menus.md)). Toasts via `sf_ui_bevy::Toasts`. A save is titled by the player's cell (`display`, from
   `mw_rpg_bevy::place::PlayerCell`): interior or named exterior cell, else region, else `sDefaultCellname`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.
 
@@ -107,16 +109,23 @@ paid spell does not outlive it; what a section writes stays. State that waits fo
 ## A save that does not load
 - `LoadSource::Latest` (this world) and `Newest` (every world) take the newest save that verifies, migrates and decodes
   (`load_newest`, `sf_save_bevy/src/lib.rs`), a `.bak` beside its save included; `LoadReport::passed_over` names what they
-  went past, `LoadError::NoneLoads` all of it. Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
+  went past, `LoadError::NoneLoads` all of it; the player is told the newest one's name and how many more (`fell_back`). Order: `newest_first` (`sf_save/src/slots.rs`): in a world the
   meta's `sequence` (unreadable: the file number), a save before its `.bak`, never the clock; between worlds the dates.
+  A save's kind (`SlotEntry::reason`: the label, F9, rotation) is its meta's too: a manual save over a quicksave's row is
+  manual, and F9 then loads that quicksave from its `.bak`.
   `is_damage` / `is_newer`: a newer build's file, or one that could not be read, is refused, not called damaged.
 - `VerifyRequest` -> `VerifyDone`: the same read without applying. Continue asks before `Loading` (`main_menu.rs`
   `continue_checked`; any other choice drops the answer, `ContinuePending`); the Load screen asks for every
   choice (`mw_saves_bevy/src/menu.rs` `checked`) and, for a damaged one,
   shows `SaveLoadScreen::offer` with the nearest good save (`LoadError::Corrupt.fallback`). Words: Fluent `saves-*`.
 - A bad optional section (the picture) alone damages nothing: `SaveFile::verify_needed`, `verifies`.
-- Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it, and its good
-  `.bak` then takes its place.
+- Rotation counts and removes only files that verify; a damaged one goes only when the player deletes it.
+- Deleting (`sf_save::delete`, `slots.rs`) removes the save and an older state of it in the `.bak`. A `.bak` that is a save of
+  its own stays and takes the row: another kind (the quicksave a manual save was written over, which F9 loads), the good one of a
+  damaged save, one nobody can judge now (a newer build's, locked). A save that can't be deleted keeps its `.bak`. Writing over a row
+  listed as `<save>.bak` writes `<save>` (`save_of`). One backup only: writing over the same row twice replaces it.
+- The list's damage checks (`mw_saves_bevy/src/checks.rs`): one whole-file read at a time, also across closing and opening the
+  list again; the one under way is waited for, off the main thread.
 
 ## No game, no save
 Outside `AppPhase::InGame` the gate refuses every save (`mw_exterior_bevy/src/teardown.rs` `save_only_in_game`): the world is torn down, the last playthrough's session is not. `tear_down` refuses first and calls `abandon_session` (`sf_save_bevy/src/leave.rs`): queued saves, waiting or running loads and unread requests are dropped, a save being written is finished. A fade under way ends with the world, its black node too (`FadeTransition::reset`).

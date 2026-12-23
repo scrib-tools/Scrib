@@ -9,13 +9,14 @@
 //! A folder per world groups a playthrough. Every save is a new file named by its sequence
 //! number; automatic saves rotate once a newer one is verified and durable. Overwriting a chosen
 //! save keeps the old file as `.bak` until the next verified write; a `.bak` left without its
-//! save is restored by [`SlotDir::list`].
+//! save is restored by [`SlotDir::list`]. [`delete`] leaves a `.bak` that is another save than the deleted one.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::container::{ContainerError, Limits, read_meta};
-use crate::fs::{SaveFs, WriteFileError, Written, verifies, with_suffix, write_atomic};
+use crate::fs::{SaveFs, WriteFileError, Written, is_damaged, retrying, verifies, with_suffix, write_atomic};
 use crate::meta::{SaveMeta, SaveReason};
 
 /// World save extension.
@@ -71,6 +72,7 @@ impl RotationPolicy {
 pub struct SlotEntry {
     pub path: PathBuf,
     pub sequence: u64,
+    /// What the save says it is; an unreadable one, what its file name says (a row written over keeps its name).
     pub reason: SaveReason,
     /// The meta-only read (preamble, TOC, `sf/meta`); an error for an unreadable file.
     pub meta: Result<SaveMeta, ContainerError>,
@@ -88,11 +90,11 @@ fn unix_seconds(t: SystemTime) -> i64 {
 type Age = (i64, i64, u64, bool);
 
 impl SlotEntry {
-    fn read(fs: &dyn SaveFs, path: PathBuf, (sequence, reason): (u64, SaveReason)) -> Self {
+    fn read(fs: &dyn SaveFs, path: PathBuf, (sequence, named): (u64, SaveReason)) -> Self {
         let meta = fs.open(&path).map_err(ContainerError::from).and_then(|mut r| read_meta(&mut r, &Limits::default()).map(|(_, m)| m));
-        let written = match &meta {
-            Ok(m) => m.wall_clock,
-            Err(_) => fs.modified(&path).map_or(0, unix_seconds),
+        let (reason, written) = match &meta {
+            Ok(m) => (m.reason, m.wall_clock),
+            Err(_) => (named, fs.modified(&path).map_or(0, unix_seconds)),
         };
         Self { path, sequence, reason, meta, written }
     }
@@ -167,6 +169,31 @@ pub fn parse_file_name(path: &Path) -> Option<(u64, SaveReason)> {
     let stem = path.file_stem()?.to_str()?;
     let (seq, reason) = stem.split_once('-')?;
     Some((seq.parse().ok()?, SaveReason::from_token(reason)?))
+}
+
+/// The save a file belongs to: a `.bak` listed under its own name (its rename back failed) is `<save>.bak`. Writing over
+/// such a row writes `<save>`, so the backup stays one that is listed and loaded.
+pub fn save_of(path: PathBuf) -> PathBuf {
+    let main = path.with_extension("");
+    if path.extension().is_some_and(|x| x == "bak") && parse_file_name(&main).is_some() { main } else { path }
+}
+
+/// Deletes the save at `path` and its `.bak`, an older state of it. A `.bak` that is a save of its own stays, and
+/// [`SlotDir::list`] gives it the deleted one's place: one of another kind (the quicksave a manual save was written
+/// over), the good one of a damaged save, or one nobody can judge now (a newer build's, a file another program holds).
+/// Errors: `path` could not be deleted, and nothing was; or its older state could not, and takes its place.
+pub fn delete(fs: &dyn SaveFs, path: &Path) -> io::Result<()> {
+    let bak = with_suffix(path, "bak");
+    let keep = fs.exists(&bak) && is_own_save(fs, path, &bak);
+    fs.remove(path)?;
+    if !keep && fs.exists(&bak) { fs.remove(&bak) } else { Ok(()) }
+}
+
+/// The backup `bak` is worth more than an older state of the save at `path`.
+fn is_own_save(fs: &dyn SaveFs, path: &Path, bak: &Path) -> bool {
+    let kind = |p: &Path| retrying(|| fs.open(p)).ok().and_then(|mut r| read_meta(&mut r, &Limits::default()).ok()).map(|(_, m)| m.reason);
+    let older_state = kind(bak).is_some_and(|k| kind(path) == Some(k)) && verifies(fs, path);
+    !older_state && !is_damaged(fs, bak, &Limits::default()).unwrap_or(false)
 }
 
 impl SlotDir {
@@ -277,10 +304,9 @@ impl SlotDir {
         let mut rotated = Vec::new();
         if let (true, Some((group, keep))) = (written.durable, self.policy.group(reason)) {
             let kind = |e: &SlotEntry| match &e.meta {
-                Ok(m) => Some(m.reason),
                 // Not read now: nobody knows, so it stays.
                 Err(ContainerError::Io(_)) => None,
-                Err(_) => Some(e.reason),
+                _ => Some(e.reason),
             };
             let same: Vec<SlotEntry> = self.list(fs).into_iter().filter(|e| kind(e).is_some_and(|k| group.contains(&k)) && e.path != path).collect();
             // The new save is one of `keep`; with no more files than that there is nothing to check.

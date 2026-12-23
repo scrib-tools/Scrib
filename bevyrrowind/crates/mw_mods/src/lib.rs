@@ -134,6 +134,7 @@ pub fn base_record_db() -> RecordDb {
     mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
+    sf_ui::records::register_option_page_kind(&mut db).expect("option page kind registers once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
@@ -569,6 +570,8 @@ impl ContentAdapter for MwAdapter {
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");
+        // The order of the option screen's pages (`ui.option_page`; any mod may add or patch them, menus.md section 7).
+        sf_ui::records::register_option_page_kind(db).expect("option page kind registers once");
         // Character creation's steps and quick start (`sf.chargen.flow`; character-creation.md).
         sf_rpg::chargen::register_kinds(db).expect("chargen kind registers once");
         // What a quest asks for, by stage (`sf.quest.steps`; any mod may add or patch them, quests.md "Steps").

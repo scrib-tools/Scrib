@@ -6274,6 +6274,7 @@ dependencies = [
 name = "mw_saves_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",

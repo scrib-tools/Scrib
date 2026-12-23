@@ -1,6 +1,9 @@
 // The Display page of the options screen (`sf_ui` `display.rs`, applied by `sf_ui_bevy` `DisplaySettingsPlugin`): the
 // framework's own `ui.setting` rows, kept per machine. Words: `set-window-mode` and so on in a game's `l10n/`.
 //
+// `sf.monitor` is the monitor the window belongs on: `auto`, then the connected ones as the running game lists them
+// (`display.monitors`), stored by name. Greyed out while there is only one.
+//
 // `sf.resolution` is the window's size in physical pixels. Its own option `auto` comes first, then the list the running game
 // gives (`display.resolutions`): the monitor's video modes and the sizes of `ui.window_sizes` below that fit the monitor.
 // One more window size is one more entry there. `auto` takes the biggest of those sizes within `auto_share` of the monitor's
@@ -10,6 +13,12 @@
     label: "set-window-mode", description: "set-window-mode-desc", page: "display", group: "window",
     kind: Choice(default: "borderless", options: ["borderless", "windowed"]),
     apply: Confirm(keep_seconds: 15), scope: Machine,
+  )),
+  define(kind: "ui.setting", id: "sf.monitor", value: (
+    label: "set-monitor", description: "set-monitor-desc", page: "display", group: "window",
+    kind: Choice(default: "auto", options: ["auto"], options_from: "display.monitors"),
+    apply: Confirm(keep_seconds: 15), scope: Machine,
+    enabled_if: [(trait: "multi_monitor")], disabled_reason: "set-monitor-single",
   )),
   define(kind: "ui.setting", id: "sf.resolution", value: (
     label: "set-resolution", description: "set-resolution-desc", page: "display", group: "window",

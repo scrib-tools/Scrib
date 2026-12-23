@@ -27,6 +27,7 @@ use sf_rpg::{ActorKey, CharacterRpg, Choice, ConversationCtx, WorldRpg};
 use sf_stats::StatOp;
 
 use crate::activation::UseVerb;
+use crate::barter::gold_as_001;
 use crate::filter::ActorFacts;
 use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
 use crate::script_stats::StatOverlay;
@@ -453,8 +454,9 @@ impl<'a> GameRun<'a> {
 
     // Items.
 
-    /// How many `item`s `target` holds as this run sees it.
+    /// How many `item`s `target` holds as this run sees it; a gold pile asks for coins ([`gold_as_001`], as the two below).
     pub fn item_count(&self, target: &Target, item: &RecordId) -> i64 {
+        let item = &gold_as_001(item);
         let delta = self
             .overlay
             .items
@@ -474,6 +476,7 @@ impl<'a> GameRun<'a> {
         if item.as_str().is_empty() {
             return;
         }
+        let item = gold_as_001(&item);
         self.shift_items(&target, &item, i64::from(count));
         self.ops.push(GameOp::AddItem {
             target,
@@ -487,6 +490,7 @@ impl<'a> GameRun<'a> {
         let Some(count) = remove_count(self.item_count(&target, &item), count) else {
             return;
         };
+        let item = gold_as_001(&item);
         self.shift_items(&target, &item, -i64::from(count));
         self.ops.push(GameOp::RemoveItem {
             target,
@@ -527,7 +531,7 @@ impl<'a> GameRun<'a> {
 
     /// Formats as `OpenMW` (`mw_ui::message::message_box_from_args`: values first, then as many
     /// buttons as there are quoted strings among the rest, at most 10). Text defines
-    /// (`^PCName`) are left for the UI, as `OpenMW` expands them after formatting.
+    /// (`^PCName`) are left for the host, as `OpenMW` expands them after formatting.
     pub fn message_box(&mut self, format: &str, args: &[MessageArg]) {
         let message = message_box_from_args(format, args);
         self.ops.push(GameOp::MessageBox {

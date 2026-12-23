@@ -335,6 +335,12 @@ pub fn is_gold(item: &RecordId) -> bool {
     GOLD_IDS.contains(&item.as_str())
 }
 
+/// `item` as an inventory holds it: a gold pile is as many coins of the first [`GOLD_IDS`] as its count, not its worth
+/// (`OpenMW` `ContainerStore::addImp`, `mwscript/containerextensions.cpp`).
+pub fn gold_as_001(item: &RecordId) -> RecordId {
+    if is_gold(item) { RecordId::new(GOLD_IDS[0]) } else { item.clone() }
+}
+
 /// The class's `canSell(item, services)`: weapons, armor, clothing and books by their bit or
 /// (`MagicItems` and enchanted); the rest by their own bit; misc never a key or gold.
 pub fn can_sell(item: &TradeItem, id: &RecordId, services: ServiceFlags) -> bool {

@@ -21,6 +21,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
+- **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
+  Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
+  the word as it is. No list in the game. One more word = field, row, line in the game's `.ftl`; without the row the crate does not compile, without the
+  line `mw_rpg_bevy` `stock_words_tests` names it. `leave.rs` `questions` words the two leave questions again while the pause menu is open. An open
+  screen shows a new language only where it reads its labels each frame (questions, values); buttons and titles made at opening wait for the next one.
 - **Morrowind theme**: `mw_boot_bevy/src/ui_theme.rs:121` `add` selects `theme-morrowind`; sheet =
   `ui/morrowind/theme.css` plus tokens read from `Morrowind.ini` (`:88`, `:106`).
 - **Phases**: Boot (intro videos, `mw_exterior_bevy/src/intro.rs`, first launch only, marker `intro_seen`), Frontend
@@ -58,13 +63,21 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `sf_ui/src/settings.rs`; counted down in real time by `sf_ui_bevy/src/settings.rs` `tick_setting_trial`). The files keep the old value until
   Keep. A consumer only reads `SettingChanged` (apply and revert are both one). Run-time option lists: `options_from = "<id>"` in the
   record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5".
-- **Display page** (`sf.window_mode`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
+- **Order of the option pages**: `ui.option_page` records (id = the settings' `page`, `order`, lower first) in
+  `superfargoth/base/framework/records/option_pages.ron`; a mod patches or adds one. A page without a record comes last, in load order.
+  `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them from the loaded records in `pause_menu.rs`, again after a saved
+  record file; `OptionsModel::from_settings` sorts.
+- **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
   set in `cleanup`, before the OS window exists, on the release start only; every other run keeps the window its flags say until
-  a row changes. Mode first, size a frame later. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
+  a row changes. Mode first, then the monitor, then the size, a frame each. No exclusive fullscreen. Log line `display:`. menus.md §7 "S3".
+  `sf.monitor` holds a name (`Monitors`: numbered from the left when shared); absent = `auto`, still chosen. The saved monitor gets the window in the first
+  frame (winit lists none before). One monitor: greyed out by `trait: "multi_monitor"`, which `SettingsStore::set_trait` feeds; any app may report others.
 - **Dialogue window** (`sf_ui_screens/src/dialogue.rs`): topic names the speaker has nothing on are plain text, as in
   `OpenMW`; a hovered link is lit only while the pointer is on it (`on_dialogue_unhover` -> `pointer_left`; BG-47/48).
+  `DialogueView::notice(text)` adds a line nobody says (`EntryKind::Notice`, class `notice` as the journal's); it is scrolled to
+  unless the step brought a spoken line, which is read from its top.
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
   nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
   Use on a weapon/armour/clothing/tool toggles equip (`mw_rpg_bevy/src/item_use.rs`, `MwEquipRules`); the avatar's
@@ -74,7 +87,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`
   switches, any other line runs as MWScript.
 - **Reading** (`mw_rpg_bevy/src/reading.rs`): `ReadOpen` (a book's use in the world, Use in the bag) opens the `reading` screen: `RichReader` with the
-  record's text, macros expanded by `Rpg::text_for`. Its Take writes the plain `TakeRequest`. A text whose record has a skill
+  record's text, macros expanded by `Rpg::text_for`, key names by `dialogue/key_words.rs`. Its Take writes the plain `TakeRequest`. A text whose record has a skill
   raises it by one at the first opening (`teach`: `StatOp::RaiseSkill`, source `Book`), once per record and character (`BooksUsed`,
   saved; emptied by `apply_identity`); at 100 it is used up for nothing. The open page pauses the world, so the raise and its toast may
   come when it closes. No page sounds, no refusal in a fight.

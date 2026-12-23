@@ -122,8 +122,8 @@ impl Piece {
     }
 
     /// Takes `points` off the piece in the host player's hands or on their body; at 0 it comes off and stays in the bag,
-    /// and the answer is what to send. The one place gear breaks.
-    pub fn wear(self, pc: &mut CharacterRpg, points: i32) -> Option<ItemBroke> {
+    /// its script hears it, and the answer is what to send. The one place gear breaks.
+    pub fn wear(self, rpg: &mut Rpg, points: i32) -> Option<ItemBroke> {
         let left = self.condition - points.clamp(0, self.condition);
         let set = RpgCommand::SetStackAttr {
             holder: Holder::Player(PlayerId::HOST),
@@ -131,10 +131,12 @@ impl Piece {
             key: RecordId::new(ATTR_HEALTH),
             value: Some(AttrValue::Int(i64::from(left))),
         };
-        if pc.apply(set).is_err() || left > 0 {
+        if rpg.state.pc.apply(set).is_err() || left > 0 {
             return None;
         }
-        let _ = pc.loadout.unequip(self.slot.id());
+        let before = rpg.worn_stacks();
+        let _ = rpg.state.pc.loadout.unequip(self.slot.id());
+        rpg.items_hear_worn(&before, None);
         info!("{} broke", self.item);
         Some(ItemBroke { player: PlayerId::HOST, item: self.item })
     }
@@ -194,7 +196,7 @@ fn player_wear(
         // Written only when something wears: a changed `Rpg` re-dresses the body and refreshes the open screens.
         if let Some((piece, points)) = worn.filter(|(_, points)| *points > 0) {
             debug!("{}: condition {} - {points}", piece.item, piece.condition);
-            if let Some(event) = piece.wear(&mut rpg.state.pc, points) {
+            if let Some(event) = piece.wear(&mut rpg, points) {
                 broke.write(event);
             }
         }
