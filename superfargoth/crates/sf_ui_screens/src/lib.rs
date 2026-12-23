@@ -108,6 +108,8 @@ mod tests_services;
 mod tests_quests;
 #[cfg(test)]
 mod tests_replies;
+#[cfg(test)]
+mod tests_sizes;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;

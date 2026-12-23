@@ -19,6 +19,9 @@ use crate::hud::{HudBar, HudView, UsePrompt};
 use crate::journal::JournalSource;
 use crate::main_menu::{MainMenuEntry, MainMenuModel};
 
+pub mod clip;
+pub mod sizes;
+
 /// Screen records of the demo: the HUD and the menus (the pause menu pauses the game).
 pub const SCREENS: &str = r#"
 [[define]]
