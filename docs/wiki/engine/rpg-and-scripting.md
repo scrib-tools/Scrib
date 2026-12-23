@@ -140,8 +140,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
   (`sf_effects/src/facts.rs`). `run_casts` and
-  `run_triggers` (`sf_effects_bevy/src/magic.rs:62`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
-  which says what it did in `CastStepMessage`; triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
+  `run_triggers` (`sf_effects_bevy/src/magic.rs`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
+  which says what it did in `CastStepMessage`; only `run_casts` starts one and lists it in `ActiveCasts`, and it runs only for a command or a
+  listed clock; triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
   `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so

@@ -57,11 +57,15 @@ use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick, Stats};
 
 mod magic;
 #[cfg(test)]
+mod counts;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_magic;
+#[cfg(test)]
+mod tests_rest;
 
-pub use magic::{CastCommand, CastStepMessage, Casts, TriggerClocks, TriggerFactMessage};
+pub use magic::{ActiveCasts, CastCommand, CastStepMessage, Casts, TriggerClocks, TriggerFactMessage};
 
 /// What a sentence of words keeps to, bound from the `magic.words.*` tunables: the content builds its
 /// `sf_effects::MagicTables` with these, and again when they change.
@@ -284,6 +288,7 @@ impl Plugin for SfEffectsPlugin {
             .init_resource::<EffectIndex>()
             .init_resource::<PendingEffectOut>()
             .init_resource::<EffectCommandsRead>()
+            .init_resource::<ActiveCasts>()
             .add_message::<EffectCommand>()
             .add_message::<EffectMessage>()
             .add_message::<EffectRequestMessage>()
@@ -291,6 +296,8 @@ impl Plugin for SfEffectsPlugin {
             .add_observer(index_discard)
             .add_observer(forget_worn)
             .add_observer(magic::forget)
+            .add_observer(magic::note_cast)
+            .add_observer(magic::drop_cast)
             .add_message::<CastCommand>()
             .add_message::<CastStepMessage>()
             .add_message::<TriggerFactMessage>()
@@ -305,7 +312,7 @@ impl Plugin for SfEffectsPlugin {
                     .chain()
                     .before(StatSystems::Apply),
             )
-            .add_systems(FixedUpdate, (wear, magic::run_casts, run_commands, magic::end_failed_holds, magic::run_triggers).chain().in_set(EffectSystems::Commands))
+            .add_systems(FixedUpdate, (wear, magic::run_casts.run_if(magic::casts_wait), run_commands, magic::end_failed_holds, magic::run_triggers).chain().in_set(EffectSystems::Commands))
             .add_systems(
                 FixedUpdate,
                 (tick_sets, publish_requests)
