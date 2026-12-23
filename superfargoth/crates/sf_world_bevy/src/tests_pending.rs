@@ -304,3 +304,16 @@ fn queued_spawn_refusals_change_nothing() {
     assert_eq!(queue(&mut app, item("twice", IN_A_X, Some(SPILL))), SpawnWhenReady::Refused, "already queued");
     assert_eq!(users(&app, SPILL), Some(1));
 }
+
+/// DQ-7: hidden while its model still loads: dropped, its user released, no entity.
+#[test]
+fn a_queued_spawn_that_is_hidden_meanwhile_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _, _) = one_cell(dir.path(), StreamingConfig::default(), IN_A_X, IN_A_X);
+    let p = item("spilled", IN_A_X + 1.0, Some(SPILL));
+    let id = p.placement.id;
+    assert_eq!(queue(&mut app, p), SpawnWhenReady::Queued);
+    app.world().resource::<WorldOverlay>().0.write().unwrap().set_disabled(id, true);
+    drain(&mut app);
+    assert_eq!((spilled(&mut app, id), dropped(&app), users(&app, SPILL)), (0, 1, None));
+}

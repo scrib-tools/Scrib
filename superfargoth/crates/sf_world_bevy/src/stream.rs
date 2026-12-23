@@ -218,15 +218,37 @@ impl AuthoredPoses {
         self.0.read().unwrap_or_else(PoisonError::into_inner).get(&id).copied()
     }
 
-    /// Notes the moved ones among a cell's effective `placements`, from their index `page`.
-    fn note(&self, page: &IndexPage, placements: &[IndexedPlacement], overlay: &PlacementOverlay) {
+    /// Notes the moved ones among a cell's `placements` (the hidden ones too: they may be shown without another
+    /// fetch), from their index `page`.
+    fn note<'a>(&self, page: &IndexPage, placements: impl Iterator<Item = &'a IndexedPlacement>, overlay: &PlacementOverlay) {
         let moved: HashSet<PlacementId> =
-            placements.iter().map(|p| p.placement.id).filter(|id| overlay.placed(*id).is_some() && !overlay.is_spawned(*id)).collect();
+            placements.map(|p| p.placement.id).filter(|id| overlay.placed(*id).is_some() && !overlay.is_spawned(*id)).collect();
         if moved.is_empty() {
             return;
         }
         let authored = page.cells.iter().flat_map(|c| &c.placements).filter(|p| moved.contains(&p.placement.id));
         self.0.write().unwrap_or_else(PoisonError::into_inner).extend(authored.map(|p| (p.placement.id, p.placement.transform)));
+    }
+}
+
+/// The placements the [`WorldOverlay`] hides (`PlacementOverlay::set_disabled`), as the fetches of their cells found them:
+/// what [`Streaming::spawn_when_ready`] needs to show one again in a cell that stays loaded. An entry may be out of date
+/// (shown, moved or removed since): the overlay says what holds now.
+#[derive(Resource, Clone, Default)]
+pub struct HiddenPlacements(pub Arc<RwLock<HashMap<PlacementId, (WorldspaceId, IndexedPlacement)>>>);
+
+impl HiddenPlacements {
+    /// The hidden placement `id` and its worldspace, if a fetch left it out.
+    #[must_use]
+    pub fn get(&self, id: PlacementId) -> Option<(WorldspaceId, IndexedPlacement)> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).get(&id).cloned()
+    }
+
+    fn note(&self, ws: &WorldspaceId, hidden: &[IndexedPlacement]) {
+        if !hidden.is_empty() {
+            let found = hidden.iter().map(|p| (p.placement.id, (ws.clone(), p.clone())));
+            self.0.write().unwrap_or_else(PoisonError::into_inner).extend(found);
+        }
     }
 }
 
@@ -817,8 +839,8 @@ impl Streaming {
     /// when `cell` is not resident in `ws` or has no revealed `Level::Near` group, when a
     /// stage of the cell is in flight, when the placement's id is already in the cell's
     /// Active list or drawn by a static scene of the cell (no twin through this call), when
-    /// no spawner takes the placement, or when its class spawner `needs_model` and the model
-    /// is not loaded and ready. Gaps: this call starts no model load (actors need none; a
+    /// the [`WorldOverlay`] hides it, when no spawner takes the placement, or when its class
+    /// spawner `needs_model` and the model is not loaded and ready. Gaps: this call starts no model load (actors need none; a
     /// ready model gets one more user, held by the near group, released at its unload), runs
     /// no spawner `prepare` asset, and at `Level::Near` cannot see a twin the cell's own load
     /// spawned (no list there): the caller only spawns ids its cell's load did not hold.
@@ -836,7 +858,7 @@ impl Streaming {
         let key = (ws.clone(), cell);
         let resident = self.rt.cells.get(&key)?;
         resident.groups.get(&Level::Near)?;
-        if holds(resident, placement.placement.id) {
+        if holds(resident, placement.placement.id) || hides(world, placement.placement.id) {
             return None;
         }
         let class = spawners.for_class(placement.placement.class);
@@ -954,14 +976,14 @@ impl Streaming {
     /// [`StreamingConfig::pending_spawns_per_frame`] a frame, in call order; the user passes to
     /// the cell's near group. It drops the entry and releases the user when the cell left
     /// residency (its next load spawns the placement from the overlay, which the caller keeps
-    /// right), when the cell's own load holds the id (listed or scene-drawn), or when no
-    /// spawner takes the resolved model (a failed load without an uncooked hook; warns). The
+    /// right), when the cell's own load holds the id (listed or scene-drawn), when the overlay
+    /// hides it by now, or when no spawner takes the resolved model (a failed load without an uncooked hook; warns). The
     /// queue is never saved. The spawner's `prepare` asset is not waited on (it loads behind
     /// the spawn, like any late entity).
     ///
     /// Refused (nothing changed) like `spawn_into` except for the model: `cell` not resident in
     /// `ws` or without a revealed `Level::Near` group, the id already listed, drawn by a static
-    /// scene of the cell or queued, or no spawner for its class. A stage in flight is no
+    /// scene of the cell or queued, hidden by the overlay, or no spawner for its class. A stage in flight is no
     /// refusal (the entry waits). Callable from any system holding `ResMut<Streaming>`.
     pub fn spawn_when_ready(
         &mut self,
@@ -974,7 +996,7 @@ impl Streaming {
         let Some(resident) = self.rt.cells.get(&(ws.clone(), cell)) else { return SpawnWhenReady::Refused };
         let Some(group) = resident.groups.get(&Level::Near).map(|g| g.entity) else { return SpawnWhenReady::Refused };
         let id = placement.placement.id;
-        if holds(resident, id) || self.pending.iter().any(|p| p.worldspace == *ws && p.placement.placement.id == id) {
+        if holds(resident, id) || hides(world, id) || self.pending.iter().any(|p| p.worldspace == *ws && p.placement.placement.id == id) {
             return SpawnWhenReady::Refused;
         }
         let Some(class) = spawners.for_class(placement.placement.class) else { return SpawnWhenReady::Refused };
@@ -1023,13 +1045,16 @@ impl Streaming {
     }
 
     /// What the driver does with `p` this frame.
-    fn pending_step(&self, p: &PendingSpawn, spawners: &PlacementSpawners) -> PendingStep {
+    fn pending_step(&self, world: &World, p: &PendingSpawn, spawners: &PlacementSpawners) -> PendingStep {
         let resident = self.rt.cells.get(&(p.worldspace.clone(), p.cell));
         let Some(resident) = resident.filter(|c| c.groups.get(&Level::Near).map(|g| g.entity) == Some(p.group)) else {
             return PendingStep::Drop("its cell left residency", false);
         };
         if holds(resident, p.placement.placement.id) {
             return PendingStep::Drop("its cell's load holds it", false);
+        }
+        if hides(world, p.placement.placement.id) {
+            return PendingStep::Drop("it is hidden", false);
         }
         if self.in_flight(&p.worldspace, p.cell) {
             return PendingStep::Wait;
@@ -1053,7 +1078,7 @@ impl Streaming {
         let cap = self.rt.config.pending_spawns_per_frame.max(1);
         let (mut i, mut spawned) = (0, 0);
         while i < self.pending.len() && spawned < cap {
-            match self.pending_step(&self.pending[i], spawners) {
+            match self.pending_step(world, &self.pending[i], spawners) {
                 PendingStep::Wait => i += 1,
                 PendingStep::Settle => {
                     self.pending[i].settled = true;
@@ -1080,7 +1105,8 @@ impl Streaming {
     }
 
     /// A stage of `cell` is in flight: some request on it holds engine work, so [`Self::spawn_into`] and
-    /// [`Self::despawn_from`] refuse it for now (a refusal of a cell without one is for good).
+    /// [`Self::despawn_from`] refuse it for now (a refusal of a cell without one is for good). True from the start
+    /// of a load's fetch: it may have read the overlay before a change made now, and still bring what that hid.
     pub fn in_flight(&self, ws: &WorldspaceId, cell: IVec3) -> bool {
         self.rt.work.keys().filter_map(|id| self.scheduler.request(*id)).any(|r| r.cell == cell && r.worldspace == *ws)
     }
@@ -1396,7 +1422,8 @@ impl Streaming {
     fn start_fetch(&mut self, world: &World, request: &Request) {
         let Some(reader) = world.get_resource::<WorldIndexSource>().map(|r| r.0.clone()) else { return };
         let overlay = world.get_resource::<WorldOverlay>().map(|o| o.0.clone());
-        let authored = world.get_resource::<AuthoredPoses>().cloned();
+        let authored = world.get_resource::<AuthoredPoses>().cloned().unwrap_or_default();
+        let hiding = world.get_resource::<HiddenPlacements>().cloned().unwrap_or_default();
         let Some(dir) = self.scheduler.directory(&request.worldspace) else { return };
         let partition = dir.partition;
         let content = LevelContent::of(dir).with_proxies(self.rt.far.is_installed());
@@ -1413,6 +1440,15 @@ impl Streaming {
             let indexed = page.cell(cell).map(|c| c.placements.as_slice()).unwrap_or_default();
             // A scene table names placements by their index here (`CellScene::covered`).
             let ids = if scene { indexed.iter().map(|p| p.placement.id).collect() } else { Vec::new() };
+            // One lock for the content, the hidden ones and the authored poses: whoever is shown or hidden meanwhile is
+            // in exactly one of the two lists.
+            let read = |o: &PlacementOverlay| {
+                let placements = o.apply(&ws, partition, cell, indexed);
+                let hidden = o.hidden_in(&ws, partition, cell, indexed);
+                authored.note(&page, placements.iter().chain(&hidden), o);
+                hiding.note(&ws, &hidden);
+                placements
+            };
             let placements = match (&overlay, reset) {
                 (Some(o), Some(reset)) => {
                     let mut o = o.write().unwrap_or_else(PoisonError::into_inner);
@@ -1421,14 +1457,11 @@ impl Streaming {
                     if !undone.is_empty() || !trimmed.is_empty() {
                         log::info!("sf_world_bevy: {} expired and {} over-cap changes reset in {ws} cell {cell}", undone.len(), trimmed.len());
                     }
-                    o.apply(&ws, partition, cell, indexed)
+                    read(&o)
                 }
-                (Some(o), None) => o.read().unwrap_or_else(PoisonError::into_inner).apply(&ws, partition, cell, indexed),
+                (Some(o), None) => read(&o.read().unwrap_or_else(PoisonError::into_inner)),
                 (None, _) => indexed.to_vec(),
             };
-            if let Some((o, authored)) = overlay.as_ref().zip(authored) {
-                authored.note(&page, &placements, &o.read().unwrap_or_else(PoisonError::into_inner));
-            }
             Ok((Arc::new(content.step(&placements, from, to).cloned().collect()), ids))
         });
         self.fetches.insert(request.id, task);
@@ -2399,7 +2432,7 @@ impl Ends {
 }
 
 /// A precombine's members, if every one is among the fetched placements and
-/// untouched by the overlay (precombine.md, phase 1: any moved, removed or
+/// untouched by the overlay (precombine.md, phase 1: any moved, removed, hidden or
 /// missing member drops the whole precombine; the cell spawns the old way).
 /// The parent of `entity` when it is a placement root of the near group `near`: a direct child of
 /// `near` (a re-homed body) or of one of its batches (a load or [`Streaming::spawn_into`]).
@@ -2414,12 +2447,17 @@ fn holds(cell: &CellRuntime, id: PlacementId) -> bool {
     cell.groups.values().any(|g| g.covered.contains(&id)) || cell.active.as_ref().is_some_and(|list| list.iter().any(|p| p.placement.id == id))
 }
 
+/// The world overlay hides `id` (`PlacementOverlay::set_disabled`): nothing spawns it.
+fn hides(world: &World, id: PlacementId) -> bool {
+    world.get_resource::<WorldOverlay>().is_some_and(|o| o.0.read().unwrap_or_else(PoisonError::into_inner).is_disabled(id))
+}
+
 fn valid_members(combine: &CellPrecombine, placements: &[IndexedPlacement], overlay: Option<&WorldOverlay>) -> Option<HashSet<PlacementId>> {
     let fetched: HashSet<PlacementId> = placements.iter().map(|p| p.placement.id).collect();
     let overlay = overlay.map(|o| o.0.read().unwrap_or_else(PoisonError::into_inner));
     let mut members = HashSet::new();
     for &id in combine.buckets.iter().flat_map(|b| &b.members) {
-        let touched = overlay.as_ref().is_some_and(|o| o.is_removed(id) || o.placed(id).is_some());
+        let touched = overlay.as_ref().is_some_and(|o| o.is_removed(id) || o.is_disabled(id) || o.placed(id).is_some());
         if touched || !fetched.contains(&id) {
             return None;
         }

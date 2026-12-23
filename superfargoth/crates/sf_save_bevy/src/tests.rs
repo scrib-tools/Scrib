@@ -1224,3 +1224,64 @@ fn a_save_of_other_content_is_refused() {
     b.world_mut().resource_mut::<SaveIdentity>().content_id.clear();
     assert!(load(&mut b, LoadRequest::path(&saved.path)).is_ok(), "an unknown running content id doesn't refuse");
 }
+
+/// DQ-7: who is hidden is saved and loaded with the world, and a load of a save from before shows them again.
+#[test]
+fn hidden_placements_are_saved_with_the_world() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, y) = new_game(dir.path());
+    let who = y.placements.values().next().unwrap().id;
+    let before = save(&mut a, SaveRequest::quick());
+    assert!(a.world_mut().resource_mut::<Overlay>().0.set_disabled(who, true));
+    let hidden = save(&mut a, SaveRequest::quick());
+    let (mut b, _) = new_game(dir.path());
+    load(&mut b, LoadRequest::path(&hidden.path)).unwrap();
+    assert_eq!(b.world().resource::<Overlay>().0.disabled().collect::<Vec<_>>(), [who]);
+    load(&mut b, LoadRequest::path(&before.path)).unwrap();
+    assert_eq!(b.world().resource::<Overlay>().0.disabled().count(), 0);
+}
+
+/// DQ-7: an overlay of a newer build, or one cut short in a file that is otherwise whole, refuses the save by its section's
+/// name and changes nothing.
+#[test]
+fn a_newer_or_cut_overlay_section_is_refused_before_anything_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, y) = new_game(dir.path());
+    play(&mut a, &y);
+    let base = save(&mut a, SaveRequest::quick());
+    let (key, now) = (sections::key(sections::OVERLAY), sections::OVERLAY_VERSION);
+    let raw = SaveFile::open(std::fs::read(&base.path).unwrap()).unwrap().raw(&key).unwrap();
+    let mut b = new_game(dir.path()).0;
+    let before = state(&b);
+    let mut refused = |version: u32, bytes: &[u8]| {
+        let bad = with_section(&base.path, &key, version, bytes);
+        let err = load(&mut b, LoadRequest::path(&bad)).unwrap_err();
+        assert_eq!(state(&b), before);
+        err
+    };
+    assert_eq!(refused(now + 1, &raw), LoadError::Migrate(MigrateError::TooNew { key: key.clone(), version: now + 1, current: now }));
+    let cut = refused(now, &raw[..raw.len() / 2]);
+    assert!(matches!(&cut, LoadError::Decode { key: k, .. } if *k == key), "{cut}");
+    // The overlay inside says a format this build does not know: the header is the first thing after the length.
+    let mut newer = raw.clone();
+    let at = newer.windows(4).position(|w| w == b"SFWO").unwrap() + 4;
+    newer[at] += 1;
+    let err = refused(now, &newer);
+    assert!(matches!(&err, LoadError::Decode { key: k, .. } if *k == key), "{err}");
+}
+
+/// `path`'s file with section `key` replaced by `raw` at `version`.
+fn with_section(path: &Path, key: &SectionKey, version: u32, raw: &[u8]) -> PathBuf {
+    let f = SaveFile::open(std::fs::read(path).unwrap()).unwrap();
+    let mut w = SaveWriter::new(FileKind::World, &f.meta().unwrap());
+    for e in f.entries().iter().skip(1) {
+        if e.key == *key {
+            w.add(key.clone(), version, e.flags, raw).unwrap();
+        } else {
+            w.add_stored(e, f.stored(&e.key).unwrap(), e.flags).unwrap();
+        }
+    }
+    let out = path.with_extension("changed.sfsave");
+    std::fs::write(&out, w.finish()).unwrap();
+    out
+}

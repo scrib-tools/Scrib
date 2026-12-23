@@ -96,6 +96,15 @@ inactive at once). False and nothing changed for a cell not at Near, a precombin
 promoted/hidden id. The overlay removal is the caller's (the next load reads it). Tests: `tests.rs`
 `hide_covered_*`, `sf_scene_bevy` `residency_tests.rs` `hidden_*`.
 
+**Hidden placements (DQ-7).** `PlacementOverlay::set_disabled(id, true)` (`sf_world/src/overlay.rs`) takes a placement out
+of the world until `false`: saved, not a removal. Its place, state blobs and stamp stay; moving it or a reset never shows
+it; removed wins over hidden. A fetch leaves it out (`apply`), like precombines, the static scene and item bodies, and
+notes it in `HiddenPlacements` (`stream.rs`; may be out of date, the overlay decides); `spawn_into`, `spawn_when_ready` and
+its queue refuse it. A live entity is the caller's. Hide: wait while `in_flight` (true from the start of the fetch, which may
+have read the overlay before), then `despawn_from`, which gives back the placement. Show: `set_disabled(false)`, then `spawn_when_ready` with that
+one, the overlay's `placed` or `HiddenPlacements::get`. No live caller yet: the script calls are the next slice. A
+promotion already waiting for its model still spawns. Tests: `tests.rs` `a_hidden_placement_*`.
+
 **Worldspace left behind (CW-9, on by default (owner 2026-11-17)).** Indoors the exterior stays resident: the residency-cache ghost
 (`scheduler.rs` `linger`) keeps its full rings while the player stands within 32 m of the way back (a small interior:
 the whole visit), and far-field L2/L3 nodes never leave. Without parking it all keeps ticking (visibility, big_space,

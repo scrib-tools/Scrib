@@ -921,14 +921,14 @@ pub fn apply_promotions(
     }
 }
 
-/// Whether the world overlay removed `id` or placed it anywhere (a mod or a save moved it): the
-/// scene does not draw such a placement and streaming handles it like any other (a moved one
-/// spawns from the overlay-applied list, a removed one spawns nothing). The precombine's test
+/// Whether the world overlay removed `id`, hides it or placed it anywhere (a mod or a save moved it):
+/// the scene does not draw such a placement and streaming handles it like any other (a moved one
+/// spawns from the overlay-applied list, a removed or hidden one spawns nothing). The precombine's test
 /// (`sf_world_bevy` `valid_members`). No [`WorldOverlay`] resource: nothing is touched.
 fn overlay_touched(world: &World, id: PlacementId) -> bool {
     world.get_resource::<WorldOverlay>().is_some_and(|o| {
         let o = o.0.read().unwrap_or_else(PoisonError::into_inner);
-        o.is_removed(id) || o.placed(id).is_some()
+        o.is_removed(id) || o.is_disabled(id) || o.placed(id).is_some()
     })
 }
 

@@ -42,7 +42,8 @@ screen and Continue.
   IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
   empty frame.
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
-  each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
+  each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires; v3: the hidden ones,
+  `set_disabled`, none in an older save; `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,
   `Locomotion`, inventory, effects), `sf/effects`, `sf/services`, `sf/quests` (the quest each
   player follows, left out when nobody chose; `mw_saves_bevy/src/quests.rs`), `sf/map` (land uncovered, places found, pins; map.md), `mw/rpg` (dialogue state, containers, script

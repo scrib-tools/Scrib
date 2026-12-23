@@ -1426,6 +1426,15 @@ fn an_overlay_moved_placement_leaves_the_scene() {
     assert_left_the_scene(&f, &plan, &covered, 2);
 }
 
+/// DQ-7: a placement the overlay hides is not drawn.
+#[test]
+fn an_overlay_hidden_placement_is_not_drawn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = fixture(dir.path(), TableKind::Valid(chain_a_and_b), true, 4096);
+    let (plan, covered) = stream_in_overlaid(&mut f, |f, o| assert!(o.set_disabled(f.indexed[1], true)));
+    assert_left_the_scene(&f, &plan, &covered, 1);
+}
+
 /// B5b test 3: an overlay that touches only another cell's placement (and stores a state blob
 /// for one of this cell's, which moves nothing) leaves the cell drawn exactly as planned.
 #[test]
