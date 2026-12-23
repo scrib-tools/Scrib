@@ -54,6 +54,7 @@ fn strike(app: &mut App, player: Entity, from: Vec3) {
         damage: Dealt::from_packet(&[(sf_combat::DamageType::default(), 20.0)]),
         buildup: Dealt::default(),
         push: 0.0,
+        note: None,
     });
     update(app, 5);
 }

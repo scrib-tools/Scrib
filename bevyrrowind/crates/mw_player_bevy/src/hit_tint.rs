@@ -134,6 +134,7 @@ mod tests {
             damage: Dealt::default(),
             buildup: Dealt::default(),
             push,
+            note: None,
         }
     }
 

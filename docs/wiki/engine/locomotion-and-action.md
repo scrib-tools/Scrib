@@ -189,7 +189,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 **Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
 `withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
 struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
-`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. `Command.aim` is filled by
+`mw_combat/src/ranged.rs`, flight in `projectiles.ron`. The shot carries the skill it left with (`Shot::note`, handed back as
+`HitLanded.note`, read by `mw_player_bevy/src/skill_use.rs`): what the shooter holds when it lands does not matter. `Command.aim` is filled by
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring

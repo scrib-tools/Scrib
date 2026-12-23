@@ -143,6 +143,7 @@ fn large_hit(s: &mut Scene, push: f32) {
         damage: Dealt::default(),
         buildup: Dealt::default(),
         push,
+        note: None,
     };
     s.app.world_mut().write_message(hit);
 }

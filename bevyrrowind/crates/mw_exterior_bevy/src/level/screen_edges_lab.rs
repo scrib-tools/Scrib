@@ -75,6 +75,7 @@ fn strike(
         damage: Dealt::from_packet(&[(DamageType::default(), fighter.fighter.vitals.health.max * BLOW)]),
         buildup: Dealt::default(),
         push: 0.0,
+        note: None,
     });
     "A blow landed".to_owned()
 }

@@ -38,6 +38,7 @@ use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_st
 use mw_player_bevy::fighter_arms::{self, Quiver};
 use mw_player_bevy::npc_fighters::StruckByShot;
 use mw_player_bevy::shot_aim::ShotAimSettings;
+use mw_player_bevy::skill_use::shot_note;
 use mw_player_bevy::vitals::CombatSheet;
 use mw_rpg::MwSlot;
 use mw_walkers_bevy::physics::Dead;
@@ -293,7 +294,8 @@ impl Making<'_, '_> {
         let sheet = link.zip(self.index.as_ref()).and_then(|(l, i)| self.sheets.get(i.get(l.owner)?).ok()).zip(self.stats.as_ref().map(|t| &*t.0));
         let params = &rules.0.params;
         let power = ranged::power(&attack_stats(defense, bow, sheet, params), &weapon_stats(arrow), r.strength, params);
-        let shot = Shot::of(&data.movesets, &combatant.fighter, player, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
+        let mut shot = Shot::of(&data.movesets, &combatant.fighter, player, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
+        shot.note = Some(shot_note(bow.data.weapon_type));
         let command = &character.command;
         let (sin, cos) = command.view.pitch.sin_cos();
         let from = self.aim.muzzle(body);
