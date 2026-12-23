@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Walking no longer makes the graphics card copy the whole map of water heights at every few centimetres, only its new edge is written; same picture, gain not measured yet (O7).
 - 2026-12-23 Hundreds of small game rules run one after another in place of being handed between threads: about 1 ms less work a frame on the main thread (`app.executor.single.update`, `.fixed_update`, now on).
 - 2026-12-23 Walking past doors no longer plans the paths of every house near again: a cause of regular slow frames in towns (BG-497).
 - 2026-12-23 A limit on how many lamp shadow faces are redrawn in one frame (`shadow.lamp.static_faces_per_frame`, off), against slow frames near lamps (BG-356).
