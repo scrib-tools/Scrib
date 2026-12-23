@@ -65,13 +65,13 @@ pub(crate) struct Fights<'w, 's> {
     damaged: Res<'w, Messages<AiDamaged>>,
     flee: Res<'w, Messages<AiFleeRequest>>,
     book: Res<'w, AiHostilities>,
-    fights: Query<'w, 's, (), With<AiCombat>>,
+    fighting: Query<'w, 's, (), With<AiCombat>>,
     flights: Query<'w, 's, &'static AiFlight>,
 }
 
 /// A blow, a call to flee, a list of hostiles (an empty one is dropped), a fight or a flight that is not over.
 pub(crate) fn combat_awake(f: Fights) -> bool {
-    !(f.damaged.is_empty() && f.flee.is_empty() && f.book.no_lists() && f.fights.is_empty()) || f.flights.iter().any(|f| !f.over)
+    !(f.damaged.is_empty() && f.flee.is_empty() && f.book.no_lists() && f.fighting.is_empty()) || f.flights.iter().any(|f| !f.over)
 }
 
 /// A fighter that perceives (it may turn to what it notices), a fight or what one left behind.
