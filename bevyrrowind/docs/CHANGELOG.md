@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 A bake that loses a file on the way tries once more instead of ending in an error (BG-487); the test player starts without a window (BG-490).
 - 2026-12-23 Menus: themes change live, the HUD can be laid out in an edit mode (pause menu, HUD layout), text size is an option.
 - 2026-12-23 Merchants sell what their levelled lists give, and what they wear is not for sale; trade and a search of the body open the same store. A repair hammer mends your own gear and the talk window can show how much a person likes you (both off: SR-1, DJ-19). A smith's repair is heard.
 - 2026-12-23 With a gamepad: D-pad down draws and sheathes, the pause menu opens the journal, a tap of D-pad up switches the view and holding it zooms, the right stick scrolls menus and pans the map. The journal's key can be rebound.

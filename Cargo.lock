@@ -10820,6 +10820,7 @@ dependencies = [
  "bevy_reflect",
  "bevy_transform",
  "sf_coords",
+ "sf_fx_bevy",
  "sf_render_order_bevy",
  "sf_tunables",
  "sf_water",

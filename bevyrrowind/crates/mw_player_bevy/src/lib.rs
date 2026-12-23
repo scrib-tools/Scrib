@@ -475,8 +475,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 respawn_on_load.before(sf_death_bevy::DeathSystems),
                 arrive,
                 follow_worldspace,
-                // Before the fade makes the next worldspace the active one: the body still stands in the old.
-                guard_fall.before(StreamingSystems::Transition),
+                fall_guard(),
                 obstacle,
                 controls_active,
                 grab_cursor,
@@ -1210,6 +1209,12 @@ fn guard_fall(
     body.teleport(feet, yaw);
     body.frame_origin = from_grid(&to_grid(feet).0, &Transform::IDENTITY);
     commands.entity(entity).insert(AwaitingGround);
+}
+
+/// [`guard_fall`] in its place: before the fade makes the next worldspace the active one, while the body still stands in
+/// the old one.
+fn fall_guard() -> bevy_ecs::schedule::ScheduleConfigs<bevy_ecs::system::ScheduleSystem> {
+    guard_fall.before(StreamingSystems::Transition)
 }
 
 /// NPCs steer around the player (ORCA obstacle, `walkers.rs`).
