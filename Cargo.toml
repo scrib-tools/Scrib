@@ -278,6 +278,8 @@ sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
 sf_physics_bevy = { path = "superfargoth/crates/sf_physics_bevy", version = "0.1.0", features = ["debug"] }
 sf_precip_bevy = { path = "superfargoth/crates/sf_precip_bevy", version = "0.1.0" }
+sf_playtest = { path = "superfargoth/crates/sf_playtest", version = "0.1.0" }
+sf_playtest_bevy = { path = "superfargoth/crates/sf_playtest_bevy", version = "0.1.0" }
 sf_ragdoll = { path = "superfargoth/crates/sf_ragdoll", version = "0.1.0", features = ["bake"] }
 sf_records = { path = "superfargoth/crates/sf_records", version = "0.1.0" }
 sf_render_order_bevy = { path = "superfargoth/crates/sf_render_order_bevy", version = "0.1.0" }
