@@ -1,8 +1,10 @@
 //! Nothing runs while nothing happens, and what does run finds the same as asking everybody would.
 
+use std::sync::Arc;
+
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::schedule::InternedSystemSet;
-use sf_effects::{BrokenBy, CastInput, CastStep, EffectOp, EffectsSave, SourceClass};
+use sf_effects::{BrokenBy, CastInput, CastStep, EffectList, EffectOp, EffectsSave, ItemKey, SourceClass, SourceDef, Toward, Trigger, TriggerFact, When};
 use sf_stats_bevy::sf_stats::{ActorKey, CauseKind, StatIdx};
 
 use crate::counts::{of, runs};
@@ -53,6 +55,16 @@ fn the_casting_clocks_run_only_for_a_command_or_a_cast_under_way() {
     assert!(app.world().resource::<ActiveCasts>().is_empty());
 }
 
+/// Those of three rings whose bit is set: a ward, a sting that hurts all the time, and one of an unknown make.
+fn rings(which: u64) -> WornSources {
+    let ring = |n: usize, effect: &str| {
+        let entries = [entry(effect, None, 0.0, 0.01)].into_iter().collect();
+        WornSource { source: effect.into(), item: ItemKey(n as u64), entries }
+    };
+    let all = ["ward", "sting", "nothing"].iter().enumerate();
+    WornSources(all.filter(|(n, _)| which >> n & 1 == 1).map(|(n, effect)| ring(n, effect)).collect())
+}
+
 /// What happens to one character before a tick of the comparison.
 #[derive(Clone, Debug)]
 enum Act {
@@ -70,6 +82,8 @@ enum Act {
     /// `effect` for that many seconds.
     Land(&'static str, f32),
     EndAll,
+    /// Puts on these of three rings, takes off the others.
+    Wear(u64),
     Tables(bool),
 }
 
@@ -152,6 +166,11 @@ impl Side {
                 let ends = ["quiet", "ward", "sting"].map(|r| EffectOp::EndBySource { record: r.into() });
                 world.write_message(EffectCommand::new(who, ends.to_vec()));
             }
+            Act::Wear(which) => {
+                if let Some(e) = body {
+                    world.entity_mut(e).insert(rings(*which));
+                }
+            }
             Act::Tables(there) => match (there, self.tables.take()) {
                 (true, Some(tables)) => world.insert_resource(tables),
                 (false, None) => self.tables = world.remove_resource::<EffectTableRes>(),
@@ -207,7 +226,8 @@ impl Dice {
             71..73 => Act::Input(CastInput::Gone),
             73..76 => Act::Land("quiet", seconds),
             76..84 => Act::Land("ward", seconds),
-            84..92 => Act::Land("sting", seconds),
+            84..88 => Act::Land("sting", seconds),
+            88..92 => Act::Wear(self.below(8)),
             92..94 => Act::EndAll,
             94..95 => Act::Tables(false),
             _ => Act::Tables(true),
@@ -301,4 +321,65 @@ fn the_list_of_timed_sets_finds_whom_asking_everybody_finds() {
     let mut everybody = app();
     everybody.add_systems(FixedUpdate, ask_everybody_timed.after(EffectSystems::Commands).before(tick_sets));
     compare(app(), everybody, 11, 8_000);
+}
+
+/// The four that wait for something to do: `wear`, `run_commands`, `run_triggers`, `publish`.
+fn four() -> [InternedSystemSet; 4] {
+    [of(wear), of(run_commands), of(magic::run_triggers), of(publish)]
+}
+
+#[test]
+fn commands_triggers_and_output_wait_for_something_to_do() {
+    let mut app = crowd();
+    let run = |app: &mut App| runs(app, &four(), 100, |_, _| {});
+    assert_eq!(run(&mut app), [0; 4]);
+    // One command: it lands and its event goes out; no source here waits for a landing.
+    let gift = || inflict("potion", SourceClass::Consumable, [entry("ward", None, 0.0, 1.0)].into_iter().collect());
+    app.world_mut().write_message(EffectCommand::new(person(3), vec![gift()]));
+    assert_eq!(run(&mut app), [0, 1, 0, 1]);
+    // A blow nobody answers.
+    let struck = TriggerFact { on: When::Struck, carrier: person(3), other: None, source: None, amount: None, distance_m: None, depth: 0 };
+    app.world_mut().write_message(TriggerFactMessage(struck));
+    assert_eq!(run(&mut app), [0, 0, 1, 0]);
+    // Without the tables a command and a fact are dropped, not kept for later.
+    let tables = app.world_mut().remove_resource::<EffectTableRes>().unwrap();
+    app.world_mut().write_message(EffectCommand::new(person(3), vec![gift()]));
+    assert_eq!(run(&mut app), [0, 1, 0, 0]);
+    app.insert_resource(tables);
+    assert_eq!(run(&mut app), [0; 4]);
+    // A source that fires by time alone may do so on any tick.
+    let every = Trigger { on: When::Every(1.0), while_running: None, when: sf_effects::Conditions::default(), chance: 1.0, cooldown: 0, to: Toward::Me, then: "x".into() };
+    let effects = [entry("ward", None, 0.0, 1.0)].into_iter().collect();
+    let sources = [("x", vec![]), ("clock", vec![every])].map(|(id, triggers)| SourceDef { triggers, ..SourceDef::new(id, SourceClass::Cast, EffectList::clone(&effects)) });
+    app.insert_resource(SourceTableRes(Arc::new(SourceTable::new(sources.into()).unwrap())));
+    assert_eq!(run(&mut app), [0, 0, 100, 0]);
+}
+
+#[test]
+fn what_is_worn_is_compared_only_when_it_or_the_effects_changed() {
+    let mut app = crowd();
+    let hero = app.world().resource::<EffectIndex>().get(HERO).unwrap();
+    let worn = of(wear);
+    let warded = |app: &App| app.world().get::<Effects>(hero).unwrap().active.sources().len();
+    app.world_mut().entity_mut(hero).insert(rings(1));
+    // Once for the ring, once because its landing changed the effects.
+    assert_eq!((count(&mut app, worn, 100), warded(&app)), (2, 1));
+    // Put on while the tables are missing, or while parked: it lands when they are back.
+    let tables = app.world_mut().remove_resource::<EffectTableRes>().unwrap();
+    app.world_mut().entity_mut(hero).insert(rings(0));
+    assert_eq!((count(&mut app, worn, 100), warded(&app)), (0, 1));
+    app.insert_resource(tables);
+    assert_eq!((count(&mut app, worn, 100), warded(&app)), (2, 0));
+    app.world_mut().entity_mut(hero).insert((Disabled, rings(1)));
+    assert_eq!((count(&mut app, worn, 10), warded(&app)), (10, 0), "parked: looked for on every tick");
+    app.world_mut().entity_mut(hero).remove::<Disabled>();
+    assert_eq!((count(&mut app, worn, 100), warded(&app)), (2, 1));
+}
+
+#[test]
+fn what_is_worn_is_found_as_if_it_were_compared_on_every_tick() {
+    // The rule without its condition, before the one that waits.
+    let mut everybody = app();
+    everybody.add_systems(FixedUpdate, wear.before(EffectSystems::Commands));
+    compare(app(), everybody, 13, 8_000);
 }

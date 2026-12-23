@@ -13,7 +13,7 @@ use sf_effects::{
 };
 use sf_stats_bevy::Stats;
 
-use crate::{EffectCommand, EffectIndex, Effects, PendingEffectOut, Tables, TriggerLimitsRes};
+use crate::{EffectCommand, EffectIndex, Effects, PendingEffectOut, SourceTableRes, Tables, TriggerLimitsRes};
 
 /// Something that happens to a caster, for its casting clock.
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -180,6 +180,13 @@ pub(crate) fn end_failed_holds(
             steps.write(CastStepMessage { caster: *caster, source, step, tick: *tick });
         }
     }
+}
+
+/// [`run_triggers`] has a fact to answer, or some source fires by time alone. It reads the facts first, always: one it
+/// left unread would count again later.
+pub(crate) fn triggers_wait(mut written: MessageReader<TriggerFactMessage>, pending: Res<PendingEffectOut>, sources: Res<SourceTableRes>) -> bool {
+    let told = written.read().count() > 0;
+    told || !pending.0.facts.is_empty() || sources.0.has_every()
 }
 
 /// The triggers that this tick's facts and time release, as the next tick's commands: the host's facts in the order they

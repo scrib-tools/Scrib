@@ -320,14 +320,26 @@ impl Plugin for SfEffectsPlugin {
                     .chain()
                     .before(StatSystems::Apply),
             )
-            .add_systems(FixedUpdate, (wear, magic::run_casts.run_if(magic::casts_wait), run_commands, magic::end_failed_holds, magic::run_triggers).chain().in_set(EffectSystems::Commands))
+            // `end_failed_holds` and `publish_requests` go over an empty list at rest: a condition costs the same.
+            .add_systems(
+                FixedUpdate,
+                (
+                    wear.run_if(worn_changed),
+                    magic::run_casts.run_if(magic::casts_wait),
+                    run_commands.run_if(commands_wait),
+                    magic::end_failed_holds,
+                    magic::run_triggers.run_if(magic::triggers_wait),
+                )
+                    .chain()
+                    .in_set(EffectSystems::Commands),
+            )
             .add_systems(
                 FixedUpdate,
                 (tick_sets.run_if(any_timed), publish_requests)
                     .chain()
                     .in_set(EffectSystems::Tick),
             )
-            .add_systems(FixedUpdate, publish.in_set(EffectSystems::Out));
+            .add_systems(FixedUpdate, publish.run_if(output_waits).in_set(EffectSystems::Out));
     }
 }
 
@@ -397,6 +409,26 @@ fn forget_worn(insert: On<Insert<Effects>>, mut started: Query<&mut WornStarted>
     }
 }
 
+/// Somebody who may wear something, whose effects or worn list changed.
+type WornNews = (With<WornSources>, Or<(Changed<Effects>, Changed<WornSources>)>);
+
+/// [`wear`] would find something new: the effects or the worn list of somebody changed since it last ran. What it
+/// cannot see to now is owed: without the tables, or while the wearer is parked with its place.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn worn_changed(
+    defs: Option<Res<EffectTableRes>>,
+    stats: Option<Res<StatTableRes>>,
+    changed: Query<(), WornNews>,
+    parked: Query<(), (With<WornSources>, With<Disabled>)>,
+    mut owed: Local<bool>,
+) -> bool {
+    let parked = !parked.is_empty();
+    let due = *owed || parked || !changed.is_empty();
+    let runs = due && defs.is_some() && stats.is_some();
+    *owed = parked || (due && !runs);
+    runs
+}
+
 /// Starts and ends constant sources so they equal [`WornSources`] (`sf_effects::worn_ops`), as this tick's commands.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn wear(tables: Tables, mut worn: Query<(&Effects, &WornSources, &mut WornStarted)>, mut out: MessageWriter<EffectCommand>) {
@@ -422,6 +454,10 @@ pub(crate) struct Tables<'w> {
     tick: Res<'w, StatTick>,
     time: Res<'w, Time>,
     clock: Res<'w, EffectClock>,
+}
+
+fn commands_wait(commands: Res<Messages<EffectCommand>>, read: Res<EffectCommandsRead>) -> bool {
+    !read.0.is_empty(&commands)
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -533,6 +569,10 @@ fn publish_requests(
     mut out: MessageWriter<EffectRequestMessage>,
 ) {
     out.write_batch(pending.0.requests.drain(..).map(EffectRequestMessage));
+}
+
+fn output_waits(pending: Res<PendingEffectOut>) -> bool {
+    !pending.0.stat_ops.is_empty() || !pending.0.events.is_empty()
 }
 
 fn publish(
