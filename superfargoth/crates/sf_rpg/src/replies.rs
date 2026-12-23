@@ -162,6 +162,8 @@ pub enum ReplyRefused {
     /// The speaker or the player is gone.
     Gone,
     SessionOpen,
+    /// The speaker fights the player.
+    Hostile,
     /// An open offer of equal or higher urgency.
     Busy,
     /// The last offer to that player is too recent.
@@ -211,6 +213,8 @@ pub trait ReplyHost {
     fn distance(&self, speaker: ActorKey, player: PlayerId) -> Option<f32>;
     /// The player has a dialogue session open.
     fn session_open(&self, player: PlayerId) -> bool;
+    /// The speaker fights the player: nothing is offered, and an open offer ends.
+    fn hostile(&self, speaker: ActorKey, player: PlayerId) -> bool;
 }
 
 #[derive(Clone, Debug)]
@@ -293,6 +297,9 @@ impl ReplyOffers {
         };
         if host.session_open(player) {
             return Err(ReplyRefused::SessionOpen);
+        }
+        if host.hostile(line.speaker, player) {
+            return Err(ReplyRefused::Hostile);
         }
         if self.open.get(&player).is_some_and(|o| o.offer.urgency >= line.urgency) {
             return Err(ReplyRefused::Busy);
@@ -392,8 +399,9 @@ impl ReplyOffers {
     }
 
     /// One host tick: ends offers that ran out or were walked away from (`Ignored`, with the
-    /// `reply.<set>.ignored` cue), and those whose speaker is gone or cannot speak, or whose
-    /// player opened a dialogue session (`Cancelled`, no cue).
+    /// `reply.<set>.ignored` cue), and those whose speaker is gone, cannot speak or
+    /// fights the player, or whose player opened a dialogue session (`Cancelled`, no cue). Call it before the tick's
+    /// [`Self::pick`]s: an offer that ends on a tick takes no answer on it.
     pub fn tick(&mut self, now: DialogueTick, host: &dyn ReplyHost, db: &RuleDb, facts: &dyn Facts) -> Vec<ReplyStep> {
         let leave_m = self.params.leave_m;
         let mut out = Vec::new();
@@ -401,7 +409,9 @@ impl ReplyOffers {
             let speaker = o.offer.speaker;
             let player = o.offer.player;
             let end = match (host.speaker_base(speaker), host.distance(speaker, player)) {
-                (Some(_), Some(_)) if host.session_open(player) || muted(&o.ctx, db, facts) => Some(ReplyEnd::Cancelled),
+                (Some(_), Some(_)) if host.session_open(player) || host.hostile(speaker, player) || muted(&o.ctx, db, facts) => {
+                    Some(ReplyEnd::Cancelled)
+                }
                 (Some(_), Some(d)) if o.offer.deadline.due(now) || d > leave_m => Some(ReplyEnd::Ignored),
                 (Some(_), Some(_)) => None,
                 _ => Some(ReplyEnd::Cancelled),
