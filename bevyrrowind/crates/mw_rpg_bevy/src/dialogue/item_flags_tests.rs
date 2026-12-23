@@ -269,7 +269,7 @@ fn nothing_fires_without_a_script_that_asks() {
     let mut app = app();
     for item in ["zq_page", "zq_leaflet", "zq_stone", "zq_plain"] {
         let stack = give(&mut app, item);
-        assert_eq!(app.world_mut().resource_mut::<Rpg>().item_hears_use(stack), super::item_flags::Heard::Nothing, "{item}");
+        assert_eq!(app.world_mut().resource_mut::<Rpg>().item_hears_use(stack), Heard::Nothing, "{item}");
         use_it(&mut app, stack);
     }
     assert_eq!(app.world().resource::<Opened>().0, [id("zq_page"), id("zq_leaflet")], "they open as before");
