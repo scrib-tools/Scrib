@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4425,
-    "T": 1178,
-    "C": 2538,
-    "?": 709
+    "rows": 4491,
+    "T": 1176,
+    "C": 2599,
+    "?": 716
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 6,
+      "C": 7,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -236,7 +236,7 @@
     "mw_effects": {
       "T": 5,
       "?": 0,
-      "C": 47,
+      "C": 48,
       "tunables": [
         "src/mgef.rs EFFECT_COUNT",
         "src/mgef.rs FIRE_DAMAGE",
@@ -292,7 +292,7 @@
     },
     "mw_interaction": {
       "T": 0,
-      "?": 1,
+      "?": 2,
       "C": 18,
       "tunables": []
     },
@@ -330,7 +330,7 @@
     "mw_player_bevy": {
       "T": 29,
       "?": 14,
-      "C": 9,
+      "C": 11,
       "tunables": [
         "src/avatar.rs AIR_GRACE",
         "src/avatar.rs CLIP_BLEND_IN",
@@ -366,7 +366,7 @@
     "mw_records": {
       "T": 0,
       "?": 0,
-      "C": 1,
+      "C": 2,
       "tunables": []
     },
     "mw_rpg": {
@@ -381,14 +381,14 @@
     },
     "mw_rpg_bevy": {
       "T": 0,
-      "?": 11,
-      "C": 27,
+      "?": 12,
+      "C": 34,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 7,
+      "C": 8,
       "tunables": []
     },
     "mw_script": {
@@ -430,7 +430,7 @@
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 32,
+      "C": 36,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -553,7 +553,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 128,
+      "C": 134,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -563,7 +563,7 @@
     "sf_ai_bevy": {
       "T": 3,
       "?": 4,
-      "C": 47,
+      "C": 50,
       "tunables": [
         "src/gizmos.rs LINE_STEP",
         "src/gizmos.rs RING_RADIUS",
@@ -864,7 +864,7 @@
     "sf_character_bevy": {
       "T": 5,
       "?": 0,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/cloth.rs ClothSettings.simulate",
         "src/lib.rs AnimVarietySettings.enabled",
@@ -992,7 +992,7 @@
     "sf_crime_bevy": {
       "T": 0,
       "?": 0,
-      "C": 8,
+      "C": 7,
       "tunables": []
     },
     "sf_diag": {
@@ -1126,7 +1126,7 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 129,
+      "C": 133,
       "tunables": []
     },
     "sf_interaction_bevy": {
@@ -1248,8 +1248,8 @@
     },
     "sf_nav_bevy": {
       "T": 0,
-      "?": 5,
-      "C": 0,
+      "?": 8,
+      "C": 3,
       "tunables": []
     },
     "sf_nav_recast": {
@@ -1349,6 +1349,18 @@
       "T": 0,
       "?": 0,
       "C": 6,
+      "tunables": []
+    },
+    "sf_playtest": {
+      "T": 0,
+      "?": 0,
+      "C": 11,
+      "tunables": []
+    },
+    "sf_playtest_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 7,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1915,7 +1927,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 13,
-      "C": 54,
+      "C": 55,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
