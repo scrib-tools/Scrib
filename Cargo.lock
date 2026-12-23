@@ -2352,6 +2352,7 @@ dependencies = [
  "mw_nif",
  "mw_physics",
  "mw_player_bevy",
+ "mw_playtest_bevy",
  "mw_records",
  "mw_rpg",
  "mw_rpg_bevy",
@@ -2363,6 +2364,7 @@ dependencies = [
  "ron",
  "serde",
  "sf_ai_bevy",
+ "sf_app_bevy",
  "sf_atmos_bevy",
  "sf_bake",
  "sf_camera",
@@ -2373,6 +2375,8 @@ dependencies = [
  "sf_interaction",
  "sf_level",
  "sf_mods",
+ "sf_playtest",
+ "sf_playtest_bevy",
  "sf_records",
  "sf_rockgen",
  "sf_rpg",
@@ -6113,6 +6117,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mw_playtest_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_enhanced_input",
+ "glam 0.33.12",
+ "mw_base",
+ "mw_controls_bevy",
+ "serde",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_coords",
+ "sf_nav",
+ "sf_nav_bevy",
+ "sf_physics_bevy",
+ "sf_playtest",
+ "sf_playtest_bevy",
+ "sf_save_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "mw_records"
 version = "0.1.0"
 dependencies = [
@@ -9684,9 +9716,17 @@ name = "sf_playtest_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_camera",
  "bevy_ecs",
  "bevy_enhanced_input",
+ "bevy_input",
+ "bevy_input_focus",
  "bevy_math",
+ "bevy_text",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_ui",
+ "glam 0.33.12",
  "log",
  "sf_action",
  "sf_action_bevy",
@@ -9696,7 +9736,9 @@ dependencies = [
  "sf_combat_bevy",
  "sf_controller",
  "sf_playtest",
+ "sf_ui",
  "sf_ui_bevy",
+ "sf_ui_screens",
  "workspace-hack",
 ]
 

@@ -1,0 +1,209 @@
+//! `bevyrrowind playtest <name> [--window [--stay]]`: a file of `base/playtests/` played by the test player (`superfargoth/docs/specs/playtest.md`).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use bevy::prelude::*;
+use mw_game_core::exterior::Settled;
+use mw_install::MorrowindInstall;
+use sf_app_bevy::AppPhase;
+use sf_playtest::{Playthrough, Skill, Start, State as Played};
+use sf_playtest_bevy::sf_ui_bevy::ScreenStackRes;
+use sf_playtest_bevy::{Host, Outcome, Play, Playtest, begin};
+use sf_world_bevy::{ActiveWorldspace, RevealGate, Streaming};
+
+/// Pages about failed steps, and each playthrough's own user folder.
+const FOLDER: &str = "target/playtest";
+/// Updates after the last step.
+const AFTER: u32 = 120; // tunables: const (what the last step set going still reaches the log)
+
+pub(crate) fn run(morrowind: Option<&Path>, profile: &str, name: &str, window: Option<Window>) -> crate::Result {
+    sf_playtest::plain_name(name)?;
+    let user = Path::new(FOLDER).join("user").join(name);
+    mw_boot_bevy::mods::select(mw_boot_bevy::mods::Selection { user_data: Some(user.clone()), profile: profile.to_owned() });
+    let (install, _) = MorrowindInstall::detect(morrowind)?;
+    let (vfs, _) = crate::load(&install, false)?;
+    let play = Playthrough::read(&vfs, name)?;
+    let skill = Skill::read(&vfs, &play.skill)?;
+    if play.start != Start::MainMenu {
+        return Err(format!("{name}: only `start: MainMenu` is played here").into());
+    }
+    println!("playtest {name}: {} ({} steps, seed {}, skill {})", play.description, play.steps.len(), play.seed, play.skill);
+    let todo = Play { name, play: &play, skill: &skill, reports: Path::new(FOLDER), after: AFTER };
+    if let Some(window) = window {
+        empty(&user)?;
+        return watched(&install, todo, window);
+    }
+    let (outcome, _) = todo.run(|| Game { install: &install, user: Some(user.clone()) })?;
+    println!("playtest {name}: {outcome}");
+    if outcome == Outcome::Passed { Ok(()) } else { Err(format!("{name} is red: see {}", todo.report(false).display()).into()) }
+}
+
+/// The playthrough's own folder ([`FOLDER`]), as on a new machine.
+fn empty(user: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(user) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::create_dir_all(user)
+}
+
+/// The whole game without a window, on its main menu.
+struct Game<'a> {
+    install: &'a MorrowindInstall,
+    /// To be emptied before the first start; what is saved there is there at the next.
+    user: Option<PathBuf>,
+}
+
+impl Host for Game<'_> {
+    fn app(&mut self) -> Result<App, String> {
+        if let Some(user) = self.user.take() {
+            empty(&user).map_err(|e| format!("{}: {e}", user.display()))?;
+        }
+        let (vfs, options) = crate::play_options(self.install).map_err(|e| e.to_string())?;
+        let mut app = mw_exterior_bevy::exterior::build(vfs, options, true).map_err(|e| e.to_string())?;
+        app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin)
+            .insert_resource(bevy::time::TimeUpdateStrategy::FixedTimesteps(1))
+            // What desktop GPUs take, so the textures load.
+            .insert_resource(bevy::image::CompressedImageFormatSupport(bevy::image::CompressedImageFormats::BC))
+            .add_systems(Update, settle);
+        app.finish();
+        app.cleanup();
+        mw_playtest_bevy::saves_at_a_tick(&mut app);
+        // Nothing compiles pipelines here: the loading screen does not wait for them.
+        if let Some(mut gate) = app.world_mut().get_resource_mut::<RevealGate>() {
+            gate.precompile_max_secs = 0.0;
+        }
+        app.update();
+        Ok(app)
+    }
+
+    fn loads(&self, world: &World) -> bool {
+        world.get_resource::<State<AppPhase>>().is_some_and(|p| *p.get() == AppPhase::InGame) && !world.contains_resource::<Settled>()
+    }
+}
+
+/// The start counts as streamed in once the streaming is idle: the terrain's levels, which the game waits for too, come from a GPU.
+fn settle(mut commands: Commands, phase: Option<Res<State<AppPhase>>>, streaming: Option<Res<Streaming>>, here: Option<Res<ActiveWorldspace>>, done: Option<Res<Settled>>) {
+    let (Some(phase), Some(streaming), Some(here)) = (phase, streaming, here) else { return };
+    if done.is_none() && *phase.get() == AppPhase::InGame && here.0.as_ref().is_some_and(|w| streaming.has_directory(w)) && streaming.is_idle() {
+        commands.insert_resource(Settled);
+    }
+}
+
+/// The game's window.
+#[derive(Clone, Copy)]
+pub(crate) struct Window {
+    /// It stays open after the end.
+    pub stay: bool,
+}
+
+/// How far a playthrough in a window has got, seen from outside the app: that is gone when the window is.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Watched {
+    /// `None`: not begun.
+    state: Option<Played>,
+    /// The step that is on, counted from 1, of how many.
+    step: (usize, usize),
+    waits_for_a_new_start: bool,
+}
+
+impl Watched {
+    /// What it came to when the window closed; an error is a red run.
+    fn end(&self, name: &str) -> Result<String, String> {
+        let (at, of) = self.step;
+        match &self.state {
+            None => Err(format!("{name}: the window closed before the first step")),
+            Some(Played::Passed) => Ok("passed".to_owned()),
+            Some(Played::Failed(failure)) => Err(format!("{name} is red: {failure}")),
+            Some(Played::Running) if self.waits_for_a_new_start => {
+                Ok(format!("steps 1 to {} of {of} passed; step {at} starts the game again, which one process with a window can't: play the rest without --window", at - 1))
+            }
+            Some(Played::Running) => Err(format!("{name}: the window closed at step {at} of {of}, before the end")),
+        }
+    }
+}
+
+/// In the real window at normal speed. A window can be opened once per process, so a file that quits and starts again ends there.
+fn watched(install: &MorrowindInstall, todo: Play, window: Window) -> crate::Result {
+    let (vfs, options) = crate::play_options(install)?;
+    let mut app = mw_exterior_bevy::exterior::build(vfs, options, false)?;
+    let (play, skill, name, page) = (todo.play.clone(), todo.skill.clone(), todo.name.to_owned(), todo.report(false));
+    let seen: Arc<Mutex<Watched>> = Arc::new(Mutex::new(Watched { step: (0, play.steps.len()), ..Watched::default() }));
+    let note = seen.clone();
+    app.add_plugins(mw_playtest_bevy::PlaytestGamePlugin).add_systems(Last, move |world: &mut World| {
+        let Some(test) = world.get_resource::<Playtest>() else {
+            // The words and the keys are there once the first screen is.
+            if world.get_resource::<ScreenStackRes>().is_some_and(|s| s.0.input_target().is_some())
+                && let Err(e) = begin(world, &play, &skill)
+            {
+                eprintln!("playtest {name}: {e}");
+                world.write_message(AppExit::error());
+            }
+            return;
+        };
+        let now = Watched { state: Some(test.state().clone()), step: test.step(), waits_for_a_new_start: test.waits_for_a_new_start() };
+        let mut was = note.lock().unwrap_or_else(PoisonError::into_inner);
+        if *was == now {
+            return;
+        }
+        let ended = now.state != was.state && now.state != Some(Played::Running);
+        *was = now;
+        if !ended {
+            return;
+        }
+        if let (Some(text), Some(folder)) = (test.report(&name), page.parent())
+            && let Err(e) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&page, text))
+        {
+            eprintln!("{}: {e}", page.display());
+        }
+        println!("playtest {name}: {}", was.end(&name).unwrap_or_else(|red| red));
+        if window.stay {
+            println!("playtest {name}: the keys are yours; close the window when you are done");
+        } else {
+            world.write_message(AppExit::Success);
+        }
+    });
+    let exit = app.run();
+    let end = seen.lock().unwrap_or_else(PoisonError::into_inner).end(todo.name)?;
+    if let AppExit::Error(code) = exit {
+        return Err(format!("{}: the game ended with an error ({code})", todo.name).into());
+    }
+    println!("playtest {}: {end}", todo.name);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_playtest::Failure;
+
+    use super::*;
+
+    /// A folder is made of the name, and emptied: nothing is touched before it is looked at.
+    #[test]
+    fn a_name_that_leads_elsewhere_is_refused_first() {
+        for name in ["../../precious", "a/b", "..", ""] {
+            let e = run(Some(Path::new("no such folder")), "default", name, None).expect_err("no name").to_string();
+            assert!(e.contains("is no name of a playthrough"), "{e}");
+        }
+        let folder = tempfile::tempdir().expect("a folder");
+        let user = folder.path().join("m1");
+        std::fs::create_dir_all(user.join("saves")).expect("a folder");
+        empty(&user).expect("it empties");
+        assert_eq!(std::fs::read_dir(&user).expect("it is there").count(), 0);
+        assert_eq!(std::fs::read_dir(folder.path()).expect("it is there").count(), 1);
+    }
+
+    #[test]
+    fn a_window_closed_too_early_is_red() {
+        let at = |state, step, waits_for_a_new_start| Watched { state, step: (step, 9), waits_for_a_new_start }.end("m1");
+        assert!(at(None, 0, false).is_err());
+        let e = at(Some(Played::Running), 4, false).expect_err("not at its end");
+        assert!(e.contains("step 4 of 9"), "{e}");
+        let failure = Failure { step: 4, verb: "use".to_owned(), tick: sf_playtest::Sight::default().tick, why: "why".to_owned() };
+        assert!(at(Some(Played::Failed(failure)), 4, false).expect_err("a red step").contains("why"));
+        assert_eq!(at(Some(Played::Passed), 10, false), Ok("passed".to_owned()));
+        let end = at(Some(Played::Running), 5, true).expect("as far as a window goes");
+        assert!(end.contains("1 to 4 of 9") && end.contains("step 5 starts the game again"), "{end}");
+    }
+}

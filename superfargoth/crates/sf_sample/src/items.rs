@@ -119,7 +119,7 @@ pub struct Held(pub Vec3);
 
 /// The items the level's text places, before any change.
 #[derive(Resource)]
-struct Authored(Vec<IndexedPlacement>);
+pub(crate) struct Authored(Vec<IndexedPlacement>);
 
 fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
     let base = RecordRef { kind: ITEM_KIND.into(), id: item.clone() };
@@ -239,7 +239,7 @@ fn room(probe: &impl GroundProbe, from: WorldPos, yaw: f32, shape: &Shape, feel:
 
 /// The items that lie in the world follow the overlay: what was taken goes, what was put down comes.
 #[allow(clippy::too_many_arguments)] // system parameters
-fn lay(
+pub(crate) fn lay(
     mut commands: Commands,
     authored: Res<Authored>,
     items: Res<Items>,

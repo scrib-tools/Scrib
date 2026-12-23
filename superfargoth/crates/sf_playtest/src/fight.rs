@@ -4,20 +4,20 @@
 //! time. So a foe that winds up is still "recovering" to a slow player, who walks into the blow.
 
 use std::collections::VecDeque;
-use std::f32::consts::{PI, TAU};
 
 use glam::Vec2;
 use serde::Deserialize;
-use sf_action::{ActionClass, CharacterId, LockRequest, Tick, ViewDir};
+use sf_action::{ActionClass, CharacterId, LockRequest, Tick};
 
+use crate::skill::around;
 use crate::{Dice, Doing, Hands, How, Progress, Seen, Sight, Skill};
 
 /// How long a finger stays on a button, ticks.
-const PRESS_TICKS: u32 = 3; // tunables: const (long enough to be a press, shorter than any hold)
+pub(crate) const PRESS_TICKS: u32 = 3; // tunables: const (long enough to be a press, shorter than any hold)
 /// Off the wanted distance by less than this one stands still, m.
 const STILL_M: f32 = 0.15; // tunables: const (a hand's width: else the stick flips every tick)
 /// The view is on somebody within this, radians.
-const ON_IT: f32 = 0.2; // tunables: const (inside any lock-on's cone)
+pub(crate) const ON_IT: f32 = 0.2; // tunables: const (inside any lock-on's cone)
 
 /// `with: (foe: "<name>")`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -71,7 +71,7 @@ impl Fight {
         }
         let Some(foe) = sight.seen.iter().find(|s| Some(s.id) == self.foe) else {
             // Nobody there: look round.
-            hands.view = Some(self.turned(sight.me.view, sight.me.view.yaw + PI));
+            hands.view = Some(self.skill.turned_round(sight.me.view));
             return (hands, Progress::Going);
         };
         if foe.doing == Doing::Dead {
@@ -81,7 +81,7 @@ impl Fight {
         let yaw = toward.x.atan2(toward.y);
         self.look(sight, yaw, &mut hands);
         let (doing, since) = self.believed(sight.tick, foe);
-        if matches!(doing, Doing::WindingUp | Doing::Striking) && self.defends(since) {
+        if matches!(doing, Doing::WindingUp | Doing::Striking | Doing::Casting) && self.defends(since) {
             self.pressed = None;
             match self.skill.defends.how {
                 How::Guard => hands.held.insert(ActionClass::Guard),
@@ -95,12 +95,6 @@ impl Fight {
         (hands, Progress::Going)
     }
 
-    fn turned(&self, view: ViewDir, yaw: f32) -> ViewDir {
-        #[allow(clippy::cast_precision_loss)]
-        let most = self.skill.turns_deg_s.to_radians() / sf_action::TICK_HZ as f32;
-        ViewDir { yaw: view.yaw + around(yaw - view.yaw).clamp(-most, most), pitch: view.pitch }
-    }
-
     /// The view follows the foe, or the lock does it.
     fn look(&self, sight: &Sight, yaw: f32, hands: &mut Hands) {
         let me = &sight.me;
@@ -112,7 +106,7 @@ impl Fight {
                 hands.lock = LockRequest::Toggle;
             }
         }
-        hands.view = Some(self.turned(me.view, yaw));
+        hands.view = Some(self.skill.turned(me.view, yaw));
     }
 
     /// What the player believes the foe does: the latest change they had the time to notice.
@@ -173,9 +167,4 @@ impl Fight {
             }
         }
     }
-}
-
-/// The same angle within half a turn either way.
-fn around(angle: f32) -> f32 {
-    (angle + PI).rem_euclid(TAU) - PI
 }
