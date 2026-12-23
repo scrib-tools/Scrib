@@ -37,6 +37,13 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
     product file is not noticed by a bake (`Store::contains` looks for the file only). Not seen running: the real restart of the program.
   - When `night/batch8-more` comes in: `bake::run` gets `full` and `ground` beside `progress`, and an early return "nothing to do"; "Prepare again" must pass `full: true`. `load_content` returns a struct.
     The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
+  - The review of c6206f9f6 found two things, both repaired: a folder without its archives is told, not refused (`expects` in the record, `SetupRun::lacking`), and in character creation Confirm leads to
+    a name never asked for (`ChargenTab::must_see`). Not tried on an install with unpacked archives. Its later points, open:
+    - "Your mods have changed" also after an update of the game or an edit of its own files: the fingerprint takes every file of every layer (`sf_mods/src/load.rs`), and the game's folders are layers.
+    - `bevyrrowind bake` does not clear `SetupChoices.begun`: after a stopped preparation and a whole run of the command, the "stopped" page comes once more. To clear it the command must know that it did the same
+      folder and cache.
+    - "Start anyway" after a failure before anything was saved hides that the older data is older than the mods, until the content changes again (`start_without`, `accepted`): a choice for the owner, ask at every start or once.
+    - A wrong folder in `BEVYRROWIND_MORROWIND` asks at every start: a given folder that is refused comes before the remembered answer (`SetupRun::start`). Command line and environment have one `given` today.
   - Weights in the record are guesses until the laptop times a run: `bevyrrowind bake` prints the seconds of each phase, take them from there.
   - The setup app takes no settings of the player's (text size, theme): the shipped values only.
 Then slice 4, not begun. Row 6 (the modders' page) is built.

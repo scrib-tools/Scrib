@@ -189,6 +189,7 @@ stock_words!(SetupLabels {
     up: "setup-up",
     looking: "setup-looking",
     refused: "setup-refused",
+    incomplete: "setup-incomplete",
     working_title: "setup-working-title",
     stop_note: "setup-stop-note",
     stopping: "setup-stopping",

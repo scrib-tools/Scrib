@@ -9,7 +9,7 @@
 //! - **Preview**: the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
 //! - **The figure** beside it: the body of the picks ([`crate::chargen_figure`]).
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
-//! - **Confirm** → [`ChargenConfirmed`]. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
+//! - **Confirm** → [`ChargenConfirmed`], once every required text (the name) was asked: a default is no answer. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
 //!   running game (console `chargen screen`) the player becomes that character here.
 
 use bevy_app::prelude::*;
@@ -370,6 +370,7 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
         .map(|(i, s)| ChargenTab {
             title: tr(l, &s.title),
             missing: missing.contains(&s.id.as_str()),
+            must_see: s.required && s.kind == StepKind::Text,
             body: match s.kind {
                 StepKind::Text => ChargenBody::Text {
                     value: host.choices.get(&s.id).unwrap_or_default().to_owned(),

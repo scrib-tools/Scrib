@@ -10,7 +10,7 @@ use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenS
 
 fn model() -> ChargenScreenModel {
     let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}") }).collect();
-    let tab = |title: &str, body| ChargenTab { title: title.into(), missing: false, body };
+    let tab = |title: &str, body| ChargenTab { title: title.into(), missing: false, must_see: false, body };
     ChargenScreenModel {
         heading: "Who are you?".into(),
         tabs: vec![
@@ -125,6 +125,31 @@ fn a_pad_alone_suggests_picks_and_confirms() {
     ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().activate(ChargenPart::Confirm);
     ui.frames(2);
     press(&mut ui, GamepadButton::South);
+    assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
+}
+
+/// A text that has a default is still asked for: the first Confirm opens its tab, wherever it is, the second finishes.
+#[test]
+fn a_pad_alone_is_asked_for_the_text_it_never_saw_before_confirm_finishes() {
+    let mut ui = typing_ui();
+    let mut asked = model();
+    asked.tabs.rotate_left(1);
+    asked.tabs[1].must_see = true;
+    let root = ui.open("lockpick", ChargenScreen::new(asked));
+    ui.frames(3);
+    let at = |ui: &Ui| ui.world().get::<ChargenScreen>(root).map(|s| (s.tab(), s.focus())).unwrap();
+    for _ in 0..5 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(at(&ui), (0, Some(ChargenPart::Confirm)), "past the last of the list");
+    intents(&mut ui);
+    ui.tap(GamepadButton::South);
+    assert_eq!((at(&ui), intents(&mut ui)), ((1, Some(ChargenPart::Text)), vec![]), "the name first");
+    let field = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, ChargenPart::Text).unwrap();
+    assert_eq!(ui.focus(), Some(field), "one can type at once");
+    ui.tap(GamepadButton::South);
+    assert_eq!(at(&ui), (1, Some(ChargenPart::Confirm)), "the text as it is");
+    ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
 }
 

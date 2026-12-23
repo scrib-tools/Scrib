@@ -30,6 +30,8 @@ pub struct SetupLabels {
     /// A folder just given is looked at; one that is refused (`{path}`, `{reason}` replaced).
     pub looking: String,
     pub refused: String,
+    /// A folder that is taken, but lacks what a whole one has (`{what}` replaced).
+    pub incomplete: String,
     /// The work.
     pub working_title: String,
     pub stop_note: String,
@@ -92,6 +94,7 @@ impl Default for SetupLabels {
             up: ".. up".into(),
             looking: "Looking at the folder...".into(),
             refused: "{path}: {reason}".into(),
+            incomplete: "This copy seems incomplete. Not in it: {what}. You can go on, but what comes from there may be missing in the game.".into(),
             working_title: "Preparing the world".into(),
             stop_note: "You can stop or close the game at any moment. Next time it goes on from here.".into(),
             stopping: "Stopping...".into(),

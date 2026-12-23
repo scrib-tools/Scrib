@@ -23,7 +23,8 @@ use super::tests_chargen::{key, typing_ui_with};
 use super::*;
 
 const STEPS: &str = r#"[
-    define(kind: "ui.setup_step", id: "harbour", value: (label: "Where is the harbour?", note: "Any quay will do.", kind: Folder(holds: ["Quay/Bell.dat"], missing: "the bell"))),
+    define(kind: "ui.setup_step", id: "harbour", value: (label: "Where is the harbour?", note: "Any quay will do.", kind: Folder(holds: ["Quay/Bell.dat"], missing: "the bell",
+        expects: [(path: "Quay/lamp.dat", beside: "Quay/Bell.dat", missing: "the lamp"), (path: "Quay/rope.dat")]))),
     define(kind: "ui.setup_step", id: "nets", value: (label: "Mend the nets", kind: Work(run: "mend", needs: ["harbour"], stages: [(id: "knots", label: "Knots", weight: 4)]))),
 ]"#;
 
@@ -49,7 +50,7 @@ impl Harbour {
         for folder in ["game/quay", "empty", "other/quay"] {
             fs::create_dir_all(dir.path().join(folder)).unwrap();
         }
-        for file in ["game/quay/bell.dat", "other/quay/bell.dat"] {
+        for file in ["game/quay/bell.dat", "game/quay/lamp.dat", "game/quay/rope.dat", "other/quay/bell.dat"] {
             fs::write(dir.path().join(file), "").unwrap();
         }
         Self { dir, knots: Arc::default(), mood: Arc::default(), changed: Arc::default() }
@@ -292,6 +293,26 @@ fn with_the_mouse_from_the_list_to_the_end() {
         until(&mut ui, root, met);
     }
     assert_eq!(ended(&ui), [SetupEvent::Finished { complete: true }]);
+}
+
+#[test]
+fn a_folder_that_lacks_something_says_so_and_one_press_goes_on() {
+    let harbour = Harbour::new();
+    let (mut ui, root) = harbour.open("other");
+    until(&mut ui, root, ready);
+    let lacks = "This copy seems incomplete. Not in it: the lamp, Quay/rope.dat. You can go on";
+    says(&mut ui, &[&harbour.at("other").display().to_string(), lacks, "Prepare", "Another folder"]);
+    // A failure says it too: it may be why.
+    harbour.mood.store(FAIL, SeqCst);
+    enter(&mut ui);
+    until(&mut ui, root, |m| matches!(m.page, SetupPage::Failed { .. }));
+    says(&mut ui, &["the rope broke", lacks]);
+    enter(&mut ui);
+    until(&mut ui, root, |m| m.page == SetupPage::Finished);
+    assert_eq!(ended(&ui), [SetupEvent::Finished { complete: true }]);
+    let (mut ui, root) = Harbour::new().open("game");
+    until(&mut ui, root, ready);
+    assert!(!said(&mut ui).contains("incomplete"));
 }
 
 #[test]

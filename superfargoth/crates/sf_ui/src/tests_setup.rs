@@ -130,25 +130,34 @@ fn a_wrong_folder_is_refused_with_its_reason_and_the_right_one_is_remembered() {
 }
 
 #[test]
-fn a_folder_must_have_every_file_asked_for_and_some_only_beside_another() {
+fn what_a_folder_lacks_of_a_whole_one_is_told_and_it_is_taken_all_the_same() {
     let mut harbour = Harbour::new();
     harbour.more = r#"define(kind: "ui.setup_step", id: "yard", value: (label: "Yard", order: -1, kind: Folder(holds: ["keel.a", "keel.b"], missing: "a keel",
-        every: [(path: "rope.dat"), (path: "Quay/lamp.dat", beside: "quay/bell.dat", missing: "the lamp")]))),"#;
+        expects: [(path: "rope.dat"), (path: "Quay/lamp.dat", beside: "quay/bell.dat", missing: "the lamp")]))),"#;
     let mut run = harbour.start("game");
-    let lacks = |run: &mut SetupRun, what: &str| {
-        run.take_folder(harbour.at("game"));
-        let refused = Some((harbour.at("game"), SetupReason::Lacks(what.into())));
-        assert_eq!(settled(run), SetupState::Folder { step: "yard".into(), refused });
-    };
-    lacks(&mut run, "a keel");
+    run.take_folder(harbour.at("game"));
+    let refused = Some((harbour.at("game"), SetupReason::Lacks("a keel".into())));
+    assert_eq!(settled(&mut run), SetupState::Folder { step: "yard".into(), refused }, "nothing of the yard is there");
+    assert!(run.lacking("yard").is_empty(), "no folder yet");
     fs::write(harbour.at("game/keel.b"), "").unwrap();
-    lacks(&mut run, "rope.dat");
+    let lacks = |run: &mut SetupRun, what: &[&str]| {
+        run.change_folder("yard");
+        run.take_folder(harbour.at("game"));
+        assert_eq!((settled(run), run.lacking("yard")), (NEVER, what.iter().map(ToString::to_string).collect::<Vec<_>>().as_slice()));
+    };
+    lacks(&mut run, &["rope.dat", "the lamp"]);
+    assert_eq!(harbour.start("game").lacking("yard"), ["rope.dat", "the lamp"], "a later start says it too");
     fs::write(harbour.at("game/Rope.DAT"), "").unwrap();
-    lacks(&mut run, "the lamp");
+    lacks(&mut run, &["the lamp"]);
     fs::remove_file(harbour.at("game/QUAY/bell.DAT")).unwrap();
     fs::write(harbour.at("game/old.dat"), "").unwrap();
-    run.take_folder(harbour.at("game"));
-    assert_eq!(settled(&mut run), NEVER, "no lamp without a bell");
+    lacks(&mut run, &[]);
+    // Done work is done, whatever the folder lacks.
+    fs::remove_file(harbour.at("game/Rope.DAT")).unwrap();
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    let again = harbour.start("game");
+    assert_eq!((again.state(), again.lacking("yard")), (&DONE, ["rope.dat".to_owned()].as_slice()));
 }
 
 #[test]

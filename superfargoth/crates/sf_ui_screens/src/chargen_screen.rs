@@ -9,7 +9,10 @@
 //!   the last one to Confirm. The app may offer a suggestion button, so a pad alone gets through.
 //! - **Figure**: a column the app draws the character into ([`ChargenScreenParts::figure`], e.g. `sf_stage_bevy`'s `StageView`);
 //!   there only while [`ChargenScreenModel::figure`].
-//! - **Confirm** is live while [`ChargenScreenModel::ready`]. Back closes the screen like any stack screen.
+//! - **Confirm** is live while [`ChargenScreenModel::ready`]. While a tab that must be seen ([`ChargenTab::must_see`]) was
+//!   never open, it leads there first. Back closes the screen like any stack screen.
+
+use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
@@ -60,6 +63,8 @@ pub struct ChargenTab {
     pub title: String,
     /// A required pick is missing (class `missing`).
     pub missing: bool,
+    /// Confirm leads here first while the player never opened it: a text one should be asked for, not only given a default.
+    pub must_see: bool,
     pub body: ChargenBody,
 }
 
@@ -113,13 +118,15 @@ pub struct ChargenScreen {
     pub model: ChargenScreenModel,
     tab: usize,
     focus: Option<ChargenPart>,
+    /// The tabs that were open.
+    opened: BTreeSet<usize>,
 }
 
 impl ChargenScreen {
     /// The first tab, focus on its pick.
     #[must_use]
     pub fn new(model: ChargenScreenModel) -> Self {
-        let mut screen = Self { model, tab: 0, focus: None };
+        let mut screen = Self { model, ..Self::default() };
         screen.open_tab(0);
         screen
     }
@@ -156,6 +163,7 @@ impl ChargenScreen {
     /// Opens tab `tab` (clamped), focus on its pick or its first entry.
     pub fn open_tab(&mut self, tab: usize) {
         self.tab = tab.min(self.model.tabs.len().saturating_sub(1));
+        self.opened.insert(self.tab);
         self.focus = match self.body() {
             Some(ChargenBody::Options { picked: Some(i), options }) if *i < options.len() => Some(ChargenPart::Option(*i)),
             _ => self.order().first().copied(),
@@ -209,7 +217,14 @@ impl ChargenScreen {
             }
             ChargenPart::Confirm => {
                 self.focus = Some(part);
-                self.model.ready.then_some(ChargenIntent::Confirm)
+                if !self.model.ready {
+                    return None;
+                }
+                if let Some(unseen) = (0..self.model.tabs.len()).find(|i| self.model.tabs[*i].must_see && !self.opened.contains(i)) {
+                    self.open_tab(unseen);
+                    return None;
+                }
+                Some(ChargenIntent::Confirm)
             }
         }
     }
@@ -505,7 +520,7 @@ mod tests {
     }
 
     fn screen(ready: bool) -> ChargenScreen {
-        let tab = |body| ChargenTab { title: String::new(), missing: false, body };
+        let tab = |body| ChargenTab { title: String::new(), missing: false, must_see: false, body };
         let text = ChargenBody::Text { value: "Ash".into(), hint: "hint".into(), suggest: Some("another".into()) };
         let tabs = vec![tab(text), tab(options(3, Some(1))), tab(options(2, None)), tab(ChargenBody::Review("all".into()))];
         ChargenScreen::new(ChargenScreenModel { tabs, ready, ..ChargenScreenModel::default() })
@@ -539,6 +554,22 @@ mod tests {
         assert_eq!(s.focus(), Some(ChargenPart::Text));
         assert_eq!(s.activate(ChargenPart::Text), None);
         assert_eq!((s.tab(), s.focus()), (3, Some(ChargenPart::Confirm)));
+    }
+
+    #[test]
+    fn confirm_leads_to_a_tab_that_must_be_seen_until_it_was_open() {
+        let mut s = screen(true);
+        s.model.tabs.rotate_left(1);
+        s.model.tabs[3].must_see = true;
+        let mut walked = s.clone();
+        assert_eq!(s.activate(ChargenPart::Confirm), None, "not asked yet");
+        assert_eq!((s.tab(), s.focus()), (3, Some(ChargenPart::Text)));
+        s.step_tab(false);
+        assert_eq!(s.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm), "from any tab, once seen");
+        walked.open_tab(3);
+        assert_eq!(walked.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm), "opened by the player");
+        walked.model.tabs[0].must_see = true;
+        assert_eq!(walked.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm), "the first tab is open from the start");
     }
 
     #[test]

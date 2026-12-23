@@ -143,22 +143,51 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
 }
 
 #[test]
-fn a_start_without_a_copy_asks_for_it_and_refuses_a_wrong_or_incomplete_one_with_the_reason() {
+fn a_start_without_a_copy_asks_for_it_and_refuses_a_folder_without_the_content_file() {
     let machine = Machine::new();
     let mut run = machine.start("nowhere");
     assert_eq!(*run.state(), wants(None));
-    let lacks = |what: &str| SetupReason::Lacks(what.into());
     for (folder, reason) in [
         ("missing", SetupReason::NoFolder),
-        ("empty", lacks("setup-morrowind-missing")),
-        ("half", lacks("Data Files/Morrowind.bsa")),
-        ("half/Data Files", lacks("Morrowind.bsa")),
+        ("empty", SetupReason::Lacks("setup-morrowind-missing".into())),
     ] {
         run.take_folder(machine.at(folder));
         assert_eq!(settled(&mut run), wants(Some((machine.at(folder), reason))));
     }
     run.take_folder(machine.at("game/Data Files"));
     assert_eq!(settled(&mut run), SetupState::Ready { why: SetupWhy::Never, without: false });
+    assert!(run.lacking(FOLDER_STEP).is_empty());
+}
+
+/// Its files may lie unpacked in the folder: the game plays then.
+#[test]
+fn a_copy_without_its_archives_is_told_so_and_can_be_prepared() {
+    let machine = Machine::new();
+    let ready = SetupState::Ready { why: SetupWhy::Never, without: false };
+    let mut run = machine.start("nowhere");
+    for (folder, lacks) in [("half/Data Files", "Morrowind.bsa"), ("half", "Data Files/Morrowind.bsa")] {
+        run.take_folder(machine.at(folder));
+        assert_eq!((settled(&mut run), run.lacking(FOLDER_STEP)), (ready.clone(), [lacks.to_owned()].as_slice()));
+        run.change_folder(FOLDER_STEP);
+    }
+    run.keep_folder();
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+}
+
+#[test]
+fn a_copy_without_its_archives_that_is_prepared_goes_straight_to_the_menu() {
+    let machine = Machine::new();
+    // An add-on's content file without its archive, too.
+    fs::write(machine.at("half/Data Files/Tribunal.esm"), "").unwrap();
+    let mut run = machine.start("half");
+    assert_eq!(run.lacking(FOLDER_STEP), ["Data Files/Morrowind.bsa", "Data Files/Tribunal.bsa"]);
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    assert_eq!(*machine.start("half").state(), DONE);
+    let given = SetupRun::start(machine.plan(&[(Origin::Explicit, "half"), (Origin::Steam, "game")], false).0);
+    assert_eq!((given.state(), given.folders().get(FOLDER_STEP)), (&DONE, Some(machine.at("half").as_path())));
+    assert_eq!(machine.baked.load(SeqCst), 1);
 }
 
 #[test]

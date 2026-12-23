@@ -12,7 +12,8 @@ step by its id: that is Morrowind's census office, with no second system.
 Why tabs and not a locked wizard: the choices do not depend on each other, and in Baldur's Gate 3, Cyberpunk and Morrowind the player can go back to earlier choices.
 
 **The name is asked last** (owner 2026-12-23), after the review: the order of the steps is the record file's. Enter in the field goes on to
-Confirm. The look of the screen is being asked again (sheet in `docs/reviews/`).
+Confirm. **It is always asked** (2026-12-23): while a required `text` step was never opened, Confirm leads to its tab, the field in focus, instead of finishing; once it was open,
+Confirm finishes from any tab. A default there is a proposal, not an answer. Other steps open on their default without this, and the quick start (`skip: true`) asks nothing. The look of the screen is being asked again (sheet in `docs/reviews/`).
 
 ## Data (framework records)
 

@@ -52,6 +52,8 @@ pub struct SetupFolder {
     /// The step's name.
     pub label: String,
     pub path: PathBuf,
+    /// What a whole one has and this one has not.
+    pub lacks: Vec<String>,
 }
 
 /// A folder is wanted.
@@ -472,6 +474,15 @@ struct PageTexts {
     foot: String,
 }
 
+/// What the folders lack that a whole one has, a line for each.
+fn lacks_text(folders: &[SetupFolder], labels: &SetupLabels) -> String {
+    let line = |f: &SetupFolder| {
+        let said = labels.incomplete.replace("{what}", &f.lacks.join(", "));
+        if folders.len() > 1 { labels.failed_line.replace("{step}", &f.label).replace("{reason}", &said) } else { said }
+    };
+    folders.iter().filter(|f| !f.lacks.is_empty()).map(line).collect::<Vec<_>>().join("\n")
+}
+
 fn list_texts(page: &SetupFolderPage, labels: &SetupLabels) -> (String, String) {
     let Some(list) = page.list.as_ref().filter(|_| !page.reading) else {
         return (if page.reading { labels.reading.clone() } else { String::new() }, String::new());
@@ -506,15 +517,17 @@ fn texts(model: &SetupScreenModel, labels: &SetupLabels) -> PageTexts {
         SetupPage::Ready { why, folders, .. } => {
             let [title, note] = labels.why(*why).map(Clone::clone);
             let line = |f: &SetupFolder| if folders.len() > 1 { labels.place.replace("{origin}", &f.label).replace("{path}", &path_text(&f.path)) } else { path_text(&f.path) };
-            PageTexts { title, note, paths: folders.iter().map(line).collect::<Vec<_>>().join("\n"), ..PageTexts::default() }
+            PageTexts { title, note, bad: lacks_text(folders, labels), paths: folders.iter().map(line).collect::<Vec<_>>().join("\n"), ..PageTexts::default() }
         }
         SetupPage::Working { now, stopping } => {
             let left = if *stopping { labels.stopping.clone() } else { labels.left(now.minutes, now.at_most) };
             PageTexts { title: labels.working_title.clone(), stage: now.stage.clone(), left, foot: labels.stop_note.clone(), ..PageTexts::default() }
         }
-        SetupPage::Failed { step, reason, .. } => {
+        SetupPage::Failed { step, reason, folders, .. } => {
             let reason = labels.reason(reason);
             let bad = if step.is_empty() { reason } else { labels.failed_line.replace("{step}", step).replace("{reason}", &reason) };
+            // It may be why.
+            let bad = [bad, lacks_text(folders, labels)].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n");
             PageTexts { title: labels.failed_title.clone(), bad, hint: labels.failed_note.clone(), ..PageTexts::default() }
         }
         SetupPage::Finished => PageTexts { title: labels.finished.clone(), ..PageTexts::default() },

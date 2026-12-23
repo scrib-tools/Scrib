@@ -1,7 +1,9 @@
 // What has to be there before the game can run (`ui.setup_step`, docs/specs/setup.md): the setup screen of the first start goes through it.
 // Read from this folder alone, before there is a profile: a mod's records come too late for it. Texts: l10n `setup-*`.
 [
-  // The player may give the installation or its Data Files, so each archive is asked for beside its content file in either place.
+  // The player may give the installation or its Data Files, so each path is given for either place.
+  // `holds`: a folder without its content file is refused. `expects`: a missing archive is told and may be gone on from, for its files may
+  // lie unpacked in the folder, or the game may not list its content file.
   define(kind: "ui.setup_step", id: "morrowind", value: (
     label: "setup-morrowind",
     note: "setup-morrowind-note",
@@ -9,7 +11,7 @@
     kind: Folder(
       holds: ["Data Files/Morrowind.esm", "Morrowind.esm"],
       missing: "setup-morrowind-missing",
-      every: [
+      expects: [
         (path: "Data Files/Morrowind.bsa", beside: "Data Files/Morrowind.esm"),
         (path: "Data Files/Tribunal.bsa", beside: "Data Files/Tribunal.esm"),
         (path: "Data Files/Bloodmoon.bsa", beside: "Data Files/Bloodmoon.esm"),

@@ -85,6 +85,24 @@ fn a_first_start_shows_its_words_and_one_press_prepares_and_ends_in_the_game() {
 }
 
 #[test]
+fn a_copy_without_its_archives_reads_why_it_may_lack_something_and_one_press_goes_on() {
+    let machine = Machine::new();
+    let (mut app, ended) = app(machine.start("half"));
+    until(&mut app, |page| matches!(page, SetupPage::Ready { .. }));
+    let text = said(&mut app);
+    for word in ["This copy seems incomplete. Not in it: Data Files/Morrowind.bsa. You can go on", "Prepare", "Another folder"] {
+        assert!(text.contains(word), "no `{word}` in:\n{text}");
+    }
+    press(&mut app, KeyCode::Enter, Key::Enter);
+    let start = Instant::now();
+    while ended.get().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(120));
+        app.update();
+    }
+    assert_eq!(ended.get(), Some(SetupEnd::Start(Some(machine.at("half")))));
+}
+
+#[test]
 fn a_start_without_a_copy_says_where_it_looked_in_the_games_look() {
     let machine = Machine::new();
     let (mut app, ended) = app(machine.start("nowhere"));

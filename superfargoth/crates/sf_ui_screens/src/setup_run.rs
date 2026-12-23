@@ -110,7 +110,8 @@ impl SetupDriver {
             reason => reason.clone(),
         };
         let label = |id: &str| self.run.step(id).map_or_else(|| id.to_owned(), |s| text(&s.def.label));
-        let folder = |id: &str| Some(SetupFolder { step: id.to_owned(), label: label(id), path: self.run.folders().get(id)?.to_path_buf() });
+        let lacks = |id: &str| self.run.lacking(id).iter().map(|what| text(what)).collect();
+        let folder = |id: &str| Some(SetupFolder { step: id.to_owned(), label: label(id), path: self.run.folders().get(id)?.to_path_buf(), lacks: lacks(id) });
         Some(match state {
             SetupState::Checking => return None,
             SetupState::Folder { step, refused } => SetupPage::Folder(Box::new(SetupFolderPage {

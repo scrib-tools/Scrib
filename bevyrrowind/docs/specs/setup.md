@@ -7,7 +7,8 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 ## What the player gets
 
 1. No prepared data: this screen instead of the menu. Folder found: it is shown, one button starts. Not found: where it looked;
-   a folder is picked in the screen's own list, typed, or dropped on the window. A wrong one is refused with the reason. The choice
+   a folder is picked in the screen's own list, typed, or dropped on the window. A wrong one is refused with the reason; one that
+   only lacks an archive is taken, and the page says what is not in it. The choice
    is kept in the user data folder and used by every later start and command (after `--morrowind` and `BEVYRROWIND_MORROWIND`).
 2. One bar, the step in plain words, the time left, computed from what was done and how long it took. No text names a number of minutes.
 3. A failure says what failed and offers another try; what is finished stays. When the data is usable all the same, the game can start.
@@ -19,8 +20,10 @@ a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mod
 
 ## Design
 
-- **Steps are records** (`ui.setup_step`): a check, an action, required or not. Two kinds. `Folder(holds: [...], every: [...])`: right when it
-  holds one of `holds` and all of `every` (a file may be asked for only beside another one: an archive beside its content file). `Work(run, stages)`: a verb the game registers in Rust, with its stages, their words and their weights in the file. One more
+- **Steps are records** (`ui.setup_step`): a check, an action, required or not. Two kinds. `Folder(holds: [...], expects: [...])`: right when it
+  holds one of `holds`. What it lacks of `expects` (an archive beside its content file) is told and never refused (decided by the agents 2026-12-23): only the work knows whether
+  the folder serves without it. Its files may lie unpacked, or `Morrowind.ini` may not list it; such a copy plays, and prepared it goes straight to the menu, without a word. A half-copied one reads what is missing
+  before it prepares, and again if that fails. A folder without `Morrowind.esm` is what `mw_install` does not open either. `Work(run, stages)`: a verb the game registers in Rust, with its stages, their words and their weights in the file. One more
   step over an existing verb, or one more folder, is a file.
 - **Which folder:** one the host was given (command line, environment) first, and a wrong one is refused, not passed over; then the
   player's own choice; then the places a game is usually in. Only what the player chose is remembered, as a full path.

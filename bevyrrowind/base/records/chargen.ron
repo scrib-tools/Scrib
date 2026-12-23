@@ -6,7 +6,7 @@
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
 // the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
-// The steps are asked in this order; the name is the last (owner 2026-12-23).
+// The steps are asked in this order; the name is the last (owner 2026-12-23). A `required` text is always asked: Confirm leads to it first.
 // `show`: `tabs`, or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
 // `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
 // review calls it), what it says when a pick is `missing`, and its `size`: OpenMW's layouts, a quarter larger as our text is.

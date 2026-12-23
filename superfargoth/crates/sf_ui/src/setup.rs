@@ -47,13 +47,14 @@ pub struct SetupStepDef {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum SetupKind {
-    /// A folder that holds any of `holds` (none given: any folder) and all of `every`, whatever the case of their letters.
+    /// A folder that holds any of `holds` (none given: any folder), whatever the case of their letters; another one is refused. What it
+    /// lacks of `expects` is only told ([`SetupRun::lacking`]): whether the folder serves without it the work knows, not the step.
     Folder {
         #[serde(default)]
         holds: Vec<String>,
         #[serde(default)]
-        every: Vec<SetupFile>,
-        /// What a folder without them is told to lack.
+        expects: Vec<SetupFile>,
+        /// What a folder without any of `holds` is told to lack.
         #[serde(default)]
         missing: String,
     },
@@ -68,12 +69,12 @@ pub enum SetupKind {
     },
 }
 
-/// A path a folder cannot do without.
+/// A path a whole folder has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupFile {
     pub path: String,
-    /// Only asked for beside this path; empty: always.
+    /// Only expected beside this path; empty: always.
     #[serde(default)]
     pub beside: String,
     /// What a folder without it is told to lack; empty: the path itself.
@@ -312,11 +313,19 @@ pub struct SetupNow {
 }
 
 type Checks = BTreeMap<String, Result<SetupCheck, SetupReason>>;
+
+/// What a look at the folders found.
+struct Looked {
+    checks: Checks,
+    /// By the folders' steps ([`lacking`]).
+    lacking: BTreeMap<String, Vec<String>>,
+}
+
 type Outcome = (Result<(), Result<SetupError, String>>, Result<SetupCheck, SetupReason>);
 
 enum Job {
     /// Checks after a choice; the folder with its step, or why not.
-    Look(JoinHandle<Result<Checks, SetupReason>>, Option<(String, PathBuf)>),
+    Look(JoinHandle<Result<Looked, SetupReason>>, Option<(String, PathBuf)>),
     Work(JoinHandle<Outcome>, String),
 }
 
@@ -326,6 +335,7 @@ pub struct SetupRun {
     choices: SetupChoices,
     folders: Folders,
     checks: Checks,
+    lacking: BTreeMap<String, Vec<String>>,
     /// Steps that cannot work as their records are.
     broken: BTreeMap<String, SetupReason>,
     /// The required steps and what they need.
@@ -352,18 +362,22 @@ fn panic_words(panic: &(dyn Any + Send)) -> String {
     words.unwrap_or("?").to_owned()
 }
 
-/// Whether `folder` is what a step looks for.
+/// Whether `folder` can be what a step looks for.
 fn judge(kind: &SetupKind, folder: &Path) -> Result<(), SetupReason> {
-    let SetupKind::Folder { holds, every, missing } = kind else { return Ok(()) };
+    let SetupKind::Folder { holds, missing, .. } = kind else { return Ok(()) };
     if !folder.is_dir() {
         return Err(SetupReason::NoFolder);
     }
-    let there = |path: &String| find_in(folder, path).is_some();
-    if !holds.is_empty() && !holds.iter().any(there) {
-        return Err(SetupReason::Lacks(missing.clone()));
-    }
-    let lacks = every.iter().find(|file| (file.beside.is_empty() || there(&file.beside)) && !there(&file.path));
-    lacks.map_or(Ok(()), |file| Err(SetupReason::Lacks(if file.missing.is_empty() { &file.path } else { &file.missing }.clone())))
+    let right = holds.is_empty() || holds.iter().any(|path| find_in(folder, path).is_some());
+    if right { Ok(()) } else { Err(SetupReason::Lacks(missing.clone())) }
+}
+
+/// What `folder` lacks of what a step expects in it, in the record's words.
+fn lacking(kind: &SetupKind, folder: &Path) -> Vec<String> {
+    let SetupKind::Folder { expects, .. } = kind else { return Vec::new() };
+    let there = |path: &str| find_in(folder, path).is_some();
+    let lacks = expects.iter().filter(|file| (file.beside.is_empty() || there(&file.beside)) && !there(&file.path));
+    lacks.map(|file| if file.missing.is_empty() { &file.path } else { &file.missing }.clone()).collect()
 }
 
 fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<SetupCheck, SetupReason>> {
@@ -377,8 +391,10 @@ fn check(plan: &SetupPlan, step: &str, folders: &Folders) -> Option<Result<Setup
     Some(catch_unwind(AssertUnwindSafe(|| (verb.check)(folders))).map_err(|panic| SetupReason::Panicked(panic_words(&*panic))))
 }
 
-fn check_all(plan: &SetupPlan, folders: &Folders) -> Checks {
-    plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect()
+fn look_at(plan: &SetupPlan, folders: &Folders) -> Looked {
+    let checks = plan.steps.iter().filter_map(|s| Some((s.id.clone(), check(plan, &s.id, folders)?))).collect();
+    let lacking = plan.steps.iter().filter_map(|s| Some((s.id.clone(), lacking(&s.def.kind, folders.get(&s.id)?)))).collect();
+    Looked { checks, lacking }
 }
 
 impl SetupRun {
@@ -395,6 +411,7 @@ impl SetupRun {
             choices: choices.flatten().unwrap_or_default(),
             folders: Folders::default(),
             checks: Checks::new(),
+            lacking: BTreeMap::new(),
             broken: BTreeMap::new(),
             wanted: BTreeSet::new(),
             state: SetupState::Checking,
@@ -430,12 +447,17 @@ impl SetupRun {
                 break;
             }
         }
-        run.checks = run.not_left_open(check_all(&run.plan, &run.folders));
+        run.saw(look_at(&run.plan, &run.folders));
         run.settle();
         if let SetupState::Folder { step, refused: why } = &mut run.state {
             *why = refused.remove(step);
         }
         run
+    }
+
+    fn saw(&mut self, looked: Looked) {
+        self.checks = self.not_left_open(looked.checks);
+        self.lacking = looked.lacking;
     }
 
     /// A check knows what is there, not whether the work came to its end: done, but failed or broken off before
@@ -505,6 +527,12 @@ impl SetupRun {
     #[must_use]
     pub fn folders(&self) -> &Folders {
         &self.folders
+    }
+
+    /// What the folder of `step` lacks of what a whole one has, as of the last look at it. It is taken all the same.
+    #[must_use]
+    pub fn lacking(&self, step: &str) -> &[String] {
+        self.lacking.get(step).map_or(&[], Vec::as_slice)
     }
 
     /// The bar, as of the last [`Self::poll`].
@@ -654,11 +682,11 @@ impl SetupRun {
             }
             judge(&kind, &folder)?;
             folders.set(step, folder);
-            Ok(check_all(&plan, &folders))
+            Ok(look_at(&plan, &folders))
         });
     }
 
-    fn look(&mut self, folder: Option<(String, PathBuf)>, look: impl FnOnce() -> Result<Checks, SetupReason> + Send + 'static) {
+    fn look(&mut self, folder: Option<(String, PathBuf)>, look: impl FnOnce() -> Result<Looked, SetupReason> + Send + 'static) {
         self.state = SetupState::Checking;
         match Builder::new().name("setup check".into()).spawn(look) {
             Ok(handle) => self.job = Some(Job::Look(handle, folder)),
@@ -682,7 +710,7 @@ impl SetupRun {
             return self.begin(work);
         }
         let (plan, folders) = (self.plan.clone(), self.folders.clone());
-        self.look(None, move || Ok(check_all(&plan, &folders)));
+        self.look(None, move || Ok(look_at(&plan, &folders)));
     }
 
     /// Starts the game as it is, where [`SetupState`] allows it. Optional work never done is not asked for again, nor is a failure, as long
@@ -796,9 +824,9 @@ impl SetupRun {
         }
     }
 
-    fn looked(&mut self, looked: Result<Checks, SetupReason>, folder: Option<(String, PathBuf)>) {
+    fn looked(&mut self, looked: Result<Looked, SetupReason>, folder: Option<(String, PathBuf)>) {
         match (looked, folder) {
-            (Ok(checks), folder) => {
+            (Ok(looked), folder) => {
                 if let Some((step, mut folder)) = folder {
                     if folder.is_file() {
                         folder.pop();
@@ -808,7 +836,7 @@ impl SetupRun {
                     self.folders.set(step, folder);
                     self.remember();
                 }
-                self.checks = self.not_left_open(checks);
+                self.saw(looked);
                 self.settle();
             }
             (Err(reason), Some((step, folder))) => self.state = SetupState::Folder { step, refused: Some((folder, reason)) },

@@ -576,11 +576,13 @@ fn setup_folder(w: &mut World, long: bool, refused: bool) -> Entity {
 }
 
 fn setup_folders(long: bool) -> Vec<SetupFolder> {
-    (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long) }).collect()
+    (0..2).map(|i| SetupFolder { step: String::new(), label: name(long, i, "Harbour"), path: folder(long), lacks: Vec::new() }).collect()
 }
 
 fn setup_ready(w: &mut World, long: bool) -> Entity {
-    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders: setup_folders(long) })
+    let mut folders = setup_folders(long);
+    folders[0].lacks = (0..2).map(|i| name(long, i, "the bell")).collect();
+    setup(w, long, SetupPage::Ready { why: SetupWhy::Changed, without: true, folders })
 }
 
 fn setup_working(w: &mut World, long: bool) -> Entity {
@@ -644,7 +646,7 @@ fn level_up(w: &mut World, long: bool) -> Entity {
 fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     let options = (0..12).map(|i| ChargenOptionView { name: name(long, i, "Sort"), text: pick(long, "About it", &description()) }).collect();
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
-    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, body };
+    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, must_see: false, body };
     let mut tabs = vec![page("Moniker", text), page("Sort", ChargenBody::Options { options, picked: Some(1) })];
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
