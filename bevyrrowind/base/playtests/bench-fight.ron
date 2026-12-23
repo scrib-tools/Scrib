@@ -10,6 +10,6 @@
     steps: [
         (do: "wait_for", with: Screen("hud"), limit: 1200),
         (do: "press", with: Key("gameplay.ready_weapon"), limit: 120),
-        (do: "fight", with: (foe: "elone", for_ticks: 1200), limit: 1260),
+        (do: "fight", with: (foe: "elone", for_ticks: Some(1200)), limit: 1260),
     ],
 )
