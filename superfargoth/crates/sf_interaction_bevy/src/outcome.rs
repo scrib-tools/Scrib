@@ -12,6 +12,7 @@
 //!   [`InteractionObjectStates`] at the last fixed tick and are mirrored into [`InteractionStateTags`]; expiry
 //!   (`rules`), the save blob and the unload (`states`) then treat them as a rule's, and a re-insert keeps them.
 //!   The noise waits in [`NoiseInbox`] for the next fixed tick. One [`OutcomeRequested`] carries the names.
+//! - **A use that goes on** (`held`): its states are added unsaved and the use stays in [`HeldUses`] ([`crate::held`]).
 //! - **A use that names no verb** (a script's `Activate`) counts as the verb its default runs ([`meant_verb`]).
 //! - **User tags**: the [`ActivateCommand`]'s; for a script's use those of the [`InteractionUser`] with its actor.
 
@@ -30,8 +31,9 @@ use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
 use smallvec::SmallVec;
 
+use crate::held::end_where;
 use crate::{
-    ActivateCommand, ActivationSystems, DoorSystems, InteractionData, InteractionDefs, InteractionFrames, InteractionObjectStates,
+    ActivateCommand, ActivationSystems, DoorSystems, HeldEnd, HeldUse, HeldUseEnded, HeldUses, HoldId, InteractionData, InteractionDefs, InteractionFrames, InteractionObjectStates,
     InteractionSettings, InteractionStateTags, InteractionSystems, InteractionTick, InteractionUser, LightSystems, NoiseInbox,
     PendingUses, RestSystems, SeatSystems, UseApproved, effective_params, source_key,
 };
@@ -52,6 +54,8 @@ pub struct OutcomeRequested {
     /// The `sf.interact.outcome` record.
     pub outcome: RecordId,
     pub effects: Arc<HostEffects>,
+    /// The use goes on for as long as [`HeldUses`] has this.
+    pub held: Option<HoldId>,
 }
 
 /// Where outcomes run, in `Update` (module docs).
@@ -165,7 +169,8 @@ fn apply(
     mut states: ResMut<InteractionObjectStates>,
     mut mirror: ResMut<InteractionStateTags>,
     mut noises: ResMut<NoiseInbox>,
-    mut out: MessageWriter<OutcomeRequested>,
+    mut holds: ResMut<HeldUses>,
+    (mut out, mut ended): (MessageWriter<OutcomeRequested>, MessageWriter<HeldUseEnded>),
 ) {
     let recent = std::mem::take(&mut recent.0);
     let recent = UsedBy(recent);
@@ -181,6 +186,11 @@ fn apply(
         }
         taken.0.push(UseApproved { verb: Some(verb), ..*a });
         let Some(outcome) = outcome else { continue };
+        let actor = a.activation.actor;
+        if outcome.held.is_some() {
+            let old = |u: &HeldUse| (u.actor == actor || u.target == target).then_some(HeldEnd::Replaced);
+            end_where(&mut holds, &mut states, &mut mirror, &mut ended, old);
+        }
         for &t in &outcome.removes {
             if states.0.remove(target, t) {
                 mirror.remove(target, t);
@@ -188,9 +198,19 @@ fn apply(
         }
         let params = effective_params(&settings, fixed.as_deref());
         for &(t, ttl) in &outcome.adds {
-            states.0.add(target, t, ttl, tick.0, &params);
+            if outcome.held.is_some() {
+                states.0.add_unsaved(target, t, ttl, tick.0, &params);
+            } else {
+                states.0.add(target, t, ttl, tick.0, &params);
+            }
             mirror.insert(target, t);
         }
+        let held = outcome.held.as_ref().map(|h| {
+            let mut u = HeldUse::new(user, actor, (target, verb), outcome.id.clone());
+            u.states = outcome.adds.iter().map(|(t, _)| *t).collect();
+            u.until.clone_from(&h.until);
+            holds.start(u)
+        });
         if let (Some(n), Some(frame)) = (outcome.noise, frames.current(target)) {
             noises.push(Noise {
                 source: source_key(target),
@@ -205,12 +225,13 @@ fn apply(
         out.write(OutcomeRequested {
             tick: tick.0,
             user,
-            actor: a.activation.actor,
-            by_hand: recent.0.contains_key(&(a.activation.actor, a.activation.target)),
+            actor,
+            by_hand: recent.0.contains_key(&(actor, a.activation.target)),
             target,
             verb,
             outcome: outcome.id.clone(),
             effects: Arc::clone(&outcome.host),
+            held,
         });
     }
 }

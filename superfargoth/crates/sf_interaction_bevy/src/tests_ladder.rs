@@ -21,7 +21,7 @@ use smallvec::SmallVec;
 use super::*;
 
 const LOFT: PlacementId = PlacementId(43);
-const ME: UserKey = UserKey::Player(PlayerKey(1));
+pub(super) const ME: UserKey = UserKey::Player(PlayerKey(1));
 const TOP: f32 = 3.0;
 
 const RECORDS: &str = r#"[
@@ -52,7 +52,7 @@ impl GroundProbe for Loft {
 
 /// The player's stick and presses, for every tick until changed (a press: one).
 #[derive(Resource, Default)]
-struct Keys(Vec2, Option<ActionClass>);
+pub(super) struct Keys(pub Vec2, pub Option<ActionClass>);
 
 fn keys(mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>) {
     for mut c in &mut bodies {
@@ -70,15 +70,25 @@ fn keys(mut keys: ResMut<Keys>, mut bodies: Query<&mut ActionCharacter>) {
 struct Told(Vec<LadderStep>);
 
 fn app(z: f32) -> (App, Entity) {
+    rig(RECORDS, "loft_steps", LOFT, z)
+}
+
+/// The object `id` of `records` at the origin and a walking player `z` m from it.
+pub(super) fn rig(records: &str, id: &str, placement: PlacementId, z: f32) -> (App, Entity) {
     let mut app = App::new();
     let slots = SlotTable::new()
         .with("loco.move", SlotInfo::looping())
         .with("air.fall", SlotInfo::looping())
         .with("air.jump", SlotInfo::once(0.3))
+        .with("hurt", SlotInfo::once(0.3))
         .with("air.land.normal", SlotInfo::once(0.25))
         .with("air.land.hard", SlotInfo::once(0.5));
     let mut rules = RuleSetBuilder::new();
     rules.add_ron(&Origin::Framework, &BASE_RULES);
+    rules.add_ron(&Origin::Mod("test".into()), r#"[
+        (id: "hurt", kind: Forced, category: Forced, slots: ["hurt"]),
+        (id: "down", kind: Forced, category: Forced, slots: ["hurt"], owner: Physics, exits: [(on: HandBack, to: Rule("loco"))]),
+    ]"#);
     app.add_plugins((TimePlugin, TunablesPlugin, ScriptsPlugin, InteractionPlugin, SfActionPlugin::<Loft>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(ActionRules { rules: rules.build().expect("base rules"), slots: Box::new(slots) })
@@ -90,12 +100,12 @@ fn app(z: f32) -> (App, Entity) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let source = db.add_source("mod", &[]);
-    assert!(apply_record_file(&mut db, source, RECORDS, RecordFormat::Ron).expect("parses").errors.is_empty());
+    assert!(apply_record_file(&mut db, source, records, RecordFormat::Ron).expect("parses").errors.is_empty());
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
-    let facts = ObjectFacts { record: RecordId::new("loft_steps"), model: None, class: TagId::default() };
+    let facts = ObjectFacts { record: RecordId::new(id), model: None, class: TagId::default() };
     let Resolved::Data(def) = app.world_mut().resource_mut::<InteractionData>().resolve(&facts, None) else { panic!("a def") };
     let (def, owner) = (Arc::new(def.def.clone()), app.world_mut().spawn_empty().id());
-    app.world_mut().write_message(IndexChange::Insert { placement: LOFT, def, object: Frame::default(), owner, disabled: SmallVec::new() });
+    app.world_mut().write_message(IndexChange::Insert { placement, def, object: Frame::default(), owner, disabled: SmallVec::new() });
     let feet = WorldPos::from_f64(Vec3::new(0.2, if z < 0.0 { TOP } else { 0.0 }, z).as_dvec3());
     let body = ActionBody::new(Locomotion::new(feet, 0.0), MoverParams::default(), WorldPos::ORIGIN);
     let user = InteractionUser { user: ME, actor: PLAYER, priority: 200, tags: SmallVec::new() };
@@ -105,7 +115,7 @@ fn app(z: f32) -> (App, Entity) {
     (app, e)
 }
 
-fn frames(app: &mut App, n: usize) {
+pub(super) fn frames(app: &mut App, n: usize) {
     (0..n).for_each(|_| app.update());
 }
 
@@ -113,7 +123,7 @@ fn use_ladder(app: &mut App, actor: Handle) {
     app.world_mut().write_message(ActivateCommand { user: ME, actor, target: LOFT, verb: Some(TagId::of("scale")), slot: Some(0), priority: 200, tags: SmallVec::new() });
 }
 
-fn feet(app: &App, e: Entity) -> Vec3 {
+pub(super) fn feet(app: &App, e: Entity) -> Vec3 {
     seat::feet_of(app.world().get::<ActionBody>(e).expect("a body"))
 }
 
@@ -217,5 +227,28 @@ fn a_ladder_a_world_or_a_place_that_goes_frees_the_climber() {
         assert!(free(&app, e) && feet(&app, e).y.abs() < 0.02, "{i}: {}", feet(&app, e));
         assert_eq!(feet(&app, e).x > 8.0, i == 2, "{i}: a teleport stays where it went");
         assert!(app.world().resource::<LadderUses>().get(ME).is_none());
+    }
+}
+
+/// A blow (its reaction, a stagger's or a death's, is a forced move) and the host's word for a death without one.
+#[test]
+fn a_blow_or_the_hosts_word_lets_go() {
+    for blow in [true, false] {
+        let (mut app, e) = on(1.0);
+        app.world_mut().resource_mut::<Keys>().0 = Vec2::NEG_Y;
+        frames(&mut app, 75);
+        app.world_mut().resource_mut::<Keys>().0 = Vec2::ZERO;
+        app.world_mut().write_message(LetGoOfLadder { entity: Entity::PLACEHOLDER });
+        frames(&mut app, 3);
+        assert!(!free(&app, e) && feet(&app, e).y > 1.3, "someone else's word is not for it");
+        if blow {
+            let hurt = sf_action::Forced { rule: RuleKey::of("hurt"), side: 0 };
+            app.world_mut().get_mut::<ActionCharacter>(e).expect("one").state.forced = Some(hurt);
+        } else {
+            app.world_mut().write_message(LetGoOfLadder { entity: e });
+        }
+        frames(&mut app, 60);
+        assert!(free(&app, e) && feet(&app, e).y.abs() < 0.02, "{blow}: {}", feet(&app, e));
+        assert_eq!(told(&mut app)[1..], [LadderStep::LetGo(if blow { LetGo::Struck } else { LetGo::Host })]);
     }
 }

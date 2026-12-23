@@ -7,9 +7,11 @@
 //!   nothing of these.
 //! - **For all to notice** ([`present`]), whoever used it: `sound` and `effect`, at the object. The player's own hand on it
 //!   (not a link's use) asks for the gesture (`clip`, or a reach: `mw_player_bevy::use_gesture`).
+//! - **A use that goes on** (`held`): its `sound` is a loop until it ends ([`crate::use_loop`]), its gesture lasts as long.
+//! - **Screens** (`opens`): only the player's own hand opens one, as [`UseScreenAsked`]. Each screen gives its name
+//!   ([`add_screen`]) and reads the message in its own file, where its own rules may still refuse, on screen.
 //! - **Refusals** ([`tell`]): the record's text, else the game's for a lock, a trap and an unpaid price.
 //! - A name nobody knows is logged once per record and left out; an unknown item in `takes` can never be paid.
-//! - Not built: `opens` (logged once per record).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -59,8 +61,30 @@ const REASONS: [(&str, &str); 11] = [
 ];
 const UNPAID: &str = "use-refused-unpaid";
 
+/// The player's own use of an object whose record `opens` a screen: that screen's owner opens it, or says why not.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct UseScreenAsked {
+    pub player: PlayerId,
+    /// The name the record gives: one of [`UseScreens`].
+    pub screen: String,
+    pub target: PlacementId,
+}
+
+/// The screens a record's `opens` can name: each owner's own word ([`add_screen`]).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct UseScreens(BTreeSet<&'static str>);
+
+/// `screen` can be named by a record; who calls this reads [`UseScreenAsked`].
+pub fn add_screen(app: &mut App, screen: &'static str) {
+    app.add_message::<UseScreenAsked>().init_resource::<UseScreens>();
+    app.world_mut().resource_mut::<UseScreens>().0.insert(screen);
+}
+
 pub fn add(app: &mut App) {
-    app.add_message::<PlaySound>()
+    crate::use_loop::add(app);
+    app.init_resource::<UseScreens>()
+        .add_message::<UseScreenAsked>()
+        .add_message::<PlaySound>()
         .add_message::<StatCommand>()
         .add_message::<FxRequest>()
         .add_message::<UseGestureAsked>()
@@ -116,9 +140,9 @@ fn afford(
     }
 }
 
-type Texts<'w> = (Option<ResMut<'w, Toasts>>, Option<Res<'w, UiLocalizer>>);
+pub(crate) type Texts<'w> = (Option<ResMut<'w, Toasts>>, Option<Res<'w, UiLocalizer>>);
 
-fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
+pub(crate) fn toast((toasts, localizer): &mut Texts<'_>, key: &str) {
     if let (Some(t), Some(l)) = (toasts.as_mut(), localizer.as_ref()) {
         t.push(l.0.format(key, None).into_owned());
     }
@@ -187,13 +211,14 @@ fn exchange(
 
 /// What anyone near notices (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn present(
+pub(crate) fn present(
     mut asked: MessageReader<OutcomeRequested>,
     (cues, bank): (Option<Res<AudioCues>>, Option<Res<AudioBank>>),
     (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
     focus: Option<Res<Focus>>,
     (mut sounds, mut effects, mut gestures): (MessageWriter<PlaySound>, MessageWriter<FxRequest>, MessageWriter<UseGestureAsked>),
-    mut logged: Logged,
+    (screens, mut opened): (Res<UseScreens>, MessageWriter<UseScreenAsked>),
+    (mut commands, mut logged): (Commands, Logged),
 ) {
     for o in asked.read() {
         let e = &o.effects;
@@ -203,6 +228,8 @@ fn present(
             let known = cues.as_ref().is_some_and(|c| c.0.groups.contains_key(&cue)) || bank.as_ref().is_some_and(|b| b.0.get(&cue).is_some());
             if !known {
                 issue(&mut logged, &o.outcome, format!("sound: no cue {name:?}"));
+            } else if let Some(held) = o.held {
+                crate::use_loop::start(&mut commands, cue, held, o.target);
             } else if let Some(place) = place {
                 let cell = origin.as_ref().map_or(IVec3::ZERO, |o| o.cell);
                 sounds.write(PlaySound { cue, at: SoundAt::Point(origin_relative(cell, place)) });
@@ -215,11 +242,15 @@ fn present(
             // Where the eye rests on it, else where it stands.
             let seen = focus.as_ref().filter(|f| f.hit.is_some_and(|h| h.handle.0 == o.target.0)).and_then(|f| f.at);
             if let Some(at) = seen.or(place) {
-                gestures.write(UseGestureAsked { clip: e.clip.clone(), at });
+                gestures.write(UseGestureAsked { clip: e.clip.clone(), at, held: o.held });
             }
         }
         if let Some(name) = &e.opens {
-            issue(&mut logged, &o.outcome, format!("opens: {name:?} is not carried out by the game yet"));
+            if !screens.0.contains(name.as_str()) {
+                issue(&mut logged, &o.outcome, format!("opens: no screen {name:?} (known: {:?})", screens.0));
+            } else if o.actor == PLAYER && o.by_hand {
+                opened.write(UseScreenAsked { player: PlayerId::HOST, screen: name.clone(), target: o.target });
+            }
         }
     }
 }

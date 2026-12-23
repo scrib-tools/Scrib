@@ -1315,4 +1315,38 @@ mod tests {
         assert!(GraphRules::clip_product(&rules, "g", "t.nif", R).is_none());
         assert_ne!(GraphRules::version(&rules), GRAPH_RULES_VERSION);
     }
+
+    /// The climb and use slots of the shipped manifest cook from the bundled pack, without an install: imported, cooked and
+    /// retargeted by the bake's own calls, onto the pack's mannequin in place of the game's skeleton.
+    #[test]
+    fn the_climb_and_use_slots_cook_from_the_bundled_pack() {
+        let manifest = mw_graphs::sources::SourcesManifest::builtin();
+        let path = crate::sources::bundled_dir().join("UAL1_RM.glb");
+        let bytes = std::fs::read(&path).expect("bundled (Git LFS)");
+        let importers = anim_importers();
+        let file = AnimSources::virtual_path("quaternius_ual1", "UAL1_RM.glb");
+        let source = importers.for_path(&file).unwrap().import(&file, &bytes).expect("a GLB, not an LFS pointer");
+        let mut rules = MwAnimRules::skeleton_rules();
+        rules.root_motion_joint.clone_from(&source.root_motion);
+        let (skeleton, _) = Skeleton::with_rules(source.skeleton.as_ref().unwrap(), &rules).unwrap();
+        let (map, rig) = library_rig(&skeleton, "quaternius_ual1").unwrap();
+        let hints = RigHints { profile: map.profile(&skeleton).ok(), ..RigHints::default() };
+        let profile = sf_anim::detect_profile(&skeleton, &hints).unwrap();
+        let target = HumanoidTarget { skeleton, map, rig, profile };
+        let (_, joined) = manifest.graph_clips("humanoid");
+        for name in ["traverse.ladder.up", "traverse.ladder.down", "traverse.ladder.idle", "use.interact", "use.pick_up_low", "use.repair"] {
+            assert!(joined.iter().any(|s| s == name), "{name} joins the player's graph");
+            let slot = &manifest.slots[name];
+            let c = &slot.candidates[0];
+            let clip = cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &target).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (end, half) = (clip.root_at(clip.duration).0, clip.root_at(clip.duration * 0.5).0);
+            println!("{name}: {:.3} s, root {end}", clip.duration);
+            let rise = match name.rsplit('.').next() {
+                Some("up") => 1.1,
+                Some("down") => -1.1,
+                _ => 0.0,
+            };
+            assert!(end.distance(glam::Vec3::Y * rise) < 0.02 && (half.y - rise * 0.5).abs() < 0.02, "{name}: rises evenly: {end}, {half}");
+        }
+    }
 }

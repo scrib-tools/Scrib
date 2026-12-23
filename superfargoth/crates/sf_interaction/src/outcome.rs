@@ -9,6 +9,8 @@
 //!   has, then model, prefix and class as bindings match, then the outcome that matches everything.
 //! - States ([`Outcome::adds`]) are declared by being added: `Vocabulary::add_records` makes each a known tag.
 //!   A state one of the systems keeps itself (`lit`, `door.open`, the host's own) can be tested, never set.
+//! - `held` ([`HeldData`]): the use goes on until something ends it. The states it adds last that long at most, so it has
+//!   to add one; the verb that stops it is any other that `requires` that state and `removes` it.
 //! - Text, sounds, gestures, effects, items, stats and screens stay names ([`HostEffects`]): only the host knows them.
 
 use std::collections::{BTreeMap, HashMap};
@@ -62,6 +64,31 @@ pub struct OutcomeData {
     pub takes: BTreeMap<String, u32>,
     /// The user's stats changed by an amount.
     pub stats: BTreeMap<String, f32>,
+    /// The use goes on (an instrument played) until one of its states goes or the user does what `until` says.
+    pub held: Option<HeldData>,
+}
+
+/// How a use that goes on ends by itself. It always ends with its object, its user, or the user knocked down.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldData {
+    /// What the user does, or suffers, that ends it; all of them when not given.
+    pub until: Vec<HoldEnd>,
+}
+
+impl Default for HeldData {
+    fn default() -> Self {
+        Self { until: vec![HoldEnd::Move, HoldEnd::Jump, HoldEnd::Hit] }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HoldEnd {
+    /// The user walks.
+    Move,
+    Jump,
+    /// A hit that takes the user's body.
+    Hit,
 }
 
 /// One condition of a use, over the object's states and the user's tags together.
@@ -128,6 +155,7 @@ pub struct Outcome {
     pub removes: Vec<TagId>,
     pub noise: Option<NoiseMade>,
     pub host: Arc<HostEffects>,
+    pub held: Option<HeldData>,
 }
 
 impl Outcome {
@@ -179,6 +207,10 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         }
         removes.push(TagId::of(name));
     }
+    if data.held.is_some() && adds.is_empty() {
+        c.issue(Problem::BadValue, "held", "a use that goes on needs a state in `adds`: it lasts as long as that".into());
+        return None;
+    }
     let noise = data.noise.as_ref().and_then(|n| {
         if !(n.reach_m.is_finite() && n.reach_m > 0.0) {
             c.issue(Problem::BadValue, "noise.reach_m", format!("not a distance: {} m", n.reach_m));
@@ -201,7 +233,7 @@ fn compile(c: &mut Checker<'_>, data: &OutcomeData) -> Option<Outcome> {
         takes,
         stats: amounts(c, "stats", &data.stats, f32::is_finite),
     };
-    Some(Outcome { id: c.record.clone(), needs, adds, removes, noise, host: Arc::new(host) })
+    Some(Outcome { id: c.record.clone(), needs, adds, removes, noise, host: Arc::new(host), held: data.held.clone() })
 }
 
 /// Whether an outcome may set the state `name`.

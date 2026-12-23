@@ -1571,7 +1571,7 @@
             description: "Touch lab (IN49b, IN34): a bell, a supply crate, a basin, a cookpot and a shrine in a row, a button that rings the bell, a lever that opens and closes a gate and one that is stuck; the player uses each through its prompt, and each does what its record says; noon, clear",
             look_for: "each object shows its name and its action when aimed at; after a use a message, a sound or the thing it works says what happened; a refused use says why; the gate swings away from the row and stays as the lever left it",
             flags: ["--weather", "clear", "--set", "fx.enabled=true"],
-            checks: ["IN-TOUCH", "IN-GESTURE"],
+            checks: ["IN-TOUCH", "IN-GESTURE", "IN-SCREEN", "IN-HELD"],
         ),
         // ---- Furniture lab (levels/furniture-lab.ron, IN6; what moves: records/object_use.ron) ----
         (

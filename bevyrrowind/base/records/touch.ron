@@ -3,6 +3,7 @@
 // (`interact: Some("touch/bell")`). One more object: a def and its outcomes here, an object in
 // `levels/touch-lab.ron`, its name `object-touch-<id>` and its texts `touch-...` in `l10n/en/bevyrrowind.ftl`.
 // `clip`: a slot of `animation/sources.ron` the player's body plays; without one the free hand reaches to the object.
+// `opens`: a screen of the game, by the name it gave itself (`rest`, `alchemy`); it keeps its own rules.
 // `effect`: a `records/fx/` record, at the object. A dev build takes a saved change while it runs.
 [
   define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
@@ -12,9 +13,18 @@
   define(kind: "sf.interact.verb", id: "cook", value: (label: "Cook", priority: 1)),
   define(kind: "sf.interact.verb", id: "pray", value: (label: "Pray", priority: 1)),
 
-  // A bell: not offered while it still rings.
+  // `motions` of a def: how the object moves while it has a state (metres, degrees, seconds, in its own frame; `about`:
+  // the point it turns about). `turn` and `move` go there and stay, `swing` dies down. Without `in_s` and `out_s`: the
+  // time on the lab's panel.
+
+  // A bell: not offered while it still rings. It swings about its crown.
   define(kind: "sf.interact.def", id: "touch/bell", value: (verbs: {
     "ring": Some((requires: Some((none: ["ringing"])))),
+  }, motions: {
+    "swing": Some((
+      while: (all: ["ringing"]), swing: Some((axis: (0.0, 0.0, 1.0), degrees: 25.0, hz: 0.8, fade_s: 1.2)),
+      about: (0.0, 0.5, 0.0), out_s: Some(0.4),
+    )),
   })),
   define(kind: "sf.interact.outcome", id: "touch/bell_ring", value: (
     verb: "ring", def: Some("touch/bell"),
@@ -66,9 +76,12 @@
   define(kind: "sf.interact.verb", id: "pull", value: (label: "Pull", priority: 1)),
   define(kind: "sf.interact.verb", id: "push_back", value: (label: "Push back", priority: 1)),
   define(kind: "sf.interact.verb", id: "press", value: (label: "Press", priority: 1)),
+  // It tilts away from who pulls it: the same look, not one moved lower, then pushes it back.
   define(kind: "sf.interact.def", id: "touch/lever", value: (verbs: {
     "pull": Some((requires: Some((none: ["thrown"])))),
     "push_back": Some((requires: Some((all: ["thrown"])))),
+  }, motions: {
+    "tilt": Some((while: (all: ["thrown"]), turn: Some((axis: (1.0, 0.0, 0.0), degrees: -40.0)))),
   })),
   define(kind: "sf.interact.outcome", id: "touch/lever_pull", value: (
     verb: "pull", def: Some("touch/lever"), adds: { "thrown": UntilRemoved }, sound: Some("Item Apparatus Down"),
@@ -90,12 +103,14 @@
   // A ladder: the chain is where the climber's feet go, bottom to top; it steps off at an entrance.
   define(kind: "sf.interact.verb", id: "climb", value: (label: "Climb", priority: 1)),
   define(kind: "sf.interact.def", id: "touch/ladder", value: (slots: { "climb": Some((
-    kind: Ladder((chain: [(0.0, 0.0, 0.4), (0.0, 3.2, 0.4)], rung_spacing: 0.3)), verb: "climb",
+    kind: Ladder((chain: [(0.0, 0.0, 0.4), (0.0, 3.2, 0.4)], rung_spacing: 0.3, clips: Some("traverse.ladder"))), verb: "climb",
     entrances: [(side: Bottom, approach: (0.0, 0.0, 0.8)), (side: Top, approach: (0.0, 3.2, -0.7))],
   )) })),
   // A button that rings the bell from where it stands: in for a second, then out again.
   define(kind: "sf.interact.def", id: "touch/button", value: (verbs: {
     "press": Some((requires: Some((none: ["pressed"])))),
+  }, motions: {
+    "sink": Some((while: (all: ["pressed"]), move: Some((0.0, -0.09, 0.0)), in_s: Some(0.1), out_s: Some(0.25))),
   })),
   define(kind: "sf.interact.outcome", id: "touch/button_press", value: (
     verb: "press", def: Some("touch/button"), adds: { "pressed": Secs(1.0) }, sound: Some("Item Misc Up"),
@@ -108,10 +123,45 @@
     removes: ["thrown"],
   )),
 
+  // Two objects that open a screen of the game. The mat counts as a bed. The table brings no tools: brewing still needs a
+  // mortar in the bag, and is refused while it is switched off (`alchemy.enabled`).
+  define(kind: "sf.interact.verb", id: "lie_down", value: (label: "Rest", priority: 1)),
+  define(kind: "sf.interact.verb", id: "brew", value: (label: "Brew", priority: 1)),
+  define(kind: "sf.interact.def", id: "touch/mat", value: (verbs: { "lie_down": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/mat_rest", value: (
+    verb: "lie_down", def: Some("touch/mat"), opens: Some("rest"),
+  )),
+  define(kind: "sf.interact.def", id: "touch/brewing_table", value: (verbs: { "brew": Some(()) })),
+  define(kind: "sf.interact.outcome", id: "touch/brewing_table_brew", value: (
+    verb: "brew", def: Some("touch/brewing_table"), opens: Some("alchemy"),
+  )),
+
+  // Something to play on: the use goes on (`held`) until Stop, a step, a jump or a hit (`until`, all three when not given),
+  // or its state's time, if it has one. Its `sound` is a loop as long; while it lasts nothing of it is saved. Stop is an
+  // ordinary verb that removes the state. The sound is a stand-in, and no clip of an instrument is known: the hand reaches.
+  define(kind: "sf.interact.verb", id: "play_on", value: (label: "Play", priority: 1)),
+  define(kind: "sf.interact.verb", id: "stop_playing", value: (label: "Stop", priority: 1)),
+  define(kind: "sf.interact.def", id: "touch/drumble", value: (verbs: {
+    "play_on": Some((requires: Some((none: ["played"])))),
+    "stop_playing": Some((requires: Some((all: ["played"])))),
+  })),
+  define(kind: "sf.interact.outcome", id: "touch/drumble_play", value: (
+    verb: "play_on", def: Some("touch/drumble"),
+    adds: { "played": UntilRemoved }, held: Some((until: [Move, Jump, Hit])),
+    noise: Some((reach_m: 20.0)), sound: Some("Item Apparatus Down"),
+  )),
+  define(kind: "sf.interact.outcome", id: "touch/drumble_stop", value: (
+    verb: "stop_playing", def: Some("touch/drumble"), removes: ["played"],
+  )),
+
   // What acts on what: `level:<level>/<object's name in the level file>`, or `ref:<content file>#<index>` for a
   // reference of the game's world.
   define(kind: "sf.interact.link", id: "touch/lever_gate", value: (
     from: "level:touch-lab/lever", to: ["level:touch-lab/gate"], runs: { "pull": "open", "push_back": "close" },
+  )),
+  // The gate opened or closed by hand takes its lever along. The two links end where nothing is left to do.
+  define(kind: "sf.interact.link", id: "touch/gate_lever", value: (
+    from: "level:touch-lab/gate", to: ["level:touch-lab/lever"], runs: { "open": "pull", "close": "push_back" },
   )),
   define(kind: "sf.interact.link", id: "touch/button_bell", value: (
     from: "level:touch-lab/button", to: ["level:touch-lab/bell"], runs: { "press": "ring" },

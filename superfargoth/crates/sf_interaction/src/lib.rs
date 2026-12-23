@@ -34,6 +34,7 @@
 //!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
 //! - [`link`]: a use of one object that runs a verb on another, as data (`sf.interact.link`), and what waits for a
 //!   target that is not loaded ([`PendingLinks`]).
+//! - [`motion`]: how an object moves with its states, as data (`motions` of an `sf.interact.def`).
 //! - [`outcome`]: what a use does, as data (`sf.interact.outcome`): `Outcome` (needs, states, noise, the names the
 //!   host carries out), `Outcomes::resolve` over the bindings' matching.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
@@ -63,6 +64,7 @@ pub mod noise;
 pub mod npc;
 pub mod object_use;
 pub mod link;
+pub mod motion;
 pub mod outcome;
 pub mod params;
 pub mod performer;
@@ -106,7 +108,8 @@ pub use light::{
 };
 pub use link::{Link, LinkData, Links, PENDING_LINKS_OWNER, PendingLink, PendingLinks};
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
-pub use outcome::{HostEffects, Need, NoiseMade, Outcome, Outcomes};
+pub use motion::{Motion, MotionState};
+pub use outcome::{HeldData, HoldEnd, HostEffects, Need, NoiseMade, Outcome, Outcomes};
 pub use params::InteractParams;
 pub use prompt::{Commit, CommitRules, PromptSlots, distinct_verbs, list_rows, list_too_long, prompt_slots};
 pub use rest::{VERB_LIE, VERB_SLEEP};
@@ -156,6 +159,8 @@ mod tests_measure;
 mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
+#[cfg(test)]
+mod tests_motion;
 #[cfg(test)]
 mod tests_outcome;
 #[cfg(test)]

@@ -183,6 +183,11 @@ mode profiles. A record bound to a prop class is kept out of the near precombine
 `furniture_carry.rs`, off by `mw.rules.interaction.move_furniture`. Not built: hands on the piece, a drag clip; an NPC carrying a
 piece still leaves its slots on.
 
+**Over a streaming cell border** (2026-12-23; `furniture.rs` `hand_over`, each frame): a moved piece (in use, loose, held or at rest)
+whose body stands in another Active cell than the one listing it becomes that cell's, as loose items do (`Streaming::rehome`,
+streaming.md "Re-homing a placement"): registry, visuals and overlay (a loose one where it would land) follow, its body, claims and
+holder are untouched. A cell that is not Active takes nothing: the piece stays its old cell's and leaves with it, on the floor and saved.
+
 ### As built (IN6b loose furniture, 2026-12-03)
 
 - **Only what IN9c needs:** a listed piece becomes a dynamic body a carrier grabs, and rests again on sleep; the

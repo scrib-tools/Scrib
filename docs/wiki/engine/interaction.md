@@ -47,16 +47,22 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
   `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
   own default still runs. A use without a verb (a script's `Activate`) counts as what its default runs (`meant_verb`). A bad
-  need, price or change of state drops the whole record. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); the effect at the object; the player's own use shows its clip or a reach of the free hand (`mw_player_bevy/src/use_gesture.rs`, `mw.use_gesture.*`); the screen is not built. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
+  need, price or change of state drops the whole record. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); the effect at the object; the player's own use shows its clip or a reach of the free hand (`mw_player_bevy/src/use_gesture.rs`, `mw.use_gesture.*`); `opens` names a screen: for the player's own hand it is one `UseScreenAsked`, read in the screen's own file (`rest.rs` "rest", `alchemy.rs` "alchemy"; one more: `use_outcome::add_screen` there), an unknown name is logged once. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
+- **A use that goes on (`held`).** An outcome with `held: (until: [Move, Jump, Hit])` stays in `HeldUses` (`sf_interaction_bevy/src/held.rs`, ids `HoldId`) until a state it added is
+  gone ("Stop" is a verb that removes it), the object or user is gone, the user is down, or `until`; its states go with it and are never saved (`ObjectStates::add_unsaved`). A stick still pushed at
+  the start counts only after it was at rest. The sound is a loop (`mw_rpg_bevy/src/use_loop.rs`), the clip or hand stays (`use_gesture.rs`); both read `HeldUses`, not `HeldUseEnded`. Shown in `touch-lab`: the drumble.
 - **Ladders (IN43).** A `Ladder` slot's use claims it and puts the body on its chain (`sf_interaction_bevy/src/ladder.rs`, core `sf_interaction/src/ladder.rs`): the stick
   along the view climbs, a push past an end steps off, a jump or a hit lets go. The body is `Carried` (`sf_action_bevy/src/lib.rs`); a save stands it at `Carried::rest`. The player's
-  refusals: `mw_interaction_bevy/src/ladder.rs`. No clip, no characters yet. Shown in `touch-lab`. Spec: `interaction-ladders.md`.
+  refusals: `mw_interaction_bevy/src/ladder.rs`. The body climbs by the metres (`mw_player_bevy/src/ladder_climb.rs`, clip family from the slot's `clips`), the weapon goes away (`combat.rs` `PutAway`), a dead climber lets go (`LetGoOfLadder`). No hands on rungs, no characters yet. Shown in `touch-lab`. Spec: `interaction-ladders.md`.
 - **Levers, buttons, switches (IN34).** An `sf.interact.link` record (`sf_interaction/src/link.rs`: `from`, `to`, `runs: { "pull": "open" }`) runs a verb on other
   objects when a use of its source counted (`sf_interaction_bevy/src/link.rs`, after the outcomes): a `ScriptActivate` by the same actor, so the target's gates run and its scripts
   do not; a verb the target does not offer now is silent. The lever's position is a state of its own outcome. Names are the host's (`LinkNames`). Loops and chains over
   `interact.link.max_steps` end with one report; an absent target owes each link's last verb (`PendingLinks`); a loaded one without a def or the verb is reported once and owes nothing.
   The game (`mw_interaction_bevy/src/links.rs`) keeps those in the overlay (owner `link`) and names references `ref:<content file>#<index>` (one no loaded cell has is reported, not named); a level names its objects `level:<level>/<name>` (`mw_exterior_bevy/src/level/link_names.rs`).
   A level object whose def has a door slot swings: kinematic body in `DoorBodies` and a `DoorPivot` from `level::spawn`, its rest saved by `door::save_rest`, restored in `object_states.rs`. Shown in `touch-lab`: lever and gate, button and bell, a stuck lever.
+- **A used object moves.** `motions` of an `sf.interact.def` (`sf_interaction/src/motion.rs`: `while` tags, `move`, `turn`, `swing`) pose
+  what is drawn, then its body (`sf_interaction_bevy/src/motion.rs`, `Movers` filled by the host). Level objects only: no
+  placement of the game's world has an entry yet. Spec `interaction-outcomes.md` "As built (motion)".
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
@@ -404,6 +410,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   Not at rest when the game is saved (`persist_moved_furniture`, from `mw_saves_bevy` `snapshot_overlay`) or its cell unloads (`leave`):
   a `Moving` piece is written where it stands, a `Loose` one upright on what is below it (`stream::put_down`, as items) with its home there;
   `leave` runs before every placement of the cell leaves and notes where loose pieces land, since the floor may go first.
+  A moved piece whose body stands in another Active streaming cell becomes that cell's (`hand_over`, `Streaming::rehome`): carried over
+  a border it stays when its old cell unloads. Into a cell that is not Active it stays its old cell's and leaves with it.
   **The player moves furniture** (IN6, `mw_interaction_bevy/src/furniture_carry.rs`; `mw.rules.interaction.move_furniture`, off): the
   `move` verb (priority -1, needs the user tag `moves.furniture`) on the def layers of `base/records/object_use.ron` ->
   `LoosenFurniture` -> `GrabBody`; carried or dragged by the class's `mass_kg`; refused while seated, in use, too heavy or stuck

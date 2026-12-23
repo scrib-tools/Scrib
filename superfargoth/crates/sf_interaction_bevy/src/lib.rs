@@ -138,12 +138,15 @@ pub mod furniture;
 pub mod home;
 #[cfg(feature = "physics")]
 pub mod impact;
+pub mod held;
 pub mod ladder;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
 pub mod object_use;
 pub mod link;
+#[cfg(feature = "physics")]
+pub mod motion;
 pub mod outcome;
 pub mod rest;
 pub mod rules;
@@ -173,6 +176,8 @@ mod tests_focus;
 mod tests_furniture;
 #[cfg(all(test, feature = "physics"))]
 mod tests_impact;
+#[cfg(test)]
+mod tests_held;
 #[cfg(all(test, feature = "physics"))]
 mod tests_strike;
 #[cfg(test)]
@@ -187,6 +192,8 @@ mod tests_object_use;
 mod tests_link;
 #[cfg(test)]
 mod tests_outcome;
+#[cfg(all(test, feature = "physics"))]
+mod tests_motion;
 #[cfg(test)]
 mod tests_rest;
 #[cfg(test)]
@@ -209,8 +216,11 @@ pub use object_use::{
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
-pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo};
+pub use held::{HeldEnd, HeldUse, HeldUseEnded, HeldUseSystems, HeldUses, HoldId};
+pub use ladder::{LadderPhase, LadderReport, LadderStep, LadderSystems, LadderUse, LadderUses, LetGo, LetGoOfLadder};
 pub use link::{LinkNames, LinkPended, LinkPendingRest, LinkProblem, LinkReport, LinkSettled, LinkSystems};
+#[cfg(feature = "physics")]
+pub use motion::{Mover, Movers};
 pub use outcome::{OutcomeRequested, OutcomeSystems, meant_verb};
 #[cfg(feature = "physics")]
 pub use debris::{DebrisFading, DebrisPiece, DebrisPieceDef, DebrisSets, DebrisSystems};
@@ -355,6 +365,16 @@ pub const LINK_MAX_STEPS: Def<u32> = def!(count "interact.link.max_steps" = 8)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live)
     .help("Links one use may pass on through (a lever that works a lever) before the chain is cut");
+pub const MOTION_ENABLED: Def<bool> = def!(bool "interact.motion.enabled" = true)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live)
+    .help("Used objects (levers, buttons, bells) move as their record's `motions` say; off: they stand still");
+pub const MOTION_MOVE_S: Def<f32> = pres(def!(float "interact.motion.move_s" = 0.35)
+    .range(0.0, 5.0)
+    .unit(Unit::Seconds)
+    .help("Time a used object's motion takes each way when its record gives none"));
 pub const FOCUS_LIST_WARN_ROWS: Def<u32> = def!(count "interact.focus.list_warn_rows" = 6)
     .range(2, 32)
     .unit(Unit::Count)
@@ -740,6 +760,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_IMPULSE_MIN_NS,
     &IMPACT_DAMAGE_PER_NS,
     &IMPACT_HURTS_PEOPLE,
+    &MOTION_ENABLED,
+    &MOTION_MOVE_S,
     &IMPACT_BODY_SPEED_MIN_MPS,
     &IMPACT_BODY_IMPULSE_MIN_NS,
     &IMPACT_BODY_DAMAGE_PER_NS,
@@ -1051,6 +1073,7 @@ impl Plugin for InteractionPlugin {
         outcome::build(app);
         link::build(app);
         ladder::build(app);
+        held::build(app);
         bind!(app, PRIORITY_AMBIENT, |p, v| p.priority_ambient = to_u8(v));
         bind!(app, PRIORITY_SCHEDULE, |p, v| p.priority_schedule = to_u8(v));
         bind!(app, PRIORITY_QUEST, |p, v| p.priority_quest = to_u8(v));
@@ -1156,6 +1179,8 @@ fn bind_focus(app: &mut App) {
     bind!(app, LADDER_EXIT_S, |p, v| p.ladder_exit_s = v);
     bind!(app, LADDER_END_M, |p, v| p.ladder_end_m = v);
     bind!(app, LINK_MAX_STEPS, |p, v| p.link_max_steps = to_u8(v));
+    bind!(app, MOTION_ENABLED, |p, v| p.motion_enabled = v);
+    bind!(app, MOTION_MOVE_S, |p, v| p.motion_move_s = v);
     bind!(app, FOCUS_LIST_WARN_ROWS, |p, v| p.focus_list_warn_rows = to_u8(v));
     bind!(app, FOCUS_POINT_PX_PER_ROW, |p, v| p.focus_point_px_per_row = v);
     bind!(app, FOCUS_POINT_STICK_ROWS_PER_S, |p, v| p.focus_point_stick_rows_per_s = v);
@@ -1184,6 +1209,8 @@ fn bind_debris(app: &mut App) {
     debris::build(app);
     #[cfg(feature = "physics")]
     door_body::build(app);
+    #[cfg(feature = "physics")]
+    motion::build(app);
     #[cfg(feature = "physics")]
     furniture::build(app);
     #[cfg(feature = "physics")]
