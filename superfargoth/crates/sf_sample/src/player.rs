@@ -1,4 +1,4 @@
-//! The player's character: [`Entrance::player`] puts it into the world, at the start of the game and again after a death. It is a
+//! The player's character: [`Entrance::player`] puts it into the world, at the start of the game, after a death and on a load. It is a
 //! fresh body each time, as Unreal's `RestartPlayer` gives one: whatever held the old one (a death, a blow) goes with it.
 
 use bevy::ecs::system::SystemParam;
@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use sf_action::{ActionState, CharacterId, PlayerId, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls, PlayerInput};
 use sf_camera_bevy::PlayerCamera;
-use sf_combat::Vitals;
 use sf_combat_bevy::CombatData;
 use sf_controller::Locomotion;
 use sf_coords::WorldPos;
@@ -51,8 +50,8 @@ pub(crate) struct Entrance<'w, 's> {
 }
 
 impl Entrance<'_, '_> {
-    /// The player stands at `at` with these vitals (`None`: full), the camera behind them; the body they had is gone.
-    pub(crate) fn player(&mut self, (at, yaw): (WorldPos, f32), vitals: Option<Vitals>) {
+    /// The player stands at `at` with this much health (`None`: whole), the camera behind them; the body they had is gone.
+    pub(crate) fn player(&mut self, (at, yaw): (WorldPos, f32), health: Option<f32>) {
         for body in &self.old {
             self.commands.entity(body).despawn();
         }
@@ -78,7 +77,8 @@ impl Entrance<'_, '_> {
             .with_child((Figure, Transform::default(), Visibility::default()))
             .id();
         if let Some((mut combatant, blade)) = armed {
-            combatant.fighter.vitals = vitals.unwrap_or(combatant.fighter.vitals);
+            let pool = &mut combatant.fighter.vitals.health;
+            pool.cur = health.map_or(pool.max, |h| h.min(pool.max));
             self.commands.entity(body).insert((combatant, foes::seen(self.feel.height)));
             fight::blade(&mut self.commands, body, blade);
         }
