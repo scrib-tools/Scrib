@@ -33,8 +33,21 @@ impl Plugin for InterfaceSizePlugin {
             .init_resource::<InterfaceLimits>()
             .init_resource::<UiScale>()
             // Before `Update`, so a whole frame sees one size.
-            .add_systems(PreUpdate, scale_interface.after(TunableSystems::Bind));
+            .add_systems(PreUpdate, scale_interface.after(TunableSystems::Bind).run_if(size_may_change));
     }
+}
+
+/// Run condition: the choice, the limits or the window changed, or a slider is dragged; once more after it was let go or is gone.
+fn size_may_change(
+    settings: Res<UiSettings>,
+    limits: Res<InterfaceLimits>,
+    windows: Query<(), (With<PrimaryWindow>, Changed<Window>)>,
+    sliders: Query<&SliderDragState>,
+    mut dragged: Local<bool>,
+) -> bool {
+    let drags = sliders.iter().any(|s| s.dragging);
+    let ended = std::mem::replace(&mut *dragged, drags) && !drags;
+    drags || ended || settings.is_changed() || limits.is_changed() || !windows.is_empty()
 }
 
 /// The player's choice on this window. An app without a window has no limit.
