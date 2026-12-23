@@ -10,6 +10,8 @@
 //! 2. Else `OnPCEquip` starts at 0, and becomes 1 once the thing is put on, drunk or used. An ingredient and a repair hammer
 //!    never set it.
 //! 3. A book or note opens and sets **`PCSkipEquip`** to 1, not `OnPCEquip`: a note's script asks for that and clears it.
+//!    Until its script has run on that 1, it is the game's word and not the script's wish: read again in the same open bag,
+//!    the note opens again (ours: `OpenMW` takes it for the wish).
 //!
 //! Taken off, by hand or to make room, `OnPCEquip` is 0 again ([`Rpg::items_hear_worn`]).
 //!
@@ -27,7 +29,7 @@ use tes3::esp::{Alchemy, Apparatus, Book, MiscItem};
 use super::Rpg;
 use super::local_scripts::PLAYER_HOLDER;
 
-const ON_PC_EQUIP: &str = "onpcequip";
+pub(super) const ON_PC_EQUIP: &str = "onpcequip";
 const PC_SKIP_EQUIP: &str = "pcskipequip";
 
 /// What the script of a used item did with the use.
@@ -46,7 +48,8 @@ impl Rpg {
     pub(crate) fn item_hears_use(&mut self, stack: StackId) -> Heard {
         let Some(item) = self.state.pc.loadout.inventory().get(stack).map(|s| s.item.clone()) else { return Heard::Nothing };
         let key = LocalKey::Stack { holder: PLAYER_HOLDER, stack: u64::from(stack.0) };
-        let skip = self.script_locals.object_local(key, &RecordId::new(PC_SKIP_EQUIP)).is_some_and(|(_, v)| (v - 1.0).abs() < 0.5);
+        let skip = !self.script_locals.read_unheard.contains(&key)
+            && self.script_locals.object_local(key, &RecordId::new(PC_SKIP_EQUIP)).is_some_and(|(_, v)| (v - 1.0).abs() < 0.5);
         self.flag_item(stack, ON_PC_EQUIP, skip);
         if skip {
             return Heard::Kept;
@@ -59,7 +62,13 @@ impl Rpg {
         } else {
             return Heard::Nothing;
         };
-        if self.flag_item(stack, flag, true) { Heard::Used } else { Heard::Nothing }
+        if !self.flag_item(stack, flag, true) {
+            return Heard::Nothing;
+        }
+        if flag == PC_SKIP_EQUIP {
+            self.script_locals.read_unheard.insert(key);
+        }
+        Heard::Used
     }
 
     /// The stacks the player wears or holds.

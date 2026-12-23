@@ -172,6 +172,21 @@ fn a_note_read_from_the_bag_runs_its_script() {
 }
 
 #[test]
+fn a_note_opens_again_while_the_bag_holds_the_clock() {
+    let mut app = app();
+    let note = give(&mut app, "zq_note");
+    run(&mut app);
+    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
+    use_it(&mut app, note);
+    use_it(&mut app, note);
+    assert_eq!(app.world().resource::<Opened>().0.len(), 2, "the script has not seen the first reading, it keeps nothing");
+    assert_eq!(count(&app, "zq_reads"), 0.0, "scripts stand");
+    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().unpause();
+    run(&mut app);
+    assert_eq!(count(&app, "zq_reads"), 1.0, "heard once the bag closed");
+}
+
+#[test]
 fn a_note_read_before_its_scripts_first_tick_is_heard_and_saved() {
     let mut app = app();
     let note = give(&mut app, "zq_note");

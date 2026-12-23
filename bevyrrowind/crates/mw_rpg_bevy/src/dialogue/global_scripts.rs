@@ -33,7 +33,7 @@
 //!   key (older saves, results before its first run), moved out of that store.
 //! - **Uses** (DQ-6): `OnActivate` and `Activate` of a placed object's script, [`super::script_uses`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -98,6 +98,8 @@ pub(super) struct ScriptLocals {
     writes: Vec<(String, usize, f64)>,
     /// The local (object) instances' locals (`ref.var`, DQ-5b2).
     objects: ObjectLocals,
+    /// Stacks the player read since the scripts last ran: their `PCSkipEquip` is the game's (`item_flags`; not saved).
+    pub(super) read_unheard: BTreeSet<LocalKey>,
     now: Moment,
 }
 
@@ -199,7 +201,17 @@ impl ScriptLocals {
 
     /// Writes object `key`'s local `name`; `false`: its script declares none.
     pub(super) fn set_object_local(&mut self, key: LocalKey, name: &RecordId, value: f32) -> bool {
+        self.store_object_local(key, name, f64::from(value))
+    }
+
+    /// [`Self::set_object_local`] for a value that was a local before: a long keeps every digit.
+    pub(super) fn store_object_local(&mut self, key: LocalKey, name: &RecordId, value: f64) -> bool {
         self.objects.set(&self.declared, key, name.as_str(), value)
+    }
+
+    /// Object `key`'s script and every local of it by name; `None`: it has no script.
+    pub(super) fn object_locals(&self, key: LocalKey) -> Option<(String, Vec<(String, f64)>)> {
+        self.objects.all(&self.declared, key)
     }
 }
 
@@ -309,6 +321,7 @@ impl GlobalScripts {
         self.local_load_reports.clear();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
+        rpg.script_locals.read_unheard.clear();
         self.publish(rpg, true);
         self.log_reports();
     }
@@ -367,6 +380,7 @@ impl GlobalScripts {
         rpg.script_uses = ScriptUses::default();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
+        rpg.script_locals.read_unheard.clear();
         self.publish(rpg, true);
     }
 
@@ -498,6 +512,7 @@ impl GlobalScripts {
         }
         self.take_writes(rpg);
         self.publish(rpg, false);
+        rpg.script_locals.read_unheard.clear();
         self.log_reports();
     }
 
