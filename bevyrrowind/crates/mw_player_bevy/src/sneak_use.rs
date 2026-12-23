@@ -204,7 +204,7 @@ type Sneaker<'a> = (&'a ActionBody, &'a ActionCharacter, Option<&'a CombatSheet>
 
 /// The host player's sneaking each fixed tick into [`SneakClock`] and the Sneak use (module docs), and what the
 /// observers know of it into the HUD's sneak eye while that is on.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn sneak_uses(
     time: Res<Time<Fixed>>,
     settings: Res<SneakUseSettings>,
