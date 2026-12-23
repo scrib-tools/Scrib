@@ -81,6 +81,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
+use crate::mesh_memo::{MeshMemo, MeshRevision};
 use crate::performer::{HostSystems, Part, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
@@ -414,6 +415,8 @@ pub struct Walker {
     /// The mode it ran last tick: `Some(true)` HTN over the navmesh (`NavCorridor`), `Some(false)`
     /// the pathgrid fallback (fliers, swimmers, no resident navmesh tile), `None` not yet driven.
     on_navmesh: Option<bool>,
+    /// What it last asked the navmesh about where it stands.
+    mesh: MeshMemo,
 }
 
 impl Walker {
@@ -442,20 +445,30 @@ pub fn add_held(app: &mut App) {
         .add_message::<sf_physics_bevy::CarryInput>()
         .add_systems(
             Update,
-            (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give, crate::body_lost::empty_hands).chain().before(PhysicsSystems::Carry),
+            (
+                crate::npc_hold::use_held.run_if(on_message::<crate::npc_hold::UseHeld>),
+                crate::npc_hold::hold,
+                crate::npc_hold::give.run_if(on_message::<crate::npc_hold::GiveProp>.or_else(any_with_component::<crate::npc_hold::PendingGive>)),
+                crate::body_lost::empty_hands.run_if(any_with_component::<crate::body_lost::EmptyHands>),
+            )
+                .chain()
+                .before(PhysicsSystems::Carry),
         )
         // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
         .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step).after(sf_action_bevy::ActionSystems::Move))
         // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
         .add_systems(
             FixedUpdate,
-            crate::npc_hold::align_uses.before(ControllerSystems::Step).run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
+            crate::npc_hold::align_uses
+                .before(ControllerSystems::Step)
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>)
+                .run_if(any_with_component::<crate::npc_hold::UseAlign>),
         )
         .add_systems(
             FixedUpdate,
             (crate::npc_hold::follow_through, crate::npc_hold::turn_at_once).after(ControllerSystems::Drive).before(ControllerSystems::Step),
         )
-        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
+        .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry).run_if(any_with_component::<crate::npc_hold::PendingPlace>))
         .add_systems(
             Update,
             crate::npc_hold::link
@@ -490,7 +503,10 @@ pub fn add_errands(app: &mut App) {
         .add_message::<sf_interaction_bevy::InterruptUse>()
         .add_systems(
         FixedUpdate,
-        (crate::errand::start_errands, crate::errand::drive_errands)
+        (
+            crate::errand::start_errands.run_if(on_message::<crate::errand::StartErrand>),
+            crate::errand::drive_errands.run_if(any_with_component::<crate::errand::WalkerErrand>),
+        )
             .chain()
             .in_set(HostSystems::Errand),
     );
@@ -510,7 +526,7 @@ pub fn add_slot_uses(app: &mut App) {
         .add_observer(crate::body_lost::on_held)
         .add_systems(
             FixedUpdate,
-            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots)
+            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots.run_if(any_with_component::<crate::slot_use::WalkerSlotUse>))
                 .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
@@ -535,7 +551,7 @@ fn add_activities(app: &mut App) {
         .add_systems(Last, crate::activity::count_frames)
         .add_systems(
             FixedUpdate,
-            (crate::activity::drive_activities, crate::standing::play_spot_clips)
+            (crate::activity::drive_activities, crate::standing::play_spot_clips.run_if(any_with_component::<crate::activity::WalkerActivity>))
                 .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
@@ -803,7 +819,7 @@ pub(crate) fn new_walker(
         CellKey::interior(at.worldspace.as_str())
     };
     (
-        Walker { driver, variant: None, key, held_intent: None, on_navmesh: None },
+        Walker { driver, variant: None, key, held_intent: None, on_navmesh: None, mesh: MeshMemo::default() },
         avoider,
     )
 }
@@ -998,7 +1014,9 @@ fn drive(
     mut modes: ResMut<WanderModes>,
     mut animators: Query<&mut Animator>,
     mut decide_gate: AiDecideGate,
+    mut mesh_revision: Local<MeshRevision>,
 ) {
+    let mesh_revision = mesh_revision.note(meshes.as_ref());
     tick.0 += 1;
     let current_tick = tick.0;
     let exec_cfg = exec_settings.map_or_else(ExecConfig::default, |s| s.config);
@@ -1055,10 +1073,10 @@ fn drive(
         let graph = grids.0.get(&walker.key);
 
         let on_navmesh = matches!(mover.loco.mode, MoverMode::Ground)
-            && corridor.as_ref().is_some_and(|c| {
-                meshes.as_ref().is_some_and(|m| {
-                    m.0.nearest(&loc, c.class, DEFAULT_EXTENT, &c.filter)
-                        .is_some()
+            && corridor.as_ref().zip(meshes.as_ref()).is_some_and(|(c, m)| {
+                walker.mesh.on(mesh_revision, &loc, (c.class, &c.filter), || {
+                    modes.navmesh_asked += 1;
+                    m.0.nearest(&loc, c.class, DEFAULT_EXTENT, &c.filter).is_some()
                 })
             });
         walker.on_navmesh = Some(on_navmesh);
@@ -1537,11 +1555,17 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         FixedUpdate,
         (
             // MA2c2: script AI pushes onto the stacks, before the drive serves them.
-            crate::script_ai::apply_script_pushes.before(crate::directive_drive::drive_directives),
+            crate::script_ai::apply_script_pushes
+                .before(crate::directive_drive::drive_directives)
+                .run_if(on_message::<crate::script_ai::ScriptAiPush>),
             // AI12e2: a body that crossed a door leaves for its arrival, bodiless (exclusive).
-            crate::link_cross::cross_bodies.after(crate::directive_drive::drive_directives),
+            crate::link_cross::cross_bodies
+                .after(crate::directive_drive::drive_directives)
+                .run_if(on_message::<sf_ai_bevy::AiLinkCrossed>),
             // MA2c3a: the dead run no package (`GetCurrentAIPackage` -1).
-            crate::script_ai::clear_dead_runs.after(crate::directive_drive::drive_directives),
+            crate::script_ai::clear_dead_runs
+                .after(crate::directive_drive::drive_directives)
+                .run_if(any_match_filter::<Added<crate::physics::Dead>>),
             crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
             // MA2d2: the directive stack's serving directive, between the reactions and the wander.
             crate::directive_drive::drive_directives
@@ -1768,6 +1792,8 @@ pub struct WanderModes {
     pub fallback_arrivals: u64,
     /// Navmesh walks given up (no path, or 3 s without progress).
     pub navmesh_give_ups: u64,
+    /// Times a wander asked the navmesh whether it stands on it: once for one that stands still ([`MeshMemo`]).
+    pub navmesh_asked: u64,
     next: f32,
 }
 

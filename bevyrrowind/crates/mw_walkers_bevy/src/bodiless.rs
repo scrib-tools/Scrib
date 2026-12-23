@@ -273,6 +273,11 @@ pub(crate) fn follow_bodiless(
     );
 }
 
+/// Whether this tick picked a body to spawn.
+pub(crate) fn has_picks(spawns: Option<Res<BodilessSpawns>>) -> bool {
+    spawns.is_some_and(|s| !s.pending.is_empty())
+}
+
 /// Spawns this tick's picks (module docs): `Streaming::spawn_into` at the picked spot, then the
 /// overlay write; a refusal is picked again next tick. A placement no Active list took leaves the
 /// kept map by hand, as an activation would have dropped it.
