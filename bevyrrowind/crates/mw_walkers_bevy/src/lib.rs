@@ -50,6 +50,7 @@ pub mod follow_ends;
 mod footing;
 pub mod greeting;
 pub mod held_host;
+pub mod hidden;
 pub mod lead_in;
 pub mod npc_hold;
 pub mod head_track;

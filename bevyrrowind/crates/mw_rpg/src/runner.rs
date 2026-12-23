@@ -42,6 +42,8 @@ pub enum ResultReport {
     /// `ShowMap` with an empty prefix: nothing marked (`OpenMW` ends the script there; the rest
     /// of ours runs, dialogue-crime-hooks.md).
     EmptyShowMap,
+    /// `Enable`, `Disable` or `GetDisabled` of a name nothing in the world answers to: nothing done.
+    NamesNothing { function: String, name: String },
 }
 
 impl fmt::Display for ResultReport {
@@ -53,6 +55,7 @@ impl fmt::Display for ResultReport {
             }
             Self::UnknownVariable(name) => write!(f, "result scripts: unknown variable {name}"),
             Self::EmptyShowMap => write!(f, "result scripts: ShowMap with an empty prefix ignored"),
+            Self::NamesNothing { function, name } => write!(f, "result scripts: {function}: {name} names nothing"),
         }
     }
 }
@@ -204,6 +207,17 @@ impl RunHost<'_> {
                 owner, name,
             )));
     }
+
+    /// The target of `Enable`, `Disable` or `GetDisabled`; a name nothing answers to is reported.
+    fn hides(&mut self, target: &AstTarget, function: &str) -> Target {
+        let target = api::target(target);
+        if let Target::Actor(name) = &target
+            && self.run.names_nothing(&target)
+        {
+            self.reports.push(ResultReport::NamesNothing { function: function.to_owned(), name: name.to_string() });
+        }
+        target
+    }
 }
 
 impl Host for RunHost<'_> {
@@ -348,6 +362,22 @@ impl Host for RunHost<'_> {
 
     fn world(&mut self, target: &AstTarget, read: WorldRead<'_>) -> Option<f64> {
         Some(self.run.world_read(&api::target(target), read))
+    }
+
+    fn force_greeting(&mut self, target: &AstTarget) -> Option<()> {
+        self.run.force_greeting(&api::target(target));
+        Some(())
+    }
+
+    fn set_enabled(&mut self, target: &AstTarget, on: bool) -> Option<()> {
+        let t = self.hides(target, if on { "Enable" } else { "Disable" });
+        self.run.set_enabled(&t, on);
+        Some(())
+    }
+
+    fn disabled(&mut self, target: &AstTarget) -> Option<bool> {
+        let t = self.hides(target, "GetDisabled");
+        Some(self.run.disabled(&t))
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {

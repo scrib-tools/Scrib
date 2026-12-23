@@ -16,7 +16,7 @@
 //! Fargoth's ring (scaffold [`DevGiveRing`]).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bevy_app::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
@@ -58,7 +58,8 @@ use sf_ui_screens::{
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
-use sf_world_bevy::StreamCell;
+use sf_world::PlacementId;
+use sf_world_bevy::{StreamCell, WorldOverlay};
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
@@ -96,6 +97,9 @@ pub mod crime_hooks;
 pub mod exchanges;
 mod fight_disposition;
 mod global_scripts;
+#[cfg(test)]
+mod hidden_tests;
+mod in_combat;
 pub(crate) mod item_flags;
 #[cfg(test)]
 mod item_flags_tests;
@@ -108,6 +112,8 @@ mod notice_tests;
 mod notices;
 mod persuasion;
 mod pin;
+#[cfg(test)]
+mod regreet_tests;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
@@ -135,6 +141,7 @@ mod walk_away;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub use local_scripts::{RegionCell, ScriptRegion};
+pub use talk_requests::{restore_greetings, unheard_greetings};
 pub use script_audio::{ScriptMusic, ScriptSay};
 pub use script_lines::{ScriptLines, ScriptSaysSent, add_script_alone};
 use global_scripts::ScriptLocals;
@@ -316,6 +323,8 @@ struct Content {
     travelling: std::collections::BTreeSet<PlayerId>,
     /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
     alarmed: talk_requests::Alarmed,
+    /// The game's placement overlay, where scripts hide and show placements ([`sync_overlay`]); its own without a world.
+    overlay: WorldOverlay,
 }
 
 /// Bevy's default `Time<Fixed>` rate (64 Hz), the tick rate when the host gives none.
@@ -335,6 +344,8 @@ pub struct Talk {
     /// The stat tick at which sheet changes were last sent while it is open (`send_stat_commands`): the
     /// next tick applies them, and the lists built before are due again ([`Rpg::refresh_view`]).
     pub sheets_sent: Option<u32>,
+    /// A result's `ForceGreeting` is greeting again right now ([`Rpg::greet_again`]).
+    regreeting: bool,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -361,7 +372,9 @@ pub struct Rpg {
     ai_pushes: Vec<ScriptAiPush>,
     /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
     fights: Vec<ScriptFight>,
-    /// Uses and the rest screen scripts asked for, sent by [`script_uses`] and `crate::rest`.
+    /// Whom and what scripts hid or showed, for their bodies in the loaded cells ([`crate::hidden`]).
+    pub(crate) toggled: Vec<PlacementId>,
+    /// Uses, talks and the rest screen scripts asked for, sent by [`script_uses`], [`talk_requests`] and `crate::rest`.
     pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
     crime: crime_hooks::CrimeHooks,
@@ -451,6 +464,11 @@ impl Content {
     /// not from a `CELL` placement): the lowest key, so the pick never depends on map order.
     fn by_base(&self, base: &RecordId) -> Option<ActorKey> {
         self.actors.iter().filter(|(_, a)| a.facts.id == *base).map(|(k, _)| *k).min()
+    }
+
+    /// Did a script take `key` out of the world?
+    fn is_hidden(&self, key: ActorKey) -> bool {
+        self.overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_disabled(PlacementId(key.0))
     }
 
     /// The key a script target names. A base id (`"arrille"->ModDisposition`, `"chest"->AddItem`)
@@ -618,6 +636,10 @@ impl MwWorld for View<'_> {
 
     fn died_unseen(&self, ctx: &ConversationCtx, target: &Target) -> bool {
         self.target(ctx, target).is_some_and(|k| self.s.deaths.unseen.contains(&k))
+    }
+
+    fn disabled(&self, ctx: &ConversationCtx, target: &Target) -> bool {
+        self.target(ctx, target).is_some_and(|k| self.c.is_hidden(k))
     }
 
     /// `id.var` names a global script's local when `id` is a script record, else a local of
@@ -800,6 +822,7 @@ impl Rpg {
                 in_jail: crime_hooks::InJail::new(),
                 travelling: std::collections::BTreeSet::new(),
                 alarmed: talk_requests::Alarmed::new(),
+                overlay: WorldOverlay::default(),
             },
             state: RpgState::default(),
             results: MwResults::new(),
@@ -808,6 +831,7 @@ impl Rpg {
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
             fights: Vec::new(),
+            toggled: Vec::new(),
             script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
@@ -1080,6 +1104,7 @@ impl Rpg {
                 mw_rpg::ResultReport::Inert { reason, .. } => return Err(reason),
                 mw_rpg::ResultReport::UnknownVariable(name) => out.push(format!("note: unknown variable {name}")),
                 mw_rpg::ResultReport::EmptyShowMap => out.push("note: ShowMap with an empty prefix ignored".into()),
+                mw_rpg::ResultReport::NamesNothing { function, name } => out.push(format!("note: {function}: {name} names nothing")),
             }
         }
         for mut effect in effects {
@@ -1091,6 +1116,7 @@ impl Rpg {
                 | ResultEffect::SetLocal { target, .. }
                 | ResultEffect::Stats { target, .. }
                 | ResultEffect::Ai { target, .. }
+                | ResultEffect::SetEnabled { target, .. }
                 | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
@@ -1119,7 +1145,15 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false, sheets_sent: None };
+        let mut talk = Talk {
+            session,
+            speaker,
+            persuasion: PersuasionSession::default(),
+            lines_seen: 0,
+            jail_pending: false,
+            sheets_sent: None,
+            regreeting: false,
+        };
         let mut view = DialogueView::new(name);
         view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
@@ -1200,10 +1234,44 @@ impl Rpg {
             events.extend(self.state.world.apply(cmd).unwrap_or_default());
         }
         for effect in effects {
+            if let ResultEffect::ForceGreeting { target } = &effect
+                && self.content.target(&ctx, target, &self.script_locals) == Some(talk.speaker)
+            {
+                // What this line did shows before the new greeting.
+                view.apply_events(&std::mem::take(&mut events));
+                self.greet_again(talk, view, sheets);
+                continue;
+            }
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
         self.tell(view, ctx.player, &events);
         self.refresh_view(talk, view, sheets);
+    }
+
+    /// A result's `ForceGreeting` on its own speaker: the greeting is picked again in the open window, below the lines so
+    /// far, and the goodbye or the choices of the line before are gone (`OpenMW` `mwgui/windowmanagerimp.cpp:1419`,
+    /// `mwgui/dialogue.cpp:471` @ 4e718b50). Persuasion and a due jail stay the conversation's. Without a greeting the talk
+    /// goes on as it was. A greeting that forces itself greets once more, not without end.
+    fn greet_again(&mut self, talk: &mut Talk, view: &mut DialogueView, sheets: &dyn MwSheets) {
+        if talk.regreeting {
+            return;
+        }
+        self.write_arrest_globals(talk.session.ctx().player, sheets);
+        let ctx = ConversationCtx { choice: None, ..talk.session.ctx().clone() };
+        let (session, out) = {
+            let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
+            DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
+        };
+        if session.history().is_empty() {
+            debug!("dialogue: ForceGreeting: {:032x} has no greeting now", talk.speaker.0);
+            return;
+        }
+        talk.session = session;
+        talk.lines_seen = 0;
+        talk.regreeting = true;
+        self.after(talk, view, &out, sheets);
+        talk.regreeting = false;
     }
 
     /// What the window offers, from the state now: the action buttons (a bribe's gold, ...), the topics and the
@@ -1335,6 +1403,8 @@ impl Rpg {
             ResultEffect::DeathSeen { target } => self.state.deaths.seen(target_key(self, &target)),
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
+            ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
+            ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
@@ -1346,6 +1416,20 @@ impl Rpg {
             self.ai_pushes.push(ScriptAiPush { actor, package: push.package() });
         } else {
             debug!("result scripts: AI push {push:?} names no actor");
+        }
+    }
+
+    /// A script's `Enable` (`on`) or `Disable` of `who`: said in the overlay at once, so the next tick, a save and the
+    /// next load of its cell agree; its body follows ([`crate::hidden`]).
+    fn set_enabled(&mut self, who: Option<ActorKey>, on: bool) {
+        let Some(who) = who else {
+            debug!("result scripts: Enable or Disable names nobody");
+            return;
+        };
+        let changed = self.content.overlay.0.write().unwrap_or_else(PoisonError::into_inner).set_disabled(PlacementId(who.0), !on);
+        if changed {
+            debug!("result scripts: {:032x} {}", who.0, if on { "shown" } else { "hidden" });
+            self.toggled.push(PlacementId(who.0));
         }
     }
 
@@ -1421,6 +1505,11 @@ struct ActiveTalk {
     cause: TalkCause,
 }
 
+/// Whether the open talk is with `actor`.
+pub(crate) fn talks_with(world: &World, actor: ActorKey) -> bool {
+    world.get_resource::<ActiveTalk>().is_some_and(|a| a.talk.speaker == actor)
+}
+
 /// The player's journal "new" markers for this session. TODO(saves, ROADMAP 2.5): keep it with
 /// the player's profile (`JournalSeenChanged` is the hook), not in the world save.
 #[derive(Resource, Default)]
@@ -1438,7 +1527,14 @@ pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
 /// The game side's dialogue tunables (the framework's are `sf_rpg::TUNABLES` and
 /// `sf_rpg_ui::TUNABLES`); the game catalog lists all three.
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
-    &[&checks::PERCENT_PER_POINT, &exchanges::EAR_HEIGHT_M, &look::ATTIRE_FULL_GOLD, &notices::NOTICES, &persuasion::SHOW_ODDS];
+    &[
+        &checks::PERCENT_PER_POINT,
+        &exchanges::EAR_HEIGHT_M,
+        &look::ATTIRE_FULL_GOLD,
+        &notices::NOTICES,
+        &persuasion::SHOW_ODDS,
+        &talk_requests::GREETING_WAIT_S,
+    ];
 
 /// Registers every dialogue tunable (the systems' own bindings come with their `add`) and binds
 /// the ones [`Rpg`] reads.
@@ -1494,7 +1590,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     checks::add(app);
     crime_hooks::add(app);
     script_uses::add(app);
+    in_combat::add(app);
     talk_requests::add(app);
+    crate::hidden::add(app);
     look::add(app);
     words::add(app);
     register_tunables(app);
@@ -1511,7 +1609,15 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
             Update,
-            (track_actors, dev_give_ring, talk_on_activate.after(ActivationSystems::Default), talk_requests::talk_on_request, toggle_journal, open_at_start)
+            (
+                track_actors,
+                dev_give_ring,
+                talk_on_activate.after(ActivationSystems::Default),
+                talk_requests::talk_on_request,
+                talk_requests::greet_for_scripts,
+                toggle_journal,
+                open_at_start,
+            )
                 .chain()
                 .before(ScreenSystems::Spawn),
         )
@@ -1519,8 +1625,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 services::sync_clock,
-                sync_ai_runs,
-                script_lines::sync,
+                (sync_ai_runs, sync_overlay, script_lines::sync).chain(),
                 // The same frame as the death: a save between the two would keep the body and lose the count.
                 count_deaths.after(mw_walkers_bevy::deaths::remember_deaths),
                 host_dialogue,
@@ -1790,8 +1895,8 @@ fn talk_target<'a>(
 /// The default action of activating an NPC: talk. Reads the player's approved uses (`UseApproved`:
 /// no script handled it, no gate refused it; `IN32c2`) whose target placement is an NPC
 /// record ([`talk_target`]). `OpenMW` does the same in `MWClass::Npc::activate` (apps/openmw/mwclass/npc.cpp,
-/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); a dead one is searched instead (`body_loot.rs`);
-/// combat, sneak-pickpocket and hostility are not modelled yet.
+/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); a dead one is searched instead (`body_loot.rs`), one who
+/// fights the player is refused before it gets here ([`in_combat`]); sneak-pickpocket is not modelled yet.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system params
 fn talk_on_activate(
     mut commands: Commands,
@@ -2006,6 +2111,8 @@ fn end_closed_talk(
         closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
     }
     commands.remove_resource::<ActiveTalk>();
+    // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
+    rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
 }
 
 /// Test apps: the framework's router (`SfUiPlugin`, as [`add`] adds it), which despawns closed
@@ -2108,6 +2215,16 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
         && runs.is_changed()
     {
         rpg.content.ai_runs.clone_from(&runs);
+    }
+}
+
+/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]).
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
+    if let Some(overlay) = overlay
+        && !Arc::ptr_eq(&overlay.0, &rpg.content.overlay.0)
+    {
+        rpg.content.overlay.clone_from(&overlay);
     }
 }
 
@@ -2221,7 +2338,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Rpg::new(game.db.clone()).unwrap()).add_message::<CharacterDied>().add_systems(Update, count_deaths);
         let mut paid = |dead: u128| {
-            app.world_mut().write_message(CharacterDied { placement: sf_world::PlacementId(0xF01 << 64 | dead), record: Some(rat.clone()) });
+            app.world_mut().write_message(CharacterDied { placement: PlacementId(0xF01 << 64 | dead), record: Some(rat.clone()) });
             app.update();
             let mut rpg = app.world_mut().resource_mut::<Rpg>();
             assert!(rpg.add_actor(drarayne, &id("drarayne thelas"), "Balmora"));

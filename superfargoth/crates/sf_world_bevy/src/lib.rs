@@ -75,7 +75,7 @@ pub use spawn::{
     visibility_range,
 };
 pub use stream::{
-    ActiveWorldspace, AuthoredPoses, CellLoaded, CellUnloaded, DoorLinks, PromoteToEntity, RayTracingVariants, Rehomed, SpawnWhenReady, SpawnedInto, StreamCell, StreamStats, Streaming,
+    ActiveWorldspace, AuthoredPoses, CellLoaded, CellUnloaded, DoorLinks, HiddenPlacements, PromoteToEntity, RayTracingVariants, Rehomed, SpawnWhenReady, SpawnedInto, StreamCell, StreamStats, Streaming,
     StreamingAnchor, StreamingConfig, WorldIndexSource, WorldOverlay, WorldspaceActivated, WorldspaceRecords,
 };
 pub use worldspace::{OriginProxy, WorldspaceEntry, WorldspaceLayers, WorldspaceRegistry, WorldspaceRoot, dynamic_layer};
@@ -160,6 +160,7 @@ impl Plugin for WorldStreamingPlugin {
             .init_resource::<DoorLinks>()
             .init_resource::<WorldOverlay>()
             .init_resource::<AuthoredPoses>()
+            .init_resource::<HiddenPlacements>()
             .init_resource::<WorldspaceRecords>()
             .init_resource::<PlacementSpawners>()
             .init_resource::<ModelMaterials>()

@@ -428,7 +428,8 @@ fn fight(
     let TokenLedger { book, requests, releases } = &mut *ledger;
     for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher, shot_line) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
-        // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
+        // Engaged with someone = hostile (others near it pay stamina to sprint). Whoever engaged it clears it when the fight is over: a
+        // moment without a target is no end.
         if engage.target.is_some() && !combatant.fighter.hostile {
             combatant.fighter.hostile = true;
         }
