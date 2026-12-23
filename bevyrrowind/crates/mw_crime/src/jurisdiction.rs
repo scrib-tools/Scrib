@@ -439,6 +439,13 @@ fn exit_of(
     None
 }
 
+/// The exterior cell `pos` lies in.
+#[must_use]
+pub fn exterior_grid(pos: sf_coords::WorldPos) -> (i32, i32) {
+    let e = pos.to_f64() / mw_world::convert::UNIT_METERS_F64;
+    mw_world::convert::grid_of(mw_coords(e.x, -e.z))
+}
+
 impl JurisdictionRules for MwJurisdictionMap {
     fn at(&self, p: &PlaceView) -> JurisdictionId {
         if self.classic {
@@ -446,8 +453,7 @@ impl JurisdictionRules for MwJurisdictionMap {
         }
         let Some(ws) = &p.worldspace else { return self.rows.default.clone() };
         let key = if *ws == mw_world::ids::exterior() {
-            let e = p.pos.to_f64() / mw_world::convert::UNIT_METERS_F64;
-            let (x, y) = mw_world::convert::grid_of(mw_coords(e.x, -e.z));
+            let (x, y) = exterior_grid(p.pos);
             MwCellKey::Exterior(x, y)
         } else {
             MwCellKey::Interior(clean(ws.as_str()))
