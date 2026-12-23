@@ -12,6 +12,9 @@ use tes3::nif::{NiKeyframeController, NiSequenceStreamHelper, NiStream, NiString
 use crate::ModelError;
 use crate::anim::{RotationTrack, TransformTrack};
 
+/// Seconds a text key may lie from the timeline's zero.
+const MAX_TIME: f32 = 1.0e6; // tunables: const (a guard, eleven days: far above any authored timeline)
+
 /// A parsed `.kf` file, curves in engine space.
 #[derive(Clone, Debug, Default)]
 pub struct KeyframeFile {
@@ -50,9 +53,9 @@ pub fn load_kf(bytes: &[u8]) -> Result<KeyframeFile, ModelError> {
 }
 
 /// The text-key lines of an `NiTextKeyExtraData`: one key may hold several
-/// lines (`"Idle: Stop\r\nIdle2: Start"`).
+/// lines (`"Idle: Stop\r\nIdle2: Start"`). A damaged file's keys, whose time is no number or beyond [`MAX_TIME`], are left out.
 pub(crate) fn text_key_lines(keys: &NiTextKeyExtraData) -> impl Iterator<Item = (f32, String)> + '_ {
-    keys.keys.iter().flat_map(|key| key.value.lines().map(str::trim).filter(|l| !l.is_empty()).map(move |line| (key.time, line.to_owned())))
+    keys.keys.iter().filter(|key| key.time.abs() <= MAX_TIME).flat_map(|key| key.value.lines().map(str::trim).filter(|l| !l.is_empty()).map(move |line| (key.time, line.to_owned())))
 }
 
 /// The engine-space track of a keyframe controller; `None` without keys.
@@ -66,4 +69,22 @@ pub(crate) fn transform_track(stream: &NiStream, keyframe: &NiKeyframeController
         scale: (!scale.is_empty()).then_some(scale),
     };
     (track != TransformTrack::default()).then_some(track)
+}
+
+#[cfg(test)]
+mod tests {
+    use tes3::nif::NiTextKey;
+
+    use super::*;
+
+    #[test]
+    fn text_keys_with_wild_times_are_left_out() {
+        let key = |time: f32, value: &str| NiTextKey { time, value: value.into() };
+        let keys = NiTextKeyExtraData {
+            keys: vec![key(f32::NAN, "Nap: Start"), key(0.5, "Nap: Start\r\nNap: Loop Start"), key(f32::INFINITY, "Nap: Stop"), key(-3.0e38, "Nap: Stop")],
+            ..NiTextKeyExtraData::default()
+        };
+        let lines: Vec<_> = text_key_lines(&keys).collect();
+        assert_eq!(lines, [(0.5, "Nap: Start".to_owned()), (0.5, "Nap: Loop Start".to_owned())]);
+    }
 }
