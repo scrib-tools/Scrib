@@ -423,6 +423,8 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
+        raw: 0.0,
+        absorbed: 0.0,
     };
     let send = |app: &mut App, h: HitLanded| {
         app.world_mut().write_message(h);
@@ -458,6 +460,51 @@ fn hit_feel_cues_route_to_the_player_camera_and_gamepad() {
     let log = app.world().resource::<FeelLog>();
     assert_eq!((log.cues[2].material, log.rumbles), (shield, 1));
     assert!(struck.trauma_defender > struck.trauma_attacker);
+}
+
+/// The part a hit meets is the one it sounds like, for every hit; a body without parts has none.
+#[test]
+fn the_struck_place_matches_the_material() {
+    #[derive(Resource, Default)]
+    struct Met(Vec<(Option<usize>, TagId)>);
+    let parts: Vec<TagId> = (0..8).map(|n| TagId::of(&format!("part_{n}"))).collect();
+    let mut app = feel_app(true);
+    app.init_resource::<Met>().add_systems(
+        FixedUpdate,
+        (|mut hits: MessageReader<HitLanded>, struck: StruckMaterial, mut met: ResMut<Met>| met.0.extend(hits.read().map(|h| (struck.place(h), struck.of(h))))).after(CombatSystems::Apply),
+    );
+    let w = app.world_mut();
+    let (attacker, dressed, bare) = (w.spawn_empty().id(), w.spawn(HitMaterial { body: parts.clone(), guard: None }).id(), w.spawn_empty().id());
+    let hit = |defender, hit| HitLanded {
+        attacker,
+        defender,
+        hit,
+        point: WorldPos::ORIGIN,
+        kind: TagId::of("slash"),
+        tier: Tier::Medium,
+        side: Side::Front,
+        guard: GuardResult::Unguarded,
+        feel: sf_combat::feel::MEDIUM,
+        credit: Some(attacker),
+        damage: Dealt::default(),
+        buildup: Dealt::default(),
+        push: 0.0,
+        raw: 0.0,
+        absorbed: 0.0,
+    };
+    for n in 0..40 {
+        app.world_mut().write_message(hit(dressed, n));
+    }
+    app.world_mut().write_message(hit(bare, 0));
+    for _ in 0..3 {
+        app.update();
+    }
+    let mut met = std::mem::take(&mut app.world_mut().resource_mut::<Met>().0);
+    assert_eq!(met.pop(), Some((None, sf_combat::feel::FLESH)));
+    assert_eq!(met.len(), 40);
+    assert!(met.iter().all(|(place, material)| place.is_some_and(|p| parts[p] == *material)), "{met:?}");
+    let places: std::collections::BTreeSet<_> = met.iter().map(|m| m.0).collect();
+    assert!(places.len() > 4, "all over the body: {places:?}");
 }
 
 /// C29m: a body's materials are met per hit by the roll (exact index), flesh with none; a guarded

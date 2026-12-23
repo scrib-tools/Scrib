@@ -10,6 +10,7 @@ pub mod ai_concerns;
 pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
+mod crash_report;
 pub mod exposure;
 pub mod exterior;
 pub mod fog_ground;
@@ -33,10 +34,16 @@ pub mod restream;
 pub mod shop_locks;
 pub mod rock_materials;
 pub mod main_menu;
+pub mod menu_backdrop;
+mod menu_saves;
 pub mod pause_menu;
 pub mod phase;
 #[cfg(test)]
+mod player_view_options_tests;
+#[cfg(test)]
 mod come_back_tests;
+#[cfg(test)]
+mod fixed_schedule_tests;
 #[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]

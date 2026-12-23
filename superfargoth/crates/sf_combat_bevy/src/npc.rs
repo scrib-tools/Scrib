@@ -29,10 +29,11 @@ use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Comm
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Operated};
 use sf_combat::lead::{LeadTuning, turned};
 use sf_combat::lint::{TelegraphFloors, telegraph};
-use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, pick, shooting_m};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, blade_reach, blade_rise, pick, shooting_m};
 use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react, shot_error};
 use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
 use sf_combat::{CompiledSheet, DrawSpec, HitSource, HurtShape, MoveSpec, SocketSource, Tier, WeaponShape};
+use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
 use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
@@ -95,10 +96,11 @@ pub struct NpcBrain {
     pub sweeps: BladeSweeps,
 }
 
-/// A move, its hit windows' span and its reach, m.
-type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<f32>);
+/// A move, its hit windows' span, its reach and how high it goes at half of that, m.
+type RowReach = (RuleKey, Option<(ClockTime, ClockTime)>, Option<(f32, f32)>);
 
-/// How far a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, m), each measured once and
+/// How far and how high a fighter's moves reach with the blade in its hand ([`blade_reach`]: centre to centre, [`blade_rise`]:
+/// feet to feet, m), each measured once and
 /// again when the weapon, the target's body or the move's hit windows change.
 #[derive(Clone, Debug, Default)]
 pub struct BladeSweeps {
@@ -121,7 +123,14 @@ impl BladeSweeps {
             return;
         }
         let (weapon, hurt, rig) = with;
-        let new = (mov, span, spec.and_then(|s| blade_reach(s, &data.sockets, &weapon, &hurt, data.sockets.limbs(rig))));
+        let measured = spec.and_then(|s| {
+            let limbs = data.sockets.limbs(rig);
+            let reach = blade_reach(s, &data.sockets, &weapon, &hurt, limbs)?;
+            // tunables: const (where it is measured: the middle of its reach, where a fighter that closes in ends up)
+            let rise = blade_rise(s, &data.sockets, &weapon, &hurt, limbs, reach / 2.0).unwrap_or(0.0);
+            Some((reach, rise))
+        });
+        let new = (mov, span, measured);
         match row {
             Some(i) => self.rows[i] = new,
             None => self.rows.push(new),
@@ -130,6 +139,15 @@ impl BladeSweeps {
 
     /// The measured reach of `mov`.
     pub(crate) fn of(&self, mov: RuleKey) -> Option<f32> {
+        self.measured(mov).map(|(reach, _)| reach)
+    }
+
+    /// How far over the fighter's feet a target's may be for `mov` to touch it.
+    pub(crate) fn rise(&self, mov: RuleKey) -> Option<f32> {
+        self.measured(mov).map(|(_, rise)| rise)
+    }
+
+    fn measured(&self, mov: RuleKey) -> Option<(f32, f32)> {
         self.rows.iter().find(|r| r.0 == mov)?.2
     }
 }
@@ -246,7 +264,7 @@ impl Plugin for NpcFightPlugin {
             .init_resource::<TokenLedger>()
             .add_message::<TokenNote>()
             .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
-            .add_systems(FixedUpdate, fight.in_set(ActionSystems::Command))
+            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(ActionSystems::Command))
             .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens));
     }
 }
@@ -272,6 +290,8 @@ fn step_tokens(tick: Res<ActionTick>, tuning: Res<NpcTuning>, data: Res<CombatDa
 struct Shown {
     id: CharacterId,
     pos: WorldPos,
+    /// How far over the ground it keeps its feet (a flyer's hover).
+    hover: f32,
     yaw: f32,
     speed: f32,
     /// The middle of its body, and how that moves over the ground.
@@ -342,6 +362,17 @@ type FighterItem<'a> = (
     Option<&'a ShotLine>,
 );
 
+/// A fighter another owner begins to move (a crossing over a link) attacks nobody meanwhile: its tokens go to the
+/// others, and it decides anew when it has its body back.
+fn let_go(mut ledger: ResMut<TokenLedger>, mut taken: Query<(&ActionCharacter, &mut NpcBrain, &mut FighterIntent), Added<Operated>>) {
+    for (ch, mut brain, mut intent) in &mut taken {
+        ledger.releases.push(TokenRelease::Fighter { who: ch.id, reason: ReleaseReason::Takeover });
+        brain.guarding = None;
+        brain.guard_ticks = 0;
+        intent.0 = None;
+    }
+}
+
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments, clippy::type_complexity)] // system parameters; one tick's flow
 fn fight(
@@ -368,6 +399,7 @@ fn fight(
         shown.insert(e, Shown {
             id: ch.id,
             pos: body.loco.position,
+            hover: if let MoverMode::Fly { hover: Some(h) } = body.loco.mode { h } else { 0.0 },
             yaw: body.loco.motion.yaw,
             speed: Vec2::new(v.x, v.z).length(),
             middle: body.loco.position.offset(Quat::from_rotation_y(body.loco.motion.yaw) * c.fighter.hurt.bottom.midpoint(c.fighter.hurt.top)),
@@ -505,7 +537,8 @@ fn fight(
         let view = TargetView {
             dist_m: dist,
             bearing_deg: signed_deg(forward(me.yaw), flat),
-            height_m: to.y,
+            // From ground to ground: who hovers over the place its target stands on is not above it.
+            height_m: to.y + me.hover - tgt.hover,
             speed_mps: tgt.speed,
             phase: tgt.phase,
             poise_broken: tgt.poise_broken,
@@ -662,6 +695,8 @@ fn fight(
         let reach = |m: &str| {
             let s = sheet.moves.moves.get(&sheet.rule_key(m)).filter(|s| s.draw.is_none() || launcher.is_some())?;
             let mut r = tactics.reach_of(m, s, sweeps.of(sheet.rule_key(m)).map(|reach| reach - tgt.radius - inset));
+            // A strike without a measured blade (a claw, a bite) goes as high as the body it belongs to.
+            r.rise_m = sweeps.rise(sheet.rule_key(m)).unwrap_or(combatant.fighter.hurt.top.y);
             if let Some(d) = s.draw {
                 // From the press to the shot; a draw hits nobody itself.
                 let loose = sheet.moves.moves.get(&d.loose).and_then(shot_at).unwrap_or(ClockTime::ZERO);

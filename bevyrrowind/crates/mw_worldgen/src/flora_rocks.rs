@@ -503,3 +503,36 @@ pub fn resolve_library_rocks(rocks: &[RockPlacement], libs: &Libraries) -> Libra
 pub fn engine_bounds(min: [f32; 3], max: [f32; 3]) -> (Vec3, Vec3) {
     (Vec3::new(min[0], min[2], -max[1]), Vec3::new(max[0], max[2], -min[1]))
 }
+
+/// The rocks of a world folder's own scatter ([`sf_worldgen::world::scatter`]) as library placements: the same sink, up
+/// axis and scale as a flora run's.
+// Poses are f32 in the placement.
+#[allow(clippy::cast_possible_truncation)]
+#[must_use]
+pub fn world_rocks(rocks: &[sf_worldgen::world::scatter::Rock], libs: &Libraries) -> LibraryPlacements {
+    let placed: Vec<RockPlacement> = rocks
+        .iter()
+        .map(|r| {
+            let rock = Rock {
+                key: r.key,
+                mesh: RockMesh::Class { class: r.class.clone(), variant: r.variant },
+                size_m: r.size_m,
+                pos: r.pos,
+                yaw: r.yaw_rad as f32,
+                up: r.up.map(|v| v as f32),
+                scale: r.size_m as f32,
+                sink: r.sink as f32,
+                regime: None,
+            };
+            RockPlacement {
+                id: PlacementId::from_key(ROCK_ID_NAMESPACE, &key_bytes(&r.key)),
+                class: r.class.clone(),
+                variant: r.variant,
+                transform: transform(&rock),
+                sink: rock.sink,
+                regime: None,
+            }
+        })
+        .collect();
+    resolve_library_rocks(&placed, libs)
+}

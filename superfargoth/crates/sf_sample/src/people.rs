@@ -51,6 +51,20 @@ pub struct Standing {
     pub person: Person,
 }
 
+/// Level yaw 0 faces -z; a figure's face is at +z.
+fn facing(level: Quat) -> Quat {
+    level * Quat::from_rotation_y(std::f32::consts::PI)
+}
+
+/// Everyone faces the way the level has them, whoever they turned to.
+pub(crate) fn turn_back(level: Res<ActiveLevel>, mut people: Query<(&Standing, &mut Transform)>) {
+    for (_, placement, at) in items::placed(&level.0) {
+        for (_, mut body) in people.iter_mut().filter(|(p, _)| p.placement == placement) {
+            body.rotation = facing(at.rotation);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn stand(
     mut commands: Commands,
@@ -66,8 +80,7 @@ pub(crate) fn stand(
     for (id, placement, at) in items::placed(&level.0) {
         let Some(person) = people.0.get(&id).cloned() else { continue };
         let (radius, height) = (person.radius, person.height);
-        // Level yaw 0 faces -z; a figure's face is at +z.
-        let frame = Frame { translation: WorldPos::ORIGIN.delta_f32(at.pos), rotation: at.rotation * Quat::from_rotation_y(std::f32::consts::PI) };
+        let frame = Frame { translation: WorldPos::ORIGIN.delta_f32(at.pos), rotation: facing(at.rotation) };
         let place = Transform::from_translation(frame.translation).with_rotation(frame.rotation);
         let middle = WorldTransform { pos: at.pos.offset(Vec3::Y * (0.5 * height)), ..at };
         let shape = ShapeRef::Capsule { r: radius, half: (0.5 * height - radius).max(0.0) };

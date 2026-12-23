@@ -1,0 +1,17 @@
+// The worn-out gear level's panel (scene `level-gear-wear`; test-scene-kit.md). Open it with Insert (pad L3+R3).
+Kit(
+  title: "Gear wear",
+  sections: [
+    ( name: "Wear", rows: [
+      Toggle( id: "wear", label: "Fights wear my gear", tunable: "mw.rules.item_wear" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WR-1", look_for: "Draw the sword and hit the partner until it breaks, block until the shield breaks, then let the partner hit you. Open your bag and try to put a broken piece back on. There is no smith here: repairing is not part of this look", questions: [
+      "Do you notice at once that a piece broke, and which one?",
+      "Does the broken piece leave your hand or body cleanly, and does the fight go on without a hitch?",
+      "In the bag, is it clear why the broken piece cannot be put on?",
+      "With the wear switched off on the panel, does nothing break any more?",
+    ]),
+  ],
+)

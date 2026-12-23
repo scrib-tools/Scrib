@@ -43,8 +43,12 @@ fn app() -> (App, Traveler) {
 }
 
 fn start(app: &mut App, t: Traveler) -> Result<(), StartError> {
+    start_plan(app, t, plan())
+}
+
+fn start_plan(app: &mut App, t: Traveler, plan: TravelPlan) -> Result<(), StartError> {
     let mut state = SystemState::<TripStarter>::new(app.world_mut());
-    state.get_mut(app.world_mut()).unwrap().start(plan(), t)
+    state.get_mut(app.world_mut()).unwrap().start(plan, t)
 }
 
 fn told(app: &mut App) -> Vec<TripMsg> {
@@ -95,4 +99,17 @@ fn a_load_drops_the_trip() {
     app.update();
     assert!(app.world().resource::<ActiveTrips>().is_empty());
     assert!(told(&mut app).is_empty());
+}
+
+#[test]
+fn the_followers_come_along_when_the_plan_says_so() {
+    for party in [true, false] {
+        let (mut app, t) = app();
+        let mut plan = plan();
+        let Some(TravelEffect::Teleport { with_followers, .. }) = plan.effects.get_mut(2) else { panic!() };
+        *with_followers = party;
+        start_plan(&mut app, t, plan).unwrap();
+        let moves: Vec<StartTravel> = app.world_mut().resource_mut::<Messages<StartTravel>>().drain().collect();
+        assert_eq!(moves.iter().map(|m| m.party).collect::<Vec<_>>(), [party]);
+    }
 }

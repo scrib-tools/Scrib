@@ -229,6 +229,7 @@ fn hear_noise(
             Option<&AiTier>,
             Option<&AiExecutor>,
             Has<AiWatchful>,
+            Option<&crate::AiFlight>,
         ),
         Without<Dormant>,
     >,
@@ -253,7 +254,7 @@ fn hear_noise(
     for ev in noises.read() {
         // `MA4g`: whether the source concerns every listener (few targets carry it).
         let source_concerning = ev.source.is_some_and(|src| concerning.iter().any(|p| p.target == src));
-        for (actor, obs, body, mut meter, mut timer, eff, tier, exec, watchful) in &mut listeners {
+        for (actor, obs, body, mut meter, mut timer, eff, tier, exec, watchful, flight) in &mut listeners {
             // Tier 0 hears nothing (events only, ai.md "Tiers and budget").
             if ev.source == Some(PerceptTarget::Actor(actor.0)) || tier.is_some_and(|t| t.tier == Tier::Logical) {
                 continue;
@@ -292,7 +293,13 @@ fn hear_noise(
                 at: ev.at,
                 loudness_m: reach,
                 distance_m: path.path_m + door_m * path.closed_doors as f32,
-                concerned: concerned(watchful, source_concerning, ev.source.is_some_and(|src| hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, src)))),
+                concerned: concerned(
+                    watchful,
+                    source_concerning,
+                    ev.source.is_some_and(|src| {
+                        hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, src)) || flight.is_some_and(|f| f.flees(src))
+                    }),
+                ),
             };
             let heard = meter.0.apply(cfg, &Stimulus::Noise(noise), now);
             if let Some(notify) = ev.notify {

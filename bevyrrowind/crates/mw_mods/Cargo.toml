@@ -36,7 +36,10 @@ sf_combat.workspace = true
 sf_effects.workspace = true
 sf_emitters.workspace = true
 # The `sf.fx.effect` record kind (particle effects; Bevy-free).
+sf_audio.workspace = true
 sf_fx.workspace = true
+# `ui.backdrop`; already in the graph through `sf_ui_inventory`.
+sf_ui.workspace = true
 sf_ui_inventory.workspace = true
 # The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).
 sf_interaction.workspace = true
@@ -46,6 +49,8 @@ sf_map.workspace = true
 sf_map_bake.workspace = true
 mw_world.workspace = true
 sf_records.workspace = true
+# The `mw.brewing` kind (Bevy-free).
+mw_crafting.workspace = true
 sf_rpg.workspace = true
 sf_stats.workspace = true
 # The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).

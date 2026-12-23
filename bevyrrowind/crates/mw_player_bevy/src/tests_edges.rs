@@ -55,6 +55,8 @@ fn strike(app: &mut App, player: Entity, from: Vec3) {
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
+        raw: 0.0,
+        absorbed: 0.0,
     });
     update(app, 5);
 }

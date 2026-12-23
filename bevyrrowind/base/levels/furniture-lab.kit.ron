@@ -1,0 +1,14 @@
+// The furniture lab's questions (scene `level-furniture-lab`), on the panel (Insert, pad L3+R3). No controls: the pieces
+// are moved with the game's own keys.
+Kit(
+  title: "Furniture lab",
+  sections: [],
+  checks: [
+    ( id: "IN-MOVE", look_for: "take the Move action on each piece, walk, let go with the interact key, then sit on the chair where it stands now", questions: [
+      "Do the stool and the chair come up in front of you and stay where you put them?",
+      "Do the bench and the table drag along the floor, and do you walk slower with them?",
+      "Is it clear why the counter does not move?",
+      "Can you sit on the chair and the bench at their new places?",
+    ]),
+  ],
+)

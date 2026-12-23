@@ -283,6 +283,11 @@ pub struct HitLanded {
     pub push: f32,
     /// A shot's own note (`sf_combat::Shot::note`): what the host wrote on it as it left. A blade has none.
     pub note: Option<TagId>,
+    /// Health damage the blow carried before the defender's guard, armour, resistances and the difficulty
+    /// (`sf_combat::Outcome::raw`).
+    pub raw: f32,
+    /// Health damage the armour alone took off (`sf_combat::Outcome::absorbed`).
+    pub absorbed: f32,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -447,7 +452,7 @@ fn step<R: CombatRules + Resource>(
     log_begun(&begun, &ids, &name, &move_name);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, note, .. } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note, .. } => {
                 let state = doing.get(&defender).map_or_else(String::new, |&(mov, at, lock)| {
                     format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
                 });
@@ -455,7 +460,7 @@ fn step<R: CombatRules + Resource>(
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
                     bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}{state}", name(attacker), name(defender), damage.total());
-                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, note });
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note });
                 }
             }
             CombatEvent::Died { who, killer } => {

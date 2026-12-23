@@ -6,7 +6,8 @@
 //!   `Rejected { UnknownEffect }`), the modern rules (`mw_effects::MwModernEffectRules`: casts
 //!   never fizzle, `calcSpellCost` raised by Sound, Silence refuses; adapter A5a; the classic
 //!   `OpenMwEffectRules` is built and unselected until a rule-set choice exists), every SPEL
-//!   record as a source (`mw_effects::source_table`, `SourceTableRes`, adapter A3), and the
+//!   record as a source (`mw_effects::source_table`, `SourceTableRes`, adapter A3; the spells made in play join them,
+//!   [`show_made_spells`]), and the
 //!   `MwEffects` themselves as [`MwEffectsRes`] (potions map their ALCH on use, `item_use`),
 //!   and the host's cast path ([`crate::cast`]).
 //! - **Attach**: `Effects` sits beside every `Stats` the stats glue attaches (the player
@@ -37,6 +38,7 @@ use mw_game_core::player::PlayerCharacter;
 use sf_character_bevy::CharacterPlacement;
 use sf_effects_bevy::sf_effects::{
     EffectCtx, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectsSave, GameMinutes,
+    SourceDef, SourceTable,
 };
 use sf_effects_bevy::{
     EffectClock, EffectIds, EffectRulesRes, EffectSystems, EffectTableRes, Effects, LoadTables,
@@ -65,6 +67,11 @@ pub struct MwEffectsRes(pub Arc<MwEffects>);
 /// model (`crate::cast::spell_skill_uses`: the school of a cast).
 #[derive(Resource, Clone, Copy)]
 pub struct MwEffectGmstRes(pub MwEffectGmst);
+
+/// The sources of the content's own spells, as the game started with them. [`SourceTableRes`] is these and the spells made
+/// in play ([`show_made_spells`]).
+#[derive(Resource)]
+struct ContentSources(Arc<SourceTable>);
 
 /// Re-registered modifiers: `(owner, op, cause)`.
 pub type Modifiers = Vec<(StatOwner, StatOp, Cause)>;
@@ -100,8 +107,10 @@ pub fn add(app: &mut App, db: &RecordDb) {
         app.add_plugins(SfEffectsPlugin);
     }
     crate::worn::add(app, db, &fx, gmst);
+    let sources = Arc::new(sources);
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
-        .insert_resource(SourceTableRes(Arc::new(sources)))
+        .insert_resource(ContentSources(sources.clone()))
+        .insert_resource(SourceTableRes(sources))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
         .insert_resource(MwEffectGmstRes(gmst))
         .insert_resource(EffectRulesRes(Arc::new(EffectRules::from_model(
@@ -109,6 +118,41 @@ pub fn add(app: &mut App, db: &RecordDb) {
         ))))
         .add_systems(FixedUpdate, feed_clock.after(sf_sky_bevy::SkySystems::Clock).before(EffectSystems::Commands));
     crate::cast::add(app);
+}
+
+/// The spells made in play are `made` from now on, and no others: each a source under its record's id (the record's own `id`
+/// is empty, `created.rs`), ahead of a content spell of the same id. Built whole each time, so that a load leaves none of
+/// the last game's behind. Called by [`crate::created`] as it hands out the records: on a load that is before the
+/// characters, whose book drops a spell the table lacks (`sf_effects::save`).
+pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
+    let (Some(content), Some(fx), Some(gmst)) =
+        (world.get_resource::<ContentSources>(), world.get_resource::<MwEffectsRes>(), world.get_resource::<MwEffectGmstRes>())
+    else {
+        return;
+    };
+    let sources = if made.is_empty() {
+        content.0.clone()
+    } else {
+        let mut defs: Vec<SourceDef> = content.0.defs().iter().filter(|d| made.iter().all(|(id, _)| *id != d.id)).cloned().collect();
+        for (id, spell) in made {
+            let (mut source, notes) = mw_effects::map_spell(&fx.0, &gmst.0, spell);
+            if !notes.is_empty() {
+                warn!("the spell {id} made in play lost something to the content: {notes:?}");
+            }
+            source.id = id.clone();
+            defs.push(source.source_def(&fx.0));
+        }
+        match SourceTable::new(defs) {
+            Ok(table) => Arc::new(table),
+            Err(e) => {
+                error!("the spells made in play are no sources: {e:?}");
+                return;
+            }
+        }
+    };
+    if world.get_resource::<SourceTableRes>().is_none_or(|now| !Arc::ptr_eq(&now.0, &sources)) {
+        world.insert_resource(SourceTableRes(sources));
+    }
 }
 
 /// `EffectClock` = the game clock in whole minutes (see the module docs).

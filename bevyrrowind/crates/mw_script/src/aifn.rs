@@ -1,6 +1,6 @@
 //! The AI package functions as typed calls (ai-adapter.md "Packages -> directives", slice
 //! `MA2c1`): the interpreter decodes `AIWander`, `AITravel`, `AIEscort[Cell]`, `AIFollow[Cell]`,
-//! `GetAIPackageDone` and `GetCurrentAIPackage` by name once per table and hands each call to
+//! `GetAIPackageDone`, `GetCurrentAIPackage`, `StartCombat` and `StopCombat` by name once per table and hands each call to
 //! [`crate::Host::ai`] as an [`AiCall`]. What a package does lives in the host (`mw_rpg` records
 //! the push, the game maps it onto `sf_ai` directives); this module only reads the arguments.
 //!
@@ -20,6 +20,8 @@
 //! - `GetAIPackageDone` (`OpGetAiPackageDone`, :181-195): 1 when the current package finished.
 //!   `GetCurrentAIPackage` (`OpGetCurrentAIPackage`, :403-422): the type id of the package that
 //!   ran last ([`package_type`]), -1 for none (also for a non-actor or a finished death).
+//! - `StartCombat target` (`OpStartCombat`) and `StopCombat` (`OpStopCombat`, at `4e718b50`, :499-526; the target some
+//!   scripts give `StopCombat` is ignored: every fight of the actor ends).
 
 use crate::ast::{Arg, Ident};
 
@@ -49,10 +51,12 @@ pub enum AiFn {
     FollowCell,
     PackageDone,
     CurrentPackage,
+    StartCombat,
+    StopCombat,
 }
 
 impl AiFn {
-    pub const ALL: [AiFn; 8] = [
+    pub const ALL: [AiFn; 10] = [
         AiFn::Wander,
         AiFn::Travel,
         AiFn::Escort,
@@ -61,6 +65,8 @@ impl AiFn {
         AiFn::FollowCell,
         AiFn::PackageDone,
         AiFn::CurrentPackage,
+        AiFn::StartCombat,
+        AiFn::StopCombat,
     ];
 
     /// The function table's canonical name.
@@ -74,6 +80,8 @@ impl AiFn {
             AiFn::FollowCell => "AIFollowCell",
             AiFn::PackageDone => "GetAIPackageDone",
             AiFn::CurrentPackage => "GetCurrentAIPackage",
+            AiFn::StartCombat => "StartCombat",
+            AiFn::StopCombat => "StopCombat",
         }
     }
 
@@ -105,10 +113,14 @@ pub enum AiCall {
     PackageDone,
     /// `GetCurrentAIPackage`.
     CurrentPackage,
+    /// `StartCombat`: fight `target`.
+    StartCombat { target: Ident },
+    /// `StopCombat`: end every fight.
+    StopCombat,
 }
 
 impl AiCall {
-    /// Whether the call reads a value (the getters) rather than pushing a package.
+    /// Whether the call reads a value (the getters) rather than ordering something.
     pub fn is_read(&self) -> bool {
         matches!(self, AiCall::PackageDone | AiCall::CurrentPackage)
     }
@@ -124,6 +136,8 @@ impl AiCall {
             AiCall::Follow { cell: Some(_), .. } => AiFn::FollowCell.name(),
             AiCall::PackageDone => AiFn::PackageDone.name(),
             AiCall::CurrentPackage => AiFn::CurrentPackage.name(),
+            AiCall::StartCombat { .. } => AiFn::StartCombat.name(),
+            AiCall::StopCombat => AiFn::StopCombat.name(),
         }
     }
 }
@@ -181,5 +195,7 @@ pub(crate) fn decode(
         }
         AiFn::PackageDone => AiCall::PackageDone,
         AiFn::CurrentPackage => AiCall::CurrentPackage,
+        AiFn::StartCombat => AiCall::StartCombat { target: id(0) },
+        AiFn::StopCombat => AiCall::StopCombat,
     }
 }

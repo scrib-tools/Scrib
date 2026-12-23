@@ -20,6 +20,10 @@
 //! RG-P5a (rockgen.md "(f)"): library rocks (`ROCK_LIBRARY`, model `rockgen/<class>/<index>`) index with the
 //! variant bounds of [`WorldgenContent::models`] and draw through a [`RockSpawner`] registered at startup when the
 //! content carries [`WorldgenContent::rock_libraries`] (`--off rocklibrary`: the app reads none).
+//!
+//! A world folder's own plants (`mw_worldgen::world_scatter`, classes [`SCATTER_PLANTS`]) draw as stand-ins
+//! ([`WorldgenContent::standins`], `sf_scatter_bevy`), trees solid by their trunks; they and the rocks stand behind
+//! the live `scatter.show.*` / `scatter.density` gates.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,10 +45,15 @@ use sf_world::{
 use sf_world_bevy::{PlacementSpawners, WorldIndexSource};
 use mw_assets::SharedVfs;
 use mw_assets::cooked::TextureCompanions;
-use mw_world::source::ROCK_LIBRARY;
+use mw_walkers_bevy::physics::PhysicsHooked;
+use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS};
 use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
+use sf_scenekit_bevy::KitAppExt;
+use sf_scenekit_bevy::sf_scenekit::KitValue;
+use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, gate};
 use sf_tunables_bevy::Tunables;
+use sf_worldgen::standin::StandinLook;
 
 use crate::rock_materials::{RockTextureTable, material_set};
 
@@ -89,6 +98,10 @@ const REPORT_EVERY_S: u64 = 5;
 /// A provider and its cumulative per-level timing summary.
 pub type WorldgenTiles = (Arc<dyn TerrainTiles>, Arc<dyn Fn() -> String + Send + Sync>);
 
+/// The panel readout of [`WorldgenContent::about`] (a kit row's `action`).
+// tunables: const (format: the readout's id)
+pub const WORLD_READOUT: &str = "worldgen.world";
+
 /// What the viewer needs to show a generated world.
 pub struct WorldgenSetup {
     /// The terrain tiles (for the exterior worldspace).
@@ -123,6 +136,11 @@ pub struct WorldgenContent {
     /// The rock variant libraries the library rocks name (RG-P5a); with a [`ROCK_LIBRARY`] placement, `add`
     /// registers their [`RockSpawner`].
     pub rock_libraries: Option<Arc<Libraries>>,
+    /// The look of every plant model without a mesh of its own (`standin/<species>`); with any, `add` registers the
+    /// stand-ins' spawners and the gates of the scatter layers.
+    pub standins: HashMap<VfsPath, StandinLook>,
+    /// The world in one line (seed, counts), for a scene panel's readout ([`WORLD_READOUT`]); empty: none.
+    pub about: String,
 }
 
 impl WorldgenContent {
@@ -277,6 +295,13 @@ pub(crate) fn add(app: &mut App, ext: &WorldspaceId, setup: &WorldgenSetup, stor
             app.insert_resource(RockLibrarySource(libs))
                 .add_systems(Startup, register_rock_spawner.after(crate::exterior::SpawnersSetup));
         }
+        if !c.about.is_empty() {
+            let about = c.about.clone();
+            app.kit_value(WORLD_READOUT, move |_| Some(KitValue::Text(about.clone())));
+        }
+        if !c.standins.is_empty() {
+            add_standins(app, c.standins.clone());
+        }
     }
     let mut own = MemoryIndex::new();
     own.insert(&index);
@@ -335,6 +360,46 @@ fn register_rock_spawner(
     spawners.set(ROCK_LIBRARY, Arc::new(spawner));
 }
 
+/// The looks [`register_standin_spawners`] builds the plants' spawners from.
+#[derive(Resource)]
+struct StandinLooks(HashMap<VfsPath, StandinLook>);
+
+/// The stand-in plants' spawners, the trees' trunks as shapes (physics added before) and the scatter layers' gates.
+fn add_standins(app: &mut App, looks: HashMap<VfsPath, StandinLook>) {
+    mw_walkers_bevy::physics::add_plant_shapes(app, SCATTER_PLANTS[0], looks.clone());
+    app.add_plugins(ScatterPlugin)
+        .insert_resource(StandinLooks(looks))
+        .add_systems(Startup, register_standin_spawners.after(crate::exterior::SpawnersSetup))
+        .add_systems(PostStartup, gate_scatter.after(PhysicsHooked));
+}
+
+/// The plant layers, in [`SCATTER_PLANTS`]' order.
+const PLANT_LAYERS: [ScatterLayer; 3] = [ScatterLayer::Canopy, ScatterLayer::Understorey, ScatterLayer::Ground];
+
+/// Startup, as [`register_rock_spawner`]: the stand-ins' spawner for every class of [`SCATTER_PLANTS`].
+fn register_standin_spawners(
+    looks: Res<StandinLooks>,
+    spawners: Option<ResMut<PlacementSpawners>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(mut spawners) = spawners else { return };
+    let plants = StandinSpawner::new(&looks.0, &mut meshes, &mut materials);
+    info!("worldgen plants: {} stand-in meshes", plants.mesh_count());
+    for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
+        spawners.set(class, Arc::new(plants.on(layer)));
+    }
+}
+
+/// `PostStartup`, outside the physics hook ([`PhysicsHooked`]): what a gate hides is not solid either.
+fn gate_scatter(spawners: Option<ResMut<PlacementSpawners>>) {
+    let Some(mut spawners) = spawners else { return };
+    gate(&mut spawners, ROCK_LIBRARY, ScatterLayer::Rocks);
+    for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
+        gate(&mut spawners, class, layer);
+    }
+}
+
 /// A live filter change rebuilds the provider (the guide is shared) and swaps the terrain world: the clipmaps
 /// and the CPU twin refill from it.
 fn apply_live_filter(mut commands: Commands, live: Res<LiveFilter>, mut rebuild: ResMut<Rebuild>) {
@@ -380,5 +445,51 @@ fn report_timings(
         let mtex = s.gpu_texels as f64 / 1e6;
         info!("worldgen gpu fill: {} pieces, {mtex:.2} M texels in {} frames so far (GPU time: render/terrain_gpu_fill_*)", s.gpu_pieces, s.gpu_frames);
         last.2 = s.gpu_frames;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_physics_bevy::{PhysicsShapeSource, PhysicsStreaming};
+    use sf_world::{IndexedPlacement, PlacementFlags, PlacementId, RecordRef};
+    use sf_world_bevy::ActivateCx;
+    use sf_worldgen::scatter_species::Layer;
+
+    use super::*;
+
+    /// A tree that comes near is handed to physics, one whose layer is switched off is not: the gate is outside the hook.
+    #[test]
+    fn a_hidden_tree_is_not_solid() {
+        for shown in [true, false] {
+            let model = VfsPath::new("standin/tree").unwrap();
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<PlacementSpawners>()
+                .init_resource::<PhysicsStreaming>()
+                .init_resource::<Assets<Mesh>>()
+                .init_resource::<Assets<StandardMaterial>>()
+                .insert_resource(PhysicsShapeSource(Arc::new(|_: &str| None)));
+            add_standins(&mut app, HashMap::from([(model.clone(), StandinLook::of_layer(Layer::Canopy))]));
+            let mut tunables = app.world_mut().resource_mut::<Tunables>();
+            let id = tunables.0.id("scatter.show.canopy").unwrap();
+            tunables.0.set_text(id, if shown { "true" } else { "false" }).unwrap();
+            app.update();
+            let tree = IndexedPlacement {
+                placement: Placement {
+                    id: PlacementId::from_key("test", b"tree"),
+                    base: RecordRef::new("plant", "tree"),
+                    model: Some(model),
+                    transform: sf_coords::WorldTransform::from_pos(WorldPos::ORIGIN),
+                    class: SCATTER_PLANTS[0],
+                    flags: PlacementFlags::empty(),
+                },
+                radius: 1.0,
+            };
+            let spawner = app.world().resource::<PlacementSpawners>().for_class(SCATTER_PLANTS[0]).cloned().unwrap();
+            let cell_entity = app.world_mut().spawn_empty().id();
+            let cx = ActivateCx { worldspace: &WorldspaceId::new("test"), cell: IVec3::ZERO, cell_entity, discard: false };
+            spawner.activate(app.world_mut(), &cx, &tree);
+            assert_eq!(app.world().resource::<PhysicsStreaming>().pending_count(), usize::from(shown));
+        }
     }
 }

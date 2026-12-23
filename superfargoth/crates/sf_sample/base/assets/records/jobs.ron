@@ -1,0 +1,62 @@
+// Jobs: what each asks for, who gives it, what moves it on, what it pays. One more job is a file like this one (or more
+// records here), its words in l10n/ and, if they are new, its person, items and creatures. The words `job-<id>` are its name.
+//
+// `sf.quest.steps`, one per job: `from` is the first stage a step holds for, until the next one's; `text` is the line the
+// player sees meanwhile, a key of l10n/ or the words themselves. Stage 0 is not begun.
+// The rest are dialogue rules (people.ron), which here also know:
+//   criteria  quest.<job>.stage = 10; world.dead.<creature> >= 1, how many lie dead, whenever that was.
+//   effects   Stage(quest: "<job>", stage: 10) brings a job there; with `finish: true` it is over.
+//   concept   Named("quest.next"): nobody says it, it fires as soon as its criteria hold. It asks for the job's stage (`=`)
+//             and brings it to another one. Back again is a rule too: something to fetch that was put down.
+[
+  define(kind: "sf.quest.steps", id: "brute", value: (steps: [
+    (from: 10, text: "job-brute-beat"),
+    (from: 20, text: "job-brute-tell"),
+  ])),
+  define(kind: "sf.dialogue.rule", id: "brute/beaten", value: (
+    concept: Named("quest.next"), criteria: ["quest.brute.stage = 10", "world.dead.sample/brute >= 1"],
+    effects: [Stage(quest: "brute", stage: 20)],
+  )),
+
+  // Not begun: asked for each time. Who has beaten it already is paid at once.
+  define(kind: "sf.dialogue.rule", id: "brute/ask", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ben", "quest.brute.stage = 0"],
+    line: Some((topic: "greeting", response: "ben-ask")), options: Some("brute"),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/yes", value: (
+    concept: Named("option.brute"), priority: 2, criteria: ["quest.brute.stage = 0", "world.dead.sample/brute = 0"],
+    line: Some((topic: "greeting", response: "ben-yes")), then: Some((concept: "brute/begin", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/done", value: (
+    concept: Named("option.brute"), priority: 2, criteria: ["world.dead.sample/brute >= 1"],
+    line: Some((topic: "greeting", response: "ben-done")), then: Some((concept: "brute/pay", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/no", value: (
+    concept: Named("option.brute"), priority: 1, criteria: ["quest.brute.stage = 0"],
+    line: Some((topic: "greeting", response: "ben-no")), then: Some((concept: "brute/declined", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/begin", value: (
+    concept: Named("brute/begin"), line: Some((topic: "greeting", response: "ben-begin")),
+    effects: [Stage(quest: "brute", stage: 10)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/declined", value: (
+    concept: Named("brute/declined"), line: Some((topic: "greeting", response: "ben-declined")),
+  )),
+
+  define(kind: "sf.dialogue.rule", id: "brute/waiting", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ben", "quest.brute.stage = 10"],
+    line: Some((topic: "greeting", response: "ben-waiting")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/back", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ben", "quest.brute.stage = 20"],
+    line: Some((topic: "greeting", response: "ben-back")), options: Some("brute"),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/pay", value: (
+    concept: Named("brute/pay"), line: Some((topic: "greeting", response: "ben-pay")),
+    effects: [Item(item: "sample/medal", count: 1), Stage(quest: "brute", stage: 30, finish: true)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/after", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/ben", "quest.brute.stage = 30"],
+    line: Some((topic: "greeting", response: "ben-after")),
+  )),
+]

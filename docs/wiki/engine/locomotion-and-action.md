@@ -14,7 +14,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Chooser**: `sf_action/src/step.rs` (`step`: pure, one per character per tick; Sekiro-style two-stage buffer (opt-in early buffer: `CharacterParams.accept_early_ticks` latches a press made that many ticks before `accept` opens, the early-buffer assist, C28b2),
   jump buffer and coyote time in ticks, forced landings by impact band; `BodyMemory::fall_height` (`state.rs`, m, not saved) sums each airborne tick's descent, reset on leaving the ground or swimming, and holds the whole fall on the landing tick (game fall damage reads it: `mw_rpg_bevy::fall`); a move whose open `Accept` latches a press it also `Cancel`s into restarts itself, so mashed rolls chain; `ActionOutput::buffering` says what the move latches). Tap/hold buttons (`command.rs` `TapHold`, threshold tunable `move.input.tap_hold_s` 0.30 s) fire the tap on release from neutral but on press while the current move buffers it (dodge during a roll or an attack recovery). Rules: `rule.rs` (`MoveRule` RON compiled
   to a priority-ordered `RuleSet`; `Owner` at `:64`: `Sim`, `Warp`, `Clip`), `BASE_RULES`, `TRAVERSAL_RULES`
-  (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`). State is plain
+  (mantle waist/high, vault), holds (guard), look limits, grip (`grip.rs`) and brace (`brace.rs`; a hand reaching to a used object comes first: `mw_player_bevy/src/use_gesture.rs`). State is plain
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
   A warped traversal moves without collision: one stopped halfway (a blow, a knockdown) is put at the nearest clear
   place between its two ends (`sf_controller/src/clear.rs`, called in `sf_action_bevy` `move_bodies`), and a body
@@ -62,7 +62,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `mw_player_bevy/src/fp_eye.rs` and `fp_feel.rs`. Steps per frame: `RunFixedMainLoop` Gather: `combat.rs` `face_view` sets
   `Command::turn_with_view` in first person; `FixedUpdate`: `fp_eye::tune_facing` writes `move.view.*`, `sf_action` `step.rs`
   `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `tune`,
-  `near_plane`, `widen`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
+  `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
@@ -125,7 +125,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   A tactics table's lint (`sf_combat/src/lint.rs` `telegraph`) names every move its sheet lacks, in a row or in its `chain`.
   **Damage packet** (C12, `sf_combat/src/packet.rs`): a hit row's `damage` ratios split its motion value across up to
   3 content `DamageType`s (else the sheet's `defaults.damage`); the rules answer `Outcome.damage` per type and
-  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup).
+  `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup). `HitLanded.raw` is the blow before
+  the defender's guard, armour and resistances, `absorbed` what the armour alone took off; the difficulty scales neither (for
+  gear that wears: `bevyrrowind/crates/mw_rpg_bevy/src/wear.rs`). `StruckMaterial::place` is the part of the body a hit met, the same roll as its material.
   Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
   absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
   swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
@@ -156,7 +158,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
   `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
-  the walkers rebuild it. **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
+  the walkers rebuild it. One that follows or leads somebody walks on as a fighter until it has a fight (nav-and-ai.md, `AiWalks`).
+  **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
   their keys, reach measured straight ahead from the strike joint's track, `MoveGeometry::measure`; the strike joint is the one that moves most in front of the body); a rig with no attacks is a
   reactions-only target; one whose sheet fails stays a walker.
@@ -207,6 +210,9 @@ running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refre
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
+- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/player_view.rs` `tune` ->
+  `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
+  `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

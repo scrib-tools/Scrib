@@ -342,6 +342,12 @@ pub enum CombatEvent {
         /// A shot's own note ([`crate::Shot::note`]); a blade has none.
         #[serde(default)]
         note: Option<TagId>,
+        /// `Outcome::raw`: the blow before the defender's guard, armour and resistances.
+        #[serde(default)]
+        raw: f32,
+        /// `Outcome::absorbed`: what the armour alone took off.
+        #[serde(default)]
+        absorbed: f32,
     },
     /// A sweep touched a defender inside its i-frames: no landing, the pair stays unspent.
     Evaded { attacker: CharacterId, defender: CharacterId, hit: u8 },
@@ -900,7 +906,8 @@ fn region_of(ctx: &CombatCtx<'_>, moveset: MovesetKey, limb: Option<u16>) -> Opt
 }
 
 /// The difficulty's damage scale (C28) on a contact's health damage and its packet: after the
-/// rules, so every rules set (classic included) gets it; between a player and a non-player only.
+/// rules, so every rules set (classic included) gets it; between a player and a non-player only. `raw` and `absorbed`
+/// stay the rules' own: gear does not wear faster on a harder setting.
 fn scale_by_difficulty(outcome: &mut crate::rules::Outcome, row: Option<&DifficultyRow>, attacker_player: bool, defender_player: bool) {
     let Some(row) = row else { return };
     let scale = damage_scale(row, attacker_player, defender_player);
@@ -1125,7 +1132,7 @@ fn land<R: CombatRules + ?Sized>(
     }
     let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, note: p.note });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

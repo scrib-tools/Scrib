@@ -75,7 +75,7 @@ fn a_wet_placement_writes_one_blob_a_refresh_none_and_its_expiry_one_empty_blob(
         }
     }
     w.extend(ticks(&mut app, 3));
-    assert_eq!(w, vec![ObjectStatesChanged { placement: JAR, bytes: Vec::new() }]);
+    assert_eq!(w, vec![ObjectStatesChanged { placement: JAR, bytes: Vec::new(), unload: false }]);
 }
 
 #[test]

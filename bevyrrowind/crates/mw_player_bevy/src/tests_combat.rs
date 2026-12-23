@@ -274,6 +274,8 @@ fn the_sparring_partner_can_be_locked_hit_and_marked_a_boss() {
         buildup: sf_combat::Dealt::default(),
         push: 0.0,
         note: None,
+        raw: 0.0,
+        absorbed: 0.0,
     };
     app.world_mut().write_message(hit);
     app.update();

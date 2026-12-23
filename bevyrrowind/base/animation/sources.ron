@@ -856,6 +856,11 @@
     "use.pull_out.chair": (graph: "humanoid", candidates: [(source: "generated", file: Some("use2/use.pull_out.chair/act/use.pull_out.chair.act.ground0.02.bvh"), clip: "use.pull_out.chair.act.ground0.02")], in_place: true, events: [(time: 1.0, end: None, name: "attach", payload: ""), (time: 1.0, end: None, name: "contact.left", payload: ""), (time: 1.0, end: None, name: "contact.right", payload: ""), (time: 1.9, end: None, name: "release", payload: "")], fallback: Drop),
     "use.push_in.chair": (graph: "humanoid", candidates: [(source: "generated", file: Some("use2/use.push_in.chair/act/use.push_in.chair.act.ground0.07.bvh"), clip: "use.push_in.chair.act.ground0.07")], in_place: true, events: [(time: 1.0, end: None, name: "attach", payload: ""), (time: 1.0, end: None, name: "contact.left", payload: ""), (time: 1.0, end: None, name: "contact.right", payload: ""), (time: 1.9, end: None, name: "release", payload: "")], fallback: Drop),
     "use.put_down.cup": (graph: "humanoid", candidates: [(source: "generated", file: Some("tankard2/use.put_down.tankard/use.put_down.tankard.00.bvh"), clip: "use.put_down.tankard.00")], in_place: true, events: [(time: 0.0, end: None, name: "attach", payload: ""), (time: 1.17, end: None, name: "release", payload: "")], fallback: Drop),
+    // What the player's body shows when it uses an object (`clip` of a `sf.interact.outcome`), over the legs' own motion. One
+    // more gesture: one more line. Without the clip the hand reaches to the object.
+    "use.interact": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Interact")], in_place: true, fallback: Drop),
+    "use.pick_up_low": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "PickUp_Kneeling")], in_place: true, fallback: Drop),
+    "use.repair": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Fixing_Kneeling")], in_place: true, fallback: Drop),
     // Drinking a potion mid-fight (C32): played in the upper-body slot over locomotion.
     "use.drink": (
       graph: "humanoid",

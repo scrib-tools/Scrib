@@ -1,6 +1,7 @@
 # Plants and rocks of Skerry Sound (made up).
 # Format: sf_worldgen::scatter_species. One more plant needs: one more [[species]] table. A hat is
-# [none below, full from, full to, none above]. Every number without a source is a Guess: nobody has judged the look.
+# [none below, full from, full to, none above]. `look` is the plain stand-in drawn until the plant has a model
+# (sf_worldgen::standin: cone, ellipsoid or tuft); a row without one takes its layer's. Every number without a source is a Guess: nobody has judged the look.
 
 [params]
 # A smaller calibration sample than the declared one: a map this size has about a thousand tiles in all.
@@ -50,6 +51,7 @@ stems_per_ha = { v = 250, unit = "1/ha", min = 230, max = 540, source = "Referen
 [[species]]
 name = "tall_conifer"
 layer = "canopy"
+look = { shape = "cone", color = [0.13, 0.25, 0.16], trunk = 0.13, crown_from = 0.12 }
 size_law = "weibull"
 classes = ["temperate rainforest", "taiga", "temperate forest"]
 size_min_m = 5
@@ -71,6 +73,7 @@ hat_moisture = [0.65, 0.85, 1, 1.2]
 [[species]]
 name = "narrow_conifer"
 layer = "canopy"
+look = { shape = "cone", color = [0.19, 0.31, 0.22], trunk = 0.11, crown_from = 0.05 }
 size_law = "reverse_j"
 classes = ["taiga", "temperate rainforest", "tundra"]
 size_min_m = 3
@@ -91,6 +94,7 @@ hat_temperature_c = [-3, -0.5, 3, 5.5]
 [[species]]
 name = "pale_broadleaf"
 layer = "canopy"
+look = { shape = "ellipsoid", color = [0.45, 0.55, 0.25], trunk = 0.07, trunk_color = [0.78, 0.76, 0.70], crown_from = 0.35 }
 size_law = "weibull"
 classes = ["grassland", "woodland", "temperate forest", "temperate rainforest", "taiga"]
 size_min_m = 4
@@ -112,6 +116,7 @@ hat_moisture = [0.3, 0.42, 0.75, 1]
 [[species]]
 name = "round_broadleaf"
 layer = "canopy"
+look = { shape = "ellipsoid", color = [0.28, 0.42, 0.16], trunk = 0.08, crown_from = 0.28 }
 size_law = "weibull"
 classes = ["woodland", "temperate forest", "temperate rainforest"]
 size_min_m = 5
@@ -134,6 +139,7 @@ hat_altitude_m = [-10, 0, 220, 450]
 [[species]]
 name = "shore_broadleaf"
 layer = "canopy"
+look = { shape = "ellipsoid", color = [0.38, 0.47, 0.30], trunk = 0.08, crown_from = 0.2 }
 size_law = "reverse_j"
 classes = ["grassland", "woodland", "temperate forest", "temperate rainforest"]
 size_min_m = 3
@@ -174,6 +180,7 @@ hat_temperature_c = [-1, 2, 9, 12]
 [[species]]
 name = "dwarf_shrub"
 layer = "understorey"
+look = { shape = "ellipsoid", color = [0.36, 0.36, 0.20] }
 size_law = "reverse_j"
 classes = ["tundra", "taiga", "grassland", "woodland"]
 size_min_m = 0.3
@@ -213,6 +220,7 @@ hat_altitude_m = [-10, 0, 400, 750]
 [[species]]
 name = "tall_fern"
 layer = "ground"
+look = { shape = "tuft", color = [0.28, 0.48, 0.18] }
 size_law = "weibull"
 classes = ["woodland", "temperate forest", "temperate rainforest"]
 size_min_m = 0.4
@@ -235,6 +243,7 @@ hat_moisture = [0.55, 0.75, 1, 1.2]
 [[species]]
 name = "heath"
 layer = "ground"
+look = { shape = "tuft", color = [0.45, 0.30, 0.36] }
 size_law = "weibull"
 classes = ["tundra", "taiga", "grassland", "woodland", "temperate forest"]
 size_min_m = 0.2

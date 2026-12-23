@@ -373,7 +373,8 @@ A6 (2026-12-22, unit + headless tests, no look): repair in game (`mw_rpg::repair
 `SetAttr`, the same list screen). A row is a damaged stack ("player0:<stack>"), re-found and re-priced at the purchase; a
 worn piece keeps its stack and slot. No question before paying and no refund: only gold is spent. The list words its empty
 state and "repaired" itself (`sf_ui_screens::ListTexts`, Fluent `service-repair-*`; decided by the agents, owner to
-confirm). OpenMW's "Repair" sound is not played yet. Little wears out in play so far (BG-395).
+confirm). OpenMW's "Repair" sound is not played yet. Fights wear the player's gear
+while `mw.rules.item_wear` is on (off until the owner's look; combat-adapter.md "As built (BG-395, wear)").
 A5 (2026-12-22, unit + headless tests, no look): spells in game (`mw_rpg::spell_sale`; the host's `Rpg::spell_sale` fills
 `MwServiceRules::spells`). A row is a spell id; its second line is what the spell does, in the magic window's words
 (`magic_window::Page::about`), "does nothing yet" included. The seller's spells are its book's and its record's

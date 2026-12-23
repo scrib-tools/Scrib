@@ -173,7 +173,8 @@ pub struct DoorDef {
     pub close_behind: bool,
 }
 
-/// Positions and linked targets (IN34 builds the toggle).
+/// Positions and linked targets. Read by nothing: a lever is an object whose own outcome sets its state, and an
+/// `sf.interact.link` acts on the others ([`crate::link`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeverDef {
     /// Number of positions (2 = on/off).

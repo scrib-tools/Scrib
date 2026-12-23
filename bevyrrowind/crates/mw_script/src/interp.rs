@@ -58,6 +58,7 @@ pub enum Builtin {
     MessageBox,
     PlaySound,
     Say,
+    SayDone,
     StreamMusic,
     StartScript,
     StopScript,
@@ -96,7 +97,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 34] = [
+    pub const ALL: [Builtin; 35] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -111,6 +112,7 @@ impl Builtin {
         Builtin::MessageBox,
         Builtin::PlaySound,
         Builtin::Say,
+        Builtin::SayDone,
         Builtin::StreamMusic,
         Builtin::StartScript,
         Builtin::StopScript,
@@ -150,6 +152,7 @@ impl Builtin {
             Builtin::MessageBox => "MessageBox",
             Builtin::PlaySound => "PlaySound",
             Builtin::Say => "Say",
+            Builtin::SayDone => "SayDone",
             Builtin::StreamMusic => "StreamMusic",
             Builtin::StartScript => "StartScript",
             Builtin::StopScript => "StopScript",
@@ -317,6 +320,13 @@ pub trait Host {
         false
     }
 
+    /// `[ref->]SayDone`: `target` speaks no script line. Default: `true`, for a host that plays none: a script that
+    /// waits for its line goes on.
+    fn say_done(&mut self, target: &Target) -> bool {
+        let _ = target;
+        true
+    }
+
     /// `StreamMusic "file"`: play this track now (`file` as written, a path under the music
     /// folder; `OpStreamMusic`). `false` and default as [`Host::say`].
     fn stream_music(&mut self, file: &str) -> bool {
@@ -332,8 +342,8 @@ pub trait Host {
         None
     }
 
-    /// An AI package function ([`AiCall`]) on `target`: a push (`AIWander`, `AITravel`,
-    /// `AIEscort[Cell]`, `AIFollow[Cell]`) or a read (`GetAIPackageDone`,
+    /// An AI function ([`AiCall`]) on `target`: a push (`AIWander`, `AITravel`,
+    /// `AIEscort[Cell]`, `AIFollow[Cell]`), a fight order (`StartCombat`, `StopCombat`) or a read (`GetAIPackageDone`,
     /// `GetCurrentAIPackage`); the call reads the returned value (reads only). `None`: this host
     /// doesn't run AI, and the call goes to [`Host::unhandled`]. Default: `None`.
     fn ai(&mut self, target: &Target, call: &AiCall) -> Option<f64> {
@@ -798,6 +808,7 @@ impl Run<'_, '_> {
             Builtin::MessageBox => self.message_box_call(call),
             Builtin::PlaySound => self.host.play_sound(&id(0)),
             Builtin::Say | Builtin::StreamMusic => self.sound_call(builtin, call),
+            Builtin::SayDone => return f64::from(u8::from(self.host.say_done(target))),
             Builtin::StartScript => return self.script_call(ScriptOp::Start, call, &id(0)),
             Builtin::StopScript => return self.script_call(ScriptOp::Stop, call, &id(0)),
             Builtin::ScriptRunning => return self.script_call(ScriptOp::Running, call, &id(0)),

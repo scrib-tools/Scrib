@@ -46,7 +46,17 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the objects it matches: `needs` refuse the use in the gates (text key: `InteractionData::reason_text`), else its states
   go through `InteractionObjectStates` and the tag mirror (so `requires` and the save blob see them), its noise through
   `NoiseInbox`, and one `OutcomeRequested` hands the names (text, sound, clip, items, stats, screen) to the host. A verb's
-  own default still runs. No game reads the message yet (IN49b). Spec: `interaction-outcomes.md`.
+  own default still runs. A use without a verb (a script's `Activate`) counts as what its default runs (`meant_verb`). A bad
+  need, price or change of state drops the whole record. The game (IN49b, first part) does items, pools and text for the player, the sound at the object for anyone (`mw_rpg_bevy/src/use_outcome.rs`), and saves the states (`mw_interaction_bevy/src/object_states.rs`); the effect at the object; the player's own use shows its clip or a reach of the free hand (`mw_player_bevy/src/use_gesture.rs`, `mw.use_gesture.*`); the screen is not built. Test level `touch-lab` (`base/records/touch.ron`; `mw_exterior_bevy` `level/touch_lab_tests.rs`). Spec: `interaction-outcomes.md`.
+- **Ladders (IN43).** A `Ladder` slot's use claims it and puts the body on its chain (`sf_interaction_bevy/src/ladder.rs`, core `sf_interaction/src/ladder.rs`): the stick
+  along the view climbs, a push past an end steps off, a jump or a hit lets go. The body is `Carried` (`sf_action_bevy/src/lib.rs`); a save stands it at `Carried::rest`. The player's
+  refusals: `mw_interaction_bevy/src/ladder.rs`. No clip, no characters yet. Shown in `touch-lab`. Spec: `interaction-ladders.md`.
+- **Levers, buttons, switches (IN34).** An `sf.interact.link` record (`sf_interaction/src/link.rs`: `from`, `to`, `runs: { "pull": "open" }`) runs a verb on other
+  objects when a use of its source counted (`sf_interaction_bevy/src/link.rs`, after the outcomes): a `ScriptActivate` by the same actor, so the target's gates run and its scripts
+  do not; a verb the target does not offer now is silent. The lever's position is a state of its own outcome. Names are the host's (`LinkNames`). Loops and chains over
+  `interact.link.max_steps` end with one report; an absent target owes each link's last verb (`PendingLinks`); a loaded one without a def or the verb is reported once and owes nothing.
+  The game (`mw_interaction_bevy/src/links.rs`) keeps those in the overlay (owner `link`) and names references `ref:<content file>#<index>` (one no loaded cell has is reported, not named); a level names its objects `level:<level>/<name>` (`mw_exterior_bevy/src/level/link_names.rs`).
+  A level object whose def has a door slot swings: kinematic body in `DoorBodies` and a `DoorPivot` from `level::spawn`, its rest saved by `door::save_rest`, restored in `object_states.rs`. Shown in `touch-lab`: lever and gate, button and bell, a stuck lever.
 - **Errand spots.** `pick_spot` (`sf_interaction/src/spot.rs`, IN46b) answers "where does this carried prop go"
   for both AI tiers: the nearest slot in radius passing the errand's filter (`spot_candidates`: distance, then
   `SlotRef`), skipping moving or hand-held props, other users' claims and slots a resting prop covers
@@ -107,7 +117,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_interaction_bevy/src/activate.rs:216`, `rank_verbs` in `verbs.rs:32`, which skips `Surface` slots), the same check validation uses,
   so the prompt never offers a refused use. Contextual actions (IN47a-b, `interaction-actions.md`): `prompt_slots`
   (`sf_interaction/src/prompt.rs`) puts the primary on interact, the secondary (a commit verb first, per-verb
-  `CommitRules`, owned via `ChangeOwners`; else the next other verb, never the primary's again, IN47f) on its own key; the focus holds one choice per verb
+  `CommitRules`, owned via `FocusState::owned`; else the next other verb, never the primary's again, IN47f) on its own key; the focus holds one choice per verb
   (`distinct_verbs`, IN47g: a bench's seats are one Sit row, its first free seat); the host's `InteractInput` runs a `GestureMachine`
   (`gesture.rs`: tap on release, hold list, commit hold, toggle modes) into `FocusState::gesture_command`. Game keys
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
@@ -116,7 +126,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
-  (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap). The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
+  (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap).
+  **Owned** = taking it would be an offence for this player: `TakeOffences`, which a crime system writes in `FocusOwnedSystems`
+  (inside `Focus`, before the focus step, so the first tick already knows; `sf_crime_bevy` `judge_focus`); without that resource,
+  a bare owner in `ChangeOwners`. The prompt says it only of things that can be taken and of containers (`ContainerRecords`), as
+  `hud-use-<verb>-owned` ("Steal", "Open owned") in the theme's `--mw-owned`. The HUD prompt (IN47d) shows `E <primary> <name>  Q <secondary>` with a fill ring while the secondary commits,
   the open hold list's rows (highlight none at first) and `lit` / `owned` state classes; `input.rs` `prompt` fills
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
@@ -208,7 +222,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   kind's fallback. The player loads every family the loaded defs name (`mw_player_bevy::pose_clip_families`,
   `is_pose_clip`) and warns once about baked pose clips of no known family (`pose_clips_to_load`). `offered_verbs` drops a pose slot the host cannot play (`SeatClipSets::playable`),
   so Lean shows only with lean clips. Sleep claims the bed's offered `lie` slot and writes `RestRequested` once lying
-  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod): a level object naming a def in its `interact` hook is indexed with it at the object's frame (`sf_level_bevy/src/points.rs`; NPCs use it, the player cannot aim at it, BG-240). Test scene: `level-pose-lab`, proofs `pose_lab::tests` and `mw_walkers_bevy` `slot_use_real_tests` (`--ignored`, own bake via `mw_bake::proof`).
+  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod): a level object naming a def in its `interact` hook is indexed with it at the object's frame (`sf_level_bevy/src/points.rs`; the player aims at an object with a collider: `mw_exterior_bevy` `level::spawn` lists its body in `mw_player_bevy::FocusBodies`, read by the focus ray before the streamed placements, with a name from the text key `object-<def id>`; a spot without a collider, as the lean wall's mat, stays the NPCs'). Test scene: `level-pose-lab`, proofs `pose_lab::tests` and `mw_walkers_bevy` `slot_use_real_tests` (`--ignored`, own bake via `mw_bake::proof`).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
@@ -275,7 +289,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `FireSystems`): one `ObjectStatesChanged { placement, bytes }` (`[1, fire 10 B, states]`, empty = fresh) when a
   placement's state tags or queued flag change (not on a TTL refresh or heat alone), a last one on its unload, which
   then drops its states, fire and mirrored tags (a destroyed one keeps them); `ObjectStatesRest` restores and mirrors
-  the tags with no echo. Culprits are not saved; no pre-save flush yet (a save keeps each last write's TTLs).
+  the tags with no echo. Culprits are not saved. A save takes the present states of every
+  restored resident (`object_states.rs` `persist_object_states`, from `mw_saves_bevy` `snapshot_overlay`): a use not yet written, a TTL's true rest.
+- **Leaving a world** ("Main menu", then a load or a new game): nothing unloads object by object. `forget_world`
+  (`sf_interaction_bevy/src/forget.rs`, called by `mw_interaction_bevy/src/lib.rs` for `mw_exterior_bevy/src/teardown.rs`) empties the shell's
+  tables and unread messages; a new table per placement is added there. Loaded in place: `object_states.rs` `forget_restored`.
 - **Impacts (IN4a core, IN4b shell).** `impact_damage(impulse_ns, speed_mps, params)` (`sf_interaction/src/impact.rs`):
   0 under `interact.impact.speed_min_mps` or within the `interact.impact.impulse_min_ns` dead zone, else
   `interact.impact.damage_per_ns x (impulse - dead zone)`; non-finite in -> 0, overflow saturates. Kind `DAMAGE_IMPACT`
@@ -286,6 +304,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   count) and sends the same raw `PropDamage` to each registered side, `dir` into that side; `culprit` the user who threw either body
   (`Thrown`, fed from `CarryOutcome::Thrown { body }` of an `InteractionUser` holder, kept until the body sleeps, is held
   again or leaves; the other body's thrower first), else `None` (IN4c, `impact.rs`).
+- **A body that hits a person (IN36).** `interact.impact.hurts_people` (off in the game): `body_damage` (gates `body_speed_min_mps`,
+  `body_impulse_min_ns`, slope, `body_damage_max`) of an `ImpactOnCharacter` is one `CharacterStruck { culprit }` per body and
+  character until the body rests. `hitters` notes mass and thrower on the step of the hit (a jug breaks on whom it hits), `strikes`
+  joins them in `Update`. None from `HELD`, `PROJECTILE`, ragdolls, debris or the thrower's own throw. The game
+  (`mw_rpg_bevy/src/struck.rs`): health off the sheet and `AiDamaged`, so the victim answers and witnesses file it.
+- **Taken objects keep no stamp:** `PlacementOverlay::remove` drops the reset stamp, a break stamps after it; a link or state change of
+  a removed object writes nothing (else the reset brings back what the player has).
 - **Noise (IN18a, core only).** `loudness_m(reach, v, params)` (`sf_interaction/src/noise.rs`): the material's
   `impact_reach_m` x `clamp(v / interact.noise.ref_speed_mps, 0, speed_mul_max)`, none under `min_speed_mps`.
   `NoiseMerge::step` thins one tick's `Noise`s: an object's loudest, inside its `interact.noise.merge_s` window only a
@@ -376,6 +401,14 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
   IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state
   `Loose`; a loose piece not held (`HELD` layer) or carried (kinematic) that sleeps rests as above (`rest_loose`).
+  Not at rest when the game is saved (`persist_moved_furniture`, from `mw_saves_bevy` `snapshot_overlay`) or its cell unloads (`leave`):
+  a `Moving` piece is written where it stands, a `Loose` one upright on what is below it (`stream::put_down`, as items) with its home there;
+  `leave` runs before every placement of the cell leaves and notes where loose pieces land, since the floor may go first.
+  **The player moves furniture** (IN6, `mw_interaction_bevy/src/furniture_carry.rs`; `mw.rules.interaction.move_furniture`, off): the
+  `move` verb (priority -1, needs the user tag `moves.furniture`) on the def layers of `base/records/object_use.ron` ->
+  `LoosenFurniture` -> `GrabBody`; carried or dragged by the class's `mass_kg`; refused while seated, in use, too heavy or stuck
+  (words: `mw_rpg_bevy` `use_outcome.rs` `REASONS`); its slots are off until `FurnitureRested`. A record bound to a prop class
+  stays out of the near precombine (`mw_bake/src/far.rs` `movable_furniture`, BG-208).
   An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
   carry use on its hands; `LetGo { at }` puts it down there.
 

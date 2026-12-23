@@ -90,7 +90,7 @@ pub(crate) type FighterArms = (Arms, PutAway, Crowd);
 pub(crate) fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
-        (roll_packs, feel_crowd, arm_fighters, write_reach).chain().after(crate::npc_fighters::demote).before(ActionSystems::Command).before(AiCombatSystems),
+        (roll_packs, feel_crowd, arm_fighters, write_reach).chain().after(crate::link_bodies::settle).before(ActionSystems::Command).before(AiCombatSystems),
     );
 }
 

@@ -12,7 +12,8 @@
 //! The game answers the effects that are its own: money and the clock ([`TravelEffect::Pay`], [`TravelEffect::SkipClock`]).
 //! A save load ([`StartBlackout`]) drops every trip: the loaded state replaces whatever it had changed.
 //! While [`ActiveTrips::is_empty`] is false the host must not save ([`run_trips`] is in [`TravelSystems`]).
-//! Followers in the plan are not moved yet (logged): no host has a follower query.
+//! A move with followers asks for the traveller's party ([`StartTravel::party`]): the world's host takes along whoever
+//! follows when the screen goes black. The plan's list is whom the fare counted, and `ring_m` a wish the host may read.
 
 use std::collections::BTreeMap;
 
@@ -157,13 +158,10 @@ impl TripStarter<'_> {
             return Err(StartError::TransitionRunning);
         }
         let landing = plan.effects.iter().find_map(|e| match e {
-            TravelEffect::Teleport { to, followers, .. } => Some((to.clone(), followers.len())),
+            TravelEffect::Teleport { to, with_followers, .. } => Some((to.clone(), *with_followers)),
             _ => None,
         });
-        let Some((pose, followers)) = landing else { return Err(StartError::NoMove) };
-        if followers > 0 {
-            warn!("travel: {followers} followers stay behind (not moved yet)");
-        }
+        let Some((pose, party)) = landing else { return Err(StartError::NoMove) };
         let mut secs = (fade.fade_secs, fade.fade_secs);
         for e in &plan.effects {
             match e {
@@ -174,7 +172,7 @@ impl TripStarter<'_> {
         }
         fade.time_next_travel(secs.0, secs.1);
         let to = Location::new(pose.at.worldspace.clone(), pose.at.pos.offset(traveler.offset));
-        moves.write(StartTravel { traveler: traveler.entity, to: to.clone(), rotation: Quat::from_rotation_y(pose.yaw), reload: false });
+        moves.write(StartTravel { traveler: traveler.entity, to: to.clone(), rotation: Quat::from_rotation_y(pose.yaw), reload: false, party });
         self.trips.0.insert(player, Trip { plan, traveler, to, next: 0, stage: Stage::Requested { frames: 0 } });
         Ok(())
     }

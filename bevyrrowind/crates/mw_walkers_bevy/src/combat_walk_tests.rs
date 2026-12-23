@@ -2,13 +2,14 @@
 //! Alerted to walks to ring range of the last known position and stands facing it, pinned at tier 2; once the
 //! hostility is gone it walks back to its post and its routine resumes; a Searching target is searched (the search
 //! layer runs the Search method), and a hostility forgotten after `ai.combat.forget_s` ends the fight while the
-//! search plays out to its ttl.
+//! search plays out to its ttl. A walker with a flight (`AI37`) runs to a far place, then walks home.
 
 use bevy_app::App;
 use sf_ai::{AwarenessBand, CombatMethod, HostileReason, Pin};
-use sf_ai_bevy::{AiCombat, AiCombatConfig, AiConcernPlugin, AiHostilities, AiPerceptClock, AiPin};
+use sf_ai_bevy::{AiActor, AiFleeRequest, AiFlight, AiCombat, AiCombatConfig, AiConcernPlugin, AiHostilities, AiPerceptClock, AiPin};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
+use sf_nav_bevy::NavCorridor;
 
 use super::drive_tests::{Floor, home, wrap};
 use super::search_tests::{HZ, TARGET, app as search_app, clear, lkp, planar, raise, spawn_stationary_at};
@@ -91,4 +92,121 @@ fn a_searching_target_is_searched_and_a_forgotten_one_ends_the_fight() {
     let world = app.world();
     assert!(world.resource::<AiHostilities>().get(ActorKey(GUARD)).is_none());
     assert!(world.get::<AiCombat>(e).is_none() && world.get::<AiPin>(e).is_none());
+}
+
+#[test]
+fn a_walker_struck_by_the_player_runs_and_walks_home_after() {
+    let mut app = app();
+    let e = spawn_stationary_at(&mut app, home(), 0.0, GUARD);
+    // Not on watch: a townsperson.
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiWatchful>();
+    run(&mut app, 1);
+    // A 40 m room: ten meters are far enough here.
+    let mut cfg = app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>();
+    (cfg.enabled, cfg.flee_m, cfg.rally_m, cfg.rally_s) = (true, 10.0, 8.0, 2.0);
+    // What a hit does to a timid person (`sf_ai_bevy::flight` tests): it knows who, and asks to flee.
+    raise(&mut app, e, AwarenessBand::Alerted);
+    let actor = app.world().get::<AiActor>(e).unwrap().0;
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET), at: None });
+    let (mut farthest, mut fastest, mut searched) = (0.0_f32, 0.0_f32, false);
+    for _ in 0..30 * HZ {
+        app.update();
+        let w = app.world();
+        let loco = &w.get::<Mover>(e).unwrap().loco;
+        if w.get::<Reaction>(e).unwrap().phase() == Phase::Flee {
+            farthest = farthest.max(planar(loco.position, lkp()));
+            fastest = fastest.max(loco.motion.velocity.with_y(0.0).length());
+        }
+        searched |= w.get::<Searcher>(e).unwrap().is_searching();
+        assert!(w.get::<AiCombat>(e).is_none());
+    }
+    let w = app.world();
+    let r = w.get::<Reaction>(e).unwrap();
+    println!("AI37 walker: {farthest:.1} m from the threat, up to {fastest:.1} m/s, {:?}", r.stats);
+    assert!(farthest > 9.0, "it got away: {farthest} m");
+    assert!(fastest > 1.5 * super::drive_tests::SPEED, "it ran: {fastest} m/s");
+    assert!(!searched, "nobody searches for the one they ran from");
+    assert_eq!((r.phase(), r.stats.flights, r.stats.returned), (Phase::Routine, 1, 1), "{:?}", r.stats);
+    assert!(w.get::<AiFlight>(e).is_none() && w.get::<AiPin>(e).is_none());
+    assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home again");
+}
+
+/// A fighter whose weapon is no longer near becomes a walker again on the run (`walkers::attach` gives it a new
+/// [`Reaction`] and corridor, which know nothing of the flight): it still goes home, not to where it changed.
+#[test]
+fn a_fighter_that_becomes_a_walker_on_the_run_still_goes_home() {
+    let mut app = app();
+    let e = spawn_stationary_at(&mut app, home(), 0.0, GUARD);
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiWatchful>();
+    run(&mut app, 1);
+    let mut cfg = app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>();
+    (cfg.enabled, cfg.flee_m, cfg.rally_m, cfg.rally_s) = (true, 10.0, 8.0, 2.0);
+    raise(&mut app, e, AwarenessBand::Alerted);
+    let actor = app.world().get::<AiActor>(e).unwrap().0;
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor, from: Some(TARGET), at: None });
+    run(&mut app, 2);
+    let changed_at = app.world().get::<Mover>(e).unwrap().loco.position;
+    assert!(planar(changed_at, home()) > 1.0, "on the run");
+    assert!(app.world().get::<AiFlight>(e).is_some_and(|f| !f.over));
+    let old = app.world().get::<NavCorridor>(e).unwrap();
+    let nav = NavCorridor::new(actor, old.class, old.worldspace.clone(), super::drive_tests::SPEED).with_filter(old.filter.clone());
+    app.world_mut().entity_mut(e).insert((nav, Reaction::new(super::drive_tests::SPEED)));
+    run(&mut app, 30);
+    let w = app.world();
+    let r = w.get::<Reaction>(e).unwrap();
+    assert_eq!((r.phase(), r.stats.flights, r.stats.returned), (Phase::Routine, 1, 1), "{:?}", r.stats);
+    assert!(w.get::<AiFlight>(e).is_none());
+    assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home, not where it became a walker");
+}
+
+/// A walker on the run from [`TARGET`], one second in.
+fn on_the_run(app: &mut App) -> bevy_ecs::entity::Entity {
+    let e = spawn_stationary_at(app, home(), 0.0, GUARD);
+    app.world_mut().entity_mut(e).remove::<sf_ai_bevy::AiWatchful>();
+    run(app, 1);
+    let mut cfg = app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>();
+    (cfg.enabled, cfg.flee_m, cfg.rally_m, cfg.rally_s) = (true, 10.0, 8.0, 2.0);
+    raise(app, e, AwarenessBand::Alerted);
+    app.world_mut().write_message(AiFleeRequest { victim: e, actor: ActorKey(GUARD), from: Some(TARGET), at: None });
+    run(app, 1);
+    assert!(app.world().get::<AiFlight>(e).is_some_and(|f| !f.over) && app.world().get::<NavCorridor>(e).unwrap().goal.is_some(), "on the run");
+    e
+}
+
+/// What a flight put on a walker is gone: the flight, its pin, the way it walks and every path asked for.
+fn released(app: &App, e: bevy_ecs::entity::Entity) -> [bool; 4] {
+    let w = app.world();
+    let queries = w.resource::<sf_nav_bevy::NavQueries>();
+    [
+        w.get::<AiFlight>(e).is_none(),
+        w.get::<AiPin>(e).is_none(),
+        w.get::<NavCorridor>(e).is_none_or(|n| n.goal.is_none()),
+        queries.published().next().is_none(),
+    ]
+}
+
+#[test]
+fn a_walker_killed_on_the_run_keeps_nothing_of_its_flight() {
+    let mut app = app();
+    crate::flee_rating::add(&mut app);
+    let e = on_the_run(&mut app);
+    app.world_mut().entity_mut(e).insert(crate::physics::Dead);
+    run(&mut app, 1);
+    assert_eq!(released(&app, e), [true; 4], "flight, pin, corridor goal, replies");
+}
+
+/// The switch goes off in the middle of a run: the walker stops running and goes home, as at the end of any flight.
+#[test]
+fn a_walker_whose_flight_is_switched_off_walks_home() {
+    let mut app = app();
+    let e = on_the_run(&mut app);
+    app.world_mut().resource_mut::<sf_ai_bevy::AiFlightConfig>().enabled = false;
+    run(&mut app, 1);
+    assert_eq!(app.world().get::<Reaction>(e).unwrap().phase(), Phase::Return);
+    assert!(app.world().get::<AiFlight>(e).is_none() && app.world().get::<AiPin>(e).is_none());
+    run(&mut app, 20);
+    let w = app.world();
+    assert_eq!(w.get::<Reaction>(e).unwrap().phase(), Phase::Routine);
+    assert_eq!(released(&app, e), [true; 4]);
+    assert!(planar(w.get::<Mover>(e).unwrap().loco.position, home()) <= 0.5, "home again");
 }

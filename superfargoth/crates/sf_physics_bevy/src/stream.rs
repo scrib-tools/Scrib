@@ -36,7 +36,7 @@ use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_controller::StaticShape;
 use sf_coords::{WorldPos, WorldTransform};
-use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, MeshShape, ShapeRef, SurfaceId};
+use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, MeshShape, PhysicsWorld, ShapeRef, SurfaceId};
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
 use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, RecordRef, ResetClass, Scheduler, WorldspaceId};
@@ -540,6 +540,15 @@ fn write_moved(overlay: &mut PlacementOverlay, placement: &Placement, key: &Key,
 /// Layers a moving item lands on when a save puts it at rest ([`persist_moved_items`]).
 const SAVE_REST_LAYERS: Layer = Layer::WORLD.union(Layer::PROP);
 
+/// Where body `id` lies once dropped straight down from `from` (`PhysicsWorld::rest_below_from`, down to the kill
+/// height): how a save puts down what is still in the air. `None`: nothing below.
+#[must_use]
+pub fn put_down(world: &PhysicsWorld, id: BodyId, from: WorldTransform) -> Option<WorldTransform> {
+    #[allow(clippy::cast_possible_truncation, reason = "a fall depth in meters")]
+    let depth = (from.pos.to_f64().y - world.kill_height()?).max(0.0) as f32;
+    world.rest_below_from(id, from, depth, SAVE_REST_LAYERS)
+}
+
 /// Saving (save.md "One path for unload and save"): writes every resident item that moved
 /// into `overlay` (a copy of the live one, for the snapshot), as its deactivation would,
 /// without removing anything, then puts the save **at rest** (world-reactions.md "Saved at
@@ -555,11 +564,7 @@ pub fn persist_moved_items(world: &World, overlay: &mut PlacementOverlay) {
         let Some(mut moved) = moved_item(world, key) else { continue };
         if !moved.motion.asleep {
             let w = physics.and_then(|p| p.worlds.get(&key.0));
-            let below = w.zip(s.placed.get(key)).and_then(|(w, &id)| {
-                #[allow(clippy::cast_possible_truncation, reason = "a fall depth in meters")]
-                let depth = (moved.pose.pos.to_f64().y - w.kill_height()?).max(0.0) as f32;
-                w.rest_below(id, depth, SAVE_REST_LAYERS)
-            });
+            let below = w.zip(s.placed.get(key)).and_then(|(w, &id)| put_down(w, id, moved.pose));
             moved.pose = below.unwrap_or(moved.pose);
             moved.motion = ItemMotion::DROPPED;
         }

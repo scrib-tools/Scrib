@@ -276,6 +276,22 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Reach: `mw_exterior_bevy` `level/known_tests.rs` with a made-up spell and target; the level's own ids (`fireball`, `vodunius nuccius`)
   only on an install (`real_install_the_ranges_spell_flies_and_its_target_lives`). Status: awaiting owner.
 
+### WR-1: Gear that breaks in a fight (BG-395)
+
+- `bevyrrowind scene level-gear-wear` (10:00, clear, camera `behind`; the scene turns `mw.rules.item_wear` on, it stays off in the game).
+- Built: hits wear your sword, blocked blows your shield, blows you take the piece of armour they meet. At 0 the piece comes off, a message
+  says so, it stays in the bag and cannot be put on again. You start in nearly worn-out iron: sword, tower shield, cuirass, helmet, boots.
+- Do: draw (F), hit the partner until the sword breaks; hold right mouse until the shield breaks; then let it hit you. Open the bag and try to
+  put a broken piece back on. Insert: the wear on / off. Gear that broke stays broken until the next launch.
+- Expect: the sword goes after about 5 hits, the shield after about 3 blocks. A blow meets one of eight places and only three wear armour, so
+  the armour takes longer. Nearly worn-out gear hits and protects like new. There is no smith: the repair is not in this scene.
+- Ask (yes/no): (1) Do you notice at once that a piece broke, and which one? (2) Does it leave your hand or body cleanly, and does the fight go
+  on without a hitch? (3) In the bag, is it clear why it cannot be put on? (4) With the wear off on the panel, does nothing break any more?
+- Reachable (headless, made-up records under the level's ids): `mw_exterior_bevy` `gear_wear_lab_tests` (level, panel, the scene's switch, the
+  gear on and in the hands, ordinary blows break all five, none goes on again); `mw_rpg_bevy` `wear_tests` (the message, the bag's refusal, the
+  switch off). `real_install_the_gear_goes_on_worn_out` needs an install and has not run yet.
+- Not seen by the builder: no window and no Morrowind data on that machine. Status: awaiting owner.
+
 ### CB-26: Bow, crossbow and throwing knives (C8b)
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera

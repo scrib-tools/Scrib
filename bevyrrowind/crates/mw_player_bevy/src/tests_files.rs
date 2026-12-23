@@ -18,7 +18,7 @@ fn vfs_with(mod_layer: MemSource) -> Vfs {
 
 #[test]
 fn without_a_mod_the_vfs_serves_the_shipped_files() {
-    let files = PlayerFiles::from_vfs(&vfs_with(MemSource::new("empty-mod"))).expect("the base files are there");
+    let files = PlayerFiles::from_vfs(&vfs_with(MemSource::new("empty-mod")));
     let shipped = PlayerFiles::from_base();
     assert_eq!((&files.sword_1h, &files.tactics, &files.rules), (&shipped.sword_1h, &shipped.tactics, &shipped.rules));
     assert!(!files.creature_sheet.is_empty(), "the creature template is served");
@@ -33,7 +33,7 @@ fn a_mod_layer_changes_one_attacks_field_and_the_compiled_sheet() {
     assert!(shipped.contains("stamina: 12.0"));
     let modded = shipped.replacen("stamina: 12.0", "stamina: 77.0", 1);
     let vfs = vfs_with(MemSource::new("made-up-mod").with(mw_combat::SWORD_1H_PATH, modded));
-    let files = PlayerFiles::from_vfs(&vfs).unwrap();
+    let files = PlayerFiles::from_vfs(&vfs);
     let hit_stamina = |text: &str| mw_combat::parse_sheet(text).unwrap().moves.values().flat_map(|m| m.hits.iter().map(|h| h.stamina)).collect::<Vec<_>>();
     let (base, layered) = (hit_stamina(shipped), hit_stamina(&files.sword_1h));
     assert_eq!(base.len(), layered.len());
@@ -50,7 +50,7 @@ fn a_mod_layer_changes_the_sword_tactics() {
     let line = shipped.lines().find(|l| l.trim_start().starts_with("skill:")).expect("a skill field");
     let modded = shipped.replacen(line, "    skill: 0.9,", 1);
     let vfs = vfs_with(MemSource::new("made-up-mod").with(mw_combat::SWORD_1H_TACTICS_PATH, modded));
-    let files = PlayerFiles::from_vfs(&vfs).unwrap();
+    let files = PlayerFiles::from_vfs(&vfs);
     let sheet = sf_combat::load(&files.sword_1h, &|_: &str| Some(1.0)).unwrap();
     let mut app = bevy_app::App::new();
     crate::combat::load_npc_tactics(&mut app, &sheet, mw_combat::SWORD_1H_TACTICS_PATH, &files.tactics);
@@ -66,5 +66,41 @@ fn a_mod_layer_changes_one_rule_of_the_rule_set() {
     let vfs = vfs_with(MemSource::new("made-up-mod").with(sf_action::BASE_RULES_PATH, modded));
     let slots_of = |files: &PlayerFiles| rules_with(files, &[], None).rules.get(RuleKey::of("loco")).unwrap().rule.slots.clone();
     assert_eq!(slots_of(&PlayerFiles::from_base()), ["loco.move"]);
-    assert_eq!(slots_of(&PlayerFiles::from_vfs(&vfs).unwrap()), ["loco.made_up"]);
+    assert_eq!(slots_of(&PlayerFiles::from_vfs(&vfs)), ["loco.made_up"]);
+}
+
+/// Each broken file falls back alone; the mod's good ones stay, and the rule set still builds.
+#[test]
+fn a_mods_broken_files_fall_back_one_by_one() {
+    let shipped = PlayerFiles::from_base();
+    let good = shipped.tactics.clone() + "\n// made up";
+    // Parses, but the set cannot be built from it.
+    let id = sf_action::SEAT_RULES.split("id: \"").nth(1).and_then(|t| t.split('"').next()).expect("a rule id");
+    let wrong_rule = sf_action::SEAT_RULES.replacen(&format!("id: \"{id}\""), "id: \"\"", 1);
+    assert_ne!(wrong_rule, *sf_action::SEAT_RULES);
+    let vfs = vfs_with(
+        MemSource::new("made-up-mod")
+            .with(sf_action::BASE_RULES_PATH, "(")
+            .with(sf_action::TRAVERSAL_RULES_PATH, vec![0xff_u8, 0xfe, 0x00])
+            .with(sf_action::SEAT_RULES_PATH, wrong_rule)
+            .with(mw_combat::SWORD_1H_PATH, "cut o")
+            .with(mw_combat::CREATURE_SHEET_PATH, "")
+            .with(mw_graphs::first_person::FIRST_PERSON_PATH, "(")
+            .with(mw_combat::weapon_classes::tactics_path("bow").as_str(), "(")
+            .with(mw_combat::SWORD_1H_TACTICS_PATH, good.clone()),
+    );
+    let files = PlayerFiles::from_vfs(&vfs);
+    assert_eq!(files.rules, shipped.rules);
+    assert_eq!((&files.sword_1h, &files.creature_sheet, &files.first_person), (&shipped.sword_1h, &shipped.creature_sheet, &shipped.first_person));
+    assert_eq!(files.tactics, good, "the mod's good file stays");
+    assert_eq!(files.class_tactics, shipped.class_tactics, "a weapon class's broken tactics fall back too");
+    assert!(rules_with(&files, &[], None).rules.get(RuleKey::of("loco")).is_some());
+}
+
+/// Files that never went through the check (a tool's own) do not stop the game either.
+#[test]
+fn rules_that_do_not_build_give_the_shipped_ones() {
+    let mut files = PlayerFiles::from_base();
+    files.rules[0] = "(".into();
+    assert!(rules_with(&files, &[], None).rules.get(RuleKey::of("loco")).is_some());
 }

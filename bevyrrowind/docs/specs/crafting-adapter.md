@@ -1,6 +1,6 @@
 # Crafting adapter: Morrowind alchemy, enchanting, soul gems, recharge and spellmaking on `sf_crafting`
 
-Status: spec written 2026-11-10; nothing built. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
+Status: spec written 2026-11-10; alchemy is built (rules A1, host and screen A2), off until the owner has seen it. Framework: [crafting.md](../../../superfargoth/docs/specs/crafting.md)
 (`CraftSession`, `CraftRules`, created records). Also [effects-adapter.md](effects-adapter.md) (`SourceDef`,
 `mw_effects::{effect_cost, spell_cost}`, `MwEffectGmst`), [services-adapter.md](services-adapter.md) (offers
 `mw.spellmaking` 0x08000 and `mw.enchanting` 0x10000 are `Custom` there and are filled here; `BarterTerms`,
@@ -47,8 +47,8 @@ value), APPA (type, quality), ALCH, ENCH (type, cost, charge, flags, effects), S
 
 ### Shared pieces
 
-**Effect cost methods** (`spellutil.cpp` 42-84). Extend `mw_effects::effect_cost` (only `GameSpell` today,
-`source.rs` 214) with `EffectCostMethod { GameSpell, PlayerSpell, GameEnchantment, GamePotion }`:
+**Effect cost methods** (`spellutil.cpp` 42-84). `mw_effects::effect_cost_by` takes an `EffectCostMethod`: `GameSpell`,
+`PlayerSpell` and `GameEnchantment` are built, `GamePotion` is not:
 
 ```text
 mag = hasMag ? (min,max) : (1,1);  clamp both to >= 1 for GameSpell and PlayerSpell only
@@ -70,6 +70,27 @@ charge unless Autocalc, then `round(total, GameEnchantment) x iMagicItemCharge{O
 `spellcreationdialog.cpp` 727); the NPC purse gets the same amount (`enchanting.cpp` 412-414; dialog 659-661).
 
 ### Alchemy (`mw.alchemy`)
+
+**As built (A1, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_crafting/src/alchemy.rs`,
+plain functions without `sf_crafting`: `shared_effects`, `fits`, `Tools::offer`, `apply_tools`, `factor`, `potion`,
+`brew_one`, `chance`, `most`, `revealed`, `potion_record`, `look_of`. The tool table and the reveal rule were read again
+and are as below. The shown chance is the true share of the 100 rolls (`floor(f) + 1`, 100 % from 99), not
+`clamp(f, 0, 100)`. An effect without an MGEF record or base cost is left out where OpenMW throws. The look comes from
+the potion's name, weight, value and effects; the list of looks is the caller's (content).
+
+**As built (A2, 2026-12-22; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/alchemy.rs`:
+Use on any tool in the bag writes `AlchemyOpen` (refused while an actor is hostile to the player), `AlchemyRequest` (`Fill`,
+`Clear`, `Name`, `Count`, `Brew`, `Close`) changes `AlchemySession`, `Brewer::plan` says what it would make, `AlchemyEvent` is the
+answer. Off (`alchemy.enabled`) until the owner has seen it; the bag's "Mix" verb names that switch (`VerbRow::needs`).
+Looks and sounds: `base/records/brewing.ron` (`mw.brewing`). Choices: nothing in common is refused, uses nothing up and is
+told before a missing name; the suggested name is the first effect the brewer can tell, else a neutral word, so it gives no
+hidden effect away; a typed name stays when the ingredients change. The rolls count the tries as well as the tick, because
+an open screen stops the tick. The session types of crafting.md (`CraftSession`, `CraftRules`) are deferred.
+The screen: `sf_ui_screens::craft_screen` (generic: items, places, result lines, name, amount, Make, Close) with the host
+`mw_rpg_bevy/src/alchemy_screen.rs`. Leaving it by any way ends the session. Choices: the list is by name and shows each
+ingredient's effects the player can tell; one that shares such an effect with a staged one is marked, one that shares an
+unknown effect is not (it would give it away); Brew cannot be pressed while something is missing, the line beside it says
+what; the tools are not shown. Test scene `level-alchemy` (check AL-1).
 
 Layout: 4 ingredient slots (a second ingredient of one record is rejected, `alchemy.cpp` 469-471), 4 tool slots by type
 MortarPestle 0, Alembic 1, Calcinator 2, Retort 3 (`loadappa.hpp` 28-34; only Mortar required, `getReadyStatus` 528-543),
@@ -121,6 +142,33 @@ flags and effects (239-281; content records skipped, 256). OpenMW picks one of s
 Eating an ingredient is effects-adapter "Potion use" (`spellutil.cpp` 176-223, skill `UseIngredient`).
 
 ### Spellmaking (`mw.spellmaking`)
+
+**As built (A3 rules, 2026-12-23; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_crafting/src/spellmaking.rs`,
+plain functions without `sf_crafting`; the draft is a list of `tes3` effects: `known_effects`, `add_effect`, `next_range`,
+`asked`, `change`, `spell_cost`, `price_base`, `refusal`, `spell_record`. The cost per effect is
+`mw_effects::effect_cost_by(EffectCostMethod::PlayerSpell, ..)`. Choices: a new entry has the first range its effect allows
+of self, touch and target; an effect no range allows is not offered; an effect that takes a skill or an attribute may be in
+a spell more than once, also with the same one (as OpenMW), any other once (`sOnetypeEffectMessage`); the ninth effect is
+refused (`sNotifyMessage28`); raising the lowest magnitude raises the highest, which stops at the lowest; a name of blanks
+only is no name. No game code uses it yet.
+
+**As built (made spells are real, 2026-12-23).** A SPEL record made with `created::get_or_create` is an effect source under its
+`save:` id at once: learned with `EffectOp::Learn`, readied and cast as any other, named in the HUD and the magic window, there
+after save and load, gone in a game without it (`mw_rpg_bevy/src/effects.rs` `show_made_spells`). Made by a spellmaker, below.
+
+**As built (A3 host, 2026-12-23; decided by the agents, owner to confirm).** `bevyrrowind/crates/mw_rpg_bevy/src/dialogue/spellmaking.rs`,
+off (`spellmaking.enabled`): the button is only there while it is on (enchanting's is hidden until it exists). The session is a part
+of `Rpg`, so it ends as the open lists do (goodbye, walking away, a load, a new game), and in a fight. `SpellmakingRequest` in,
+`SpellmakingEvent` out; `model` fills `sf_ui_screens::ComposeScreenModel`, `asks` turns a `ComposeIntent` into a request. The
+screen is below. Choices: the name starts as the first effect's; cost and chance are the magic window's own (`magic_window::shown`), so
+the cost is the one the player's skill lowers and no chance is shown while casts never fail; a spell nothing would come of is
+refused, as a seller's list does; a known spell is refused after the record is found and before the gold; the sound is
+`mw.brewing` `spell`.
+
+**As built (A3 screen, 2026-12-23; decided by the agents, owner to confirm).** `dialogue/spellmaking_screen.rs` over the
+generic `sf_ui_screens::compose_screen`. The open effect's values stand under its line, not in a second window as in OpenMW;
+adding an effect opens them, Back or Done closes them. The world goes on, as in the conversation under it (OpenMW pauses).
+Buying closes the screen, back to the conversation.
 
 NPC service (0x08000). `EditorLimits { max_entries 8 (dialog 885), distinct_effects, magnitude 1..100, duration 1..1440,
 area 0..50 }` (slider ranges 100/100/1440/51 in `files/data/mygui/openmw_edit_effect.layout` 41, 53, 77, 100).
@@ -222,11 +270,11 @@ skill use Enchant.Recharge always (87); gem always consumed (88); Azura re-added
 
 | GMST | Use | Expected |
 |---|---|---|
-| `iAlchemyMod`, `fPotionStrengthMult` | potion value / `GamePotion` mult, strength | 2, 0.5 (U) |
-| `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (U) |
-| `fWortChanceValue` | reveal step | 15 (U) |
+| `iAlchemyMod`, `fPotionStrengthMult` | potion value / `GamePotion` mult, strength | 2, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
+| `fPotionT1MagMult`, `fPotionT1DurMult` | magnitude, duration divisors | 1.5, 0.5 (`defaultgmsts.cpp`, ca5e2576) |
+| `fWortChanceValue` | reveal step | 15 (`defaultgmsts.cpp`, ca5e2576) |
 | `fEffectCostMult` | effect cost (in `MwEffectGmst`) | 0.5 |
-| `fSpellMakingValueMult` | spellmaking price | 3 (U) |
+| `fSpellMakingValueMult` | spellmaking price | 7 (`defaultgmsts.cpp` 1812, ca5e2576) |
 | `fEnchantmentMult`, `fEnchantmentChanceMult`, `fEnchantmentConstantChanceMult`, `fEnchantmentConstantDurationMult` | capacity, chance, constant chance, constant duration | U (0.1 or 10? / ~3 / ~0.5 / ~100) |
 | `fEnchantmentValueMult` | NPC fee | U |
 | `iSoulAmountForConstantEffect`, `fSoulgemMult` | Constant threshold, gem capacity | U (~400, ~0.4) |

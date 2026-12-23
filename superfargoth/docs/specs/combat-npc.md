@@ -49,7 +49,7 @@ Doom 2016's attack tokens [V GDC]. **View-independent**: no term reads the targe
   robbed. A counter (C6c) adds `w_counter`.
 - **Hold and release**: held through the attack; released at **recovery start** (first tick after the move's last hit
   window) unless a chain continuation is already committed, capped at `max_chain` moves per hold (Doom releases at attack
-  end; ER strings are one hold). Also released on: a `Medium`+ reaction or poise break, death, `PhysicsTakeover`, target
+  end; ER strings are one hold). Also released on: a `Medium`+ reaction or poise break, death, `PhysicsTakeover`, a crossing over a link, target
   lost or dead (pool dropped), no attack started within `grant_timeout_s`, held past `hold_max_s`. After a release the fighter
   waits `cooldown_s` before requesting the same pool (rotation, Arkham/AC queue shape).
 - **Non-holders**: `decide` returns `Wait { ring_m }` with `ring_m = own reach_max + ring_margin_m`; AI15/AI36 put the
@@ -75,7 +75,9 @@ ER-style selection [M] with Veloren's gate fields (C-R1 §4): filter by legality
   the strike volume touches a body inside the hit windows, socket track; points behind or beside do not count, BG-422),
   `arc_deg` (twice the smaller side it covers around straight ahead, plus `Turn` rate × startup). At pick time:
   `reach_max = sweep_m + travel_m + target hurt radius`, `reach_min` = the row's override or 0; legal when `reach_min ≤ d ≤
-  reach_max` and `|bearing| ≤ arc_deg / 2`.
+  reach_max`, `|bearing| ≤ arc_deg / 2` and `-.pick.height_reach_m ≤ height_m ≤ max(.pick.height_reach_m, rise_m)` (feet to
+  feet: a target on a ledge overhead is near seen from above and out of reach; the fighter closes in). `rise_m`: the highest
+  feet the blade still touches at half its reach (`blade_rise`); no measured blade: the top of the fighter's own body.
   As built (BG-454): a blade's reach comes from the held weapon and the target's limbs at run time (`blade_reach`), not from the table.
 - **Legality**: startable now (an opener from `Loco`, or a chain `from` the running move inside its `Accept` window), off
   cooldown, `rules.can_start` true, row gates pass, token held or kind `None`, phase gate (boss phases).
@@ -191,7 +193,7 @@ All Guess unless noted; difficulty rows scale the Normal values.
   `.tokens.w_wait` (0-2, 0.5), `.tokens.w_counter` (0-2, 0.5), `.tokens.wait_cap_s` (s, 1-10, 4), `.ring_margin_m` (m,
   0.5-4, 1.5).
 - Picker: `.pick.memory_len` (moves, 0-4, 3; capacity 4), `.pick.repeat_mult` (0-1, 0.5), `.pick.punish_mult` (1-5, 3),
-  `.pick.punish_slow_mult` (0-1, 0.25), `.pick.habit_decay_s` (s, 2-30, 10).
+  `.pick.punish_slow_mult` (0-1, 0.25), `.pick.habit_decay_s` (s, 2-30, 10), `.pick.height_reach_m` (m, 0.3-4, 1.2, Guess).
 - Reactions: `.react.delay_floor_s` (s, 0.2-0.5, 0.2; Reference research §2 human reaction), `.react.delay_max_s` (s,
   0.2-0.5, 0.45; ≤ trace capacity), `.react.parry_jitter_max_s` / `_min_s` (s, 0-0.2, 0.08 / 0.02), `.skill.default` (0-1, 0.5).
 - Aim: `.aim.base_deg` (deg, 0-15, 6), `.aim.per_mps_deg` (deg per m/s, 0-5, 1.5; Reference Doom shape), `.aim.max_deg`
