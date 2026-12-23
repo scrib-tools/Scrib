@@ -862,7 +862,7 @@ fn a_load_saved_while_knocked_down_gets_up_and_walks() {
         .insert_resource(RestoreBody(Some(saved)))
         .add_message::<TravelArrived>()
         .add_systems(Update, arrive);
-    let to = sf_world::Location::new(mw_world::ids::exterior(), feet.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
+    let to = Location::new(mw_world::ids::exterior(), feet.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
     s.app.world_mut().write_message(TravelArrived { traveler: s.cam, to, rotation: Quat::IDENTITY, reload: true });
     s.app.update();
     assert_eq!(s.mov_of(s.player), down, "the saved down move restored");
@@ -897,7 +897,7 @@ fn a_door_never_takes_a_saved_body_left_over_from_a_load() {
         .insert_resource(RestoreBody(Some(saved)))
         .add_message::<TravelArrived>()
         .add_systems(Update, arrive);
-    let to = sf_world::Location::new(mw_world::ids::exterior(), behind.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
+    let to = Location::new(mw_world::ids::exterior(), behind.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
     s.app.world_mut().write_message(TravelArrived { traveler: s.cam, to, rotation: Quat::IDENTITY, reload: false });
     s.app.update();
     let feet = s.app.world().get::<ActionBody>(s.player).unwrap().loco.position;

@@ -279,6 +279,16 @@ fn a_record_that_does_not_parse_is_left_out_alone() {
     assert!(damage[0].starts_with(&format!("ZZZZ record at byte {at} left out: ")), "{damage:?}");
 }
 
+#[test]
+fn a_file_full_of_broken_records_is_named_in_a_few_lines() {
+    let mut file = bytes(vec![header(FileType::Esp, &[]), stat("zz_a", "a.nif")]);
+    file.extend(vec![0; 16 * 1000]); // a thousand empty records without a tag
+    let (plugin, damage) = read_plugin(&file);
+    assert_eq!(ids(&plugin)[1..], ["zz_a"]);
+    assert_eq!(damage.len(), DAMAGE_LINES + 1, "{damage:?}");
+    assert_eq!(damage[DAMAGE_LINES], format!("and {} more records left out", 1000 - DAMAGE_LINES));
+}
+
 /// The lines of a topic that is lost must not join the topic before it.
 #[test]
 fn a_lost_topic_takes_its_lines_with_it() {

@@ -45,6 +45,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Bevy glue**: `sf_controller_bevy/src/lib.rs:1-40` (`Drive`, `Step`, then `Feed` in `AnimSystems::Probe`: velocity,
   moved delta, turn rate into each `Animator`). `ControllerSettings` `:259` (`moving_speed`, `run_speed`,
   `foot_probes`).
+- **Arrivals** (door, trip, load, first spawn): `mw_player_bevy/src/lib.rs` `await_ground` holds the body until the collision is in, then puts it on
+  the ground. Nothing below at all: the nearest ground in sight within 32 m (`near_ground`), else once back to where the player last stood
+  (`ArrivalSpot`), else any ground near (BG-33). Falls into the void come back through the same path (`guard_fall`).
 - **Player feel**: `bevyrrowind/crates/mw_player_bevy/src/feel.rs:15-33` (accel half-life 0.07 s, brake 0.05 s,
   turn 720/1080/480/540 deg/s walk/run/sprint/sneak, gravity 18). `avatar.rs:213-289` feeds the graph (parameters,
   drive, foot probes) from the **drawn** root; velocity is a finite difference of the drawn root (`:230-252`,
