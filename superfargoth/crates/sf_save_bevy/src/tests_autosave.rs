@@ -44,6 +44,8 @@ fn without_a_running_game_no_autosave_comes_up_or_waits() {
     let dir = tempfile::tempdir().unwrap();
     let (mut a, _) = new_game(dir.path());
     a.insert_resource(Time::<Virtual>::default());
+    // The tunable's own value is bound in the first frame.
+    a.update();
     a.world_mut().resource_mut::<Autosave>().interval = Some(Duration::from_secs(10));
     // One pending from play, as the game ends.
     a.world_mut().resource_mut::<SaveGate>().refuse("the player is dead");
