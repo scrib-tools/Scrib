@@ -9668,6 +9668,8 @@ dependencies = [
  "sf_physics",
  "sf_ragdoll",
  "sf_terrain_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
  "sf_world_bevy",

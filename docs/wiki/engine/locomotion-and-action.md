@@ -18,7 +18,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   serde with integer clocks and no singleton player (`state.rs`), so it is net-ready.
   A warped traversal moves without collision: one stopped halfway (a blow, a knockdown) is put at the nearest clear
   place between its two ends (`sf_controller/src/clear.rs`, called in `sf_action_bevy` `move_bodies`), and a body
-  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`). Any body, the player too.
+  falling with an edge under a part of it slides off (`sf_controller/src/mover.rs` `slide_off`; live switch `move.edge_slide.enabled`). Any body, the player too.
   The walk button (`PlayerAction::Walk`, `sf_action_bevy/src/input.rs`; Caps Lock in `mw_controls_bevy`) caps the sampled stick just under
   `run_threshold`, so keys walk as a light analog stick does; sprint and sneak keep their gait.
   The resting intent (stick at rest, or a move that does not steer) has zero velocity and keeps the stance's gait:

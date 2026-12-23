@@ -44,6 +44,9 @@ sf_ragdoll = { workspace = true, optional = true }
 # Counters (`physics/...`) when the app runs `SfDiagPlugin`.
 sf_diag_bevy.workspace = true
 sf_physics.workspace = true
+# The live switches of `body_block`.
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 # `TerrainHeightsMap`: the heights terrain chunks are built from.
 sf_terrain_bevy.workspace = true
 sf_world.workspace = true
