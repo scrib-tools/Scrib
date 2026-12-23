@@ -24,7 +24,7 @@ use sf_tunables_bevy::{SetBy, Tunables};
 use sf_ids::{GameClock, GameInstant};
 use sf_world::{Delta, IndexedPlacement, Partition, PlaceKind, PlacementClass, PlacementId, ResetClass};
 use sf_world_bevy::{ActivateCx, OverlayReset, PlacementSpawner, WorldOverlay};
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, Filter, FilterType, MiscItem, Script, Static};
+use tes3::esp::{Cell, Container, ContainerFlags, DialogueInfo, Filter, FilterType, MiscItem, Reference, Script, Static};
 
 use crate::breakable::{BreakCounts, BreakablesTable, DEV_BREAK_KEY, NamedByContent, dev_break, is_named, named_tokens};
 use crate::index::FurnitureHook;
@@ -55,6 +55,7 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     db.register::<MiscItem>("MISC").unwrap();
     db.register::<Static>("STAT").unwrap();
     db.register::<Script>("SCPT").unwrap();
+    db.register::<Cell>("CELL").unwrap();
     db.register::<DialogueInfo>("INFO").unwrap();
     let src = db.add_source("test", &[]);
     // Ids as the game names them: the class comes from the model (BG-42).
@@ -90,9 +91,13 @@ fn table_lists_breakables_and_refuses_scripted_ones() {
     // What a broken box never destroys: named by a script, or asked for by a dialogue line.
     let filters = vec![Filter { filter_type: FilterType::Item, id: "Lost_Letter".into(), ..Default::default() }];
     db.define(src, id("asks"), DialogueInfo { id: "asks".into(), filters, ..Default::default() }).unwrap();
+    // Or the key of some lock.
+    let mut vault = Cell::default();
+    vault.references.insert((0, 1), Reference { key: Some("Vault_Key".into()), ..Default::default() });
+    db.define(src, id("vault"), vault).unwrap();
     let mut named = bevy_ecs::prelude::World::new();
     named.insert_resource(NamedByContent::of(&db, named_tokens(&db)));
-    assert_eq!(["lost_letter", "crate_named", "crate_tidy_01"].map(|i| is_named(&named, &id(i))), [true, true, false]);
+    assert_eq!(["lost_letter", "crate_named", "vault_key", "crate_tidy_01"].map(|i| is_named(&named, &id(i))), [true, true, true, false]);
     assert!(!is_named(&bevy_ecs::prelude::World::new(), &id("lost_letter")));
     let (table, counts) = BreakablesTable::build(&db, &named_tokens(&db));
     let listed: BTreeMap<&str, Breakable> = table.0.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();

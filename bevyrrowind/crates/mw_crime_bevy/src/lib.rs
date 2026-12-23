@@ -20,6 +20,7 @@
 //!   valued per piece from its record (`mw_rpg::trade_item`), Morrowind's gold as currency.
 //! - **Breaks** ([`forward_breaks`]): `mw_rpg_bevy`'s [`Broke`] becomes the host's `ObjectBroken`, worth the object and the
 //!   pieces lost in it (valued as a take): vandalism when it was someone's. A record without a value (a crate) counts nothing.
+//!   Nothing a player breaks while somebody fights them counts: a swing in defence meets the cups on the table too.
 //! - **Spilled things** ([`pass_on`]): what came out of a broken container ([`CameOut`]) gets its owner as its own object law, saved
 //!   in the host's overlay, so taking it is a theft as from the container.
 //! - **Barter** ([`publish_vet`]): [`MwStolenVet`], a snapshot of the stolen ledgers and rules, goes
@@ -78,7 +79,9 @@ use sf_crime_bevy::{
     take_verdict,
 };
 use sf_ids::PlayerId;
-use sf_interaction::{TagId, VERB_OPEN};
+use sf_ai::PerceptTarget;
+use sf_ai_bevy::AiHostilities;
+use sf_interaction::{TagId, UserKey, VERB_OPEN};
 use sf_interaction_bevy::ActivationSystems;
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_rpg::service::{DealVeto, TradeLine};
@@ -285,7 +288,7 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         FixedUpdate,
         (
             (witness::mark_people, witness::silence_dead),
-            witness::file_violence.run_if(resource_exists::<sf_ai_bevy::AiHostilities>),
+            witness::file_violence.run_if(resource_exists::<AiHostilities>),
         )
             .chain()
             .before(CrimeHostSystems::Assess)
@@ -296,7 +299,7 @@ pub fn add_witnesses<G: sf_controller::GroundProbe + Resource>(app: &mut App) {
         witness::assess_offences::<G>
             .in_set(CrimeHostSystems::Assess)
             .run_if(sf_crime_bevy::witnesses_on)
-            .run_if(resource_exists::<sf_ai_bevy::AiHostilities>)
+            .run_if(resource_exists::<AiHostilities>)
             .run_if(resource_exists::<sf_ai_bevy::AiPerceptClock>),
     )
     .add_systems(FixedUpdate, witness::tell_bounty.after(CrimeHostSystems::Reports));
@@ -423,8 +426,17 @@ fn piece_value(db: &RecordDb, item: &RecordId) -> (i32, bool) {
 
 /// [`Broke`] into the host's `ObjectBroken` (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn forward_breaks(mut broken: MessageReader<Broke>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ObjectBroken>) {
-    for b in broken.read() {
+pub fn forward_breaks(
+    mut broken: MessageReader<Broke>,
+    records: Res<MwCrimeRecords>,
+    hostilities: Option<Res<AiHostilities>>,
+    mut out: MessageWriter<ObjectBroken>,
+) {
+    let fought = |by: UserKey| {
+        let UserKey::Player(key) = by else { return false };
+        hostilities.as_ref().is_some_and(|h| h.iter().any(|(_, foes)| foes.get(PerceptTarget::Player(key)).is_some()))
+    };
+    for b in broken.read().filter(|b| !fought(b.culprit)) {
         let worth = |(item, n): &(RecordId, u32)| piece_value(&records.0, item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
         let value = b.lost.iter().map(worth).fold(0, i32::saturating_add);
         out.write(ObjectBroken { object: b.placement, culprit: b.culprit, value });

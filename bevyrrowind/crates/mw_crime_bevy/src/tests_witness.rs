@@ -178,9 +178,11 @@ fn breaking_somebodys_box_before_a_guard_is_one_vandalism_and_nobodys_is_none() 
         let overlay = &app.world().resource::<sf_world_bevy::WorldOverlay>().0;
         overlay.write().unwrap().spawn(mw_world::ids::exterior(), placement)
     };
-    let (theirs, nobodys) = (place(), place());
+    let (theirs, in_a_fight, nobodys) = (place(), place(), place());
     let law = sf_crime::ObjectLaw { ownership: sf_crime::Ownership { owner: Owner::Actor(ActorKey(77)), lifted_by: None }, ..Default::default() };
-    app.world_mut().resource_mut::<ObjectLaws>().insert_base(theirs, law);
+    for owned in [theirs, in_a_fight] {
+        app.world_mut().resource_mut::<ObjectLaws>().insert_base(owned, law.clone());
+    }
     run(&mut app, 2);
 
     let smash = |app: &mut App, placement, culprit| {
@@ -207,6 +209,13 @@ fn breaking_somebodys_box_before_a_guard_is_one_vandalism_and_nobodys_is_none() 
     assert_eq!(filed, &[MwOffence::Vandalism.id()]);
     // Nine of the ten jars were smashed with it: 9 x 5.
     assert_eq!(committed, &[(MwOffence::Vandalism.id().to_owned(), 45)]);
+    // Broken while somebody fights them: no crime of its own.
+    let cfg = app.world().resource::<AiCombatConfig>().0;
+    let foe = PerceptTarget::Player(PlayerKey(1));
+    let now = app.world().resource::<AiPerceptClock>().clock();
+    let _ = app.world_mut().resource_mut::<AiHostilities>().entry(ActorKey(30)).add(foe, HostileReason::Rating, now, &cfg);
+    smash(&mut app, in_a_fight, me);
+    assert_eq!(app.world().resource::<Seen>().filed.len(), 1, "in a fight");
 }
 
 /// The whole way from the take to the words: somebody's goods taken in front of a townsperson, the assessment, the cue, and

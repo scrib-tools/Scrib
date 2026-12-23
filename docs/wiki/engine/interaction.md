@@ -114,7 +114,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   line's item condition or its own script name (`mw_interaction_bevy` `is_named`), records made in play and stacks with a property of
   their own lose no piece and get no reset stamp; only condition wears. Money found in there stays ordinary loot.
   **Told**: `Broke` (culprit, what is gone for good) once per break somebody did; `mw_crime_bevy` `forward_breaks` values it,
-  `sf_crime_bevy` `file_broken` files one vandalism if a player broke what was someone's.
+  `sf_crime_bevy` `file_broken` files one vandalism if a player broke what was someone's. Not while somebody fights that player (decided by the agents, owner to confirm).
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
 - **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's

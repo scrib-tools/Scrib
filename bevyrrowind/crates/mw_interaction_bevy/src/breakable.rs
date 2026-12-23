@@ -40,7 +40,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_world::{PlacementId, ResetClass};
 use sf_world_bevy::{OverlayReset, WorldOverlay};
 use smallvec::SmallVec;
-use tes3::esp::{Container, ContainerFlags, DialogueInfo, FilterType, MiscItem, Script, Static};
+use tes3::esp::{Cell, Container, ContainerFlags, DialogueInfo, FilterType, MiscItem, Script, Static};
 
 use crate::input::PLAYER_USER;
 
@@ -99,8 +99,8 @@ pub fn named_tokens(db: &RecordDb) -> BTreeSet<String> {
     tokens
 }
 
-/// The ids the content's scripts and dialogue know by name: [`named_tokens`], and what a dialogue line asks the player to
-/// carry. A broken container never destroys such an item (`mw_rpg_bevy` `breakable.rs` "Kept").
+/// The ids the content's scripts and dialogue know by name: [`named_tokens`], what a dialogue line asks the player to
+/// carry, and the keys of its locks. A broken container never destroys such an item (`mw_rpg_bevy` `breakable.rs` "Kept").
 #[derive(Resource, Clone, Debug, Default)]
 pub struct NamedByContent(pub Arc<BTreeSet<String>>);
 
@@ -109,6 +109,8 @@ impl NamedByContent {
         for (_, info) in db.iter::<DialogueInfo>() {
             named.extend(info.filters.iter().filter(|f| f.filter_type == FilterType::Item).map(|f| f.id.trim().to_ascii_lowercase()));
         }
+        let refs = db.iter::<Cell>().flat_map(|(_, cell)| cell.references.values());
+        named.extend(refs.filter_map(|r| r.key.as_deref()).map(|k| k.trim().to_ascii_lowercase()));
         Self(Arc::new(named))
     }
 }
