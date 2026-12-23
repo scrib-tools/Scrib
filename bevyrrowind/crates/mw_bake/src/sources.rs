@@ -83,12 +83,26 @@ impl AnimSources {
     /// [`SourcesManifest::from_vfs`]): the shipped one unless a mod or loose file replaces it. A file
     /// that does not parse is named in one line, and the one below it is used.
     pub fn local_from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
-        let path = sf_vfs::VfsPath::new(mw_graphs::sources::SOURCES_PATH).map_err(|e| e.to_string())?;
-        let (manifest, refused) = vfs.read_parsed(&path, SourcesManifest::parse);
+        let (sources, refused) = Self::read_vfs(vfs)?;
         for line in refused {
             eprintln!("animation sources: {line}");
         }
-        manifest.map_or_else(|| SourcesManifest::shipped().cloned(), Ok).map(Self::over_local)
+        Ok(sources)
+    }
+
+    /// [`Self::local_from_vfs`] for someone editing the manifest: a file that does not parse is the error, so a typo
+    /// never looks like a reload that worked.
+    pub fn edited_from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
+        let (sources, refused) = Self::read_vfs(vfs)?;
+        if refused.is_empty() { Ok(sources) } else { Err(refused.join("; ")) }
+    }
+
+    /// The best manifest `vfs` has, and a line per file above it that does not parse.
+    fn read_vfs(vfs: &sf_vfs::Vfs) -> Result<(Self, Vec<String>), String> {
+        let path = sf_vfs::VfsPath::new(mw_graphs::sources::SOURCES_PATH).map_err(|e| e.to_string())?;
+        let (manifest, refused) = vfs.read_parsed(&path, SourcesManifest::parse);
+        let manifest = manifest.map_or_else(|| SourcesManifest::shipped().cloned(), Ok)?;
+        Ok((Self::over_local(manifest), refused))
     }
 
     /// BG-178: refuses a bake that would silently drop the library clips the last bake used
@@ -315,6 +329,7 @@ mod tests {
         let good = sf_vfs::MemSource::new("zz good").with(path, below.to_ron());
         let vfs = sf_vfs::Vfs::builder().mount(good).mount(sf_vfs::MemSource::new("zz bad").with(path, "(slots: {")).build();
         assert_eq!(AnimSources::local_from_vfs(&vfs).unwrap().manifest, below);
+        assert!(AnimSources::edited_from_vfs(&vfs).is_err(), "the hot re-bake says so instead");
         let only_bad = sf_vfs::Vfs::builder().mount(sf_vfs::MemSource::new("zz bad").with(path, "(")).build();
         assert_eq!(&AnimSources::local_from_vfs(&only_bad).unwrap().manifest, SourcesManifest::builtin());
     }
