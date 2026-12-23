@@ -339,6 +339,9 @@ pub enum CombatEvent {
         /// The rules' push on the defender's body, N·s (`Outcome::push`).
         #[serde(default)]
         push: f32,
+        /// A shot's own note ([`crate::Shot::note`]); a blade has none.
+        #[serde(default)]
+        note: Option<TagId>,
         /// `Outcome::raw`: the blow before the defender's guard, armour and resistances.
         #[serde(default)]
         raw: f32,
@@ -937,6 +940,7 @@ struct Blow {
     /// The sheet's hit feel class and hit-stop ease.
     feel: TagId,
     ease: f32,
+    note: Option<TagId>,
     /// A blade: the attacker freezes with its victim and spends the `(row, defender)` pair.
     blade: bool,
 }
@@ -961,6 +965,7 @@ impl Blow {
             direction: planar(c.direction),
             feel: s.feel,
             ease: s.ease,
+            note: s.note,
             blade: false,
         }
     }
@@ -1005,6 +1010,7 @@ fn resolve<R: CombatRules + ?Sized>(
         direction: planar(d.body.pos - a.body.pos),
         feel: sheet.map_or(crate::feel::MEDIUM, |s| s.feel),
         ease: sheet.map_or(0.0, |s| s.hit_stop.ease),
+        note: None,
         blade: true,
     };
     land(ctx, units, rules, &blow, stops, out);
@@ -1126,7 +1132,7 @@ fn land<R: CombatRules + ?Sized>(
     }
     let credit = p.credit;
     let (damage, buildup) = (Dealt::from_packet(&outcome.damage), Dealt::from_packet(&outcome.buildup));
-    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed });
+    out.events.push(CombatEvent::HitLanded { attacker: aid, defender: did, hit: p.hit, point: p.point, kind: p.row.kind, tier, side, guard, feel, credit, damage, buildup, region: contact.region, push: outcome.push, raw: outcome.raw, absorbed: outcome.absorbed, note: p.note });
     if killed {
         out.events.push(CombatEvent::Died { who: did, killer: credit });
     }

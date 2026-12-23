@@ -16,7 +16,7 @@ use mw_walkers_bevy::walkers::ActorSpace;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, TagId};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_character_bevy::Character;
-use sf_combat::projectile::{Launch, PROJECTILE_KIND, ProjectileSpec};
+use sf_combat::projectile::{Impacts, Launch, PROJECTILE_KIND, ProjectileSpec};
 use sf_combat_bevy::projectile::{LaunchProjectile, ProjectileTokens, Projectiles, SfProjectilePlugin};
 use sf_combat_bevy::{CastCue, CastMoment, CombatSystems};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery, SurfaceId, forward};
@@ -297,7 +297,7 @@ fn two_bolts_in_the_air_land_both() {
 #[test]
 fn another_launchers_flight_lands_no_spell() {
     let mut rig = Rig::ahead(TARGET_SPELL);
-    let spec = ProjectileSpec { radius: 0.1, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2 };
+    let spec = ProjectileSpec { radius: 0.1, speed: (0.0, 0.0), gravity_scale: 0.0, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2, impact: Impacts::default() };
     let token = rig.app.world_mut().resource_mut::<ProjectileTokens>().take();
     let from = at(Vec3::new(0.0, 1.0, 1.0));
     rig.app.world_mut().write_message(LaunchProjectile(Launch { token, owner: CharacterId(1), spec, from, vel: Vec3::Z * 30.0, burst_m: 0.0 }));

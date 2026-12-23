@@ -153,7 +153,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, start_calendar, trade_config};
+pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -1303,7 +1303,7 @@ impl Rpg {
             let store = crate::inventory::container_store(&mut self.state, &self.content.records, key, record, crate::inventory::player_level(sheets));
             return Some((Holder::Actor(key), store));
         }
-        Some((Holder::Actor(key), self.npc_store(key)))
+        Some((Holder::Actor(key), self.npc_store(key)?))
     }
 
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/

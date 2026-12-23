@@ -15,7 +15,7 @@
 //! - **People of the world** (only while they may shoot, [`CombatTuning::npcs_shoot`]): one the host gave nothing to hold fights with
 //!   what its record's own roll puts in its hand, the very roll its body is dressed from ([`RecordWeapon`]), and carries as many
 //!   pieces as that roll gave it. Both are rolled once ([`roll_packs`]), as it begins to fight or is promoted: a demotion gives no
-//!   arrow back, only a body spawned anew has its quiver full again.
+//!   arrow back, nor does a body spawned anew: its store knows what it shot (`mw_rpg_bevy::shot`).
 //! - **How far off it stops** ([`write_reach`]): one who shoots tells the AI the far edge of its band
 //!   (`combat.delivery.ranged.band_margin_m` inside it), a walker too, for there it becomes a fighter. A fighter's follows what it has in hand, not what it is about to take. Nobody else has a reach.
 //! - **Shots**: `mw_rpg_bevy::shot` reads [`Wielded`] and the quiver, writes the launcher and spends the piece.
@@ -45,7 +45,8 @@ use crate::dummy::Sparring;
 use crate::npc_fighters::{Dressed, NpcFighter};
 
 /// The ammunition a fighter carries for its launcher; for a thrown weapon, that weapon. Whoever makes the fighter fills it, a shot
-/// takes one. The player's is their inventory.
+/// takes one. The player's is their inventory; for somebody placed in the world this is the count of what its store holds, once it
+/// has one (`mw_rpg_bevy::shot`).
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Quiver {
     pub ammo: RecordId,

@@ -7,7 +7,7 @@ use sf_action::{ActionClass, CharacterId, Command};
 use sf_action_bevy::{ActionCharacter, ActionSystems, ActionTick};
 use sf_combat::HurtShape;
 use sf_combat::area::{LOS, LOS_LIFT_M, MAX_CANDIDATES};
-use sf_combat::projectile::{End, Launch, ProjectileSpec};
+use sf_combat::projectile::{End, Impacts, Launch, ProjectileSpec};
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery, SurfaceId};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
@@ -75,7 +75,7 @@ fn walker(app: &mut App, id: u64, feet: Vec3) -> Entity {
 
 /// Along `dir` from 1.2 m up, for up to a second, with a burst of `burst_m`; how it ended.
 fn shoot(app: &mut App, dir: Vec3, burst_m: f32) -> ProjectileEnded {
-    let spec = ProjectileSpec { radius: RADIUS, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2 };
+    let spec = ProjectileSpec { radius: RADIUS, speed: (SPEED, SPEED), gravity_scale: 0.0, drag: 0.0, life_s: 1.0, owner_grace_s: 0.2, impact: Impacts::default() };
     let from = WorldPos::ORIGIN.offset(Vec3::Y * 1.2);
     app.world_mut().write_message(LaunchProjectile(Launch { token: 1, owner: CASTER, spec, from, vel: dir.normalize() * SPEED, burst_m }));
     app.world_mut().resource_mut::<Ends>().0.clear();

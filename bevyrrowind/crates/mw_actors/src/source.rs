@@ -412,12 +412,24 @@ impl MwActors {
         }
     }
 
-    /// The held items of an `NPC_` that holds `items` equipped by hand
-    /// ([`held::equipped`]: the player), as `CharacterState::held` takes
-    /// them; `person`, else the record, gives the sex (the shield's part).
-    pub fn held_equipped(&self, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
-        let npc = self.db.get::<Npc>(id).ok_or_else(|| CharacterError::UnknownBase { kind: NPC_KIND.to_owned(), id: id.clone() })?;
-        Ok(self.held_items(&held::equipped(&self.items(), items), as_person(npc, person).npc_flags.contains(NpcFlags::FEMALE)))
+    /// The held items of an actor (`NPC_`, `CREA`, `LEVC`) that holds `items`
+    /// equipped by hand ([`held::equipped`]: the player, a fighter, a searched
+    /// body), as `CharacterState::held` takes them; `person`, else an NPC's
+    /// record, gives the sex (the shield's part).
+    pub fn held_equipped(&self, kind: &str, id: &RecordId, person: Option<&Person>, items: &[&str]) -> Result<Vec<HeldItem>, CharacterError> {
+        let unknown = || CharacterError::UnknownBase { kind: kind.to_owned(), id: id.clone() };
+        let female = if kind.eq_ignore_ascii_case(NPC_KIND) {
+            as_person(self.db.get::<Npc>(id).ok_or_else(unknown)?, person).npc_flags.contains(NpcFlags::FEMALE)
+        } else if kind.eq_ignore_ascii_case(CREATURE_KIND) {
+            self.db.get::<Creature>(id).ok_or_else(unknown)?;
+            false
+        } else if kind.eq_ignore_ascii_case(LEVELED_CREATURE_KIND) {
+            let (kind, id) = leveled_pick(&self.db, id).ok_or_else(unknown)?;
+            return self.held_equipped(kind, &id, person, items);
+        } else {
+            return Err(unknown());
+        };
+        Ok(self.held_items(&held::equipped(&self.items(), items), female))
     }
 
     /// A loadout as framework held items: models from the VFS (missing
