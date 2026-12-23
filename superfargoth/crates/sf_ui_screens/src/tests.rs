@@ -1524,6 +1524,39 @@ fn container_each_pane_scrolls_alone_and_hover_never_does() {
     assert!(parts.cell_of(ContainerSide::Player, screen.player.focus().unwrap()).is_some(), "in view again");
 }
 
+/// The rows just outside the pane stay bound, clipped. What the player does not see there, no button moves.
+#[test]
+fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
+    let (mut ui, root) = open_container_full(1000);
+    ui.tap(GamepadButton::RightTrigger);
+    let first = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().player.visible()[0];
+    // Rows scrolled past, and whether the first one is still seen.
+    for (rows, seen) in [(0.0, true), (0.3, true), (0.8, false), (1.0, false), (2.0, false), (5.0, false)] {
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().player.set_focus(Some(first));
+        ui.frames(3);
+        {
+            let mut screen = ui.world_mut().get_mut::<ContainerScreen>(root).unwrap();
+            let to = rows * screen.grids[1].cell_extent();
+            screen.grids[1].scroll_to(to);
+        }
+        ui.frames(3);
+        take_container(&mut ui);
+        assert_eq!(container(&ui, root).0.player.focus(), Some(first), "{rows} rows: the focus stays");
+        let cell = container(&ui, root).1.cell_of(ContainerSide::Player, first);
+        assert_eq!(ui.focus().is_some() && ui.focus() == cell, seen, "{rows} rows: what Confirm acts on");
+        ui.tap(GamepadButton::West);
+        let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
+        assert_eq!(acted, seen, "{rows} rows: how many");
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().count = None;
+        ui.frames(2);
+        if !seen {
+            ui.tap(GamepadButton::South);
+            assert!(take_container(&mut ui).is_empty(), "{rows} rows: Confirm");
+        }
+    }
+    assert!(container(&ui, root).1.cell_of(ContainerSide::Player, first).is_none(), "a released row's cells are nobody's");
+}
+
 /// What taking would steal is said in words and marked for the theme, and only while it holds.
 #[test]
 fn an_owned_container_says_so_and_offers_to_steal_all() {

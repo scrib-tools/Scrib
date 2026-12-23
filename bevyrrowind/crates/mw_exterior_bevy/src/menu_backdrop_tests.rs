@@ -9,7 +9,7 @@ use sf_vfs::MemSource;
 use sf_video_bevy::VideoPlugin;
 use sf_video_bevy::sf_video::{self, Frame, Plane, Pts, VideoError, VideoFormat, VideoInfo, VideoReader, VideoSource};
 
-use super::{BackdropMedia, MenuBackdrop, MenuBackdrops, ReadingVideo};
+use super::{BackdropMedia, MenuBackdrop, MenuBackdrops, ReadingVideo, live_rows};
 use crate::main_menu::MenuMovies;
 use crate::main_menu::tests::choose;
 use crate::main_menu::{MAIN_MENU, NEW_GAME};
@@ -323,4 +323,29 @@ fn the_shipped_list_takes_the_menu_video_of_the_ini() {
     };
     assert_eq!(paths(None), list("video/mw_menu.bik"));
     assert_eq!(paths(Some("my_menu.bik")), list("video/my_menu.bik"));
+}
+
+/// Records saved while no menu is there still count when it is back: the systems sleep in play, they miss nothing.
+#[test]
+fn a_candidate_saved_during_play_is_there_when_the_menu_is_back() {
+    let mut app = App::new();
+    app.insert_resource(MenuBackdrops::default()).add_systems(Update, live_rows.run_if(any_with_component::<MenuBackdrop>));
+    let rows = |app: &App| app.world().resource::<MenuBackdrops>().rows.len();
+    let menu = app.world_mut().spawn(MenuBackdrop::default()).id();
+    app.update();
+    app.world_mut().despawn(menu);
+    app.update();
+    let mut db = RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI kinds");
+    let source = db.add_source("mod", &[]);
+    let text = r#"[define(kind: "ui.backdrop", id: "night", value: (kind: Picture, path: "other/night.dds"))]"#;
+    assert!(sf_records::apply_record_file(&mut db, source, text, RecordFormat::Ron).expect("rows").errors.is_empty());
+    app.insert_resource(mw_boot_bevy::hot_reload::LiveRecords(Arc::new(db)));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(rows(&app), 0, "nothing runs in play");
+    app.world_mut().spawn(MenuBackdrop::default());
+    app.update();
+    assert_eq!(rows(&app), 1);
 }
