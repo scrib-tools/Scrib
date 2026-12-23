@@ -141,7 +141,7 @@ fn chair(app: &mut App) -> (Entity, BodyId) {
         class: sf_world::PlacementClass::Static,
         flags: sf_world::PlacementFlags::empty(),
     };
-    app.world_mut().resource_mut::<sf_interaction_bevy::Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, RecordId::new("chair"));
+    app.world_mut().resource_mut::<sf_interaction_bevy::Furniture>().list(&ws, bevy_math::IVec3::ZERO, placement, Some(RecordId::new("chair")));
     let pivot = app
         .world_mut()
         .spawn((sf_interaction_bevy::FurniturePivot { worldspace: ws, id: PlacementId(90), origin: WorldPos::ORIGIN }, Transform::default()))

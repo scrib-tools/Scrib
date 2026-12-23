@@ -901,7 +901,7 @@ pub(crate) fn link(
                 };
                 let held = match item {
                     Some((prop, _, base)) => Some(held_prop(prop, base, defs.as_deref(), table)),
-                    None => piece().map(|(prop, class)| class_prop(prop, Some(class), table)),
+                    None => piece().map(|(prop, class)| class_prop(prop, class, table)),
                 };
                 let asked = pending.map(|p| &p.0).filter(|id| {
                     let ours = held.as_ref().is_some_and(|h| table.get(id).is_some_and(|u| h.class.as_ref() == Some(&u.class)));
