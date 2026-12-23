@@ -432,8 +432,11 @@ fn step<R: CombatRules + Resource>(
     let begun: Vec<_> = units.iter().filter(|u| u.fight.swing.as_ref().is_some_and(|s| s.start == tick.0)).filter_map(|u| Begun::of(u, &units)).collect();
     drop(units);
     if data.trace {
-        let swings = out.trails.drain(..).filter_map(|trail| Some(TrailRecord { attacker: *ids.get(&trail.attacker)?, swing: *swings.get(&trail.attacker)?, anchor, trail }));
-        keep_trails(&mut data.trails, swings);
+        for t in out.trails.drain(..) {
+            let (Some(&attacker), Some(&swing)) = (ids.get(&t.attacker), swings.get(&t.attacker)) else { continue };
+            data.trails.retain(|r| r.attacker != attacker || r.swing == swing);
+            data.trails.push(TrailRecord { attacker, swing, anchor, trail: t });
+        }
     } else {
         data.trails.clear();
     }
@@ -493,14 +496,6 @@ fn step<R: CombatRules + Resource>(
         }
     }
     data.events = out.events;
-}
-
-/// Adds this tick's trails; an attacker's new swing drops the trails of their last one.
-fn keep_trails(kept: &mut Vec<TrailRecord>, new: impl Iterator<Item = TrailRecord>) {
-    for t in new {
-        kept.retain(|r| r.attacker != t.attacker || r.swing == t.swing);
-        kept.push(t);
-    }
 }
 
 /// A gate refusal this tick flashes the stamina bar.
