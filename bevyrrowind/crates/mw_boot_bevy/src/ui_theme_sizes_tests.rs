@@ -1,4 +1,4 @@
-//! Every stock screen under the shipped sheets: no text is cut at any text size a player can set (`sf_ui_screens::demo::sizes`), on a full HD
+//! Every stock screen under the shipped sheets: no text is cut at any text and interface size a player can set (`sf_ui_screens::demo::sizes`), on a full HD
 //! screen and on the smallest one. The screens hold the framework's made-up things; the sheets, the font and the theme records are the game's.
 
 use std::path::Path;
@@ -16,7 +16,7 @@ use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{places, shown_texts};
-use sf_ui_screens::demo::sizes::{self, Known, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
 use super::mod_tests::set;
@@ -69,6 +69,35 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
 ];
 
+/// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
+const RESIZED: &[KnownResized] = &[
+    ("carry", "sf-carry-facts", 150, 150, Everyday), // vh screen: its box is a share of the screen, the words are not
+    ("carry", "sf-carry-facts", 150, 150, Long), // vh screen: its box is a share of the screen, the words are not
+    ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
+    ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
+    ("journal", "sf-journal-block", 150, 150, Everyday), // the page is art of a fixed size
+    ("journal", "sf-journal-block", 150, 150, Long), // the page is art of a fixed size
+    ("main menu classic", "sf-main-menu-title", 150, 150, Long), // pushed out by the entries below it
+    ("main menu modern", "sf-main-menu-detail", 150, 100, Long), // vh screen: six long entries are higher than the screen
+    ("main menu modern", "sf-main-menu-entry", 150, 100, Long), // as the line above
+    ("main menu modern", "sf-main-menu-title", 150, 100, Long), // pushed out by the entries below it
+    ("sheet", "sf-sheet-detail", 150, 100, Long), // Bevy measures a text that has a `min_height` as no higher than that
+    ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
+    ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
+    ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
+    ("wear", "sf-carry-weight", 150, 150, Long), // as the money
+];
+
+/// As above, on the smallest screen. A larger interface is 107 % at most there.
+const RESIZED_SMALLEST: &[KnownResized] = &[
+    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
+    ("hud edit", "sf-hud-edit-button", 150, 100, Everyday), // the buttons take a second line on 1200 px; whole at 100 %
+    ("hud edit", "sf-hud-edit-button", 150, 100, Long), // the buttons take a second line on 1200 px; whole at 100 %
+    ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
+    ("options", "sf-options-more", 150, 100, Everyday), // the arrow after a value hangs out of its row; whole at 100 %
+    ("options", "sf-options-more", 150, 100, Long), // the arrow after a value hangs out of its row; whole at 100 %
+];
+
 static RECORDS: LazyLock<RecordDb> = LazyLock::new(mw_mods::base_record_db);
 
 /// The game's own files as the game mounts them, without an install.
@@ -99,6 +128,7 @@ fn app(theme: &str, screen: UVec2) -> App {
             ..default()
         },
     ));
+    app.world_mut().spawn((Window { resolution: screen.into(), ..default() }, bevy::window::PrimaryWindow));
     app.finish();
     // The same words in the sheet's letters and in the engine's: as wide as each other until the font is read.
     let words = || Text::new("The hive stands where the morning sun finds it");
@@ -130,8 +160,8 @@ fn normal(theme: &str) -> Color {
 }
 
 fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
-    let known = if screen == FULL_HD { KNOWN } else { KNOWN_SMALLEST };
-    let wrong = sizes::check(cases, screen.as_vec2(), known, || app(theme, screen));
+    let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
+    let wrong = sizes::check(cases, screen.as_vec2(), known, resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }
 
@@ -192,14 +222,13 @@ fn a_classic_menu_entry_breaks_no_word() {
         let mut app = app(theme, SMALLEST);
         MENUS.iter().find(|c| c.name == "main menu classic").unwrap().show(&mut app, false);
         for size in sizes::SIZES {
-            app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(size.text) / 100.0;
-            (0..8).for_each(|_| app.update());
+            size.choose(&mut app);
             let shown = shown_texts(app.world_mut());
             let texts: Vec<_> = shown.iter().filter_map(|e| Some((app.world().get::<Text>(*e)?, app.world().get::<bevy::text::ComputedTextBlock>(*e)?))).collect();
             assert!(texts.iter().any(|(text, _)| text.0 == "Continue"));
             for (text, block) in texts {
                 let ends: Vec<usize> = block.buffer().lines().map(|l| l.text_range().end).filter(|end| *end < text.0.len()).collect();
-                assert!(ends.iter().all(|end| text.0[..*end].ends_with(char::is_whitespace)), "{theme}, {} %: {:?} broken at {ends:?}", size.text, text.0);
+                assert!(ends.iter().all(|end| text.0[..*end].ends_with(char::is_whitespace)), "{theme}, {:?}: {:?} broken at {ends:?}", size, text.0);
             }
         }
     }

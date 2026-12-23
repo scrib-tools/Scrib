@@ -42,6 +42,7 @@ pub mod device;
 pub mod display;
 pub mod font_fallback;
 pub mod hud_layout;
+pub mod interface_size;
 pub mod keybinds;
 pub mod motion;
 pub mod nav;
@@ -114,6 +115,7 @@ pub use router::{
     screen_z,
 };
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
+pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
@@ -184,6 +186,8 @@ pub struct UiSettings {
     pub preset: PresetId,
     /// The player's text size (`ui.size.text`), put on every text by [`text_size`].
     pub text_scale: f32,
+    /// The player's interface size (`ui.size.interface`), put on everything by [`interface_size`].
+    pub interface_scale: f32,
     pub high_contrast: bool,
     pub reduce_motion: bool,
     pub classic_windows: bool,
@@ -195,6 +199,7 @@ impl Default for UiSettings {
             theme: ThemeId::from("modern"),
             preset: PresetId::from("pc_dense"),
             text_scale: 1.0,
+            interface_scale: 1.0, // tunables: const (until `ui.size.interface` is read)
             high_contrast: false,
             reduce_motion: false,
             classic_windows: false,
@@ -346,7 +351,7 @@ impl Plugin for UiTextPlugin {
         if !app.is_plugin_added::<FallbackFontPlugin>() {
             app.add_plugins(FallbackFontPlugin);
         }
-        app.add_plugins(text_size::TextSizePlugin)
+        app.add_plugins((interface_size::InterfaceSizePlugin, text_size::TextSizePlugin))
             .init_resource::<RichTextTheme>()
             .init_resource::<MeasureCache>()
             .init_resource::<RichImages>()

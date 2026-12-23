@@ -20,6 +20,9 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   (`PostUpdate`, set `UiTextSizeSystems`, after the sheets, before Bevy measures) and `restore_text` (`First`). Never multiply a font by `text_scale` yourself: only a
   measurer that predicts the drawn size does. A box that holds text is `sf_ui_screens/src/widgets.rs` `text_px(px)` (rem, follows `RemSize`), never
   `Val::Px`; a label whose words may be long takes `breaks_words()` beside it (buttons have it).
+- **Interface size** (`ui.size.interface`, Options > Interface): `sf_ui_bevy/src/interface_size.rs` alone writes `UiScale`, limited by the window
+  (`ui.size.min_width_px`, `ui.size.min_height_px`: 107 % at most on 1280x720) and held while a slider is dragged; fonts in `vh` get it in `text_size.rs`.
+  A test sets `UiSettings.interface_scale`, never `UiScale`: it is overwritten. The clip test's `RESIZED` lists name the faults of other interface sizes.
 - **Clip test**: `sf_ui_screens/src/tests_sizes.rs` opens every screen of the table `demo::sizes` (a new screen gets a row there) at 75 to 150 % in everyday
   and long words; `demo::clip` `clip_faults` finds text cut, spilled or off the screen. `KNOWN` names the faults left and the words they show in. It does not see text over text, nor a word broken inside.
   The same table runs under the game's sheets, 1920x1080 and 1280x720: `mw_boot_bevy/src/ui_theme_sizes_tests.rs`. A window's maximum is

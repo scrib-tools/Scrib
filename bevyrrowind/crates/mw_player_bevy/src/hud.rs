@@ -265,7 +265,7 @@ mod tests {
     use bevy::ui::UiPlugin;
     use bevy_enhanced_input::prelude::EnhancedInputPlugin;
     use sf_ui::UiRegistry;
-    use sf_ui_bevy::{SfUiPlugin, UiRegistryRes, UiTextPlugin};
+    use sf_ui_bevy::{SfUiPlugin, UiProfile, UiRegistryRes, UiTextPlugin};
     use sf_ui_screens::SfScreensPlugin;
     use sf_ui_screens::hud::HudParts;
 
@@ -684,7 +684,7 @@ value = { layer = "Menu", implementation = { Template = "hud_edit" } }
         }
         let mut app = app();
         // No fades: only the layout may change a colour here.
-        let mut toasts = app.world_mut().resource_mut::<sf_ui_bevy::Toasts>();
+        let mut toasts = app.world_mut().resource_mut::<Toasts>();
         let config = toasts.config().without_fades();
         toasts.set_config(config);
         toasts.push("A line");
@@ -718,7 +718,7 @@ value = { layer = "Menu", implementation = { Template = "hud_edit" } }
         let told = |app: &App| app.world().resource::<Toasts>().queue().visible().iter().filter(|t| t.text.contains("HUD layout")).count();
         frames(&mut app, 2);
         assert_eq!(told(&app), 0);
-        let profile = sf_ui_bevy::UiProfile { profile: sf_mods::Profile::new("anna", []), dir: Some(dir.path().into()), dirty: false, last_error: None };
+        let profile = UiProfile { profile: sf_mods::Profile::new("anna", []), dir: Some(dir.path().into()), dirty: false, last_error: None };
         app.insert_resource(profile);
         frames(&mut app, 4);
         assert_eq!(told(&app), 1);

@@ -261,7 +261,7 @@ struct Mouse {
 impl Mouse {
     /// `app` with a mouse, on a screen of `dpi` physical pixels to one of the window's.
     fn new(app: &mut App, dpi: f32) -> Self {
-        let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+        let window = app.world_mut().spawn((Window { resolution: SCREENS[1].into(), ..default() }, PrimaryWindow)).id();
         app.world_mut().spawn(PointerId::Mouse);
         // Nothing here passes a node's visibility down, and the picking skips what nobody can see.
         app.add_systems(PostUpdate, |mut nodes: Query<&mut InheritedVisibility>| nodes.iter_mut().for_each(|mut n| *n = InheritedVisibility::VISIBLE));
