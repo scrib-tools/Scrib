@@ -16,6 +16,7 @@ use tes3::esp::{
 };
 
 use super::{CarryMemory, CarryRecords, PcSlots, carry_screen, compare_focus, open, open_containers, remember, screens, sync_open};
+use crate::cast::bolts::BoltSettings;
 use crate::cast::items::ItemSettings;
 use crate::cast::items_tests::{RING, SCROLL};
 use crate::cast::strikes::StrikeSettings;
@@ -177,6 +178,35 @@ fn magic_that_is_switched_off_says_first_that_it_does_nothing_yet() {
     switch(&mut app, [false; 3]);
     let plain = read(&mut app, bag, club);
     assert!(!plain.contains("nothing yet"), "no magic to speak of: {plain}");
+}
+
+/// What only flies at a target does nothing while no bolts fly, cast by hand; a blade's lands on whom it strikes all the same.
+/// An enchanted arrow does nothing: no shot casts what it carries. The open screen follows the switch.
+#[test]
+fn magic_that_nothing_carries_to_its_target_says_that_it_does_nothing_yet() {
+    let mut app = playing();
+    let world = app.world_mut();
+    let flies = |kind| enchanting("", kind, effect(EffectId2::DrainAttribute, EffectRange::OnTarget, (2, 6), 30));
+    let [used, struck] = [EnchantType::CastWhenUsed, EnchantType::CastOnStrike].map(|k| get_or_create(world, "ENCH", "enchantment", &flies(k)).unwrap());
+    let mut arrow = sword("", "strike_e");
+    arrow.data.weapon_type = tes3::esp::WeaponType::Arrow;
+    let ring = ClothingData { clothing_type: ClothingType::Ring, ..ClothingData::default() };
+    let ring = get_or_create(world, "CLOT", "ring", &Clothing { enchanting: used.to_string(), data: ring, ..Clothing::default() }).unwrap();
+    let blade = get_or_create(world, "WEAP", "sword", &sword("", struck.as_str())).unwrap();
+    let arrow = get_or_create(world, "WEAP", "arrow", &arrow).unwrap();
+    let [ring, blade, arrow] = [ring, blade, arrow].map(|i| give(&mut app, &i, None));
+    let bag = open_bag(&mut app);
+    for bolts in [false, true, false] {
+        app.world_mut().get_resource_or_insert_with(BoltSettings::default).enabled = bolts;
+        for (stack, how, idle) in [(ring, "Cast when used", !bolts), (blade, "Cast when it strikes", false), (arrow, "Cast when it strikes", true)] {
+            let text = read(&mut app, bag, stack);
+            assert_eq!((text.contains(how), text.contains("This does nothing yet.\nCast")), (true, idle), "bolts {bolts}: {text}");
+        }
+        read(&mut app, bag, ring);
+        app.world_mut().resource_mut::<BoltSettings>().enabled = !bolts;
+        frames(&mut app);
+        assert_eq!(now(&mut app).contains("nothing yet"), bolts, "the open screen follows");
+    }
 }
 
 /// Two pieces of one record are not alike, and the open screen follows what one gains and loses, the player on it.

@@ -169,9 +169,9 @@ impl SpellTexts<'_> {
         })
     }
 
-    /// The switch of an effect changed since the reader's last run.
+    /// The switch of an effect, or of the bolts, changed since the reader's last run.
     pub(crate) fn switched(&self) -> bool {
-        self.off.as_ref().is_some_and(DetectChanges::is_changed)
+        self.off.as_ref().is_some_and(DetectChanges::is_changed) || self.bolts.as_ref().is_some_and(DetectChanges::is_changed)
     }
 }
 
@@ -334,7 +334,7 @@ impl Page<'_> {
     /// The magic of an item whose stack holds `attrs`, for a window that lists items: how it is cast and the charge left of full
     /// when it keeps one, then a line per effect. What it does while worn has no time and nobody it is cast on (`OpenMW`
     /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`). When nothing comes of it, not `acts` (its
-    /// kind is switched off) or not built, the first line says so.
+    /// kind is switched off), it only flies while no bolts do, or not built, the first line says so.
     pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs, acts: bool) -> String {
         let how = match magic.trigger {
             EnchantTrigger::Once => "item-magic-once",
@@ -347,7 +347,9 @@ impl Page<'_> {
             how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
         }
         let effects = &magic.source.effects;
-        let nothing = !acts || nothing(effects, self.defs);
+        // A strike lands its target entries on whom it struck: no bolt is asked for.
+        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
+        let nothing = !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none();
         let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
         let worn = magic.trigger == EnchantTrigger::Constant;
         let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
