@@ -215,6 +215,11 @@ leaves the focus where it is, `ui.scroll.stick_speed` times the visible height a
 have more than they show, a text goes first (nothing in it takes focus, so nothing else can reach it), then the list that holds
 the focus, then the first. A map pans under it in both directions. The next step of the d-pad brings the focus back in view.
 
+**Button legend** (off, `ui.legend.enabled`). With a pad in use, one line at the bottom of the open menu names its buttons and what they do in
+its present state, a trade's count dialog for one; a button that does nothing now is left out. The glyphs come from the live keymap and the
+pad's family, so a rebind shows at once; the words are the screens' own labels, localized. No line for mouse and keyboard, over play, or
+while an input is captured. A screen whose footer names its verbs already gives no list.
+
 **Keybinds screen (U6).** One keymap holds the UI actions and whatever a game registers
 (gameplay context), each with slots per device (keyboard/mouse, gamepad), defaults and the
 scopes where it is live. The screen lists rows per context and device, captures an input for a

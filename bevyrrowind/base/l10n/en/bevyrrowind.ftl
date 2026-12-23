@@ -850,6 +850,20 @@ spellmaking-refuse-combat = Not while enemies are fighting you
 shot-no-ammo = You have no ammunition equipped
 shot-wrong-ammo = This ammunition does not fit your weapon
 
+# The menus' button legend (pad)
+legend-select = Select
+legend-previous = Previous
+legend-next = Next
+legend-zoom-in = Zoom in
+legend-zoom-out = Zoom out
+legend-less = Less
+legend-more = More
+legend-clear = Clear
+legend-deal = The deal
+legend-move = Move
+legend-turn = Turn (hold)
+legend-auto = Try your luck
+
 # The fixed words of the engine's screens (sf_ui_screens stock_words.rs has each one's id; those not here are with their
 # screen above).
 dialogue-goodbye = Goodbye

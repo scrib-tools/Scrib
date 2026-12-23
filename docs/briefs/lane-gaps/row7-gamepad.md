@@ -59,11 +59,13 @@ Paths: C = `mw_controls_bevy/src/lib.rs`, U = `sf_ui_bevy/src`, S = `sf_ui_scree
    Tests: `the_legend_names_the_bound_buttons`, `a_rebind_changes_the_legend`.
 6. **Pad-only pass**: made-up screens in S `demo.rs`: `every_stock_screen_opens_moves_confirms_and_closes_by_pad`.
 
+   **Built, off** (23 December, `ui.legend.enabled`): every stock screen (`sf_ui_screens/src/legend.rs`), look KM-6.
+
 **Found for 5 (23 December, not built).** Own file `sf_ui_screens/src/legend.rs`, not `widgets.rs` (lane-combat edits it). Move out of `carry.rs`:
 `Hint`, `spawn_hint`, `spawn_key`, `glyphs` and the hint loop of `Footer::sync` (`wear.rs`, `slide.rs` use them too; theme classes `.sf-carry-verb`,
 `.sf-carry-glyph` in `bevyrrowind/base/ui/morrowind/theme.css`; `tests.rs` names carry classes in three places). One bar, its own UI root at the
 bottom, above the open screen's z (`screen_z`), below `MESSAGE_BOX_Z`; shown while `InputMode` is the pad and the input target is not on the HUD layer.
-Carry and Wear keep their footer. Words: `ScreenLabels` holds the English, `localize_labels` (`mw_exterior_bevy/src/pause_menu.rs`) fills them from Fluent.
+Carry and Wear keep their footer. Words: `ScreenLabels` holds the English, `stock_words.rs` has each one's Fluent id.
 Buttons besides A and B: character creation LB/RB tabs; save / load X delete; options LB/RB pages; key bindings X; journal LB/RB pages, X side list;
 container LB/RB panes, X count, Y take all; trade LB/RB, X, Y, L3, R3; services LB/RB pages; lockpick X auto, hold A; map LB/RB zoom.
 

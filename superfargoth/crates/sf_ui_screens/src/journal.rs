@@ -38,6 +38,7 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
+use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
     ScreenColors, centred_window, classes, panel_as, part, part_with, relabel, role, set_disabled,
     show, spawn_button,
@@ -1033,6 +1034,25 @@ fn sync_rows(
             colors.text
         };
         relabel(commands, entity, name, color);
+    }
+}
+
+impl JournalUi {
+    /// What the buttons do now (`legend.rs`; checked against [`journal_input`]; the router closes it on Back). `focused`:
+    /// the focus is on one of its buttons that is live.
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, focused: bool) -> Words {
+        let spread = self.screen.spread_index();
+        let other = match self.panel {
+            JournalPanel::Quests => &labels.topics,
+            JournalPanel::Topics => &labels.quests,
+        };
+        words([
+            (focused, UiAction::Confirm, &own.select),
+            (spread > 0, UiAction::TabPrev, &own.previous),
+            (spread + 1 < self.screen.spread_count(), UiAction::TabNext, &own.next),
+            (true, UiAction::Context1, other),
+            (true, UiAction::Back, &labels.back),
+        ])
     }
 }
 
