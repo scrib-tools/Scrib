@@ -6,7 +6,7 @@
 //!   it (`combat/tactics/<sheet>.ron`), and a launcher only with `mw.combat.ranged.npc.enabled` on and a [`Quiver`] it can shoot
 //!   from. Everybody else keeps the default class: no [`Wielded`], the sword's sheet, as if this module were not there. So an archer
 //!   out of arrows fights as one without.
-//! - **When**: between its moves, as the player's ([`crate::combat`]): a draw or a loose under way is finished in its own sheet.
+//! - **When**: between its moves, as the player's ([`crate::combat`]): a swing, a draw or a loose under way is finished in the sheet it began in.
 //! - **Shots**: `mw_rpg_bevy::shot` reads [`Wielded`] and the quiver, writes the launcher and spends the piece.
 
 use bevy_app::prelude::*;
@@ -21,7 +21,7 @@ use sf_combat_bevy::npc_shot::Launcher;
 use sf_records::{RecordDb, RecordId};
 use tes3::esp::Weapon;
 
-use crate::combat::{ArmedClass, CombatTuning, PlayerCombat, ReadiedShot, Wielded, withhold};
+use crate::combat::{CombatTuning, PlayerCombat, ReadiedShot, Wielded, withhold};
 use crate::defense::{DefenseRecords, held_weapon, type_word};
 use crate::dummy::Sparring;
 use crate::npc_fighters::{Dressed, NpcFighter};
@@ -59,7 +59,7 @@ type Fighters = (Entity, &'static mut ActionCharacter, &'static mut Combatant, O
 
 /// Fixed tick, before the commands: each fighter's class and with it its sheet (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn arm_fighters(
+pub(crate) fn arm_fighters(
     mut commands: Commands,
     (combat, tuning): (Option<Res<PlayerCombat>>, Option<Res<CombatTuning>>),
     records: Option<Res<DefenseRecords>>,
@@ -81,7 +81,9 @@ fn arm_fighters(
             let armed = !class.row.launcher() || supply(records.db(), &class.row, now.weapon.as_ref(), quiver).is_some();
             (own && armed).then_some(now)
         });
-        if wielded.as_deref() == now.as_ref() || wielded.as_ref().and_then(|w| combat.classes.get(w.class)).is_some_and(|c| plays(c, &character)) {
+        // Without a class of its own it fights by the default sheet, whose moves are finished too.
+        let playing = wielded.as_ref().and_then(|w| combat.classes.get(w.class)).map_or(default, |c| &c.sheet);
+        if wielded.as_deref() == now.as_ref() || playing.moves.moves.contains_key(&character.state.mov) {
             continue;
         }
         let sheet = now.as_ref().and_then(|w| combat.classes.get(w.class)).map_or(default, |c| &c.sheet);
@@ -100,9 +102,4 @@ fn arm_fighters(
             }
         }
     }
-}
-
-/// A move of `class`' own sheet runs.
-fn plays(class: &ArmedClass, character: &ActionCharacter) -> bool {
-    class.sheet.moves.moves.contains_key(&character.state.mov)
 }
