@@ -25,6 +25,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | What there is to do in a kind of place, and which places are of that kind | `sf.ai.place`, `.offer_group`; `mw.ai.place_rule` | `places.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
+| The bodies that walk, a navmesh each (size, step, slope, water, grain); bake after a change | `sf.nav.agent` | `nav_agents.ron` |
 | Who may mantle, vault, drop or jump at a navmesh link, and how far | `sf.ai.moves_of` | `moves.ron` |
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
 | The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |

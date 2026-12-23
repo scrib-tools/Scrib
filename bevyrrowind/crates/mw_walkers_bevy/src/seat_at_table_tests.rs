@@ -63,8 +63,8 @@ fn balmora() -> Option<Place> {
     assert_eq!(chairs.len(), 4, "the table's chairs");
     let defs = mw_bake::interact::decode_interact_defs(&baked(mw_bake::interact::INTERACT_DEFS, mw_bake::interact::SUBJECT)?).ok()?;
     let defs = defs.defs.into_iter().map(|d| (d.id.clone(), Arc::new(d))).collect();
-    let mut nav = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).expect("a navmesh");
-    let size = mw_bake::nav::classes()[0].tile_size();
+    let mut nav = RecastBackend::new(RecastConfig::new(mw_bake::nav::base_classes())).expect("a navmesh");
+    let size = mw_bake::nav::base_classes()[0].tile_size();
     #[allow(clippy::cast_possible_truncation, reason = "tile numbers")]
     let (x, z) = ((TABLE_AT.x / size).floor() as i32, (TABLE_AT.z / size).floor() as i32);
     for (x, z) in (x - 1..=x + 1).flat_map(|x| (z - 1..=z + 1).map(move |z| (x, z))) {

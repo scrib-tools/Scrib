@@ -14,8 +14,8 @@ Sources: `../research/npc-ai-2026-11-08.md` §4, §5.2-5.3, §7.4 (approved); `.
 
 <!-- agent-summary -->
 > **Agent summary (2026-11-26).** Draft; NV1-NV4c, NV6-NV8, NV11a-d1, NV12a built ("Build plan"). Recast/Detour
-> navmesh per worldspace, ground class and nav region, baked once by `sf_bake` (`nav.tiles`); two ground classes
-> (humanoid, large). Fliers use a clearance height field, swimmers a water-body volume ("Volumes", NV13). Doorways are
+> navmesh per worldspace, ground class and nav region, baked once by `sf_bake` (`nav.tiles`); the ground
+> classes are the game's records (`sf.nav.agent`). Fliers use a clearance height field, swimmers a water-body volume ("Volumes", NV13). Doorways are
 > baked door polygons switched by area/flags; a tile whose walkable ground changed, or a missing one, is rebuilt by the
 > bake's own step on a worker, off the frame, cached ("Runtime rebuild", NV10). Tiles stream with a fixed nav ring
 > around gameplay anchors. Routing: worldspace graph (door links) → per-space route graph (NV12) → Detour over resident
@@ -89,23 +89,28 @@ adapter's `AreaTable` (`sf.nav.area`), `PolyFlags` (WALK, SWIM, DOOR, JUMP, AVOI
 { ws, class, region, x, z }`, `OffMeshLink` ("Links"), `NavPoint { loc, poly }`. Serde except the backend-opaque `PolyRef` /
 `TileRef`, which never leave memory.
 
-- **Agent classes**: content data, one navmesh per (worldspace, class); Morrowind bakes **two**, `humanoid` (small
-  creatures too) and `large` (adapter). Voxel cost scales with `1 / cs²` and `cs ≈ radius / 2`, so a large class costs
-  ~10 % of the humanoid bake and a small one ~4×: no `small` class (decisions (a)). A class's tiles are resident only
-  around anchors whose simulated set holds an actor of that class (humanoid always). NV4 prints time and MiB per class.
+- **Agent classes**: content data, one navmesh per (worldspace, class). As built (`sf_nav::agents`): one `sf.nav.agent`
+  record per agent, its id the name: `class` (its number, `0..8`, part of the tile keys), `radius`, `height`,
+  `max_climb`, `max_slope_deg` (left out: the mover's), `can_swim`, `links` (has the moves for them), `cell_size`,
+  `cell_height`, `tile_cells`. A changed record re-bakes its own tiles only. `BuildConfig::validate` is the check: a
+  record that fails it, or uses a number an earlier one has, is refused by name (a failure in the bake's report, a warning
+  in the game) and the others stand; no agent at all is a named failure too. Voxel cost scales with `1 / cs²` and
+  `cs ≈ radius / 2`: a 1 m radius costs ~10 % of a 0.3 m one, a small one ~4×. The ring keeps every agent's tiles
+  resident around the anchor. Planned: only where the simulated set holds an actor of that class. NV4 prints time and
+  MiB per class.
 - **Area types**: per-polygon ids from the bake (ground, water, door, path, hazard) or set at runtime (closed door),
   a cost per agent class, flags for filters (swimmers, avoid-hazard). The adapter's table names them, not the framework.
 - **Nav regions**: meshes split into regions of at most `region_size` (16 km: f32 precision, poly-ref bits), each a
   Detour mesh in local coordinates with a `WorldPos` origin (landmass's islands); every Morrowind worldspace is one
-  region (NV0 verifies). Region borders are coarse nodes; corridors hand over there. NV2: one Detour mesh per
+  region (NV0 verifies). Corridors hand over there. NV2: one Detour mesh per
   (worldspace, class, region), origin set with `RecastBackend::set_region_origin`.
 - **Tiles** (bake product): one blob per `TileKey`, backend format, LZ4. NV0 calibrates: humanoid cs 0.15 m, ch 0.1 m,
-  128 voxels per side (19.2 m); `large` cs ≈ 0.5 m (`cs ≈ radius / 2`).
+  128 voxels per side (19.2 m); a 1 m radius cs ≈ 0.5 m (`cs ≈ radius / 2`).
 - **Off-mesh links**: kinds, sources, traversal and auto generation in "Links".
 - **Route graph** (bake, per worldspace, class mask per edge; replaces the HPA* "coarse graph", NV12): junctions,
   anchors and door approach nodes, polyline edges with walk-metre costs. ≤ 1.5 MiB Vvardenfell; always resident.
   "Route graph".
-- **Worldspace graph** (`WorldGraph`, built at load from `DoorLink`s + the coarse graphs): nodes are worldspaces,
+- **Worldspace graph** (`WorldGraph`, built at load from `DoorLink`s + the route graphs): nodes are worldspaces,
   edges are link ends with an approach point on each side, walking cost through, and flags (`Seamless`, `FadeOnly`,
   `OneWay`); dynamic door state (open, locked) comes from the host each tick.
 - **Door polygons** (bake product): the bake drops door leaves from the geometry and marks each doorway footprint with
@@ -150,7 +155,7 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
 - `map(loc, link) -> Location`: through the link's rigid transform (`DoorLink::cross`).
 - `path_distance(a, b, max_hops) -> Option<(f32, SmallVec<LinkId>)>`: same space = straight distance; else the
   cheapest `WorldGraph` route of straight legs through each opening's centre (hearing, OpenMW `heard`); `Cost::Walk`
-  uses coarse-graph costs (AI timing).
+  uses route-graph costs (AI timing).
 - `line_of_sight(a, b, los) -> Los`: same space = one ray; across a link only if **seamless and open** (`openness >
   0`): ray A → opening, then mapped point → B. Fade-only or shut links block sight; hearing through them takes the
   adapter's `door_attenuation`. Rays go through a `LosProvider` (batched in `sf_physics`): no Rapier in `sf_nav`.
@@ -161,17 +166,17 @@ markers (seamless §4.2; it replaces OpenMW's scattered `positionFor` calls).
   bounds plus a border (Recast tile border), whose reads (cooked collision products, terrain heights, water level)
   are recorded as dynamic dependencies. A mod that moves one wall changes only the tiles whose inputs it touched.
 - Step **`nav.links`** per worldspace (off-mesh links, door approach points) and **`nav.routes`** per worldspace (the
-  route graph from the adapter's `RouteSource`; replaces the `nav.coarse` HPA* stub, "Route graph").
+  route graph from the adapter's `RouteSource`; "Route graph"; the `nav.coarse` HPA* stub it replaces was deleted 2026-12-23, nothing read it).
 - Parallel per tile (`sf_bake` execution); empty tiles (open sea, void) produce no object of their own (zero bytes:
   every empty tile shares the store's one empty object).
 - **Where** (NV4a): `sf_nav_bake`, a Bevy-free crate on `sf_bake` + `sf_nav`, backend-agnostic (the host passes a
   `NavBackend`). Not in `sf_nav` (the runtime core must not link the bake) nor `sf_nav_recast` (steps would name a
-  backend); product types (`BakedTile`, `NavLinks`, `CoarseGraph`) live in `sf_nav::baked` so the runtime reads them
+  backend); product types (`BakedTile`, `NavLinks`) live in `sf_nav::baked` so the runtime reads them
   without the bake. Re-bake granularity is the adapter's read granularity: a moved wall re-bakes the tiles whose
   reads (e.g. a cell's placement list) changed. Finer early cutoff (a stored per-tile input product) was rejected: it
   would store the triangle soup, ~3× the navmesh on disk.
-- **Gate**: a cold bake of every navmesh for the first pack, both classes, stays within the "few minutes" rule on the
-  High reference; measured in NV4; over it, coarsen exterior humanoid tiles (`large` is cheap).
+- **Gate**: a cold bake of every navmesh for the first pack, every agent, stays within the "few minutes" rule on the
+  High reference; measured in NV4; over it, coarsen exterior humanoid tiles.
 
 ## Runtime rebuild (not a bake; NV10, roadmap decision 7)
 
@@ -194,14 +199,32 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   request, the failed-replan gate re-arms on a tile change), and sliced jobs that visited it restart.
 - **Missing tiles** (NV10c; owner Q1; modded or generated area, a bake older than a mod): the same worker path, at a
   loading screen for the arrival ring, else requested `ai.nav.rebuild.prefetch_m` past the ring's load radius; still
-  missing when needed = `Partial` at its edge, never a main-thread wait. **Disk cache**: key = blake3 over (step
-  version, backend format, class params, the tile's input hashes, overlay entries in its bounds), in the bake store's
-  runtime namespace: a second load hits, any input change misses (LRU cap `ai.nav.rebuild.cache_mib`). A save's
+  missing when needed = `Partial` at its edge, never a main-thread wait. **Disk cache**: a store of its own under the
+  bake store (LRU cap `ai.nav.rebuild.cache_mib`), whose key is the step's own trace (step version, backend format,
+  class params, the digest of every product the tile read): a second load hits, any input change misses. A save's
   changed tiles re-derive the same way on load.
+  *As built (3a, 2026-12-23; the engine only: no queue, no worker, nothing in the game calls it yet).*
+  `sf_nav_bake::TileBuilder` runs the unchanged `nav.tiles` step over a finished bake (`Baker::pin`, bake.md
+  "Execution"): `tile(key)` answers from the bake, then the live store, else builds and stores the tile at once;
+  `status(key)` tells `Nowhere` (no region covers it), `Unbuilt`, `Empty` and `Ready` apart. Both work on the calling
+  thread alone and belong on a worker. The adapter must bake what its source reads at plan time: Morrowind's
+  `mw.nav.space` (extent, water, swim height) and `mw.nav.agents` (each class as baked, links included) and every nav
+  cell. `mw_bake::nav::live::tile_builder` opens it, or says why not (`CannotBuild`: an older bake, another version).
+  *As built (3b, 2026-12-23; the engine half: the game gives no builder yet).* `sf_nav_bevy/src/rebuild.rs`:
+  `NavRingPlugin::live` takes a `LiveTiles` (`exists`: asked on the IO pool per hole, without opening the builder; `make`:
+  on a builder thread). A hole that exists is held as `TileState::Building`: no read slot, not covered, so paths fall
+  short there. One job per tile, nearest of the scheduler's last plan first, picked when a thread is free; dropped with
+  the tile, a running one finishes and stays in the live store. Built tiles join the scheduler's attach queue
+  (`Scheduler::product_late`), so the ring adds and drops them as read ones. Threads start with the first missing tile
+  and end with the last; nobody joins them. A failure is logged once and tried again only after the tile left the ring.
+  A person at the end of a path that fell short asks again when the mesh changes (`corridor.rs`; before, only a failed
+  path did). Tunables (Guess): `ai.nav.rebuild.workers` 1 (1-8), `workers_loading` 4 (1-32, scheduler burst mode, no
+  rests), `busy_ms_per_s` 500 (10-1000: a build can't be sliced, so the thread rests after it), `max_swaps` 4 a frame
+  (1-32, not in burst mode). `prefetch_m`, `min_interval_ms` and `cache_mib` are not declared: nothing reads them.
 - **Carving** (TileCache, `carves_nav`): only if NVM measures props blocking what ORCA and the stuck monitor can't
   absorb (old design: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b)).
 - **Net, saves**: host-only, derived: only the cause event replicates; clients keep baked tiles for UI routes; nothing
-  saved. **Tunables** (Guess): `ai.nav.rebuild.workers` 1 (1-4), `ai.nav.rebuild.max_swaps` 4 per tick (1-32),
+  saved. **Tunables** (Guess): `ai.nav.rebuild.workers` 1 (1-8), `ai.nav.rebuild.max_swaps` 4 per frame (1-32),
   `ai.nav.rebuild.min_interval_ms` 250 ms (0-5000, OpenMW), `ai.nav.rebuild.prefetch_m` 64 m (0-512),
   `ai.nav.rebuild.cache_mib` 256 MiB (16-4096). **Tests**: NV10a door cases, zero rebuilds; NV10b removed wall box =
   offline bake bytes, three marks = one rebuild, swaps in key order, a corridor through it repairs; NV10c generated =
@@ -340,12 +363,12 @@ traverse_s } }`, cost in seconds (walk metres / `speed_mps` + traverse), owned b
 "Interfaces" and supersedes `WorldRoute` for the AI.
 Detour joins only inside the ring (Routing level 3).
 
-**Bake.** Step **`nav.routes`** per worldspace replaces `nav.coarse`: input = the adapter's `RouteSource::route_input(cx,
+**Bake.** Step **`nav.routes`** per worldspace (the HPA* stub `nav.coarse` is gone): input = the adapter's `RouteSource::route_input(cx,
 ws) -> RouteInput` (generic nodes, edges, kinds, door ends; reads recorded as dynamic dependencies, so a mod that edits a
 source re-bakes that space), output = postcard `RouteGraph` with `format: u16` (`ROUTE_GRAPH_FORMAT`, bump = rebuild).
 Sources: generated worlds' `roads.json` (NV12b, `sf_worldgen` reader; field layout confirmed there), Morrowind exterior
 pathgrid chains + door approaches (NV12c, `mw_bake`). NV12d measures each edge's Detour walk (reference class, area
-costs) into `cost_m`, clears the bit of a class whose walk fails, and deletes the HPA* stub (`CoarseGraph`, `nav.coarse`).
+costs) into `cost_m`, clears the bit of a class whose walk fails, (the HPA* stub is deleted already, 2026-12-23).
 
 **Tunables** (Guess unless noted; core `Default`s mirror them; runtime ones declared in `sf_nav_bevy`, bake ones in
 `sf_nav_bake`): `ai.nav.route.join_max_m` 250 m (0-2000), `ai.nav.route.offroad_cost_mul` 1.5 ratio (1-5; off-trail
@@ -431,7 +454,7 @@ classes, our own choice for memory.
   waypoint whose segment (cell DDA) stays above floor + clearance.
 - **Swim query** (NV13c): cells in the extent with `surface - bed ≥ height + ai.nav.water.margin_m` (deeper than the
   body), same A* and shortcuts; waypoints clamped into `[bed + r, surface - r]`; a goal out of the water = `Partial` at
-  the nearest band cell. Field tiles stream on demand like `large`, within `ai.nav.field.ring_m`; `nav.draw field|water`.
+  the nearest band cell. Field tiles stream on demand, within `ai.nav.field.ring_m`; `nav.draw field|water`.
 - **Tunables** (Guess): `ai.nav.field.cell_m` 2 m (0.5-8, bake), `ai.nav.field.ring_m` 512 m (128-2048),
   `ai.nav.flight.climb_cost` 2 ratio (1-10), `ai.nav.flight.coarse_mips` 3 count (1-5; HZD plans at mip 3), `ai.nav.flight.max_iterations` 1024 count (128-8192; HZD), `ai.nav.water.default_depth_m`
   30 m (2-500), `ai.nav.water.margin_m` 0.5 m (0-5), `ai.nav.levitate.land_search_m` 4 m (0.5-20).
@@ -490,7 +513,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
 - **Limits** (`sf_nav_bake::links::traverse_envelope`): the height bands of the grounded mantle and vault moves in the rule
   files, `ContextParams` for vault depth and run-out, the fall under the hardest landing band less
   `ai.nav.link.drop_margin`, a running jump's reach less a body and `ai.nav.link.jump_margin`. The 1.8 m humanoid: mantle
-  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. The large class has no moves, so no links.
+  0.54-2.25 m, vault 0.81-1.26 m, drop 3.9 m, gap 2.8 m. An agent whose record says `links: false` has none.
 - **Switch**: `ai.nav.link.enabled` (off) is the world bake's; synthetic levels always have links.
 - **Cost**, synthetic town, 19.2 m tiles at 0.15 m: 6.4 ms a tile without, 9.5 ms with; 162 links (most 238), +25 KB.
 - **Not done**: a vault onto
@@ -607,7 +630,7 @@ These scale with the host's CPU tier (ai.md "Tiers and budget"), never with the 
 ## Industry comparison
 
 **Match** UE, Unity, Godot and OpenMW on Recast generation, agent classes as data, area costs and filters, runtime
-changes (door poly state; dirty tiles rebuilt, as UE dynamic regeneration), off-mesh links, a coarse graph above the navmesh, Detour corridor
+changes (door poly state; dirty tiles rebuilt, as UE dynamic regeneration), off-mesh links, a route graph above the navmesh, Detour corridor
 following, RVO-family avoidance (ours ORCA, deterministic) and debug display. **Differ** from OpenMW on when it is
 built (baked per tile, mod-aware; in play only missing or changed tiles, off the frame, cached); **ahead** of OpenMW across load doors (`WorldGraph`,
 fade links only unseen; Bethesda's out-of-view teleport). Full table and sources:
@@ -640,7 +663,7 @@ One deliverable plus its test per slice; research and building are separate.
 | **NV9a-e** links + areas ("Links", NV0c) | a: traversal contract; b: auto drop/jump links per class envelope; c: interaction slots (IN43); d: pathgrid links, area costs per class; e: per-water-body swim polys | roadmap Stage 2 |
 | **NV10a-c** runtime rebuild ("Runtime rebuild") | a: door poly state; b: dirty-tile rebuild + swap; c: missing tiles + disk cache | its Tests; roadmap Stage 5 |
 | **NV11** worldspace graph (a-d1 **built 2026-11-26**) | `LinkId`, `WorldGraph`, `portal_query`, Bevy resource (d1); d2 hearing through it = AI8c3 | exact 3-space routes; LOS only through open seamless links |
-| **NV12** route graph (split a-f by NV0b1 2026-11-26; "Route graph") | a: `RouteGraph` core + builder (`sf_nav`, + `blake3` dep); b: `roads.json` source; c: Morrowind source (`mw_bake`); d: Detour-measured `cost_m`, `nav.coarse` deleted; e: `journey` over route graphs + `WorldGraph`; f: `sf_nav_bevy` resource `NavRouteGraphs` + `nav.routes` console | a: "Route graph" Tests; b: exact graph from a fixture; c: Balmora-Caldera route exists; d: cost within the Detour band; e: exact 3-space journey; f: headless load |
+| **NV12** route graph (split a-f by NV0b1 2026-11-26; "Route graph") | a: `RouteGraph` core + builder (`sf_nav`, + `blake3` dep); b: `roads.json` source; c: Morrowind source (`mw_bake`); d: Detour-measured `cost_m` (`nav.coarse` deleted 2026-12-23); e: `journey` over route graphs + `WorldGraph`; f: `sf_nav_bevy` resource `NavRouteGraphs` + `nav.routes` console | a: "Route graph" Tests; b: exact graph from a fixture; c: Balmora-Caldera route exists; d: cost within the Detour band; e: exact 3-space journey; f: headless load |
 | **NV13a-d** volumes ("Volumes") | a: field bake; b: flight query; c: water bodies + swim query; d: measurement | its Tests; roadmap Stage 3 |
 | **NV14** stuck monitor ("Stuck monitor") | escalation ladder, `NavEvent::Stuck`, `nav.stuck/min` | its Tests; roadmap Stage 1 |
 | **NV15** destruction feed | `Destroyed` on walkable geometry → `NavDirty` (`sf_interaction_bevy` → `sf_nav_bevy`) | roadmap Stage 5 |

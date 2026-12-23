@@ -320,7 +320,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // nav.md NV4c: the navmesh with its baked tile ring around the player (`nav.stats`, `nav.draw tiles`; `--off nav` is a follow-up).
     // (Not in a generated world: the baked navmesh is the content's ground.)
     if !worldgen {
-        mw_walkers_bevy::nav::add(&mut app, options.store.clone(), manifest.clone());
+        mw_walkers_bevy::nav::add(&mut app, options.store.clone(), manifest.clone(), options.actors.as_deref());
     }
     if !perf.off.has(Part::Physics) {
         mw_walkers_bevy::physics::add(&mut app, options.store.clone(), (*manifest).clone(), options.physics_debug, options.actors.clone());
@@ -507,7 +507,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     match options.level {
         Some(level) => {
-            crate::level::nav::with_links(&mut app, &vfs, &perf.tunables);
+            crate::level::nav::with_links(&mut app, &vfs, &perf.tunables, options.actors.as_deref());
             crate::level::add(&mut app, level, &options.store);
         }
         None => crate::level::kit::add(&mut app, None), // a cell scene's `kit:`

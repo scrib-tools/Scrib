@@ -175,6 +175,7 @@ fn the_table_counts_per_worldspace_and_forgets() {
     ring.settle(key(H, 0, 0, 0), TileState::Resident);
     ring.settle(key(H, 0, 1, 0), TileState::Empty);
     ring.settle(key(H, 0, 2, 0), TileState::Failed);
+    ring.settle(key(H, 0, 3, 0), TileState::Building);
     ring.settle(
         TileKey {
             ws: ws("inside"),
@@ -187,6 +188,7 @@ fn the_table_counts_per_worldspace_and_forgets() {
         RingCounts {
             resident: 1,
             empty: 1,
+            building: 1,
             failed: 1,
             unbaked: 0
         }
