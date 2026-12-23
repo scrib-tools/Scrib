@@ -5,4 +5,6 @@ pub mod actor_fx;
 pub mod actor_particles;
 pub mod actors;
 pub mod faces;
+#[cfg(test)]
+mod fixtures;
 pub mod held;

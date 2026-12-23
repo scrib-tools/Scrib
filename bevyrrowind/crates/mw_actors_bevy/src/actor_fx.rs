@@ -102,8 +102,15 @@ struct NoActorFx {
 pub fn add(app: &mut App, vfs: Arc<Vfs>) {
     app.insert_resource(ActorFxModels { vfs, billboards: HashMap::new() })
         .add_systems(Update, bind.after(CharacterSystems))
-        .add_systems(PostUpdate, (read_curves, apply_fx).chain().after(AnimSystems::Apply).before(TransformSystems::Propagate));
+        .add_systems(
+            PostUpdate,
+            (read_curves, apply_fx).chain().run_if(any_with_component::<ActorFx>).after(AnimSystems::Apply).before(TransformSystems::Propagate),
+        );
 }
+
+/// Whose effects [`bind`] looks at: a new or changed outfit, nobody looked at it yet, or it has effects (a hot re-bake swaps the
+/// animation under them without touching the outfit). Everybody known to have none is left out.
+type ToBind = Or<(Changed<CharacterBody>, Without<NoActorFx>)>;
 
 /// Binds effects on characters whose outfit or rig changed.
 #[allow(clippy::type_complexity)]
@@ -111,11 +118,17 @@ fn bind(
     mut commands: Commands,
     mut models: ResMut<ActorFxModels>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    roots: Query<(Entity, &CharacterBody, Option<&ActorFx>, Option<&NoActorFx>)>,
+    roots: Query<(Entity, &CharacterBody, Option<&ActorFx>, Option<&NoActorFx>), ToBind>,
     bodies: Query<(&Animator, &SkeletonBinding)>,
 ) {
     for (entity, body, fx, none) in &roots {
-        let Ok((animator, binding)) = bodies.get(body.body) else { continue };
+        let Ok((animator, binding)) = bodies.get(body.body) else {
+            // The rig is not there yet: the change is seen once, so stay among those to look at.
+            if none.is_some() {
+                commands.entity(entity).try_remove::<NoActorFx>();
+            }
+            continue;
+        };
         let asset = Arc::as_ptr(&animator.asset) as usize;
         if fx.is_some_and(|f| f.meshes == body.meshes && f.asset == asset) || none.is_some_and(|n| n.meshes == body.meshes) {
             continue;
@@ -278,6 +291,72 @@ mod tests {
         let c = m.base_color.to_srgba();
         assert!((c.alpha - 0.25).abs() < 1e-6 && (c.red - 0.5).abs() < 1e-6 && (c.green - 1.0).abs() < 1e-6);
         assert!((m.uv_transform.translation - Vec2::new(0.0, 0.25)).length() < 1e-6);
+    }
+
+    #[derive(Resource, Default)]
+    struct Looked(usize);
+
+    /// The effects' own systems, and a count of the people the binding looked at.
+    fn bound_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default())).init_asset::<StandardMaterial>().init_resource::<Looked>();
+        add(&mut app, Arc::new(Vfs::builder().build()));
+        app.add_systems(Update, (|people: Query<(), (With<CharacterBody>, ToBind)>, mut looked: ResMut<Looked>| looked.0 += people.iter().count()).before(bind));
+        app
+    }
+
+    fn looked(app: &mut App, frames: usize) -> usize {
+        app.world_mut().resource_mut::<Looked>().0 = 0;
+        (0..frames).for_each(|_| app.update());
+        app.world().resource::<Looked>().0
+    }
+
+    /// 40 people without effects: each looked at once, then nobody for 100 frames; one new outfit is one look.
+    #[test]
+    fn people_without_effects_are_looked_at_once_per_outfit() {
+        let mut app = bound_app();
+        let plain = crate::fixtures::asset(&[]);
+        let people: Vec<_> = (0..40).map(|_| crate::fixtures::person(app.world_mut(), &plain)).collect();
+        assert_eq!(looked(&mut app, 1), 40);
+        looked(&mut app, 1); // the marks land after the count of the first frame
+        assert_eq!(looked(&mut app, 100), 0, "nothing changed");
+        let (root, body) = people[7];
+        let mesh = app.world_mut().spawn_empty().id();
+        *app.world_mut().get_mut::<CharacterBody>(root).unwrap() = crate::fixtures::worn(body, vec![mesh]);
+        assert_eq!(looked(&mut app, 10), 1, "the one who changed");
+        assert_eq!(app.world().get::<NoActorFx>(root).unwrap().meshes, [mesh]);
+    }
+
+    /// Somebody known to have no effects gets a body with some, whose animator comes three frames late.
+    #[test]
+    fn a_changed_body_whose_animator_comes_late_is_still_bound() {
+        let mut app = bound_app();
+        let (root, old) = crate::fixtures::person(app.world_mut(), &crate::fixtures::asset(&[]));
+        looked(&mut app, 2);
+        assert!(app.world().get::<NoActorFx>(root).is_some());
+        let hiding = crate::fixtures::asset(&["hide:head"]);
+        app.world_mut().entity_mut(old).despawn();
+        let body = crate::fixtures::body(app.world_mut(), root, &hiding, false);
+        *app.world_mut().get_mut::<CharacterBody>(root).unwrap() = crate::fixtures::worn(body, Vec::new());
+        looked(&mut app, 3);
+        assert!(app.world().get::<ActorFx>(root).is_none());
+        app.world_mut().entity_mut(body).insert(Animator::new(hiding));
+        looked(&mut app, 2);
+        let fx = app.world().get::<ActorFx>(root).expect("bound once the animator is there");
+        assert_eq!((fx.body, fx.joints.len()), (Some(body), 1));
+        assert!(app.world().get::<NoActorFx>(root).is_none());
+    }
+
+    /// A hot re-bake swaps the animation of somebody with effects; the outfit stays.
+    #[test]
+    fn a_new_animation_under_the_same_outfit_is_bound_again() {
+        let mut app = bound_app();
+        let (root, body) = crate::fixtures::person(app.world_mut(), &crate::fixtures::asset(&["hide:head"]));
+        looked(&mut app, 2);
+        assert_eq!(app.world().get::<ActorFx>(root).unwrap().joints.len(), 1);
+        app.world_mut().get_mut::<Animator>(body).unwrap().rebind(crate::fixtures::asset(&["hide:head", "hide:chest"]));
+        looked(&mut app, 2);
+        assert_eq!(app.world().get::<ActorFx>(root).unwrap().joints.len(), 2);
     }
 
     /// A character-shaped hierarchy: body (placed) -> spinning joint ->
