@@ -429,6 +429,44 @@ fn the_builtin_records_carry_the_concern_rows() {
     assert!(feeds.feed("change.snuffed").is_some());
 }
 
+/// The option pages' order comes from the framework's record file through the profile's mod load; a mod's file moves a page
+/// and places one of its own.
+#[test]
+fn the_shipped_option_pages_load_and_a_mods_patch_moves_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = UserDirs::new(dir.path().join("user"));
+    let install = install(dir.path());
+    let order = |profile: &Profile| {
+        profile.save(&user.profiles()).unwrap();
+        let mods = Mods::open(MwAdapter::new(install.clone(), builtin()), user.clone(), DEFAULT_PROFILE).unwrap();
+        let loaded = mods.load(&api());
+        let (registry, conflicts) = sf_ui::UiRegistry::build(&loaded.records);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        let mut pages: Vec<(i32, String)> = ["gameplay", "display", "graphics", "graphics_advanced", "audio", "controls", "interface", "accessibility", "kettles"]
+            .iter()
+            .filter_map(|id| registry.option_page(id).map(|p| (p.def.order, (*id).to_owned())))
+            .collect();
+        pages.sort_by_key(|(order, _)| *order);
+        pages.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let mut profile = default_profile(&install);
+    assert_eq!(order(&profile), ["gameplay", "display", "graphics", "graphics_advanced", "audio", "controls", "interface", "accessibility"]);
+
+    let file = r#"[
+        patch(kind: "ui.option_page", id: "audio", set: { "order": 5 }),
+        define(kind: "ui.option_page", id: "kettles", value: (order: 25)),
+    ]"#;
+    write_mod(&user, "kettle_options", &[("records/option_pages.ron", file)]);
+    let manifest = user.mods().join("kettle_options/mod.toml");
+    let text = fs::read_to_string(&manifest).unwrap() + "records = [\"records/option_pages.ron\"]\n";
+    fs::write(manifest, text).unwrap();
+    profile.enabled.push(ModId::new("kettle_options").unwrap());
+    assert_eq!(
+        order(&profile),
+        ["audio", "gameplay", "display", "kettles", "graphics", "graphics_advanced", "controls", "interface", "accessibility"]
+    );
+}
+
 /// `MWR1c`: Morrowind's NPCs answer crowding and tailing with their Hello line (`bark.greet`), in the base records
 /// and through the default profile's mod load; the pressed stages and a drawn weapon keep the framework's concepts,
 /// trespass and loitering keep `bark.intruder`.

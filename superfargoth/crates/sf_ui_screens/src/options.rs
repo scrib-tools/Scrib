@@ -1,7 +1,7 @@
 //! The options (settings) screen (ui.md "Screens": settings + keybinds + mod settings) over the
 //! registry's `ui.setting` records: [`OptionsModel::from_settings`] groups them into pages (the
-//! record's `page`, else the owning mod's id, in first-definition order, so the framework's
-//! audio page comes first), each row a toggle, a choice or a slider (int or float) at the
+//! record's `page`, else the owning mod's id; in the order of the `ui.option_page` records, then
+//! those without one in first-definition order), each row a toggle, a choice or a slider (int or float) at the
 //! store's current value. Text settings have no editor here and are left out.
 //!
 //! A row that acts at once is not applied here: a change updates the row it shows and goes out as an
@@ -508,6 +508,8 @@ impl OptionsModel {
                 }),
             }
         }
+        // Stable: pages without a record come last, in first-definition order.
+        pages.sort_by_key(|p| registry.option_page(&p.id).map_or((true, 0), |page| (false, page.def.order)));
         Self::with_rules(pages, rules, store)
     }
 

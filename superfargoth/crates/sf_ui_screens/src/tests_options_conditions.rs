@@ -244,3 +244,28 @@ fn options_screen_follows_conditions_when_a_value_changes() {
     ui.frames(3);
     assert_eq!(tick(&ui), settled, "no refresh loop");
 }
+
+/// The tabs follow the `ui.option_page` records; a page without one comes last, in load order, and a record without
+/// settings makes no page.
+#[test]
+fn pages_follow_their_records_and_a_mods_page_comes_last() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("UI record kinds register");
+    let base = db.add_source("base", &[]);
+    let setting = |id: &str, page: &str| {
+        format!(r#"define(kind: "ui.setting", id: "{id}", value: (label: "set-x", page: "{page}", kind: Bool(default: true))),"#)
+    };
+    let page = |id: &str, order: i32| format!(r#"define(kind: "ui.option_page", id: "{id}", value: (order: {order})),"#);
+    let rows: String = [("t.1", "kettles"), ("t.2", "unplaced"), ("t.3", "spoons"), ("t.4", "also_unplaced"), ("t.5", "lids")]
+        .map(|(id, p)| setting(id, p))
+        .concat();
+    let records = [page("spoons", -5), page("lids", 7), page("kettles", 20), page("empty", 0)].concat();
+    let outcome = apply_record_file(&mut db, base, &format!("[{rows}{records}]"), RecordFormat::Ron).expect("parse");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let (registry, errors) = UiRegistry::build(&db);
+    assert!(errors.is_empty(), "{errors:?}");
+    let model = OptionsModel::from_settings(&registry, None, None);
+    let ids: Vec<&str> = model.pages.iter().map(|p| p.id.as_str()).collect();
+    // `audio` and `interface` are the framework's own settings, without records here.
+    assert_eq!(ids, ["spoons", "lids", "kettles", "audio", "interface", "unplaced", "also_unplaced"]);
+}

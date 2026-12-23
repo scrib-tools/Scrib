@@ -30,6 +30,8 @@
 //!   leaves the menus, or on exit (`sf_ui_bevy` `sync_profile`, console/PC convention: not
 //!   once per slider step). "Key bindings" opens the keybinds screen on top (`controls.rs`);
 //!   its Back returns to the options.
+//! - **Order of the pages**: the loaded mods' `ui.option_page` records (the framework's:
+//!   `framework/records/option_pages.ron`), again after a saved record file.
 //! - **Display page** (`display_page.rs`): the framework's window mode, resolution and vsync rows, `Machine` settings too.
 //! - **Graphics page** (`graphics_page.rs`, tunables T5d): the preset rows are `ui.setting`
 //!   records added to the registry here; a pick applies live through the preset drivers, the rows
@@ -41,6 +43,7 @@
 //!   the switches (`advanced_page::sync_rows`), saved with the graphics levels.
 
 use bevy::prelude::*;
+use mw_boot_bevy::hot_reload::LiveRecords;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
 use sf_console_bevy::ConsoleOpen;
@@ -82,12 +85,16 @@ id = "options"
 value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "options" } }
 "#;
 
-/// After `dialogue::add` (the UI plugins and the game's screen registry).
-pub fn add(app: &mut App) {
+/// After `dialogue::add` (the UI plugins and the game's screen registry). `db`: the loaded mods' records, for the order of
+/// the option pages.
+pub fn add(app: &mut App, db: Option<&RecordDb>) {
     let world = app.world_mut();
     let Some(mut registry) = world.get_resource_mut::<UiRegistryRes>() else { return };
     registry.0.extend_screens(&screens());
     registry.0.extend_settings(&crate::graphics_page::registry());
+    if let Some(db) = db {
+        registry.0.set_option_pages(db);
+    }
     if !world.contains_resource::<UiSettingsStore>() {
         let profile = mw_boot_bevy::mods::bindings_profile();
         let store = settings_store(&world.resource::<UiRegistryRes>().0, profile.as_ref().map(|(_, p)| p));
@@ -106,6 +113,7 @@ pub fn add(app: &mut App) {
             (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows, pause_time).chain().after(ScreenSystems::Input),
         ),
     );
+    app.add_systems(Update, live_option_pages.run_if(resource_exists_and_changed::<LiveRecords>));
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
     app.add_message::<OpenSaveLoad>();
     app.add_message::<sf_save_bevy::LeaveRequest>();
@@ -117,6 +125,12 @@ pub fn add(app: &mut App) {
     app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
     // The magic window's (`mw_rpg_bevy::magic_window`).
     app.add_message::<mw_rpg_bevy::magic_window::MagicOpen>();
+}
+
+/// The option pages' order again after a saved record file (dev builds); an open options screen shows it when next opened.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn live_option_pages(live: Res<LiveRecords>, mut registry: ResMut<UiRegistryRes>) {
+    registry.0.set_option_pages(&live.0);
 }
 
 fn screens() -> UiRegistry {
@@ -426,6 +440,9 @@ pub(crate) mod tests {
 
     use super::*;
 
+    /// The builtin mod's records.
+    static RECORDS: std::sync::LazyLock<RecordDb> = std::sync::LazyLock::new(mw_mods::base_record_db);
+
     fn app() -> App {
         app_with(|_| {})
     }
@@ -452,7 +469,7 @@ pub(crate) mod tests {
         .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
         // A built registry, as `dialogue.rs` inserts (the framework's built-in settings).
         .insert_resource(UiRegistryRes(UiRegistry::build(&RecordDb::new()).0));
-        add(&mut app);
+        add(&mut app, Some(&RECORDS));
         // The keybinds screen (Key bindings) and the builtin strings, as `player.rs` adds them.
         mw_controls_bevy::add(&mut app);
         extra(&mut app);
@@ -887,6 +904,24 @@ pub(crate) mod tests {
         }
     }
 
+    /// A record file saved while a dev build runs: the options screen opened next has its order.
+    #[test]
+    fn a_saved_record_file_moves_an_option_page() {
+        let mut app = app();
+        let mut db = mw_mods::base_record_db();
+        let user = db.add_source("someones_mod", &[]);
+        let patch = r#"[patch(kind: "ui.option_page", id: "audio", set: { "order": 1 })]"#;
+        let outcome = sf_records::apply_record_file(&mut db, user, patch, sf_records::RecordFormat::Ron).expect("parses");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        app.insert_resource(LiveRecords(std::sync::Arc::new(db)));
+        frames(&mut app, 1);
+        tap(&mut app, KeyCode::Escape);
+        pick_entry(&mut app, PauseChoice::Options);
+        let options = app.world_mut().query::<&OptionsScreen>().single(app.world()).expect("options screen");
+        let ids: Vec<&str> = options.model.pages.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["audio", "graphics", "interface"]);
+    }
+
     fn master_volume(app: &App) -> Option<f64> {
         app.world().resource::<UiSettingsStore>().0.get_f64(&sf_ui::audio_volume_key("master"))
     }
@@ -913,11 +948,13 @@ pub(crate) mod tests {
         assert!(open(&app, OPTIONS));
         let mut q = app.world_mut().query::<(Entity, &OptionsScreen)>();
         let (screen, options) = q.single(app.world()).expect("options screen");
-        assert_eq!(options.model.pages[0].label, "Audio", "page label from the builtin strings");
+        let labels: Vec<&str> = options.model.pages.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(labels, ["Graphics", "Audio", "Interface"], "in the records' order, labels from the builtin strings");
         let master = sf_ui::audio_volume_key("master");
         assert_eq!(options.model.row(&master).expect("master row").label, "Master Volume");
 
-        // The focus starts on the first row (master volume): left steps it down.
+        // The next page's first row is the master volume: left steps it down.
+        tap(&mut app, KeyCode::KeyE);
         tap(&mut app, KeyCode::ArrowLeft);
         let stepped = master_volume(&app).expect("master volume");
         assert!((stepped - (1.0 - sf_ui::AUDIO_VOLUME_STEP)).abs() < 1e-9, "store follows the slider: {stepped}");

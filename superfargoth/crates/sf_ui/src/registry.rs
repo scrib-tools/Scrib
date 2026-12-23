@@ -8,7 +8,7 @@ use sf_records::{Op, RecordDb, SourceId, paths_overlap};
 
 use crate::ids::{ColumnId, ListId, ModId, PresetId, ScreenId, SettingKey, SlotId, ThemeId};
 use crate::records::{
-    ColumnDef, PresetDef, ScreenDef, SettingDef, SettingKind, SettingPresetDef, SlotContribution,
+    ColumnDef, OptionPageDef, PresetDef, ScreenDef, SettingDef, SettingKind, SettingPresetDef, SlotContribution,
     ThemeDef,
 };
 use crate::presets::CUSTOM_LEVEL;
@@ -163,6 +163,7 @@ pub struct UiRegistry {
     presets: IndexMap<PresetId, Def<PresetId, PresetDef>>,
     settings: IndexMap<SettingKey, Def<SettingKey, SettingDef>>,
     setting_presets: IndexMap<String, Def<String, SettingPresetDef>>,
+    option_pages: IndexMap<String, Def<String, OptionPageDef>>,
 }
 
 impl UiRegistry {
@@ -258,6 +259,7 @@ impl UiRegistry {
 
         reg.add_settings(db, &mut conflicts);
         reg.add_setting_presets(db, &mut conflicts);
+        reg.set_option_pages(db);
 
         (reg, conflicts)
     }
@@ -453,6 +455,17 @@ impl UiRegistry {
         for (id, def) in &other.setting_presets {
             self.setting_presets.insert(id.clone(), def.clone());
         }
+    }
+
+    /// Takes the option pages' order (`ui.option_page`) from `db` instead of its own: for a host that builds its settings
+    /// itself, at the start and after a record reload.
+    pub fn set_option_pages(&mut self, db: &RecordDb) {
+        self.option_pages = collect::<OptionPageDef, _>(db, String::from).into_iter().map(|d| (d.id.clone(), d)).collect();
+    }
+
+    /// The record of an option page, by the page's id.
+    pub fn option_page(&self, id: &str) -> Option<&Def<String, OptionPageDef>> {
+        self.option_pages.get(id)
     }
 
     /// Contributions to a slot, ordered by priority, then load order.

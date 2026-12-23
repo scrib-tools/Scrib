@@ -232,7 +232,9 @@ The standard (UE CommonUI activatable stacks, Lyra's settings screen, Xbox XAG 1
   own indicator, always visible (XAG 112).
 - **Options is one panel with page tabs** (Lyra): Gameplay, Display, Graphics, Audio, Controls (key bindings are
   this page, not a separate window), Interface, Accessibility, mod pages; footer bar Back, Reset page,
-  Apply/Revert. Pause and main menu open it; it covers them.
+  Apply/Revert. Pause and main menu open it; it covers them. *As built (2026-12-23):* the order is data, `ui.option_page` records
+  (`base/framework/records/option_pages.ron`: this list, with Advanced after Graphics), patched or added to by any mod; pages
+  without a record follow in load order. Controls and Accessibility have a place but no settings yet, so no tab.
 - **Rows read the record fields that exist**: `enabled_if`/`visible_if` with `disabled_reason`, `order`, `format`.
 - Screens never replace a `Node` the game spawned; they style it.
 

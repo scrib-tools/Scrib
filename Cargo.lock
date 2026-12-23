@@ -5955,6 +5955,7 @@ dependencies = [
  "sf_terrain",
  "sf_travel",
  "sf_tunables",
+ "sf_ui",
  "sf_ui_inventory",
  "sf_vfs",
  "sf_water",
