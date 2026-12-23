@@ -1233,6 +1233,16 @@ pub(crate) fn spawn_ghost(commands: &mut Commands, colors: &ScreenColors) -> Ent
         .id()
 }
 
+/// The ghost beside the pointer at `at`, in the window's pixels: `UiScale` multiplies a node's, so it is divided out.
+fn place_ghost(commands: &mut Commands, ghost: Entity, at: Vec2) {
+    commands.queue(move |world: &mut World| {
+        let at = at / world.get_resource::<UiScale>().map_or(1.0, |s| s.0);
+        if let Some(mut node) = world.get_mut::<Node>(ghost) {
+            (node.left, node.top) = (Val::Px(at.x + 8.0), Val::Px(at.y + 8.0));
+        }
+    });
+}
+
 /// Shows the ghost by the pointer at `at`, with `name` (`None`: keeps its text).
 pub(crate) fn move_ghost(
     commands: &mut Commands,
@@ -1244,9 +1254,8 @@ pub(crate) fn move_ghost(
 ) {
     if let Ok(mut node) = nodes.get_mut(ghost) {
         show(&mut node, true);
-        node.left = Val::Px(at.x + 8.0);
-        node.top = Val::Px(at.y + 8.0);
     }
+    place_ghost(commands, ghost, at);
     if let Some(name) = name
         && let Some(text) = children.get(ghost).ok().and_then(|c| c.first().copied())
     {
@@ -2361,7 +2370,7 @@ pub(crate) fn on_cell_drag(
     cells: Query<&InventoryCell>,
     parents: Query<&ChildOf>,
     screens: Query<&InventoryParts>,
-    mut nodes: Query<&mut Node>,
+    mut commands: Commands,
 ) {
     if !cells.contains(drag.entity) {
         return;
@@ -2369,11 +2378,8 @@ pub(crate) fn on_cell_drag(
     let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    if let Ok(parts) = screens.get(root)
-        && let Ok(mut node) = nodes.get_mut(parts.ghost)
-    {
-        node.left = Val::Px(drag.pointer.position.x + 8.0);
-        node.top = Val::Px(drag.pointer.position.y + 8.0);
+    if let Ok(parts) = screens.get(root) {
+        place_ghost(&mut commands, parts.ghost, drag.pointer.position);
     }
 }
 
@@ -2444,5 +2450,32 @@ pub(crate) fn on_screen_closed(removed: On<Remove<InventoryScreen>>, screens: Qu
     if screens.get(removed.entity).is_ok_and(|s| s.layout != InventoryLayout::Window) {
         // content: code (an action the screen reports; what it plays is its `ui.feel` row)
         feel.write(UiFeelEvent::new("inventory.close", None));
+    }
+}
+
+#[cfg(test)]
+mod ghost_tests {
+    use bevy_ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// The dragged name stands beside the mouse at every interface size.
+    #[test]
+    fn the_dragged_name_is_at_the_pointer_at_every_interface_size() {
+        for scale in [0.75, 1.0, 1.5] {
+            let mut world = World::new();
+            world.insert_resource(UiScale(scale));
+            let ghost = world.spawn(Node { display: Display::None, ..Node::default() }).id();
+            let at = Vec2::new(1200.0, 600.0);
+            let drag = move |mut commands: Commands, mut nodes: Query<&mut Node>, children: Query<&Children>| {
+                move_ghost(&mut commands, &mut nodes, &children, ghost, at, None);
+            };
+            world.run_system_once(drag).unwrap();
+            let node = world.get::<Node>(ghost).unwrap();
+            assert_ne!(node.display, Display::None);
+            let (Val::Px(x), Val::Px(y)) = (node.left, node.top) else { panic!("{node:?}") };
+            // As drawn: 8 px of the interface to the right and below.
+            assert!((Vec2::new(x, y) * scale - at - 8.0 * scale).length() < 0.01, "{scale}: {x} {y}");
+        }
     }
 }
