@@ -1,6 +1,7 @@
 # State of the bake rows, for the next session
 
 Done: rows 1 to 5, and the review's point on `hostile: true` (431717c3e). Next: row 6. Nothing of rows 6 to 9 is written.
+Row 6 is being built since 2026-12-23 11:50 UTC.
 A row costs an agent 170k to 240k tokens: one row per fresh agent, with the hints below in its brief.
 `cargo install --locked cargo-hakari --root /tmp/cargotools` takes under 2 minutes; `apt-get update` comes before the packages.
 
