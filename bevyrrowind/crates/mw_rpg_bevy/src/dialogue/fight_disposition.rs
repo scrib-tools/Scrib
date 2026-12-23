@@ -1,6 +1,8 @@
 //! What the on-sight Fight check and the flee rating read of an actor, kept current (`MA10a`; `mw_walkers_bevy` `fight_sight`, "Input" and
 //! "Disposition"), as `OpenMW`'s `getFightTerm` (`apps/openmw/mwmechanics/combat.cpp` @ 4e718b50, :556-565) reads it.
-//! Each fixed tick, before the check puts anyone on watch; written only when it changed:
+//! Each fixed tick, before the check puts anyone on watch; written only when it changed. Fight and Flee are two reads of the
+//! sheet; the disposition is worked out for everyone when the RPG state or the player's standing
+//! ([`mw_rpg::player_standing`]) changed, else only for an actor whose setting is new or was written by somebody else:
 //!
 //! - **Fight**: [`FightSetting::fight`] becomes the *modified* Fight of the actor's sheet (`getAiSetting(Fight).getModified()`),
 //!   so `SetFight`, `ModFight` and a taunt count. An NPC or a creature; an actor without a sheet keeps its record's value.
@@ -11,7 +13,7 @@
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
-use mw_rpg::MwSheets;
+use mw_rpg::{MwSheets, PlayerStanding, player_standing};
 use sf_rpg::{ActorKey, PlayerId};
 use mw_walkers_bevy::fight_sight::{FightSetting, FightSettingSystems};
 use sf_character_bevy::CharacterPlacement;
@@ -28,16 +30,22 @@ fn derive_fight_setting(
     rpg: Option<Res<Rpg>>,
     sheets: DialogueSheets,
     mut actors: Query<(Entity, Option<&CharacterPlacement>, &mut FightSetting)>,
+    mut last: Local<Option<PlayerStanding>>,
 ) {
     let Some(rpg) = rpg else { return };
+    let standing = player_standing(&sheets, PlayerId::HOST);
+    let everyone = rpg.is_changed() || *last != standing;
+    *last = standing;
     for (e, placement, mut setting) in &mut actors {
         let actor = key(e, placement);
+        // Before the writes below, which count as changes too.
+        let look = everyone || setting.is_changed();
         if let Some((fight, flee)) = sheet_ratings(&sheets, actor)
             && (setting.fight, setting.flee) != (fight, flee)
         {
             (setting.fight, setting.flee) = (fight, flee);
         }
-        if !setting.npc {
+        if !setting.npc || !look {
             continue;
         }
         let Some(d) = rpg.disposition_toward(actor, &sheets, PlayerId::HOST) else { continue };
@@ -62,7 +70,51 @@ mod tests {
 
     use sf_records::{RecordDb, RecordId};
 
+    use super::super::{DispositionCtx, DispositionModel};
     use super::*;
+
+    /// Record and changes, counting how often it was asked.
+    struct Counting(Arc<std::sync::atomic::AtomicU32>);
+
+    impl DispositionModel for Counting {
+        fn disposition(&self, cx: &DispositionCtx<'_>) -> i32 {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            cx.base + cx.modifier
+        }
+    }
+
+    /// Nothing changed: nobody's disposition is worked out. A changed RPG state asks for everyone, a newcomer for one.
+    #[test]
+    fn dispositions_rest_until_something_they_read_changed() {
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        let npc = tes3::esp::Npc { id: "fd_townsman".into(), name: "Tam".into(), ..Default::default() };
+        db.define(src, RecordId::new("fd_townsman"), npc).unwrap();
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        let asked = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        rpg.content.disposition = Box::new(Counting(asked.clone()));
+        let mut app = App::new();
+        let setting = FightSetting { fight: 30, flee: 0, disposition: 50, npc: true, ignore_height: false };
+        let people: Vec<Entity> = (0..20).map(|_| app.world_mut().spawn(setting).id()).collect();
+        let late = app.world_mut().spawn_empty().id();
+        for e in people.iter().chain([&late]) {
+            assert!(rpg.add_actor(key(*e, None), &RecordId::new("fd_townsman"), ""));
+        }
+        app.insert_resource(rpg).add_systems(bevy_app::Update, derive_fight_setting);
+        let took = |app: &mut App, frames: u32| {
+            asked.store(0, std::sync::atomic::Ordering::Relaxed);
+            (0..frames).for_each(|_| app.update());
+            asked.load(std::sync::atomic::Ordering::Relaxed)
+        };
+        assert_eq!(took(&mut app, 1), 20, "everyone once");
+        assert_eq!(took(&mut app, 100), 0, "a hundred ticks with nothing changed");
+        app.world_mut().entity_mut(late).insert(setting);
+        assert_eq!(took(&mut app, 10), 1, "the newcomer");
+        app.world_mut().resource_mut::<Rpg>().state.npcs.set(key(people[3], None), 0, 80);
+        assert_eq!(took(&mut app, 10), 21, "everyone once more");
+        assert_eq!(app.world().get::<FightSetting>(people[3]).unwrap().disposition, 80);
+    }
 
     /// A town NPC whose record disposition is low but whose disposition toward the player was raised
     /// (`ModDisposition`; without stats the model is record + changes) reaches the Fight check with the raised value.

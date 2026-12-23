@@ -177,12 +177,20 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   still wants one asks again. Saved as `mw/greetings`, who is talking for a script included (saves.md). It ends when the
   two are the leave range farther apart than at its start (`walk_away.rs`). A result's own speaker greets again at once in
   the open window (`dialogue.rs` `Rpg::greet_again`); a greeting that forces itself does so once.
+- **Turning and sliding objects** (DQ-7, 2026-12-23; nothing moves in the game yet): `Rotate`, `RotateWorld`, `Move`,
+  `MoveWorld`, `SetAngle`, `SetAtStart` -> `Host::move_object` (`MoveCall`) -> `GameRun::move_object` -> `ScriptPose::change`
+  (`mw_rpg/src/script_pose.rs`: units and unwrapped degrees, `f64`) -> `GameOp::MoveObject` with the absolute pose, only when it
+  changed. `GetAngle`, `GetPos` and the starting ones -> `Host::placed`. `MwWorld::script_pose` says what scripts can move
+  (`None`, the default: logged once as not implemented). `first_unbound` still names these calls, so an object whose script
+  uses them keeps its default use (activators have none).
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
   (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
   when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
   `PlacementOverlay::set_disabled` at once (`Content::overlay`, the world's own through `sync_overlay`). The object's script
-  runs on. A name nothing answers to is logged once: only scripted references, people, creatures and containers have one
-  (`ObjectLocals::resolve`).
+  runs on. A name nothing answers to is logged once: scripted references, people, creatures, containers and every base
+  that a script or a line's result calls something on have one (`ScriptRefs::build`, `ObjectLocals::resolve`). A new game without character generation keeps those of its last lines and applies them once, when
+  the world's overlay is there (`Rpg::skip_chargen` -> `sync_overlay`); a load before that voids them. The main menu runs that sync
+  before it captures its new-game baseline (`main_menu.rs`), so New Game has them too.
   - **Live, people and things:** `Rpg::toggled` -> `mw_rpg_bevy/src/hidden.rs` -> `Toggled` of `mw_walkers_bevy/src/hidden.rs`, whose
     `settle_toggled` (`FixedLast`) makes the body agree with the overlay and keeps the id until it does. Out: fights end
     once (`ScriptFight::Stop`), `Streaming::despawn_from`, `forget_hidden` (tier 0). In: `spawn_when_ready` at the overlay's
@@ -203,6 +211,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and
   writes go through a copy in `Rpg` (`ScriptLocals`): a script id wins over an actor id (OpenMW `getMemberType`).
+- **What a script tick marks as changed**: `Rpg` counts as changed after it only when an op changed what its followers read
+  (`only_queued` in `dialogue/global_scripts.rs`): a new op that a screen, the bag or the gear must follow stays out of that
+  list.
 - **Script sounds** (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` and `StreamMusic` leave `Rpg` as
   `ScriptSay` (speaker, `sound/` path, subtitle, also a toast) and `ScriptMusic` (`music/` path) messages
   (`dialogue/script_audio.rs`); `mw_audio_bevy/src/script_sound.rs` plays them, off in the game (`audio.script.enabled`).

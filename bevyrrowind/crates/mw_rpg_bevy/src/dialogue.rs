@@ -406,6 +406,9 @@ pub struct Rpg {
     fights: Vec<ScriptFight>,
     /// Whom and what scripts hid or showed, for their bodies in the loaded cells ([`crate::hidden`]).
     pub(crate) toggled: Vec<PlacementId>,
+    /// Whom and what the skipped chargen hides or shows (`Rpg::skip_chargen`), until the world's overlay is there
+    /// ([`sync_overlay`]) or a load replaces the new game.
+    new_game_toggles: Vec<(Target, bool)>,
     /// Uses, talks and the rest screen scripts asked for, sent by [`script_uses`], [`talk_requests`] and `crate::rest`.
     pub(crate) script_uses: script_uses::ScriptUses,
     /// Crime calls, map marks and due jails scripts asked for, sent by [`crime_hooks::send_crime_hooks`].
@@ -868,6 +871,7 @@ impl Rpg {
             ai_pushes: Vec::new(),
             fights: Vec::new(),
             toggled: Vec::new(),
+            new_game_toggles: Vec::new(),
             script_uses: script_uses::ScriptUses::default(),
             crime: crime_hooks::CrimeHooks::default(),
             services: WorldServices::default(),
@@ -916,6 +920,8 @@ impl Rpg {
     /// - his own `set <local>`s from the greeting that takes the release papers
     ///   (`chargen statssheet`; `set state to -1`): his post-chargen greeting. Applied when he is
     ///   registered ([`Rpg::add_actor`]), since his actor key exists only once his cell loads.
+    /// - `Enable` and `Disable`, of himself or of anything named: applied once the world's overlay is there
+    ///   ([`sync_overlay`]). A name counts only once the scripts are read ([`global_scripts::add`]).
     ///
     /// Their other effects (a message box, `Goodbye`, a choice, another actor's items) are
     /// dropped. Returns the topics learned.
@@ -953,6 +959,7 @@ impl Rpg {
         let mut topics = Vec::new();
         let mut locals = Vec::new();
         let mut kept = Vec::new();
+        let mut toggles = Vec::new();
         {
             let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
             let state = ResultState { world: &self.state.world, player: &self.state.pc, env: &v };
@@ -964,6 +971,11 @@ impl Rpg {
                             match e {
                                 ResultEffect::AddTopic(t) if topic.as_str() == HANDOFF_TOPIC => topics.push(t),
                                 ResultEffect::SetLocal { target: Target::Speaker, name, value } => locals.push((name, value)),
+                                // By name: the speaker of this run is gone by then.
+                                ResultEffect::SetEnabled { target: Target::Speaker, on } => {
+                                    toggles.push((Target::Actor(id(HANDOFF_SPEAKER)), on));
+                                }
+                                ResultEffect::SetEnabled { target, on } => toggles.push((target, on)),
                                 e @ (ResultEffect::Journal { .. }
                                 | ResultEffect::SetJournalIndex { .. }
                                 | ResultEffect::AddItem { target: Target::Player, .. }
@@ -986,6 +998,7 @@ impl Rpg {
         }
         self.journal_added.truncate(told); // where the game starts, no news
         self.content.actors.remove(&SPEAKER);
+        self.new_game_toggles = toggles;
         if !locals.is_empty() {
             self.content.chargen_locals.insert(id(HANDOFF_SPEAKER), locals);
         }
@@ -1421,14 +1434,7 @@ impl Rpg {
                 self.events.push(ResultEffect::MessageBox { text, buttons });
             }
             e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
-            // A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
-            e @ ResultEffect::Say { .. } => {
-                let e = script_audio::resolve_say(e, |t| target_key(self, t));
-                if let Some(e) = &e {
-                    self.line_comes(e);
-                }
-                self.events.extend(e);
-            }
+            e @ ResultEffect::Say { .. } => self.say(ctx, e),
             // The context player's sheet, or the actor's by its key (net rule 6: never a singleton).
             ResultEffect::Stats { target, ops } => {
                 let owner = match &target {
@@ -1449,9 +1455,20 @@ impl Rpg {
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
             ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
+            // `View` names nothing a script can move yet, so none comes (D-doors slice 3).
+            ResultEffect::MoveObject { placement, pose } => debug!("result scripts: {placement:032x} moved to {pose:?}: not in the game yet"),
             e @ (ResultEffect::Crime(_) | ResultEffect::ShowMap { .. }) => self.crime_effect(talk, ctx, e),
         }
         events
+    }
+
+    /// A `Say`'s speaker resolves now (its key as a `Ref`): the event outlives the context.
+    fn say(&mut self, ctx: &ConversationCtx, say: ResultEffect) {
+        let say = script_audio::resolve_say(say, |t| self.content.target(ctx, t, &self.script_locals));
+        if let Some(say) = &say {
+            self.line_comes(say);
+        }
+        self.events.extend(say);
     }
 
     /// A script's AI package for `actor` (`None`: its target names none).
@@ -1475,6 +1492,26 @@ impl Rpg {
             debug!("result scripts: {:032x} {}", who.0, if on { "shown" } else { "hidden" });
             self.toggled.push(PlacementId(who.0));
         }
+    }
+
+    /// The new game's own hiding and showing ([`Rpg::skip_chargen`]), once.
+    fn apply_new_game_toggles(&mut self) {
+        for (target, on) in std::mem::take(&mut self.new_game_toggles) {
+            let who = match &target {
+                Target::Actor(base) => self.script_locals.resolve_base(base).map(ActorKey),
+                Target::Ref(placement) => Some(ActorKey(*placement)),
+                Target::Speaker | Target::Player | Target::Stack { .. } => None,
+            };
+            if who.is_none() {
+                debug!("new game: Enable or Disable of {target:?} names nothing placed");
+            }
+            self.set_enabled(who, on);
+        }
+    }
+
+    /// A load replaces the new game: what it still had to hide or show is void.
+    pub fn forget_new_game_toggles(&mut self) {
+        self.new_game_toggles.clear();
     }
 
     /// A script's `StartCombat` (`on`: whom) or `StopCombat` (`None`) for `target`.
@@ -1619,9 +1656,10 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         }
     };
     rpg.give_starting_outfit();
+    global_scripts::add(app, &mut rpg);
+    // After the scripts: they know the placed things its lines name.
     let granted = rpg.skip_chargen();
     info!("new game without chargen: {} topics from the chargen hand-off", granted.len());
-    global_scripts::add(app, &mut rpg);
     if !app.is_plugin_added::<EnhancedInputPlugin>() {
         app.add_plugins(EnhancedInputPlugin);
     }
@@ -2232,13 +2270,16 @@ pub(crate) fn sync_ai_runs(runs: Option<Res<AiRuns>>, mut rpg: ResMut<Rpg>) {
     }
 }
 
-/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]).
+/// Points [`Content::overlay`] at the game's placement overlay (before whatever runs scripts: [`sync_ai_runs`]), and
+/// does the new game's own hiding there the first time. A front end runs it before it captures its new-game baseline, or
+/// the baseline has nobody hidden.
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
+pub fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
     if let Some(overlay) = overlay
         && !Arc::ptr_eq(&overlay.0, &rpg.content.overlay.0)
     {
         rpg.content.overlay.clone_from(&overlay);
+        rpg.apply_new_game_toggles();
     }
 }
 

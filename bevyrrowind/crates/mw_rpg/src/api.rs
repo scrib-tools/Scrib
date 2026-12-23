@@ -17,8 +17,8 @@
 
 use std::collections::HashMap;
 
-use mw_script::{AiCall, CrimeFn, StatCall, WorldRead};
-use mw_script::ast::{Ident, Target as AstTarget, VarRef, VarType};
+use mw_script::{AiCall, CrimeFn, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::ast::{Axis, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,7 @@ use crate::activation::UseVerb;
 use crate::barter::gold_as_001;
 use crate::filter::ActorFacts;
 use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
+use crate::script_pose::ScriptPose;
 use crate::script_stats::StatOverlay;
 use crate::stats::{MwSheets, NoSheets};
 use crate::text::GlobalNumber;
@@ -158,6 +159,9 @@ pub enum GameOp {
     /// `Enable` (`on`) or `Disable`: `target` is back in the world, or out of it with its state kept. Never the player or
     /// an inventory item, and only when that changes something.
     SetEnabled { target: Target, on: bool },
+    /// A script turned or slid `placement` to `pose` ([`MoveCall`]). Absolute, and only when that changes something: of
+    /// several in a tick the last one holds.
+    MoveObject { placement: u128, pose: ScriptPose },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -251,6 +255,19 @@ pub trait MwWorld {
         false
     }
 
+    /// The object `target` names, if scripts can move it: its placement, its pose now and where its record has it. A name
+    /// and the object's own script give the same placement. Default: `None` (nothing moves).
+    fn script_pose(&self, ctx: &ConversationCtx, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
+        let _ = (ctx, target);
+        None
+    }
+
+    /// Where `target`, which no script can move, is or was placed ([`PlaceRead`]). Default: `None` (not known).
+    fn script_place(&self, ctx: &ConversationCtx, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let _ = (ctx, target, read, axis);
+        None
+    }
+
     /// A read of the moment or the place ([`WorldRead`]; `target`: whose distance). Default: 0 (no clock, no places).
     fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: WorldRead<'_>) -> f64 {
         let _ = (ctx, target, read);
@@ -325,6 +342,8 @@ pub struct Overlay {
     deaths_seen: Vec<Target>,
     /// Who this run showed (`true`) or hid. By key: an object and its own name are the same one.
     enabled: HashMap<ActorKey, bool>,
+    /// Where this run moved things to, by placement: an object and its own name are the same one.
+    poses: HashMap<u128, ScriptPose>,
 }
 
 /// A point a [`GameRun`] can return to ([`GameRun::rollback`]): the script host drops a faulted
@@ -666,6 +685,32 @@ impl<'a> GameRun<'a> {
             self.overlay.enabled.insert(key, on);
             self.ops.push(GameOp::SetEnabled { target: target.clone(), on });
         }
+    }
+
+    /// A [`MoveCall`] on `target`: appends [`GameOp::MoveObject`] when that changes its pose. `None`: scripts do not move it.
+    pub fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
+        let (placement, now, start) = self.pose_of(target)?;
+        let pose = now.change(call, &start, self.world_read(target, WorldRead::SecondsPassed));
+        if pose != now {
+            self.overlay.poses.insert(placement, pose);
+            self.ops.push(GameOp::MoveObject { placement, pose });
+        }
+        Some(())
+    }
+
+    /// Where `target` is or was placed, as this run sees it; `None`: not known.
+    pub fn placed(&self, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let Some((_, now, start)) = self.pose_of(target) else {
+            return self.view.env.script_place(self.view.ctx, target, read, axis);
+        };
+        let of = if matches!(read, PlaceRead::Angle | PlaceRead::Pos) { now } else { start };
+        Some(of.read(read, axis))
+    }
+
+    /// [`MwWorld::script_pose`] with this run's own moves.
+    fn pose_of(&self, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
+        let (placement, now, start) = self.view.env.script_pose(self.view.ctx, target)?;
+        Some((placement, self.overlay.poses.get(&placement).copied().unwrap_or(now), start))
     }
 
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which
