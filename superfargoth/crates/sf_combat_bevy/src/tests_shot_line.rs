@@ -6,9 +6,13 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use sf_action::{CharacterId, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_combat::lead::LOST_HOLD_S;
+use sf_combat::sf_tunables::Def;
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery, SurfaceId};
 use sf_coords::WorldPos;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
+use crate::npc::NpcTuning;
 use crate::projectile::SfProjectilePlugin;
 use crate::shot_line::ShotLine;
 use crate::tests::spawn;
@@ -103,4 +107,54 @@ fn a_friend_who_steps_in_during_the_draw_ends_it_without_a_shot() {
     let rolls = |a: &App| !playing(a, e, "draw") && a.world().get::<ActionCharacter>(e).unwrap().state.mov != RuleKey::of("loco");
     assert!(until(&mut app, 20, rolls), "then it dodges out of it");
     assert!(!playing(&app, e, "loose") && shots(&app).is_empty(), "the arrow stays");
+}
+
+/// [`range`] with `tunable` set to `value` through the store, as the console does.
+fn range_set(wall: Option<f32>, tunable: &str, value: f32) -> (App, Entity) {
+    let mut app = range_with(DRAW, TABLE);
+    app.add_plugins(TunablesPlugin).insert_resource(Wall(wall)).add_plugins(SfProjectilePlugin::<Wall>::default());
+    app.world_mut().write_message(SetTunable::new(tunable.to_owned(), value.to_string(), SetBy::Console));
+    app.update();
+    let e = archer(&mut app, 3, Vec3::Z * 15.0);
+    (app, e)
+}
+
+#[test]
+fn an_override_changes_how_often_it_looks_for_what_is_in_the_way() {
+    for every in [1, 6, 25] {
+        let (mut app, e) = range_set(Some(3.0), "combat.delivery.ranged.los_every_ticks", every as f32);
+        let mut sees = |wall: Option<f32>| {
+            app.world_mut().resource_mut::<Wall>().0 = wall;
+            (1..100).find(|_| {
+                app.update();
+                app.world().get::<ShotLine>(e).is_some_and(|l| l.world == wall.is_some())
+            })
+        };
+        sees(Some(3.0));
+        sees(None);
+        assert_eq!(sees(Some(3.0)), Some(every), "from one look to the next");
+    }
+}
+
+#[test]
+fn an_override_changes_how_wide_a_berth_it_gives_a_friend() {
+    for (clear_m, shoots) in [(0.4, true), (2.0, false)] {
+        let (mut app, _) = range_set(None, "combat.delivery.ranged.ally_clear_m", clear_m);
+        friend(&mut app, 1.5);
+        assert_eq!(until(&mut app, 200, |a| shots(a).len() == 1), shoots, "{clear_m} m");
+    }
+}
+
+#[test]
+fn an_override_changes_how_long_it_holds_on_for_a_lost_target() {
+    for (hold_s, shoots) in [(1.0, false), (0.2, true)] {
+        let (mut app, e) = range(None);
+        // The host rebuilds this one from its store.
+        let read = |d: &Def<f32>| if d.name() == LOST_HOLD_S.name() { hold_s } else { d.default_value() };
+        app.insert_resource(NpcTuning::from_values(read, |d: &Def<u32>| d.default_value()));
+        assert!(until(&mut app, 60, |a| playing(a, e, "draw")));
+        assert!(!until(&mut app, 66, |a| !playing(a, e, "draw")));
+        app.world_mut().resource_mut::<Wall>().0 = Some(3.0);
+        assert_eq!(until(&mut app, 45, |a| shots(a).len() == 1), shoots, "{hold_s} s");
+    }
 }
