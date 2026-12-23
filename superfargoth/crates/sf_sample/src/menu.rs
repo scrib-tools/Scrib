@@ -144,7 +144,7 @@ impl Folder<'_> {
         };
         let entries = saves.iter().enumerate().map(row).collect();
         let files = saves.iter().map(|s| (s.path.to_string_lossy().into_owned(), s.path.clone())).collect();
-        (SaveLoadModel { mode: SaveLoadMode::Load, entries, can_delete: true, new_name: String::new() }, Files(files))
+        (SaveLoadModel { mode: SaveLoadMode::Load, entries, can_delete: true, pictures: false, new_name: String::new() }, Files(files))
     }
 }
 
