@@ -2,6 +2,14 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-23 Menus: themes change live, the HUD can be laid out in an edit mode (pause menu, HUD layout), text size is an option.
+- 2026-12-23 Merchants sell what their levelled lists give, and what they wear is not for sale; trade and a search of the body open the same store. A repair hammer mends your own gear and the talk window can show how much a person likes you (both off: SR-1, DJ-19). A smith's repair is heard.
+- 2026-12-23 With a gamepad: D-pad down draws and sheathes, the pause menu opens the journal, a tap of D-pad up switches the view and holding it zooms, the right stick scrolls menus and pans the map. The journal's key can be rebound.
+- 2026-12-23 Thrown and dropped things sound like what they are when they hit something (`audio.impact.enabled`, off).
+- 2026-12-23 Soul Trap fills soul gems and a filled gem recharges an item (`magic.souls.enabled`, off). Things made in play are held and worn under their own id. The data half of the new magic (spells as sentences of words) is in, wired to nothing yet.
+- 2026-12-23 Ladders with a climb; levers, buttons and bells move with their state, as data; a use's record can open a screen or last until stopped. Furniture carried over a cell border stays (IN43, IN34, IN49, IN6; touch-lab, not yet seen in the game).
+- 2026-12-23 An arrival over a hole or a floor that failed to load ends on safe ground (BG-33, that part); a quick reply too far away is greyed out (BG-479).
+- 2026-12-23 Playtest: the sample is played by a test player from its menu to the medal, a failed step explains itself; `bevyrrowind playtest m1|m2|m3` is written, never run with an install (PT-1, PT-5; PT-3, PT-4 begun).
 - 2026-12-23 Character creation asks for a face and hair and shows the body being made; a mod's new head is one more record, older saves keep their look (CHAIN-1; not yet seen in the game).
 - 2026-12-23 A merchant who refuses stolen goods says why and keeps the offer open (BG-144); a person guards with their own weapon (BG-417); a guard saved in mid-chase goes back to its routine after a load.
 - 2026-12-23 Off until their look: guards notice a wanted player sooner (BG-378), a witness walks to a guard or the shop door to report and can be stopped (`crime.report.walk`, BG-381), who buys stolen goods is a record (`crime.fence.enabled`).
