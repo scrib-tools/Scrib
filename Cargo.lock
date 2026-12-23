@@ -5984,6 +5984,7 @@ dependencies = [
  "mw_base",
  "mw_crafting",
  "mw_install",
+ "mw_interaction",
  "mw_records",
  "mw_rpg",
  "mw_vfs",

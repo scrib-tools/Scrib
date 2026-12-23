@@ -195,7 +195,7 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
         })
         .expect("a prop role the cup's class fills");
     // BG-218: no breakable class, so a drop (the put-down lets go above the floor, BG-215) never breaks it.
-    assert_eq!(mw_interaction::breakable::class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
+    assert_eq!(mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]).0.class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
     let sf_level::Shape::Box { size } = table.shape else { panic!("the table is a box") };
     assert!((table.at.y + size.y - 0.8).abs() < 1e-4, "table top at 0.80 m");

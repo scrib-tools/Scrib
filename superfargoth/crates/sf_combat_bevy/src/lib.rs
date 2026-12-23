@@ -58,6 +58,7 @@ pub mod settings;
 pub mod shot_line;
 mod standard;
 pub mod strike;
+pub mod swing_path;
 pub mod swing_world;
 #[cfg(test)]
 mod tests;

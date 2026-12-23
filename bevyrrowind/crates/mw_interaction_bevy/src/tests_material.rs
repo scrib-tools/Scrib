@@ -11,7 +11,7 @@ use bevy_app::App;
 use glam::{DVec3, Quat};
 use mw_interaction::material::{Material, WOOD};
 use mw_interaction::tunables::MATERIAL_WOOD_IGNITE;
-use mw_interaction::{BreakClass, Breakable};
+use mw_interaction::Breakable;
 use sf_ai::NoiseKindId;
 use sf_interaction::InteractableDef;
 use sf_interaction_bevy::{Destructibles, FireCandidates, InteractionDefs, InteractionMaterials};
@@ -26,6 +26,13 @@ use crate::tests::{Nothing, app, cell, placement, tick};
 use crate::tests_door::ws;
 use crate::{BreakablesTable, FurnitureDefs, InteractionNoiseKinds, material};
 
+/// A class of the shipped records.
+fn class(name: &str) -> Arc<mw_interaction::BreakClass> {
+    let (classes, issues) = mw_interaction::BreakClasses::from_files(&[&mw_base::GAME.text("records/breakables.ron")]);
+    assert!(issues.is_empty(), "{issues:?}");
+    classes.get(name).cloned().expect("a shipped class")
+}
+
 const CHAIR: PlacementId = PlacementId(7);
 const POT: PlacementId = PlacementId(90);
 const POT_BASE: &str = "misc_com_redware_pot_01";
@@ -36,7 +43,7 @@ fn material_app() -> App {
     let mut app = app();
     app.init_resource::<WorldOverlay>();
     let pot = RecordId::new(POT_BASE);
-    let table = BTreeMap::from([(pot.clone(), Breakable { class: BreakClass::Pottery, spills: false })]);
+    let table = BTreeMap::from([(pot.clone(), Breakable { class: class("pottery"), spills: false })]);
     app.insert_resource(BreakablesTable(Arc::new(table)));
     let mut pot_def = InteractableDef::clone(&app.world().resource::<FurnitureDefs>().0[&RecordId::new("furn_chair_01")]);
     pot_def.id = pot.clone();
@@ -89,7 +96,7 @@ fn a_chair_def_is_wood_and_burns_once_resident_and_a_breakable_keeps_its_class_m
     let candidates = app.world().resource::<FireCandidates>();
     assert_eq!(candidates.get(CHAIR).map(|c| c.material), Some(WOOD), "a wooden chair is fuel");
     assert!(candidates.get(POT).is_none(), "a clay pot is not");
-    let clay = BreakClass::Pottery.material();
+    let clay = class("pottery").material;
     assert_eq!(app.world().resource::<InteractionDefs>().get(POT).and_then(|d| d.material), Some(clay));
     assert_eq!(app.world().resource::<Destructibles>().get(POT).map(|d| d.def.material), Some(Some(clay)));
 }

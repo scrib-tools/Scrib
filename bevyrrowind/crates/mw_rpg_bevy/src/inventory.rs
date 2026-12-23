@@ -529,7 +529,8 @@ pub fn can_store(state: &RpgState, db: &RecordDb, key: ActorKey, record: &Record
 /// leave the stack (`Loadout::take`, attributes kept) and join an identical stack of `to` or
 /// start one; gold enters as [`GOLD`]. An unknown holder or stack changes nothing; a failed
 /// add (count overflow) gives the pieces back to `from`. A shop's restock mark is the pile's and stays behind: a dead
-/// merchant's things are ordinary ones (sold on, they would be endless there). Returns the item and count that moved.
+/// merchant's things are ordinary ones (sold on, they would be endless there). What a player puts into a store is noted
+/// ([`crate::dialogue::PutIn`]) until the store holds none of it. Returns the item and count that moved.
 pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId, count: u32) -> Option<(RecordId, u32)> {
     if from == to || holder_mut(state, to).is_none() {
         return None;
@@ -546,6 +547,14 @@ pub fn move_stack(state: &mut RpgState, from: Holder, to: Holder, stack: StackId
         let source = holder_mut(state, from).expect("taken from above");
         let _ = source.loadout.add(taken.item, taken.count, taken.attrs);
         return None;
+    }
+    if let (Holder::Player(_), Holder::Actor(store)) = (from, to) {
+        state.put_in.note(store, gold_as_001(&taken.item));
+    }
+    if let Holder::Actor(store) = from
+        && state.inventories.get(&store).is_none_or(|s| s.loadout.count(&taken.item) == 0)
+    {
+        state.put_in.forget(store, &taken.item);
     }
     Some((taken.item, taken.count))
 }

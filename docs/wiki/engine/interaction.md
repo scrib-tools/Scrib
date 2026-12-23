@@ -80,6 +80,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   tick) and queues each crossed stage; `Release` sends at most `breaks_per_tick` `Destroyed` (hit tick, `break_seed`)
   and `Remove { OwnerDestroyed }` for a removing stage of a resident object (claims end next tick). `DestructRest`
   restores clamped, no event. Drops: gone, factor <= 0, non-script kinds on `ignore_external`.
+- **What breaks** is records (`mw_interaction/src/break_class.rs`, `base/records/breakables.ron`): classes with material, health, pieces
+  and name rules, single objects, what stays whole; the bake asks the same ones. A dev reload indexes what stands again (`breakable.rs` `rebuild`).
 - **Game breakables.** `mw_interaction_bevy/src/breakable.rs` (IN38b1): `BreakablesTable` (CONT + MISC + STAT records,
   `classify`: a `CONT` by its model's file stem (`contain_crate*`, ...; BG-42), script facts: own script with an
   `OnActivate`-like block, or named by any script/dialogue token other than as a `->Disable` target, refuses; STAT urns and pots listed since IN38c2, their ids made live by the host as `mw_scripts_bevy::LiveStatics`:
@@ -88,6 +90,18 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `destructible_def` + material to the furniture def or a slotless def (kept indexed with sitting off), then sends
   `DestructRest` from overlay owner `destruct`; `DestructionRules` = `damage_rules(BreakSettings)` live; standing
   `DestructChanged` saved to the overlay (a removing state writes none). Dev build: `Delete` breaks the focus.
+- **Blows (C14).** `sf_combat_bevy/src/swing_path.rs` tells every open blade row's way (`BladeSwept`); `mw_rpg_bevy/src/prop_blows.rs`
+  makes it a `Blow` (weapon record's damage, else fists; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
+  `sf_interaction_bevy/src/blow.rs` casts it, also down to what stands low before the fighter (`interact.blow.low_m`), and writes one
+  `PropDamage` per blow and object plus `BlowLanded`. It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
+  (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`. In the touch lab (IN-BREAK): `mw_exterior_bevy/src/level/touch_lab_tests/breaks.rs`; only a level's `placed` records break, its greybox objects are no placements.
+- **What a blow looks and sounds like (C14).** Two readers of `BlowLanded`, each the record named by the object's material tag, else `default`:
+  `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
+  `audio.impact.blow_ns`, `audio.impact.enabled`, off by default). The same whether it breaks or stands. A fixed crate is a wall to the swing too: a
+  `SwingMetWorld` on the body of an object struck in the last 30 ticks shows nothing. One more material: a record in each file.
+- **Whose the loot is (C14).** `breakable.rs` tells every spilled piece (`CameOut`; not what a player put in, by item as `PutIn` knows it) and what stays
+  of a broken stack; `mw_crime_bevy` `pass_on` gives each the container's ownership as its own `ObjectLaw` (`ObjectLaws::pass_on`), saved in `sf/crime`,
+  so taking it is a theft. `LooseItem::owned` still has no reader.
 - **Breaking out.** `mw_rpg_bevy/src/breakable.rs` (IN38b2) on each removing `Destroyed` after `Release`:
   `remove_broken` -> `ActivePlacements::remove_live` (`mw_scripts_bevy/src/lib.rs`: hooks, overlay removal, the
   container's `LiveRoot` visuals; containers are live there since IN38b2) plus an item's `ItemPivot`, or overlay
@@ -96,6 +110,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   weapon/armour wear from the overkill (`mw_interaction` `breakable.rs` `spill_draw`/`kept_count`/`health_loss`,
   `break_spill_*` tunables, gold whole), scattered in the footprint, `physics` blob awake (falls, settles), `mw.loose`
   blob (count, owned, condition, charge, the stack's other properties such as a gem's soul: `LooseItem`, v1-v3) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
+  **Kept** (`missed`): what players put in (`RpgState::put_in`, noted by `move_stack`, saved as `mw/put_in`), what scripts, a dialogue
+  line's item condition or its own script name (`mw_interaction_bevy` `is_named`), records made in play and stacks with a property of
+  their own lose no piece and get no reset stamp; only condition wears. Money found in there stays ordinary loot.
+  **Told**: `Broke` (culprit, what is gone for good) once per break somebody did; `mw_crime_bevy` `forward_breaks` values it,
+  `sf_crime_bevy` `file_broken` files one vandalism if a player broke what was someone's. Not while somebody fights that player (decided by the agents, owner to confirm).
   An unmoved container whose cell left R0 before the release keeps its store (no transform known). No loot yet; debris
   bodies are framework-only (IN1c, below), the game fills no `DebrisSets` yet.
 - **Reset (IN15a/b).** Overlay changes carry a `ResetClass` + `born_ms` stamp (`sf_world/src/overlay.rs`); the world's
@@ -103,7 +122,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_world/src/reset.rs`, 0 = never), `PlaceKindOf` hook, unset = wild) makes every cell's `Unloaded` -> first load
   `reconcile` before `apply` in the fetch task (`stream.rs` `start_fetch`), so a save load (`reload_resident`) or a
   return undoes expired changes out of view. `mw_interaction_bevy/src/reset.rs` keeps it on `GameClock` and binds the
-  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` (`mw_rpg_bevy` `breakable.rs`), damage stage
+  tunables; stamps: break removal `Broken`, spilled stacks `Ephemeral` unless kept (`mw_rpg_bevy` `breakable.rs`), damage stage
   `Broken`, door and light state `State`, physics moves `Broken` (or the class already there) born at the first move
   the 4 Hz coverage scan saw (`sf_physics_bevy/src/stream.rs` `write_moved`, IN15c2). Unstamped changes (takes, carry)
   never reset. Then `trim` (IN15c1) resets the cell's excess over `world.reset.cell_cap` (256) resettable deltas, junk
@@ -517,7 +536,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - No rest UI: `RestRequested` is only logged. Lying down (IN3b) and lean (IN3c) wait for baked bed and lean clips.
 - `interact.cook` is a stub (`sf_interaction/src/cook.rs:16`); defs are cooked by the game's bake step only.
 - Carry is the spring holder with the keys above (no `HeldProp`, carry class gates or clips: IN35); world rules are
-  spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`; a fading piece leaves the simulation (body removed, so debris bodies never pass the cap, BG-142 IN44b) and shrinks where it stopped, then despawns; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
+  spec only; breaking removes the object and spills a container's contents; debris is framework-only (`sf_interaction_bevy` `debris.rs`, `physics` feature: seeded pieces within `interact.debris.lod_m` of `PhysicsFocus`, placed on the object's live body pose when it has one (a carried, dropped or thrown object breaks where it is, BG-139), `awake_max` cap fading the oldest, fade on sleep or `fade_s`; a fading piece leaves the simulation (body removed, so debris bodies never pass the cap, BG-142 IN44b) and sinks by its own height where it stopped over `interact.debris.sink_s`, its size kept (BG-155), then despawns; IN1c); the game names one set per breakable base (`mw_debris:<base>`) and cuts it from the bounds' shell (`mw_interaction` `debris.rs` `shell_pieces`, IN1d1), and `mw_interaction_bevy` `debris.rs` fills `DebrisSets` once per base at its first break (the `LiveRoot` subtree's `Aabb`s in model space, else a cube of the index radius) and dresses each piece (box `Cuboid` mesh, the object's first opaque surface or the material's flat `debris_rgb`, `ChildOf` the worldspace root, its content layer; IN1d2; `mw_rpg_bevy` `apply_breaks` runs after `DebrisSystems::Spawn` so the visuals are still there); breakable `STAT` urns stay out of the near precombine (`--off scene` arm, `mw_bake` `far.rs` `precombine_exclude`, IN38c3), so they break there too after a re-bake.
 - Lights: off-by-default lights get no def; the loop sound and the AI's light copy don't follow `LightChanged` yet.
 - History of each slice: [ledger](../../ledger/interaction.md).
 

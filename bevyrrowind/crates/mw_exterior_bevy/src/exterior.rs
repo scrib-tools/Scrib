@@ -902,9 +902,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_crime_bevy::add(&mut app, options.actors.clone());
     // IN38b2/IN38b3c: a removing break takes its placement out of the world (live or overlay only)
     // and spills a container's contents (the adapter's live spill tunables).
-    mw_rpg_bevy::breakable::add(&mut app, mw_interaction_bevy::breakable::spill_params);
+    let spill = mw_rpg_bevy::breakable::SpillHost { params: mw_interaction_bevy::breakable::spill_params, named: mw_interaction_bevy::breakable::is_named };
+    mw_rpg_bevy::breakable::add(&mut app, spill);
     // IN37c3: the host player's bash blow (strength, readiness, right-hand weapon) and the bash rules.
     mw_rpg_bevy::bash::add(&mut app);
+    mw_rpg_bevy::prop_blows::add(&mut app);
     // BG-395: fights wear the player's gear (`mw.rules.item_wear`).
     mw_rpg_bevy::wear::add(&mut app);
     // IN49b: what a use's record asks of the game (items, text, sound), and why a use was refused.
@@ -1534,6 +1536,9 @@ fn follow_player(
 fn reload_interaction_data(world: &mut World) {
     let db = Arc::clone(&world.resource::<mw_boot_bevy::hot_reload::LiveRecords>().0);
     mw_interaction_bevy::data::rebuild(world, &db);
+    if let Some(statics) = mw_interaction_bevy::breakable::rebuild(world, &db) {
+        world.insert_resource(mw_scripts_bevy::LiveStatics(Arc::new(statics)));
+    }
 }
 
 /// `--use-door`: marks the start as streamed in.

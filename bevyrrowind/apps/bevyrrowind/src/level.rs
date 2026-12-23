@@ -44,7 +44,8 @@ pub(crate) fn view(install: &MorrowindInstall, name: &str, mut flags: crate::Vie
     }
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - level {}", level.name), start)?;
     let actors = actors::resolve(&level, &content.db);
-    let placed = actors::resolve_placed(&level, &content.db);
+    let mut placed = actors::resolve_placed(&level, &content.db);
+    nav::stand(&level, &mut placed, &options.store, &options.manifest);
     let solids = nav::solids(&placed, &options.store, &options.manifest);
     options.actors = Some(Arc::new(content.db));
     options.level = Some(LevelSetup { level: Arc::new(level), worldspace: ws, actors: actors.into(), placed, solids, texture_lab, rock_lab, camera: camera.name });
