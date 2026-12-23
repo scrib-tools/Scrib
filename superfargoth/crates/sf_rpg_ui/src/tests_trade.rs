@@ -302,12 +302,15 @@ fn accept_waits_for_the_host_and_follows_its_answer() {
 }
 
 #[test]
-fn a_veto_closes_the_view() {
+fn a_veto_closes_the_view_only_when_it_says_so() {
     let mut f = fx();
     quote(&mut f.view, vec![line(Side::Sell, player(), f.sword, "sword", 1, 30)], 30, 30);
     f.view.accept();
-    let veto = TradeRefusal::Vetoed(DealVeto { reason: LabelRef(id("stolen")), effects: Vec::new() });
-    f.view.apply_event(&ServiceEventKind::TradeRefused { session: S, reason: veto });
+    let veto = |closes| TradeRefusal::Vetoed(DealVeto { reason: LabelRef(id("stolen")), closes, effects: Vec::new() });
+    f.view.apply_event(&ServiceEventKind::TradeRefused { session: S, reason: veto(false) });
+    assert!(!f.view.is_closed() && !f.view.is_accepting(), "a plain refusal keeps the offer");
+    assert_eq!((f.view.lines().len(), f.view.take_toast()), (1, Some(TradeToast::Refused(veto(false)))));
+    f.view.apply_event(&ServiceEventKind::TradeRefused { session: S, reason: veto(true) });
     assert!(f.view.is_closed());
     assert_eq!(f.view.nav(TradeNav::Back), None);
     assert_eq!(f.view.activate_row(TradePane::Player, f.sword), None);

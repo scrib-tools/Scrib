@@ -63,7 +63,15 @@ pub const SWIM_SPEED_SCALE: Def<f32> = def!(float "move.swim.speed_scale" = 0.5)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The mover's tunables, for the game catalog.
+/// The default [`MoverParams::edge_slide`].
+pub const EDGE_SLIDE: Def<bool> = def!(bool "move.edge_slide.enabled" = true)
+    .help("A falling body with an edge under a part of it slides off; off: it falls into the wall under the edge, as before NV9a")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The mover's tunables, for the game catalog ([`EDGE_SLIDE`] is in the list of its reader, `sf_physics_bevy::body_block`).
 pub const MOVER_TUNABLES: &[&dyn AnyDef] = &[&CRUSH_DEPTH_M, &SWIM_RISE_MPS, &SWIM_SPEED_SCALE];
 
 /// Shape and tuning of one character's mover. Defaults are generic
@@ -109,6 +117,8 @@ pub struct MoverParams {
     /// Squeeze depth from which the character is crushed, meters (0..=1; [`CRUSH_DEPTH_M`],
     /// `Guess`): a [`Squeeze`] deeper than this starts a crush episode ([`Locomotion::crush`]).
     pub crush_depth: f32,
+    /// Whether a falling body slides off an edge under a part of it ([`EDGE_SLIDE`]).
+    pub edge_slide: bool,
 }
 
 impl Default for MoverParams {
@@ -131,6 +141,7 @@ impl Default for MoverParams {
             swim_speed_scale: SWIM_SPEED_SCALE.default_value(),
             arrival: ArrivalParams::default(),
             crush_depth: CRUSH_DEPTH_M.default_value(),
+            edge_slide: EDGE_SLIDE.default_value(),
         }
     }
 }
@@ -1163,7 +1174,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
         let hit = if let Cast::Done(hit) = cast { hit } else { None };
         feet = rise_ballistic(loco, params, feet, hit, probe, dt);
     } else if let Cast::Done(mut hit) = cast {
-        let above = loco.grounded.is_none().then_some(feet);
+        let above = (params.edge_slide && loco.grounded.is_none()).then_some(feet);
         let mut blocked = false;
         if loco.grounded.is_some()
             && let Some(h) = hit.filter(|h| climbs(h, d))

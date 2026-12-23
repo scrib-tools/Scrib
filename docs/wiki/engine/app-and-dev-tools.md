@@ -16,6 +16,8 @@ a console and BRP for agents.
 - **What the player knows in a level**: `player_known` of the level file (host ids, the first readied), taught once by
   `mw_exterior_bevy/src/level/known.rs`, which also has the kit action `fill_pools` (health and magicka of everyone alive).
   What they carry: `player_items` (the pack), `player_equipped` (equipped by the game's rules) and `player_worn` (on, each at its condition), once, by `mw_exterior_bevy/src/level/pack.rs`.
+- **A thing in a character's hands**: `held: Some((use_id: "<use record>", by: Some("<spawn>")))` on a box of the level file (no
+  `by`: the player; `collide: false`), put into the hands and back by the kit action `hold` (`mw_exterior_bevy/src/level/held.rs`; level `map-hold`).
 - **Scenes**: `scenes.ron` (`bevyrrowind/base/scenes.ron`, the game base folder; read from `--file`, else the folder, nothing compiled in;
   `apps/bevyrrowind/src/scenes.rs:1`). A scene is a saved `view` command line plus what to look for; `scene --list`
   lists them. **Look comparisons** (CONTRIBUTING: one scene, live toggle): a scene's `ab: (set: "<tunable>", a: (value, label),
@@ -171,6 +173,15 @@ never loads its own: `bake()` (store + manifest), `vanilla()` / `with_graphs()` 
 the mods' load that `LiveLevel::open` uses), `install()`. Each is loaded once per test process (`LazyLock`) and is `None`, printed, without
 an install or a bake: the test returns. `RecordDb` is not `Clone`: a test that registers kinds or applies record files takes
 `fresh_records()` (a private load over the shared files). The `App`/`World`, streaming and spawned NPCs stay per test.
+
+## A playthrough by the test player: `playtest`
+
+`bevyrrowind playtest <name> [--window [--stay]]` (`bevyrrowind/apps/bevyrrowind/src/playtest.rs`) plays `base/playtests/<name>.ron` from the main menu: headless on
+fixed ticks, a red run once more with the same seed, exit code 1 if it is not green; `--window`: once, in the real window. Its saves lie in
+`target/playtest/user/<name>`, emptied at each run; a failed step's page is `target/playtest/<name>-<seed>.txt`. The runner is
+`sf_playtest_bevy::Play` (`superfargoth/crates/sf_playtest_bevy/src/play.rs`), the game's verbs (`talk`, `buy`, `rest`, `go_in`) and what it tells the walker (doors, navmesh)
+`bevyrrowind/crates/mw_playtest_bevy/src/lib.rs`. A window closed before the last
+step is a red run; `--stay` leaves it open after the end. Files and verbs: `superfargoth/docs/specs/playtest.md`.
 
 ## Known limits
 Live A/B, console and BRP exist only in interactive `view`/`scene` runs, not screenshot or bench runs. Agents judge no

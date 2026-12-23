@@ -141,7 +141,7 @@ struct Observers<'w, 's> {
     hostilities: Option<Res<'w, AiHostilities>>,
     directives: Option<Res<'w, AiDirectives>>,
     #[allow(clippy::type_complexity)]
-    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, &'static Mover, Has<perception::AiWatchful>), (Without<Dormant>, Without<Dead>)>,
+    actors: Query<'w, 's, (&'static AiActor, &'static AiAwareness, &'static Mover, Has<perception::AiWatchful>, Option<&'static perception::AiSeeks>), (Without<Dormant>, Without<Dead>)>,
 }
 
 /// The host player's sneaking each fixed tick into [`SneakClock`] and the Sneak use (module docs).
@@ -168,9 +168,9 @@ fn sneak_uses(
                 .actors
                 .iter()
                 .filter(|(actor, ..)| !crate::screen_edges::sides_with_host(observers.directives.as_deref(), actor.0))
-                .filter(|(.., mover, _)| mover.loco.position.delta_f32(body.loco.position).length() <= range_m)
-                .map(|(actor, meter, _, watchful)| {
-                    let hostile = observers.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST));
+                .filter(|(_, _, mover, ..)| mover.loco.position.delta_f32(body.loco.position).length() <= range_m)
+                .map(|(actor, meter, _, watchful, sought)| {
+                    let hostile = observers.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST)) || perception::seeks(sought, HOST);
                     observer_notice(&meter.0, perception::concerned(watchful, concerning, hostile), c.tick, window)
                 })
                 .max()

@@ -248,3 +248,36 @@ fn unknown_version_or_length_loads_fresh() {
         }]
     );
 }
+
+/// A state of a use that goes on is there for everyone but the save; a plain add keeps it.
+#[test]
+fn an_unsaved_state_is_never_at_rest() {
+    let p = params();
+    let mut s = ObjectStates::new();
+    let rest = |s: &ObjectStates| {
+        let mut back = ObjectStates::new();
+        assert!(back.from_rest_bytes(P1, &s.rest_bytes(P1, Tick(5)), Tick(5)));
+        back.tags(P1).to_vec()
+    };
+    assert!(s.add_unsaved(P1, BURNING, Ttl::UntilRemoved, Tick(0), &p));
+    s.add(P1, WET, Ttl::UntilRemoved, Tick(0), &p);
+    assert!(s.has(P1, BURNING) && s.tags(P1).len() == 2);
+    assert_eq!((s.saved_tags(P1).to_vec(), rest(&s)), (vec![WET], vec![WET]));
+    assert!(!s.add_unsaved(P1, WET, Ttl::UntilRemoved, Tick(1), &p), "it was there");
+    assert_eq!(rest(&s), [WET], "and was saved: it stays so");
+    s.add(P1, BURNING, Ttl::UntilRemoved, Tick(2), &p);
+    assert_eq!(rest(&s).len(), 2, "somebody else set it to stay");
+
+    // However it goes, the next plain one is saved.
+    let ends: [fn(&mut ObjectStates); 3] = [
+        |s| assert!(s.remove(P1, CHARRED)),
+        |s| assert_eq!(s.expire(Tick(1000)), [(P1, CHARRED)]),
+        |s| assert!(s.forget(P1)),
+    ];
+    for end in ends {
+        let mut s = ObjectStates::new();
+        s.add_unsaved(P1, CHARRED, Ttl::Secs(1.0), Tick(0), &p);
+        end(&mut s);
+        assert_eq!(s, ObjectStates::new());
+    }
+}

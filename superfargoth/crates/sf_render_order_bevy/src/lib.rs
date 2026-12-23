@@ -27,9 +27,6 @@
 //!
 //! Crates that tag draws, fog translucents or ring rain add the plugin if it is missing.
 
-use std::any::TypeId;
-use std::collections::HashSet;
-
 use bevy_app::{App, Plugin};
 use bevy_core_pipeline::core_3d::{Transparent3d, TransparentSortingInfo3d};
 use bevy_ecs::prelude::*;
@@ -38,24 +35,6 @@ use bevy_render::render_phase::{ViewSortedRenderPhases, sort_phase_system};
 use bevy_render::sync_world::{MainEntity, MainEntityHashMap};
 use bevy_render::view::ExtractedView;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
-
-/// The plugins [`add_drawing_plugin`] built with no render world.
-#[derive(Resource, Default)]
-struct BuiltWithoutRenderer(HashSet<TypeId>);
-
-/// Adds `plugin` once, for one whose `finish` needs the render world (`bevy_hanabi`'s panics without). An app with no
-/// render backend (a headless test of the whole game) gets its main-world half only: `build` runs, `finish` never does.
-/// After `RenderPlugin`, which makes the render world while it is built.
-pub fn add_drawing_plugin<P: Plugin>(app: &mut App, plugin: P) {
-    if app.is_plugin_added::<P>() {
-        return;
-    }
-    if app.get_sub_app(RenderApp).is_some() {
-        app.add_plugins(plugin);
-    } else if app.world_mut().get_resource_or_init::<BuiltWithoutRenderer>().0.insert(TypeId::of::<P>()) {
-        plugin.build(app);
-    }
-}
 
 mod fog;
 mod light;
@@ -174,41 +153,3 @@ fn apply_bands(bands: Res<ExtractedBands>, views: Query<&ExtractedView>, mut pha
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod drawing_plugin_tests {
-    use super::*;
-
-    #[derive(Resource, Default)]
-    struct Built(u32);
-    struct NeedsTheRenderer;
-
-    impl Plugin for NeedsTheRenderer {
-        fn build(&self, app: &mut App) {
-            app.world_mut().get_resource_or_init::<Built>().0 += 1;
-        }
-        fn finish(&self, app: &mut App) {
-            let _ = app.sub_app(RenderApp);
-        }
-    }
-
-    #[test]
-    fn a_plugin_that_needs_the_renderer_is_built_once_without_one() {
-        let mut app = App::new();
-        add_drawing_plugin(&mut app, NeedsTheRenderer);
-        add_drawing_plugin(&mut app, NeedsTheRenderer);
-        app.finish();
-        assert_eq!(app.world().resource::<Built>().0, 1);
-    }
-
-    #[test]
-    fn with_a_render_world_it_is_added_as_any_other() {
-        let mut app = App::new();
-        app.insert_sub_app(RenderApp, bevy_app::SubApp::new());
-        add_drawing_plugin(&mut app, NeedsTheRenderer);
-        add_drawing_plugin(&mut app, NeedsTheRenderer);
-        assert!(app.is_plugin_added::<NeedsTheRenderer>());
-        app.finish();
-        assert_eq!(app.world().resource::<Built>().0, 1);
-    }
-}

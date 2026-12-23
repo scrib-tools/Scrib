@@ -13,7 +13,7 @@
 //!   [`PerceptTarget::Player`] of [`HOST_KEY`] and a [`PerceivablePose`] the fixed tick copies from
 //!   the action body after it moves ([`ActionSystems::Move`]) and before the sight checks, so the
 //!   NPCs see this tick's position. Chest and head rays aim at [`CHEST_RATIO`] and [`HEAD_RATIO`] of
-//!   its capsule height.
+//!   its capsule height, and past cover that hides both at the shoulders, hip and knee ([`sight_points`]).
 //!
 //! Not covered: profiles and states (`AiPerceptionProfile`/`States`, no adapter yet), NPCs seeing
 //! each other (targets are flagged actors only, ai.md "Stimuli"). Light exposure's inputs:
@@ -24,8 +24,8 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::{ActionBody, ActionSystems};
-use sf_ai::PerceptTarget;
-use sf_ai_bevy::{AiObserver, AiPerceptionSystems, AiSightPlugin, Perceivable, PerceivablePose};
+use sf_ai::{PerceptTarget, SightPoint};
+use sf_ai_bevy::{AiObserver, AiPerceptionSystems, AiSightPlugin, AiSightPoints, Perceivable, PerceivablePose};
 use sf_controller::GroundProbe;
 
 /// Eye height over standing height (Drillis and Contini 1966 segment ratios, 0.936 H).
@@ -37,6 +37,16 @@ pub const CHEST_RATIO: f32 = 0.720;
 /// The head ray's aim over standing height: the target's eyes (can the observer see its face).
 // tunables: const (anthropometry: the eye ratio again, not a trade-off)
 pub const HEAD_RATIO: f32 = EYE_RATIO;
+/// Shoulder, hip and knee heights and half the shoulder width over standing height, as Drillis and Contini's ratios
+/// are usually tabled (Guess: written from memory, the table was not opened; a few cm only move the aim).
+// tunables: const (anthropometry: body proportions, not a trade-off; the body sets the height)
+pub const SHOULDER_RATIO: f32 = 0.818;
+// tunables: const (anthropometry, as above)
+pub const SHOULDER_SIDE_RATIO: f32 = 0.129;
+// tunables: const (anthropometry, as above)
+pub const HIP_RATIO: f32 = 0.530;
+// tunables: const (anthropometry, as above)
+pub const KNEE_RATIO: f32 = 0.285;
 
 /// Adds the sight system on ground `G` (the walkers' mover ground) and the player target's
 /// systems, the light inputs ([`crate::light_inputs`]), the player's noise
@@ -81,6 +91,15 @@ pub fn observer(height_m: f32) -> AiObserver {
     }
 }
 
+/// What still shows of a body of standing height `height_m` when its chest and head are covered.
+#[must_use]
+pub fn sight_points(height_m: f32) -> AiSightPoints {
+    AiSightPoints(
+        [(SHOULDER_RATIO, SHOULDER_SIDE_RATIO), (SHOULDER_RATIO, -SHOULDER_SIDE_RATIO), (HIP_RATIO, 0.0), (KNEE_RATIO, 0.0)]
+            .map(|(up, side)| Some(SightPoint { up_m: up * height_m, side_m: side * height_m })),
+    )
+}
+
 /// Makes a new player body a sight target (the body comes and goes with the free camera).
 #[allow(clippy::type_complexity)]
 fn perceive_player(
@@ -95,6 +114,7 @@ fn perceive_player(
                 chest_m: CHEST_RATIO * height,
                 head_m: HEAD_RATIO * height,
             },
+            sight_points(height),
             PerceivablePose {
                 feet: body.loco.position,
                 velocity: body.loco.motion.velocity,

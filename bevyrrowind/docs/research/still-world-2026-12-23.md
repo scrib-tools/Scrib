@@ -13,16 +13,17 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 - "marks every other frame": marked something as changed in at least half the frames. A clock is right to; an equal value written
   through a mutable borrow is not.
 - Smaller than the running game: nothing is baked, so no models, clips or navmesh, the people have no bodies that walk, and there is no
-  render world. The laptop's trace has 572 systems in a fixed step, this has 335.
+  render world. The laptop's trace has 572 systems in a fixed step, this has 346.
 
 | schedule | crate | systems | ran per frame | ran, changed nothing | marks every other frame | failed |
 |---|---|--:|--:|--:|--:|--:|
-| First | (all) | 20 | 18.0 | 8 | 10 | 0 |
+| First | (all) | 22 | 20.0 | 9 | 11 | 0 |
 | First | bevy_picking | 2 | 2.0 | 2 | 0 | 0 |
 | First | bevy_render | 2 | 2.0 | 2 | 0 | 0 |
 | First | sf_save_bevy | 3 | 3.0 | 2 | 1 | 0 |
 | First | bevy_ui | 1 | 1.0 | 1 | 0 | 0 |
 | First | mw_saves_bevy | 1 | 1.0 | 1 | 0 | 0 |
+| First | sf_ui_bevy | 2 | 2.0 | 1 | 1 | 0 |
 | First | bevy_ecs | 1 | 1.0 | 0 | 1 | 0 |
 | First | bevy_hanabi | 1 | 1.0 | 0 | 1 | 0 |
 | First | bevy_time | 1 | 1.0 | 0 | 1 | 0 |
@@ -42,18 +43,18 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | FixedLast | sf_save_bevy | 1 | 1.0 | 0 | 1 | 0 |
 | FixedPostUpdate | (all) | 1 | 1.0 | 0 | 1 | 0 |
 | FixedPostUpdate | bevy_ecs | 1 | 1.0 | 0 | 1 | 0 |
-| FixedUpdate | (all) | 350 | 335.0 | 251 | 82 | 0 |
-| FixedUpdate | mw_walkers_bevy | 70 | 69.0 | 55 | 14 | 0 |
+| FixedUpdate | (all) | 364 | 346.0 | 260 | 84 | 0 |
+| FixedUpdate | mw_walkers_bevy | 69 | 67.0 | 54 | 13 | 0 |
 | FixedUpdate | mw_player_bevy | 41 | 40.0 | 38 | 2 | 0 |
-| FixedUpdate | mw_rpg_bevy | 40 | 39.0 | 35 | 3 | 0 |
-| FixedUpdate | sf_interaction_bevy | 47 | 47.0 | 33 | 14 | 0 |
-| FixedUpdate | mw_crime_bevy | 26 | 26.0 | 23 | 3 | 0 |
-| FixedUpdate | sf_ai_bevy | 29 | 29.0 | 19 | 10 | 0 |
-| FixedUpdate | sf_crime_bevy | 19 | 19.0 | 13 | 6 | 0 |
+| FixedUpdate | mw_rpg_bevy | 42 | 41.0 | 37 | 3 | 0 |
+| FixedUpdate | sf_interaction_bevy | 49 | 49.0 | 35 | 14 | 0 |
+| FixedUpdate | mw_crime_bevy | 31 | 29.0 | 26 | 3 | 0 |
+| FixedUpdate | sf_ai_bevy | 30 | 30.0 | 20 | 10 | 0 |
+| FixedUpdate | sf_crime_bevy | 21 | 21.0 | 14 | 7 | 0 |
 | FixedUpdate | mw_interaction_bevy | 13 | 12.0 | 10 | 2 | 0 |
 | FixedUpdate | sf_combat_bevy | 15 | 12.0 | 8 | 4 | 0 |
 | FixedUpdate | mw_environment_bevy | 10 | 8.0 | 7 | 1 | 0 |
-| FixedUpdate | sf_physics_bevy | 11 | 11.0 | 4 | 7 | 0 |
+| FixedUpdate | sf_physics_bevy | 14 | 14.0 | 5 | 9 | 0 |
 | FixedUpdate | mw_exterior_bevy | 10 | 5.0 | 3 | 1 | 0 |
 | FixedUpdate | sf_action_bevy | 4 | 4.0 | 1 | 3 | 0 |
 | FixedUpdate | sf_effects_bevy | 5 | 5.0 | 1 | 4 | 0 |
@@ -64,10 +65,10 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | FixedUpdate | sf_map_bevy | 1 | 0.0 | 0 | 0 | 0 |
 | FixedUpdate | sf_sky_bevy | 1 | 1.0 | 0 | 1 | 0 |
 | FixedUpdate | sf_stats_bevy | 3 | 3.0 | 0 | 3 | 0 |
-| Last | (all) | 42 | 33.0 | 13 | 20 | 0 |
+| Last | (all) | 43 | 34.0 | 13 | 21 | 0 |
 | Last | sf_world_bevy | 5 | 4.0 | 3 | 1 | 0 |
 | Last | bevy_window | 2 | 2.0 | 2 | 0 | 0 |
-| Last | sf_ui_bevy | 3 | 3.0 | 2 | 1 | 0 |
+| Last | sf_ui_bevy | 4 | 4.0 | 2 | 2 | 0 |
 | Last | bevy_app | 2 | 1.0 | 1 | 0 | 0 |
 | Last | bevy_picking | 1 | 1.0 | 1 | 0 | 0 |
 | Last | mw_environment_bevy | 1 | 1.0 | 1 | 0 | 0 |
@@ -85,7 +86,7 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | Last | sf_groundcover_bevy | 1 | 0.0 | 0 | 0 | 0 |
 | Last | sf_save_bevy | 2 | 2.0 | 0 | 2 | 0 |
 | Last | sf_scene_bevy | 1 | 0.0 | 0 | 0 | 0 |
-| PostUpdate | (all) | 461 | 367.1 | 265 | 94 | 0 |
+| PostUpdate | (all) | 463 | 369.1 | 267 | 94 | 0 |
 | PostUpdate | bevy_flair_style | 30 | 29.0 | 28 | 1 | 0 |
 | PostUpdate | bevy_pbr | 29 | 28.0 | 18 | 10 | 0 |
 | PostUpdate | sf_character_bevy | 17 | 17.0 | 15 | 2 | 0 |
@@ -98,6 +99,7 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | PostUpdate | sf_surface_bevy | 14 | 14.0 | 9 | 5 | 0 |
 | PostUpdate | bevy_ui_widgets | 8 | 8.0 | 8 | 0 | 0 |
 | PostUpdate | mw_walkers_bevy | 7 | 7.0 | 7 | 0 | 0 |
+| PostUpdate | sf_ui_bevy | 7 | 7.0 | 7 | 0 | 0 |
 | PostUpdate | bevy_animation | 6 | 6.0 | 6 | 0 | 0 |
 | PostUpdate | bevy_app | 8 | 8.0 | 6 | 2 | 0 |
 | PostUpdate | bevy_camera | 9 | 9.0 | 6 | 3 | 0 |
@@ -106,7 +108,6 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | PostUpdate | bevy_sprite_render | 8 | 8.0 | 5 | 3 | 0 |
 | PostUpdate | sf_atmos_bevy | 7 | 7.0 | 5 | 1 | 0 |
 | PostUpdate | sf_terrain_bevy | 7 | 7.0 | 5 | 2 | 0 |
-| PostUpdate | sf_ui_bevy | 5 | 5.0 | 5 | 0 | 0 |
 | PostUpdate | sf_world_bevy | 10 | 6.0 | 4 | 2 | 0 |
 | PostUpdate | bevy_hanabi | 3 | 3.0 | 3 | 0 | 0 |
 | PostUpdate | bevy_sprite | 3 | 3.0 | 3 | 0 | 0 |
@@ -149,10 +150,10 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | PostUpdate | sf_scene_bevy | 6 | 2.0 | 0 | 2 | 0 |
 | PostUpdate | sf_script_bevy | 1 | 1.0 | 0 | 1 | 0 |
 | PostUpdate | sf_wind_bevy | 1 | 1.0 | 0 | 1 | 0 |
-| PreUpdate | (all) | 331 | 317.0 | 292 | 25 | 0 |
-| PreUpdate | sf_tunables_bevy | 194 | 194.0 | 193 | 1 | 0 |
+| PreUpdate | (all) | 341 | 326.0 | 301 | 25 | 0 |
+| PreUpdate | sf_tunables_bevy | 203 | 203.0 | 202 | 1 | 0 |
 | PreUpdate | bevy_asset | 55 | 55.0 | 53 | 2 | 0 |
-| PreUpdate | sf_ui_bevy | 8 | 8.0 | 7 | 1 | 0 |
+| PreUpdate | sf_ui_bevy | 9 | 8.0 | 7 | 1 | 0 |
 | PreUpdate | bevy_input | 7 | 7.0 | 5 | 2 | 0 |
 | PreUpdate | mw_assets | 6 | 5.0 | 5 | 0 | 0 |
 | PreUpdate | bevy_picking | 8 | 8.0 | 4 | 4 | 0 |
@@ -182,19 +183,19 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | PreUpdate | sf_precip_bevy | 1 | 1.0 | 0 | 1 | 0 |
 | PreUpdate | sf_script_bevy | 1 | 1.0 | 0 | 1 | 0 |
 | PreUpdate | sf_ui_screens | 1 | 0.0 | 0 | 0 | 0 |
-| Update | (all) | 655 | 610.0 | 535 | 73 | 0 |
-| Update | mw_rpg_bevy | 147 | 134.0 | 130 | 4 | 0 |
-| Update | sf_ui_screens | 86 | 86.0 | 83 | 3 | 0 |
-| Update | mw_player_bevy | 45 | 44.0 | 37 | 7 | 0 |
+| Update | (all) | 692 | 643.0 | 566 | 75 | 0 |
+| Update | mw_rpg_bevy | 165 | 149.0 | 144 | 5 | 0 |
+| Update | sf_ui_screens | 97 | 97.0 | 94 | 3 | 0 |
+| Update | mw_player_bevy | 47 | 45.0 | 39 | 6 | 0 |
 | Update | mw_walkers_bevy | 41 | 41.0 | 35 | 6 | 0 |
 | Update | mw_exterior_bevy | 35 | 28.0 | 26 | 1 | 0 |
 | Update | mw_interaction_bevy | 26 | 23.0 | 19 | 4 | 0 |
+| Update | sf_ui_bevy | 20 | 20.0 | 18 | 2 | 0 |
 | Update | mw_actors_bevy | 16 | 16.0 | 16 | 0 | 0 |
-| Update | sf_ui_bevy | 17 | 17.0 | 15 | 2 | 0 |
 | Update | mw_saves_bevy | 16 | 16.0 | 14 | 2 | 0 |
 | Update | mw_assets | 14 | 14.0 | 13 | 1 | 0 |
 | Update | sf_audio_bevy | 18 | 17.0 | 13 | 4 | 0 |
-| Update | sf_interaction_bevy | 22 | 18.0 | 13 | 5 | 0 |
+| Update | sf_interaction_bevy | 23 | 19.0 | 13 | 6 | 0 |
 | Update | mw_audio_bevy | 14 | 12.0 | 12 | 0 | 0 |
 | Update | sf_sky_bevy | 16 | 15.0 | 10 | 5 | 0 |
 | Update | sf_weather_bevy | 12 | 12.0 | 10 | 2 | 0 |
@@ -207,21 +208,22 @@ STILL_CRATE=mw_walkers_bevy cargo test -p mw_exterior_bevy --features bevy/debug
 | Update | mw_scripts_bevy | 6 | 6.0 | 5 | 1 | 0 |
 | Update | sf_death_bevy | 5 | 5.0 | 5 | 0 | 0 |
 | Update | sf_scenekit_bevy | 5 | 5.0 | 5 | 0 | 0 |
-| Update | sf_ui_css | 5 | 5.0 | 5 | 0 | 0 |
 | Update | sf_video_bevy | 5 | 5.0 | 5 | 0 | 0 |
+| Update | sf_ui_css | 5 | 5.0 | 4 | 1 | 0 |
 | Update | sf_world_bevy | 9 | 7.0 | 4 | 3 | 0 |
 | Update | mw_controls_bevy | 3 | 3.0 | 3 | 0 | 0 |
 | Update | sf_atmos_bevy | 3 | 3.0 | 2 | 1 | 0 |
+| Update | sf_nav_bevy | 2 | 2.0 | 2 | 0 | 0 |
 | Update | bevy_app | 1 | 1.0 | 1 | 0 | 0 |
 | Update | bevy_core_pipeline | 1 | 1.0 | 1 | 0 | 0 |
 | Update | bevy_grass | 2 | 2.0 | 1 | 1 | 0 |
 | Update | bevy_light | 1 | 1.0 | 1 | 0 | 0 |
 | Update | bevy_render | 1 | 1.0 | 1 | 0 | 0 |
 | Update | bevy_sprite_render | 1 | 1.0 | 1 | 0 | 0 |
+| Update | mw_boot_bevy | 1 | 1.0 | 1 | 0 | 0 |
 | Update | sf_camera_bevy | 1 | 1.0 | 1 | 0 | 0 |
 | Update | sf_crime_bevy | 2 | 2.0 | 1 | 1 | 0 |
 | Update | sf_diag_bevy | 1 | 1.0 | 1 | 0 | 0 |
-| Update | sf_nav_bevy | 1 | 1.0 | 1 | 0 | 0 |
 | Update | sf_picture_bevy | 2 | 1.0 | 1 | 0 | 0 |
 | Update | sf_scene_bevy | 3 | 2.0 | 1 | 1 | 0 |
 | Update | sf_texture_bevy | 1 | 1.0 | 1 | 0 | 0 |

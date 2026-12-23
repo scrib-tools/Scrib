@@ -424,8 +424,7 @@ impl Walker {
 }
 
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
-#[derive(Component, Clone, Debug)]
-pub struct ActorSpace(pub WorldspaceId);
+pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
 /// NPC held props (IN9, `npc_hold.rs`): the shared host, the asks, the link and the walkers' drawn bodies.
 pub fn add_held(app: &mut App) {
@@ -1501,8 +1500,6 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
         );
-    // The player and the fighters don't walk through the people the mover moves (BG-28).
-    crate::body_block::add(app);
 }
 
 /// The wander drive (`MA3`): the HTN vocabulary as the AI library, the exec settings and tick,
@@ -1588,7 +1585,8 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
         FixedUpdate,
         crate::door_pass::fighters_make_way
             .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
-            .after(sf_ai_bevy::AiFighterSystems),
+            .after(sf_ai_bevy::AiFighterSystems)
+            .after(sf_ai_bevy::chase::chase_targets),
     )
     .add_systems(Update, (report_modes, crate::link_cross::report_links));
     // AI10c2: tier 0 in the game (enter the store, step, promote and place the bodies).
@@ -2329,6 +2327,9 @@ mod slot_use_real_tests;
 #[cfg(test)]
 #[path = "lead_in_tests.rs"]
 mod lead_in_tests;
+#[cfg(test)]
+#[path = "lead_cut_tests.rs"]
+mod lead_cut_tests;
 #[cfg(test)]
 #[path = "door_pass_tests.rs"]
 mod door_pass_tests;

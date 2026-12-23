@@ -21,6 +21,7 @@ bevy_image.workspace = true
 bevy_enhanced_input.workspace = true
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_input_focus = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_picking.workspace = true
 bevy_text = { workspace = true }
@@ -40,6 +41,8 @@ sf_ui_bevy.workspace = true
 # `UiClass`, the class list theme sheets select on (flair stays inside sf_ui_css).
 sf_ui_css.workspace = true
 sf_ui_inventory.workspace = true
+# The player's theme (`theme.rs`).
+sf_tunables_bevy.workspace = true
 # The demo screens' records (`demo`, always compiled: a test-only feature made `test --workspace` build this
 # crate and the game crates above it differently from the game; build-perf.md "Feature unification").
 sf_records.workspace = true
@@ -47,6 +50,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
+sf_mods.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

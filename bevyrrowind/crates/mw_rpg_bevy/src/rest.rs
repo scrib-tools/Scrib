@@ -4,7 +4,8 @@
 //!
 //! - **Ask** ([`RestOpen`]): the pause menu's "Rest / Wait" entry (`mw_exterior_bevy::pause_menu`, no dedicated
 //!   key: owner 2026-12-20, rest.md "Reaching it"), or the shell's `RestRequested` for the player (a bed's approved `sleep`: `bed`, so sleep is offered and
-//!   lying counts as on the ground), or a script's `ShowRestMenu` (a scripted bed, `dialogue/script_uses.rs`).
+//!   lying counts as on the ground), or a script's `ShowRestMenu` (a scripted bed, `dialogue/script_uses.rs`), or the player's use of an object whose
+//!   record opens [`REST`] (`use_outcome`; as a bed).
 //! - **Conditions** ([`measure`]): the player body's mover (`MoverMode::Swim` is under water; no ground hit and no
 //!   traversal is in the air), enemies near (an `AiActor` hostile to the player, `AiHostilities`, within
 //!   [`ENEMY_RADIUS_M`]; `OpenMW` `Actors::getEnemiesNearby`), and [`RestPlace`] (the place's sleep rule; Morrowind's
@@ -45,8 +46,9 @@ use sf_ui_screens::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, Sc
 use sf_world_bevy::{FadeCutHooks, FadeTransition, StartBlackout};
 
 use crate::dialogue::Rpg;
+use crate::use_outcome::{UseScreenAsked, add_screen};
 
-/// The rest screen's id.
+/// The rest screen's id, and its name in a record's `opens`.
 pub const REST: &str = "rest";
 
 const SCREENS: &str = r#"
@@ -140,6 +142,7 @@ pub fn add(app: &mut App) {
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
         registry.0.extend_screens(&screens());
     }
+    add_screen(app, REST);
     app.init_resource::<RestSettings>()
         .init_resource::<RestPlace>()
         .init_resource::<RestPending>()
@@ -181,13 +184,18 @@ fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -
     l.format(key, Some(&fluent)).into_owned()
 }
 
-/// A bed's Sleep or a seat's Wait for the player, or a script's `ShowRestMenu` → one [`RestOpen`] (the pause menu's
+/// A bed's Sleep or a seat's Wait for the player, their use of an object that opens [`REST`], or a script's `ShowRestMenu` → one [`RestOpen`] (the pause menu's
 /// entry writes it itself).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn ask_rest(mut beds: MessageReader<RestRequested>, rpg: Option<ResMut<Rpg>>, mut out: MessageWriter<RestOpen>) {
+fn ask_rest(
+    mut beds: MessageReader<RestRequested>,
+    mut objects: MessageReader<UseScreenAsked>,
+    rpg: Option<ResMut<Rpg>>,
+    mut out: MessageWriter<RestOpen>,
+) {
     // `Rpg` counts as changed only when a script asked.
     let script = rpg.filter(|r| r.script_uses.rest.is_some()).and_then(|mut r| r.script_uses.rest.take());
-    let used = beds.read().filter(|r| r.user == crate::bash::PLAYER_USER).count() > 0;
+    let used = beds.read().filter(|r| r.user == crate::bash::PLAYER_USER).count() + objects.read().filter(|o| o.screen == REST).count() > 0;
     if let Some(bed) = used.then_some(true).or(script) {
         out.write(RestOpen { bed });
     }

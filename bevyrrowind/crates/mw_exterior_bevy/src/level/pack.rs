@@ -121,3 +121,9 @@ mod alchemy_lab_tests;
 #[cfg(test)]
 #[path = "gear_wear_lab_tests.rs"]
 mod gear_wear_lab_tests;
+#[cfg(test)]
+#[path = "self_repair_lab_tests.rs"]
+mod self_repair_lab_tests;
+#[cfg(test)]
+#[path = "spellmaking_lab_tests.rs"]
+mod spellmaking_lab_tests;

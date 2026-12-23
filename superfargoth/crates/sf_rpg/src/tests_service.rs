@@ -116,6 +116,7 @@ impl ServiceRules for Rules {
     fn vet_deal(&self, _ctx: &ServiceCtx, _session: &TradeSession) -> Result<(), DealVeto> {
         if self.veto {
             return Err(DealVeto {
+                closes: true,
                 reason: LabelRef(id("stolen")),
                 effects: vec![ServiceEffect::Adapter { id: id("confiscate"), payload: AttrValue::Int(1) }],
             });

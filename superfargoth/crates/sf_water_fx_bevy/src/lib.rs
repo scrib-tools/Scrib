@@ -22,10 +22,11 @@ use bevy_asset::{Assets, Handle};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
-use bevy_hanabi::{EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, HanabiPlugin, ParticleEffect, SpawnerSettings};
+use bevy_hanabi::{EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, ParticleEffect, SpawnerSettings};
 use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, DVec3, Quat, Vec3, Vec4};
 use bevy_transform::components::{GlobalTransform, Transform};
+use sf_fx_bevy::ParticlesPlugin;
 use sf_render_order_bevy::{DrawBand, LightItem, RenderOrderPlugin, TranslucentFog, light_of, light_pairs, view_ambient};
 use sf_water::network::spray::{Spray, nearest, share_of_cap};
 use sf_water::waterline::Drive;
@@ -110,7 +111,9 @@ pub struct WaterFxPlugin;
 
 impl Plugin for WaterFxPlugin {
     fn build(&self, app: &mut App) {
-        sf_render_order_bevy::add_drawing_plugin(app, HanabiPlugin);
+        if !app.is_plugin_added::<ParticlesPlugin>() {
+            app.add_plugins(ParticlesPlugin);
+        }
         // Holds `TranslucentFog`.
         if !app.is_plugin_added::<RenderOrderPlugin>() {
             app.add_plugins(RenderOrderPlugin);

@@ -45,7 +45,7 @@ sf_world_bevy = { workspace = true, optional = true }
 workspace-hack.workspace = true
 
 [features]
-physics = ["dep:bevy_transform", "dep:sf_physics_bevy", "dep:sf_world_bevy"]
+physics = ["dep:bevy_transform", "dep:sf_physics_bevy", "sf_physics_bevy/controller", "dep:sf_world_bevy"]
 
 [dev-dependencies]
 # Flat ground, the test bodies' mover state (seat tests).

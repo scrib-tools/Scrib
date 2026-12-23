@@ -268,6 +268,41 @@ fn blocked_chest_at_the_cap_casts_only_the_head_next_tick() {
 }
 
 #[test]
+fn partial_points_come_after_the_head_in_order_and_carry_over_the_cap() {
+    let (left, right) = (at(10.0, 0.25, 1.4), at(10.0, -0.25, 1.4));
+    let mut req = sight_req(1);
+    req.partial[1] = Some(left);
+    req.partial[3] = Some(right);
+    for (open, outcome, casts) in [(Some(left), LosOutcome::Partial, 3), (Some(right), LosOutcome::Partial, 4), (None, LosOutcome::Blocked, 4)] {
+        for cap in [10, 1] {
+            let mut q = RayQueue::new(8, 8);
+            q.push(req, 0).unwrap();
+            let mut log = Vec::new();
+            let mut world = |r: &LosRay| {
+                log.push(r.to);
+                Some(r.to) == open
+            };
+            let mut out = Vec::new();
+            while out.is_empty() {
+                assert!(q.process(cap, &mut world, &mut out).cast <= cap);
+            }
+            assert_eq!(out[0].outcome, outcome);
+            assert_eq!(log, [at(10.0, 0.0, 1.2), at(10.0, 0.0, 1.7), left, right][..casts]);
+        }
+    }
+    assert_eq!([LosOutcome::Clear, LosOutcome::ClearFallback, LosOutcome::Partial].map(|o| o.gain_share(0.5)), [Some(1.0), Some(1.0), Some(0.5)]);
+    assert_eq!(LosOutcome::Blocked.gain_share(0.5), None);
+}
+
+#[test]
+fn a_sight_point_lies_across_the_line_of_sight() {
+    let (feet, eye) = (at(3.0, 0.0, 4.0), at(0.0, 1.6, 0.0));
+    let off = feet.delta_f32(SightPoint { up_m: 1.4, side_m: 0.25 }.at(feet, eye));
+    // To the right of an observer looking along (0.6, 0, 0.8), at shoulder height.
+    assert!((off - Vec3::new(-0.2, 1.4, 0.15)).length() < 1e-5, "{off}");
+}
+
+#[test]
 fn queue_dedupes_pairs_and_reports_full() {
     let mut q = RayQueue::new(2, 4);
     q.push(sight_req(1), 0).unwrap();
