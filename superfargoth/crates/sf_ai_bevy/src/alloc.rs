@@ -420,9 +420,16 @@ pub(crate) struct AllocState {
     /// Actors of the set without an [`AiTier`] yet.
     missing: Vec<(ActorKey, Entity)>,
     players: Vec<WorldPos>,
+    /// An actor came, went or changed its tier this tick.
+    moved: bool,
 }
 
 impl AllocState {
+    /// Whether anybody's grant changed this tick.
+    pub(crate) fn moved(&self) -> bool {
+        self.moved
+    }
+
     /// The tier the allocator granted `actor` this tick (tier 0 when unknown), whatever
     /// [`AiTier`] says (the tier-0 hold overrides it while the actor waits to be placed).
     pub(crate) fn allocated(&self, actor: ActorKey) -> Tier {
@@ -486,7 +493,7 @@ fn nearest_player_m(feet: WorldPos, players: &[WorldPos]) -> f32 {
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)]
-fn allocate_tiers(
+pub(crate) fn allocate_tiers(
     fixed: Option<Res<Time<Fixed>>>,
     settings: Res<AiAllocSettings>,
     mut state: ResMut<AllocState>,
@@ -504,7 +511,7 @@ fn allocate_tiers(
     }
     let caps = settings.caps();
     let config = settings.config;
-    let AllocState { allocator, timings, inputs, keys, prev_keys, missing, players: player_pos } = &mut *state;
+    let AllocState { allocator, timings, inputs, keys, prev_keys, missing, players: player_pos, moved } = &mut *state;
 
     player_pos.clear();
     for (p, mover, pose) in &players {
@@ -538,6 +545,7 @@ fn allocate_tiers(
     let started = timings.then(Instant::now);
     let alloc = allocator.allocate(inputs, caps, &config, tick, tick_s);
     out.allocate_us = started.map(|t| t.elapsed().as_secs_f32() * MICROS_PER_S);
+    *moved = !(alloc.changes.is_empty() && alloc.removed.is_empty() && missing.is_empty()) || keys != prev_keys;
     out.stats = alloc.stats;
     out.cpu_tier = settings.cpu_tier();
     out.caps = caps;

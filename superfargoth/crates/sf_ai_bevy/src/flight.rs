@@ -40,8 +40,9 @@ use sf_world::Location;
 use crate::alloc::AiPin;
 use crate::barks::{BarkCue, BarkUrgency, FLEE, cue};
 use crate::body::{AiBody, loco};
-use crate::combat::{AiCombatSystems, AiFleeRequest, AiHostilities, answer_hits, decide_combat};
+use crate::combat::{AiFleeRequest, AiHostilities, answer_hits, decide_combat};
 use crate::perception::AiAwareness;
+use crate::rest::CombatStage;
 use crate::sight::AiPerceptClock;
 use crate::{AiActor, AiEngaged, AiFighterConfig};
 
@@ -180,7 +181,7 @@ pub(crate) fn add(app: &mut App) {
     type C = AiFlightConfig;
     app.init_resource::<AiFlightConfig>().add_systems(
         FixedUpdate,
-        (start_flights.after(answer_hits).before(decide_combat), run_flights.after(decide_combat).before(NavSystems::Queries)).in_set(AiCombatSystems),
+        (start_flights.after(answer_hits).before(decide_combat), run_flights.after(decide_combat).before(NavSystems::Queries)).in_set(CombatStage),
     );
     app.add_observer(release).add_observer(sleep);
     let _ = app.add_tunable(&ENABLED).bind_resource(|c: &mut C, v| c.enabled = v);

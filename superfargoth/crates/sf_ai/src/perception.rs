@@ -624,6 +624,12 @@ impl AwarenessMeter {
         self.update_with(cfg, now, |_| {});
     }
 
+    /// Whether [`Self::update_with`] would change nothing, now or later: nothing known, heard or on its way.
+    #[must_use]
+    pub fn at_rest(&self) -> bool {
+        self.entries.is_empty() && self.pending.is_empty() && self.distraction.is_none()
+    }
+
     /// [`Self::update`], first delivering every pending notify due by `now` (in (due, target)
     /// order, each at its own due tick) and reporting each to `on_delivered`.
     pub fn update_with(
