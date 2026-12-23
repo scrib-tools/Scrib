@@ -1208,6 +1208,17 @@ impl Rpg {
         Some((Holder::Actor(key), self.npc_store(key)?))
     }
 
+    /// `AddItem`: `count` of `item` for `target`.
+    fn give(&mut self, ctx: &ConversationCtx, target: &Target, item: RecordId, count: u32, sheets: &dyn MwSheets) {
+        if let Some((holder, inv)) = self.character(ctx, target, sheets) {
+            let _ = inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() });
+        } else if let Some(key) = self.content.target(ctx, target, &self.script_locals) {
+            // Nobody the talk knows (a creature): what it is given is kept, without what its record carries.
+            let given = RpgCommand::AddItem { holder: Holder::Actor(key), item, count, attrs: Attrs::new() };
+            let _ = self.state.inventories.entry(key).or_default().apply(given);
+        }
+    }
+
     /// One result-script effect, with `OpenMW`'s semantics (`apps/openmw/mwscript/
     /// dialogueextensions.cpp`, `containerextensions.cpp`, `statsextensions.cpp` at
     /// openmw-0.48.0; the `mw_rpg` runner decodes the calls, this applies them to the world).
@@ -1231,15 +1242,7 @@ impl Rpg {
                 events.extend(self.state.world.apply(MwDialogue::set_journal_index(&quest, index)).unwrap_or_default());
             }
             ResultEffect::AddTopic(t) => events.extend(self.state.world.apply(RpgCommand::AddTopic(t)).unwrap_or_default()),
-            ResultEffect::AddItem { target, item, count } => {
-                if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
-                    let _ = inv.apply(RpgCommand::AddItem { holder, item, count, attrs: Attrs::new() });
-                } else if let Some(key) = target_key(self, &target) {
-                    // Nobody the talk knows (a creature): what it is given is kept, without what its record carries.
-                    let given = RpgCommand::AddItem { holder: Holder::Actor(key), item, count, attrs: Attrs::new() };
-                    let _ = self.state.inventories.entry(key).or_default().apply(given);
-                }
-            }
+            ResultEffect::AddItem { target, item, count } => self.give(ctx, &target, item, count, sheets),
             // `RemoveItem` removes what there is (no error past zero).
             ResultEffect::RemoveItem { target, item, count } => {
                 if let Some((holder, inv)) = self.character(ctx, &target, sheets) {
