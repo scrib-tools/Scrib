@@ -130,3 +130,49 @@ fn the_free_camera_is_switched_off_once() {
     app.update();
     assert!(!on(&app), "whoever switches it on: off again");
 }
+
+/// The store is read when it changed and when a camera comes, not every frame; the values arrive all the same, and a
+/// fighter's own turn limit lasts for the tick it was set in.
+#[test]
+fn a_still_store_is_read_once() {
+    use sf_action::VIEW_FACING_TUNABLES;
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesAppExt, TunablesPlugin};
+
+    use crate::camera_tune::{self, Part, StoreReads};
+    let (mut app, player) = tests::app_setup(60, &mw_controls_bevy::keymap(), |app| {
+        app.add_plugins(TunablesPlugin).register_tunables(VIEW_FACING_TUNABLES).init_resource::<StoreReads>();
+        player_view::add(app);
+        camera_tune::add(app, Part::Eye);
+    });
+    let camera = |app: &mut App| app.world_mut().spawn(PlayerCamera::new(player)).id();
+    let set = |app: &mut App, name: &str, v: &str| app.world_mut().write_message(SetTunable::new(name, v, SetBy::Console)).is_some();
+    let reads = |app: &mut App, frames: usize| {
+        app.insert_resource(StoreReads::default());
+        for _ in 0..frames {
+            app.update();
+        }
+        let n = app.world().resource::<StoreReads>();
+        (n.0, n.1)
+    };
+    let fov = |app: &App, cam| app.world().get::<PlayerCamera>(cam).unwrap().settings.fov_world;
+    let limit = |app: &App| app.world().get::<ActionCharacter>(player).unwrap().params.view_turn_limit.to_degrees().round();
+    app.add_systems(FixedUpdate, (|mut own: Local<bool>, mut c: Query<&mut ActionCharacter>| {
+        *own = !*own;
+        if *own {
+            c.iter_mut().for_each(|mut c| c.params.view_turn_limit = 0.1);
+        }
+    }).in_set(ActionSystems::Command));
+    let first = camera(&mut app);
+    assert_eq!(reads(&mut app, 100), (1, 1));
+    assert!(set(&mut app, "camera.fov_deg", "80") && set(&mut app, "move.view.turn_limit_deg", "70"));
+    assert_eq!(reads(&mut app, 100), (1, 1), "a changed store");
+    assert!((fov(&app, first) - 80.0).abs() < 1e-3);
+    let seen = [(); 2].map(|()| {
+        app.update();
+        limit(&app)
+    });
+    assert!(seen.contains(&70.0) && seen.contains(&6.0), "its own limit for its tick, the store's again after it: {seen:?}");
+    let second = camera(&mut app);
+    assert_eq!(reads(&mut app, 100), (1, 0), "a camera that comes later");
+    assert!((fov(&app, second) - 80.0).abs() < 1e-3);
+}

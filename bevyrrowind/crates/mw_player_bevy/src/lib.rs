@@ -46,6 +46,7 @@
 
 pub mod avatar;
 pub mod aiming;
+mod camera_tune;
 pub mod combat;
 pub mod combat_noise;
 pub mod defense;
