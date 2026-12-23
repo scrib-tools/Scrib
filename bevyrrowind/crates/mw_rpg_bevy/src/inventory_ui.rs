@@ -233,8 +233,9 @@ pub(crate) fn screens() -> UiRegistry {
 /// Item display data from the records: Morrowind's item classes share name, icon, weight, value.
 impl ItemCatalog for ItemRecords {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        // The model: a chest's cells show the same rendered picture as the bag's.
-        ItemInfo { model: crate::item_pictures::model(&self.0, &stack.item), ..item_info(&self.0, &stack.item) }
+        // The bag's model and keywords: a chest's cells show the same rendered picture from the same side. Without the
+        // numbers and the line, which these windows have no words for.
+        ItemInfo { stats: Vec::new(), line: None, ..carry_info(&self.0, &InventoryData::default(), &stack.item) }
     }
 
     fn stats(&self) -> &[StatDef] {

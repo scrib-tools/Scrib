@@ -1502,6 +1502,24 @@ fn container_each_pane_scrolls_alone_and_hover_never_does() {
     ui.frames(2);
     assert!((thumb(&ui).0 + length - 1.0).abs() < 0.01, "dragged to the end: {:?}", thumb(&ui));
     assert!(scroll(&ui)[0].abs() < 0.01, "the other pane stays");
+    // The focused stack went out of view: Confirm neither closes the window nor moves anything; a direction finds it again.
+    {
+        let ui = &mut ui;
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().grids[1].scroll_to(0.0);
+        let first = container(ui, root).0.player.rows().iter().next().map(|(k, _)| *k);
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().player.set_focus(first);
+        ui.frames(3);
+        ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().grids[1].scroll_thumb_to(1.0);
+        ui.frames(3);
+    }
+    let focused = container(&ui, root).0.player.focus().unwrap();
+    assert_eq!(container(&ui, root).1.cell_of(ContainerSide::Player, focused), None, "out of view");
+    ui.tap(GamepadButton::South);
+    assert!(ui.world().resource::<ScreenStackRes>().0.is_open("container"), "still open");
+    assert!(take_container(&mut ui).is_empty());
+    ui.tap(GamepadButton::DPadDown);
+    let (screen, parts) = container(&ui, root);
+    assert!(parts.cell_of(ContainerSide::Player, screen.player.focus().unwrap()).is_some(), "in view again");
 }
 
 /// What taking would steal is said in words and marked for the theme, and only while it holds.

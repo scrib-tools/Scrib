@@ -619,8 +619,9 @@ pub(crate) fn sync_container(
             let wanted = if screen.count.is_some() {
                 parts.count.ok
             } else {
-                // Both panes empty: the close button.
-                focus_cell.unwrap_or(parts.close)
+                // Scrolled out of view: its pane, where Confirm does nothing. Both panes empty: the close button.
+                let away = screen.view(active).focus().map(|_| parts.panes[active.index()].root);
+                focus_cell.or(away).unwrap_or(parts.close)
             };
             if focus.get() != Some(wanted) {
                 focus.set(wanted, FocusCause::Navigated);

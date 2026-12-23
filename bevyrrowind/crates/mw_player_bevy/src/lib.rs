@@ -1003,6 +1003,7 @@ fn await_ground<P: GroundProbe + Resource>(
     mut bodies: Query<(Entity, &mut ActionBody), (With<AwaitingGround>, With<PlayerBody>)>,
 ) {
     if fade.travel_ahead() {
+        *waited = 0.0; // the next arrival has its whole time
         return; // held until it is there
     }
     let Some((entity, mut body)) = bodies.iter_mut().next() else {
