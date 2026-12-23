@@ -592,8 +592,8 @@ fn gated(physics: Physics) -> (App, Entity) {
         .init_resource::<FadeTransition>()
         .insert_resource(PlayerMode { on: true, paused: false, body: Some(player), last_ground: None })
         .init_resource::<ArrivalSpot>()
-        .add_message::<StartTravel>()
-        .add_systems(Update, (guard_fall, await_ground::<Statics>).chain());
+        .add_message::<StartTravel>();
+    add_ground_guards::<Statics>(&mut app);
     app.world_mut().entity_mut(player).insert(PlayerBody);
     (app, player)
 }
@@ -687,6 +687,60 @@ fn an_arrival_with_no_ground_around_goes_back_to_where_the_player_stood() {
     let facing = Look::from_dir(sent[0].rotation * Vec3::NEG_Z).yaw;
     assert!((facing - 0.7).abs() < 1e-4, "facing as they stood: {facing}");
     assert!(app.world().resource::<ArrivalSpot>().1.is_none(), "forgotten until they stand again");
+}
+
+/// BG-33 through the real fade: a door into a place without ground, and the way back to where the player stood before
+/// it, in the place they stood in. Held all the way, and no moment in between in which a save could be made.
+#[test]
+fn the_way_back_from_a_place_without_ground_leads_to_where_the_player_stood() {
+    let (home, cellar) = (WorldspaceId::new("test"), WorldspaceId::new("a made-up cellar"));
+    let start = home.clone();
+    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
+    let (mut app, player) = app_on(&level, 60, &mw_controls_bevy::keymap(), move |app| {
+        app.add_plugins((bevy_asset::AssetPlugin::default(), bevy_mesh::MeshPlugin));
+        bevy_asset::AssetApp::init_asset::<bevy_pbr::StandardMaterial>(app);
+        app.add_plugins(sf_world_bevy::WorldStreamingPlugin { config: sf_world_bevy::StreamingConfig::default() })
+            .insert_resource(ActiveWorldspace(Some(start)))
+            .init_resource::<Physics>()
+            .init_resource::<ArrivalSpot>()
+            .init_resource::<RestoreBody>()
+            .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
+            .add_systems(Update, arrive);
+        add_ground_guards::<Statics>(app);
+        let mut fade = app.world_mut().resource_mut::<FadeTransition>();
+        (fade.fade_secs, fade.max_hold_secs) = (0.1, 0.2);
+    });
+    app.world_mut().resource_mut::<PlayerMode>().body = Some(player);
+    app.world_mut().entity_mut(player).insert(PlayerBody);
+    let root = sf_world_bevy::WorldspaceRegistry::ensure_in(app.world_mut(), &home).root;
+    let stood = app.world().get::<ActionBody>(player).unwrap().loco.position;
+    let (cell, transform) = to_grid(stood);
+    let camera = app.world_mut().spawn((cell, transform, PlayerCamera::new(player), ChildOf(root))).id();
+    for _ in 0..30 {
+        app.update();
+    }
+    let to = Location::new(cellar.clone(), pos(Vec3::new(500.0, 2.0, 0.0)));
+    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: Quat::IDENTITY, reload: false, party: true });
+    app.update();
+    let mut been = Vec::new();
+    for _ in 0..3000 {
+        app.update();
+        let world = app.world();
+        let active = world.resource::<ActiveWorldspace>().0.clone().unwrap();
+        if been.last() != Some(&active) {
+            been.push(active);
+        }
+        if !world.resource::<FadeTransition>().is_active() {
+            break;
+        }
+        let feet = world.get::<ActionBody>(player).unwrap().loco.position;
+        assert!(stood.delta_f32(feet).y > -0.5, "let go while it waited for the way back");
+    }
+    assert_eq!(been, [home.clone(), cellar, home.clone()], "there and back, with nothing in between");
+    let feet = app.world().get::<ActionBody>(player).unwrap().loco.position;
+    assert!(stood.delta_f32(feet).length() < 0.5, "where they stood: {:?}, now {:?}", stood.to_f64(), feet.to_f64());
+    let kept = app.world().resource::<ArrivalSpot>().1.clone().map(|(l, _)| l.worldspace);
+    assert!(kept.is_none_or(|ws| ws == home));
 }
 
 /// Standing records the place [`await_ground`] goes back to; a load forgets the one of the life before.
