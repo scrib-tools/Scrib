@@ -362,6 +362,9 @@ confirm):
 - **Nobody there:** a dead person, one whose body is not loaded and a creature are dropped with a debug line. OpenMW also
   talks to someone in an unloaded cell; our talk ends when its speaker is gone (BG-49).
 - **Far away:** such a talk ends once the two are `dialogue.interrupt.leave_range_m` farther apart than when it opened.
+- **A result's own speaker** greets again at once in the open window, as in OpenMW: the lines stay, a `Goodbye` or a
+  `Choice` before it is undone, one after it counts. Ours: without a greeting now the talk goes on (OpenMW closes the
+  window), and a greeting that forces itself greets once more, not without end.
 - Who waits is not saved. A script that asks every tick and never stops itself greets again after every close, as in
   OpenMW.
 
@@ -406,7 +409,7 @@ Today, by family:
 | Stats, skills, factions, crime (`statfn`) | bound, unit-tested only | DQ-10 on real data |
 | `PlaySound`, `Say`, `StreamMusic` | bound (DQ-14): `PlaySound` plays its SOUN cue at the listener; `Say` -> `ScriptSay` (speaker, `sound/` path, subtitle shown as a toast), `StreamMusic` -> `ScriptMusic` (`music/` path) | audio: a `ScriptSay`/`ScriptMusic` player (`docs/bugs.md`); `SayDone`, `PlaySound3D*`, `StopSound` |
 | AI packages, combat, death/hit events | stub, never fire | ai-adapter MA* (Stage 2) |
-| `ForceGreeting` | live from scripts, results and the console ("`ForceGreeting`" above) | a result greeting again in its own window: DQ-9 |
+| `ForceGreeting` | live from scripts, results and the console ("`ForceGreeting`" above) | - |
 | Magic, weather, `ShowMap` | stub | their lanes |
 
 ## Verification

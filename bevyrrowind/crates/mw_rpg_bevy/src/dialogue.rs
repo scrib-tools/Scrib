@@ -102,6 +102,8 @@ mod local_scripts;
 pub mod look;
 mod persuasion;
 mod pin;
+#[cfg(test)]
+mod regreet_tests;
 mod reply_panel;
 pub mod replies;
 mod script_audio;
@@ -318,6 +320,8 @@ pub struct Talk {
     /// The stat tick at which sheet changes were last sent while it is open (`send_stat_commands`): the
     /// next tick applies them, and the lists built before are due again ([`Rpg::refresh_view`]).
     pub sheets_sent: Option<u32>,
+    /// A result's `ForceGreeting` is greeting again right now ([`Rpg::greet_again`]).
+    regreeting: bool,
 }
 
 /// The game's RPG host: content, state, the result runner.
@@ -1077,7 +1081,15 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
-        let mut talk = Talk { session, speaker, persuasion: PersuasionSession::default(), lines_seen: 0, jail_pending: false, sheets_sent: None };
+        let mut talk = Talk {
+            session,
+            speaker,
+            persuasion: PersuasionSession::default(),
+            lines_seen: 0,
+            jail_pending: false,
+            sheets_sent: None,
+            regreeting: false,
+        };
         let mut view = DialogueView::new(name);
         view.set_skill_names(self.content.stat_names.clone());
         self.after(&mut talk, &mut view, &out, sheets);
@@ -1158,10 +1170,44 @@ impl Rpg {
             events.extend(self.state.world.apply(cmd).unwrap_or_default());
         }
         for effect in effects {
+            if let ResultEffect::ForceGreeting { target } = &effect
+                && self.content.target(&ctx, target, &self.script_locals) == Some(talk.speaker)
+            {
+                // What this line did shows before the new greeting.
+                view.apply_events(&std::mem::take(&mut events));
+                self.greet_again(talk, view, sheets);
+                continue;
+            }
             events.extend(self.apply(Some(&mut *talk), &ctx, effect, sheets));
         }
         view.apply_events(&events);
         self.refresh_view(talk, view, sheets);
+    }
+
+    /// A result's `ForceGreeting` on its own speaker: the greeting is picked again in the open window, below the lines so
+    /// far, and the goodbye or the choices of the line before are gone (`OpenMW` `mwgui/windowmanagerimp.cpp:1419`,
+    /// `mwgui/dialogue.cpp:471` @ 4e718b50). Persuasion and a due jail stay the conversation's. Without a greeting the talk
+    /// goes on as it was. A greeting that forces itself greets once more, not without end.
+    fn greet_again(&mut self, talk: &mut Talk, view: &mut DialogueView, sheets: &dyn MwSheets) {
+        if talk.regreeting {
+            return;
+        }
+        self.write_arrest_globals(talk.session.ctx().player, sheets);
+        let ctx = ConversationCtx { choice: None, ..talk.session.ctx().clone() };
+        let (session, out) = {
+            let v = View { c: &self.content, s: &self.state, g: &self.script_locals, sheets };
+            let rules = MwRuleDialogue::new(&self.content.dialogue, &v);
+            DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
+        };
+        if session.history().is_empty() {
+            debug!("dialogue: ForceGreeting: {:032x} has no greeting now", talk.speaker.0);
+            return;
+        }
+        talk.session = session;
+        talk.lines_seen = 0;
+        talk.regreeting = true;
+        self.after(talk, view, &out, sheets);
+        talk.regreeting = false;
     }
 
     /// What the window offers, from the state now: the action buttons (a bribe's gold, ...), the topics and the
