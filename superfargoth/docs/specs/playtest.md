@@ -120,7 +120,8 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
 - `kill` (`who`, `near`, `by`): `Rule`, the default, or `Fight`. By rule the player goes there and the nearest living one dies by the path a death takes in that game (`Rule`, the second thing that
   writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet. A game without a `Rule` refuses the file.
 - `Is("<name>", n)` and `Gained("<name>", n)` (since the step began) hold a number of the game's `Tally` against the file: what a person could count. In the
-  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`. A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
+  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
+  from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
 - `In("<place>")`: the part of the world the player is in. `Alive`: they have a body that lives. Both prove a Continue: `m1` saves in a house, a new game begins outdoors.
 - The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
   `take` reach what has no name of its own. The view is only turned, never tilted: whether a thing on the floor gets its prompt that way is untested.

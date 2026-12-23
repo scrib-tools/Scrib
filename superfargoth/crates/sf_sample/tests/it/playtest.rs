@@ -185,7 +185,7 @@ fn the_job_is_done_with_a_death_by_rule() {
     println!("fought and walked: {} ticks; by rule: {}", last(&fought), last(&one.log));
 
     // Nobody of that name, a thing the game does not count, a game without the rule: each says so.
-    let step = |step: &str| super::playtest::files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
+    let step = |step: &str| files(&format!(r#"(description: "d", start: Level("duel"), seed: 1, skill: "careful", steps: [{step}])"#));
     let nobody = step(r#"(do: "falls", with: "nobody", limit: 60)"#);
     let State::Failed(f) = as_played("no", &nobody, Path::new("")).once(host(&nobody.0, rules)).expect("it plays").state else { panic!("it passed") };
     assert!(f.why.contains("a living \"nobody\" here to die"), "{f}");

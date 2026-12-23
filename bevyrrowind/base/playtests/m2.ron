@@ -11,7 +11,8 @@
         (do: "choose", with: (row: "main-menu-new"), expect: [Screen("chargen")], limit: 1200),
         (do: "choose", with: (row: "chargen-confirm"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 7200),
         (do: "talk", with: (to: "darvame hleran", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 7200),
-        (do: "buy", with: (at: "Travel", what: "Balmora", then: ["Yes"]), expect: [Screen("hud"), Not(Screen("dialogue"))], limit: 3600),
+        // The ride must end in that town: from the first one its guild is much farther off than 500 m, and the jump after it would go there from anywhere.
+        (do: "buy", with: (at: "Travel", what: "Balmora", then: ["Yes"]), expect: [Screen("hud"), Not(Screen("dialogue")), AtMost("metres:door:balmora, guild of fighters", 500)], limit: 3600),
         (do: "go_in", with: (to: "balmora, guild of fighters", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 14400),
         (do: "talk", with: (to: "eydis fire-eye", near: 1.8, says: ["Talk"]), expect: [Screen("dialogue")], limit: 7200),
         (do: "choose", with: (row: "join the fighters guild"), limit: 600),

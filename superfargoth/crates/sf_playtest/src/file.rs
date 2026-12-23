@@ -82,6 +82,8 @@ pub enum Expect {
     In(String),
     /// So many there are of something the game can count, by the game's name for it.
     Is(String, i64),
+    /// No more than so many.
+    AtMost(String, i64),
     /// So many more than when the step began (fewer: below 0).
     Gained(String, i64),
     Not(Box<Self>),
@@ -102,7 +104,7 @@ impl Expect {
     #[must_use]
     pub fn counted(&self) -> Option<&str> {
         match self {
-            Self::Is(what, _) | Self::Gained(what, _) => Some(what),
+            Self::Is(what, _) | Self::AtMost(what, _) | Self::Gained(what, _) => Some(what),
             Self::Not(what) => what.counted(),
             _ => None,
         }
@@ -128,7 +130,8 @@ impl Expect {
             Self::Alive => sight.me.alive,
             Self::In(place) => sight.here == *place,
             Self::Is(what, n) => sight.counts.get(what).is_some_and(|c| c.now == *n),
-            Self::Gained(what, n) => sight.counts.get(what).is_some_and(|c| c.now - c.before == *n),
+            Self::AtMost(what, n) => sight.counts.get(what).is_some_and(|c| c.now <= *n),
+            Self::Gained(what, n) => sight.counts.get(what).is_some_and(|c| c.now.saturating_sub(c.before) == *n),
             Self::Not(what) => !what.met(sight, log, before),
         }
     }

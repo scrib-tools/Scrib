@@ -387,10 +387,10 @@ fn a_fight_for_a_time_needs_somebody_and_ends_with_the_last_one() {
 fn what_is_counted_is_held_against_the_steps_beginning() {
     let paid = Sight { counts: [("coins".to_owned(), Count { now: 130, before: 30 })].into(), here: "yard".to_owned(), ..Sight::default() };
     let met = |text: &str| ron::from_str::<Expect>(text).expect("it reads").met(&paid, &EventLog::default(), 0);
-    for so in [r#"Gained("coins", 100)"#, r#"Is("coins", 130)"#, r#"In("yard")"#, "Not(Alive)", r#"Not(In("barn"))"#] {
+    for so in [r#"Gained("coins", 100)"#, r#"Is("coins", 130)"#, r#"AtMost("coins", 130)"#, r#"In("yard")"#, "Not(Alive)", r#"Not(In("barn"))"#] {
         assert!(met(so), "{so}");
     }
-    for not in [r#"Gained("coins", 130)"#, r#"Is("coins", 100)"#, r#"Is("hats", 0)"#, r#"Gained("hats", 0)"#, "Alive"] {
+    for not in [r#"Gained("coins", 130)"#, r#"Is("coins", 100)"#, r#"Is("hats", 0)"#, r#"AtMost("coins", 129)"#, r#"AtMost("hats", 9)"#, r#"Gained("hats", 0)"#, "Alive"] {
         assert!(!met(not), "{not}");
     }
     assert_eq!(ron::from_str::<Expect>(r#"Not(Is("coins", 1))"#).expect("it reads").counted(), Some("coins"));

@@ -1,6 +1,7 @@
 //! What the test player can count in this game ([`Tally`]), and how somebody dies here without a fight ([`Rule`]).
 //!
-//! Names: `bag:<item>` (what the player carries), `dead:<record>` (how many of them died, as the quests count), `journal:<quest>` (its stage).
+//! Names: `bag:<item>` (what the player carries), `dead:<record>` (how many of them died, as the quests count), `journal:<quest>` (its stage),
+//! `metres:<name>` (how far off a person, a thing or a `door:<place>` is on the flat; without end where it is not in the part of the world the player is in).
 
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
@@ -20,15 +21,26 @@ pub(crate) const TALLY: Tally = Tally { count };
 pub(crate) const RULE: Rule = Rule { kill, dead };
 
 fn count(world: &World, what: &str) -> Result<i64, String> {
-    let (kind, id) = what.split_once(':').ok_or_else(|| format!("{what:?}: say `bag:`, `dead:` or `journal:` before it"))?;
+    let (kind, id) = what.split_once(':').ok_or_else(|| format!("{what:?}: say `bag:`, `dead:`, `journal:` or `metres:` before it"))?;
+    if kind == "metres" {
+        return Ok(metres(world, id).unwrap_or(i64::MAX));
+    }
     let id = RecordId::new(id);
     let of: fn(&Rpg, &RecordId) -> i64 = match kind {
         "bag" => |rpg, id| i64::try_from(rpg.state.pc.loadout.count(id)).unwrap_or(i64::MAX),
         "dead" => |rpg, id| rpg.state.deaths.counts.get(id).map_or(0, |n| i64::from(*n)),
         "journal" => |rpg, id| i64::from(rpg.state.world.quests.stage(id)),
-        _ => return Err(format!("{what:?}: this game counts `bag:`, `dead:` and `journal:`")),
+        _ => return Err(format!("{what:?}: this game counts `bag:`, `dead:`, `journal:` and `metres:`")),
     };
     Ok(world.get_resource::<Rpg>().map_or(0, |rpg| of(rpg, &id)))
+}
+
+#[allow(clippy::cast_possible_truncation)] // whole metres within a world
+fn metres(world: &World, name: &str) -> Option<i64> {
+    let at = crate::place(world, name)?;
+    let mut players = world.try_query_filtered::<&ActionBody, With<PlayerControls>>()?;
+    let me = players.iter(world).next()?.loco.position.to_f64();
+    Some((at - me).with_y(0.0).length().round() as i64)
 }
 
 fn dead(world: &World, name: &str) -> i64 {

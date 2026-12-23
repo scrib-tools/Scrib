@@ -128,6 +128,8 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     // Behind the door, with whoever follows, by the camera that travels.
     let door = (jumps.find)(app.world(), "door:zz barn").expect("the door");
     assert_eq!((door.space.as_str(), door.at.x), ("zz barn", 31.0));
+    let metres = |what: &str| (app.world().resource::<sf_playtest_bevy::Tally>().count)(app.world(), what).expect("it is measured");
+    assert_eq!((metres("metres:door:zz barn"), metres("metres:door:zz yard"), metres("metres:zz smith")), (20, i64::MAX, i64::MAX));
     (jumps.go)(app.world_mut(), &door);
     let sent: Vec<_> = app.world_mut().resource_mut::<Messages<StartTravel>>().drain().collect();
     let [travel] = &sent[..] else { panic!("{sent:?}") };
@@ -167,7 +169,7 @@ fn a_death_by_rule_takes_the_nearest_who_lives() {
     app.world_mut().entity_mut(dead).insert(Dead);
     app.world_mut().spawn((Name::new("zz rat"), at(0.5)));
     let (rule, tally) = (*app.world().resource::<Rule>(), *app.world().resource::<Tally>());
-    let mut dies = |app: &mut App| {
+    let dies = |app: &mut App| {
         (rule.kill)(app.world_mut(), "zz rat");
         let killed: Vec<_> = app.world_mut().resource_mut::<Messages<Kill>>().drain().map(|k| k.root).collect();
         let fought: Vec<_> = app.world_mut().resource_mut::<Messages<CombatantDied>>().drain().map(|d| (d.who, d.killer)).collect();
