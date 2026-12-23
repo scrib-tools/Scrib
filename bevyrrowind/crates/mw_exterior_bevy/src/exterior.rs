@@ -215,6 +215,12 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     Ok(())
 }
 
+/// The last lines for a crash report, and the per-system sums when they are asked for.
+fn log_layers(app: &mut App) -> Option<bevy::log::BoxedLayer> {
+    let layers: Vec<_> = [sf_diag_bevy::crash::log_layer(app), sf_diag_bevy::system_times::layer()].into_iter().flatten().collect();
+    (!layers.is_empty()).then(|| Box::new(layers) as bevy::log::BoxedLayer)
+}
+
 /// The game's `App`, not started. `headless` (tests): the same plugins with no OS window and no GPU (no `WinitPlugin`, no
 /// render backend, so no render world either); the caller drives it with `App::update` after `finish` and `cleanup`.
 ///
@@ -253,7 +259,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // system is added (`bevy_ecs` `SystemMeta::new`). Every system added before it (characters, animation,
     // walkers: all above `DefaultPlugins` here) had dead spans and was missing from every trace (2026-11-22).
     // Its extra layer keeps the last lines for a crash report.
-    app.add_plugins(bevy::log::LogPlugin { custom_layer: sf_diag_bevy::crash::log_layer, ..default() });
+    if let Some(path) = std::env::var_os("BEVYRROWIND_SYSTEM_TIMES") {
+        sf_diag_bevy::system_times::install(path.into());
+    }
+    app.add_plugins(bevy::log::LogPlugin { custom_layer: log_layers, ..default() });
+    app.add_plugins(sf_diag_bevy::system_times::SystemTimesPlugin);
     let render = options.render;
     mw_environment_bevy::render::RenderSettings::init(&mut app);
     mw_game_core::shipped_errors(&mut app);

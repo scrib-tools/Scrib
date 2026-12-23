@@ -557,6 +557,24 @@ fn an_arrow_outlives_its_archer_and_still_names_it() {
     assert_eq!(hurts.iter().map(|h| (h.victim, h.by)).collect::<Vec<_>>(), [(npc, Some(rig.body))]);
 }
 
+/// The hands are bare by the time the arrow lands: its hit still says what shot it.
+#[test]
+fn an_arrow_lands_with_the_skill_it_left_with() {
+    let mut rig = Rig::among_people();
+    rig.walker(mw_actors::NPC_KIND, NPC, FAR_M);
+    rig.draw(90);
+    assert_eq!(rig.flying(), 1);
+    let mut avatars = rig.app.world_mut().query_filtered::<&mut Character, With<ChildOf>>();
+    for mut avatar in avatars.iter_mut(rig.app.world_mut()) {
+        if let Character::Record { state, .. } = &mut *avatar {
+            state.held = None;
+        }
+    }
+    rig.ticks(120);
+    let notes: Vec<_> = rig.heard().hits.iter().map(|h| h.note).collect();
+    assert_eq!(notes, [Some(mw_player_bevy::skill_use::shot_note(WeaponType::MarksmanBow))]);
+}
+
 /// A creature whose rig has no sheet never becomes a fighter: its hit waits as long as the tunable says, then it is dropped,
 /// the mark goes, and nothing lands later. Another place drops both at once.
 #[test]

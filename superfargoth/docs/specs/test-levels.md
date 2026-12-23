@@ -83,6 +83,8 @@ records for; left out: the host's default. An error where nothing can be touched
   `run` picks the run gait. The host maps this onto
   `sf_controller::PathFollower` (same modes). `action` fires `trigger` after
   setting `params`, every `every` seconds while the actor stands.
+- `ai: true` leaves the actor to the host's own AI (no `path` or `action` with it); `watchful: true` puts it on watch; `hostile: true`
+  makes it attack the player on sight, whatever its record says.
 - `Level::bounds()` gives the objects' horizontal extent (hosts cover it with
   streaming content, so movers anywhere on the level are in range).
 

@@ -46,6 +46,8 @@ is an event and an `info!` line.
   `StreamMusic` is `MusicPlayer::play_now`: a crossfade, then no mood until the track ends, cannot load, or `clear_now` (a loaded
   game, the main menu, the switch turned off). Speech ducks music in every build. In `dev`, the line is the speaker's `Speaking` too:
   lip sync, and no bark over it.
+- **Out of earshot** (`PlayLine`, `sf_audio_bevy/src/lib.rs` `play_cues`): distance and caps cull every one-shot except a `PlayLine`,
+  which starts silent, takes its time and is heard once the listener comes near. A voice out of earshot ducks nothing.
 - **Impacts** (`sf_audio_bevy/src/physics.rs`, `mw_audio_bevy/src/impacts.rs`): each contact the physics reports is a hit (or a slide)
   between two surfaces; `ImpactAudio` drops the soft and the too frequent ones and plays the cue of the pair, else of the thing that
   moves, else of what it hits, else of `default`. How a surface sounds is a record, `bevyrrowind/base/records/impact_sounds.ron`; what an
@@ -73,7 +75,8 @@ names a sound the install lacks: `sf.audio.impact names sounds that are not ther
 ## Known limits
 An item dropped from the bag sounds twice while impacts are on: the bag's click, then its landing. No slide loop is known yet, so slides are
 silent; a hit's impulse picks no harder sound yet (one per surface).
-Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker away or out of earshot. `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
+Script lines and tracks are off in the game (AU-8). `SayDone` is 0 from the `Say` until the voice is gone (`ScriptLines`, written by `script_sound.rs` `keep_audible`), 1 when nothing plays: switch off, no file, speaker not loaded. A voice that never ends (a lost sound device) counts until
+`audio.script.overtime_s` (5 s) after its file's length (`Sound::length`), or `audio.script.line_max_s` (120 s) when the file does not say; it is not cut. `StopSound` and `PlaySound3D*` do nothing (scripting-adapter.md).
 A script's line comes from the speaker's feet, as every voice does (OpenMW: its head). Interior `AmbienceLayers` "cell" beds
 are missing (not built, a follow-up); any pack with interiors needs them. Voices are dev-only. No reverb or
 occlusion in the code reviewed here.

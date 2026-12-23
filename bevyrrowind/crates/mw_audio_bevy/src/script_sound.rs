@@ -4,17 +4,21 @@
 //! As `OpenMW` at 4e718b50 (`apps/openmw/mwsound/soundmanagerimp.cpp` `say`, `streamMusic`, `updateMusic`, `clear`): a new
 //! line cuts its speaker's old one, the player's own is not positional, a missing file changes nothing; no playlist, not even
 //! the death track, breaks into a script's track, only another script's; a loaded game ends both. [`ScriptLines`] says whose
-//! line is still audible (`SayDone`): as long as the voice's entity is there, so not after a failed file or without a card.
+//! line still plays (`SayDone`): as long as the voice's entity is there, so not after a failed file or without a card. Out of
+//! earshot it plays silent ([`PlayLine`]), and no line counts for long after its file should have ended (`Limits`).
 
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
+use bevy_asset::Assets;
+use bevy_audio::AudioPlayer;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::{info, warn};
+use bevy_time::{Real, Time};
 use mw_rpg_bevy::dialogue::{ScriptLines, ScriptMusic, ScriptSay, ScriptSaysSent, key};
-use sf_audio::{Attenuation, Bus, SCRIPT_SOUND};
-use sf_audio_bevy::{AudioBank, AudioCues, AudioDucking, AudioSystems, CueInstance, Music, PlaySound, SoundAt, Voice};
+use sf_audio::{Attenuation, Bus, SCRIPT_LINE_MAX_S, SCRIPT_OVERTIME_S, SCRIPT_SOUND};
+use sf_audio_bevy::{AudioBank, AudioCues, AudioDucking, AudioSystems, CueInstance, Music, PlayLine, PlaySound, Sound, SoundAt, Voice};
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_records::{RecordDb, RecordId};
 use sf_save_bevy::LoadDone;
@@ -28,6 +32,15 @@ struct ScriptSounds {
     range: Attenuation,
     on: bool,
     lines: Vec<Line>,
+    limits: Limits,
+}
+
+/// How long a line may hold its script, whatever its voice does (a lost sound device ends none).
+struct Limits {
+    /// Beyond the length of its file.
+    overtime_s: f32,
+    /// When the file does not say.
+    max_s: f32,
 }
 
 /// A line that plays, the entity its voice is on (`None`: the listener) and its cue.
@@ -35,11 +48,14 @@ struct Line {
     say: ScriptSay,
     on: Option<Entity>,
     cue: RecordId,
+    /// Seconds since the `Say`.
+    age_s: f32,
 }
 
 pub(super) fn add(app: &mut App, db: &RecordDb, vfs: &Arc<Vfs>) {
     let range = mw_audio::voice::voice_attenuation(db);
-    app.insert_resource(ScriptSounds { vfs: Arc::clone(vfs), range, on: SCRIPT_SOUND.default_value(), lines: Vec::new() })
+    let limits = Limits { overtime_s: SCRIPT_OVERTIME_S.default_value(), max_s: SCRIPT_LINE_MAX_S.default_value() };
+    app.insert_resource(ScriptSounds { vfs: Arc::clone(vfs), range, on: SCRIPT_SOUND.default_value(), lines: Vec::new(), limits })
         .add_message::<ScriptSay>()
         .add_message::<ScriptMusic>()
         .add_message::<LoadDone>()
@@ -47,6 +63,8 @@ pub(super) fn add(app: &mut App, db: &RecordDb, vfs: &Arc<Vfs>) {
         .add_systems(Update, (end_with_the_game, say.after(ScriptSaysSent), stream_music).chain().before(AudioSystems))
         .add_systems(Update, keep_audible.after(AudioSystems));
     let _ = app.add_tunable(&SCRIPT_SOUND).bind_resource(|s: &mut ScriptSounds, on| s.on = on);
+    let _ = app.add_tunable(&SCRIPT_OVERTIME_S).bind_resource(|s: &mut ScriptSounds, v| s.limits.overtime_s = v);
+    let _ = app.add_tunable(&SCRIPT_LINE_MAX_S).bind_resource(|s: &mut ScriptSounds, v| s.limits.max_s = v);
     duck_music(app);
 }
 
@@ -108,7 +126,7 @@ fn say(
     spoken: Spoken,
     mut bank: ResMut<AudioBank>,
     mut cues: ResMut<AudioCues>,
-    mut play: MessageWriter<PlaySound>,
+    mut play: MessageWriter<PlayLine>,
     mut commands: Commands,
 ) {
     let lines: Vec<&ScriptSay> = says.read().filter(|_| sounds.on).collect();
@@ -143,16 +161,37 @@ fn say(
             crate::voices::script_line(&mut commands, e, actor, cue.clone(), path);
         }
         sounds.lines.retain(|l| l.say.speaker != line.speaker);
-        sounds.lines.push(Line { say: (*line).clone(), on: speaker, cue: cue.clone() });
-        play.write(PlaySound { cue, at: speaker.map_or(SoundAt::Listener, SoundAt::Entity) });
+        sounds.lines.push(Line { say: (*line).clone(), on: speaker, cue: cue.clone(), age_s: 0.0 });
+        play.write(PlayLine(PlaySound { cue, at: speaker.map_or(SoundAt::Listener, SoundAt::Entity) }));
         spoke.push(line.speaker);
     }
 }
 
-/// Tells the scripts whose line still plays: one whose voice is there (a culled one never was).
-fn keep_audible(mut sounds: ResMut<ScriptSounds>, voices: Query<(&CueInstance, Option<&ChildOf>)>, mut audible: ResMut<ScriptLines>) {
+/// A voice that plays: its cue, whom it is on, its file.
+type Playing<'a> = (&'a CueInstance, Option<&'a ChildOf>, Option<&'a AudioPlayer<Sound>>);
+
+/// Tells the scripts whose line still plays: one whose voice is there, and not for longer than [`Limits`] says.
+fn keep_audible(
+    time: Res<Time<Real>>,
+    files: Option<Res<Assets<Sound>>>,
+    mut sounds: ResMut<ScriptSounds>,
+    voices: Query<Playing>,
+    mut audible: ResMut<ScriptLines>,
+) {
     if !sounds.lines.is_empty() {
-        sounds.lines.retain(|l| voices.iter().any(|(cue, parent)| cue.0 == l.cue && parent.map(ChildOf::parent) == l.on));
+        let ScriptSounds { lines, limits, .. } = &mut *sounds;
+        lines.retain_mut(|l| {
+            let Some((.., player)) = voices.iter().find(|(cue, parent, _)| cue.0 == l.cue && parent.map(ChildOf::parent) == l.on) else {
+                return false;
+            };
+            l.age_s += time.delta_secs();
+            let length = player.zip(files.as_ref()).and_then(|(p, files)| files.get(&p.0)?.length());
+            let goes_on = l.age_s <= length.map_or(limits.max_s, |s| s.as_secs_f32() + limits.overtime_s);
+            if !goes_on {
+                warn!("audio: a script's line {} never ended ({:.0} s): the script goes on", l.say.path, l.age_s);
+            }
+            goes_on
+        });
     }
     let speakers = sounds.on.then(|| sounds.lines.iter().map(|l| l.say.speaker).collect());
     audible.set_if_neq(ScriptLines(speakers));

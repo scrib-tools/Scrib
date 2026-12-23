@@ -20,7 +20,7 @@
 //! - [`confiscate_to_chest`]: `confiscateStolenItems` (MM 1048-1077), the chest locked at
 //!   [`CONFISCATED_LOCK_LEVEL`].
 //! - [`MwStolenRules`]: Classic is permanent and only the victim refuses (no reconcile, no cool-down,
-//!   no fences: [`NoFences`]); Modern cools lots and other merchants refuse hot ones (decision 11).
+//!   no fences: `sf_crime::NoFences`); Modern cools lots and other merchants refuse hot ones (decision 11).
 //!
 //! One deliberate divergence: `OpenMW` keys a take from an unowned never-free object (an evidence chest
 //! nobody owns) under an empty faction id; the framework records no lot for it (an offence with no
@@ -30,7 +30,7 @@
 //! `apps/openmw/mwclass/misc.cpp` 37-42 (`Miscellaneous::isGold`), same commit.
 
 use sf_crime::{
-    ActorTargetState, Confiscated, Cooling, LockRules, LockState, MerchantView, NoFences, OwnerCtx, OwnerKey, OwnerRules,
+    ActorTargetState, Confiscated, Cooling, LockRules, LockState, MerchantView, OwnerCtx, OwnerKey, OwnerRules,
     Ownership, OwnershipVerdict, StandardOwnership, StandardUse, StolenLedger, Taken, UseCtx, UseRules, UseVerdict,
     VetoPolicy, script_lock,
 };
@@ -193,7 +193,7 @@ pub fn item_taken(t: &MwTake<'_>) -> Option<MwTaken> {
 #[must_use]
 pub fn merchant_view(actor: ActorKey, npc_faction: &str) -> MerchantView {
     let faction = Some(clean(npc_faction)).filter(|f| !f.is_empty()).map(|f| RecordId::new(&f));
-    MerchantView { actor, faction }
+    MerchantView { actor, faction, keys: Vec::new() }
 }
 
 /// `isItemStolenFrom` (MM 982-1002): any piece of `item` was stolen from the merchant or its primary
@@ -265,8 +265,7 @@ pub fn confiscate_to_chest(
     (moved, lock)
 }
 
-/// The stolen-goods preset (crime-adapter.md "Stolen items (A1)", options row `stolen`). Morrowind
-/// content has no fences: the veto always runs with [`NoFences`].
+/// The stolen-goods preset (crime-adapter.md "Stolen items (A1)", options row `stolen`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MwStolenRules {
     pub policy: VetoPolicy,
@@ -289,6 +288,3 @@ impl MwStolenRules {
         Self { policy: VetoPolicy::Hot, cooling: Cooling::Modern { days: cool_days, distance_m: cool_distance_m }, reconcile: true }
     }
 }
-
-/// Morrowind's fences: none (a mod may flag one through its own [`sf_crime::FenceRules`]).
-pub const MW_FENCES: NoFences = NoFences;

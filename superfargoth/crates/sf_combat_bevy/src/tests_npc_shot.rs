@@ -8,7 +8,7 @@ use sf_action::{ActionClass, CharacterId, ClockTime};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
 use sf_combat::lead::{Ballistics, LEAD_ITERS, LEAD_MIN_FRAC, SETTLE_S};
 use sf_combat::npc::{BAND_MARGIN_M, NpcIntent, Tactics};
-use sf_combat::projectile::{End, Launch, ProjectileSet, ProjectileSpec, Target};
+use sf_combat::projectile::{End, Impacts, Launch, ProjectileSet, ProjectileSpec, Target};
 use sf_combat::sf_tunables::Def;
 use sf_combat::tokens::TokenKind;
 use sf_coords::WorldPos;
@@ -41,7 +41,7 @@ pub(crate) const TABLE: &str = r#"(
 )"#;
 
 fn arrow() -> ProjectileSpec {
-    ProjectileSpec { radius: 0.02, speed: (42.0, 42.0), gravity_scale: 0.35, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2 }
+    ProjectileSpec { radius: 0.02, speed: (42.0, 42.0), gravity_scale: 0.35, drag: 0.0, life_s: 5.0, owner_grace_s: 0.2, impact: Impacts::default() }
 }
 
 /// Shots as `(tick, who, strength)`, the ticks an archer's draw ran on, and what the flights ended on.

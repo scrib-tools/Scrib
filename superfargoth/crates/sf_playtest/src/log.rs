@@ -25,6 +25,10 @@ pub enum What {
     Died { who: Who, by: Option<Who> },
     /// A screen opened (or closed).
     Screen { name: String, open: bool },
+    /// Words came up on a screen (`""`: on none, a short notice).
+    Says { screen: String, words: String },
+    /// A step was done, counted from 1.
+    Step { step: usize, verb: String },
 }
 
 impl fmt::Display for Who {
@@ -42,6 +46,8 @@ impl fmt::Display for Event {
             What::Died { who, by: Some(by) } => write!(f, "died {who} by {by}"),
             What::Died { who, by: None } => write!(f, "died {who}"),
             What::Screen { name, open } => write!(f, "screen {name} {}", if *open { "opens" } else { "closes" }),
+            What::Says { screen, words } => write!(f, "says {screen}: {words:?}"),
+            What::Step { step, verb } => write!(f, "step {step} ({verb}) done"),
         }
     }
 }
@@ -85,14 +91,5 @@ impl EventLog {
     #[must_use]
     pub fn died(&self, name: &str, from: usize) -> bool {
         self.0.iter().skip(from).any(|e| matches!(&e.what, What::Died { who, .. } if who.name == name))
-    }
-
-    /// Whether this screen is open.
-    #[must_use]
-    pub fn open(&self, screen: &str) -> bool {
-        self.0.iter().rev().find_map(|e| match &e.what {
-            What::Screen { name, open } if name == screen => Some(*open),
-            _ => None,
-        }) == Some(true)
     }
 }

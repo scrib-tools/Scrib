@@ -109,7 +109,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   never opened, taken out of `RpgState::inventories`) as one spawned overlay placement per kept stack: loss and
   weapon/armour wear from the overkill (`mw_interaction` `breakable.rs` `spill_draw`/`kept_count`/`health_loss`,
   `break_spill_*` tunables, gold whole), scattered in the footprint, `physics` blob awake (falls, settles), `mw.loose`
-  blob (count, owned, condition) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
+  blob (count, owned, condition, charge, the stack's other properties such as a gem's soul: `LooseItem`, v1-v3) the take reads; live via `Streaming::spawn_when_ready`, unloaded via the overlay.
   **Kept** (`missed`): what players put in (`RpgState::put_in`, noted by `move_stack`, saved as `mw/put_in`), what scripts, a dialogue
   line's item condition or its own script name (`mw_interaction_bevy` `is_named`), records made in play and stacks with a property of
   their own lose no piece and get no reset stamp; only condition wears. Money found in there stays ordinary loot.
@@ -163,8 +163,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
   **Dead bodies (2026-12-20):** a dead NPC or creature offers Search: the container window on its store, seeded from its
-  record as its look (`mw_actors::body`, `mw_rpg_bevy/src/body_loot.rs`), takes free of crime, worn gear leaves the body.
-  Deaths are not saved yet (a searched body is alive after a load, its looted store kept; `docs/bugs.md`).
+  record as its look (`mw_actors::body`, `mw_rpg_bevy/src/body_loot.rs`), takes free of crime, worn gear leaves the body
+  and a weapon or shield taken leaves its hand, a creature's too (`EquippedHeld`, `MwActors::held_equipped` by kind).
+  One that died with another weapon than its record's (an archer out of arrows) has that one in its store's hand and shows it, also
+  after a reload (`settle_dead`).
+  Deaths are saved: [saves](saves.md) "Dead actors".
 - **Down, no verbs** (BG-344). A player whose body is down (`sf_action_bevy::ActionRules::down`: its current move
   is an `Owner::Physics` one, a knockdown or death) is offered nothing: `focus.rs` treats its candidates as empty, and
   the game's focus ray (`mw_player_bevy` `update_focus`) shows no prompt.
@@ -391,7 +394,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`InteractionData::prop_class`). Runtime (`ObjectUseSystems::Step`, Update): `StartUse` -> `ActiveUse`; the use
   clip's marks (`attach`, `contact.<hand>`, `release`, windows) arrive as `UseClock` (host-fed); the prop rides the
   carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
-  (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
+  (`slide`), or is held up before the body (`before_body(point, at)`: its centre at `at` from a body point, in the body's
+  facing and scale from `HolderBones.1`; `keep` turns the prop itself, both hands reach their grips over `reach_s` when no
+  clip leads them, `PropPlacement::OnBody` draws it on the body drawn now; first record `map.read`, started only by the test level `map-hold`, `level/held.rs`);
+  `HeldHost` stays on a body after its use: ask `HeldHost::busy`, not whether the component is there;
+  other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
   (no clip, no mark, no bone, a release with no destination) is a `UseWarning`. The pack's table:
   `bevyrrowind/base/records/object_use.ron`. The player host is IN35 ("Held prop" above); the NPC host is IN9; the clips
   AN27/AN29. **Reach and place (2026-12-07,** spec section of that name): the clip is never trusted to reach. Every
@@ -420,7 +427,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
   `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
   kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
-  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`): body
+  (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`; a use that ends before the first move leaves it at rest, `unmoved`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
   `FurnitureRested` (the game's resident entry takes the pose). The pivot is drawn at the body while promoted.
   IN6b: `LoosenFurniture` -> the body goes dynamic (hull, class `mass_kg` or density path, `Layer::PROP`), state

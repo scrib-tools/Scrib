@@ -240,6 +240,7 @@ pub fn odds(rules: &dyn CheckRules, spec: CheckSpec, stat: f64) -> u32       // 
 | `dialogue.passive.max` | 2 | 0-4 | count | Gameplay | Roadmap DQ-41c (`max 2`) |
 | `ui.dialogue.odds_unlikely_below` | 350 | 1-999 | permille | Presentation | Guess (band edges from the odds, so any stat scale reads alike) |
 | `ui.dialogue.odds_likely_from` | 650 | 1-999 | permille | Presentation | Guess |
+| `ui.dialogue.standing` | false | bool | - | Presentation | Guess (off until the owner's look; `ui-adapter.md` "Dialogue and journal") |
 | `mw.look.attire_full_gold` | 1000 | 50-50000 | gold | Gameplay | Guess (Morrowind fine clothes cost hundreds) |
 | `mw.check.percent_per_point` | 1.0 | 0.25-5 | % per skill point | Gameplay | Guess (1:1 as Morrowind's percentile rolls, `persuasion.rs`) |
 

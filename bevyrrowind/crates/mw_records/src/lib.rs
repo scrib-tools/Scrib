@@ -272,7 +272,7 @@ pub fn read_header(bytes: &[u8]) -> std::io::Result<(FileType, Vec<String>)> {
 
 /// Every record of a content file that can be read, and what is wrong with the rest, one line each: a file that ends
 /// inside a record keeps the ones before it, and a record that does not parse is left out alone (with its lines, for a
-/// dialogue topic: they would join the topic before it).
+/// dialogue topic: they would join the topic before it). At most [`DAMAGE_LINES`] lines name a record, one more counts the rest.
 pub fn read_plugin(bytes: &[u8]) -> (Plugin, Vec<String>) {
     let mut plugin = Plugin::new();
     let mut damage = Vec::new();
@@ -292,6 +292,7 @@ pub fn read_plugin(bytes: &[u8]) -> (Plugin, Vec<String>) {
     }
     plugin.objects.clear();
     let mut lost_topic = false;
+    let mut lost = 0;
     for range in records {
         let tag = &bytes[range.start..range.start + 4];
         if tag == b"INFO" && lost_topic {
@@ -304,11 +305,22 @@ pub fn read_plugin(bytes: &[u8]) -> (Plugin, Vec<String>) {
         }
         match read {
             Ok(()) => plugin.objects.append(&mut one.objects),
-            Err(e) => damage.push(format!("{} record at byte {} left out: {e}", tag.escape_ascii(), range.start)),
+            Err(e) => {
+                lost += 1;
+                if lost <= DAMAGE_LINES {
+                    damage.push(format!("{} record at byte {} left out: {e}", tag.escape_ascii(), range.start));
+                }
+            }
         }
+    }
+    if lost > DAMAGE_LINES {
+        damage.push(format!("and {} more records left out", lost - DAMAGE_LINES));
     }
     (plugin, damage)
 }
+
+/// How many of a file's broken records [`read_plugin`] names.
+const DAMAGE_LINES: usize = 10; // tunables: const (length of a log message)
 
 /// A record's tag, size and two flag words.
 const RECORD_HEADER: usize = 16; // tunables: const (file layout)

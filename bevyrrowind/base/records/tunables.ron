@@ -6,6 +6,10 @@
     value: "insert",
     source: "decision: Ctrl is crouch and lowers the camera in this game, so no Ctrl chord (owner 2026-12-14); Insert is bound by nothing (mw_controls_bevy, live_ab, every kit checked; framework default ctrl+backspace)",
   )),
+  define(kind: "sf.tunable", id: "ui.theme.active", value: (
+    value: "morrowind",
+    source: "decision: the game's own look (records/ui_themes.ron), also shown when the player's theme is gone",
+  )),
   define(kind: "sf.tunable", id: "terrain.detail.displacement_m", value: (
     value: "0.25",
     source: "decision: ground relief from the packs' `_nh` heights reads right at 20-30 cm on the West Gash ground (owner 2026-12-15, TR-REL1 run 3; framework default 0.05 m). Feet follow the base ground, so they can sink or float by up to this",
@@ -102,6 +106,14 @@
   define(kind: "sf.tunable", id: "terrain.blend.enabled", value: (
     value: "false",
     source: "owner: 2026-12-21: the look passed (TR-BL1) but the cost was never measured in game (frame-budget.md section 3; framework default on)",
+  )),
+  define(kind: "sf.tunable", id: "ai.awareness.sought_alertness", value: (
+    value: "1",
+    source: "decision: 2026-12-22: guards who notice a wanted player faster have not had their look (BG-378; framework default 2)",
+  )),
+  define(kind: "sf.tunable", id: "ai.perception.partial_gain", value: (
+    value: "0",
+    source: "decision: 2026-12-22: seeing a covered body by its shoulder has not had its look (BG-378; framework default 0.5)",
   )),
   define(kind: "sf.tunable", id: "terrain.sand_look.style", value: (
     value: "off",

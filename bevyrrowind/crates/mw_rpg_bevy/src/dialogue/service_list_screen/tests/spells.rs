@@ -2,7 +2,7 @@
 //! book and the player's, the host's own prices.
 
 use mw_rpg::spell_effects_label;
-use sf_effects_bevy::sf_effects::{EffectEvent, EffectOp};
+use sf_effects_bevy::sf_effects::{EffectEvent, EffectKey, EffectOp};
 use sf_effects_bevy::{EffectCommand, EffectMessage, Effects};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::CauseKind;
@@ -211,6 +211,18 @@ fn a_spell_is_refused_when_the_gold_is_short() {
     assert_eq!((refused(&events), gold(&app)), (vec![EntryRefusal::TooExpensive], 1));
     stat_tick(&mut app);
     assert_eq!(knows(&mut app, AUTO_SPELL), 0);
+}
+
+/// The same for a spell whose effect is built but switched off.
+#[test]
+fn a_spell_whose_effect_is_switched_off_is_shown_and_not_sold() {
+    for off in [false, true] {
+        let (mut app, dialogue) = seller(1000, &[HEAL_SPELL]);
+        app.world_mut().get_resource_or_init::<crate::cast::EffectsOff>().set(EffectKey::new("restorehealth"), off);
+        let screen = open_service(&mut app, dialogue, MwService::Spells);
+        let refused = off.then(|| RowReason::Refused(label("magic-no-effect")));
+        assert_eq!(view(&mut app, screen).row(&row(HEAL_SPELL)).unwrap().reason, refused);
+    }
 }
 
 /// BG-450: a spell the game cannot cast yet is in the list with why, once, and costs nobody anything.

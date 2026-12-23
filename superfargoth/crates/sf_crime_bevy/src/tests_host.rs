@@ -316,14 +316,14 @@ fn takes_fill_each_players_ledger_and_the_victim_confiscates() {
     let rules = app.world().resource::<CrimeHostRules>().clone();
     assert_eq!(rules.veto, VetoPolicy::Hot);
     let ledgers = app.world().resource::<StolenLedgers>();
-    let victim = MerchantView { actor: OWNER, faction: None };
-    let other = MerchantView { actor: NPC, faction: None };
+    let victim = MerchantView { actor: OWNER, faction: None, keys: Vec::new() };
+    let other = MerchantView { actor: NPC, faction: None, keys: Vec::new() };
     let held = |_: &RecordId| 2;
-    assert!(matches!(ledgers.vet_sale(&rules, p1(), std::slice::from_ref(&line), held, &victim), Err(StolenRefusal::Confiscate(_))));
-    assert_eq!(ledgers.vet_sale(&rules, p1(), std::slice::from_ref(&line), held, &other), Err(StolenRefusal::Refuse(vec![rid("silver_cup")])));
-    assert_eq!(ledgers.vet_sale(&rules, PlayerId::HOST, &[line], held, &other), Ok(()));
+    assert!(matches!(ledgers.vet_sale(&rules, &sf_crime::NoFences, p1(), std::slice::from_ref(&line), held, &victim), Err(StolenRefusal::Confiscate(_))));
+    assert_eq!(ledgers.vet_sale(&rules, &sf_crime::NoFences, p1(), std::slice::from_ref(&line), held, &other), Err(StolenRefusal::Refuse(vec![rid("silver_cup")])));
+    assert_eq!(ledgers.vet_sale(&rules, &sf_crime::NoFences, PlayerId::HOST, &[line], held, &other), Ok(()));
     let Err(StolenRefusal::Confiscate(goods)) =
-        ledgers.vet_sale(&rules, p1(), &[sell_cup(p1())], held, &victim)
+        ledgers.vet_sale(&rules, &sf_crime::NoFences, p1(), &[sell_cup(p1())], held, &victim)
     else {
         unreachable!("checked above")
     };
@@ -412,7 +412,7 @@ fn the_host_defaults_are_the_tunable_defaults() {
     let s = CrimeHostSettings::default();
     assert_eq!(s.lock.tier_levels, [20, 40, 60, 80]);
     assert_eq!((s.lock.hp_per_level, s.cool_days), (2, 7));
-    assert_eq!(HOST_TUNABLES.len(), 8);
+    assert_eq!(HOST_TUNABLES.len(), 9);
 }
 
 /// `IN49b`: an object whose use needs something (`sf.interact.outcome`) and is locked says it is locked, not what is

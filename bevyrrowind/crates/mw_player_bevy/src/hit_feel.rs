@@ -15,8 +15,8 @@
 //!   `Movesets::feel`, again after a saved file. A row that cannot be is one error in the log, the others count.
 //! - **Particles** ([`show_hits`], `FixedUpdate` after `CombatSystems::Apply`; superfargoth `particles.md` "Who asks"): each
 //!   `HitLanded` asks once for the effect its row names (`vfx`), at the contact, along attacker to defender. Hit feel off
-//!   changes nothing here. A guarded hit meets the weapon the defender holds: its type's word
-//!   ([`crate::defense::type_word`]) is the row's material; bare hands: the body's.
+//!   changes nothing here. A guarded hit meets the weapon the defender has in hand, given or its record's own
+//!   ([`crate::defense::weapon_in_hand`]): its type's word ([`crate::defense::type_word`]) is the row's material; bare hands: the body's.
 //! - Not yet: the attacker's weight class from its weapon record (`Outcome.feel`) waits for a
 //!   gameplay equipment source for the player and the dummies (the sheet's `defaults.feel` holds:
 //!   `medium` for the 1H sword).
@@ -71,8 +71,8 @@ pub fn armour_materials(rules: &EquipRules, worn: &[(EquipSlot, Item<'_>)]) -> V
 
 /// The records the materials read.
 #[derive(Resource)]
-struct HitFeelRecords {
-    db: Arc<RecordDb>,
+pub(crate) struct HitFeelRecords {
+    pub(crate) db: Arc<RecordDb>,
     rules: EquipRules,
 }
 
@@ -178,14 +178,17 @@ fn show_hits(
     (records, live): (Res<HitFeelRecords>, Option<Res<LiveRecords>>),
     data: Res<CombatData>,
     struck: StruckMaterial,
-    dressed: crate::npc_fighters::Dressed,
+    (dressed, shown): (crate::npc_fighters::Dressed, Query<&sf_character_bevy::HeldProps>),
     bodies: Query<&ActionBody>,
     mut out: MessageWriter<FxRequest>,
 ) {
     let db = live.as_ref().map_or(&records.db, |l| &l.0);
     for h in hits.read() {
         let guard = (h.guard != GuardResult::Unguarded)
-            .then(|| crate::defense::held_weapon(db, dressed.of(h.defender)?.1))
+            .then(|| {
+                let (root, character) = dressed.of(h.defender)?;
+                crate::defense::weapon_in_hand(db, character, shown.get(root).ok())
+            })
             .flatten()
             .map(|w| TagId::of(crate::defense::type_word(w.data.weapon_type)));
         let table = &data.movesets.feel;

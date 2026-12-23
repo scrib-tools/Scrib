@@ -128,7 +128,7 @@ fn player_blow(world_facts: &PlayerFacts<'_>, settings: &BashParams) -> Option<B
     let sheet = world_facts.sheet?;
     let strength = sheet.view(&stats.table.table).modified(stats.table.idx.attributes[attr::STRENGTH]);
     let g = &stats.gmst;
-    let weapon = world_facts.rpg.and_then(|r| held_weapon(&r.state.pc, &stats.db));
+    let weapon = world_facts.rpg.and_then(|r| held_weapon(&r.state.pc, r.records()));
     let facts = BlowFacts {
         strength,
         drawn: world_facts.drawn,
@@ -227,9 +227,8 @@ fn hurt_player(world: &mut World, b: &sf_interaction::Bashed) -> f32 {
 
 /// The `CarriedRight` weapon loses [`wear_points`] of `wear` ([`Piece::wear`]: at 0 it is unequipped). Returns the points.
 fn wear_weapon(world: &mut World, wear: f32) -> i32 {
-    let Some(db) = world.get_resource::<MwStats>().map(|s| s.db.clone()) else { return 0 };
     let Some(mut rpg) = world.get_resource_mut::<Rpg>() else { return 0 };
-    let Some(piece) = Piece::at(&rpg.state.pc, &db, MwSlot::CarriedRight) else { return 0 };
+    let Some(piece) = Piece::at(&rpg.state.pc, rpg.records(), MwSlot::CarriedRight) else { return 0 };
     let points = wear_points(wear, piece.condition);
     if points == 0 {
         return 0;
@@ -259,7 +258,8 @@ fn break_contents(world: &mut World, b: &sf_interaction::Bashed) -> Vec<(RecordI
     if !risk.is_finite() || risk <= 0.0 {
         return Vec::new();
     }
-    let Some(db) = world.get_resource::<MwStats>().map(|s| s.db.clone()) else { return Vec::new() };
+    // Not the start's records: what was made in play breaks too.
+    let Some(db) = world.get_resource::<Rpg>().map(Rpg::records_arc) else { return Vec::new() };
     let key = ActorKey(b.placement.0);
     let record = world
         .get_resource::<ActivePlacements>()

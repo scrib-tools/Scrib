@@ -187,6 +187,8 @@ fn classic_yields_no_def_and_no_rows() {
 
 // `IN38b3c`: the spill maths and the `mw.loose` blob.
 
+use sf_rpg::{AttrValue, Attrs};
+
 use crate::breakable::{LooseItem, draw, health_loss, kept_count, lost_fraction, scatter, spill_draw};
 use crate::tunables::SpillParams;
 
@@ -247,23 +249,38 @@ fn spill_draws_and_scatter_are_seeded_and_inside_the_footprint() {
 #[test]
 fn loose_blob_round_trips_and_refuses_other_versions() {
     for loose in [
-        LooseItem { count: 25, owned: true, health: None, charge: None },
-        LooseItem { count: 1, owned: false, health: Some(0), charge: None },
-        LooseItem { count: u32::MAX, owned: true, health: Some(100), charge: None },
+        LooseItem { count: 25, owned: true, health: None, charge: None, extra: Attrs::new() },
+        LooseItem { count: 1, owned: false, health: Some(0), charge: None, extra: Attrs::new() },
+        LooseItem { count: u32::MAX, owned: true, health: Some(100), charge: None, extra: Attrs::new() },
     ] {
         let blob = loose.encode();
         assert_eq!(blob.len(), 10);
         assert_eq!(LooseItem::decode(&blob), Some(loose));
     }
-    let blob = LooseItem { count: 3, owned: false, health: None, charge: None }.encode();
+    let blob = LooseItem { count: 3, owned: false, health: None, charge: None, extra: Attrs::new() }.encode();
     assert_eq!(&blob[..], &[1, 3, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
     let mut v2 = blob.clone();
     v2[0] = 2;
     assert_eq!(LooseItem::decode(&v2), None);
     assert_eq!(LooseItem::decode(&blob[..9]), None);
-    let used = LooseItem { count: 3, owned: false, health: None, charge: Some(12.5) };
+    let used = LooseItem { count: 3, owned: false, health: None, charge: Some(12.5), extra: Attrs::new() };
     let v2 = used.encode();
     assert_eq!((v2[0], &v2[1..10], &v2[10..]), (2, &blob[1..], &12.5_f32.to_le_bytes()[..]));
     assert_eq!(LooseItem::decode(&v2), Some(used));
     assert_eq!(LooseItem::decode(&v2[..10]), None);
+}
+
+/// What else a stack says of its pieces lies with them (v3), beside a full, a used and an empty charge; the blobs above, as
+/// older saves hold them, stay readable. A cut or longer one is refused.
+#[test]
+fn a_loose_blob_keeps_the_other_properties_of_its_stack() {
+    let extra = Attrs::new().with("made_up.soul", AttrValue::Id(RecordId::new("made_up_rat"))).with("made_up.mark", AttrValue::Int(-7));
+    for (health, charge) in [(None, None), (Some(3), Some(12.5)), (None, Some(0.0))] {
+        let loose = LooseItem { count: 2, owned: true, health, charge, extra: extra.clone() };
+        let blob = loose.encode();
+        assert_eq!(blob[0], 3);
+        assert_eq!(LooseItem::decode(&blob), Some(loose));
+        assert_eq!(LooseItem::decode(&blob[..blob.len() - 1]), None);
+        assert_eq!(LooseItem::decode(&[&blob[..], &[0]].concat()), None);
+    }
 }

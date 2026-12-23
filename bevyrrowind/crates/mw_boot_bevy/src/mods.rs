@@ -48,6 +48,14 @@ pub fn script_plans() -> Vec<sf_mods::ScriptPlan> {
     SCRIPT_PLANS.get().cloned().unwrap_or_default()
 }
 
+/// The style sheets the loaded profile's mods put over every theme (`[ui] styles`, `(mod, path)` in load order), set by [`load`].
+static UI_SHEETS: OnceLock<Vec<(String, String)>> = OnceLock::new();
+
+/// The mods' own style sheets of the profile the last [`load`] resolved (empty before one).
+pub fn ui_sheets() -> Vec<(String, String)> {
+    UI_SHEETS.get().cloned().unwrap_or_default()
+}
+
 /// The content pack every profile loads (`sf/meta` `content_id`): the Morrowind adapter's name.
 pub const CONTENT_ID: &str = mw_mods::ADAPTER;
 
@@ -135,6 +143,7 @@ pub fn load(mods: &Mods) -> LoadedProfile {
     let loaded = mods.load(&sf_script::API_VERSION);
     // Script contexts of this profile, for the streamed view's runtime (`scripts.rs`, M5 L2).
     let _ = SCRIPT_PLANS.set(loaded.script_contexts());
+    let _ = UI_SHEETS.set(sf_ui_css::mods_from_profile(&loaded));
     if let Some(user) = UserDirs::detect(selection().user_data.as_deref()) {
         let _ = BINDINGS_PROFILE.set((user.profiles(), loaded.profile.clone()));
     }

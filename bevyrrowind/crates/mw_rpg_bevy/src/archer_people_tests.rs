@@ -10,6 +10,7 @@ use mw_player_bevy::combat::{PlayerCombat, Stance, Wielded};
 use mw_player_bevy::fighter_arms::{Quiver, RecordWeapon};
 use mw_player_bevy::npc_fighters::{NpcFighter, StruckByShot};
 use sf_ai_bevy::{AiActor, AiCombat, AiCombatConfig, AiCombatReach, AiDamaged, AiHostilities};
+use sf_character_bevy::CharacterPlacement;
 use sf_combat_bevy::Combatant;
 use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
 use sf_controller::MoverParams;
@@ -18,8 +19,12 @@ use sf_coords::WorldPos;
 use sf_rpg::ActorKey;
 use sf_records::RecordId;
 use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_world::PlacementId;
 
 use super::{Heard, Rig, Yard, hear};
+use crate::body_loot::body_store;
+use crate::dialogue::Rpg;
+use crate::inventory::ItemRecords;
 
 #[path = "archer_melee_tests.rs"]
 pub(super) mod melee;
@@ -36,6 +41,8 @@ pub(super) const PEOPLE: [(&str, &[(i32, &str)]); 5] = [
 
 /// The far edge of the shipped bow's band less `combat.delivery.ranged.band_margin_m`: where an archer stops.
 const BOW_RING_M: f32 = 29.0;
+/// The placement of [`Rig::placed`].
+const PLACED: u128 = (0xA1 << 64) | 9;
 
 impl Rig {
     /// The player, their weapon away, in a world with the game's perception and combat AI; people shoot when `on`.
@@ -63,6 +70,21 @@ impl Rig {
         self.app.world_mut().entity_mut(who).insert((AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
         self.ticks(1);
         who
+    }
+
+    /// [`Self::person`] with a place in the world, always the same.
+    fn placed(&mut self, record: &str, z: f32) -> Entity {
+        let who = self.person(record, z);
+        self.app.world_mut().entity_mut(who).insert(CharacterPlacement(PlacementId(PLACED)));
+        who
+    }
+
+    /// How many `item`s a search of the placed `record` would find.
+    fn carries(&mut self, record: &str, item: &str) -> u32 {
+        let records = self.app.world().resource::<ItemRecords>().0.clone();
+        let mut rpg = self.app.world_mut().resource_mut::<Rpg>();
+        let store = body_store(&mut rpg.state, &records, ActorKey(PLACED), mw_actors::NPC_KIND, &RecordId::new(record));
+        u32::try_from(store.loadout.count(&RecordId::new(item))).unwrap()
     }
 
     /// The player hurt `who`, as perception hears of it; what that starts is the AI's.
@@ -164,6 +186,38 @@ fn three_arrows_are_all_it_has() {
     assert!(rig.is_fighter(who));
     assert!(!rig.until(600, |r| r.flying() > 0), "no arrow came back");
     assert_eq!((rig.quiver(who), rig.sheet_of(who).as_str()), (Some(("blunt_twig", 0)), "sword_1h"));
+}
+
+/// Somebody placed in the world shoots out of its own store, the one its body is searched in.
+#[test]
+fn what_it_shot_is_gone_from_its_store() {
+    for (record, z, ammo, others) in [("stick_bender", 20.0, "blunt_twig", ("wrong_twig", 7)), ("stick_flinger", 10.0, "flung_stick", ("bent_stick", 0))] {
+        let mut rig = Rig::with_minds(true);
+        let who = rig.placed(record, z);
+        rig.hurt(who);
+        let had = rig.quiver(who).expect("it can shoot").1;
+        assert!(rig.until(900, |r| r.quiver(who) == Some((ammo, had - 1))), "{record}: {:?}", rig.quiver(who));
+        assert_eq!((rig.carries(record, ammo), rig.carries(record, others.0)), (had - 1, others.1), "{record}");
+    }
+}
+
+/// Its place left and entered again, or a save loaded: the body is new, the store is not.
+#[test]
+fn spawned_again_it_has_only_what_it_had_left() {
+    let mut rig = Rig::with_minds(true);
+    let first = rig.placed("stick_bender", 20.0);
+    rig.hurt(first);
+    assert!(rig.until(900, |r| r.quiver(first) == Some(("blunt_twig", 2))));
+    rig.app.world_mut().despawn(first);
+    let again = rig.placed("stick_bender", 20.0);
+    rig.hurt(again);
+    assert_eq!(rig.quiver(again), Some(("blunt_twig", 2)));
+
+    // Taken from it while it stands there, they are not shot either.
+    rig.app.world_mut().resource_mut::<Rpg>().state.inventories.get_mut(&ActorKey(PLACED)).unwrap().loadout.remove(&RecordId::new("blunt_twig"), 2).unwrap();
+    rig.ticks(2);
+    assert_eq!(rig.quiver(again), Some(("blunt_twig", 0)));
+    assert!(rig.until(300, |r| r.sheet_of(again) == "sword_1h"), "it fights as one without arrows");
 }
 
 #[test]

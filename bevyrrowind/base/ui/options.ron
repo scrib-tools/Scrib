@@ -6,6 +6,15 @@
     label: "set-inventory-cell", description: "set-inventory-cell-desc", page: "interface", group: "inventory",
     kind: Int(default: 84, min: 56, max: 120, step: 4),
   )),
+  // The themes are the `ui.theme` records of the game and its mods (`records/ui_themes.ron`); the default as in `records/tunables.ron`.
+  define(kind: "ui.setting", id: "ui.theme.active", value: (
+    label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
+    kind: Choice(default: "morrowind", options_from: "ui.themes"),
+  )),
+  define(kind: "ui.setting", id: "ui.size.text", value: (
+    label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",
+    kind: Float(default: 1.0, min: 0.75, max: 1.5, step: Some(0.25)), format: percent,
+  )),
   define(kind: "ui.setting", id: "ui.main_menu.look", value: (
     label: "set-menu-look", description: "set-menu-look-desc", page: "interface", group: "menu",
     kind: Choice(default: "classic", options: ["classic", "modern"]),
@@ -14,6 +23,11 @@
     label: "set-menu-background", description: "set-menu-background-desc", page: "interface", group: "menu",
     kind: Choice(default: "automatic", options: ["automatic", "drawn", "original"]),
     visible_if: [(setting: "ui.main_menu.look", is: "modern")],
+  )),
+  // The arrangements are the `ui.hud_layout` records of the mods; "default" needs none.
+  define(kind: "ui.setting", id: "ui.hud.layout", value: (
+    label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
+    kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
   )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
