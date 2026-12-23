@@ -63,6 +63,8 @@ pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
 #[cfg(test)]
+mod sneak_eye_tests;
+#[cfg(test)]
 mod aim_tests;
 #[cfg(test)]
 mod touch_lab_tests;

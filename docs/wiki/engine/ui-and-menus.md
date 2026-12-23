@@ -126,6 +126,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
+- **Sneak eye** (`sf_ui_screens/src/stealth_eye.rs`, part of `hud.crosshair`): drawn from `StealthEyeView`, which `mw_player_bevy/src/sneak_use.rs`
+  writes with the Sneak skill's own look at the observers; off (`ui.stealth.enabled`), scene `level-sneak-eye`.
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and
@@ -220,7 +222,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   freeing the input brings the default back at the next start. A `required` action keeps its last input and the conflict shows. "Keep
   both" writes both actions down.
 - **A context switched off while its button is down** (`require_reset`): the switch runs before `EnhancedInputSystems::Prepare`, else play
-  hears the button for one frame (`mw_rpg_bevy/src/dialogue/replies.rs` `sync_context`).
+  hears the button for one frame (`mw_rpg_bevy/src/dialogue/replies.rs` `sync_context`, `mw_controls_bevy/src/lib.rs` `sync_list_context`).
 - **A key capture ends by itself** after 5 s without a valid input, in real time (menus pause `Time<Virtual>`): a pad player's way out of
   a keyboard slot.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and

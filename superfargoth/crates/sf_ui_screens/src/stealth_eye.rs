@@ -1,7 +1,7 @@
 //! The sneak eye (crime.md "Prompt and HUD"): one eye over the crosshair while the player sneaks. Shut: hidden; half open:
 //! somebody grows aware; open: seen. The shape alone says it, the colour only repeats it.
 //!
-//! The game writes [`StealthEyeView`] (`None`: no eye) for the most aware of everybody who counts. The eye opens at once and
+//! The game writes [`StealthEyeView`] (`None`: no eye, also while [`ENABLED`] is off) for the most aware of everybody who counts. The eye opens at once and
 //! closes only once it has been quieter for [`HOLD_S`], so that somebody who looks away for a moment does not make it
 //! flicker; between two states, and with the level inside the middle one, the lid moves at [`EASE_S`].
 //!
@@ -21,6 +21,14 @@ use sf_ui_bevy::HudPart;
 use crate::ScreenSystems;
 use crate::hud::HudScreen;
 use crate::widgets::{ScreenColors, classes, part, show};
+
+/// `ui.stealth.enabled`: whether the game shows the eye at all.
+pub const ENABLED: Def<bool> = def!(bool "ui.stealth.enabled" = false)
+    .help("While the player sneaks, an eye above the crosshair says whether somebody sees them")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
 
 /// `ui.stealth.hold_s`: how long it must have been quieter before the eye closes a step.
 pub const HOLD_S: Def<f32> = def!(float "ui.stealth.hold_s" = 0.5)
@@ -42,7 +50,7 @@ pub const EASE_S: Def<f32> = def!(float "ui.stealth.ease_s" = 0.15)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-pub const TUNABLES: &[&dyn AnyDef] = &[&HOLD_S, &EASE_S];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &HOLD_S, &EASE_S];
 
 /// How far the eye is open, shut first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,13 +86,15 @@ pub struct StealthEyeView(pub Option<StealthEye>);
 /// The live [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StealthEyeSettings {
+    /// Read by the game, which writes no eye without it.
+    pub enabled: bool,
     pub hold_s: f32,
     pub ease_s: f32,
 }
 
 impl Default for StealthEyeSettings {
     fn default() -> Self {
-        Self { hold_s: HOLD_S.default_value(), ease_s: EASE_S.default_value() }
+        Self { enabled: ENABLED.default_value(), hold_s: HOLD_S.default_value(), ease_s: EASE_S.default_value() }
     }
 }
 
@@ -149,6 +159,7 @@ pub struct StealthEyePlugin;
 impl Plugin for StealthEyePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StealthEyeView>().init_resource::<StealthEyeSettings>();
+        let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut StealthEyeSettings, v| s.enabled = v);
         let _ = app.add_tunable(&HOLD_S).bind_resource(|s: &mut StealthEyeSettings, v| s.hold_s = v);
         let _ = app.add_tunable(&EASE_S).bind_resource(|s: &mut StealthEyeSettings, v| s.ease_s = v);
         app.add_systems(Update, sync.run_if(wanted).in_set(ScreenSystems::Sync));

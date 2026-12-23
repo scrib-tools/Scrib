@@ -191,6 +191,16 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
 - Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need? (3) Should it be on for everybody?
 
+### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
+- Kind: test level, awaiting owner (built 2026-12-23, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
+- Do: sneak. Right of the grey wall: behind the guard, round into his sight, then behind the orange wall and wait. Left: behind the other man,
+  then in front of him, close (within 7 m; farther off he counts as not looking, as for the Sneak skill). Stand up.
+- Look for: shut, half open, open; it opens at once and closes half a second after things got quieter; no eye while standing, swimming or dead.
+- Reach: `mw_player_bevy` `sneak_use::tests` (a guard, a passer-by, a follower, the dead, the switch), `mw_exterior_bevy` `level::sneak_eye_tests`,
+  `sf_ui_screens` `stealth_eye::tests`. Off in the game: `--set ui.stealth.enabled=true`. Not checked: the drawn shape, a real person's sight in the level.
+- Questions: (1) Can you tell the three apart without looking at it? (2) Does it say what you expect of both men? (3) Is the place right?
+  (4) With the eye on, do you still want the dark edges?
+
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 
 ### UI-1: UI fix pass 1: message box cursor, dialogue links, walk-away (`view "Seyda Neen" --open-ui message`)
