@@ -23,6 +23,6 @@ Since batch 6 `FixedUpdate` and `Update` run on one thread: a system that does n
   source has an `Every`. `run_casts`, `end_failed_holds`, `run_triggers` need one run condition: a clock runs, a message waits, a fact is
   pending, or a source has `Every`. The readers' cursors must not fall behind while the systems are off (messages live two updates).
   `publish_requests` and `publish` need one too: nothing pending.
-- [ ] **`mw_environment_bevy` `attach_corpses`** builds pontoon parameters each tick; `attach` and `attach_corpses` can wait for a wake or a ragdoll.
+- [x] **`mw_environment_bevy` `attach_corpses`** builds pontoon parameters each tick; `attach` and `attach_corpses` can wait for a wake or a ragdoll.
 - [ ] **`Update`**: `sf_audio_bevy` (about 20 systems), `mw_saves_bevy` (`menu::*`, `death::*`: closed screens, one condition per set), `sf_weather_bevy` (`update_map`,
   `evaluate`, `lightning::draw_bolts`: nothing without a storm), `mw_audio_bevy`. Not read yet. Shares: `update.txt` on `claude/orders`.
